@@ -768,3 +768,23 @@ def test_a_lossless_spatial_recipe_needs_no_consent(tmp_path: Path) -> None:
     assert report.compatible
     assert all(one.augmented_by is None for one in report.classes)
     fixture.close()
+
+
+class PolygonWriter(ImageWriter):
+    """Writes no box: every label of the cornered release is the format's to drop."""
+
+    format_name = "polygon-writer"
+    supported_geometries = frozenset({GeometryType.POLYGON})
+
+
+def test_a_turn_adds_no_loss_for_a_label_the_format_never_writes(tmp_path: Path) -> None:
+    fixture = Fixture(tmp_path)
+    release = _cornered(fixture)
+
+    plain = fixture.releases.check_export(release.id, PolygonWriter())
+    rotated = fixture.releases.check_export(release.id, PolygonWriter(), recipe=ROTATE)
+
+    assert (plain.excluded_annotations, plain.degraded_annotations) == (10, 0)
+    assert (rotated.excluded_annotations, rotated.degraded_annotations) == (10, 0)
+    assert all(one.augmented_by is None for one in rotated.classes)
+    fixture.close()

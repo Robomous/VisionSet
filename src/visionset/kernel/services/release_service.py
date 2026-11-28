@@ -1986,6 +1986,9 @@ def _compatibility(
 
     counts = {status: 0 for status in ClassExportStatus}
     touched: dict[ClassExportStatus, set[UUID]] = {status: set() for status in ClassExportStatus}
+    # The labels the export never writes: a variant copy of one is not the
+    # augmentation's loss, because the format, the target or the crop took it.
+    unwritten: set[UUID] = set()
     for asset in manifest.assets:
         for annotation in asset.annotations:
             geometry = GeometryType(annotation.geometry.type)
@@ -2024,11 +2027,13 @@ def _compatibility(
                 )
             counts[status] += 1
             touched[status].add(asset.asset_id)
+            if status is ClassExportStatus.DROPPED:
+                unwritten.add(annotation.id)
 
-    augmented_rows = _augmented_rows(manifest, cropping)
+    augmented_rows = _augmented_rows(manifest, cropping, unwritten)
     for row in (one for rows in augmented_rows.values() for one in rows):
         counts[row.status] += row.annotations
-    for status, assets_touched in _augmented_assets(manifest, cropping).items():
+    for status, assets_touched in _augmented_assets(manifest, cropping, unwritten).items():
         touched[status] |= assets_touched
     for key in augmented_rows:
         per_shape.setdefault(key, (0, set()))
@@ -2185,7 +2190,7 @@ def _crop_status(cropping: _Cropping | None, annotation_id: UUID) -> ClassExport
 
 
 def _augmented_losses(
-    manifest: Manifest, cropping: _Cropping | None
+    manifest: Manifest, cropping: _Cropping | None, unwritten: Collection[UUID]
 ) -> list[tuple[UUID, str, GeometryType, AugmentLoss]]:
     if cropping is None or not cropping.augmented:
         return []
@@ -2201,16 +2206,16 @@ def _augmented_losses(
     return [
         (*where[loss.annotation_id], loss)
         for loss in cropping.augmented
-        if loss.annotation_id in where
+        if loss.annotation_id in where and loss.annotation_id not in unwritten
     ]
 
 
 def _augmented_rows(
-    manifest: Manifest, cropping: _Cropping | None
+    manifest: Manifest, cropping: _Cropping | None, unwritten: Collection[UUID]
 ) -> dict[tuple[str, GeometryType], list[ClassCompatibility]]:
     """Rows per ``(class, geometry)``: the variant copies each augmentation cut, by status."""
     tallies: dict[tuple[str, GeometryType, str, ClassExportStatus], tuple[int, set[UUID]]] = {}
-    for asset_id, name, geometry, loss in _augmented_losses(manifest, cropping):
+    for asset_id, name, geometry, loss in _augmented_losses(manifest, cropping, unwritten):
         status = ClassExportStatus.DROPPED if loss.dropped else ClassExportStatus.DEGRADED
         key = (name, geometry, loss.op.value, status)
         count, assets = tallies.get(key, (0, set()))
@@ -2240,10 +2245,10 @@ def _augmented_rows(
 
 
 def _augmented_assets(
-    manifest: Manifest, cropping: _Cropping | None
+    manifest: Manifest, cropping: _Cropping | None, unwritten: Collection[UUID]
 ) -> dict[ClassExportStatus, set[UUID]]:
     touched: dict[ClassExportStatus, set[UUID]] = {}
-    for asset_id, _, _, loss in _augmented_losses(manifest, cropping):
+    for asset_id, _, _, loss in _augmented_losses(manifest, cropping, unwritten):
         status = ClassExportStatus.DROPPED if loss.dropped else ClassExportStatus.DEGRADED
         touched.setdefault(status, set()).add(asset_id)
     return touched
