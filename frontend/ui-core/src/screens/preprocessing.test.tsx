@@ -1102,7 +1102,7 @@ describe("writing a new recipe", () => {
     const dialog = await openNew();
     await chooseTarget(/YOLO11/);
     const presets = within(within(dialog).getByTestId("resize-presets")).getAllByRole("radio");
-    expect(presets.map((one) => one.textContent)).toEqual(["320", "416", "640", "1024", "1280"]);
+    expect(presets.map((one) => one.textContent)).toEqual(["320 × 320", "416 × 416", "640 × 640", "1024 × 1024", "1280 × 1280"]);
     for (const preset of presets) expect(preset.getAttribute("data-size")).not.toBe("sm");
   });
 
