@@ -118,7 +118,7 @@ export function RecipeDialog({ projectId, release, exportTarget, recipe, editor,
         // The width follows the view (250ms). A container, so the panes stack by
         // the dialog's own width rather than the window's.
         className={cn(
-          "@container flex max-h-[calc(100dvh-2rem)] w-[47.5rem] max-w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden overscroll-contain p-0 text-xs/relaxed outline-none sm:max-w-[calc(100vw-2rem)]",
+          "@container flex max-h-[calc(100dvh-2rem)] w-[58rem] max-w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden overscroll-contain p-0 text-xs/relaxed outline-none sm:max-w-[calc(100vw-2rem)]",
           "has-[[data-testid=recipe-saved]]:w-[24rem]",
           "transition-[width] duration-250 motion-reduce:transition-none",
           EASE_OUT,

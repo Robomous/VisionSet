@@ -245,7 +245,7 @@ export function SizeFields({ flow, peekOn }: { readonly flow: RecipeFlow; readon
             </span>
             <Px id="recipe-height" label="Height" testId="resize-height" value={flow.draft.height} onChange={flow.setHeight} invalid={problem?.startsWith("Height") === true} disabled={!sized} />
           </div>
-          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
+          <div className="flex min-w-0 flex-col gap-1.5">
             <span className={cn("text-xs text-muted-foreground", DIM, !sized && "opacity-50")}>Square sizes</span>
             <ToggleGroup
               type="single"
@@ -254,7 +254,7 @@ export function SizeFields({ flow, peekOn }: { readonly flow: RecipeFlow; readon
               value={preset === undefined ? "" : String(preset)}
               onValueChange={(next) => next !== "" && flow.setSize(next, next)}
               aria-label="Common sizes"
-              className="flex-wrap"
+              className="grid w-full grid-cols-3 @min-[25rem]:grid-cols-5"
               data-testid="resize-presets"
             >
               {SIZES.map((size) => (
@@ -262,7 +262,7 @@ export function SizeFields({ flow, peekOn }: { readonly flow: RecipeFlow; readon
                   key={size}
                   value={String(size)}
                   aria-label={`${size} × ${size}`}
-                  className="rounded-full bg-muted px-3 tabular-nums text-foreground hover:bg-muted/70 data-[state=on]:bg-primary data-[state=on]:text-primary-foreground"
+                  className="min-w-0 rounded-full bg-muted px-1 text-xs tabular-nums text-foreground hover:bg-muted/70 data-[state=on]:bg-primary data-[state=on]:text-primary-foreground"
                 >
                   {size} × {size}
                 </ToggleGroupItem>
