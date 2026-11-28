@@ -237,31 +237,34 @@ export function SizeFields({ flow, peekOn }: { readonly flow: RecipeFlow; readon
       </Stacked>
 
       <Stacked label={<span className={cn(DIM, !sized && "opacity-50")}>Size</span>} labelId="recipe-size-label">
-        <fieldset disabled={!sized} aria-labelledby="recipe-size-label" className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
-          <div className="flex items-center gap-1.5">
+        <fieldset disabled={!sized} aria-labelledby="recipe-size-label" className="flex min-w-0 flex-col gap-3">
+          <div className="flex items-end gap-2">
             <Px id="recipe-width" label="Width" testId="resize-width" value={flow.draft.width} onChange={flow.setWidth} invalid={problem?.startsWith("Width") === true} disabled={!sized} />
-            <span aria-hidden="true" className="text-muted-foreground">
+            <span aria-hidden="true" className="pb-1.5 text-muted-foreground">
               ×
             </span>
             <Px id="recipe-height" label="Height" testId="resize-height" value={flow.draft.height} onChange={flow.setHeight} invalid={problem?.startsWith("Height") === true} disabled={!sized} />
           </div>
-          <ToggleGroup
-            type="single"
-            variant="outline"
-            spacing={1}
-            disabled={!sized}
-            value={preset === undefined ? "" : String(preset)}
-            onValueChange={(next) => next !== "" && flow.setSize(next, next)}
-            aria-label="Common sizes"
-            className="flex-wrap"
-            data-testid="resize-presets"
-          >
-            {SIZES.map((size) => (
-              <ToggleGroupItem key={size} value={String(size)} aria-label={`${size} × ${size}`} className="tabular-nums">
-                {size}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
+            <span className={cn("text-xs text-muted-foreground", DIM, !sized && "opacity-50")}>Square sizes, in px</span>
+            <ToggleGroup
+              type="single"
+              variant="outline"
+              spacing={1}
+              disabled={!sized}
+              value={preset === undefined ? "" : String(preset)}
+              onValueChange={(next) => next !== "" && flow.setSize(next, next)}
+              aria-label="Common sizes"
+              className="flex-wrap"
+              data-testid="resize-presets"
+            >
+              {SIZES.map((size) => (
+                <ToggleGroupItem key={size} value={String(size)} aria-label={`${size} × ${size}`} className="tabular-nums">
+                  {size}
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+          </div>
         </fieldset>
       </Stacked>
     </Section>
@@ -288,7 +291,9 @@ function Px({
   return (
     // Disabled on the input itself, not only through the fieldset: no browser takes a keystroke into it.
     // The addon's own `cursor-text` is overridden too, so no part of a disabled field shows the text cursor.
-    <InputGroup className={cn("w-24", disabled && "cursor-not-allowed **:cursor-not-allowed")} data-disabled={disabled || undefined}>
+    <div className="flex flex-col gap-1">
+    <span className={cn("text-xs text-muted-foreground", DIM, disabled && "opacity-50")}>{label}</span>
+    <InputGroup className={cn("w-28", disabled && "cursor-not-allowed **:cursor-not-allowed")} data-disabled={disabled || undefined}>
       <InputGroupInput
         id={id}
         disabled={disabled}
@@ -306,6 +311,7 @@ function Px({
         <InputGroupText>px</InputGroupText>
       </InputGroupAddon>
     </InputGroup>
+    </div>
   );
 }
 
