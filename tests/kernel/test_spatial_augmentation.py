@@ -183,7 +183,7 @@ def test_a_rotate_draw_refuses_no_turn_or_a_turn_past_the_bound(degrees: float) 
         RotateDraw(degrees=degrees)
 
 
-@pytest.mark.parametrize("max_degrees", [0.0, -1.0, 45.1])
+@pytest.mark.parametrize("max_degrees", [0.0, -1.0, 45.1, 5e-324, 0.009])
 def test_max_degrees_is_bounded(max_degrees: float) -> None:
     with pytest.raises(ValueError, match="max_degrees"):
         _rotate(max_degrees)
@@ -250,10 +250,12 @@ def test_a_one_pixel_box_at_the_centre_survives_with_positive_area() -> None:
 
 def test_an_angle_near_zero_leaves_an_inner_box_where_it_was() -> None:
     box = BboxGeometry(x=20.0, y=30.0, width=40.0, height=10.0)
-    file = _turned(_asset(box), 1e-9)
+    file = _turned(_asset(box), 0.01)
     turned = _geometry(file)
     assert isinstance(turned, BboxGeometry)
-    assert (turned.x, turned.y, turned.width, turned.height) == pytest.approx((20, 30, 40, 10))
+    assert (turned.x, turned.y, turned.width, turned.height) == pytest.approx(
+        (20, 30, 40, 10), abs=0.05
+    )
     assert file.augment_losses == ()
 
 
@@ -294,11 +296,11 @@ def _u_shape() -> PolygonGeometry:
 
 
 def test_a_polygon_cut_into_pieces_keeps_its_largest_and_counts_the_cut() -> None:
-    file = _turned(_asset(_u_shape()), 1e-9)
+    file = _turned(_asset(_u_shape()), 0.01)
     turned = _geometry(file)
     assert isinstance(turned, PolygonGeometry)
-    assert abs(_ring_area(turned.points)) == pytest.approx(40.0 * 60.0)
-    assert all(40.0 - 1e-6 <= x <= 80.0 + 1e-6 for x, _ in turned.points)
+    assert abs(_ring_area(turned.points)) == pytest.approx(40.0 * 60.0, rel=1e-3)
+    assert all(40.0 - 0.1 <= x <= 80.0 + 0.1 for x, _ in turned.points)
     assert [loss.dropped for loss in file.augment_losses] == [False]
 
 
@@ -565,3 +567,13 @@ def test_every_pixel_geometry_is_declared_or_refused_for_rotate() -> None:
     declared = AugmentStep(op=AugmentOp.ROTATE).supported_geometries
     assert GeometryType.POLYLINE not in declared
     assert GeometryType.KEYPOINTS in declared and GeometryType.MASK in declared
+
+
+def test_the_smallest_max_degrees_still_draws_a_turn() -> None:
+    step = _rotate(0.01)
+    angles = [rotate_degrees(step, variant_seed("r" * 64, "c" * 64, k)) for k in range(1, 50)]
+    assert all(0.0 < abs(angle) <= 0.01 for angle in angles)
+    assert all(
+        isinstance(sample_step(step, variant_seed("r" * 64, "c" * 64, k)), RotateDraw)
+        for k in range(1, 5)
+    )

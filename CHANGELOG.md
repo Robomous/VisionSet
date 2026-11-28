@@ -23,7 +23,7 @@ nothing was being distributed. This is the first version that is.
   (#1296).
 - **Two spatial augmentations: `vflip` and `rotate`.** `vflip` mirrors each variant top to bottom, losslessly, over
   every 2D geometry. `rotate` turns each variant about the image centre by an angle drawn from `[-max_degrees,
-  max_degrees]` (its one parameter, above 0 and at most 45, default 15), never 0, on a canvas of the same size whose
+  max_degrees]` (its one parameter, 0.01 to 45, default 15), never 0, on a canvas of the same size whose
   uncovered corners are black. Boxes are refitted around their turned corners and clipped to the canvas, polygons
   are clipped keeping the largest piece, masks are resampled nearest-neighbour, and a rotated box or keypoints label
   that leaves the canvas is dropped whole; polylines and 3D labels are refused. `rotate` is the first lossy

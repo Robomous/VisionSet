@@ -1556,7 +1556,7 @@ describe("the augment rows read the catalog", () => {
   });
 
   it("offers the spatial ops in their own words, and rotate's angle as a slider bounded by the catalog", async () => {
-    const MAX_DEGREES: AugmentParameter = { name: "max_degrees", kind: "float", default: 15, minimum: 0, maximum: 45, exclusive_minimum: true, inert: false, description: "Each variant turns by up to this angle." };
+    const MAX_DEGREES: AugmentParameter = { name: "max_degrees", kind: "float", default: 15, minimum: 0.01, maximum: 45, exclusive_minimum: false, inert: false, description: "Each variant turns by up to this angle." };
     const spatial = [
       ...CATALOG,
       operation("vflip", { semantics: "mirrors" }),

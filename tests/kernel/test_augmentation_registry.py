@@ -82,7 +82,7 @@ EXPECTED: dict[tuple[str, int], dict[str, Any]] = {
         "preview": True,
         "parameters": (
             ("amount", "float", 0.2, 0.0, 0.5, True, True),
-            ("max_degrees", "float", 15.0, 0.0, 45.0, True, False),
+            ("max_degrees", "float", 15.0, 0.01, 45.0, False, False),
         ),
     },
 }

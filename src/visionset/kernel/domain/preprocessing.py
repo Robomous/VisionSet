@@ -369,9 +369,10 @@ MAX_DEGREES: Final = AugmentParameter(
     name="max_degrees",
     kind=ParameterKind.FLOAT,
     default=15.0,
-    minimum=0.0,
+    # A floor well above zero, so every draw - at least max_degrees / 2**32 -
+    # is a real, nonzero turn in float arithmetic.
+    minimum=0.01,
     maximum=45.0,
-    exclusive_minimum=True,
     description=(
         "Each variant turns by an angle drawn from [-max_degrees, max_degrees] degrees, "
         "never 0, counter-clockwise when positive, about the image centre."

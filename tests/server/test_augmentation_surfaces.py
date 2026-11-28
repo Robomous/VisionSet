@@ -208,6 +208,24 @@ def test_rest_refuses_an_unregistered_version_or_a_bad_param_as_a_validation_err
         assert reason in response.text
 
 
+@pytest.mark.parametrize("max_degrees", [5e-324, 0.0, 45.5])
+def test_rest_refuses_a_rotate_angle_bound_outside_its_range(
+    client: TestClient, max_degrees: float
+) -> None:
+    spec = {
+        "target": None,
+        "steps": [{"kind": "augment", "op": "rotate", "params": {"max_degrees": max_degrees}}],
+        "variants_per_asset": 1,
+    }
+
+    stored = client.post(
+        f"/projects/{_project(client)}/preprocessing-recipes", json={"name": "tilt", "spec": spec}
+    )
+
+    assert stored.status_code == 422, stored.text
+    assert "must lie in [0.01, 45.0]" in stored.text
+
+
 @pytest.mark.usefixtures("second_version")
 def test_mcp_stores_and_reads_back_a_version_and_its_params(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
