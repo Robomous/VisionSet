@@ -1,0 +1,352 @@
+"""Reading an export report back, of any version, and replaying its plans."""
+
+from __future__ import annotations
+
+import json
+from uuid import UUID
+
+import pytest
+from tests.fixtures.samples import EXPORT_COMPATIBILITY
+
+from visionset.kernel.domain import (
+    REPORT_VERSION,
+    AugmentOp,
+    AugmentStep,
+    BrightnessContrastDraw,
+    EnvironmentDifference,
+    ExportDriver,
+    ExportEnvironment,
+    ExportFileMapping,
+    ExportPlan,
+    ExportPreprocessing,
+    ExportReport,
+    PlanKey,
+    RecipeSpec,
+    ReplayOutcome,
+    ResizeStep,
+    ResizeStrategy,
+    read_export_report,
+    recipe_hash,
+    replay_export_report,
+    sample_plan,
+)
+from visionset.kernel.error_codes import error_code, error_detail
+from visionset.kernel.errors import ExportReportUnreadable, ExportReportVersionUnsupported
+
+SPEC = RecipeSpec(
+    target=None,
+    steps=(
+        ResizeStep(strategy=ResizeStrategy.LETTERBOX, width=64, height=64),
+        AugmentStep(op=AugmentOp.HFLIP),
+        AugmentStep(op=AugmentOp.BRIGHTNESS_CONTRAST, amount=0.3),
+    ),
+    variants_per_asset=2,
+)
+SOURCE = "ab" * 32
+DRIVERS = (
+    ExportDriver(step_kind="augment", name="drivers.Augment", version="1.0"),
+    ExportDriver(step_kind="resize", name="drivers.Resize", version="1.0"),
+)
+HERE = ExportEnvironment(pillow_version="12.0.0", drivers=DRIVERS)
+
+#: A report as a build before report versions wrote it, typed out by hand.
+LEGACY = """{
+  "classes": [],
+  "compatible": true,
+  "degraded_annotations": 0,
+  "degraded_assets": 0,
+  "dropped_modalities": [],
+  "excluded_annotations": 0,
+  "excluded_assets": 0,
+  "format": "yolov8",
+  "format_is_lossy": false,
+  "preprocessing": {
+    "augment_clipped_annotations": 0,
+    "augment_dropped_annotations": 0,
+    "clipped_annotations": 0,
+    "dropped_annotations": 0,
+    "mapping": [
+      {
+        "exported_sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+        "file": "a/abababababababababababababababababababababababababababababababab-aug1.jpg",
+        "source_content_hash": "abababababababababababababababababababababababababababababababab",
+        "variant": 1
+      }
+    ],
+    "pillow_version": "11.3.0",
+    "recipe_hash": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+    "recipe_name": "flip",
+    "spec": {
+      "steps": [{"kind": "augment", "op": "hflip"}],
+      "target": null,
+      "variants_per_asset": 1
+    }
+  },
+  "release_id": "6f1c2b9e-3d4a-4f5e-8a7b-9c0d1e2f3a4b",
+  "target": null,
+  "untagged_assets": 0
+}
+"""
+
+
+def _plan(variant: int, content_hash: str = SOURCE) -> ExportPlan:
+    return ExportPlan(
+        content_hash=content_hash,
+        variant=variant,
+        draws=sample_plan(SPEC, content_hash=content_hash, variant=variant).draws,
+    )
+
+
+def _row(variant: int, content_hash: str = SOURCE) -> ExportFileMapping:
+    return ExportFileMapping(
+        file=f"{content_hash}-aug{variant}.jpg",
+        source_content_hash=content_hash,
+        exported_sha256="ef" * 32,
+        variant=variant,
+    )
+
+
+def _report(**update: object) -> ExportReport:
+    preprocessing = ExportPreprocessing(
+        recipe_name="flip",
+        spec=SPEC,
+        recipe_hash=recipe_hash(SPEC),
+        pillow_version="12.0.0",
+        mapping=(_row(1), _row(2)),
+        plans=(_plan(1), _plan(2)),
+        drivers=DRIVERS,
+    ).model_copy(update=update)
+    return ExportReport(
+        report_version=REPORT_VERSION,
+        compatibility=EXPORT_COMPATIBILITY,
+        preprocessing=preprocessing,
+    )
+
+
+def _raw(report: ExportReport) -> str:
+    return json.dumps(report.document(), sort_keys=True)
+
+
+# --- reading ------------------------------------------------------------------
+
+
+def test_a_legacy_report_reads_as_version_1_with_every_later_field_empty() -> None:
+    report = read_export_report(LEGACY)
+
+    assert report.report_version == 1
+    assert report.compatibility.format_name == "yolov8"
+    assert report.compatibility.release_id == UUID("6f1c2b9e-3d4a-4f5e-8a7b-9c0d1e2f3a4b")
+    preprocessing = report.preprocessing
+    assert preprocessing is not None
+    assert preprocessing.pillow_version == "11.3.0"
+    assert [row.file for row in preprocessing.mapping] == [f"a/{SOURCE}-aug1.jpg"]
+    assert (preprocessing.plans, preprocessing.sources, preprocessing.drivers) == ((), (), ())
+    assert preprocessing.steps == ()
+
+
+def test_a_legacy_report_without_a_recipe_reads_with_no_preprocessing() -> None:
+    document = json.loads(LEGACY)
+    document["preprocessing"] = None
+
+    report = read_export_report(json.dumps(document).encode())
+
+    assert (report.report_version, report.preprocessing) == (1, None)
+
+
+def test_a_current_report_reads_back_into_the_value_that_wrote_it() -> None:
+    report = _report()
+
+    raw = _raw(report)
+
+    assert json.loads(raw)["report_version"] == REPORT_VERSION == 2
+    assert read_export_report(raw) == report
+
+
+def test_a_report_from_a_newer_build_is_refused_with_its_version() -> None:
+    document = _report().document()
+    document["report_version"] = REPORT_VERSION + 1
+
+    with pytest.raises(ExportReportVersionUnsupported) as caught:
+        read_export_report(json.dumps(document))
+
+    assert error_code(caught.value) == "EXPORT_REPORT_VERSION_UNSUPPORTED"
+    assert error_detail(caught.value) == {
+        "report_version": REPORT_VERSION + 1,
+        "supported_version": REPORT_VERSION,
+    }
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "{not json",
+        b"\xff\xfe",
+        "[]",
+        json.dumps({"report_version": 1}),
+        json.dumps({**json.loads(LEGACY), "report_version": "2"}),
+        json.dumps({**json.loads(LEGACY), "report_version": True}),
+        json.dumps({**json.loads(LEGACY), "report_version": 0}),
+        json.dumps({**json.loads(LEGACY), "unknown": 1}),
+    ],
+    ids=["text", "bytes", "array", "empty", "string", "bool", "zero", "extra-key"],
+)
+def test_a_document_that_is_not_a_report_is_refused(raw: str | bytes) -> None:
+    with pytest.raises(ExportReportUnreadable) as caught:
+        read_export_report(raw)
+
+    assert type(caught.value) is ExportReportUnreadable
+    assert error_code(caught.value) == "EXPORT_REPORT_UNREADABLE"
+
+
+@pytest.mark.parametrize("where", ["root", "inside"])
+def test_a_document_nested_past_the_recursion_limit_is_refused(where: str) -> None:
+    deep = "[" * 100_000 + "]" * 100_000
+    raw = deep if where == "root" else LEGACY.replace('"classes": []', f'"classes": {deep}')
+
+    with pytest.raises(ExportReportUnreadable):
+        read_export_report(raw)
+
+
+def test_a_refusal_summarises_the_problem_without_quoting_the_input() -> None:
+    secret = "do-not-echo-" + "x" * 40
+    document = json.loads(LEGACY)
+    document["compatible"] = secret
+    document["excluded_assets"] = secret
+
+    with pytest.raises(ExportReportUnreadable) as caught:
+        read_export_report(json.dumps(document))
+
+    message = str(caught.value)
+    assert "do-not-echo" not in message
+    assert "2 problem(s)" in message
+    assert "compatible" in message
+
+
+# --- replaying ----------------------------------------------------------------
+
+
+def test_a_report_replays_as_a_match_in_the_environment_that_wrote_it() -> None:
+    result = replay_export_report(_report(), HERE)
+
+    assert result.outcome is ReplayOutcome.MATCH
+    assert (result.plans_checked, result.mismatches, result.environment) == (2, (), ())
+    assert result.recipe_hash_matches
+
+
+def test_a_tampered_parameter_is_a_mismatch_naming_the_plan() -> None:
+    honest = _plan(2)
+    hflip, brightness = honest.draws
+    assert isinstance(brightness, BrightnessContrastDraw)
+    tampered = honest.model_copy(
+        update={"draws": (hflip, brightness.model_copy(update={"brightness": 1.0}))}
+    )
+    report = _report(plans=(_plan(1), tampered))
+
+    result = replay_export_report(report, HERE)
+
+    assert result.outcome is ReplayOutcome.MISMATCH
+    (mismatch,) = result.mismatches
+    assert (mismatch.content_hash, mismatch.variant) == (SOURCE, 2)
+    assert (mismatch.recorded, mismatch.replayed) == (tampered, honest)
+
+
+def test_a_variant_the_spec_does_not_declare_is_a_mismatch_with_nothing_replayed() -> None:
+    beyond = _plan(3)
+    report = _report(mapping=(_row(1), _row(2), _row(3)), plans=(_plan(1), _plan(2), beyond))
+
+    result = replay_export_report(report, HERE)
+
+    assert result.outcome is ReplayOutcome.MISMATCH
+    assert [(one.variant, one.replayed) for one in result.mismatches] == [(3, None)]
+
+
+def test_a_written_variant_without_a_plan_is_a_mismatch() -> None:
+    result = replay_export_report(_report(plans=(_plan(1),)), HERE)
+
+    assert result.outcome is ReplayOutcome.MISMATCH
+    assert result.missing_plans == (PlanKey(content_hash=SOURCE, variant=2),)
+    assert result.mismatches == ()
+
+
+def test_empty_plans_beside_written_variants_is_a_mismatch_not_a_match() -> None:
+    result = replay_export_report(_report(plans=()), HERE)
+
+    assert result.outcome is ReplayOutcome.MISMATCH
+    assert [one.variant for one in result.missing_plans] == [1, 2]
+    assert result.plans_checked == 0
+
+
+def test_a_plan_named_twice_is_a_mismatch() -> None:
+    result = replay_export_report(_report(plans=(_plan(1), _plan(2), _plan(2))), HERE)
+
+    assert result.outcome is ReplayOutcome.MISMATCH
+    assert result.duplicate_plans == (PlanKey(content_hash=SOURCE, variant=2),)
+    assert (result.mismatches, result.missing_plans) == ((), ())
+
+
+def test_a_plan_for_a_variant_the_export_did_not_write_is_a_mismatch() -> None:
+    other = "12" * 32
+
+    result = replay_export_report(_report(plans=(_plan(1), _plan(2), _plan(1, other))), HERE)
+
+    assert result.outcome is ReplayOutcome.MISMATCH
+    assert result.unexpected_plans == (PlanKey(content_hash=other, variant=1),)
+
+
+def test_a_recipe_that_wrote_no_variants_replays_as_a_match_with_nothing_checked() -> None:
+    result = replay_export_report(_report(mapping=(), plans=()), HERE)
+
+    assert result.outcome is ReplayOutcome.MATCH
+    assert result.plans_checked == 0
+
+
+def test_a_recipe_hash_the_spec_does_not_produce_is_a_mismatch() -> None:
+    result = replay_export_report(_report(recipe_hash="0" * 64), HERE)
+
+    assert result.outcome is ReplayOutcome.MISMATCH
+    assert not result.recipe_hash_matches
+    assert result.mismatches == ()
+
+
+def test_another_codec_is_an_environment_difference_not_a_mismatch() -> None:
+    result = replay_export_report(_report(), HERE.model_copy(update={"pillow_version": "11.0.0"}))
+
+    assert result.outcome is ReplayOutcome.ENVIRONMENT_DIFFERS
+    assert result.mismatches == ()
+    assert result.environment == (
+        EnvironmentDifference(subject="pillow", recorded="12.0.0", current="11.0.0"),
+    )
+
+
+def test_another_or_a_missing_driver_is_an_environment_difference() -> None:
+    elsewhere = ExportEnvironment(
+        pillow_version="12.0.0",
+        drivers=(ExportDriver(step_kind="augment", name="drivers.Augment", version="2.0"),),
+    )
+
+    result = replay_export_report(_report(), elsewhere)
+
+    assert result.outcome is ReplayOutcome.ENVIRONMENT_DIFFERS
+    assert result.environment == (
+        EnvironmentDifference(
+            subject="driver:augment", recorded="drivers.Augment 1.0", current="drivers.Augment 2.0"
+        ),
+        EnvironmentDifference(subject="driver:resize", recorded="drivers.Resize 1.0", current=None),
+    )
+
+
+def test_a_mismatch_outranks_an_environment_difference_and_keeps_it() -> None:
+    report = _report(recipe_hash="0" * 64)
+
+    result = replay_export_report(report, HERE.model_copy(update={"pillow_version": "11.0.0"}))
+
+    assert result.outcome is ReplayOutcome.MISMATCH
+    assert [one.subject for one in result.environment] == ["pillow"]
+
+
+def test_a_legacy_report_or_one_without_a_recipe_has_nothing_to_replay() -> None:
+    legacy = replay_export_report(read_export_report(LEGACY), HERE)
+    bare = replay_export_report(_report().model_copy(update={"preprocessing": None}), HERE)
+
+    assert legacy.outcome is bare.outcome is ReplayOutcome.UNRECORDED
+    assert legacy.plans_checked == 0

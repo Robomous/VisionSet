@@ -13,6 +13,17 @@ nothing was being distributed. This is the first version that is.
 
 ### Added
 
+- **The export report records how each variant was made, and can be read back and replayed.**
+  `visionset-export-report.json` gains `report_version` (2; a report without it is version 1) and four lists in
+  `preprocessing`: `plans`, the plan of draws each written variant was transformed by; `sources`, the manifest asset
+  ids behind each source hash; `drivers`, the class and version of the driver that applied each step kind; and
+  `steps`, how many written images each recipe step was applied to and skipped, by reason. Every existing field is
+  written as before. The kernel's `read_export_report` reads both versions into one typed value and refuses a newer
+  one with `EXPORT_REPORT_VERSION_UNSUPPORTED` (anything else unreadable is `EXPORT_REPORT_UNREADABLE`), and
+  `replay_export_report` re-derives each recorded plan and answers `match`, `mismatch`, `environment_differs` (same
+  plans, another Pillow or driver version) or `unrecorded`; plans missing, repeated or naming an unwritten file are
+  a mismatch. The CLI's and MCP's export result carry `sources`, `drivers`, `steps` and a `plan_count`, with the
+  plans themselves only in the report file. The built-in drivers declare a `version` (#1247).
 - **Settings edits and deletes an open project.** Settings gains a Project group in its column with one entry per
   project open as a tab (`/settings/projects/:id`). **General** saves the name and description together with
   `PATCH /projects/{id}`, sending only what changed, with Cancel and the rename dialog's refusal text. **Delete

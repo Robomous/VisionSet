@@ -28,6 +28,7 @@ from typing import Final, assert_never
 from PIL import Image, ImageEnhance, ImageOps
 from PIL.JpegImagePlugin import get_sampling
 
+from visionset import __version__
 from visionset.kernel.domain import (
     AugmentOp,
     AugmentStep,
@@ -149,6 +150,7 @@ class PillowResizeDriver:
     """
 
     step_kinds: frozenset[str] = frozenset({"resize"})
+    version: str = __version__
 
     def apply(
         self,
@@ -229,6 +231,7 @@ class PillowAugmentDriver:
     """
 
     step_kinds: frozenset[str] = frozenset({"augment"})
+    version: str = __version__
     operations: frozenset[tuple[AugmentOp, int]] = frozenset(
         {
             (AugmentOp.HFLIP, 1),

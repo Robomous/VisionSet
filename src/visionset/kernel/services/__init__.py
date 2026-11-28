@@ -17,7 +17,11 @@ from visionset.kernel.services.ingest_service import IngestService
 from visionset.kernel.services.job_service import JobService
 from visionset.kernel.services.preprocessing_recipe_service import PreprocessingRecipeService
 from visionset.kernel.services.project_service import ProjectService
-from visionset.kernel.services.release_service import EXPORT_REPORT_FILENAME, ReleaseService
+from visionset.kernel.services.release_service import (
+    EXPORT_REPORT_FILENAME,
+    ReleaseService,
+    export_environment,
+)
 from visionset.kernel.services.schema_draft_service import SchemaDraftService
 from visionset.kernel.services.schema_service import SchemaService
 from visionset.kernel.services.source_service import SourceService
@@ -60,5 +64,6 @@ __all__ = [
     "TrackService",
     "VideoImportService",
     "WorkspaceService",
+    "export_environment",
     "resolve_workspace_root",
 ]

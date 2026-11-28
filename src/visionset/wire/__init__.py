@@ -1325,6 +1325,31 @@ def export_preprocessing(value: ExportPreprocessing) -> shapes.ExportPreprocessi
         "clipped_annotations": value.clipped_annotations,
         "augment_dropped_annotations": value.augment_dropped_annotations,
         "augment_clipped_annotations": value.augment_clipped_annotations,
+        "plan_count": len(value.plans),
+        "sources": [
+            {
+                "content_hash": one.content_hash,
+                "asset_ids": [str(asset_id) for asset_id in one.asset_ids],
+            }
+            for one in value.sources
+        ],
+        "drivers": [
+            {"step_kind": one.step_kind, "name": one.name, "version": one.version}
+            for one in value.drivers
+        ],
+        "steps": [
+            {
+                "index": one.index,
+                "kind": one.kind,
+                "name": one.name,
+                "version": one.version,
+                "applied": one.applied,
+                "skipped": [
+                    {"reason": skip.reason.value, "images": skip.images} for skip in one.skipped
+                ],
+            }
+            for one in value.steps
+        ],
     }
 
 

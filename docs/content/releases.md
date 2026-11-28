@@ -538,8 +538,10 @@ zero" true, and keeps exporting twice into one directory agreeing with itself.
 `ReleaseService.export(..., recipe=, recipe_name=, drivers=)` applies a [pre-processing
 recipe](preprocessing.md): every image is resized as the recipe says, and augmented variants of
 the train-fold images are written beside their sources as `<hash>-aug<k>`. The recipe is a
-value the export snapshots - the report carries the spec it ran with, its hash and the Pillow
-version - so editing or deleting the stored recipe afterwards changes nothing here. The narrowing
+value the export snapshots - the report carries the spec it ran with, its hash, the Pillow
+version, the drivers and every variant's plan (see
+[the report](preprocessing.md#naming-counting-and-the-report)) - so editing or deleting the
+stored recipe afterwards changes nothing here. The narrowing
 above runs first and the recipe runs over what is left, so a geometry the target drops can never
 make a step refuse; consent is asked before any transform. `check_export(..., recipe=)` refuses
 now what the export would refuse: `AugmentationRequiresSplit` for an augmenting recipe over a

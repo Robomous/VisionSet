@@ -16,7 +16,7 @@ tables the surfaces use, so it cannot drift from what they answer.
 The framework's own codes - `VALIDATION_ERROR`, `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `UNAUTHORIZED`
 and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md](api.md).
 
-128 codes, alphabetical.
+130 codes, alphabetical.
 
 | Code | Status | Meaning | Remedy | Retry with |
 | --- | --- | --- | --- | --- |
@@ -57,6 +57,8 @@ and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md
 | `EXPORT_DESTINATION_NOT_EMPTY` | 409 | The export directory already holds files, and the caller has not said that is fine. | Choose an empty --out, or re-run with --allow-non-empty to write beside what is there. | `allow_non_empty` |
 | `EXPORT_DESTINATION_REFUSED` | 422 | The directory an export was asked to write into cannot take one. |  |  |
 | `EXPORT_FORMAT_NOT_FOUND` | 404 | No exporter is registered under that format name. |  |  |
+| `EXPORT_REPORT_UNREADABLE` | 422 | The document handed over is not an export report this build can read. |  |  |
+| `EXPORT_REPORT_VERSION_UNSUPPORTED` | 422 | The export report names a report version newer than this build reads. |  |  |
 | `EXPORT_SOURCE_UNREADABLE` | 409 | A release names bytes an export cannot use: gone, or not decodable. |  |  |
 | `EXPORT_TARGET_CONFLICT` | 500 | Two installed exporters declare a target under one name. |  |  |
 | `EXPORT_TARGET_NOT_FOUND` | 404 | No installed exporter declares a target with that name. | A target names a trainer (see `visionset target list`); a file layout such as `yolo` is a format - use --format yolo. |  |

@@ -13,7 +13,7 @@ from tests.mcp._flow import BBOX, SCHEMA_CLASSES, call, error, open_batch, paylo
 from visionset import wire
 from visionset.formats._targets import self_target
 from visionset.formats.matrix import format_matrix
-from visionset.kernel.domain import GeometryType
+from visionset.kernel.domain import REPORT_VERSION, GeometryType
 from visionset.kernel.ports import ContentReader, Exporter
 from visionset.kernel.services import EXPORT_REPORT_FILENAME
 
@@ -892,4 +892,8 @@ def test_an_export_carries_the_report_it_was_consented_to(
     # …and the same document is on disk, which is what makes the answer readable
     # by whatever picks the directory up later.
     written = json.loads((dest / EXPORT_REPORT_FILENAME).read_text(encoding="utf-8"))
-    assert written == {**result["compatibility"], "preprocessing": result["preprocessing"]}
+    assert written == {
+        **result["compatibility"],
+        "preprocessing": result["preprocessing"],
+        "report_version": REPORT_VERSION,
+    }

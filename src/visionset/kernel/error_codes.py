@@ -76,6 +76,8 @@ ERROR_CODES: Final[Mapping[type[errors.VisionSetError], str]] = {
     errors.ExportDestinationNotEmpty: "EXPORT_DESTINATION_NOT_EMPTY",
     errors.ExportDestinationRefused: "EXPORT_DESTINATION_REFUSED",
     errors.ExportFormatNotFound: "EXPORT_FORMAT_NOT_FOUND",
+    errors.ExportReportUnreadable: "EXPORT_REPORT_UNREADABLE",
+    errors.ExportReportVersionUnsupported: "EXPORT_REPORT_VERSION_UNSUPPORTED",
     errors.ExportSourceUnreadable: "EXPORT_SOURCE_UNREADABLE",
     errors.ExportTargetConflict: "EXPORT_TARGET_CONFLICT",
     errors.ExportTargetNotFound: "EXPORT_TARGET_NOT_FOUND",
@@ -225,6 +227,11 @@ def error_detail(exc: BaseException) -> dict[str, Any] | None:
         # ``reason`` only. ``name`` is a path from a directory the operator
         # pointed at, and publishing it hands out server filesystem layout.
         return {"reason": exc.reason}
+    if isinstance(exc, errors.ExportReportVersionUnsupported):
+        return {
+            "report_version": exc.report_version,
+            "supported_version": exc.supported_version,
+        }
     if isinstance(exc, errors.LossyExportNotConsented) and isinstance(
         exc.compatibility, ExportCompatibility
     ):
