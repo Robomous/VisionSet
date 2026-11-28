@@ -192,6 +192,18 @@ function Held({ initial = null, onChange }: { readonly initial?: string | null; 
 
 // --- the heuristic ------------------------------------------------------------
 
+/** The band's Filter has the lens as its one property: it opens on the values and closes on a choice. */
+async function chooseLens(value: "all" | "open" | "in_dataset"): Promise<void> {
+  await userEvent.click(await screen.findByTestId("batches-filter-menu"));
+  await userEvent.click(await screen.findByTestId(`batches-lens-${value}`));
+}
+
+/** Unfold the name search from its icon, and hand back the field. */
+async function unfoldBatchesFilter(): Promise<HTMLElement> {
+  await userEvent.click(await screen.findByTestId("batches-filter-open"));
+  return screen.findByTestId("batches-filter");
+}
+
 describe("imbalanceNote", () => {
   const share = (name: string, annotations: number) => ({ label_class: name, annotations });
 
@@ -289,38 +301,63 @@ describe("the Overview panel", () => {
 
     await screen.findByTestId("overview-stats");
     expect(screen.getByTestId("kpi-images").textContent).toContain((1248).toLocaleString(undefined));
-    // The last card counts classes and draws them: the count beside its label,
-    // then the chart, whose readout says the largest class's figures. The
-    // schema version, the "no schema yet" line and the annotation total that
-    // this cell used to say are no longer on the Overview — the chart replaced
-    // them — so a project without a schema reads the same chart.
+    // The last card counts classes like every other card counts its thing: the
+    // number, then the largest class's share and the annotations they add up to.
+    // No chart in the cell — the distribution is its hover card's. The schema
+    // version and the "no schema yet" line are not the Overview's to say.
     const classes = screen.getByTestId("kpi-annotations");
     expect(classes.getAttribute("aria-label")).toBe("Classes");
-    expect(classes.querySelector("h3")?.textContent).toMatch(new RegExp(`^Classes${(3).toLocaleString(undefined)}`));
-    const readout = within(classes).getByTestId("class-readout");
-    expect(readout.textContent).toContain("68%");
-    expect(readout.textContent).toContain("dog");
-    expect(readout.textContent).toContain(`${(4372).toLocaleString(undefined)} on ${(900).toLocaleString(undefined)} assets`);
+    expect(classes.querySelector("h3")?.textContent).toMatch(/^Classes/);
+    expect(classes.textContent).toContain(`68% dog · ${(6431).toLocaleString(undefined)} annotations`);
+    expect(within(classes).queryByRole("img")).toBeNull();
+    expect(within(classes).queryByTestId("class-readout")).toBeNull();
     expect(classes.textContent).not.toContain("schema");
   });
 
-  it("draws the classes chart without a schema, rather than asking for one", async () => {
+  it("says the classes without a schema, rather than asking for one", async () => {
     readinessOf({ schema: false, stats: statsOf({ asset_count: 48 }) });
     renderWithData(<OverviewPanel projectId={PROJECT} />);
 
     await screen.findByTestId("overview-stats");
     const classes = screen.getByTestId("kpi-annotations");
-    expect(within(classes).getByRole("img")).not.toBeNull();
+    expect(classes.textContent).toContain("68% dog");
     expect(classes.textContent).not.toContain("no schema yet");
   });
 
-  it("ranks the chart's shares by count, largest first", async () => {
+  it("draws the distribution as a donut in the card's hover card, its shares ranked largest first", async () => {
     serve(statsOf());
     renderWithData(<OverviewPanel projectId={PROJECT} />);
 
     await screen.findByTestId("overview-stats");
-    const chart = within(screen.getByTestId("kpi-annotations")).getByRole("img");
-    expect(chart.getAttribute("aria-label")).toBe("dog 68%, person 24%, bicycle 8%");
+    expect(screen.queryByTestId("class-details")).toBeNull();
+    // The whole cell is the hover card's trigger; the click stays the door's.
+    await userEvent.hover(screen.getByTestId("kpi-annotations"));
+    const details = await screen.findByTestId("class-details", {}, { timeout: 2000 });
+    const donut = within(details).getByRole("img");
+    expect(donut.getAttribute("aria-label")).toBe("dog 68%, person 24%, bicycle 8%");
+    expect(within(details).getAllByTestId("class-donut-row").map((row) => row.textContent)).toEqual(["dog68%", "person24%", "bicycle8%"]);
+    // Concentration, said under it: dog and person make 80%.
+    expect(within(details).getByTestId("class-donut-said").textContent).toBe(`2 classes of ${(3).toLocaleString(undefined)} make 80% of annotations`);
+  });
+
+  it("folds every class past the five largest into one part of the donut", async () => {
+    const names = ["dog", "person", "bicycle", "car", "bus", "truck", "boat", "bird"];
+    serve(
+      statsOf({
+        class_count: names.length,
+        annotation_count: names.reduce((sum, _, i) => sum + (80 - i * 10), 0),
+        classes: names.map((label_class, i) => ({ label_class, annotations: 80 - i * 10, assets: 10 })),
+      }),
+    );
+    renderWithData(<OverviewPanel projectId={PROJECT} />);
+
+    await screen.findByTestId("overview-stats");
+    await userEvent.hover(screen.getByTestId("kpi-annotations"));
+    const details = await screen.findByTestId("class-details", {}, { timeout: 2000 });
+    const rows = within(details).getAllByTestId("class-donut-row").map((row) => row.textContent ?? "");
+    expect(rows).toHaveLength(6);
+    expect(rows.slice(0, 5).map((row) => row.replace(/\d+%$/, ""))).toEqual(["dog", "person", "bicycle", "car", "bus"]);
+    expect(rows[5]).toMatch(/^\+3 more/);
   });
 
   it("warns that classes are thin, and says the imbalance note, when the distribution earns one", async () => {
@@ -349,6 +386,7 @@ describe("the Overview panel", () => {
   it("shows no imbalance note when the distribution is even", async () => {
     serve(
       statsOf({
+        annotation_count: 300,
         classes: [
           { label_class: "dog", annotations: 100, assets: 10 },
           { label_class: "person", annotations: 100, assets: 10 },
@@ -359,7 +397,7 @@ describe("the Overview panel", () => {
     renderWithData(<OverviewPanel projectId={PROJECT} />);
 
     await screen.findByTestId("overview-stats");
-    expect(within(screen.getByTestId("kpi-annotations")).getByRole("img")).not.toBeNull();
+    expect(screen.getByTestId("kpi-annotations").textContent).toContain("33% dog");
     expect(screen.queryByTestId("classes-thin")).toBeNull();
     expect(screen.queryByTestId("imbalance-note")).toBeNull();
   });
@@ -370,8 +408,9 @@ describe("the Overview panel", () => {
     renderWithData(<OverviewPanel projectId={PROJECT} onIngest={ingest} />);
 
     const empty = await screen.findByTestId("overview-empty");
-    // An invitation, not an apology.
-    expect(empty.textContent).toContain("No images yet");
+    // An invitation, not an apology: the way in, its first step open.
+    expect(empty.textContent).toContain("Get this project ready");
+    expect(empty.querySelector('[data-step="images"]')?.getAttribute("data-standing")).toBe("current");
     expect(screen.getByTestId("overview-ingest").textContent).toBe("Add images");
     expect(empty.textContent).not.toContain("Nothing here yet");
     expect(empty.textContent).not.toContain("Ingest");
@@ -397,11 +436,10 @@ describe("the Overview panel", () => {
     expect(screen.queryByTestId("overview-empty")).toBeNull();
     await waitFor(() => expect(screen.getByTestId("kpi-annotated").textContent).toContain("0 of 40 assets"));
     expect(screen.getByTestId("kpi-annotated").textContent).toContain("0%");
-    // The classes chart says so in words, rather than drawing an empty bar.
+    // The Classes card says so in words.
     const classes = screen.getByTestId("kpi-annotations");
-    expect(classes.textContent).toContain("No annotations yet.");
+    expect(classes.textContent).toContain("No annotations yet");
     expect(within(classes).queryByRole("img")).toBeNull();
-    expect(within(classes).queryByTestId("class-readout")).toBeNull();
   });
 
   describe("the cards", () => {
@@ -636,7 +674,8 @@ describe("the first-run invitation", () => {
 
     const region = await screen.findByTestId("first-run");
     expect(region.dataset.invitation).toBe("ingest-first");
-    expect(region.textContent).toContain("Add your first images");
+    expect(region.textContent).toContain("Add images");
+    expect(region.textContent).toContain("0 of 3 done");
     // One filled button: the invitation's Add images, the page's only one — an
     // empty Overview has no batches band and the bar draws none here — and the
     // classes CTA is gone: three voices became one.
@@ -710,10 +749,10 @@ describe("the first-run invitation", () => {
     expect(filledButtons()).toHaveLength(0);
   });
 
-  it("is retired outright: no checklist, no dismissal, on any state", async () => {
-    // There is no four-station onboarding strip and no per-project dismissal.
-    // Asserted on the state that would render step one, which is
-    // where a survivor would show up first.
+  it("is retired outright: no second checklist, no dismissal, on any state", async () => {
+    // The steps are the invitation itself; there is no onboarding strip beside
+    // it and no per-project dismissal. Asserted on the state that renders step
+    // one, which is where a survivor would show up first.
     readinessOf({ schema: false, stats: empty });
     renderWithData(<OverviewPanel projectId={PROJECT} onOpenSchema={vi.fn()} />);
 
@@ -1604,7 +1643,7 @@ describe("the batches panel", () => {
       trio();
       renderWithData(<OverviewPanel projectId={PROJECT} />);
 
-      await userEvent.click(within(await screen.findByTestId("batches-lens")).getByRole("radio", { name: "Open" }));
+      await chooseLens("open");
       const sheet = await openPanelOf("Suburbs");
       // Downtown is wholly in the dataset, so the Open view leaves it out.
       expect(sheet.textContent).toContain("Batch 1 of 2");
@@ -2376,15 +2415,17 @@ describe("the batches panel", () => {
       renderWithData(<OverviewPanel projectId={PROJECT} />);
 
       await screen.findByTestId("overview-batches");
+      expect(screen.queryByTestId("batches-filter")).toBeNull();
       await userEvent.keyboard("/");
-      expect(document.activeElement).toBe(screen.getByTestId("batches-filter"));
+      // The shortcut unfolds the field out of its icon and puts the caret in it.
+      await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("batches-filter")));
     });
 
     it("types a slash into the filter rather than stealing it back", async () => {
       trio();
       renderWithData(<OverviewPanel projectId={PROJECT} />);
 
-      await userEvent.click(await screen.findByTestId("batches-filter"));
+      await unfoldBatchesFilter();
       await userEvent.keyboard("a/b");
       expect((screen.getByTestId("batches-filter") as HTMLInputElement).value).toBe("a/b");
     });
@@ -2399,10 +2440,15 @@ describe("the batches panel", () => {
       document.body.append(dialog);
       try {
         await userEvent.keyboard("/");
-        expect(document.activeElement).not.toBe(screen.getByTestId("batches-filter"));
+        // Nothing unfolds: the field is still folded into its icon.
+        expect(screen.queryByTestId("batches-filter")).toBeNull();
+        expect(screen.getByTestId("batches-filter-open")).toBeTruthy();
       } finally {
         dialog.remove();
       }
+      // With the dialog gone the same key opens it again.
+      await userEvent.keyboard("/");
+      await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("batches-filter")));
     });
   });
 
@@ -2411,7 +2457,7 @@ describe("the batches panel", () => {
       trio();
       renderWithData(<OverviewPanel projectId={PROJECT} />);
 
-      const filter = await screen.findByTestId("batches-filter");
+      const filter = await unfoldBatchesFilter();
       await userEvent.type(filter, "ar");
       const panel = screen.getByTestId("overview-batches");
       expect(panel.querySelectorAll("tbody tr")).toHaveLength(1);
@@ -2430,11 +2476,18 @@ describe("the batches panel", () => {
       const rows = async (): Promise<(string | null)[]> => rowOrder(await screen.findByTestId("overview-batches"));
       expect(await rows()).toHaveLength(3);
 
-      await userEvent.click(within(screen.getByTestId("batches-lens")).getByRole("radio", { name: "In dataset" }));
+      await chooseLens("in_dataset");
       expect(await rows()).toEqual(["overview-batch-Downtown"]);
+      // A lens narrows, and says so: the tool carries a count of one.
+      expect(screen.getByTestId("batches-filter-menu").getAttribute("aria-label")).toBe("Filter, 1 applied");
 
-      await userEvent.click(within(screen.getByTestId("batches-lens")).getByRole("radio", { name: "Open" }));
+      await chooseLens("open");
       expect(await rows()).toEqual(["overview-batch-Suburbs", "overview-batch-Harbor"]);
+
+      // All is the whole list again, and nothing applies.
+      await chooseLens("all");
+      expect(await rows()).toHaveLength(3);
+      expect(screen.queryByTestId("tool-count")).toBeNull();
     });
   });
 
@@ -2475,7 +2528,7 @@ describe("the batches panel", () => {
       expect(screen.getByTestId("table-pager-next").getAttribute("aria-disabled")).toBe("true");
 
       // A filter starts over at the first page; six matches fit on it, and the footer stays to count them.
-      await userEvent.type(screen.getByTestId("batches-filter"), "b-2");
+      await userEvent.type(await unfoldBatchesFilter(), "b-2");
       expect(names(panel)).toEqual(["b-20", "b-21", "b-22", "b-23", "b-24", "b-25"]);
       expect(screen.getByTestId("table-footer")).not.toBeNull();
       expect(screen.getByTestId("table-pager-page").textContent).toBe("Page 1 of 1");
@@ -2490,7 +2543,7 @@ describe("the batches panel", () => {
 
       await userEvent.click(screen.getByTestId("table-pager-next"));
       expect(screen.getByTestId("table-pager-page").textContent).toBe("Page 2 of 3");
-      await userEvent.click(within(screen.getByTestId("batches-lens")).getByRole("radio", { name: "Open" }));
+      await chooseLens("open");
       expect(screen.getByTestId("table-pager-page").textContent).toBe("Page 1 of 3");
     });
 
@@ -2585,6 +2638,7 @@ describe("the batches panel", () => {
     const none = await screen.findByTestId("batches-none");
     expect(none.textContent).toContain("No batches yet. Adding images creates the first one");
     expect(screen.queryByTestId("batches-filter")).toBeNull();
+    expect(screen.queryByTestId("batches-filter-open")).toBeNull();
     // Add images lives in the project toolbar alone, so the empty panel draws none.
     expect(none.querySelector("button")).toBeNull();
   });
@@ -2905,15 +2959,20 @@ describe("the batches panel's tool row", () => {
     const panel = await screen.findByTestId("overview-batches");
     return [...panel.querySelectorAll("[data-testid]")]
       .map((node) => node.getAttribute("data-testid"))
-      .filter((id) => id === "go-ingest" || id === "project-prelabel" || id === "batches-lens" || id === "batches-filter");
+      .filter((id) => id === "go-ingest" || id === "project-prelabel" || id === "batches-filter-open" || id === "batches-filter-menu");
   }
 
-  it("offers Auto-label, then the view switch and filter, then Add images last", async () => {
+  it("offers the search and filter, then Auto-label, then Add images last", async () => {
     readinessOf({ stats: statsOf({ asset_count: 48 }), batches: [open()] });
     renderWithData(<OverviewPanel projectId={PROJECT} onIngest={vi.fn()} />);
 
-    await waitFor(async () => expect(await toolIds()).toEqual(["project-prelabel", "batches-lens", "batches-filter", "go-ingest"]));
-    expect(within(screen.getByTestId("overview-batches")).getByTestId("go-ingest").dataset.variant).toBe("ghost");
+    await waitFor(async () => expect(await toolIds()).toEqual(["batches-filter-open", "batches-filter-menu", "project-prelabel", "go-ingest"]));
+    const panel = screen.getByTestId("overview-batches");
+    expect(within(panel).getByTestId("go-ingest").dataset.variant).toBe("ghost");
+    // Add images follows the hairline, in the band's action group after the tools.
+    const tools = within(panel).getByRole("group", { name: "View the batches" });
+    expect(tools.contains(within(panel).getByTestId("project-prelabel"))).toBe(true);
+    expect(tools.contains(within(panel).getByTestId("go-ingest"))).toBe(false);
   });
 
   it("draws no Add images in the band without an ingest to go to", async () => {
@@ -2929,8 +2988,8 @@ describe("the batches panel's tool row", () => {
     renderWithData(<OverviewPanel projectId={PROJECT} onIngest={vi.fn()} />);
 
     await screen.findByTestId("batches-none");
-    expect(screen.queryByTestId("batches-lens")).toBeNull();
-    expect(screen.queryByTestId("batches-filter")).toBeNull();
+    expect(screen.queryByTestId("batches-filter-menu")).toBeNull();
+    expect(screen.queryByTestId("batches-filter-open")).toBeNull();
     expect(screen.queryByTestId("project-prelabel")).toBeNull();
     expect(within(screen.getByTestId("overview-batches")).getByTestId("go-ingest")).toBeTruthy();
   });
@@ -3272,3 +3331,68 @@ function batchOf(over: Record<string, unknown> = {}): Record<string, unknown> {
     ...over,
   };
 }
+
+describe("the way in, as steps", () => {
+  const empty = statsOf({ asset_count: 0, annotated_asset_count: 0, annotation_count: 0, annotated_pct: 0, classes: [] });
+  const standing = (step: string): string | null | undefined => document.querySelector(`[data-step="${step}"]`)?.getAttribute("data-standing");
+
+  it("opens Add images, offers classes any time, and only says when labelling opens", async () => {
+    readinessOf({ schema: false, stats: empty });
+    renderWithData(<OverviewPanel projectId={PROJECT} onOpenSchema={vi.fn()} onIngest={vi.fn()} />);
+
+    await screen.findByTestId("first-run-steps");
+    expect(standing("images")).toBe("current");
+    expect(standing("classes")).toBe("open");
+    expect(standing("label")).toBe("later");
+    // Labelling has nothing to press until a batch is approved.
+    const label = document.querySelector('[data-step="label"]')!;
+    expect(label.querySelectorAll("button")).toHaveLength(0);
+    expect(label.textContent).toContain("Opens once a batch of images is approved");
+  });
+
+  it("counts the project's classes as a step done, named, with a way to edit them", async () => {
+    readinessOf({ stats: empty });
+    const schema = vi.fn();
+    const classes = [
+      { name: "car", geometries: ["bbox"], color: null, attributes: [] },
+      { name: "person", geometries: ["bbox"], color: null, attributes: [] },
+    ] as unknown as Parameters<typeof OverviewPanel>[0]["classes"];
+    renderWithData(<OverviewPanel projectId={PROJECT} classes={classes} onOpenSchema={schema} onIngest={vi.fn()} />);
+
+    await screen.findByTestId("first-run-steps");
+    expect(standing("classes")).toBe("done");
+    const step = document.querySelector('[data-step="classes"]')!;
+    expect(step.textContent).toContain("2 classes defined");
+    expect(step.textContent).toContain("car, person.");
+    expect(screen.getByTestId("first-run").textContent).toContain("1 of 3 done");
+    await userEvent.click(screen.getByTestId("first-run-edit-classes"));
+    expect(schema).toHaveBeenCalledOnce();
+  });
+
+  it("lights a step's card in the diagram while the pointer is on its row", async () => {
+    readinessOf({ schema: false, stats: empty });
+    renderWithData(<OverviewPanel projectId={PROJECT} onOpenSchema={vi.fn()} onIngest={vi.fn()} />);
+
+    await screen.findByTestId("first-run-flow");
+    const card = (stage: string): Element => document.querySelector(`[data-stage="${stage}"]`)!;
+    // At rest, the step you are on.
+    expect(card("images").hasAttribute("data-lit")).toBe(true);
+    await userEvent.hover(document.querySelector('[data-step="label"]')!);
+    expect(card("label").hasAttribute("data-lit")).toBe(true);
+    expect(card("images").hasAttribute("data-lit")).toBe(false);
+  });
+
+  it("lets a card's name do its step, and leaves it a name where the host has nowhere to send anybody", async () => {
+    readinessOf({ schema: false, stats: empty });
+    const ingest = vi.fn();
+    renderWithData(<OverviewPanel projectId={PROJECT} onIngest={ingest} />);
+
+    await screen.findByTestId("first-run-flow");
+    const images = screen.getByRole("group", { name: "Images" });
+    await userEvent.click(within(images).getByRole("button", { name: /Images/ }));
+    expect(ingest).toHaveBeenCalledOnce();
+    // No onOpenSchema: the classes card's name is not a button, and the step offers nothing.
+    expect(within(screen.getByRole("group", { name: "Classes" })).queryByRole("button", { name: /^2/ })).toBeNull();
+    expect(screen.queryByTestId("first-run-alt")).toBeNull();
+  });
+});
