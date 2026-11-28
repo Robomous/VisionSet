@@ -354,6 +354,13 @@ class OverrideTest(LaunchTestCase):
         self.refused()
         self.assertIn("not a regular file", self.said)
 
+    def test_an_override_made_writable_after_discovery_is_refused(self) -> None:
+        probes = Probes({2: lambda: self.override.chmod(0o757)})
+        self.assertEqual(self.launch(run=probes), launch.EXIT_BAD_OVERRIDE)
+        self.assertEqual(len(probes.calls), 2)
+        self.assertEqual(self.spawned.calls, [])
+        self.assertIn("writable by every user", self.said)
+
     def test_a_failing_override_is_not_replaced_by_another_candidate(self) -> None:
         write_stub(self.user_bin / "visionset")
         self.override.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
