@@ -51,6 +51,7 @@ from uuid import uuid4
 
 from PIL import Image
 
+from visionset.kernel.domain import RecipeSpec
 from visionset.kernel.services import TokenService, WorkspaceService
 
 #: Where the example puts its workspace unless told otherwise. Under
@@ -530,7 +531,9 @@ def _walk(client: Client, base_url: str, downloads: Path) -> Summary:
         names = opened.namelist()
     recipe_hash = report["preprocessing"]["recipe_hash"]
     assert recipe_hash == settled_recipe["result"]["recipe_hash"], report["preprocessing"]
-    assert report["preprocessing"]["spec"] == recipe["spec"], report["preprocessing"]
+    assert RecipeSpec.model_validate(report["preprocessing"]["spec"]) == RecipeSpec.model_validate(
+        recipe["spec"]
+    ), report["preprocessing"]
     augmented_label = next(
         name for name in names if name.startswith("labels/train/") and name.endswith("-aug1.txt")
     )
