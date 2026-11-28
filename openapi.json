@@ -1161,7 +1161,7 @@
       },
       "AugmentStepBody": {
         "additionalProperties": false,
-        "description": "One augmentation applied when generating variants.\n\n`amount` bounds the brightness and contrast factors, drawn uniformly from\n`[1 - amount, 1 + amount]`, and means nothing to `hflip` or `rot90`.\n`version` names the registered version of `op` the step runs, and `params`\nthe parameters that version declares beyond `amount`, as\n`GET /augmentation-operations` lists them. An unregistered version or an\nundeclared or out-of-range parameter is refused.",
+        "description": "One augmentation applied when generating variants.\n\n`amount` bounds the brightness and contrast factors, drawn uniformly from\n`[1 - amount, 1 + amount]`, and means nothing to any other op.\n`version` names the registered version of `op` the step runs, and `params`\nthe parameters that version declares beyond `amount`, as\n`GET /augmentation-operations` lists them. An unregistered version or an\nundeclared or out-of-range parameter is refused.",
         "properties": {
           "amount": {
             "default": 0.2,
@@ -6137,7 +6137,7 @@
       },
       "PreprocessingPreviewBody": {
         "additionalProperties": false,
-        "description": "One asset to render through a spec, and which variant of it.\n\n`variant` 0 is the base image; `1` to `spec.variants_per_asset` are the\naugmented outputs. A variant the spec does not make is refused.\n\nWhen `showcase` is true the variant's draws are fixed \u2014 hflip mirrors,\nrot90 makes one quarter turn, brightness and contrast use the full\n`amount` \u2014 so the image shows the step at its declared strength rather\nthan one seeded draw; exports never use it.",
+        "description": "One asset to render through a spec, and which variant of it.\n\n`variant` 0 is the base image; `1` to `spec.variants_per_asset` are the\naugmented outputs. A variant the spec does not make is refused.\n\nWhen `showcase` is true the variant's draws are fixed \u2014 hflip and vflip\nmirror, rot90 makes one quarter turn, rotate turns `max_degrees`\ncounter-clockwise, brightness and contrast use the full `amount` \u2014 so the\nimage shows the step at its declared strength rather than one seeded\ndraw; exports never use it.",
         "properties": {
           "asset_id": {
             "format": "uuid",
