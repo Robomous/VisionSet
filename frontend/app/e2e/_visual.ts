@@ -318,6 +318,31 @@ function annotations(options: VisualOptions): Wire["AnnotationPage"] {
 
 /* ------------------------------------------------------------------ the server */
 
+/** Tracking on with a token and a CA bundle, so every fact the Integrations card can draw is drawn. */
+function workspaceSettings(): Wire["WorkspaceSettingsOut"] {
+  return {
+    version: "0.0.0-visual",
+    tracking: {
+      enabled: true,
+      experiment: "visionset",
+      server: { scheme: "https", host: "mlflow.example", port: 5000 },
+      auth: "token",
+      ca_bundle_configured: true,
+      client_certificate_configured: false,
+      client_installed: true,
+      problem: null,
+    },
+    executor: {
+      variables: [
+        { name: "VISIONSET_JOB_WORKERS", value: 1, default: 1 },
+        { name: "VISIONSET_JOB_POLL_INTERVAL_S", value: 1, default: 1 },
+        { name: "VISIONSET_JOB_PROGRESS_MIN_INTERVAL_S", value: 0.5, default: 0.5 },
+      ],
+      problem: null,
+    },
+  };
+}
+
 /**
  * Answers every request the reference surfaces make.
  *
@@ -334,6 +359,7 @@ export async function serveVisualApi(page: Page, options: VisualOptions = {}): P
     if (path === "/session") return route.fulfill({ json: { issued: false } });
     if (path === "/geometries") return route.fulfill({ json: geometryPage() });
     if (path === "/health") return route.fulfill({ json: { status: "ok", version: "0.0.0-visual" } });
+    if (path === "/settings") return route.fulfill({ json: workspaceSettings() });
 
     if (path === "/home") {
       return route.fulfill({

@@ -13,6 +13,14 @@ nothing was being distributed. This is the first version that is.
 
 ### Added
 
+- **Settings shows the workspace's integrations and job executor, read-only.** Settings gains a Workspace group in
+  its column: **Integrations** (`/settings/integrations`) draws the MLflow tracking status from `GET /settings`
+  (enabled, tracking server as scheme, host and port, experiment, authentication mode, whether a CA bundle and client
+  certificate are configured, whether the client is installed, and the refusal a run would meet), with a note that a
+  change takes a restart and a link to the tracking guide, plus a card that counts model connections and links to
+  Models. **Server** (`/settings/server`) lists the job executor's variables beside their defaults. Neither section
+  accepts a value or shows a secret. `SettingsScreen` now takes `onOpenModels` (and optionally `modelsHref`) from
+  its host (#1286).
 - **The theme moved into Settings, beside two browser resets.** Settings > Appearance (`/settings/appearance`, now
   the page's first section) offers System, Light and Dark as radio tiles with a small preview of each, and the rail's
   theme menu is gone. The stored choice (`visionset.prefs.theme`), `startTheme`, `setThemePreference` and the

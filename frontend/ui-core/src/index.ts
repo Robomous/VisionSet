@@ -227,7 +227,9 @@ export { SettingsScreen, type SettingsScreenProps } from "./screens/SettingsScre
 export {
   DEFAULT_SETTINGS_SECTION,
   isSettingsSection,
+  SETTINGS_NAV_GROUPS,
   SETTINGS_SECTIONS,
+  type SettingsNavGroup,
   type SettingsSection,
 } from "./screens/settingsSections.js";
 export { ApproveDialog, BatchProgressBar } from "./screens/BatchLifecycle.js";

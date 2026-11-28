@@ -21,6 +21,10 @@ section or nav entry, or changes an entry point updates this block in the same p
                                    segments in a column beside the page's groups:
     appearance                       Appearance — the theme: System, Light or Dark (this browser)
     browser                          This browser — Reset layout and Show dismissed tips again
+                                     under the column's Workspace label:
+    integrations                     Integrations — MLflow tracking status (GET /settings) and a
+                                     link to Models, read-only
+    server                           Server — the job executor's variables and defaults, read-only
     about                            About — the version the server reports (GET /health)
 /projects/:id                      → redirects to /projects/:id/overview
 /projects/:id/<section>            Project — sections as path segments, drawn as a section
@@ -362,7 +366,9 @@ instead, so the Overview never loses its way to it.
   redirects to the first section with `replace`, as a bare project URL does; the entry is
   current (`aria-current="page"`) on `/settings` and every path under it. A section joins the
   page's column only when it has content, so the page never links to an empty one; an
-  unknown section segment is a 404. The sections today are Appearance, This browser and About.
+  unknown section segment is a 404. The sections today are Appearance and This browser, then
+  Integrations, Server and About under a Workspace label, so a workspace fact is never read as a
+  preference this browser keeps.
 - **The rail collapses and expands**: 48px collapsed (`--spacing-rail`, the default), 208px
   expanded (`--spacing-rail-expanded`), toggled with ⌘B / Ctrl+B or from the rail's top row,
   and remembered per browser (`app/src/shell/railState.ts`). Collapsed, the mark is the

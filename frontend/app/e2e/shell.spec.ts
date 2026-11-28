@@ -45,6 +45,33 @@ async function serveApi(page: Page, { session = false } = {}): Promise<void> {
   await page.route("**/api/health", (route) =>
     route.fulfill({ status: 200, json: { status: "ok", version: "0.0.0-e2e" } }),
   );
+  // Integrations and Server read the tracking status and the executor's values here.
+  await page.route("**/api/settings", (route) =>
+    route.fulfill({
+      status: 200,
+      json: {
+        version: "0.0.0-e2e",
+        tracking: {
+          enabled: true,
+          experiment: "visionset-e2e",
+          server: { scheme: "http", host: "mlflow", port: 5000 },
+          auth: "basic",
+          ca_bundle_configured: false,
+          client_certificate_configured: false,
+          client_installed: true,
+          problem: null,
+        },
+        executor: {
+          variables: [
+            { name: "VISIONSET_JOB_WORKERS", value: 1, default: 1 },
+            { name: "VISIONSET_JOB_POLL_INTERVAL_S", value: 1, default: 1 },
+            { name: "VISIONSET_JOB_PROGRESS_MIN_INTERVAL_S", value: 0.5, default: 0.5 },
+          ],
+          problem: null,
+        },
+      } satisfies Wire["WorkspaceSettingsOut"],
+    }),
+  );
   await page.route("**/api/inference/**", (route) =>
     route.fulfill({ status: 200, json: { items: [], total: 0 } satisfies Wire["ConnectionPage"] }),
   );
@@ -576,6 +603,31 @@ test("the stored theme is on the page before any module runs", async ({ page }) 
   await page.goto("/");
   expect(await isDark(page)).toBe(true);
   await expect(page.getByTestId("app-rail")).toHaveCount(0);
+});
+
+test("Settings > Integrations and Server show the workspace's facts, read-only", async ({ page }) => {
+  await signIn(page);
+  await page.getByTestId("rail-settings").click();
+  const workspace = page.getByRole("navigation", { name: "Settings sections" }).getByRole("group", { name: "Workspace" });
+  await expect(workspace.getByRole("link")).toHaveText(["Integrations", "Server", "About"]);
+
+  await workspace.getByRole("link", { name: "Integrations" }).click();
+  await expect(page).toHaveURL(/\/settings\/integrations$/);
+  const tracking = page.getByRole("region", { name: "MLflow tracking" });
+  await expect(tracking.getByTestId("settings-tracking-state")).toHaveText("Enabled");
+  await expect(tracking.getByTestId("settings-tracking-server")).toHaveText("http://mlflow:5000");
+  await expect(tracking.getByTestId("settings-tracking-auth")).toHaveText("Username and password, configured");
+  await expect(tracking.getByRole("textbox")).toHaveCount(0);
+  await expect(page.getByTestId("settings-models-count")).toHaveText("0 connections");
+
+  await workspace.getByRole("link", { name: "Server" }).click();
+  await expect(page).toHaveURL(/\/settings\/server$/);
+  await expect(page.getByTestId("settings-executor-VISIONSET_JOB_WORKERS")).toContainText("1 · default");
+
+  await workspace.getByRole("link", { name: "Integrations" }).click();
+  await page.getByRole("link", { name: "Open Models" }).click();
+  await expect(page).toHaveURL(/\/models$/);
+  await expect(page.getByTestId("rail-models")).toHaveAttribute("aria-current", "page");
 });
 
 test("This browser's resets clear their own preferences and keep the rest", async ({ page }) => {

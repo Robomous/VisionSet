@@ -173,6 +173,14 @@ an enumeration for the rest. With tracking off, `MLFLOW_TRACKING_URI` and the ot
 variables are not read at all, the same rule a run follows. A test asserts that a configured
 token, password and URI credentials appear in none of the three outputs.
 
+**In the browser**, Settings > Integrations (`/settings/integrations`) draws the same object as a
+read-only card: whether tracking is on, the tracking server as `scheme://host:port`, the experiment,
+which authentication mode is configured, whether a CA bundle and a client certificate are
+configured, whether the client is installed, and `problem` when there is one. It has no field to
+type into, says that a change takes a restart, and links back to this page. With tracking off it
+shows only whether the client is installed, because nothing else is read. Settings > Server shows
+the job executor's values from the same document.
+
 ## When the server is down
 
 Once tracking has started, delivery is best-effort. A server that is down, slow or refusing

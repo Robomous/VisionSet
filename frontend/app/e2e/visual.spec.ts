@@ -23,7 +23,8 @@
  *   each theme's own ramp, its cuboid the class colour and its surround `stage`.
  * - **Settings** is the rail's bottom group with an entry current, beside the
  *   page's section navigation and the Appearance card, whose theme previews
- *   draw both themes on either page.
+ *   draw both themes on either page. Its Integrations section is the read-only
+ *   fact card: a status badge, monospace values, and a footer note.
  *
  * Home, Batches, Dataset and Ingest are covered by behavioural specs and
  * add no design-system vocabulary these do not already hold. A baseline that
@@ -71,6 +72,16 @@ test.describe("the Settings page", () => {
       await readyForCapture(page);
       // The window: the rail's current entry is half of what this reference is for.
       await expect(page).toHaveScreenshot(`settings-desktop-${theme}.png`);
+    });
+
+    test(`Settings > Integrations, desktop, ${theme}`, async ({ page }) => {
+      await page.setViewportSize(DESKTOP);
+      await openVisual(page, "/settings/integrations");
+      await expect(page.getByTestId("settings-tracking-server")).toBeVisible();
+      await expect(page.getByTestId("settings-models-count")).toContainText("connection");
+      if (theme === "dark") await useDark(page);
+      await readyForCapture(page);
+      await expect(page.getByTestId("settings-screen")).toHaveScreenshot(`settings-integrations-desktop-${theme}.png`);
     });
   }
 });

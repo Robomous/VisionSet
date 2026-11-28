@@ -22,7 +22,7 @@ annotation, promotion, publication, verification, and export.
 | `/projects`, `/projects/:id/overview\|images\|schema\|dataset` | Projects, Overview, Assets, Classes, and Dataset | yes |
 | `/projects/:id/batches`, `/projects/:id/batches/:batchId`, `/projects/:id/ingest` | Redirects to Overview, opening the batch panel or Add images dialog where applicable | yes |
 | `/models` | model connections, workspace-scoped; `/inference` redirects here | yes |
-| `/settings/appearance\|browser\|about`; `/settings` redirects to the first section | the workspace's Settings page; an unknown section is a 404 | yes |
+| `/settings/appearance\|browser\|integrations\|server\|about`; `/settings` redirects to the first section | the workspace's Settings page; an unknown section is a 404 | yes |
 | `/jobs/:jobId` (`?asset=<id>`) | the annotation page, outside the shell: the whole viewport, no main rail | yes |
 | `/demo` | the annotator showcase (`?scene=bench` for #49's benchmark) | **no** |
 | `/styleguide` | the rendered design system | **no** |
@@ -2344,6 +2344,32 @@ The key families are named once in `data/prefs.ts` (`PANEL_WIDTH_PREF_PREFIX`,
 those names, so a reset cannot drift from what it resets. Neither touches the theme, the
 rail's state, the open-project tabs, or the annotator's per-project preferred connection
 and suggest target: those are choices made where they take effect, not leftovers.
+
+### What the workspace runs with: Integrations and Server
+
+The page's column puts Integrations, Server and About under a **Workspace** label, apart
+from the two sections kept in this browser. Integrations and Server read `GET /settings`
+(`useWorkspaceSettings`), the object `visionset settings --json` and the MCP tool publish
+too, and show it as facts: nothing on either section is an input, and each card's footer
+says that the values come from the environment the server started with, so a change takes
+a restart. A loading read draws skeleton rows and a failed one the error state, as every
+other read does.
+
+- **MLflow tracking** (Integrations) shows an *Enabled* or *Off* badge beside the scope,
+  then the tracking server as `scheme://host:port` (or the scheme and "local store" when
+  the URI names no host), the experiment, the authentication mode ("Token,
+  configured"), whether a CA bundle and a client certificate are configured, and whether
+  the client is installed. A `problem` is a warning above the facts, worded as the server
+  words it. With tracking off, only the client row is drawn, because nothing else is read.
+  The footer links to the tracking guide. What the status may carry, and why it never
+  carries a secret, is [tracking.md](tracking.md#reading-the-status).
+- **Models and connections** (Integrations) holds no copy of the connection form. It
+  counts the connections the Models page's own read returns, with how many are not set up
+  (`setup_state`), and links to `/models`; the host spells that URL as `modelsHref` and
+  navigates through `onOpenModels`.
+- **Job executor** (Server) lists each `VISIONSET_JOB_*` variable under a short label,
+  with its value here, its default, and the variable's name. When the server refuses a
+  value, the values are withheld and the refusal is shown instead.
 
 ## The 401 is handled once
 
