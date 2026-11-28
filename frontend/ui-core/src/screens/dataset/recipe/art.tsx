@@ -115,13 +115,15 @@ export function ArtStage({ caption, className, children }: { readonly caption: s
 function result(op: AugmentOp): string {
   if (op === "hflip") return "scale(-1, 1)";
   if (op === "rot90") return "rotate(90deg)";
+  if (op === "vflip") return "scale(1, -1)";
+  if (op === "rotate") return "rotate(-15deg)";
   return "scale(1)";
 }
 
 /**
  * The original, an arrow, and what the augmentation makes of it, drawn to the
- * edges of a 120 × 48 box so a card holds no empty margin around it. Flip's
- * result carries its mirror line, Rotate's arrow turns; brightness makes two — one darker, one
+ * edges of a 120 × 48 box so a card holds no empty margin around it. Each
+ * flip's result carries its mirror line, a turn's arrow turns; brightness makes two — one darker, one
  * lighter — as far apart as its amount reaches.
  */
 export function OpArt({ op, amount = 0.2, className }: { readonly op: AugmentOp; readonly amount?: number; readonly className?: string }): JSX.Element {
@@ -134,7 +136,7 @@ export function OpArt({ op, amount = 0.2, className }: { readonly op: AugmentOp;
       </g>
       {/* A turn is drawn as a turning arrow; everything else as a straight one. */}
       <path
-        d={op === "rot90" ? "M55 28a6.5 6.5 0 0 1 11.5-6M66.5 22l.8-3.4M66.5 22l-3.2-1.3" : "M56 24h10m-3.5-3.5 3.5 3.5-3.5 3.5"}
+        d={op === "rot90" || op === "rotate" ? "M55 28a6.5 6.5 0 0 1 11.5-6M66.5 22l.8-3.4M66.5 22l-3.2-1.3" : "M56 24h10m-3.5-3.5 3.5 3.5-3.5 3.5"}
         fill="none"
         className="stroke-foreground/40"
         strokeWidth={1.25}
@@ -160,6 +162,7 @@ export function OpArt({ op, amount = 0.2, className }: { readonly op: AugmentOp;
             </g>
           </g>
           {op === "hflip" && <path d="M93 5v38" className="stroke-foreground/35" strokeWidth={1} strokeDasharray="2 2" />}
+          {op === "vflip" && <path d="M74 24h38" className="stroke-foreground/35" strokeWidth={1} strokeDasharray="2 2" />}
         </>
       )}
     </svg>

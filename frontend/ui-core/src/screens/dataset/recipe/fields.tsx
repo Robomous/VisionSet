@@ -19,7 +19,7 @@
  * it, so no row is held empty waiting for one.
  */
 
-import { Contrast, FlipHorizontal2, Move, RotateCw, SunMedium, type LucideIcon } from "lucide-react";
+import { Contrast, FlipHorizontal2, FlipVertical2, Move, RotateCcw, RotateCw, SunMedium, type LucideIcon } from "lucide-react";
 import { useState, type JSX, type ReactNode } from "react";
 
 import {
@@ -52,7 +52,13 @@ export const STATUS_ID = "recipe-status";
 
 const DIM = "transition-opacity duration-150 ease-out";
 
-const ICONS: Partial<Record<AugmentOp, LucideIcon>> = { hflip: FlipHorizontal2, brightness_contrast: Contrast, rot90: RotateCw };
+const ICONS: Partial<Record<AugmentOp, LucideIcon>> = {
+  hflip: FlipHorizontal2,
+  brightness_contrast: Contrast,
+  rot90: RotateCw,
+  vflip: FlipVertical2,
+  rotate: RotateCcw,
+};
 
 const VARIANT_CHOICES = Array.from({ length: VARIANTS_MAX }, (_, index) => String(index + 1));
 

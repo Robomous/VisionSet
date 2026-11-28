@@ -115,7 +115,7 @@ export const checkAugmentFamily: Check<Schemas["AugmentFamily"]> =
   /*#__PURE__*/ oneOf(["spatial", "photometric"] as const);
 
 export const checkAugmentOp: Check<Schemas["AugmentOp"]> =
-  /*#__PURE__*/ oneOf(["hflip", "brightness_contrast", "rot90"] as const);
+  /*#__PURE__*/ oneOf(["hflip", "brightness_contrast", "rot90", "vflip", "rotate"] as const);
 
 export const checkParameterKind: Check<Schemas["ParameterKind"]> =
   /*#__PURE__*/ oneOf(["float", "int", "bool"] as const);
@@ -301,7 +301,7 @@ export const checkResizeStrategy: Check<Schemas["ResizeStrategy"]> =
   /*#__PURE__*/ oneOf(["stretch", "letterbox", "fill", "center_crop"] as const);
 
 export const checkClassCompatibilityOut: Check<Schemas["ClassCompatibilityOut"]> =
-  /*#__PURE__*/ object({ "annotations": [true, isInteger], "assets": [true, isInteger], "cropped_by": [false, either([checkResizeStrategy, isNull] as const)], "geometry": [true, checkGeometryType], "label_class": [true, isString], "reason": [false, either([isString, isNull] as const)], "status": [true, checkClassExportStatus] } as const);
+  /*#__PURE__*/ object({ "annotations": [true, isInteger], "assets": [true, isInteger], "augmented_by": [false, either([checkAugmentOp, isNull] as const)], "cropped_by": [false, either([checkResizeStrategy, isNull] as const)], "geometry": [true, checkGeometryType], "label_class": [true, isString], "reason": [false, either([isString, isNull] as const)], "status": [true, checkClassExportStatus] } as const);
 
 export const checkModalityCompatibilityOut: Check<Schemas["ModalityCompatibilityOut"]> =
   /*#__PURE__*/ object({ "annotations": [true, isInteger], "assets": [true, isInteger], "modality": [true, oneOf(["image", "point_cloud"] as const)], "reason": [true, isString] } as const);
@@ -469,7 +469,7 @@ export const checkProviderPage: Check<Schemas["ProviderPage"]> =
   /*#__PURE__*/ object({ "items": [true, arrayOf(checkProviderOut)], "total": [true, isInteger] } as const);
 
 export const checkRecipeCountsOut: Check<Schemas["RecipeCountsOut"]> =
-  /*#__PURE__*/ object({ "augmented_files": [true, isInteger], "clipped_labels": [true, isInteger], "dropped_labels": [true, isInteger], "source_files": [true, isInteger], "test_images": [true, either([isInteger, isNull] as const)], "train_images": [true, either([isInteger, isNull] as const)], "val_images": [true, either([isInteger, isNull] as const)] } as const);
+  /*#__PURE__*/ object({ "augment_clipped_labels": [true, isInteger], "augment_dropped_labels": [true, isInteger], "augmented_files": [true, isInteger], "clipped_labels": [true, isInteger], "dropped_labels": [true, isInteger], "source_files": [true, isInteger], "test_images": [true, either([isInteger, isNull] as const)], "train_images": [true, either([isInteger, isNull] as const)], "val_images": [true, either([isInteger, isNull] as const)] } as const);
 
 export const checkRecipeRefusalOut: Check<Schemas["RecipeRefusalOut"]> =
   /*#__PURE__*/ object({ "code": [true, isString], "message": [true, isString] } as const);

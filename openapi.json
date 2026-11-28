@@ -973,7 +973,9 @@
         "enum": [
           "hflip",
           "brightness_contrast",
-          "rot90"
+          "rot90",
+          "vflip",
+          "rotate"
         ],
         "title": "AugmentOp",
         "type": "string"
@@ -2320,6 +2322,16 @@
           "assets": {
             "title": "Assets",
             "type": "integer"
+          },
+          "augmented_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AugmentOp"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "cropped_by": {
             "anyOf": [
@@ -7131,8 +7143,16 @@
         "type": "object"
       },
       "RecipeCountsOut": {
-        "description": "The files an export of the recipe writes, and the labels a cropping resize costs.\n\n`train_images`, `val_images` and `test_images` count each fold's files, a\ntrain image's variants included, and are null for a release published\nwithout a split.",
+        "description": "The files an export of the recipe writes, and the labels a cropping resize costs.\n\n`train_images`, `val_images` and `test_images` count each fold's files, a\ntrain image's variants included, and are null for a release published\nwithout a split. `augment_dropped_labels` and `augment_clipped_labels`\ncount the variant copies a lossy augmentation cuts away or down.",
         "properties": {
+          "augment_clipped_labels": {
+            "title": "Augment Clipped Labels",
+            "type": "integer"
+          },
+          "augment_dropped_labels": {
+            "title": "Augment Dropped Labels",
+            "type": "integer"
+          },
           "augmented_files": {
             "title": "Augmented Files",
             "type": "integer"
@@ -7190,7 +7210,9 @@
           "val_images",
           "test_images",
           "dropped_labels",
-          "clipped_labels"
+          "clipped_labels",
+          "augment_dropped_labels",
+          "augment_clipped_labels"
         ],
         "title": "RecipeCountsOut",
         "type": "object"

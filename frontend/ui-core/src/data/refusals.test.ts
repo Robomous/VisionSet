@@ -54,6 +54,26 @@ describe("describeTargetDrops — a cropping resize", () => {
   });
 });
 
+describe("describeTargetDrops — a lossy augmentation", () => {
+  const yolo = { label: "YOLO11", geometries: ["bbox", "polygon"] };
+  const row = (status: string, annotations: number, augmented_by: string | null, geometry = "bbox"): ClassCompatibility =>
+    ({ label_class: "sign", geometry, status, annotations, assets: 1, reason: null, cropped_by: null, augmented_by }) as ClassCompatibility;
+
+  it("blames the recipe's augmentation for the variant copies it cut, never the target", () => {
+    const sentence = describeTargetDrops(yolo, [row("dropped", 4, "rotate"), row("degraded", 2, "rotate", "polygon")]);
+    expect(sentence).toBe("The recipe's rotate would leave 4 boxes cut away and 2 polygons cut down in its variants.");
+  });
+
+  it("keeps the target's losses, the crop's and the augmentation's apart", () => {
+    const cropped = { ...row("dropped", 5, null), cropped_by: "fill" } as ClassCompatibility;
+    const sentence = describeTargetDrops(yolo, [row("dropped", 3, null, "polyline"), cropped, row("dropped", 1, "rotate")]);
+    expect(sentence).toBe(
+      "YOLO11 accepts boxes and polygons — 3 polylines would be dropped. " +
+        "The recipe's fill resize would leave 5 boxes cut away. The recipe's rotate would leave 1 box cut away in its variants.",
+    );
+  });
+});
+
 describe("describeTargetDrops — assets left out whole", () => {
   const tags = { label: "Image folders", geometries: ["classification_tag"] };
   const scans = (assets: number, annotations: number): ModalityCompatibility => ({

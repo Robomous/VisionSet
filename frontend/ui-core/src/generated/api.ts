@@ -4498,7 +4498,7 @@ export interface components {
          * @description An augmentation a recipe can apply when generating variants.
          * @enum {string}
          */
-        AugmentOp: "hflip" | "brightness_contrast" | "rot90";
+        AugmentOp: "hflip" | "brightness_contrast" | "rot90" | "vflip" | "rotate";
         /**
          * AugmentOperationOut
          * @description One registered version of one augmentation, as the registry declares it.
@@ -5051,6 +5051,7 @@ export interface components {
             annotations: number;
             /** Assets */
             assets: number;
+            augmented_by?: components["schemas"]["AugmentOp"] | null;
             cropped_by?: components["schemas"]["ResizeStrategy"] | null;
             geometry: components["schemas"]["GeometryType"];
             /** Label Class */
@@ -7498,9 +7499,14 @@ export interface components {
          *
          *     `train_images`, `val_images` and `test_images` count each fold's files, a
          *     train image's variants included, and are null for a release published
-         *     without a split.
+         *     without a split. `augment_dropped_labels` and `augment_clipped_labels`
+         *     count the variant copies a lossy augmentation cuts away or down.
          */
         RecipeCountsOut: {
+            /** Augment Clipped Labels */
+            augment_clipped_labels: number;
+            /** Augment Dropped Labels */
+            augment_dropped_labels: number;
             /** Augmented Files */
             augmented_files: number;
             /** Clipped Labels */
