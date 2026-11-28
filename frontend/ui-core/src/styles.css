@@ -748,3 +748,44 @@ span.vs-recipe-art-move {
     translate: 0 0;
   }
 }
+
+/*
+ * The Settings page's theme previews. Each draws its own theme whichever one
+ * the page is in, so it names the neutral ramp both themes are built from
+ * rather than the tokens, which follow the page. System is the light drawing
+ * with the dark one over its right half.
+ */
+.vs-theme-preview[data-look="light"] {
+  --vs-preview-page: oklch(1 0 0);
+  --vs-preview-side: var(--color-neutral-50);
+  --vs-preview-edge: var(--color-neutral-200);
+  --vs-preview-line: var(--color-neutral-300);
+}
+.vs-theme-preview[data-look="dark"] {
+  --vs-preview-page: var(--color-neutral-950);
+  --vs-preview-side: var(--color-neutral-900);
+  --vs-preview-edge: oklch(1 0 0 / 0.1);
+  --vs-preview-line: var(--color-neutral-700);
+}
+.vs-theme-preview {
+  border-radius: inherit;
+  background: var(--vs-preview-page);
+}
+.vs-theme-preview::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--vs-preview-edge);
+  pointer-events: none;
+}
+.vs-theme-preview-side {
+  background: var(--vs-preview-side);
+  box-shadow: inset -1px 0 0 var(--vs-preview-edge);
+}
+.vs-theme-preview-line {
+  background: var(--vs-preview-line);
+}
+.vs-theme-preview-half {
+  clip-path: polygon(55% 0, 100% 0, 100% 100%, 45% 100%);
+}

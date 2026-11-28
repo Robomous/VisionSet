@@ -52,6 +52,8 @@ import {
   ProjectScreen,
   ProjectsScreen,
   SettingsScreen,
+  setThemePreference,
+  useThemePreference,
   type ProjectSection,
   type SettingsSection,
 } from "@visionset/ui-core";
@@ -363,17 +365,21 @@ function Project(): JSX.Element {
 /**
  * The workspace's Settings page, whose section is the URL's last segment. An
  * unknown one is a 404, for the project sections' reason: nothing linked to it.
- * `replace` on the write, because a section is a view of the same page.
+ * `replace` on the write, because a section is a view of the same page. The
+ * theme choice is this host's, kept by `startTheme` and `setThemePreference`.
  */
 function Settings(): JSX.Element {
   const { section } = useParams();
   const navigate = useNavigate();
+  const theme = useThemePreference();
   if (!isSettingsSection(section)) return <NotFound />;
   return (
     <SettingsScreen
       section={section}
       hrefFor={PARENT.settingsSection}
       onSectionChange={(next) => void navigate(PARENT.settingsSection(next), { replace: true })}
+      theme={theme}
+      onThemeChange={setThemePreference}
     />
   );
 }

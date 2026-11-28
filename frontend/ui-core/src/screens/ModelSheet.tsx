@@ -58,6 +58,7 @@ import { useState, type JSX, type KeyboardEvent, type ReactNode } from "react";
 
 import { Badge, Button, Spinner, cn } from "@robomous/ui-core";
 import { useDownloadSize, useTestEndpoint, type Connection } from "../data/inferenceQueries";
+import { PANEL_WIDTH_PREF_PREFIX } from "../data/prefs";
 import { refusalProse } from "../data/refusals";
 import { formatCount } from "../lib/format";
 import { IconAction } from "../patterns/IconAction";
@@ -76,7 +77,7 @@ const ARRIVE =
   "transition-[opacity,translate] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] starting:-translate-y-1 starting:opacity-0 motion-reduce:starting:translate-y-0";
 
 /** The sheet's width: the person's, remembered, between a usable floor and most of the window. */
-const WIDTH = { key: "detail-width:model-sheet", default: 480, min: 380, max: 960 } as const;
+const WIDTH = { key: `${PANEL_WIDTH_PREF_PREFIX}model-sheet`, default: 480, min: 380, max: 960 } as const;
 
 export interface ModelSheetProps {
   /** The model to show; `undefined` closes the sheet, which keeps the last one on screen while it slides out. */

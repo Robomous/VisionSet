@@ -251,7 +251,7 @@ import type {
 import { computeSuggestBlocker } from "../inference/targetBlocker.js";
 import { REVIEW_ACTIONS } from "./reviewActions";
 import { readyBrowserTargets, staleStoredBrowserTarget, type StoredSuggestTarget } from "./suggestTargets";
-import { readPref, writePref } from "../data/prefs";
+import { PRECISE_DEVICE_HINT_PREF, readPref, writePref } from "../data/prefs";
 import { assetNoun, type Modality } from "../lib/assetNoun";
 
 /**
@@ -299,7 +299,7 @@ const subscribeToNothing = () => () => {};
  * "not seen" — a preference is not a contract, and the cost of misreading it is
  * one gesture, not an error.
  */
-const PRECISE_DEVICE_PREF = "annotator.precise-device";
+const PRECISE_DEVICE_PREF = PRECISE_DEVICE_HINT_PREF;
 
 /**
  * How long the document has to be still before it saves on its own.

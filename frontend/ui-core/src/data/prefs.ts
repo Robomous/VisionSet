@@ -90,6 +90,48 @@ export function clearPrefs(): void {
   }
 }
 
+/** Every resizable panel's and sheet's width, one key per panel. */
+export const PANEL_WIDTH_PREF_PREFIX = "detail-width:";
+
+/** The count an auto-label offer was dismissed at, one key per project. */
+export const AUTO_LABEL_DISMISSAL_PREF_PREFIX = "autolabel.dismissed.";
+
+/** The annotator's one-time hint that a precise pointing device was noticed. */
+export const PRECISE_DEVICE_HINT_PREF = "annotator.precise-device";
+
+function clearPrefsWhere(matches: (key: string) => boolean): number {
+  const cleared = new Set<string>();
+  for (const key of [...inMemory.keys()]) {
+    if (!matches(key)) continue;
+    inMemory.delete(key);
+    cleared.add(key);
+  }
+  const store = storage();
+  if (store === null) return cleared.size;
+  try {
+    for (const full of Object.keys({ ...store })) {
+      if (!full.startsWith(PREFIX)) continue;
+      const key = full.slice(PREFIX.length);
+      if (!matches(key)) continue;
+      store.removeItem(full);
+      cleared.add(key);
+    }
+  } catch {
+    // A store that refuses to enumerate keeps its copy; the mirror is already clear.
+  }
+  return cleared.size;
+}
+
+/** Return every panel to its default width. Answers how many widths were stored. */
+export function resetPanelWidths(): number {
+  return clearPrefsWhere((key) => key.startsWith(PANEL_WIDTH_PREF_PREFIX));
+}
+
+/** Bring back every dismissed offer and seen-once hint. Answers how many were stored. */
+export function resetDismissedTips(): number {
+  return clearPrefsWhere((key) => key.startsWith(AUTO_LABEL_DISMISSAL_PREF_PREFIX) || key === PRECISE_DEVICE_HINT_PREF);
+}
+
 export function readStep(key: string, allowed: readonly number[], fallback: number): number {
   const stored = readPref(key);
   if (stored === null) return fallback;

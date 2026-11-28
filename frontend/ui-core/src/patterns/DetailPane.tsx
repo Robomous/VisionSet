@@ -30,7 +30,7 @@ import { useEffect, useId, useRef, useState, type JSX, type KeyboardEvent, type 
 
 import { cn, Sheet, SheetContent, SheetTitle } from "@robomous/ui-core";
 import { useViewportAtLeast } from "../annotator/viewportFloor";
-import { readPref, writePref } from "../data/prefs";
+import { PANEL_WIDTH_PREF_PREFIX, readPref, writePref } from "../data/prefs";
 import { clampTo } from "./clamp";
 
 /** How long the panel takes to leave: faster than it came in, as every exit is. */
@@ -64,7 +64,7 @@ export function DetailPane(props: DetailPaneProps): JSX.Element | null {
 }
 
 function Aside({ id, open, label, expanded = false, defaultWidth = 384, minWidth = 320, maxWidth = 760, testId, children }: DetailPaneProps): JSX.Element | null {
-  const key = `detail-width:${id}`;
+  const key = `${PANEL_WIDTH_PREF_PREFIX}${id}`;
   const [width, setWidth] = useState(() => clampTo(Number(readPref(key) ?? defaultWidth) || defaultWidth, minWidth, maxWidth));
   const aside = useRef<HTMLElement>(null);
   const domId = useId();

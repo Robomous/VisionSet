@@ -82,7 +82,7 @@ import { BatchesActions } from "../patterns/project/BatchesActions";
 import { BatchTable, useBatchTableView, type BatchRowView } from "../patterns/project/BatchTable";
 import { ClassShares } from "../patterns/project/ClassShareBar";
 import { KPI_CARD_HEIGHT, KPI_GRID, KpiCards, type KpiCard, type KpiStep } from "../patterns/project/KpiCards";
-import { readPref, writePref } from "../data/prefs";
+import { PANEL_WIDTH_PREF_PREFIX, readPref, writePref } from "../data/prefs";
 import { clampTo } from "../patterns/clamp";
 import { ResizeHandle } from "../patterns/DetailPane";
 import { IconAction } from "../patterns/IconAction";
@@ -822,7 +822,7 @@ function Detail({
 }
 
 /** The batch panel's width: the person's, remembered, between a usable floor and most of the window. */
-const SHEET_WIDTH_PREF = "detail-width:batch-sheet";
+const SHEET_WIDTH_PREF = `${PANEL_WIDTH_PREF_PREFIX}batch-sheet`;
 const SHEET_DEFAULT = 480;
 const SHEET_MIN = 380;
 const SHEET_MAX = 960;

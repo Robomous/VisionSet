@@ -22,7 +22,8 @@
  * - **A scan** is the one surface drawn in WebGL rather than CSS: its points take
  *   each theme's own ramp, its cuboid the class colour and its surround `stage`.
  * - **Settings** is the rail's bottom group with an entry current, beside the
- *   page's section navigation and its cards.
+ *   page's section navigation and the Appearance card, whose theme previews
+ *   draw both themes on either page.
  *
  * Home, Batches, Dataset and Ingest are covered by behavioural specs and
  * add no design-system vocabulary these do not already hold. A baseline that
@@ -64,8 +65,8 @@ test.describe("the Settings page", () => {
   for (const theme of ["light", "dark"] as const) {
     test(`Settings, desktop, ${theme}`, async ({ page }) => {
       await page.setViewportSize(DESKTOP);
-      await openVisual(page, "/settings/about");
-      await expect(page.getByTestId("settings-version")).toBeVisible();
+      await openVisual(page, "/settings/appearance");
+      await expect(page.getByRole("radiogroup", { name: "Theme" })).toBeVisible();
       if (theme === "dark") await useDark(page);
       await readyForCapture(page);
       // The window: the rail's current entry is half of what this reference is for.

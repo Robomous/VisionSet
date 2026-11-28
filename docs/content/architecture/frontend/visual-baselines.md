@@ -14,7 +14,7 @@ to ask any of those questions.
 | Image | Surface | Captured |
 | --- | --- | --- |
 | `projects-desktop-light.png`, `projects-desktop-dark.png` | the shell and the project list: rail, page header, table, thumbnails | the window |
-| `settings-desktop-light.png`, `settings-desktop-dark.png` | the rail's bottom group with Settings current, the page's section column and its About card | the window |
+| `settings-desktop-light.png`, `settings-desktop-dark.png` | the rail's bottom group with Settings current, the page's section column and its Appearance card, whose theme previews draw both themes on either page | the window |
 | `schema-desktop-dark.png` | the project's Schema section: inputs, labels, the class ledger | the project screen |
 | `schema-narrow-light.png` | the same at 420px, where the action row wraps | the project screen |
 | `models-desktop-light.png`, `models-desktop-dark.png` | the Models table: badges and technical text | the Models screen |
