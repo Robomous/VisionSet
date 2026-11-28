@@ -47,6 +47,7 @@ import {
   DEFAULT_SETTINGS_SECTION,
   ModelsScreen,
   isProjectSection,
+  isProjectSettingsPage,
   isSettingsSection,
   resolveProjectTab,
   ProjectScreen,
@@ -55,7 +56,7 @@ import {
   setThemePreference,
   useThemePreference,
   type ProjectSection,
-  type SettingsSection,
+  type SettingsPage,
 } from "@visionset/ui-core";
 import { Navigate, Route, Routes, useNavigate, useParams, useSearchParams } from "react-router";
 import type { JSX } from "react";
@@ -67,6 +68,7 @@ import { ShowcaseFrame } from "./demo/ShowcaseFrame";
 import { AppShell, FullBleedPane, ListPane, PaddedPane, ProjectPane } from "./shell/AppShell";
 import { Gated } from "./shell/Gated";
 import { NotFound } from "./shell/NotFound";
+import { useOpenProjects } from "./shell/ProjectTabs";
 import { Styleguide } from "./styleguide/Styleguide";
 
 export function AppRoutes(): JSX.Element {
@@ -102,6 +104,7 @@ export function AppRoutes(): JSX.Element {
             {/* `replace`, as for a bare project URL: Back should not walk into a bounce. */}
             <Route path="settings" element={<Navigate to={PARENT.settings} replace />} />
             <Route path="settings/:section" element={<Settings />} />
+            <Route path="settings/projects/:projectId" element={<Settings />} />
             <Route path="*" element={<NotFound />} />
           </Route>
 
@@ -209,9 +212,11 @@ export const PARENT = {
   //: is exactly the drift this table exists to prevent. Its own way out is the rail.
   models: "/models",
   //: A rail destination too. Its sections are path segments, like a project's, and
-  //: `settings` spells the first one outright so a link lands in one hop.
+  //: `settings` spells the first one outright so a link lands in one hop. An open
+  //: project's settings sit one level down, under `projects/`.
   settings: `/settings/${DEFAULT_SETTINGS_SECTION}`,
-  settingsSection: (section: SettingsSection) => `/settings/${section}`,
+  settingsSection: (page: SettingsPage) =>
+    isProjectSettingsPage(page) ? `/settings/projects/${page.projectId}` : `/settings/${page}`,
   section: (projectId: string, section: ProjectSection) => `/projects/${projectId}/${section}`,
   project: (projectId: string) => PARENT.section(projectId, DEFAULT_PROJECT_SECTION),
   dataset: (projectId: string) => PARENT.section(projectId, "dataset"),
@@ -367,15 +372,27 @@ function Project(): JSX.Element {
  * unknown one is a 404, for the project sections' reason: nothing linked to it.
  * `replace` on the write, because a section is a view of the same page. The
  * theme choice is this host's, kept by `startTheme` and `setThemePreference`.
+ *
+ * The Project group lists the projects open as tabs. Deleting one from its page
+ * closes its tab and lands on the project list.
  */
 function Settings(): JSX.Element {
-  const { section } = useParams();
+  const { section, projectId } = useParams();
   const navigate = useNavigate();
   const theme = useThemePreference();
-  if (!isSettingsSection(section)) return <NotFound />;
+  const { open, forget } = useOpenProjects();
+  const page: SettingsPage | null =
+    projectId !== undefined ? { projectId } : isSettingsSection(section) ? section : null;
+  if (page === null) return <NotFound />;
   return (
     <SettingsScreen
-      section={section}
+      section={page}
+      openProjects={open}
+      notFound={<NotFound />}
+      onProjectDeleted={(id) => {
+        forget(id);
+        void navigate(PARENT.projects, { replace: true });
+      }}
       hrefFor={PARENT.settingsSection}
       onSectionChange={(next) => void navigate(PARENT.settingsSection(next), { replace: true })}
       theme={theme}

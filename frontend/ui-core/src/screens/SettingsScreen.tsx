@@ -15,6 +15,11 @@
  * Integrations and Server are read-only facts from `GET /settings`, which
  * carries booleans and enumerations, never a secret: nothing here accepts a
  * value, and the page says where each one is set instead.
+ *
+ * The Project group lists the projects the host has open as tabs; the screen
+ * does not know where that list is kept. A project page edits the name and
+ * description and deletes the project, with the kernel's refusals rendered as
+ * they come back.
  */
 
 import {
@@ -31,35 +36,56 @@ import {
   CardHeader,
   CardTitle,
   cn,
+  FieldDescription,
+  FieldError,
+  Input,
+  Label,
   RadioGroup,
   RadioGroupItem,
+  Textarea,
 } from "@robomous/ui-core";
 import { ArrowUpRight, Check, Lock, Monitor, Moon, Sun, TriangleAlert, type LucideIcon } from "lucide-react";
-import { useState, type JSX, type MouseEvent, type ReactNode } from "react";
+import { useState, type FormEvent, type JSX, type MouseEvent, type ReactNode } from "react";
 
 import { Async } from "../data/Async";
+import { asApiError } from "../data/errors";
 import { useConnections } from "../data/inferenceQueries";
 import { resetDismissedTips, resetPanelWidths } from "../data/prefs";
+import { refusalProse } from "../data/refusals";
 import { formatCount } from "../lib/format";
 import { THEME_PREFERENCES, type ThemePreference } from "../lib/theme";
 import { DescriptionList, DescriptionRow } from "../patterns/DataDisplay";
 import { SectionHeader } from "../patterns/SectionHeader";
+import { DeleteProjectDialog } from "./ProjectFrame";
+import { useProject, useUpdateProject, type Project } from "./queries";
 import {
   useHealth,
   useWorkspaceSettings,
   type ExecutorVariable,
   type TrackingStatus,
 } from "./settingsQueries";
-import { SETTINGS_NAV_GROUPS, type SettingsSection } from "./settingsSections";
+import {
+  isProjectSettingsPage,
+  PROJECT_SETTINGS_LABEL,
+  SETTINGS_NAV_GROUPS,
+  type SettingsPage,
+  type SettingsSection,
+} from "./settingsSections";
 
 /** The tracking guide, in the repository, since the documentation site has no fixed address yet. */
 export const TRACKING_DOCS_URL = "https://github.com/Robomous/VisionSet/blob/main/docs/content/tracking.md";
 
 export interface SettingsScreenProps {
-  readonly section: SettingsSection;
+  readonly section: SettingsPage;
   /** The URL of a section, spelled by the host. Absent renders the items as buttons. */
-  readonly hrefFor?: (section: SettingsSection) => string;
-  readonly onSectionChange: (section: SettingsSection) => void;
+  readonly hrefFor?: (section: SettingsPage) => string;
+  readonly onSectionChange: (section: SettingsPage) => void;
+  /** The ids of the projects open as tabs, in tab order. None draws no Project group. */
+  readonly openProjects?: readonly string[];
+  /** A project page's project is gone; the host closes its tab and leaves. */
+  readonly onProjectDeleted?: (projectId: string) => void;
+  /** Drawn for a project id the server does not know. */
+  readonly notFound?: ReactNode;
   /** The viewer's theme choice, as the host keeps it. */
   readonly theme: ThemePreference;
   readonly onThemeChange: (theme: ThemePreference) => void;
@@ -78,6 +104,8 @@ const SECTION_LABEL: Record<SettingsSection, string> = {
 
 const WORKSPACE = "Workspace";
 
+const NO_PROJECTS: readonly string[] = [];
+
 const THIS_BROWSER = "This browser";
 
 const THEME_LABEL: Record<ThemePreference, string> = {
@@ -91,6 +119,9 @@ const THEME_ICON: Record<ThemePreference, LucideIcon> = {
   light: Sun,
   dark: Moon,
 };
+
+const GROUP_LABEL =
+  "basis-full px-2.5 pb-1 text-xs font-medium tracking-wide text-muted-foreground uppercase md:basis-auto";
 
 const NAV_ITEM = cn(
   "rounded-md px-2.5 py-1.5 text-left text-sm whitespace-nowrap text-muted-foreground outline-none",
@@ -107,7 +138,28 @@ export function SettingsScreen({
   onThemeChange,
   modelsHref,
   onOpenModels,
+  openProjects = NO_PROJECTS,
+  onProjectDeleted,
+  notFound,
 }: SettingsScreenProps): JSX.Element {
+  const projectId = isProjectSettingsPage(section) ? section.projectId : null;
+  const navItem = (page: SettingsPage, key: string, testId: string, label: ReactNode, title?: string): JSX.Element => {
+    const shared = {
+      "data-testid": testId,
+      "aria-current": isCurrent(page, section) ? ("page" as const) : undefined,
+      className: cn(NAV_ITEM, title !== undefined && "truncate md:max-w-44"),
+      title,
+    };
+    return hrefFor === undefined ? (
+      <button key={key} type="button" {...shared} onClick={() => onSectionChange(page)}>
+        {label}
+      </button>
+    ) : (
+      <a key={key} {...shared} href={hrefFor(page)} onClick={(event) => routed(event, () => onSectionChange(page))}>
+        {label}
+      </a>
+    );
+  };
   return (
     <div data-testid="settings-screen" className="flex flex-col gap-6">
       <SectionHeader title="Settings" description="Options and facts for this workspace." />
@@ -125,33 +177,43 @@ export function SettingsScreen({
               className="flex flex-row flex-wrap gap-0.5 md:flex-col md:flex-nowrap"
             >
               {group.label !== null && (
-                <span
-                  aria-hidden="true"
-                  className="basis-full px-2.5 pb-1 text-xs font-medium tracking-wide text-muted-foreground uppercase md:basis-auto"
-                >
+                <span aria-hidden="true" className={GROUP_LABEL}>
                   {group.label}
                 </span>
               )}
-              {group.sections.map((one) => {
-                const shared = {
-                  "data-testid": `settings-nav-${one}`,
-                  "aria-current": one === section ? ("page" as const) : undefined,
-                  className: NAV_ITEM,
-                };
-                return hrefFor === undefined ? (
-                  <button key={one} type="button" {...shared} onClick={() => onSectionChange(one)}>
-                    {SECTION_LABEL[one]}
-                  </button>
-                ) : (
-                  <a key={one} {...shared} href={hrefFor(one)} onClick={(event) => routed(event, () => onSectionChange(one))}>
-                    {SECTION_LABEL[one]}
-                  </a>
-                );
-              })}
+              {group.sections.map((one) => navItem(one, one, `settings-nav-${one}`, SECTION_LABEL[one]))}
             </div>
           ))}
+          {openProjects.length > 0 && (
+            <div
+              role="group"
+              aria-label={PROJECT_SETTINGS_LABEL}
+              data-testid="settings-nav-projects"
+              className="flex flex-row flex-wrap gap-0.5 md:flex-col md:flex-nowrap"
+            >
+              <span aria-hidden="true" className={GROUP_LABEL}>
+                {PROJECT_SETTINGS_LABEL}
+              </span>
+              {openProjects.map((id) => (
+                <ProjectNavLabel key={id} projectId={id}>
+                  {(name) => navItem({ projectId: id }, id, `settings-nav-project-${id}`, name, name)}
+                </ProjectNavLabel>
+              ))}
+            </div>
+          )}
         </nav>
-        <div className="flex max-w-2xl min-w-0 flex-1 flex-col gap-5" data-testid={`settings-section-${section}`}>
+        <div
+          className="flex max-w-2xl min-w-0 flex-1 flex-col gap-5"
+          data-testid={`settings-section-${projectId === null ? section : "project"}`}
+        >
+          {projectId !== null && (
+            <ProjectSettings
+              key={projectId}
+              projectId={projectId}
+              notFound={notFound}
+              onDeleted={() => onProjectDeleted?.(projectId)}
+            />
+          )}
           {section === "appearance" && <Appearance theme={theme} onThemeChange={onThemeChange} />}
           {section === "browser" && <ThisBrowser />}
           {section === "integrations" && <Integrations modelsHref={modelsHref} onOpenModels={onOpenModels} />}
@@ -160,6 +222,211 @@ export function SettingsScreen({
         </div>
       </div>
     </div>
+  );
+}
+
+function isCurrent(page: SettingsPage, open: SettingsPage): boolean {
+  if (isProjectSettingsPage(page)) return isProjectSettingsPage(open) && open.projectId === page.projectId;
+  return page === open;
+}
+
+/** An open project's name, for its nav entry; the cache it reads is the tabs' own. */
+function ProjectNavLabel({
+  projectId,
+  children,
+}: {
+  readonly projectId: string;
+  readonly children: (name: string) => JSX.Element;
+}): JSX.Element {
+  const project = useProject(projectId);
+  return children(project.data?.name ?? "Project");
+}
+
+const PROJECT_NOT_FOUND = "PROJECT_NOT_FOUND";
+
+function ProjectSettings({
+  projectId,
+  notFound,
+  onDeleted,
+}: {
+  readonly projectId: string;
+  readonly notFound: ReactNode;
+  readonly onDeleted: () => void;
+}): JSX.Element {
+  const project = useProject(projectId);
+  const [deleting, setDeleting] = useState(false);
+  const missing = project.isError && asApiError(project.error).code === PROJECT_NOT_FOUND;
+  return (
+    <>
+      {missing && notFound !== undefined ? (
+        notFound
+      ) : (
+        <Async query={project} loadingRows={4}>
+          {(answer) => (
+            <>
+              <ProjectGeneral project={answer} />
+              <ProjectDelete onDelete={() => setDeleting(true)} />
+            </>
+          )}
+        </Async>
+      )}
+      {/* Outside the cards, so the dialog does not depend on the project's own
+          read, which answers 404 once the delete lands. */}
+      {deleting && (
+        <DeleteProjectDialog
+          projectId={projectId}
+          name={project.data?.name ?? ""}
+          typeToConfirm
+          onClose={() => setDeleting(false)}
+          onDeleted={onDeleted}
+        />
+      )}
+    </>
+  );
+}
+
+function ProjectGeneral({ project }: { readonly project: Project }): JSX.Element {
+  const update = useUpdateProject(project.id);
+  const savedDescription = project.description ?? "";
+  const [name, setName] = useState(project.name);
+  const [description, setDescription] = useState(savedDescription);
+  const [saved, setSaved] = useState(false);
+  const nameChanged = name.trim() !== project.name;
+  const descriptionChanged = description !== savedDescription;
+  const dirty = nameChanged || descriptionChanged;
+
+  function submit(event: FormEvent): void {
+    event.preventDefault();
+    setSaved(false);
+    update.mutate(
+      {
+        ...(nameChanged ? { name: name.trim() } : {}),
+        ...(descriptionChanged ? { description } : {}),
+      },
+      {
+        onSuccess: (next) => {
+          setName(next.name);
+          setDescription(next.description ?? "");
+          setSaved(true);
+        },
+      },
+    );
+  }
+
+  function cancel(): void {
+    setName(project.name);
+    setDescription(savedDescription);
+    setSaved(false);
+    update.reset();
+  }
+
+  return (
+    <form onSubmit={submit} data-testid="settings-project-general-form">
+      <SettingsGroup
+        id="settings-project-general"
+        title="General"
+        description="How this project is named and described."
+        scope={PROJECT_SETTINGS_LABEL}
+        footer={
+          <div className="flex w-full flex-wrap items-center justify-end gap-x-4 gap-y-2">
+            <p role="status" data-testid="settings-project-saved" className="mr-auto text-xs text-muted-foreground">
+              {saved && !dirty && (
+                <span className="inline-flex items-center gap-1 text-foreground">
+                  <Check aria-hidden="true" strokeWidth={1.5} className="size-3.5 text-success" />
+                  Changes saved.
+                </span>
+              )}
+            </p>
+            <div className="flex gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                data-testid="settings-project-cancel"
+                disabled={!dirty || update.isPending}
+                onClick={cancel}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                size="sm"
+                data-testid="settings-project-save"
+                disabled={!dirty || name.trim() === "" || update.isPending}
+              >
+                {update.isPending ? "Saving…" : "Save changes"}
+              </Button>
+            </div>
+          </div>
+        }
+      >
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="settings-project-name">Name</Label>
+            <Input
+              id="settings-project-name"
+              data-testid="settings-project-name"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              aria-invalid={name.trim() === "" ? true : undefined}
+            />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="settings-project-description">Description</Label>
+            <Textarea
+              id="settings-project-description"
+              data-testid="settings-project-description"
+              value={description}
+              onChange={(event) => setDescription(event.target.value)}
+              aria-describedby="settings-project-description-hint"
+            />
+            <FieldDescription id="settings-project-description-hint">Shown on the project's Overview.</FieldDescription>
+          </div>
+          {update.isError && (
+            <FieldError data-testid="settings-project-error">{refusalProse(update.error)}</FieldError>
+          )}
+        </div>
+      </SettingsGroup>
+    </form>
+  );
+}
+
+function ProjectDelete({ onDelete }: { readonly onDelete: () => void }): JSX.Element {
+  return (
+    <Card
+      data-testid="settings-project-delete"
+      role="region"
+      aria-labelledby="settings-project-delete-title"
+      className="ring-destructive/30"
+    >
+      <CardHeader className="border-b">
+        <CardTitle id="settings-project-delete-title" role="heading" aria-level={2} className="text-sm font-semibold">
+          Delete project
+        </CardTitle>
+        <CardDescription>
+          Removes the project with every batch, job, annotation and release under it.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <span className="text-sm font-medium">This cannot be undone</span>
+            <span id="settings-project-delete-hint" className="text-xs text-muted-foreground">
+              You will be asked to type the project name to confirm.
+            </span>
+          </div>
+          <Button
+            variant="destructive"
+            size="sm"
+            data-testid="settings-project-delete-button"
+            aria-describedby="settings-project-delete-hint"
+            onClick={onDelete}
+          >
+            Delete project…
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
   );
 }
 

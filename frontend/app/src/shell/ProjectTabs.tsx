@@ -142,7 +142,7 @@ export function OpenProjectsProvider({ children }: { readonly children: ReactNod
   return <OpenProjectsContext.Provider value={value}>{children}</OpenProjectsContext.Provider>;
 }
 
-function useOpenProjects(): OpenProjects {
+export function useOpenProjects(): OpenProjects {
   const value = useContext(OpenProjectsContext);
   if (value === null) throw new Error("ProjectTabs must be rendered inside <OpenProjectsProvider>");
   return value;

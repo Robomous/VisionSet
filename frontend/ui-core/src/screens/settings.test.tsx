@@ -1,5 +1,6 @@
 import { screen, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
+import type { JSX } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { clearPrefs, readPref, writePref } from "../data/prefs";
@@ -7,6 +8,7 @@ import type { ThemePreference } from "../lib/theme";
 import type { Connection } from "../data/inferenceQueries";
 import { renderWithData } from "../testing/dataHarness";
 import { SettingsScreen, TRACKING_DOCS_URL } from "./SettingsScreen";
+import type { Project } from "./queries";
 import type { WorkspaceSettings } from "./settingsQueries";
 import { DEFAULT_SETTINGS_SECTION, isSettingsSection, SETTINGS_NAV_GROUPS, SETTINGS_SECTIONS } from "./settingsSections";
 
@@ -15,6 +17,9 @@ let health: Answer;
 let workspace: Answer;
 let connections: Answer;
 let asked: string[];
+/** Answers for the project routes, by method and path suffix; checked before the rest. */
+let routes: Array<{ method: string; path: string; answer: Answer }>;
+let sent: Array<{ method: string; path: string; search: string; body: unknown }>;
 
 function settingsOf(overrides: { tracking?: Partial<WorkspaceSettings["tracking"]>; executor?: Partial<WorkspaceSettings["executor"]> } = {}): WorkspaceSettings {
   return {
@@ -71,10 +76,22 @@ beforeEach(() => {
   workspace = { status: 200, body: settingsOf() };
   connections = { status: 200, body: { items: [], total: 0 } };
   asked = [];
-  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+  routes = [];
+  sent = [];
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = input instanceof Request ? input : new Request(String(input), init);
-    const path = new URL(request.url).pathname;
+    const url = new URL(request.url);
+    const path = url.pathname;
     asked.push(path);
+    const text = await request.clone().text();
+    sent.push({ method: request.method, path, search: url.search, body: text === "" ? undefined : JSON.parse(text) });
+    const routed = routes.find((one) => one.method === request.method && path.endsWith(one.path))?.answer;
+    if (routed !== undefined) {
+      return new Response(routed.status === 204 ? null : JSON.stringify(routed.body), {
+        status: routed.status,
+        headers: { "content-type": "application/json" },
+      });
+    }
     const answer = path.endsWith("/health")
       ? health
       : path.endsWith("/settings")
@@ -82,12 +99,10 @@ beforeEach(() => {
         : path.endsWith("/inference/connections")
           ? connections
           : { status: 500, body: { detail: "unstubbed" } };
-    return Promise.resolve(
-      new Response(JSON.stringify(answer.body), {
-        status: answer.status,
-        headers: { "content-type": "application/json" },
-      }),
-    );
+    return new Response(JSON.stringify(answer.body), {
+      status: answer.status,
+      headers: { "content-type": "application/json" },
+    });
   });
 });
 
@@ -437,6 +452,270 @@ describe("the Server section", () => {
     workspace = { status: 500, body: { code: "INTERNAL_ERROR", message: "no", detail: null } };
     renderServer();
     expect(await within(screen.getByTestId("settings-executor")).findByRole("alert")).toBeTruthy();
+  });
+});
+
+const HIGHWAY = "11111111-1111-4111-8111-111111111111";
+const HARBOUR = "22222222-2222-4222-8222-222222222222";
+
+function projectOf(id: string, name: string, description: string | null = null): Project {
+  return { id, name, description, thumbnail_asset_id: null, thumbnail_hash: null, created_at: "2026-08-08T00:00:00Z" };
+}
+
+/** `first` puts the answers ahead of earlier ones: the server's state after a write. */
+function serveProject(project: Project, first = false): void {
+  routes[first ? "unshift" : "push"](
+    { method: "GET", path: `/projects/${project.id}`, answer: { status: 200, body: project } },
+    {
+      method: "GET",
+      path: `/projects/${project.id}/stats`,
+      answer: {
+        status: 200,
+        body: {
+          project_id: project.id,
+          asset_count: 1204,
+          annotated_asset_count: 10,
+          annotation_count: 1,
+          class_count: 2,
+          annotated_pct: 1,
+          classes: [],
+          last_ingest_at: null,
+        },
+      },
+    },
+  );
+}
+
+describe("the Project group", () => {
+  beforeEach(() => {
+    serveProject(projectOf(HIGHWAY, "Highway cameras"));
+    serveProject(projectOf(HARBOUR, "Harbour"));
+  });
+
+  it("is absent while no project is open", () => {
+    renderWithData(<SettingsScreen section="appearance" {...THEME} onSectionChange={() => {}} />);
+    const nav = screen.getByRole("navigation", { name: "Settings sections" });
+    expect(within(nav).queryByRole("group", { name: "Project" })).toBeNull();
+  });
+
+  it("lists each open project by name, in tab order, at the host's URL", async () => {
+    renderWithData(
+      <SettingsScreen
+        section={{ projectId: HARBOUR }}
+        {...THEME}
+        openProjects={[HIGHWAY, HARBOUR]}
+        hrefFor={(page) => (typeof page === "string" ? `/settings/${page}` : `/settings/projects/${page.projectId}`)}
+        onSectionChange={() => {}}
+      />,
+    );
+    const group = screen.getByRole("group", { name: "Project" });
+    await waitForText(within(group).getAllByRole("link")[0] as HTMLElement, "Highway cameras");
+    const links = within(group).getAllByRole("link");
+    expect(links.map((link) => link.textContent)).toEqual(["Highway cameras", "Harbour"]);
+    expect(links.map((link) => link.getAttribute("href"))).toEqual([
+      `/settings/projects/${HIGHWAY}`,
+      `/settings/projects/${HARBOUR}`,
+    ]);
+    const nav = screen.getByRole("navigation", { name: "Settings sections" });
+    const current = within(nav)
+      .getAllByRole("link")
+      .filter((link) => link.getAttribute("aria-current") === "page");
+    expect(current).toEqual([links[1]]);
+  });
+
+  it("reports a picked project to the host", async () => {
+    const user = userEvent.setup();
+    const onSectionChange = vi.fn();
+    renderWithData(
+      <SettingsScreen section="about" {...THEME} openProjects={[HIGHWAY]} onSectionChange={onSectionChange} />,
+    );
+    await user.click(await screen.findByRole("button", { name: "Highway cameras" }));
+    expect(onSectionChange).toHaveBeenCalledWith({ projectId: HIGHWAY });
+  });
+});
+
+describe("a project's settings", () => {
+  function renderProject(
+    project: Project,
+    extra: { onProjectDeleted?: (id: string) => void; notFound?: JSX.Element } = {},
+  ): void {
+    renderWithData(
+      <SettingsScreen
+        section={{ projectId: project.id }}
+        {...THEME}
+        openProjects={[project.id]}
+        onSectionChange={() => {}}
+        {...extra}
+      />,
+    );
+  }
+
+  const patches = (): unknown[] => sent.filter((one) => one.method === "PATCH").map((one) => one.body);
+
+  it("shows the name and description, scoped to the project, with nothing to save", async () => {
+    serveProject(projectOf(HIGHWAY, "Highway cameras", "Roadside footage."));
+    renderProject(projectOf(HIGHWAY, "Highway cameras"));
+    const name = await screen.findByTestId("settings-project-name");
+    expect(name).toHaveProperty("value", "Highway cameras");
+    expect(screen.getByTestId("settings-project-description")).toHaveProperty("value", "Roadside footage.");
+    const card = screen.getByRole("region", { name: "General" });
+    expect(within(card).getByText("Project")).toBeTruthy();
+    expect(screen.getByTestId("settings-project-save")).toHaveProperty("disabled", true);
+  });
+
+  it("sends only the description when only it changed, and says it saved", async () => {
+    const user = userEvent.setup();
+    serveProject(projectOf(HIGHWAY, "Highway cameras", "Old."));
+    routes.unshift({
+      method: "PATCH",
+      path: `/projects/${HIGHWAY}`,
+      answer: { status: 200, body: projectOf(HIGHWAY, "Highway cameras", "Roadside footage.") },
+    });
+    renderProject(projectOf(HIGHWAY, "Highway cameras"));
+    const description = await screen.findByTestId("settings-project-description");
+    await user.clear(description);
+    await user.type(description, "Roadside footage.");
+    serveProject(projectOf(HIGHWAY, "Highway cameras", "Roadside footage."), true);
+    await user.click(screen.getByTestId("settings-project-save"));
+    await waitForText(screen.getByTestId("settings-project-saved"), "Changes saved.");
+    expect(patches()).toEqual([{ description: "Roadside footage." }]);
+    expect(screen.getByTestId("settings-project-save")).toHaveProperty("disabled", true);
+  });
+
+  it("sends a trimmed name alone when only it changed", async () => {
+    const user = userEvent.setup();
+    serveProject(projectOf(HIGHWAY, "Highway cameras", "Kept."));
+    routes.unshift({
+      method: "PATCH",
+      path: `/projects/${HIGHWAY}`,
+      answer: { status: 200, body: projectOf(HIGHWAY, "Motorway", "Kept.") },
+    });
+    renderProject(projectOf(HIGHWAY, "Highway cameras"));
+    const name = await screen.findByTestId("settings-project-name");
+    await user.clear(name);
+    await user.type(name, "  Motorway  ");
+    serveProject(projectOf(HIGHWAY, "Motorway", "Kept."), true);
+    await user.click(screen.getByTestId("settings-project-save"));
+    await waitForText(screen.getByTestId("settings-project-saved"), "Changes saved.");
+    expect(patches()).toEqual([{ name: "Motorway" }]);
+  });
+
+  it("sends an emptied description, which is how it is cleared", async () => {
+    const user = userEvent.setup();
+    serveProject(projectOf(HIGHWAY, "Highway cameras", "Old."));
+    routes.unshift({ method: "PATCH", path: `/projects/${HIGHWAY}`, answer: { status: 200, body: projectOf(HIGHWAY, "Highway cameras") } });
+    renderProject(projectOf(HIGHWAY, "Highway cameras"));
+    await user.clear(await screen.findByTestId("settings-project-description"));
+    serveProject(projectOf(HIGHWAY, "Highway cameras"), true);
+    await user.click(screen.getByTestId("settings-project-save"));
+    await waitForText(screen.getByTestId("settings-project-saved"), "Changes saved.");
+    expect(patches()).toEqual([{ description: "" }]);
+  });
+
+  it("will not save a blank name", async () => {
+    const user = userEvent.setup();
+    serveProject(projectOf(HIGHWAY, "Highway cameras"));
+    renderProject(projectOf(HIGHWAY, "Highway cameras"));
+    const name = await screen.findByTestId("settings-project-name");
+    await user.clear(name);
+    await user.type(name, "   ");
+    expect(screen.getByTestId("settings-project-save")).toHaveProperty("disabled", true);
+    await user.type(name, "{Enter}");
+    expect(patches()).toEqual([]);
+  });
+
+  it("renders a refusal as prose and keeps what was typed", async () => {
+    const user = userEvent.setup();
+    serveProject(projectOf(HIGHWAY, "Highway cameras"));
+    routes.unshift({
+      method: "PATCH",
+      path: `/projects/${HIGHWAY}`,
+      answer: {
+        status: 409,
+        body: { code: "PROJECT_NAME_TAKEN", message: "a project named 'Harbour' already exists", detail: null },
+      },
+    });
+    renderProject(projectOf(HIGHWAY, "Highway cameras"));
+    const name = await screen.findByTestId("settings-project-name");
+    await user.clear(name);
+    await user.type(name, "Harbour");
+    await user.click(screen.getByTestId("settings-project-save"));
+    const error = await screen.findByTestId("settings-project-error");
+    expect(error.textContent).toContain("a project named 'Harbour' already exists");
+    expect(error.textContent).not.toContain("PROJECT_NAME_TAKEN");
+    expect(name).toHaveProperty("value", "Harbour");
+    expect(screen.getByTestId("settings-project-saved").textContent).toBe("");
+  });
+
+  it("puts the saved values back on Cancel", async () => {
+    const user = userEvent.setup();
+    serveProject(projectOf(HIGHWAY, "Highway cameras", "Old."));
+    renderProject(projectOf(HIGHWAY, "Highway cameras"));
+    const name = await screen.findByTestId("settings-project-name");
+    await user.type(name, " 2");
+    await user.type(screen.getByTestId("settings-project-description"), " More.");
+    await user.click(screen.getByTestId("settings-project-cancel"));
+    expect(name).toHaveProperty("value", "Highway cameras");
+    expect(screen.getByTestId("settings-project-description")).toHaveProperty("value", "Old.");
+    expect(screen.getByTestId("settings-project-save")).toHaveProperty("disabled", true);
+  });
+
+  it("deletes only once the name is typed exactly, naming what goes, then tells the host", async () => {
+    const user = userEvent.setup();
+    const onProjectDeleted = vi.fn();
+    serveProject(projectOf(HIGHWAY, "Highway cameras"));
+    routes.unshift({ method: "DELETE", path: `/projects/${HIGHWAY}`, answer: { status: 204, body: null } });
+    renderProject(projectOf(HIGHWAY, "Highway cameras"), { onProjectDeleted });
+    await user.click(await screen.findByTestId("settings-project-delete-button"));
+    const dialog = await screen.findByTestId("delete-dialog");
+    await vi.waitFor(() => expect(within(dialog).getByTestId("delete-blast-radius").textContent).toMatch(/1,204 assets/));
+    const submit = within(dialog).getByTestId("delete-submit");
+    const input = within(dialog).getByTestId("delete-confirm-input");
+    expect(submit).toHaveProperty("disabled", true);
+    await user.type(input, "highway cameras");
+    expect(submit).toHaveProperty("disabled", true);
+    await user.clear(input);
+    await user.type(input, "Highway cameras");
+    expect(submit).toHaveProperty("disabled", false);
+    routes.unshift({
+      method: "GET",
+      path: `/projects/${HIGHWAY}`,
+      answer: { status: 404, body: { code: "PROJECT_NOT_FOUND", message: "gone", detail: null } },
+    });
+    await user.click(submit);
+    await vi.waitFor(() => expect(onProjectDeleted).toHaveBeenCalledWith(HIGHWAY));
+    const request = sent.find((one) => one.method === "DELETE");
+    expect(new URLSearchParams(request?.search).get("confirm")).toBe("true");
+  });
+
+  it("renders the kernel's refusal of a delete and stays", async () => {
+    const user = userEvent.setup();
+    const onProjectDeleted = vi.fn();
+    serveProject(projectOf(HIGHWAY, "Highway cameras"));
+    routes.unshift({
+      method: "DELETE",
+      path: `/projects/${HIGHWAY}`,
+      answer: { status: 409, body: { code: "JOB_ACTIVE", message: "a job is still running in this project", detail: null } },
+    });
+    renderProject(projectOf(HIGHWAY, "Highway cameras"), { onProjectDeleted });
+    await user.click(await screen.findByTestId("settings-project-delete-button"));
+    const dialog = await screen.findByTestId("delete-dialog");
+    await user.type(within(dialog).getByTestId("delete-confirm-input"), "Highway cameras");
+    await vi.waitFor(() => expect(within(dialog).getByTestId("delete-submit")).toHaveProperty("disabled", false));
+    await user.click(within(dialog).getByTestId("delete-submit"));
+    expect((await within(dialog).findByTestId("delete-error")).textContent).not.toBe("");
+    expect(onProjectDeleted).not.toHaveBeenCalled();
+  });
+
+  it("draws the host's not-found state for a project the server does not know", async () => {
+    routes.push({
+      method: "GET",
+      path: `/projects/${HIGHWAY}`,
+      answer: { status: 404, body: { code: "PROJECT_NOT_FOUND", message: "no such project", detail: null } },
+    });
+    renderProject(projectOf(HIGHWAY, "Highway cameras"), { notFound: <p data-testid="host-not-found">No such page</p> });
+    expect(await screen.findByTestId("host-not-found")).toBeTruthy();
+    expect(screen.queryByTestId("settings-project-general")).toBeNull();
   });
 });
 
