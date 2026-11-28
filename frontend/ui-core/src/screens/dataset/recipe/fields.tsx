@@ -4,9 +4,12 @@
  *
  * Each section is labelled once and its controls sit under it: the fit as
  * cards that draw what they do, the size as two fields and the common sizes,
- * then one row per augmentation — its icon, its name, its info button and its
- * switch at the row's end, so what is on reads down one edge. Brightness's
- * amount opens inside its row while the switch is on. The variants are a
+ * then one row per augmentation the catalog lists — its icon, its name, its
+ * info button and its switch at the row's end, so what is on reads down one
+ * edge. An operation the resolver refuses for this release and model stays,
+ * dimmed, with the resolver's sentence under it. A step's parameters, drawn
+ * from what the catalog declares, open inside its row while the switch is on;
+ * a parameter the operation never reads (`inert`) is not drawn. The variants are a
  * choice of one to eight, held at none and disabled where they stand while
  * nothing is switched on.
  *
@@ -16,7 +19,7 @@
  * it, so no row is held empty waiting for one.
  */
 
-import { Contrast, FlipHorizontal2, RotateCw, type LucideIcon } from "lucide-react";
+import { Contrast, FlipHorizontal2, Move, RotateCw, SunMedium, type LucideIcon } from "lucide-react";
 import { useState, type JSX, type ReactNode } from "react";
 
 import {
@@ -36,17 +39,20 @@ import {
 import { ArtTip } from "../../../patterns/ArtTip";
 import { ExportTargetSelect } from "../../../patterns/ExportTargetSelect";
 import { InfoTip } from "../../../patterns/InfoTip";
-import { AMOUNT_MAX, VARIANTS_MAX, type AugmentOp, type ResizeChoice } from "../../recipeDraft";
+import { WarnTip } from "../../../patterns/WarnTip";
+import type { AugmentOperation, AugmentParameter } from "../../queries";
+import { AMOUNT, latestOperations, operationOf, paramLabel, paramValue, VARIANTS_MAX, type AugmentOp, type DraftAugment, type ResizeChoice } from "../../recipeDraft";
 import { FitArt, OpArt, VariantsArt } from "./art";
+import type { OpVerdict } from "./assessment";
 import type { RecipeFlow } from "./flow";
-import { FITS, hintLine, OPS, PRESS, SIZES, sizeProblem, SPLIT_NOTE, targetLine, wholePx } from "./words";
+import { FITS, hintLine, opFacts, opWords, reasonLines, PRESS, SIZES, sizeProblem, SPLIT_NOTE, targetLine, wholePx } from "./words";
 
 /** The line beside the save, which says the problem a field is pointed at. */
 export const STATUS_ID = "recipe-status";
 
 const DIM = "transition-opacity duration-150 ease-out";
 
-const ICONS: Record<AugmentOp, LucideIcon> = { hflip: FlipHorizontal2, brightness_contrast: Contrast, rot90: RotateCw };
+const ICONS: Partial<Record<AugmentOp, LucideIcon>> = { hflip: FlipHorizontal2, brightness_contrast: Contrast, rot90: RotateCw };
 
 const VARIANT_CHOICES = Array.from({ length: VARIANTS_MAX }, (_, index) => String(index + 1));
 
@@ -299,12 +305,13 @@ function Px({
 
 // ---------------------------------------------------------------------------
 
-export function AugmentFields({ flow }: { readonly flow: RecipeFlow }): JSX.Element {
+export function AugmentFields({ flow, verdicts, failure }: { readonly flow: RecipeFlow; readonly verdicts: ReadonlyMap<string, OpVerdict>; readonly failure?: ReactNode }): JSX.Element {
   return (
     <Section title="Augment" scope="Training images only" testId="recipe-augment">
+      {failure}
       <div className="flex flex-col divide-y divide-border/70">
-        {OPS.map((one) => (
-          <OpRow key={one.op} op={one} flow={flow} />
+        {augmentRows(flow).map((row) => (
+          <OpRow key={row.op} row={row} flow={flow} verdict={verdicts.get(row.op)} />
         ))}
       </div>
       <Variants flow={flow} />
@@ -312,36 +319,89 @@ export function AugmentFields({ flow }: { readonly flow: RecipeFlow }): JSX.Elem
   );
 }
 
-function OpRow({ op, flow }: { readonly op: (typeof OPS)[number]; readonly flow: RecipeFlow }): JSX.Element {
-  const on = flow.draft.ops.includes(op.op);
-  const Icon = ICONS[op.op];
+interface AugmentRow {
+  readonly op: AugmentOp;
+  /** The registered version the row shows: the step's own while on, the newest while off. */
+  readonly operation: AugmentOperation | undefined;
+  readonly step: DraftAugment | undefined;
+}
+
+/** One row per op the catalog lists, in its order, then any op the draft holds that it does not. */
+function augmentRows(flow: RecipeFlow): readonly AugmentRow[] {
+  const listed = latestOperations(flow.operations).map((latest): AugmentRow => {
+    const step = flow.draft.augments.find((one) => one.op === latest.op);
+    return { op: latest.op, step, operation: step === undefined ? latest : operationOf(flow.operations, step.op, step.version) };
+  });
+  const unlisted = flow.draft.augments.filter((step) => !listed.some((row) => row.op === step.op)).map((step): AugmentRow => ({ op: step.op, step, operation: undefined }));
+  return [...listed, ...unlisted];
+}
+
+function OpRow({ row, flow, verdict }: { readonly row: AugmentRow; readonly flow: RecipeFlow; readonly verdict: OpVerdict | undefined }): JSX.Element {
+  const { op, operation, step } = row;
+  const on = step !== undefined;
+  const refused = verdict !== undefined && verdict.refused;
+  const words = opWords(op, operation);
+  const facts = opFacts(operation);
+  const Icon = ICONS[op] ?? (operation?.family === "photometric" ? SunMedium : Move);
+  const amount = Number(step?.amount ?? 0) || 0;
+  const shown = (operation?.parameters ?? []).filter((one) => !one.inert);
+  const reasons = refused ? reasonLines(verdict.reasons) : [];
+  const notes = reasonLines(verdict?.notes ?? []);
+  const said = refused ? reasons : notes;
   return (
-    <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 py-2" data-testid={`augment-row-${op.op}`}>
+    <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 py-2" data-testid={`augment-row-${op}`} data-refused={refused || undefined}>
       <span
         aria-hidden="true"
-        className={cn("grid size-7 place-items-center rounded-md transition-colors duration-150", on ? "bg-primary/10 text-foreground" : "bg-muted text-muted-foreground")}
+        className={cn("grid size-7 place-items-center rounded-md transition-[color,background-color,opacity] duration-150", on ? "bg-primary/10 text-foreground" : "bg-muted text-muted-foreground", refused && "opacity-50")}
       >
         <Icon className="size-4" />
       </span>
       <div className="flex min-w-0 items-center gap-0.5">
-        <Label htmlFor={`augment-${op.op}`} className="truncate text-xs font-medium">
-          {op.label}
+        <Label htmlFor={`augment-${op}`} className={cn("truncate text-xs font-medium", DIM, refused && "opacity-50")}>
+          {words.label}
         </Label>
-        {/* What it does to an image, drawn, one press away beside its label. */}
-        <ArtTip label={`About ${op.label.toLowerCase()}`} title={op.title} art={<OpArt op={op.op} amount={Number(flow.draft.amount) || 0} className="w-full" />} testId={`augment-${op.op}-info`}>
-          {op.body}
-        </ArtTip>
+        {words.known ? (
+          <ArtTip label={`About ${words.label.toLowerCase()}`} title={words.title} art={<OpArt op={op} amount={amount} className="w-full" />} testId={`augment-${op}-info`}>
+            {words.body}
+            {facts !== undefined && <span className="mt-1 block text-muted-foreground">{facts}</span>}
+          </ArtTip>
+        ) : (
+          <InfoTip label={`About ${words.label}`} title={words.title} testId={`augment-${op}-info`}>
+            {words.body}
+            {facts !== undefined && <span className="mt-1 block text-muted-foreground">{facts}</span>}
+          </InfoTip>
+        )}
+        {!refused && notes.length > 0 && (
+          <WarnTip title={`${words.label} holds conditions here`} size="sm" testId={`augment-${op}-note`}>
+            {notes.join(" ")}
+          </WarnTip>
+        )}
       </div>
-      <Switch id={`augment-${op.op}`} data-testid={`augment-${op.op}`} aria-describedby={`augment-${op.op}-detail`} checked={on} onCheckedChange={(next) => flow.toggleOp(op.op, next)} />
-      {/* Said once on screen, in the info card; a screen reader hears it with the switch. */}
-      <span id={`augment-${op.op}-detail`} className="sr-only">
-        {op.title}. {op.body}
+      {/* Refused here: it cannot be switched on, and one that is on can still be switched off. */}
+      <Switch
+        id={`augment-${op}`}
+        data-testid={`augment-${op}`}
+        aria-describedby={`augment-${op}-detail`}
+        checked={on}
+        disabled={(refused || operation === undefined) && !on}
+        onCheckedChange={(next) => flow.toggleOp(op, next)}
+      />
+      {/* Said once on screen, in the info card; a screen reader hears it with the switch, and the reason with it. */}
+      <span id={`augment-${op}-detail`} className="sr-only">
+        {words.title}. {words.body} {said.join(" ")}
       </span>
-      {op.op === "brightness_contrast" && (
-        // Only there while brightness is on: it opens inside the row and shuts back into it.
+      {refused && (
+        <ul className="col-span-2 col-start-2 flex flex-col gap-0.5 pt-1 text-pretty text-muted-foreground" data-testid={`augment-${op}-reason`}>
+          {reasons.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+      )}
+      {shown.length > 0 && (
+        // Only there while the step is on: it opens inside the row and shuts back into it.
         <Collapsible open={on} className="col-span-2 col-start-2">
-          <CollapsibleContent className="vs-recipe-reveal overflow-hidden" data-testid="recipe-amount">
-            <Amount flow={flow} />
+          <CollapsibleContent className="vs-recipe-reveal overflow-hidden" data-testid={`recipe-${op}-params`}>
+            {step !== undefined && shown.map((parameter) => <ParamField key={parameter.name} op={op} step={step} parameter={parameter} flow={flow} />)}
           </CollapsibleContent>
         </Collapsible>
       )}
@@ -349,34 +409,106 @@ function OpRow({ op, flow }: { readonly op: (typeof OPS)[number]; readonly flow:
   );
 }
 
-/** How far brightness and contrast may move, with its value in a chip at the row's end. */
-function Amount({ flow }: { readonly flow: RecipeFlow }): JSX.Element {
-  const amount = Number(flow.draft.amount) || 0;
+/** A slider's step: the largest 1, 2 or 5 of a power of ten within a tenth of the range that lands on both bounds. */
+function sliderStep(parameter: AugmentParameter): number {
+  if (parameter.kind === "int") return 1;
+  const low = parameter.minimum ?? 0;
+  const range = (parameter.maximum ?? 1) - low;
+  const lands = (step: number, value: number): boolean => Math.abs(value / step - Math.round(value / step)) < 1e-9;
+  for (let power = 10 ** Math.floor(Math.log10(range / 10)); power > range * 1e-6; power /= 10) {
+    const step = [5, 2, 1].map((one) => one * power).find((one) => one <= range / 10 && lands(one, range) && lands(one, low));
+    if (step !== undefined) return step;
+  }
+  return range / 10;
+}
+
+/** `±20%` for brightness's amount; the number itself for the rest. */
+function paramText(op: AugmentOp, parameter: AugmentParameter, value: number): string {
+  if (op === "brightness_contrast" && parameter.name === AMOUNT) return `±${Math.round(value * 100)}%`;
+  return parameter.kind === "int" ? String(Math.round(value)) : String(Number(value.toFixed(3)));
+}
+
+/**
+ * One parameter, drawn from what the catalog declares: a switch for a flag, a
+ * slider for a number bounded on both sides — its open lower bound one step in
+ * — and a field for a number that is not.
+ */
+function ParamField({ op, step, parameter, flow }: { readonly op: AugmentOp; readonly step: DraftAugment; readonly parameter: AugmentParameter; readonly flow: RecipeFlow }): JSX.Element {
+  const id = `augment-${op}-${parameter.name}`;
+  const label = paramLabel(parameter.name);
+  const value = paramValue(step, parameter);
+  const described = `${id}-description`;
+  const description = (
+    <span id={described} className="sr-only">
+      {parameter.description}
+    </span>
+  );
+  if (parameter.kind === "bool") {
+    return (
+      <div className="flex h-8 items-center justify-between gap-3 pt-1">
+        <Label htmlFor={id} className="text-xs font-normal text-muted-foreground" title={parameter.description}>
+          {label}
+        </Label>
+        <Switch id={id} data-testid={id} aria-describedby={described} checked={value === true} onCheckedChange={(next) => flow.setParam(op, parameter.name, next)} />
+        {description}
+      </div>
+    );
+  }
+  const number = Number(value) || 0;
+  if (parameter.minimum !== null && parameter.maximum !== null) {
+    const unit = sliderStep(parameter);
+    const lowest = parameter.exclusive_minimum ? parameter.minimum + unit : parameter.minimum;
+    const decimals = Math.max(0, -Math.floor(Math.log10(unit)));
+    return (
+      <div className="flex h-8 items-center gap-3 pt-1">
+        <span id={`${id}-label`} className="shrink-0 text-muted-foreground" title={parameter.description}>
+          {label}
+        </span>
+        <Slider
+          aria-labelledby={`${id}-label`}
+          aria-describedby={described}
+          data-testid={id}
+          value={[Math.min(parameter.maximum, Math.max(lowest, number))]}
+          min={lowest}
+          max={parameter.maximum}
+          step={unit}
+          onValueChange={(next) => flow.setParam(op, parameter.name, (next[0] ?? number).toFixed(decimals))}
+          className="flex-1"
+        />
+        <span className="min-w-12 shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-center tabular-nums" data-testid={`${id}-value`}>
+          {paramText(op, parameter, number)}
+        </span>
+        {description}
+      </div>
+    );
+  }
+  const invalid = flow.problems.augment.some((one) => one.startsWith(`${label} is`));
   return (
-    <div className="flex h-8 items-center gap-3 pt-1">
-      <span id="recipe-amount-label" className="shrink-0 text-muted-foreground">
-        Amount
-      </span>
-      <Slider
-        aria-labelledby="recipe-amount-label"
-        data-testid="augment-amount"
-        value={[Math.min(AMOUNT_MAX, Math.max(0.05, amount))]}
-        min={0.05}
-        max={AMOUNT_MAX}
-        step={0.05}
-        onValueChange={(next) => flow.setAmount((next[0] ?? amount).toFixed(2))}
-        className="flex-1"
-      />
-      <span className="min-w-12 shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-center tabular-nums" data-testid="augment-amount-value">
-        ±{Math.round(amount * 100)}%
-      </span>
+    <div className="flex h-8 items-center justify-between gap-3 pt-1">
+      <Label htmlFor={id} className="text-xs font-normal text-muted-foreground" title={parameter.description}>
+        {label}
+      </Label>
+      <InputGroup className="w-24">
+        <InputGroupInput
+          id={id}
+          data-testid={id}
+          inputMode={parameter.kind === "int" ? "numeric" : "decimal"}
+          autoComplete="off"
+          value={String(value)}
+          aria-invalid={invalid || undefined}
+          aria-describedby={invalid ? STATUS_ID : described}
+          onChange={(event) => flow.setParam(op, parameter.name, event.target.value)}
+          className="tabular-nums"
+        />
+      </InputGroup>
+      {description}
     </div>
   );
 }
 
 /** The variants per training image, one to eight, with what they are for one press away beside the label. */
 function Variants({ flow }: { readonly flow: RecipeFlow }): JSX.Element {
-  const any = flow.draft.ops.length > 0;
+  const any = flow.draft.augments.length > 0;
   const problem = flow.problems.augment[0];
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 pt-1">
@@ -412,7 +544,7 @@ function Variants({ flow }: { readonly flow: RecipeFlow }): JSX.Element {
 
 function VariantsInfo({ flow }: { readonly flow: RecipeFlow }): JSX.Element {
   const usual = flow.target?.hints.augmentation_common === true ? `Usual when training ${flow.target.label}. ` : "";
-  const count = flow.draft.ops.length > 0 ? Number(flow.draft.variants) || 0 : 0;
+  const count = flow.draft.augments.length > 0 ? Number(flow.draft.variants) || 0 : 0;
   return (
     <ArtTip label="About variants" title="Training split only" art={<VariantsArt count={Math.max(1, count)} />} testId="augment-variants-info" contentTestId="augment-split-note">
       {usual}

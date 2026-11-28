@@ -64,12 +64,15 @@ function capital(text: string): string {
 export function RecipeChoice({
   projectId,
   release,
+  target,
   value,
   onChange,
 }: {
   readonly projectId: string;
   /** The release whose export this is: the recipe dialog counts and previews against it. */
   readonly release?: Release | undefined;
+  /** The model the export has chosen: what the dialog judges the release for while the recipe names none. */
+  readonly target?: string | undefined;
   readonly value: string;
   readonly onChange: (name: string) => void;
 }): JSX.Element {
@@ -158,6 +161,7 @@ export function RecipeChoice({
       <RecipeDialog
         projectId={projectId}
         release={release}
+        exportTarget={target}
         recipe={open}
         editor={editor}
         onRequestClose={close}

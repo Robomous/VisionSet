@@ -28,6 +28,11 @@ nothing was being distributed. This is the first version that is.
   every panel and sheet to its default width, and **Show again**, which brings back dismissed auto-label offers and
   the annotator's seen-once hint. Each clears only its own `visionset.prefs.*` keys and says whether there was
   anything to clear. `SettingsScreen` now takes `theme` and `onThemeChange` from its host (#1285).
+- **The recipe editor reads the augmentation catalog.** The Augment section draws one row per operation `GET
+  /augmentation-operations` lists, and each step's parameters from what its registered version declares (a slider, a
+  field or a switch; an inert parameter is not drawn). With a release and a model, an operation the resolver refuses
+  there stays visible, dimmed, with the resolver's sentence, and the counts beside the draft are the server's recipe
+  assessment for that model rather than fold arithmetic. A step's `version` and `params` survive an edit (#1240).
 - **The augmentation registry on every surface, and a step's `version` and `params`.** `GET /augmentation-operations`,
   `visionset recipe operations` and the MCP tool `list_augmentation_operations` publish every registered `(op,
   version)` with its family, parameters (kind, default, range, inert), modalities, geometries, tasks, semantics, loss,

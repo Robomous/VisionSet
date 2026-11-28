@@ -1,6 +1,13 @@
 /**
  * The consequence pane: what the recipe does to one training image of the
- * release, and what it writes for the release as a whole.
+ * release, and what an export of the release writes through it.
+ *
+ * The counts are the server's (`POST /releases/{id}/recipe-assessment`, read
+ * in `assessment.ts`): the files the export for the judged model writes, by
+ * fold, or the refusal it would answer with. They need a model — the draft's,
+ * else the one the export has chosen — because what a format writes is the
+ * format's to say. The picture is one asset of the project, rendered through
+ * the recipe alone; the counts are the export, after its format narrows it.
  *
  * The picture is the server's own render (`POST /preprocessing-preview`) of
  * the release's first training asset, asked for once the draft has been still
@@ -9,36 +16,35 @@
  * (`ArtStage`), says the refusal quietly, and nothing about saving changes.
  */
 
-import { useEffect, useState, type JSX } from "react";
+import { useState, type JSX } from "react";
 
 import { cn, Skeleton, ToggleGroup, ToggleGroupItem } from "@robomous/ui-core";
-import { refusalProse } from "../../../data/refusals";
+import { REFUSAL_PROSE, refusalProse } from "../../../data/refusals";
 import { formatCount } from "../../../lib/format";
-import { usePreprocessingPreview, useReleaseAssignment, type PreprocessingPreview, type Release } from "../../queries";
+import { usePreprocessingPreview, useReleaseAssignment, type PreprocessingPreview, type RecipeAssessment, type Release } from "../../queries";
 import type { ResizeChoice } from "../../recipeDraft";
 import { ArtStage, FitArt } from "./art";
+import { SETTLE_MS, useSettled, type Assessments } from "./assessment";
 import type { RecipeFlow } from "./flow";
-import { tallyRelease, type Tally } from "./tally";
-import { FITS, SPLIT_NOTE, wholePx } from "./words";
+import { FITS, wholePx } from "./words";
 
-/** How long the draft must be still before it is rendered. */
-const SETTLE_MS = 300;
-
-/** `value` once it has stopped changing for `ms`. */
-function useSettled(value: string, ms: number): string {
-  const [settled, setSettled] = useState(value);
-  useEffect(() => {
-    const timer = window.setTimeout(() => setSettled(value), ms);
-    return () => window.clearTimeout(timer);
-  }, [value, ms]);
-  return settled;
-}
-
-export function ConsequencePane({ projectId, release, flow, peek }: { readonly projectId: string; readonly release: Release | undefined; readonly flow: RecipeFlow; readonly peek: ResizeChoice | null }): JSX.Element {
+export function ConsequencePane({
+  projectId,
+  release,
+  flow,
+  peek,
+  assessments,
+}: {
+  readonly projectId: string;
+  readonly release: Release | undefined;
+  readonly flow: RecipeFlow;
+  readonly peek: ResizeChoice | null;
+  readonly assessments: Assessments;
+}): JSX.Element {
   const split = release !== undefined && release.split !== null;
   const assignment = useReleaseAssignment(split ? release.id : undefined);
-  const variants = flow.draft.ops.length > 0 ? Number(flow.draft.variants) || 0 : 0;
-  const folds = assignment.data === undefined ? undefined : { train: assignment.data.train.length, val: assignment.data.val.length, test: assignment.data.test.length };
+  const variants = flow.draft.augments.length > 0 ? Number(flow.draft.variants) || 0 : 0;
+  const model = assessments.target === undefined ? undefined : (flow.targets.find((one) => one.name === assessments.target)?.label ?? assessments.target);
   return (
     <aside
       aria-label="What the recipe makes"
@@ -46,7 +52,7 @@ export function ConsequencePane({ projectId, release, flow, peek }: { readonly p
       data-testid="recipe-consequence"
     >
       <Preview projectId={projectId} assetId={assignment.data?.train[0]} flow={flow} variants={variants} peek={peek} />
-      <TallyView tag={release?.tag} tally={tallyRelease(release, folds, variants)} failure={assignment.isError ? assignment.error : null} />
+      {release !== undefined && <Counts tag={release.tag} model={model} assessments={assessments} />}
     </aside>
   );
 }
@@ -161,61 +167,64 @@ function Row({ label, value, note, testId, strong = false }: { readonly label: s
   );
 }
 
-function TallyView({ tag, tally, failure }: { readonly tag: string | undefined; readonly tally: Tally; readonly failure: Error | null }): JSX.Element | null {
-  if (tally.kind === "no-release") return null;
+function Counts({ tag, model, assessments }: { readonly tag: string; readonly model: string | undefined; readonly assessments: Assessments }): JSX.Element {
+  const { draft, stale } = assessments;
   return (
-    <section aria-label={`Images for ${tag ?? "the release"}`} className="flex flex-col gap-2" data-testid="recipe-tally">
-      <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">For {tag}</h3>
-      {failure !== null ? (
-        <p className="text-pretty text-muted-foreground" data-testid="recipe-tally-error">
-          {refusalProse(failure)}
+    <section aria-label={`Images for ${tag}`} className="flex flex-col gap-2" data-testid="recipe-tally">
+      <h3 className="truncate text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+        For {tag}
+        {model !== undefined && <span className="font-normal normal-case"> · {model}</span>}
+      </h3>
+      {model === undefined ? (
+        <p className="text-pretty text-muted-foreground" data-testid="recipe-tally-no-model">
+          Choose a model, here or in the export, to count what its export of {tag} writes.
         </p>
+      ) : draft.isError ? (
+        <p className="text-pretty text-muted-foreground" data-testid="recipe-tally-error">
+          {refusalProse(draft.error)}
+        </p>
+      ) : draft.data === undefined ? (
+        <div className="flex flex-col gap-1.5">
+          <Skeleton className="h-4 w-full" />
+          <Skeleton className="h-4 w-full" />
+          <Skeleton className="h-4 w-2/3" />
+        </div>
       ) : (
-        <TallyBody tag={tag} tally={tally} />
+        <div className={cn("transition-opacity duration-150 motion-reduce:transition-none", stale && "opacity-60")} data-stale={stale || undefined}>
+          <Answer assessment={draft.data} />
+        </div>
       )}
     </section>
   );
 }
 
-function TallyBody({ tag, tally }: { readonly tag: string | undefined; readonly tally: Tally }): JSX.Element | null {
-  if (tally.kind === "pending") {
+function Answer({ assessment }: { readonly assessment: RecipeAssessment }): JSX.Element {
+  const { counts, refusal } = assessment;
+  if (refusal !== null || counts === null) {
     return (
-      <div className="flex flex-col gap-1.5">
-        <Skeleton className="h-4 w-full" />
-        <Skeleton className="h-4 w-full" />
-        <Skeleton className="h-4 w-2/3" />
-      </div>
-    );
-  }
-  if (tally.kind === "no-split") return <NoSplit tag={tag} written={tally.written} />;
-  if (tally.kind === "folds") return <FoldRows tally={tally} />;
-  return null;
-}
-
-function NoSplit({ tag, written }: { readonly tag: string | undefined; readonly written: number | null }): JSX.Element {
-  if (written === null) {
-    return (
-      <p className="text-pretty text-muted-foreground" data-testid="recipe-tally-no-split">
-        {tag} has no split. {SPLIT_NOTE}
+      <p className="text-pretty" data-testid="recipe-tally-refused">
+        {refusal === null ? "" : (REFUSAL_PROSE[refusal.code] ?? refusal.message)}
       </p>
     );
   }
+  const written = counts.source_files + counts.augmented_files;
+  const added = counts.augmented_files;
+  const unchanged = added > 0 ? "unchanged" : undefined;
   return (
     <dl className="flex flex-col gap-1.5">
-      <Row label="Images written" value={formatCount(written)} note="no split" testId="recipe-tally-written" strong />
-    </dl>
-  );
-}
-
-function FoldRows({ tally }: { readonly tally: Extract<Tally, { readonly kind: "folds" }> }): JSX.Element {
-  const unchanged = tally.added > 0 ? "unchanged" : undefined;
-  return (
-    <dl className="flex flex-col gap-1.5">
-      <Row label="Training" value={formatCount(tally.train)} testId="recipe-tally-train" />
-      {tally.added > 0 && <Row label="Variants added" value={`+${formatCount(tally.added)}`} testId="recipe-tally-added" />}
-      <Row label="Validation" value={formatCount(tally.val)} note={unchanged} testId="recipe-tally-val" />
-      <Row label="Test" value={formatCount(tally.test)} note={unchanged} testId="recipe-tally-test" />
-      <Row label="Images written" value={formatCount(tally.written)} testId="recipe-tally-written" strong />
+      {counts.train_images === null || counts.val_images === null || counts.test_images === null ? (
+        <Row label="Images written" value={formatCount(written)} note="no split" testId="recipe-tally-written" strong />
+      ) : (
+        <>
+          <Row label="Training" value={formatCount(counts.train_images - added)} testId="recipe-tally-train" />
+          {added > 0 && <Row label="Variants added" value={`+${formatCount(added)}`} testId="recipe-tally-added" />}
+          <Row label="Validation" value={formatCount(counts.val_images)} note={unchanged} testId="recipe-tally-val" />
+          <Row label="Test" value={formatCount(counts.test_images)} note={unchanged} testId="recipe-tally-test" />
+          <Row label="Images written" value={formatCount(written)} testId="recipe-tally-written" strong />
+        </>
+      )}
+      {counts.dropped_labels > 0 && <Row label="Labels dropped" value={formatCount(counts.dropped_labels)} note="cut away" testId="recipe-tally-dropped" />}
+      {counts.clipped_labels > 0 && <Row label="Labels clipped" value={formatCount(counts.clipped_labels)} testId="recipe-tally-clipped" />}
     </dl>
   );
 }

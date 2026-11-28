@@ -687,15 +687,32 @@ column is narrow. What the chosen fit does is behind the info button beside *Fit
 group's description for a screen reader; the two cropping fits' lines say that labels cut
 mostly away are dropped. Under it, the width and height as numeric fields in pixels and the
 common sizes (320 to 1280) as a second toggle group. The pad is not asked: a letterbox or a crop
-keeps the grey the recipe has (114 for a new one). *Augment* (training images only) is one row
-per step — *Flip*, *Brightness* (brightness and contrast), *Rotate* (quarter turns) — each its
-lucide icon, its name, an info button and **its switch at the row's end**, so what is on reads
-down one edge. What a step does is said once, in its info card (`ArtTip`): it draws it —
-original → result, brightness as one darker and one lighter result as far apart as its amount —
-titles it with the answer (*Mirrors left to right*) and says the rest in a line; a screen reader
-hears the same words as the switch's description. Brightness's amount (±5 to ±50 %) opens
-inside its row while the switch is on, a slider with its value in a chip at the row's end (it
-opens by its height, 220 ms, strong ease-out, and shuts back). Last, the variants per training
+keeps the grey the recipe has (114 for a new one). *Augment* (training images only) is **one row
+per operation the server's catalog lists** (`GET /augmentation-operations`, read once a session),
+in its order — today *Flip*, *Brightness* (brightness and contrast) and *Rotate* (quarter turns) —
+each its lucide icon, its name, an info button and **its switch at the row's end**, so what is on
+reads down one edge. The client keeps only words per op (`recipe/words.ts`); what the op does to
+labels and its family are the catalog's, and an op the client has no words for still gets a
+row, under its own id, with an icon by its family and an info card without a drawing. What a step
+does is said once, in its info card (`ArtTip`): it draws it — original → result, brightness as
+one darker and one lighter result as far apart as its amount — titles it with the answer
+(*Mirrors left to right*), says the rest in a line and, under it, the family and the registered
+version; a screen reader hears the same words as the switch's description. A step's parameters
+are drawn from what its registered version declares and open inside its row while the switch is
+on (by height, 220 ms, strong ease-out, and shut back): a slider for a number bounded on both
+sides, its open lower bound one step in, with its value in a chip at the row's end (Brightness's
+amount reads ±5 to ±50 %); a numeric field for a number that is not; a switch for a flag. A
+parameter the operation never reads (`inert`, as Flip's and Rotate's amount are) is not drawn.
+A step keeps the version and params it was stored with, so a recipe opened and saved without an
+edit sends back what it was. **With a release and a model, an operation the resolver refuses
+there stays on the page, dimmed, with the resolver's reason under it** — one plain sentence per
+reason code, naming the geometry and the classes it is about (three, then *+N more*), and the
+resolver's own sentence for a code the client has no words for — and its switch disabled
+while off (one already on can still be switched off); a condition the resolver attaches is a
+warning glyph beside the name. The verdicts are the server's
+(`POST /releases/{id}/recipe-assessment`, one ask with every operation on for the rows that are off,
+and the draft's own for the rows that are on), asked again when the model changes; the client
+judges none. The model is the recipe's own, else the one the export has chosen. Last, the variants per training
 image, a choice of one to eight, with an info button whose card draws the three splits, the
 training one's stack growing by a card per variant, and says variants are written for the
 training split only. Switching the first augmentation on sets one variant and switching the
@@ -711,14 +728,15 @@ choose between while variants are on. It is optional: with no release, a release
 split, a draft that cannot be sent yet, or a render the server refused, the pane draws the fit
 instead — the option under the pointer or focus before it is chosen — on a stage whose caption
 is what the drawn fit does, says a refusal quietly in muted prose, and the save is never held by
-it. The counts — *For v1.0* — are the release's folds (`GET /releases/{id}/assignment`) and
-what the recipe writes: every asset once, and each training asset once more per variant, with
-validation and test said to be unchanged. That arithmetic is one small function
-(`recipe/tally.ts`) and a stopgap until the server's recipe assessment
-([#1279](https://github.com/Robomous/VisionSet/issues/1279)) answers it; it knows nothing of
-what an export drops by modality or by a crop. A release without a split says what is true: its
-assets are written once, and, while an augmentation is on, that variants need a split. Opened
-without a release, the pane shows only the drawing. The recipe stays the project's either way.
+it. The picture is one asset of the project through the recipe alone; the counts are the export,
+after its format narrows what it carries. The counts — *For v1.0 · YOLO11* — are the server's
+recipe assessment of the settled draft for that model (`POST /releases/{id}/recipe-assessment`):
+training images, the variants added, validation and test said to be unchanged, the images
+written, and the labels a cropping resize drops or clips when it does. A release without a split
+gives one count, said as such; a draft an export would refuse says that refusal in prose instead
+of counts. With no model, here or in the export, the pane asks for one rather than guess what a
+format writes. Opened without a release, the pane shows only the drawing. The recipe stays the
+project's either way.
 
 Saving is a create for a new recipe and a whole-replace `PUT` at the stored name for one that
 exists; `PREPROCESSING_RECIPE_NAME_TAKEN` and every other refusal render through the
