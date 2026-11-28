@@ -63,6 +63,27 @@ nothing was being distributed. This is the first version that is.
   unit of work; a blank description clears it. `PATCH /projects/{project_id}` now takes `description` beside `name`
   (both optional; null leaves a field alone), and `visionset project update PROJECT --description TEXT` and the MCP
   tool `update_project` change the description (#1280).
+- **The agent plugin starts VisionSet.** `agent-plugins/packages/visionset/runtime/launch.py`, run by both clients as
+  `python3 -I runtime/launch.py`, finds a compatible `visionset` (or builds one), probes it again and checks it is the
+  same file, and runs `visionset mcp` in its own process group, forwarding `SIGINT`, `SIGTERM` and `SIGHUP` to the
+  group and killing the group two seconds later and again once the server exits, so a server that stops on those
+  signals leaves no process behind even when the client signals only the launcher. It never writes to stdout, passes
+  no `--workspace` or `--allow-destructive`, drops interpreter-steering variables and states
+  `VISIONSET_MCP_ALLOW_DESTRUCTIVE=0` and `PYTHONSAFEPATH=1`, so no module planted in the project directory is
+  imported by the server. The server starts in the project directory (`CLAUDE_PROJECT_DIR` or the
+  working directory), never in the plugin's own; under Codex, which names no project, a missing `VISIONSET_WORKSPACE`
+  is reported on stderr. No project is trusted, and `VISIONSET_PLUGIN_EXECUTABLE` is refused unless it is absolute,
+  outside the checkout of both the named project and the starting directory, and a regular executable file. It, every
+  directory above it and every link on the way must be owned by the user or root and carry no POSIX access list; none
+  may be writable by every user or by a group any other account belongs to, except that a directory with the sticky
+  bit (`/tmp`) may be writable by others while its owner is still checked. Refusals are redacted. Windows and Python
+  older than 3.11 are refused. `--prepare`
+  builds the runtime without starting a server. The Codex declaration forwards the variables the plugin reads through
+  `env_vars`. A start waits at most 300 s for another start's build (`LOCK_TIMEOUT`) and gives up, stopping its pip,
+  at a deadline derived from the runtime's own bounds (2010 s); Codex is told to wait 2100 s, derived from the same
+  deadline. `launch.py` is a prelude that parses on any Python 3, so Python 3.4 to 3.10 is refused in one line (3.0 to
+  3.3 stop earlier, at the declarations' `-I` flag), and it finds its siblings through a symbolic link. Claude Code 2.1.332 and Codex CLI 0.172.0 each launched it and
+  listed its tools on Linux (#1259).
 - **The agent plugin can build its own runtime.** When discovery finds no compatible `visionset`,
   `agent-plugins/packages/visionset/runtime/bootstrap.py` creates a private virtual environment under the plugin's
   data directory (`VISIONSET_PLUGIN_DATA`, else `CLAUDE_PLUGIN_DATA`, else the user's data directory). It uses a local
@@ -75,22 +96,21 @@ nothing was being distributed. This is the first version that is.
   broken, and one holding a readiness file is never removed. Interrupted setups are recovered only from directories the plugin owns.
   Failures carry stable codes, a message with index and proxy credentials redacted and a manual `pipx install`
   command, with one retry for an unreachable index. A Ctrl-C stops the setup's child processes before cleaning up. Stdout is never written, and `VISIONSET_PLUGIN_NO_BOOTSTRAP` turns all of it off. The launcher
-  does not call it yet.
+  calls it when discovery finds nothing.
 - **Agent-plugin discovery finds an installed `visionset`.** `agent-plugins/packages/visionset/runtime/discover.py`
   resolves the `VISIONSET_PLUGIN_EXECUTABLE` override, then user installs (`PATH` outside the project, pipx, uv tool,
   `pip --user`), then project installs (an active virtual or conda environment, `UV_PROJECT_ENVIRONMENT`, `.venv` and
   `venv` up to the checkout root), then plugin-cached runtimes. The tier comes from where a candidate was found, so a
   user install wins even with a project environment first on `PATH`. A candidate must report a version inside the
   bundle's range and answer `mcp --help`, under bounded argument-list probes; a binary inside a checkout the host has
-  not trusted is never run, an invalid override fails without falling back, and skip reasons are redacted. Nothing
-  calls it yet: the bootstrap and the launcher are later work.
+  not trusted is never run, an invalid override fails without falling back, and skip reasons are redacted. The
+  launcher calls it.
 - **The agent-plugin tree.** `agent-plugins/packages/visionset/` is one plugin root for Claude Code and Codex. The
   client manifests, the per-client server declarations and `runtime/bundle.json` are generated from
   `agent-plugins/metadata.json` and `VERSION` by `agent-plugins/tools/render_manifests.py`, committed, and
   drift-checked. Manifests carry the frontend packages' semver spelling (`0.0.1-beta.4`), and the compatibility range
   is exactly the current version. Hand-written schemas under `agent-plugins/schemas/` validate the generated files.
-  The launcher is a standard-library stub that exits without starting a server, and no marketplace lists the plugin
-  yet. `bash scripts/check.sh agent-plugins` and the `agent plugins` CI job run the contract tests on a bare Python
+  No marketplace lists the plugin yet. `bash scripts/check.sh agent-plugins` and the `agent plugins` CI job run the contract tests on a bare Python
   3.11. The sdist now leaves `agent-plugins/` out, and the wheel never carried it. [An agent plugin wraps the
   installed CLI](docs/content/architecture/decisions/an-agent-plugin-wraps-the-installed-cli.md) records what an
   install check of both clients settled.

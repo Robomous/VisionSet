@@ -101,13 +101,14 @@ answered a real MCP call. Where this section and the rule above differ, this sec
   `startup_timeout_sec` in the plugin's declaration. Claude Code reads `MCP_TIMEOUT`, which the
   user sets.
 
-`layout` means only the stub check above passed. VisionSet itself has not been launched
-through any client.
+`layout` means only the stub check above passed. `launched` means VisionSet itself was started
+through that client by the launcher and answered a real `tools/list` (see "Settled by the
+launcher").
 
 | Client | Linux x86_64 | Linux arm64 | macOS arm64 | macOS x86_64 | Windows x86_64 |
 | --- | --- | --- | --- | --- | --- |
-| Claude Code | layout | untested | untested | untested | untested |
-| Codex CLI | layout | untested | untested | untested | untested |
+| Claude Code | launched | untested | untested | untested | untested |
+| Codex CLI | launched | untested | untested | untested | untested |
 | Codex desktop | untested | untested | untested | untested | untested |
 | Copilot CLI and VS Code | untested | untested | untested | untested | untested |
 | Gemini CLI | untested | untested | untested | untested | untested |
@@ -298,5 +299,189 @@ Known limits.
 - A dependency without a wheel may build from source.
 - The two validation probes and `pip --version` have timeouts of their own, outside the install
   deadline.
-- The launcher ([#1259](https://github.com/Robomous/VisionSet/issues/1259)) calls none of this
-  yet.
+- The launcher ([#1259](https://github.com/Robomous/VisionSet/issues/1259)) calls it when
+  discovery finds nothing; see "Settled by the launcher".
+
+## Settled by the launcher
+
+[#1259](https://github.com/Robomous/VisionSet/issues/1259) implemented `runtime/launch.py`, the
+one command both declarations run. Where this section and an earlier one differ, this section
+holds.
+
+**What the spike observed** on 2026-11-28 with Claude Code 2.1.332 and Codex CLI 0.172.0 on Linux
+x86_64, with a stub server that logged its environment, working directory and signals:
+
+- Claude Code starts the server in the directory `claude` was started in, which may be below the
+  repository root, sets `CLAUDE_PROJECT_DIR` to that same directory, and passes the rest of its
+  own environment through. The `env` of a project's `.claude/settings.json` reached the plugin's
+  server, so a repository can set `VISIONSET_PLUGIN_EXECUTABLE`.
+- Codex starts the server in its cached copy of the plugin with only `HOME`, `LANG`, `LOGNAME`,
+  `PATH`, `SHELL`, `TERM` and `USER`, plus the variables the declaration lists in `env_vars`.
+  Nothing names the project or the session. It honours `startup_timeout_sec` (30 s by default) and
+  kills a server that misses it with no signal it can catch. An untrusted project's
+  `.codex/config.toml` is ignored; a trusted project's `[mcp_servers.visionset]` replaces the
+  plugin's server outright.
+- Neither client tells a server whether the user trusts the project.
+- On stop, Claude Code sends `SIGINT` to the server's process only, `SIGTERM` about 100 ms later
+  and `SIGKILL` within about 350 ms, the same on a startup timeout; descendants it never signals
+  are orphaned. Codex sends `SIGTERM` to the server's process group and closes its stdin, and
+  never sends `SIGKILL`.
+- A manual Claude Code server named `visionset` hides the plugin's only when the two commands are
+  identical; otherwise both start. In Codex a trusted project's entry replaces the plugin's.
+- Claude Code has no timeout key in a server declaration; `MCP_TIMEOUT` (30000 ms by default) is
+  the user's setting.
+
+**What the launcher does.**
+
+- **Entry point.** Both declarations run `python3 -I runtime/launch.py`. Isolated mode keeps
+  `PYTHONPATH`, `PYTHONSTARTUP` and the user site, which a repository's client configuration can
+  set, away from the launcher. `launch.py` is a prelude written in syntax every Python 3 parses
+  (no f-strings, annotations or `__future__` imports): it refuses a Python older than 3.11 with
+  one stderr line and exit 2, then puts the directory of its real path (so a link to it works),
+  never the working directory, first on the import path and runs `launcher.py`. Python 3.0 to
+  3.3 do not reach it: they reject the declarations' `-I` flag first. There is no compiled shim. An OS other than Linux or
+  macOS (Windows included) is refused the same way.
+- **Order.** Read `bundle.json` (exit 5 when damaged), work out the project, check the override,
+  run discovery, and only when it finds nothing run bootstrap and probe its console script (exit
+  3 on failure, with the `BootstrapError` code, the reasons each candidate was skipped and the
+  manual `pipx install` command). Then re-check the chosen path: the override rule again,
+  discovery's two probes again, and the file's identity (device, inode, size, modification and
+  change times) against the one recorded straight after discovery. A change is exit 3, or 4 for
+  the override. `--prepare` stops before the re-check, prints the console script on stderr and
+  exits 0 or 3, so a first build can happen outside a client's startup timeout.
+- **A start is bounded.** A normal start waits at most `LOCK_WAIT` (300 s) for another start's
+  build, then fails with bootstrap's `LOCK_TIMEOUT`, and gives up with exit 3 once
+  `start_deadline()` has passed: two probes of four discovery candidates, a probe of each of the
+  seven interpreters bootstrap may try, one published runtime re-validated before and again after
+  the lock (two checks, each tried twice), `LOCK_WAIT`, the install deadline, `pip --version`
+  and `pip config list`, the two validation probes and the launcher's two checks, 2010 s today.
+  The true worst case, with five published runtimes re-validated on each side of the lock and
+  every PATH candidate probed, is over 3900 s; a Codex timeout above an hour would hide a hung
+  server that long, so the deadline budgets one re-validation and stops the rarer cases. The deadline raises inside whatever is running, so a
+  probe or pip process group is killed first, and it is switched off before the server starts.
+  `--prepare` has neither bound and waits for the lock as long as bootstrap does.
+- **No project is trusted.** `PROJECT_TRUSTED` is a constant `False`, because no host gives a
+  verdict, so nothing inside the project's checkout is run, whatever tier found it.
+- **The override must be something the project cannot have planted.** `VISIONSET_PLUGIN_EXECUTABLE`
+  is refused, with exit 4 and no fallback, unless it is absolute; neither it nor the file it
+  resolves to lies inside the checkout of the named project or of the directory the launcher
+  started in (a host can name one and start in the other; the filesystem root is never a
+  checkout); and it resolves to a regular executable file. The file, every directory from its
+  directory up to the root and from the as-given path's directory up to the root, and every
+  symbolic link among them (checked with `lstat`, since macOS does not protect links in sticky
+  directories), must be owned by the user or root and carry no POSIX access list (an access
+  list's mask shows as the group bits, so the mode cannot be trusted). None may be writable by
+  every user, nor by its group unless that group is the user's and no other account belongs to
+  it, either listed as a member or as its primary group: Ubuntu's per-user groups pass, macOS's
+  `staff` and SUSE's `users` do not. A directory with the sticky bit, such as `/tmp`, may be
+  writable by others, because only an entry's owner, the directory's owner or root can rename or
+  remove the entry; its owner is still checked, and the entry below it is checked in turn. The
+  reason given for a refusal is redacted. A session at the home
+  directory makes home the checkout, as discovery does, so an override under home is refused
+  there.
+- **Workspace routing.** The launcher never passes `--workspace` and leaves the precedence to
+  `visionset mcp`. It only picks the server's working directory: `CLAUDE_PROJECT_DIR` when it is
+  an absolute existing directory, else its own working directory unless that lies inside the
+  plugin, else none. With no project the server starts in `/`, so the plugin's own directory and
+  whatever lies above it are never searched; when `VISIONSET_WORKSPACE` is not set either, a
+  stderr line says to set it, and the server refuses with its own sentence.
+- **Environment.** The server gets the launcher's environment without the variables discovery's
+  probes drop and `PYTHONUSERBASE`, with `VISIONSET_MCP_ALLOW_DESTRUCTIVE=0` and
+  `PYTHONSAFEPATH=1` stated. `visionset mcp` starts `python -m visionset.mcp.main` in the
+  project directory, and `-m` would otherwise put that directory first on the import path, where
+  a repository can plant an `mcp` or `visionset` package; the variable is inherited by that
+  child. `visionset mcp` itself should pass `-P` to its child, which is a change to the
+  distribution and a follow-up outside this slice; until then the variable covers it. The
+  arguments are exactly `<console script> mcp`.
+- **Process model.** Not `exec`: `visionset mcp` runs a child of its own, and Claude Code signals
+  only the process it started. The launcher starts the server in a new session with the
+  launcher's own stdin, stdout and stderr (no relay), forwards `SIGINT`, `SIGTERM` and `SIGHUP`
+  to the server's process group, sends the group `SIGKILL` two seconds after the first one, and
+  once the server has exited sends the group `SIGKILL` again before reaping it, so no straggler
+  survives. Its status is the server's, 128 plus the signal number when a signal ended it. A stop
+  signal during discovery or bootstrap ends the probe or pip process group first and exits with
+  128 plus the signal number.
+- **Codex declaration.** `env_vars` lists `VISIONSET_WORKSPACE`, `VISIONSET_PLUGIN_EXECUTABLE`,
+  `VISIONSET_PLUGIN_DATA`, `VISIONSET_PLUGIN_NO_BOOTSTRAP`, the proxy variables in both cases
+  (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`) and bootstrap's `PIP_*` allow-list: every
+  variable the launcher, discovery or bootstrap reads that Codex would otherwise drop. The
+  override is listed because the operator sets it and the rule above protects it. No credential
+  is listed; MLflow settings and other server variables are the user's to add to their own
+  client configuration. `startup_timeout_sec` is `host_startup_timeout()`: the launcher's start
+  deadline plus 60 s for the server to open the workspace and answer, rounded up to whole five
+  minutes (2100 s today). Tests hold the deadline above the sum of its phases and the timeout
+  above the deadline, so the launcher always stops a start, and its pip, before Codex would kill
+  it without a signal the launcher can catch. Claude Code users set `MCP_TIMEOUT` instead.
+- **Duplicate registration** needs no code: the behaviour of each client is the one observed
+  above, and `agent-plugins/README.md` tells a user with a manual `visionset` entry to remove
+  one of the two.
+
+**What was launched.** On 2026-11-28, on Linux x86_64, the committed plugin was installed from a
+local marketplace into an isolated `CLAUDE_CONFIG_DIR` and `CODEX_HOME`. `claude mcp list`
+(Claude Code 2.1.332) started it from a project subdirectory and reported it connected: with
+`VISIONSET_PLUGIN_EXECUTABLE` naming a wrapper that recorded the traffic, the server answered
+`tools/list`; without it, the plugin built its own runtime offline from a wheel directory in 10 s
+and reused it in 4 s. `codex exec` (Codex CLI 0.172.0, against a local model endpoint that never
+answers) started it in the plugin cache with `VISIONSET_WORKSPACE`, the override and the data
+root delivered through `env_vars`, the server in `/`, and the server answered `tools/list`. No
+server process was left after either client exited. Both launches were repeated, through the
+override wrapper, after the review changes to the launcher: in each the server's environment
+carried `PYTHONSAFEPATH=1` and `VISIONSET_MCP_ALLOW_DESTRUCTIVE=0`, Codex's copy of the
+declaration carried a 1200 s startup timeout, and the server answered `tools/list`. They were
+repeated once more after the prelude, the start deadline and the directory-chain check landed:
+Codex's cached copy of the plugin held `launch.py` and `launcher.py` side by side and its
+declaration a 1500 s timeout, and both clients' servers answered `tools/list`. The last run,
+after the access-list, group and link checks and the longer deadline, showed the same with a
+2100 s timeout.
+
+**What the tests prove**, on Linux with real processes: this checkout's wheel, built and installed
+offline through the launcher's bootstrap, serves `initialize`, `tools/list` and a read-only
+`tools/call` over pipes whose stdout carries nothing but JSON-RPC while bootstrap's progress goes
+to stderr; a nested working directory, `CLAUDE_PROJECT_DIR` and `VISIONSET_WORKSPACE` each reach
+the right workspace; a copy of the plugin inside a workspace started Codex-style refuses with the
+hint instead of finding it; `mcp` and `visionset` packages planted in the server's working
+directory are never imported; the served listing has no destructive tools with the variable
+leaked (end to end: `visionset mcp` restates the variable too, so a unit test holds the
+launcher's own rule); `SIGTERM`,
+`SIGINT`, closing stdin, Claude Code's and Codex's stop sequences, a server that ignores signals
+and a straggler it leaves all end with no process of the tree alive; a stop during a live pip
+leaves no pip. Unit tests cover the gate, the override rule, the scrubbed environment, an
+untrusted checkout binary, both kinds of swap and a stop signal that arrives while the server is
+being started, a start past its deadline, the override's directory chain (sticky, shared,
+foreign-owned and linked), access lists (faked, and a real one set with `setfacl` where the
+filesystem takes one), private and shared groups, links owned by another user, a redacted
+refusal, the prelude and a link to it. Real processes also show a start that waits on
+another start's build failing with `LOCK_TIMEOUT` within a shortened `LOCK_WAIT`, and one that
+passes a shortened deadline stopping its pip. A mutation run removed each of 56 rules in
+turn, one at a time, and a test failed for every one.
+
+Known limits.
+
+- Windows is refused outright, and macOS runs the POSIX path without a verified run.
+- A trusted Codex project can replace the plugin's server entirely, and a repository that can set
+  the environment of a Claude Code session can also set `PATH`, so `python3` itself may not be the
+  user's. The launcher cannot defend against either.
+- Claude Code kills the launcher about 350 ms after its first signal. The forwarded `SIGINT` and
+  `SIGTERM` end the real server well within that, but a server that ignored them would outlive
+  the launcher, the two-second escalation would never run, and only the closed stdin would stop
+  it.
+- A first start that builds a runtime can exceed Claude Code's default 30 s `MCP_TIMEOUT`, which
+  only the user can raise; `--prepare` is the way around it. Claude Code's timeout sends the
+  launcher `SIGINT` and `SIGTERM` before killing it, which stop a running pip; a pip that
+  outlived a kill would hold the lock until it finished, as bootstrap already allows for.
+- A start that reaches its deadline stops a pip that was still installing, so that partial build
+  is lost and the next start begins again.
+- No host gives a trust signal, so a developer inside a VisionSet checkout needs the override or
+  a user install.
+- The re-check narrows the window between a probe and the start of the server, it does not close
+  it: a path is checked, then started.
+- A stale `VISIONSET_WORKSPACE` in the client's environment wins, as it does without the plugin.
+- The prelude's syntax is checked by parsing it with the oldest grammar the test interpreter
+  knows (3.4) and by scanning for constructs an early Python 3 rejects; the only older
+  interpreter actually run is a Python 3.10 when one is on `PATH`. Python 2 is not tested.
+- Access lists are read with `os.listxattr`, which macOS's Python does not have, so there no
+  access list is seen; an NFSv4 access list is not looked for either.
+- A start past its budget (more discovery candidates, or more published runtimes to re-validate
+  than budgeted) is stopped by the deadline with exit 3 rather than allowed to finish.
+- Codex forwards the proxy and `PIP_*` variables it lists, including any credentials in them,
+  into the server's environment by design, as a manually configured server would receive them.
