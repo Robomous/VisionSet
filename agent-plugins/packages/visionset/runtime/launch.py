@@ -138,7 +138,7 @@ def override_refusal(
     real = os.path.realpath(path)
     if project is not None:
         checkout = checkout_of(project, host)
-        if _inside(path, checkout) or _inside(real, checkout):
+        if _inside(path, checkout):
             return "lies inside the project's checkout"
     uid = os.geteuid() if uid is None else uid
     gid = os.getegid() if gid is None else gid

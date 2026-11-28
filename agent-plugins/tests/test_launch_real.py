@@ -82,6 +82,11 @@ def release_sessions() -> None:
             process.kill()
         with contextlib.suppress(subprocess.TimeoutExpired):
             process.wait(10)
+        for reader in session.readers:
+            reader.join(10)
+        if any(reader.is_alive() for reader in session.readers):
+            # A survivor still holds a pipe; closing it under a blocked reader would hang.
+            continue
         for stream in (process.stdin, process.stdout, process.stderr):
             if stream is not None:
                 with contextlib.suppress(OSError):
@@ -113,8 +118,12 @@ class Session:
         self.stderr = bytearray()
         self.messages: queue.Queue[dict[str, Any]] = queue.Queue()
         _SESSIONS.append(self)
-        threading.Thread(target=self._read_stdout, daemon=True).start()
-        threading.Thread(target=self._read_stderr, daemon=True).start()
+        self.readers = [
+            threading.Thread(target=self._read_stdout, daemon=True),
+            threading.Thread(target=self._read_stderr, daemon=True),
+        ]
+        for reader in self.readers:
+            reader.start()
 
     def _read_stdout(self) -> None:
         assert self.process.stdout is not None
@@ -190,8 +199,9 @@ class Session:
 class TaggedTestCase(unittest.TestCase):
     def setUp(self) -> None:
         self.tag = uuid.uuid4().hex
-        self.addCleanup(kill_tagged, self.tag)
+        # Cleanups run last-in first-out: every tagged writer dies before a pipe is closed.
         self.addCleanup(release_sessions)
+        self.addCleanup(kill_tagged, self.tag)
 
     def assertNoSurvivors(self) -> None:
         self.assertEqual(survivors(self.tag), [])
