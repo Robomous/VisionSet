@@ -71,7 +71,7 @@ import { useApiClient } from "../data/VisionSetDataProvider";
 import { asApiError } from "../data/errors";
 import { refusalProse } from "../data/refusals";
 import { ErrorState, LoadingState } from "../patterns/AsyncStates";
-import { DEFAULT_PROJECT_SECTION, PROJECT_SECTIONS, type ProjectSection } from "../patterns/projectSections";
+import { DEFAULT_PROJECT_SECTION, PROJECT_SECTIONS, isProjectSection, withheldSections, type ProjectSection } from "../patterns/projectSections";
 import { formatCount, formatPercent, formatWhen } from "../lib/format";
 import { DatasetScreen, type DatasetTab } from "./DatasetScreen";
 import { ImagesScreen } from "./ImagesScreen";
@@ -84,6 +84,7 @@ import {
   useActiveSchema,
   useBatches,
   useProject,
+  useProjectAssets,
   useProjectDataset,
   useProjectStats,
   useReleases,
@@ -423,12 +424,20 @@ export function ProjectScreen({
   // pre-labeled on the Overview, and each opens in its panel. So `batches` — a
   // bookmarked section from before — resolves to the Overview, like any value
   // this screen does not offer. `find`, not a cast, for the same reason.
+  const projectStats = useProjectStats(projectId);
   const available: readonly ProjectTab[] = PROJECT_SECTIONS;
   // `?tab=versions` is the one stale value with a *destination* rather than a
   // fallback — the history moved inside Schema, so that is where it lands.
   const asked = onTabChange === undefined && held !== undefined ? held : tab === "versions" ? "schema" : tab;
-  const current = available.find((one) => one === asked) ?? DEFAULT_PROJECT_SECTION;
+  // A section the project cannot open yet (Dataset, before any images) resolves
+  // to the Overview like any value this screen does not offer — by its tab, by
+  // a pasted address, by a bookmark — and the address is put right below.
+  const withheld = withheldSections(projectStats.data?.asset_count);
+  const current = available.find((one) => one === asked && withheld[one] === undefined) ?? DEFAULT_PROJECT_SECTION;
   const go = onTabChange ?? setHeld;
+  useEffect(() => {
+    if (asked !== undefined && asked !== null && asked !== current && isProjectSection(asked) && withheld[asked] !== undefined) go(current);
+  });
 
   // The Dataset's view name, held here so a host that passes one keeps working;
   // every name opens the working copy, since recipes now live in a release's
@@ -444,6 +453,7 @@ export function ProjectScreen({
   const setAddingImages = onAddImagesOpenChange ?? setHeldAddImages;
   const onIngest = (): void => setAddingImages(true);
   const overviewDrawsIngest = useOverviewDrawsIngest(projectId, current === "overview");
+  const assetsDrawIngest = useAssetsDrawIngest(projectId, current === "images");
   /**
    * Leave the dialog for somewhere else. A host that holds the open state in
    * its URL closes it by navigating — the destination's address does not carry
@@ -470,12 +480,13 @@ export function ProjectScreen({
       sections={available}
       onNavigate={go}
       {...(hrefFor === undefined ? {} : { hrefFor })}
-      // The bar offers what the open section is about: Add images on Images,
-      // in the overflow on Classes and Dataset, which draw their own actions
-      // into the bar (`SectionActions`). The Overview's Add images and
-      // Annotate are its batches band's, beside the batches they act on — and
-      // the overflow's while the band is not drawn.
-      {...(overviewDrawsIngest ? {} : { cta: { onIngest, ingest: current === "images" ? ("action" as const) : ("menu" as const) } })}
+      // Add images is the open section's where the section draws it: the
+      // Overview's batches band, beside the batches it makes, and the Assets
+      // band, after its view options. Elsewhere — Classes and Dataset, which
+      // draw their own actions into the bar (`SectionActions`), and either of
+      // those two while its band is not drawn yet — it is the overflow's first
+      // entry.
+      {...(overviewDrawsIngest || assetsDrawIngest ? {} : { cta: { onIngest, ingest: "menu" as const } })}
       {...(meta === null ? {} : { meta })}
       {...(onDeleted === undefined ? {} : { onDeleted })}
       // Images lays out its own grid and detail across the pane; the Overview
@@ -513,6 +524,17 @@ export function ProjectScreen({
  * on the stats and the batches, or, with no images yet, its invitation. Both
  * reads are the Overview's own, so this costs no request.
  */
+/**
+ * Whether the Assets section draws Add images itself: its band once there are
+ * images, its empty state's invitation when there are none — so once its first
+ * page has answered. The same window `ImagesScreen` asks for, read here only on
+ * that section, so no other section pays for it.
+ */
+function useAssetsDrawIngest(projectId: string, onAssets: boolean): boolean {
+  const whole = useProjectAssets(projectId, 1, 0, undefined, onAssets);
+  return onAssets && whole.isSuccess;
+}
+
 function useOverviewDrawsIngest(projectId: string, onOverview: boolean): boolean {
   const stats = useProjectStats(projectId);
   const batches = useBatches(projectId, onOverview);

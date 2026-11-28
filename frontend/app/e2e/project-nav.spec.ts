@@ -277,14 +277,14 @@ for (const section of SECTIONS) {
     await expect(page.getByTestId("project-tabs")).toHaveCount(0);
 
     // The toolbar holds controls only: the sections, what the open section
-    // offers, and the overflow. Add images is the bar's button on Images and
-    // the overflow's first entry on Classes and Dataset; on the Overview it and
-    // Annotate are the batches band's, beside the batches. The identity is the
+    // offers, and the overflow. Add images is the overflow's first entry on
+    // Classes and Dataset; on the Overview it and Annotate are the batches
+    // band's, beside the batches, and on Assets it ends the band. The identity is the
     // open-project tab above the toolbar: no eyebrow line is drawn over the
     // content, and no way out, because the toolbar, the tabs and the rail are it.
     const imagesSubject = section === "overview" || section === "images";
     await expect(nav.getByTestId("go-annotate")).toHaveCount(0);
-    await expect(nav.getByTestId("go-ingest")).toHaveCount(section === "images" ? 1 : 0);
+    await expect(nav.getByTestId("go-ingest")).toHaveCount(0);
     await expect(nav.getByTestId("project-menu")).toBeVisible();
     await expect(nav.getByTestId("project-menu")).toHaveAccessibleName("Project actions");
     await expect(page.getByTestId("project-identity")).toHaveCount(0);
@@ -304,9 +304,10 @@ for (const section of SECTIONS) {
     await expect(page.getByTestId("section-header")).toHaveCount(0);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(HEADINGS[section]);
     await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
-    // One Add images where images are the subject, never two.
+    // One Add images where images are the subject, never two. At most one
+    // filled control: Assets has none, its Add images being the band's ghost.
     await expect(page.getByTestId("go-ingest")).toHaveCount(imagesSubject ? 1 : 0);
-    expect(await filledControls(page)).toBe(1);
+    expect(await filledControls(page)).toBe(section === "images" ? 0 : 1);
   });
 }
 
@@ -383,8 +384,8 @@ test("on the overview Add images and Annotate end the batches band: a ghost icon
   // Once on the page, and none in the bar.
   await expect(page.getByTestId("go-ingest")).toHaveCount(1);
   await expect(page.getByTestId("project-nav").getByTestId("go-ingest")).toHaveCount(0);
-  // After the filter, Add images (a 28px square) before Annotate, all on one line at the filter's height.
-  const filter = (await band.getByTestId("batches-filter").boundingBox())!;
+  // After the band's tools (the filter is the last of them besides Auto-label), Add images (a 28px square) before Annotate, all on one line at the tools' height.
+  const filter = (await band.getByTestId("batches-filter-menu").boundingBox())!;
   const addBox = (await add.boundingBox())!;
   const annotateBox = (await annotate.boundingBox())!;
   expect(filter.x + filter.width).toBeLessThanOrEqual(addBox.x);
@@ -396,7 +397,7 @@ test("on the overview Add images and Annotate end the batches band: a ghost icon
   expect(await filledControls(page)).toBe(1);
 });
 
-test("on the Images section Add images is the toolbar's one filled control, and Annotate is not offered", async ({
+test("on the Assets section Add images is a ghost button after the band's tools, the bar draws none, and Annotate is not offered", async ({
   page,
 }) => {
   await openCold(page, `/projects/${PROJECT}/images`);
@@ -404,11 +405,26 @@ test("on the Images section Add images is the toolbar's one filled control, and 
   await expect(page.getByTestId("images-screen")).toBeVisible();
   // Annotate is the Overview's, where the batches are listed.
   await expect(nav.getByTestId("go-annotate")).toHaveCount(0);
-  await expect(nav.getByTestId("go-ingest")).toHaveClass(/bg-primary/);
+  await expect(nav.getByTestId("go-ingest")).toHaveCount(0);
+  const add = page.getByTestId("images-screen").getByTestId("go-ingest");
+  await expect(add).toBeVisible();
+  await expect(add).toHaveAttribute("data-variant", "ghost");
   await expect(page.getByTestId("go-ingest")).toHaveCount(1);
-  await expect(page.getByTestId("images-screen").getByTestId("go-ingest")).toHaveCount(0);
   await expect(page.getByTestId("images-ingest")).toHaveCount(0);
-  expect(await filledControls(page)).toBe(1);
+  // After the band's tools (the View options is the last), on their line and at their 28px height.
+  const tools = (await page.getByTestId("images-view").boundingBox())!;
+  const addBox = (await add.boundingBox())!;
+  expect(addBox.x).toBeGreaterThanOrEqual(tools.x + tools.width);
+  expect(Math.abs(addBox.y + addBox.height / 2 - (tools.y + tools.height / 2))).toBeLessThanOrEqual(1);
+  expect(tools.height).toBeCloseTo(28, 0);
+  expect(addBox.height).toBeCloseTo(tools.height, 0);
+  expect(addBox.width).toBeCloseTo(addBox.height, 0);
+  expect(await filledControls(page)).toBe(0);
+
+  // It opens the dialog over the section.
+  await add.click();
+  await expect(page.getByRole("dialog", { name: "Add images" })).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/projects/${PROJECT}/images\\?add=images$`));
 });
 
 for (const section of ["schema", "dataset"] as const) {
@@ -437,7 +453,7 @@ for (const section of ["schema", "dataset"] as const) {
   });
 }
 
-test("with no batch open, Add images is the toolbar's filled control, and still the only one", async ({
+test("with no batch open, Assets' Add images is still the band's ghost button, and the only one", async ({
   page,
 }) => {
   await serveApi(page);
@@ -450,10 +466,12 @@ test("with no batch open, Add images is the toolbar's filled control, and still 
   await page.getByTestId("token-submit").click();
 
   const nav = page.getByTestId("project-nav");
-  await expect(nav.getByTestId("go-ingest")).toBeVisible();
+  const add = page.getByTestId("images-screen").getByTestId("go-ingest");
+  await expect(add).toBeVisible();
+  await expect(add).toHaveAttribute("data-variant", "ghost");
+  await expect(nav.getByTestId("go-ingest")).toHaveCount(0);
   await expect(nav.getByTestId("go-annotate")).toHaveCount(0);
   await expect(page.getByTestId("go-ingest")).toHaveCount(1);
-  await expect(nav.getByTestId("go-ingest")).toHaveClass(/bg-primary/);
 });
 
 test("Add images in the batches band opens its dialog over the section, and closing it leaves the section as it was", async ({ page }) => {
@@ -556,19 +574,21 @@ test("the Images section groups by source, and a source's name narrows the page 
   // Each source is asked for by its own id, and heads its own section.
   await expect(page.getByRole("button", { name: "Show only Camera drop" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Show only Walkthrough.mp4" })).toBeVisible();
-  await expect(page.getByTestId("images-source-menu")).toHaveAttribute("aria-label", "Source: All sources");
+  await expect(page.getByTestId("images-source-menu")).toHaveAttribute("aria-label", "Filter by source");
+  await expect(page.getByTestId("images-source-current")).toContainText("All sources");
   await expect(page.getByTestId("images-source-line")).toHaveText("3 images from 2 sources");
   await expect(page.getByTestId("images-sheet").getByRole("option")).toHaveCount(3);
   expect(asked).toEqual(expect.arrayContaining([FOLDER, CLIP]));
 
   await page.getByRole("button", { name: "Show only Walkthrough.mp4" }).click();
-  await expect(page.getByTestId("images-source-menu")).toHaveAttribute("aria-label", "Source: Walkthrough.mp4");
+  await expect(page.getByTestId("images-source-menu")).toHaveAttribute("aria-label", "Filter by source, 1 applied");
+  await expect(page.getByTestId("images-source-current")).toContainText("Walkthrough.mp4");
   await expect(page.getByTestId("images-sheet").getByRole("option")).toHaveCount(1);
   await expect(page.getByTestId("image-asset-3")).toBeVisible();
 
   // And back, from the menu.
   await page.getByTestId("images-source-menu").click();
-  await page.getByRole("menuitemradio", { name: /All sources/ }).click();
+  await page.getByTestId("images-source-option-all").click();
   await expect(page.getByTestId("images-sheet").getByRole("option")).toHaveCount(3);
 });
 

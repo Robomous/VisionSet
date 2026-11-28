@@ -21,7 +21,7 @@ import { refusalProse } from "../data/refusals";
 import { asApiError } from "../data/errors";
 import { formatCount } from "../lib/format";
 import { ErrorState } from "../patterns/AsyncStates";
-import type { ProjectSection } from "../patterns/projectSections";
+import { withheldSections, type ProjectSection } from "../patterns/projectSections";
 import { ProjectShell, type ProjectNavData } from "../patterns/ProjectShell";
 import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle, Input, Label, FieldError } from "@robomous/ui-core";
 import {
@@ -80,6 +80,7 @@ export function ProjectFrame({
 }: ProjectFrameProps): JSX.Element {
   const project = useProject(projectId);
   const counts = useSectionCounts(projectId);
+  const withheld = withheldSections(useProjectStats(projectId).data?.asset_count);
   const [renaming, setRenaming] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
@@ -88,6 +89,7 @@ export function ProjectFrame({
     active,
     onNavigate,
     ...(counts === undefined ? {} : { counts }),
+    withheld,
     ...(meta === undefined ? {} : { meta }),
     ...(cta?.ingest === undefined ? {} : { ingest: cta.ingest }),
     ...(hrefFor === undefined ? {} : { hrefFor }),
