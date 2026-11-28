@@ -1,6 +1,6 @@
 # Visual baselines
 
-Sixteen reference images, compared pixel for pixel, produced in one Linux container
+Eighteen reference images, compared pixel for pixel, produced in one Linux container
 and nowhere else — and kept on the machine that produced them, never in git.
 
 They exist to catch what an assertion cannot see: a token resolving to the wrong
@@ -16,6 +16,7 @@ to ask any of those questions.
 | `projects-desktop-light.png`, `projects-desktop-dark.png` | the shell and the project list: rail, page header, table, thumbnails | the window |
 | `settings-desktop-light.png`, `settings-desktop-dark.png` | the rail's bottom group with Settings current, the page's section column and its Appearance card, whose theme previews draw both themes on either page | the window |
 | `settings-integrations-desktop-light.png`, `settings-integrations-desktop-dark.png` | the Integrations section: the section column's group label, a status badge, monospace facts, a card footer and a link-button | the Settings screen |
+| `settings-project-desktop-light.png`, `settings-project-desktop-dark.png` | a project's settings: the Project group's entry current, an input and a textarea, a footer of form actions, and the danger card | the Settings screen |
 | `schema-desktop-dark.png` | the project's Schema section: inputs, labels, the class ledger | the project screen |
 | `schema-narrow-light.png` | the same at 420px, where the action row wraps | the project screen |
 | `models-desktop-light.png`, `models-desktop-dark.png` | the Models table: badges and technical text | the Models screen |
@@ -57,7 +58,7 @@ reports that difference as a product regression.
 ## Where the images live
 
 `frontend/app/e2e/visual.spec.ts-snapshots/` is git-ignored. The first run in the
-container writes the sixteen baselines there; every later run compares against them.
+container writes the eighteen baselines there; every later run compares against them.
 A comparison is therefore a statement about *this checkout since its baselines were
 taken*: capture them on the merge-base before starting a visual change, then compare
 after it, and the diff is the change and nothing else. The `visual` project exists only

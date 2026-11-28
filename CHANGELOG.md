@@ -13,6 +13,14 @@ nothing was being distributed. This is the first version that is.
 
 ### Added
 
+- **Settings edits and deletes an open project.** Settings gains a Project group in its column with one entry per
+  project open as a tab (`/settings/projects/:id`). **General** saves the name and description together with
+  `PATCH /projects/{id}`, sending only what changed, with Cancel and the rename dialog's refusal text. **Delete
+  project** opens the overflow's confirmation, with its counts, and asks for the project's name to be typed first;
+  the kernel's refusal is shown as it comes back, and a delete closes the project's tab and returns to Projects. The
+  toolbar's Rename and Delete are unchanged. `useRenameProject` is replaced by `useUpdateProject`, which takes the
+  fields to change, and `SettingsScreen` takes `openProjects`, `onProjectDeleted` and `notFound` from its host
+  (#1296).
 - **Settings shows the workspace's integrations and job executor, read-only.** Settings gains a Workspace group in
   its column: **Integrations** (`/settings/integrations`) draws the MLflow tracking status from `GET /settings`
   (enabled, tracking server as scheme, host and port, experiment, authentication mode, whether a CA bundle and client
