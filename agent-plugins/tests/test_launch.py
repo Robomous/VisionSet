@@ -340,6 +340,11 @@ class OverrideTest(LaunchTestCase):
         self.refused()
         self.assertIn("it is writable by every user", self.said)
 
+    def test_a_sticky_bit_does_not_excuse_a_writable_file(self) -> None:
+        self.override.chmod(0o1777)
+        self.refused()
+        self.assertIn("it is writable by every user", self.said)
+
     def test_an_override_in_a_directory_every_user_can_write_is_refused(self) -> None:
         self.tools.chmod(0o777)
         self.addCleanup(self.tools.chmod, 0o755)
