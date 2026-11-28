@@ -359,7 +359,7 @@ const RECIPES = [
       target: "yolo11",
       steps: [
         { kind: "resize", strategy: "letterbox", width: 640, height: 640, pad_value: 114 },
-        { kind: "augment", op: "hflip", amount: 0.2 },
+        { kind: "augment", op: "hflip", amount: 0.2, version: 1, params: {} },
       ],
       variants_per_asset: 1,
     },

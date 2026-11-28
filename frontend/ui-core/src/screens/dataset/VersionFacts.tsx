@@ -136,7 +136,7 @@ function ExportFields({ projectId, release, parts }: { readonly projectId: strin
       >
         <div className="w-full min-w-0">{parts.target}</div>
       </Field>
-      <RecipeChoice projectId={projectId} release={release} value={parts.recipe} onChange={parts.onRecipe} />
+      <RecipeChoice projectId={projectId} release={release} target={parts.targetName} value={parts.recipe} onChange={parts.onRecipe} />
       {parts.consent}
       {parts.failures}
       <Button className="mt-2 w-full" data-testid="export-submit" disabled={parts.disabled} onClick={parts.submit}>

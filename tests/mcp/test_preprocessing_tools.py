@@ -63,7 +63,9 @@ def test_update_replaces_the_spec_whole_and_renames_on_request(named: str) -> No
     replaced = payload(call("update_preprocessing_recipe", project=named, name="lb", spec=FLIPS))
     assert replaced["id"] == created["id"]
     assert replaced["name"] == "lb"
-    assert replaced["spec"]["steps"] == [{"kind": "augment", "op": "hflip", "amount": 0.2}]
+    assert replaced["spec"]["steps"] == [
+        {"kind": "augment", "op": "hflip", "amount": 0.2, "version": 1, "params": {}}
+    ]
     assert replaced["spec"]["variants_per_asset"] == 1
 
     renamed = payload(

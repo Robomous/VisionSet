@@ -142,6 +142,7 @@ GET    /projects/{project_id}/preprocessing-recipes/{name}
 PUT    /projects/{project_id}/preprocessing-recipes/{name}   whole-value; a rename is `name` in the body
 DELETE /projects/{project_id}/preprocessing-recipes/{name}   no confirmation gate
 POST   /projects/{project_id}/preprocessing-preview       one asset through a spec, seeded or `showcase`; never cached
+GET    /augmentation-operations                           every registered augmentation (op, version), with its parameters
 
 GET    /inference/connections
 POST   /inference/connections

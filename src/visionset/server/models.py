@@ -45,7 +45,17 @@ from typing import Annotated, Final, Generic, Literal, Self, TypeVar, assert_nev
 from uuid import UUID, uuid4
 
 from fastapi import Query
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, PrivateAttr, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    PrivateAttr,
+    StrictBool,
+    StrictFloat,
+    StrictInt,
+    model_validator,
+)
 
 from visionset.formats.matrix import Evidence, FormatMatrix, MatrixRow
 from visionset.inference import (
@@ -77,7 +87,10 @@ from visionset.kernel.domain import (
     AttentionItem,
     AttentionKind,
     Attribute,
+    AugmentFamily,
     AugmentOp,
+    AugmentOperation,
+    AugmentParameter,
     AugmentStep,
     BackgroundJob,
     BackgroundJobState,
@@ -127,6 +140,7 @@ from visionset.kernel.domain import (
     KeypointsGeometry,
     KeypointSpec,
     LabelClass,
+    LossPolicy,
     MaskGeometry,
     MembershipChange,
     Modality,
@@ -136,6 +150,7 @@ from visionset.kernel.domain import (
     ObbGeometry,
     ObservedFrame,
     ObservedLabel,
+    ParameterKind,
     Partition,
     PlumbBobDistortion,
     PointCloudFormat,
@@ -173,6 +188,7 @@ from visionset.kernel.domain import (
     SchemaDraft,
     SchemaProvenance,
     SchemaPublication,
+    SemanticEffect,
     SensorExtrinsics,
     SingleJob,
     Source,
@@ -3661,6 +3677,10 @@ class AugmentStepBody(BaseModel):
 
     `amount` bounds the brightness and contrast factors, drawn uniformly from
     `[1 - amount, 1 + amount]`, and means nothing to `hflip` or `rot90`.
+    `version` names the registered version of `op` the step runs, and `params`
+    the parameters that version declares beyond `amount`, as
+    `GET /augmentation-operations` lists them. An unregistered version or an
+    undeclared or out-of-range parameter is refused.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -3668,13 +3688,17 @@ class AugmentStepBody(BaseModel):
     kind: Literal["augment"] = "augment"
     op: AugmentOp
     amount: float = 0.2
+    version: StrictInt = 1
+    params: dict[str, StrictBool | StrictInt | StrictFloat] = {}
 
     @classmethod
     def of(cls, step: AugmentStep) -> Self:
-        return cls(op=step.op, amount=step.amount)
+        return cls(op=step.op, amount=step.amount, version=step.version, params=dict(step.params))
 
     def to_domain(self) -> AugmentStep:
-        return AugmentStep(op=self.op, amount=self.amount)
+        return AugmentStep(
+            op=self.op, amount=self.amount, version=self.version, params=dict(self.params)
+        )
 
 
 StepBody = Annotated[ResizeStepBody | AugmentStepBody, Field(discriminator="kind")]
@@ -3821,6 +3845,80 @@ class RecipeAssessmentOut(BaseModel):
             if assessment.refusal is None
             else RecipeRefusalOut(code=assessment.refusal.code, message=assessment.refusal.message),
         )
+
+
+class AugmentParameterOut(BaseModel):
+    """One parameter an augmentation declares, with its type, default and range.
+
+    `minimum` and `maximum` bound a number inclusively unless
+    `exclusive_minimum` opens the lower bound; null is unbounded. `inert` marks a
+    parameter the step carries and validates but the operation never reads.
+    `amount` is the step's own field; every other parameter goes in `params`.
+    """
+
+    name: str
+    kind: ParameterKind
+    default: StrictBool | StrictInt | StrictFloat
+    minimum: StrictInt | StrictFloat | None
+    maximum: StrictInt | StrictFloat | None
+    exclusive_minimum: bool
+    inert: bool
+    description: str
+
+    @classmethod
+    def of(cls, parameter: AugmentParameter) -> Self:
+        return cls(
+            name=parameter.name,
+            kind=parameter.kind,
+            default=parameter.default,
+            minimum=parameter.minimum,
+            maximum=parameter.maximum,
+            exclusive_minimum=parameter.exclusive_minimum,
+            inert=parameter.inert,
+            description=parameter.description,
+        )
+
+
+class AugmentOperationOut(BaseModel):
+    """One registered version of one augmentation, as the registry declares it.
+
+    `op` and `version` are what an `augment` step names. `geometries`, `tasks`
+    and `modalities` are what it can serve; anything not listed is refused.
+    `drivers` names the built-in drivers that apply it, and `preview` whether a
+    preview's `showcase` can show it at its declared strength.
+    """
+
+    op: AugmentOp
+    version: int
+    family: AugmentFamily
+    parameters: list[AugmentParameterOut]
+    modalities: list[Literal["image", "point_cloud"]]
+    geometries: list[GeometryType]
+    tasks: list[Task]
+    semantics: SemanticEffect
+    loss: LossPolicy
+    drivers: list[str]
+    preview: bool
+
+    @classmethod
+    def of(cls, operation: AugmentOperation) -> Self:
+        return cls(
+            op=operation.op,
+            version=operation.version,
+            family=operation.family,
+            parameters=[AugmentParameterOut.of(one) for one in operation.parameters],
+            modalities=list(operation.modalities),
+            geometries=list(operation.geometries),
+            tasks=list(operation.tasks),
+            semantics=operation.semantics,
+            loss=operation.loss,
+            drivers=list(operation.drivers),
+            preview=operation.preview,
+        )
+
+
+class AugmentOperationPage(Page[AugmentOperationOut]):
+    """Every registered augmentation operation, by op and then version."""
 
 
 class PreprocessingRecipeCreate(BaseModel):

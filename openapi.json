@@ -959,6 +959,15 @@
         "title": "AttributeBody",
         "type": "object"
       },
+      "AugmentFamily": {
+        "description": "Whether an augmentation moves pixels or only changes their values.",
+        "enum": [
+          "spatial",
+          "photometric"
+        ],
+        "title": "AugmentFamily",
+        "type": "string"
+      },
       "AugmentOp": {
         "description": "An augmentation a recipe can apply when generating variants.",
         "enum": [
@@ -969,9 +978,188 @@
         "title": "AugmentOp",
         "type": "string"
       },
+      "AugmentOperationOut": {
+        "description": "One registered version of one augmentation, as the registry declares it.\n\n`op` and `version` are what an `augment` step names. `geometries`, `tasks`\nand `modalities` are what it can serve; anything not listed is refused.\n`drivers` names the built-in drivers that apply it, and `preview` whether a\npreview's `showcase` can show it at its declared strength.",
+        "properties": {
+          "drivers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Drivers",
+            "type": "array"
+          },
+          "family": {
+            "$ref": "#/components/schemas/AugmentFamily"
+          },
+          "geometries": {
+            "items": {
+              "$ref": "#/components/schemas/GeometryType"
+            },
+            "title": "Geometries",
+            "type": "array"
+          },
+          "loss": {
+            "$ref": "#/components/schemas/LossPolicy"
+          },
+          "modalities": {
+            "items": {
+              "enum": [
+                "image",
+                "point_cloud"
+              ],
+              "type": "string"
+            },
+            "title": "Modalities",
+            "type": "array"
+          },
+          "op": {
+            "$ref": "#/components/schemas/AugmentOp"
+          },
+          "parameters": {
+            "items": {
+              "$ref": "#/components/schemas/AugmentParameterOut"
+            },
+            "title": "Parameters",
+            "type": "array"
+          },
+          "preview": {
+            "title": "Preview",
+            "type": "boolean"
+          },
+          "semantics": {
+            "$ref": "#/components/schemas/SemanticEffect"
+          },
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/Task"
+            },
+            "title": "Tasks",
+            "type": "array"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "op",
+          "version",
+          "family",
+          "parameters",
+          "modalities",
+          "geometries",
+          "tasks",
+          "semantics",
+          "loss",
+          "drivers",
+          "preview"
+        ],
+        "title": "AugmentOperationOut",
+        "type": "object"
+      },
+      "AugmentOperationPage": {
+        "description": "Every registered augmentation operation, by op and then version.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AugmentOperationOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "AugmentOperationPage",
+        "type": "object"
+      },
+      "AugmentParameterOut": {
+        "description": "One parameter an augmentation declares, with its type, default and range.\n\n`minimum` and `maximum` bound a number inclusively unless\n`exclusive_minimum` opens the lower bound; null is unbounded. `inert` marks a\nparameter the step carries and validates but the operation never reads.\n`amount` is the step's own field; every other parameter goes in `params`.",
+        "properties": {
+          "default": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Default"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "exclusive_minimum": {
+            "title": "Exclusive Minimum",
+            "type": "boolean"
+          },
+          "inert": {
+            "title": "Inert",
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ParameterKind"
+          },
+          "maximum": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maximum"
+          },
+          "minimum": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minimum"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "default",
+          "minimum",
+          "maximum",
+          "exclusive_minimum",
+          "inert",
+          "description"
+        ],
+        "title": "AugmentParameterOut",
+        "type": "object"
+      },
       "AugmentStepBody": {
         "additionalProperties": false,
-        "description": "One augmentation applied when generating variants.\n\n`amount` bounds the brightness and contrast factors, drawn uniformly from\n`[1 - amount, 1 + amount]`, and means nothing to `hflip` or `rot90`.",
+        "description": "One augmentation applied when generating variants.\n\n`amount` bounds the brightness and contrast factors, drawn uniformly from\n`[1 - amount, 1 + amount]`, and means nothing to `hflip` or `rot90`.\n`version` names the registered version of `op` the step runs, and `params`\nthe parameters that version declares beyond `amount`, as\n`GET /augmentation-operations` lists them. An unregistered version or an\nundeclared or out-of-range parameter is refused.",
         "properties": {
           "amount": {
             "default": 0.2,
@@ -986,6 +1174,29 @@
           },
           "op": {
             "$ref": "#/components/schemas/AugmentOp"
+          },
+          "params": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                }
+              ]
+            },
+            "default": {},
+            "title": "Params",
+            "type": "object"
+          },
+          "version": {
+            "default": 1,
+            "title": "Version",
+            "type": "integer"
           }
         },
         "required": [
@@ -4937,6 +5148,15 @@
         "title": "LabelClassBody",
         "type": "object"
       },
+      "LossPolicy": {
+        "description": "Whether an augmentation can cut a label it supports down or away.\n\n``lossless`` never does, over every geometry it declares. ``lossy`` may,\nand a recipe holding it asks for the same explicit consent a cropping\nresize does.",
+        "enum": [
+          "lossless",
+          "lossy"
+        ],
+        "title": "LossPolicy",
+        "type": "string"
+      },
       "MaskBody": {
         "additionalProperties": false,
         "description": "A binary pixel mask over the whole asset, as COCO compressed RLE.\n\n`size` is `[height, width]` in pixels and must equal the asset's pixel\ndimensions (422 `ANNOTATION_GEOMETRY_OUT_OF_BOUNDS` otherwise); each side is at most\n32768 and the area at most 100000000 pixels. `counts` is the COCO compressed\nRLE string \u2014 runs over the pixels in column-major order, first run\nbackground, `1` foreground \u2014 at most 1048576 characters, and its runs must\nsum to exactly `height * width`. A malformed or oversized mask is 422\n`VALIDATION_ERROR`. A stored mask is canonical, so a response may spell\n`counts` differently from the request and still hold the same pixels. An\nall-background mask is valid. Uncompressed run lists are not accepted here.",
@@ -5199,6 +5419,16 @@
         ],
         "title": "ObservedLabelOut",
         "type": "object"
+      },
+      "ParameterKind": {
+        "description": "The JSON type an augmentation parameter takes.",
+        "enum": [
+          "float",
+          "int",
+          "bool"
+        ],
+        "title": "ParameterKind",
+        "type": "string"
       },
       "PointCloudBoundsOut": {
         "description": "The box a scan's points span, in its source's declared frame and unit.",
@@ -7786,6 +8016,16 @@
         "title": "SchemaVersionPage",
         "type": "object"
       },
+      "SemanticEffect": {
+        "description": "What an augmentation does to what a label *means*, beyond where it is.\n\n``preserves`` changes no meaning. ``mirrors`` swaps the frame's handedness,\nso a class or keypoint named for a side \u2014 ``left_turn``, ``right_eye`` \u2014\nnow names the other one. ``reorients`` turns the frame's axes, so a class\nwhose meaning is tied to up, down or reading direction may not survive it.\nA compatibility check reads this; the operation never renames anything.",
+        "enum": [
+          "preserves",
+          "mirrors",
+          "reorients"
+        ],
+        "title": "SemanticEffect",
+        "type": "string"
+      },
       "SensorExtrinsicsBody": {
         "additionalProperties": false,
         "description": "Sensor to rig: a row-major 3x3 rotation and a translation in metres.",
@@ -9308,6 +9548,73 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/augmentation-operations": {
+      "get": {
+        "description": "Every augmentation a recipe step can name, once per registered version.\n\n`op` and `version` are what an `augment` step takes, and `parameters` are\nwhat its `amount` and `params` accept. A registered version never changes,\nso a stored recipe keeps meaning what it meant. Whether an operation can\nrun over one release's labels is `POST /releases/{release_id}/recipe-assessment`'s\nanswer, judged by the same registry.",
+        "operationId": "list_augmentation_operations",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AugmentOperationPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Augmentation Operations",
+        "tags": [
+          "preprocessing"
+        ]
+      }
+    },
     "/background-jobs": {
       "get": {
         "description": "Every job this workspace has run, newest first.\n\nNewest first because the caller is looking at what is happening now \u2014 the\nopposite order to the one the dispatcher claims in, which is oldest first.\n\nNo paging parameters. The collection is bounded by how much work a workspace\nhas ever queued, which is the same order of magnitude as its ingest runs, and\n`limit`/`offset` join `total` without a breaking change on the day one has a\ncaller \u2014 the rule `docs/content/api.md` states for every collection here.",

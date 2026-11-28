@@ -111,6 +111,36 @@ export const checkAssetProgress: Check<Schemas["AssetProgress"]> =
 export const checkAssetProgressOut: Check<Schemas["AssetProgressOut"]> =
   /*#__PURE__*/ object({ "asset_id": [true, isString], "progress": [true, checkAssetProgress] } as const);
 
+export const checkAugmentFamily: Check<Schemas["AugmentFamily"]> =
+  /*#__PURE__*/ oneOf(["spatial", "photometric"] as const);
+
+export const checkAugmentOp: Check<Schemas["AugmentOp"]> =
+  /*#__PURE__*/ oneOf(["hflip", "brightness_contrast", "rot90"] as const);
+
+export const checkParameterKind: Check<Schemas["ParameterKind"]> =
+  /*#__PURE__*/ oneOf(["float", "int", "bool"] as const);
+
+export const checkAugmentParameterOut: Check<Schemas["AugmentParameterOut"]> =
+  /*#__PURE__*/ object({ "default": [true, either([isBoolean, isInteger, isNumber] as const)], "description": [true, isString], "exclusive_minimum": [true, isBoolean], "inert": [true, isBoolean], "kind": [true, checkParameterKind], "maximum": [true, either([isInteger, isNumber, isNull] as const)], "minimum": [true, either([isInteger, isNumber, isNull] as const)], "name": [true, isString] } as const);
+
+export const checkGeometryType: Check<Schemas["GeometryType"]> =
+  /*#__PURE__*/ oneOf(["bbox", "obb", "polygon", "mask", "polyline", "keypoints", "cuboid_3d", "polyline_3d", "classification_tag"] as const);
+
+export const checkLossPolicy: Check<Schemas["LossPolicy"]> =
+  /*#__PURE__*/ oneOf(["lossless", "lossy"] as const);
+
+export const checkSemanticEffect: Check<Schemas["SemanticEffect"]> =
+  /*#__PURE__*/ oneOf(["preserves", "mirrors", "reorients"] as const);
+
+export const checkTask: Check<Schemas["Task"]> =
+  /*#__PURE__*/ openOneOf(["detect", "segment", "classify", "pose", "obb", "semantic", "depth"] as const);
+
+export const checkAugmentOperationOut: Check<Schemas["AugmentOperationOut"]> =
+  /*#__PURE__*/ object({ "drivers": [true, arrayOf(isString)], "family": [true, checkAugmentFamily], "geometries": [true, arrayOf(checkGeometryType)], "loss": [true, checkLossPolicy], "modalities": [true, arrayOf(oneOf(["image", "point_cloud"] as const))], "op": [true, checkAugmentOp], "parameters": [true, arrayOf(checkAugmentParameterOut)], "preview": [true, isBoolean], "semantics": [true, checkSemanticEffect], "tasks": [true, arrayOf(checkTask)], "version": [true, isInteger] } as const);
+
+export const checkAugmentOperationPage: Check<Schemas["AugmentOperationPage"]> =
+  /*#__PURE__*/ object({ "items": [true, arrayOf(checkAugmentOperationOut)], "total": [true, isInteger] } as const);
+
 export const checkBackgroundJobState: Check<Schemas["BackgroundJobState"]> =
   /*#__PURE__*/ oneOf(["queued", "running", "succeeded", "failed", "cancelled"] as const);
 
@@ -179,9 +209,6 @@ export const checkConnectionSetupState: Check<Schemas["ConnectionSetupState"]> =
 
 export const checkConnectionType: Check<Schemas["ConnectionType"]> =
   /*#__PURE__*/ oneOf(["local", "http"] as const);
-
-export const checkGeometryType: Check<Schemas["GeometryType"]> =
-  /*#__PURE__*/ oneOf(["bbox", "obb", "polygon", "mask", "polyline", "keypoints", "cuboid_3d", "polyline_3d", "classification_tag"] as const);
 
 export const checkIntegrityCheckOut: Check<Schemas["IntegrityCheckOut"]> =
   /*#__PURE__*/ object({ "error": [true, either([isString, isNull] as const)], "error_code": [true, either([isString, isNull] as const)], "files_read": [true, isInteger], "files_total": [true, either([isInteger, isNull] as const)], "job_id": [true, isString], "state": [true, checkBackgroundJobState] } as const);
@@ -284,9 +311,6 @@ export const checkExportCompatibilityOut: Check<Schemas["ExportCompatibilityOut"
 
 export const checkPreprocessingHintsOut: Check<Schemas["PreprocessingHintsOut"]> =
   /*#__PURE__*/ object({ "augmentation_common": [true, isBoolean], "recommended_size": [false, either([tuple([isInteger, isInteger] as const), isNull] as const)], "recommended_strategy": [false, either([isString, isNull] as const)], "trainer_resizes": [true, isBoolean] } as const);
-
-export const checkTask: Check<Schemas["Task"]> =
-  /*#__PURE__*/ openOneOf(["detect", "segment", "classify", "pose", "obb", "semantic", "depth"] as const);
 
 export const checkExportTargetOut: Check<Schemas["ExportTargetOut"]> =
   /*#__PURE__*/ object({ "family": [true, isString], "format": [true, isString], "geometries": [true, arrayOf(isString)], "hints": [true, checkPreprocessingHintsOut], "label": [true, isString], "name": [true, isString], "tasks": [true, arrayOf(checkTask)] } as const);
@@ -396,11 +420,8 @@ export const checkPreviewAnnotationOut: Check<Schemas["PreviewAnnotationOut"]> =
 export const checkPreprocessingPreviewOut: Check<Schemas["PreprocessingPreviewOut"]> =
   /*#__PURE__*/ object({ "annotations": [true, arrayOf(checkPreviewAnnotationOut)], "asset_id": [true, isString], "frame_index": [true, either([isInteger, isNull] as const)], "height": [true, either([isInteger, isNull] as const)], "image_base64": [true, isString], "media_type": [true, isString], "original_height": [true, either([isInteger, isNull] as const)], "original_width": [true, either([isInteger, isNull] as const)], "source_name": [true, either([isString, isNull] as const)], "variant": [true, isInteger], "width": [true, either([isInteger, isNull] as const)] } as const);
 
-export const checkAugmentOp: Check<Schemas["AugmentOp"]> =
-  /*#__PURE__*/ oneOf(["hflip", "brightness_contrast", "rot90"] as const);
-
 export const checkAugmentStepBody: Check<Schemas["AugmentStepBody"]> =
-  /*#__PURE__*/ object({ "amount": [true, isNumber], "kind": [true, lit("augment")], "op": [true, checkAugmentOp] } as const);
+  /*#__PURE__*/ object({ "amount": [true, isNumber], "kind": [true, lit("augment")], "op": [true, checkAugmentOp], "params": [true, mapOf(either([isBoolean, isInteger, isNumber] as const))], "version": [true, isInteger] } as const);
 
 export const checkResizeStepBody: Check<Schemas["ResizeStepBody"]> =
   /*#__PURE__*/ object({ "height": [true, isInteger], "kind": [true, lit("resize")], "pad_value": [true, isInteger], "strategy": [true, checkResizeStrategy], "width": [true, isInteger] } as const);
@@ -677,6 +698,7 @@ export const checkLaunchThumbnailBackfill = checkBackgroundJobOut;
 export const checkListAssetAnnotations = checkAnnotationPage;
 export const checkListAssetBatches = checkBatchPage;
 export const checkListAssetOccurrences = checkFrameOccurrencePage;
+export const checkListAugmentationOperations = checkAugmentOperationPage;
 export const checkListBackgroundJobs = checkBackgroundJobPage;
 export const checkListBatchAssets = checkBatchAssetPage;
 export const checkListBatchJobs = checkJobPage;

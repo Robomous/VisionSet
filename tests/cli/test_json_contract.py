@@ -58,6 +58,7 @@ from tests.fixtures.samples import (
     POLYLINE_WITH_VISIBILITY,
     PREPROCESSING_PREVIEW,
     PREPROCESSING_RECIPE,
+    PREPROCESSING_SPEC,
     PROJECT,
     PROJECT_PREVIEW,
     RECIPE_ASSESSMENT,
@@ -87,9 +88,13 @@ from visionset.inference import (
     registered,
 )
 from visionset.kernel.domain import (
+    AUGMENT_OPERATIONS,
     AnnotationSummary,
     AssetCalibration,
     AssetProgress,
+    AugmentOp,
+    AugmentParameter,
+    AugmentStep,
     BackgroundJobState,
     DraftLabelClass,
     ExecutorStatus,
@@ -107,6 +112,7 @@ from visionset.kernel.domain import (
     LabelClass,
     ObservedFrame,
     ObservedLabel,
+    ParameterKind,
     PolylineGeometry,
     PreLabelRun,
     Track,
@@ -116,6 +122,8 @@ from visionset.kernel.domain import (
     TrackingStatus,
     TrackStatus,
     WorkspaceSettings,
+    augment_operation,
+    augment_operations,
 )
 from visionset.server import models
 from visionset.wire import shapes
@@ -418,6 +426,16 @@ PAIRS: list[tuple[str, Mapping[str, Any], type[BaseModel]]] = [
         wire.step_compatibility(RECIPE_ASSESSMENT.resolution.entries[0]),
         models.StepCompatibilityOut,
     ),
+    (
+        "augment_operation",
+        wire.augment_operation(augment_operations()[0]),
+        models.AugmentOperationOut,
+    ),
+    (
+        "augment_parameter",
+        wire.augment_parameter(augment_operations()[0].parameters[0]),
+        models.AugmentParameterOut,
+    ),
     ("pre_label_plan", wire.pre_label_plan(PRE_LABEL_PLAN), models.PreLabelPlanOut),
     ("frame_occurrence", wire.frame_occurrence(OCCURRENCE), models.FrameOccurrenceOut),
     (
@@ -592,6 +610,40 @@ def test_the_recipe_assessment_agrees_value_for_value_with_the_rest_model(value:
     assert rest == wire.recipe_assessment(value)
 
 
+@pytest.mark.parametrize("operation", augment_operations(), ids=lambda one: one.op.value)
+def test_the_augmentation_catalog_agrees_value_for_value_with_the_rest_model(
+    operation: Any,
+) -> None:
+    rest = models.AugmentOperationOut.of(operation).model_dump(mode="json")
+
+    assert rest == wire.augment_operation(operation)
+
+
+def test_a_recipe_spec_agrees_value_for_value_with_the_rest_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    hflip = augment_operation(AugmentOp.HFLIP)
+    count = AugmentParameter(name="count", kind=ParameterKind.INT, default=1, description="t")
+    monkeypatch.setitem(  # type: ignore[index]
+        AUGMENT_OPERATIONS,
+        (AugmentOp.HFLIP, 2),
+        hflip.model_copy(update={"version": 2, "parameters": (*hflip.parameters, count)}),
+    )
+    versioned = PREPROCESSING_SPEC.model_copy(
+        update={"steps": (AugmentStep(op=AugmentOp.HFLIP, version=2, params={"count": 3}),)}
+    )
+
+    for spec in (PREPROCESSING_SPEC, versioned):
+        assert wire.recipe_spec(spec) == models.RecipeSpecBody.of(spec).model_dump(mode="json")
+    assert wire.recipe_spec(versioned)["steps"][0] == {
+        "kind": "augment",
+        "op": "hflip",
+        "amount": 0.2,
+        "version": 2,
+        "params": {"count": 3},
+    }
+
+
 def test_a_timestamp_keeps_its_microseconds_and_ends_in_z() -> None:
     # Deliberately *not* ``_output.moment``'s format, which stops at seconds. A
     # single shared helper would pass every key-set assertion above and fail the
@@ -720,6 +772,8 @@ SHAPES: dict[str, Any] = {
     "recipe_assessment": shapes.RecipeAssessment,
     "recipe_assessment_refused": shapes.RecipeAssessment,
     "step_compatibility": shapes.StepCompatibility,
+    "augment_operation": shapes.AugmentOperation,
+    "augment_parameter": shapes.AugmentParameter,
     "pre_label_plan": shapes.PreLabelPlan,
     "frame_occurrence": shapes.FrameOccurrence,
     "track_observation": shapes.TrackObservation,

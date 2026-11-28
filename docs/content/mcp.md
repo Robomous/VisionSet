@@ -235,6 +235,7 @@ annotation write already did. There is no `get_track`; every write answers the w
 | `check_export` | What a target or a format would drop from a release, before writing anything. Exactly one of `target` and `format`; `recipe` also checks that the recipe can run, and counts what a cropping resize cuts away. |
 | `assess_recipe` | What a draft pre-processing recipe would do to a release, before it is saved: every step's verdict per class and geometry, then the images the export would write or the refusal it would answer with given `allow_lossy`. Never refuses for the recipe itself; consent is `check_export`'s answer. |
 | `export_release` | Write a release to a local directory, for a target or in a format. `dest` is absolute, outside the workspace, and empty unless `allow_non_empty`; every image is hash-checked first. `allow_lossy` where needed; `recipe` applies a pre-processing recipe by name. |
+| `list_augmentation_operations` | Every augmentation a recipe step can name, once per registered `(op, version)`: its parameters with kind, default and range, and the modalities, geometries and tasks it serves ([the registry](preprocessing.md#the-augmentation-registry)). |
 | `create_preprocessing_recipe` | Store a named [pre-processing recipe](preprocessing.md) on a project: a resize step, augmentation steps, and how many variants each train image gets. |
 | `list_preprocessing_recipes` | A project's recipes, each with its whole spec. `name` is what `export_release` takes as `recipe`. |
 | `get_preprocessing_recipe` | One recipe by name, with its whole spec. |

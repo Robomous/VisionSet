@@ -31,7 +31,15 @@
  * and what it does — because it is the thing the person came to do.
  *
  * Recipes belong to the project; the release is context only, for the
- * picture and the counts, and the dialog works without one.
+ * picture, the counts and which operations it can take, and the dialog works
+ * without one.
+ *
+ * ## The catalog
+ *
+ * The augmentations are the server's catalog (`GET /augmentation-operations`),
+ * read once: a row per operation, its parameters drawn from what it declares.
+ * With a release and a model, each row also carries the resolver's verdict for
+ * them (`assessment.ts`); the dialog judges nothing itself.
  */
 
 import { useImperativeHandle, useRef, useState, type JSX, type ReactNode, type Ref } from "react";
@@ -41,15 +49,18 @@ import { refusalProse } from "../../../data/refusals";
 import { formatCount } from "../../../lib/format";
 import { ErrorState, LoadingState } from "../../../patterns/AsyncStates";
 import {
+  useAugmentationOperations,
   useCreatePreprocessingRecipe,
   useDeletePreprocessingRecipe,
   useExportTargets,
   usePreprocessingRecipes,
   useUpdatePreprocessingRecipe,
+  type AugmentOperation,
   type ExportTarget,
   type PreprocessingRecipe,
   type Release,
 } from "../../queries";
+import { useAssessments } from "./assessment";
 import { ConsequencePane } from "./consequence";
 import { AugmentFields, Basics, SizeFields, usePeek } from "./fields";
 import { useRecipeFlow, type RecipeFlow, type Stored } from "./flow";
@@ -72,6 +83,8 @@ export interface RecipeDialogProps {
   readonly projectId: string;
   /** The release the recipe is being written for, when there is one: its picture and counts come from it. */
   readonly release?: Release | undefined;
+  /** The model the release's export has chosen, if any: what the release is judged for while the recipe names none. */
+  readonly exportTarget?: string | undefined;
   /** `null` while the dialog is closed. */
   readonly recipe: OpenRecipe | null;
   readonly editor: Ref<RecipeEditorHandle>;
@@ -89,7 +102,7 @@ function useLastShown(recipe: OpenRecipe | null): OpenRecipe | null {
   return recipe ?? last;
 }
 
-export function RecipeDialog({ projectId, release, recipe, editor, onRequestClose, onSaved }: RecipeDialogProps): JSX.Element {
+export function RecipeDialog({ projectId, release, exportTarget, recipe, editor, onRequestClose, onSaved }: RecipeDialogProps): JSX.Element {
   const shown = useLastShown(recipe);
   return (
     <Dialog open={recipe !== null} onOpenChange={(next) => !next && onRequestClose()}>
@@ -118,6 +131,7 @@ export function RecipeDialog({ projectId, release, recipe, editor, onRequestClos
             key={shown.session}
             projectId={projectId}
             release={release}
+            exportTarget={exportTarget === "" ? undefined : exportTarget}
             name={shown.name}
             editor={editor}
             onRequestClose={onRequestClose}
@@ -132,43 +146,44 @@ export function RecipeDialog({ projectId, release, recipe, editor, onRequestClos
 interface SessionProps {
   readonly projectId: string;
   readonly release: Release | undefined;
+  readonly exportTarget: string | undefined;
   readonly name: string | null;
   readonly editor: Ref<RecipeEditorHandle>;
   readonly onRequestClose: () => void;
   readonly onSaved: (name: string) => void;
 }
 
-/** Waits for what the draft starts from — the stored recipe and the catalog — then opens it. */
-function Session({ projectId, release, name, editor, onRequestClose, onSaved }: SessionProps): JSX.Element {
+/** Waits for what the draft starts from — the stored recipe and the catalogs — then opens it. */
+function Session({ projectId, release, exportTarget, name, editor, onRequestClose, onSaved }: SessionProps): JSX.Element {
   const recipes = usePreprocessingRecipes(projectId);
   const targets = useExportTargets();
+  const operations = useAugmentationOperations();
   // Only the opening name decides what loads: a save that renames the recipe is
   // the session's own news, not a reason to start again.
   const opening = useRef(name).current;
-  const context = opening;
 
   if (recipes.isError) {
     return (
-      <Before context={context}>
+      <Before context={opening}>
         <div className="grid place-items-center p-8" data-testid="recipe-dialog-error">
           <ErrorState message={refusalProse(recipes.error)} onRetry={() => void recipes.refetch()} />
         </div>
       </Before>
     );
   }
-  if (recipes.data === undefined || (targets.data === undefined && !targets.isError)) {
+  if (recipes.data === undefined || !settled(targets) || !settled(operations)) {
     return (
-      <Before context={context}>
+      <Before context={opening}>
         <div className="px-4 py-3">
           <LoadingState rows={3} />
         </div>
       </Before>
     );
   }
-  const stored = opening === null ? null : recipes.data.items.find((one) => one.name === opening);
-  if (opening !== null && stored === undefined) {
+  const opened = openedRecipe(opening, recipes.data.items);
+  if (opened === "missing") {
     return (
-      <Before context={context}>
+      <Before context={opening}>
         <div className="grid place-items-center p-8 text-center" data-testid="recipe-dialog-missing">
           <p className="max-w-sm text-sm text-pretty text-muted-foreground">
             This project has no recipe called {opening} any more. It may have been renamed or deleted elsewhere.
@@ -178,21 +193,49 @@ function Session({ projectId, release, name, editor, onRequestClose, onSaved }: 
     );
   }
   const catalog = targets.data?.items ?? [];
-  // The model the project last exported a recipe with is the likeliest one for a new recipe.
-  const lastTarget = recipes.data.items.map((one) => one.used_by?.target).find((one) => one != null);
   return (
     <Editor
       projectId={projectId}
       release={release}
-      opened={stored === undefined || stored === null ? null : { name: stored.name, spec: stored.spec }}
-      seed={opening === null ? catalog.find((one) => one.name === lastTarget) : undefined}
+      exportTarget={exportTarget}
+      opened={opened}
+      seed={opening === null ? lastExportedTarget(recipes.data.items, catalog) : undefined}
       catalog={catalog}
+      operations={operations.data ?? []}
+      operationsFailure={operationsNotice(operations.isError ? operations.error : null, () => void operations.refetch())}
       notice={targetsNotice(targets.isError ? targets.error : null, catalog.length, () => void targets.refetch())}
       usage={usedBy(opening, recipes.data.items, catalog)}
       editor={editor}
       onRequestClose={onRequestClose}
       onSaved={onSaved}
     />
+  );
+}
+
+/** A read that has answered, with data or with a failure the editor says in place. */
+function settled(query: { readonly data: unknown; readonly isError: boolean }): boolean {
+  return query.data !== undefined || query.isError;
+}
+
+/** The stored recipe the dialog opens, `null` for a new one, or `"missing"` when the name is gone. */
+function openedRecipe(opening: string | null, recipes: readonly PreprocessingRecipe[]): Stored | null | "missing" {
+  if (opening === null) return null;
+  const stored = recipes.find((one) => one.name === opening);
+  return stored === undefined ? "missing" : { name: stored.name, spec: stored.spec };
+}
+
+/** The model the project last exported a recipe with: the likeliest one for a new recipe. */
+function lastExportedTarget(recipes: readonly PreprocessingRecipe[], catalog: readonly ExportTarget[]): ExportTarget | undefined {
+  const last = recipes.map((one) => one.used_by?.target).find((one) => one != null);
+  return catalog.find((one) => one.name === last);
+}
+
+function operationsNotice(failed: unknown, onRetry: () => void): ReactNode {
+  if (failed === null) return undefined;
+  return (
+    <div data-testid="recipe-operations-error">
+      <ErrorState message={`${refusalProse(failed)} The augmentations cannot be listed; the recipe keeps the ones it has.`} onRetry={onRetry} />
+    </div>
   );
 }
 
@@ -245,9 +288,12 @@ function useRecipeSave(projectId: string, flow: RecipeFlow, onSaved: (name: stri
 interface EditorProps {
   readonly projectId: string;
   readonly release: Release | undefined;
+  readonly exportTarget: string | undefined;
   readonly opened: Stored | null;
   readonly seed: ExportTarget | undefined;
   readonly catalog: readonly ExportTarget[];
+  readonly operations: readonly AugmentOperation[];
+  readonly operationsFailure: ReactNode;
   readonly notice: ReactNode;
   readonly usage: string | undefined;
   readonly editor: Ref<RecipeEditorHandle>;
@@ -255,8 +301,10 @@ interface EditorProps {
   readonly onSaved: (name: string) => void;
 }
 
-function Editor({ projectId, release, opened, seed, catalog, notice, usage, editor, onRequestClose, onSaved }: EditorProps): JSX.Element {
-  const flow = useRecipeFlow(catalog, opened, seed);
+function Editor({ projectId, release, exportTarget, opened, seed, catalog, operations, operationsFailure, notice, usage, editor, onRequestClose, onSaved }: EditorProps): JSX.Element {
+  const flow = useRecipeFlow(catalog, operations, opened, seed);
+  // The recipe's own model first, as the person chose it here; else the export's.
+  const assessments = useAssessments(release, flow.draft.target === "" ? exportTarget : flow.draft.target, operations, flow.spec);
   const { saving, refusal, done, save, again } = useRecipeSave(projectId, flow, onSaved);
   const { peek, on } = usePeek();
   const problem = pageProblem(flow);
@@ -284,9 +332,9 @@ function Editor({ projectId, release, opened, seed, catalog, notice, usage, edit
       <div className="grid min-h-0 flex-1 overflow-y-auto @min-[40rem]:grid-cols-[minmax(0,1fr)_16rem] @min-[40rem]:overflow-hidden" data-testid="recipe-body">
         <div className="@container flex min-w-0 flex-col gap-5 px-5 py-4 @min-[40rem]:overflow-y-auto" data-testid="recipe-controls">
           <SizeFields flow={flow} peekOn={on} />
-          <AugmentFields flow={flow} />
+          <AugmentFields flow={flow} verdicts={assessments.verdicts} failure={operationsFailure} />
         </div>
-        <ConsequencePane projectId={projectId} release={release} flow={flow} peek={peek} />
+        <ConsequencePane projectId={projectId} release={release} flow={flow} peek={peek} assessments={assessments} />
       </div>
       <SaveBar
         editing={flow.stored !== null}

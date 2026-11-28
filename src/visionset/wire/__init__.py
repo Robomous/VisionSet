@@ -80,6 +80,8 @@ from visionset.kernel.domain import (
     AssetCalibration,
     AssetProgress,
     Attribute,
+    AugmentOperation,
+    AugmentParameter,
     Batch,
     BatchState,
     BboxGeometry,
@@ -1145,7 +1147,13 @@ def recipe_step(value: Step) -> shapes.RecipeStep:
             "height": value.height,
             "pad_value": value.pad_value,
         }
-    return {"kind": "augment", "op": value.op.value, "amount": value.amount}
+    return {
+        "kind": "augment",
+        "op": value.op.value,
+        "amount": value.amount,
+        "version": value.version,
+        "params": dict(value.params),
+    }
 
 
 def recipe_spec(value: RecipeSpec) -> shapes.RecipeSpec:
@@ -1154,6 +1162,37 @@ def recipe_spec(value: RecipeSpec) -> shapes.RecipeSpec:
         "target": value.target,
         "steps": [recipe_step(step) for step in value.steps],
         "variants_per_asset": value.variants_per_asset,
+    }
+
+
+def augment_parameter(value: AugmentParameter) -> shapes.AugmentParameter:
+    """One parameter an augmentation declares, with its type, default and range."""
+    return {
+        "name": value.name,
+        "kind": value.kind.value,
+        "default": value.default,
+        "minimum": value.minimum,
+        "maximum": value.maximum,
+        "exclusive_minimum": value.exclusive_minimum,
+        "inert": value.inert,
+        "description": value.description,
+    }
+
+
+def augment_operation(value: AugmentOperation) -> shapes.AugmentOperation:
+    """One registered version of one augmentation, as the registry declares it."""
+    return {
+        "op": value.op.value,
+        "version": value.version,
+        "family": value.family.value,
+        "parameters": [augment_parameter(one) for one in value.parameters],
+        "modalities": list(value.modalities),
+        "geometries": [one.value for one in value.geometries],
+        "tasks": [one.value for one in value.tasks],
+        "semantics": value.semantics.value,
+        "loss": value.loss.value,
+        "drivers": list(value.drivers),
+        "preview": value.preview,
     }
 
 

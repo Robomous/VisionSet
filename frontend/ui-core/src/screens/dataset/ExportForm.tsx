@@ -44,6 +44,8 @@ export interface ExportWarning {
 export interface ExportParts {
   /** The model picker, names only — or why there is nothing to pick. */
   readonly target: ReactNode;
+  /** The chosen model's name; `""` while none is chosen. */
+  readonly targetName: string;
   readonly recipe: string;
   readonly onRecipe: (name: string) => void;
   /** The consent gate: shut while nothing is chosen, while running, and while the API is asking. */
@@ -201,6 +203,7 @@ function exportParts(input: {
   const lost = failure !== null && needsConsent ? lostClasses(failure.detail) : null;
   return {
     target: <TargetPicker targets={targets} target={target} onTarget={setTarget} />,
+    targetName: target,
     recipe,
     onRecipe: setRecipe,
     disabled: target === "" || running || (needsConsent && !consented),

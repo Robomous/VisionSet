@@ -69,6 +69,7 @@ import {
   checkListBlockingAssets,
   checkListDatasetAssetAnnotations,
   checkListDatasetAssets,
+  checkListAugmentationOperations,
   checkListExportTargets,
   checkListFormats,
   checkListGeometries,
@@ -78,6 +79,7 @@ import {
   checkListSchemaVersions,
   checkListSources,
   checkCreateCorrectionBatch,
+  checkAssessRecipe,
   checkCreatePreprocessingRecipe,
   checkDeletePreprocessingRecipe,
   checkGetReleaseAssignment,
@@ -2434,6 +2436,10 @@ export type PreprocessingRecipePage = components["schemas"]["PreprocessingRecipe
 export type PreprocessingPreview = components["schemas"]["PreprocessingPreviewOut"];
 export type PreviewAnnotation = components["schemas"]["PreviewAnnotationOut"];
 export type SplitAssignment = components["schemas"]["SplitAssignmentOut"];
+export type AugmentOperation = components["schemas"]["AugmentOperationOut"];
+export type AugmentParameter = components["schemas"]["AugmentParameterOut"];
+export type RecipeAssessment = components["schemas"]["RecipeAssessmentOut"];
+export type StepCompatibility = components["schemas"]["StepCompatibilityOut"];
 type RecipeSpecBody = components["schemas"]["RecipeSpecBody"];
 
 export const recipeKeys = {
@@ -2443,6 +2449,8 @@ export const recipeKeys = {
   preview: (projectId: string, assetId: string, variant: number, spec: string, showcase: boolean) =>
     ["projects", projectId, "preprocessing-preview", assetId, variant, spec, showcase] as const,
   assignment: (releaseId: string) => ["releases", releaseId, "assignment"] as const,
+  operations: () => ["augmentation-operations"] as const,
+  assessment: (releaseId: string, target: string, spec: string) => ["releases", releaseId, "recipe-assessment", target, spec] as const,
 };
 
 /**
@@ -2553,6 +2561,49 @@ export function usePreprocessingPreview(
           },
         }),
         checkPreviewPreprocessing,
+      ),
+  });
+}
+
+/**
+ * Every registered augmentation, once per version, with its parameters. The
+ * registry is the installation's code, so it changes only when the server is
+ * upgraded: read once per session.
+ */
+export function useAugmentationOperations(): UseQueryResult<AugmentOperation[], Error> {
+  const client = useApiClient();
+  return useQuery({
+    queryKey: recipeKeys.operations(),
+    staleTime: Infinity,
+    queryFn: async () => unwrap(await client.GET("/augmentation-operations", {}), checkListAugmentationOperations).items,
+  });
+}
+
+/**
+ * What a draft recipe would do to one release for one target: the resolver's
+ * verdicts per step and the files an export writes, or the refusal it would
+ * answer with. A `POST` read as a query, keyed by the spec as `specKey` spells
+ * it; a spec that cannot be sent yet (`null`) leaves it idle.
+ */
+export function useRecipeAssessment(
+  releaseId: string | undefined,
+  target: string | undefined,
+  spec: RecipeSpecBody | null,
+  specKey: string,
+): UseQueryResult<RecipeAssessment, Error> {
+  const client = useApiClient();
+  return useQuery({
+    queryKey: recipeKeys.assessment(releaseId ?? "none", target ?? "none", specKey),
+    enabled: releaseId !== undefined && target !== undefined && spec !== null,
+    placeholderData: keepPreviousData,
+    staleTime: 60_000,
+    queryFn: async () =>
+      unwrap(
+        await client.POST("/releases/{release_id}/recipe-assessment", {
+          params: { path: { release_id: releaseId ?? "" }, query: { target: target ?? "" } },
+          body: spec ?? { steps: [], variants_per_asset: 0 },
+        }),
+        checkAssessRecipe,
       ),
   });
 }
