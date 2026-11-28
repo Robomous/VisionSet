@@ -42,7 +42,8 @@ In this order, and the first compatible one wins:
    local Python with its venv and ensurepip modules and access to the package index, or a
    wheel folder named by `PIP_FIND_LINKS`.
 
-Compatible means exactly the version this plugin was released with; the refusal names it. A
+Compatible means inside the version range this plugin was released for; the refusal
+names it. A
 `visionset` inside the project's own checkout, such as its virtual environment, is never run,
 because no client tells the plugin that a project is trusted. A person working inside a
 VisionSet checkout uses a user install or the override.

@@ -250,8 +250,13 @@ class FrontmatterTest(unittest.TestCase):
         self.assertEqual(body, "\n# A\n")
 
     def test_a_carriage_return_is_refused(self) -> None:
-        with self.assertRaises(SkillError):
-            frontmatter("---\r\nname: a\r\ndescription: b\r\n---\r\n")
+        with self.assertRaisesRegex(SkillError, "carriage return"):
+            frontmatter("---\nname: a\ndescription: b\n---\n\nbody\r\n")
+
+    def test_a_line_that_is_not_key_value_is_refused(self) -> None:
+        for line in ("name a", "  continued", "- item"):
+            with self.subTest(line=line), self.assertRaisesRegex(SkillError, "one-line"):
+                frontmatter(f"---\nname: a\n{line}\ndescription: b\n---\n")
 
 
 class IdentifierTest(unittest.TestCase):
