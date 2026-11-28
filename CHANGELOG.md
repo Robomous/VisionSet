@@ -28,6 +28,13 @@ nothing was being distributed. This is the first version that is.
   every panel and sheet to its default width, and **Show again**, which brings back dismissed auto-label offers and
   the annotator's seen-once hint. Each clears only its own `visionset.prefs.*` keys and says whether there was
   anything to clear. `SettingsScreen` now takes `theme` and `onThemeChange` from its host (#1285).
+- **The augmentation registry on every surface, and a step's `version` and `params`.** `GET /augmentation-operations`,
+  `visionset recipe operations` and the MCP tool `list_augmentation_operations` publish every registered `(op,
+  version)` with its family, parameters (kind, default, range, inert), modalities, geometries, tasks, semantics, loss,
+  drivers and preview flag, each projected from the kernel registry. The REST recipe body now takes `version` and
+  `params` on an `augment` step, and every surface's recipe read-back carries both, so `recipe show --json` feeds back
+  into `--spec` unchanged. An unregistered version or an undeclared or out-of-range parameter is a 422
+  `VALIDATION_ERROR`. A recipe written before either existed keeps its canonical bytes and `recipe_hash` (#1240).
 - **Assess a draft pre-processing recipe against a release.** `ReleaseService.assess_recipe` answers what a recipe,
   saved or not, would do to one release for one target or format: the compatibility resolver's verdict for every step
   over each class, geometry and modality the export would carry, then either the files the export would write

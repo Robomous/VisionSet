@@ -712,6 +712,8 @@ class AugmentStep(TypedDict):
     kind: Literal["augment"]
     op: str
     amount: float
+    version: int
+    params: dict[str, bool | int | float]
 
 
 RecipeStep = ResizeStep | AugmentStep
@@ -722,6 +724,33 @@ class RecipeSpec(TypedDict):
     target: str | None
     steps: list[RecipeStep]
     variants_per_asset: int
+
+
+@closed
+class AugmentParameter(TypedDict):
+    name: str
+    kind: str
+    default: bool | int | float
+    minimum: int | float | None
+    maximum: int | float | None
+    exclusive_minimum: bool
+    inert: bool
+    description: str
+
+
+@closed
+class AugmentOperation(TypedDict):
+    op: str
+    version: int
+    family: str
+    parameters: list[AugmentParameter]
+    modalities: list[str]
+    geometries: list[str]
+    tasks: list[str]
+    semantics: str
+    loss: str
+    drivers: list[str]
+    preview: bool
 
 
 @closed

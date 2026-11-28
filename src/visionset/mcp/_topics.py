@@ -223,6 +223,8 @@ split, a step refuses a geometry it cannot move, and `AUGMENTATION_INCOMPATIBLE`
 every step the export's target or the registry cannot vouch for, such as a flip over
 keypoints a target trains for pose. `check_export` with the same
 `recipe` refuses what the export would, and its report is otherwise unchanged by it.
+`list_augmentation_operations` lists every `op` and `version` an `augment` step can
+name, the parameters it takes and the geometries and tasks it serves.
 
 ## Assessing a draft recipe
 

@@ -197,7 +197,7 @@ export function draftToSpec(draft: RecipeDraft): SpecOutcome {
   }
   for (const op of AUGMENT_OPS.map((one) => one.op)) {
     if (draft.ops.includes(op)) {
-      steps.push({ kind: "augment", op, amount: op === "brightness_contrast" ? amount : 0.2 });
+      steps.push({ kind: "augment", op, amount: op === "brightness_contrast" ? amount : 0.2, version: 1, params: {} });
     }
   }
 

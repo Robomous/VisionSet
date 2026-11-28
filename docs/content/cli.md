@@ -74,6 +74,7 @@ visionset export --project P --release TAG --target T|--format F --out DIR [--al
 visionset export --project P --release TAG --target T|--format F --check   # writes nothing; exit 1 = it loses something
 visionset recipe create NAME --project P --spec FILE | --resize letterbox:640x640 --augment hflip --variants 2 --target T
 visionset recipe list|show NAME|update NAME|delete NAME --project P
+visionset recipe operations                              # no --workspace: the registered augmentations
 visionset format list                                    # no --workspace: it opens nothing
 visionset format matrix                                  # every format, each direction, and what backs it
 visionset target list                                    # the models a release can be exported for
@@ -643,6 +644,12 @@ Mixing the file with a flag, or giving neither, is a usage error at exit 2, and 
 that breaks the recipe grammar - the rule is named. `recipe update` replaces the spec whole and
 takes `--rename`; `recipe delete` asks nothing, because every export that used the recipe kept
 its own copy.
+
+`recipe operations` lists every augmentation a step can name, once per registered version, with
+its parameters, semantics, loss and tasks; `--json` prints the document that
+`GET /augmentation-operations` and the `list_augmentation_operations` tool publish. A step's `version`
+and `params` are written with `--spec FILE`, and `recipe show --json` prints them back in the
+shape `--spec` reads.
 
 `recipe assess --project P --release TAG` (with `--target` or `--format`, exactly one, as for
 `export`) judges a draft before it is saved: the spec comes from `--spec FILE` or the same flag

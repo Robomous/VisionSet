@@ -8,6 +8,32 @@
  * lie in a browser where the value is a Blob. Read those through `response.blob()`.
  */
 export interface paths {
+    "/augmentation-operations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Augmentation Operations
+         * @description Every augmentation a recipe step can name, once per registered version.
+         *
+         *     `op` and `version` are what an `augment` step takes, and `parameters` are
+         *     what its `amount` and `params` accept. A registered version never changes,
+         *     so a stored recipe keeps meaning what it meant. Whether an operation can
+         *     run over one release's labels is `POST /releases/{release_id}/recipe-assessment`'s
+         *     answer, judged by the same registry.
+         */
+        get: operations["list_augmentation_operations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/background-jobs": {
         parameters: {
             query?: never;
@@ -4462,17 +4488,92 @@ export interface components {
             required: boolean;
         };
         /**
+         * AugmentFamily
+         * @description Whether an augmentation moves pixels or only changes their values.
+         * @enum {string}
+         */
+        AugmentFamily: "spatial" | "photometric";
+        /**
          * AugmentOp
          * @description An augmentation a recipe can apply when generating variants.
          * @enum {string}
          */
         AugmentOp: "hflip" | "brightness_contrast" | "rot90";
         /**
+         * AugmentOperationOut
+         * @description One registered version of one augmentation, as the registry declares it.
+         *
+         *     `op` and `version` are what an `augment` step names. `geometries`, `tasks`
+         *     and `modalities` are what it can serve; anything not listed is refused.
+         *     `drivers` names the built-in drivers that apply it, and `preview` whether a
+         *     preview's `showcase` can show it at its declared strength.
+         */
+        AugmentOperationOut: {
+            /** Drivers */
+            drivers: string[];
+            family: components["schemas"]["AugmentFamily"];
+            /** Geometries */
+            geometries: components["schemas"]["GeometryType"][];
+            loss: components["schemas"]["LossPolicy"];
+            /** Modalities */
+            modalities: ("image" | "point_cloud")[];
+            op: components["schemas"]["AugmentOp"];
+            /** Parameters */
+            parameters: components["schemas"]["AugmentParameterOut"][];
+            /** Preview */
+            preview: boolean;
+            semantics: components["schemas"]["SemanticEffect"];
+            /** Tasks */
+            tasks: components["schemas"]["Task"][];
+            /** Version */
+            version: number;
+        };
+        /**
+         * AugmentOperationPage
+         * @description Every registered augmentation operation, by op and then version.
+         */
+        AugmentOperationPage: {
+            /** Items */
+            items: components["schemas"]["AugmentOperationOut"][];
+            /** Total */
+            total: number;
+        };
+        /**
+         * AugmentParameterOut
+         * @description One parameter an augmentation declares, with its type, default and range.
+         *
+         *     `minimum` and `maximum` bound a number inclusively unless
+         *     `exclusive_minimum` opens the lower bound; null is unbounded. `inert` marks a
+         *     parameter the step carries and validates but the operation never reads.
+         *     `amount` is the step's own field; every other parameter goes in `params`.
+         */
+        AugmentParameterOut: {
+            /** Default */
+            default: boolean | number;
+            /** Description */
+            description: string;
+            /** Exclusive Minimum */
+            exclusive_minimum: boolean;
+            /** Inert */
+            inert: boolean;
+            kind: components["schemas"]["ParameterKind"];
+            /** Maximum */
+            maximum: number | null;
+            /** Minimum */
+            minimum: number | null;
+            /** Name */
+            name: string;
+        };
+        /**
          * AugmentStepBody
          * @description One augmentation applied when generating variants.
          *
          *     `amount` bounds the brightness and contrast factors, drawn uniformly from
          *     `[1 - amount, 1 + amount]`, and means nothing to `hflip` or `rot90`.
+         *     `version` names the registered version of `op` the step runs, and `params`
+         *     the parameters that version declares beyond `amount`, as
+         *     `GET /augmentation-operations` lists them. An unregistered version or an
+         *     undeclared or out-of-range parameter is refused.
          */
         AugmentStepBody: {
             /**
@@ -4486,6 +4587,18 @@ export interface components {
              */
             kind: "augment";
             op: components["schemas"]["AugmentOp"];
+            /**
+             * Params
+             * @default {}
+             */
+            params: {
+                [key: string]: boolean | number;
+            };
+            /**
+             * Version
+             * @default 1
+             */
+            version: number;
         };
         /**
          * BackgroundJobOut
@@ -6247,6 +6360,16 @@ export interface components {
             name: string;
         };
         /**
+         * LossPolicy
+         * @description Whether an augmentation can cut a label it supports down or away.
+         *
+         *     ``lossless`` never does, over every geometry it declares. ``lossy`` may,
+         *     and a recipe holding it asks for the same explicit consent a cropping
+         *     resize does.
+         * @enum {string}
+         */
+        LossPolicy: "lossless" | "lossy";
+        /**
          * MaskBody
          * @description A binary pixel mask over the whole asset, as COCO compressed RLE.
          *
@@ -6458,6 +6581,12 @@ export interface components {
              */
             track_id: string;
         };
+        /**
+         * ParameterKind
+         * @description The JSON type an augmentation parameter takes.
+         * @enum {string}
+         */
+        ParameterKind: "float" | "int" | "bool";
         /**
          * PointCloudBoundsOut
          * @description The box a scan's points span, in its source's declared frame and unit.
@@ -7820,6 +7949,18 @@ export interface components {
             total: number;
         };
         /**
+         * SemanticEffect
+         * @description What an augmentation does to what a label *means*, beyond where it is.
+         *
+         *     ``preserves`` changes no meaning. ``mirrors`` swaps the frame's handedness,
+         *     so a class or keypoint named for a side — ``left_turn``, ``right_eye`` —
+         *     now names the other one. ``reorients`` turns the frame's axes, so a class
+         *     whose meaning is tied to up, down or reading direction may not survive it.
+         *     A compatibility check reads this; the operation never renames anything.
+         * @enum {string}
+         */
+        SemanticEffect: "preserves" | "mirrors" | "reorients";
+        /**
          * SensorExtrinsicsBody
          * @description Sensor to rig: a row-major 3x3 rotation and a translation in metres.
          */
@@ -8590,6 +8731,62 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    list_augmentation_operations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AugmentOperationPage"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     list_background_jobs: {
         parameters: {
             query?: {

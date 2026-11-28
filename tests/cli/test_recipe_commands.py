@@ -54,8 +54,14 @@ def test_create_from_flags_prints_the_name_and_list_shows_it(root: Path) -> None
                 "height": 640,
                 "pad_value": 114,
             },
-            {"kind": "augment", "op": "hflip", "amount": 0.2},
-            {"kind": "augment", "op": "brightness_contrast", "amount": 0.2},
+            {"kind": "augment", "op": "hflip", "amount": 0.2, "version": 1, "params": {}},
+            {
+                "kind": "augment",
+                "op": "brightness_contrast",
+                "amount": 0.2,
+                "version": 1,
+                "params": {},
+            },
         ],
         "variants_per_asset": 2,
     }
@@ -177,7 +183,9 @@ def test_update_replaces_the_spec_and_can_rename(root: Path) -> None:
     )
 
     assert updated["name"] == "turns"
-    assert updated["spec"]["steps"] == [{"kind": "augment", "op": "rot90", "amount": 0.2}]
+    assert updated["spec"]["steps"] == [
+        {"kind": "augment", "op": "rot90", "amount": 0.2, "version": 1, "params": {}}
+    ]
     assert [row["name"] for row in payload(root, "recipe", "list", "-p", name)["items"]] == [
         "turns"
     ]

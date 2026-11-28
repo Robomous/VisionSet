@@ -35,6 +35,7 @@ directories of still images or point-cloud scans. See [Ingest](ingest.md).
 | Export | yes | yes | `export` | `export_release`, `check_export` |
 | Preprocessing recipes | yes | yes | `recipe ...` | `*_preprocessing_recipe` |
 | Assess a draft recipe against a release | no | `POST /releases/{id}/recipe-assessment` | `recipe assess` | `assess_recipe` |
+| List the registered augmentation operations | no | `GET /augmentation-operations` | `recipe operations` | `list_augmentation_operations` |
 | Create or revoke API tokens | - | - | `token ...` | - |
 | Start the server | - | - | `server` | - |
 

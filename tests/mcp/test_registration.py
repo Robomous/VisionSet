@@ -93,6 +93,7 @@ SHIPPED = {
     "assess_recipe",
     "export_release",
     "list_export_targets",
+    "list_augmentation_operations",
     "list_preprocessing_recipes",
     "get_preprocessing_recipe",
     "create_preprocessing_recipe",

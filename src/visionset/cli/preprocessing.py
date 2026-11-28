@@ -37,6 +37,7 @@ from visionset.cli._workspace import WorkspaceOption, opened_workspace
 from visionset.formats import registry
 from visionset.kernel.domain import (
     AugmentOp,
+    AugmentOperation,
     AugmentStep,
     ExportTarget,
     PreprocessingRecipe,
@@ -46,6 +47,7 @@ from visionset.kernel.domain import (
     ResizeStep,
     ResizeStrategy,
     Step,
+    augment_operations,
 )
 from visionset.kernel.ports import Exporter, resolve_target
 from visionset.kernel.services import (
@@ -364,6 +366,42 @@ def recipe_delete(
         document({"deleted": wire.preprocessing_recipe(removed, used_by=used_by)})
         return
     note(f"Deleted recipe {removed.name!r}.")
+
+
+@recipe_app.command("operations")
+def recipe_operations(json_out: JsonOption = False) -> None:
+    """List every augmentation a recipe step can name, once per registered version.
+
+    `--json` prints `visionset.wire.augment_operation` for each, the document
+    the REST route and the `list_augmentation_operations` tool publish.
+    """
+    operations = augment_operations()
+    if json_out:
+        document(wire.page([wire.augment_operation(one) for one in operations]))
+        return
+    table(
+        ("OP", "VERSION", "FAMILY", "PARAMETERS", "SEMANTICS", "LOSS", "TASKS"),
+        [
+            (
+                one.op.value,
+                str(one.version),
+                one.family.value,
+                _parameters_summary(one),
+                one.semantics.value,
+                one.loss.value,
+                ",".join(task.value for task in one.tasks),
+            )
+            for one in operations
+        ],
+    )
+
+
+def _parameters_summary(operation: AugmentOperation) -> str:
+    return "; ".join(
+        f"{one.name} {one.kind.value} {one.range_text()} default {one.default}"
+        + (" (inert)" if one.inert else "")
+        for one in operation.parameters
+    )
 
 
 @recipe_app.command("assess")

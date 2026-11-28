@@ -69,7 +69,7 @@ identifies it. Three consequences follow, and all three are by design:
 | Step | Fields | What it does |
 | --- | --- | --- |
 | `resize` | `strategy` (`letterbox`, `stretch`, `fill` or `center_crop`), `width`, `height` (32 to 8192), `pad_value` (0 to 255, default 114) | Every exported image, base and variant, lands at `width × height`. `stretch` scales each axis on its own; `letterbox` keeps the aspect, scales to fit, and pads the rest with `pad_value` - the grey YOLO trainers letterbox with themselves. `fill` keeps the aspect, scales by `max(W'/W, H'/H)` so the image covers the canvas, and crops the overflow, centred. `center_crop` does not scale: it cuts a centred `width × height` window out of the source, and pads with `pad_value` along an axis where the source is smaller than the window. The two cropping strategies can cut labels down or away - see [Cropping](#cropping-what-survives-the-cut). |
-| `augment` | `op` (`hflip`, `brightness_contrast`, `rot90`), `amount` (above 0 and at most 0.5, default 0.2), `version` (default 1), `params` (default none) | One augmentation applied when generating variants. `amount` bounds the brightness and contrast factors and means nothing to the other two. `version` names which [registered version](#the-augmentation-registry) of the op runs, and `params` holds the parameters that version declares beyond `amount` - none, for every op today. The SDK, MCP's recipe tools and the CLI's `--spec FILE` accept and validate both, since they take the spec itself; the REST body, the CLI flag form and every surface's read-back carry neither yet, so only their legacy values are usable end to end - which is every value the registry holds today. |
+| `augment` | `op` (`hflip`, `brightness_contrast`, `rot90`), `amount` (above 0 and at most 0.5, default 0.2), `version` (default 1), `params` (default none) | One augmentation applied when generating variants. `amount` bounds the brightness and contrast factors and means nothing to the other two. `version` names which [registered version](#the-augmentation-registry) of the op runs, and `params` holds the parameters that version declares beyond `amount` - none, for every op today. The REST body, MCP's recipe tools and the CLI's `--spec FILE` accept and validate both, and every surface's read-back carries both, so a recipe written with them reads back as it was written. The CLI flag form writes version 1 with no params. |
 
 Cross-field rules, refused with the rule named: at most one `resize` step, and it comes first;
 each `op` at most once; an `augment` step needs `variants_per_asset` of at least 1; and
@@ -123,6 +123,12 @@ new version beside it, so a stored recipe keeps meaning what it meant. `modaliti
 refuses an export by. See
 [An augmentation is a registered version](architecture/decisions/an-augmentation-is-a-registered-version.md)
 for the rule and why it holds.
+
+Every surface publishes the registry as the kernel serializes it, one row per `(op, version)` with
+each field above: `GET /augmentation-operations`, `visionset recipe operations` (`--json` for the
+document) and the MCP tool `list_augmentation_operations`. It is a property of the build, not of a
+project, and judges nothing; whether a recipe runs over one release's labels is the
+[recipe assessment](#which-step-serves-which-label)'s answer.
 
 ## Which step serves which label
 
