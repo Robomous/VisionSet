@@ -345,6 +345,8 @@ function Project(): JSX.Element {
       // A deleted project's own URL is a 404 waiting to happen, so the parent is
       // where to land — and `replace`, because Back should not walk into it.
       onDeleted={() => void navigate(PARENT.projects, { replace: true })}
+      // The way on from a project that is not on record.
+      toProjects={{ href: PARENT.projects, onNavigate: () => void navigate(PARENT.projects) }}
     />
   );
 }
@@ -406,6 +408,8 @@ function Annotate(): JSX.Element {
       // The editor's no-connection panel needs somewhere to send somebody.
       // `ui-core` renders no control when this callback is absent.
       onConfigureInference={() => void navigate(PARENT.models)}
+      // The way on from a job that is not on record.
+      toProjects={{ href: PARENT.projects, onNavigate: () => void navigate(PARENT.projects) }}
     />
   );
 }

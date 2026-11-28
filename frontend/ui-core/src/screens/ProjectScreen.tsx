@@ -78,6 +78,7 @@ import { ImagesScreen } from "./ImagesScreen";
 import { OverviewPanel } from "./OverviewPanel";
 import { AddImagesDialog } from "./addImages/AddImagesDialog";
 import { ProjectFrame } from "./ProjectFrame";
+import type { RoutedLink } from "../patterns/routed";
 import { SchemaEditor, type SchemaDraft } from "./SchemaEditor";
 import { same } from "./schemaSame";
 import {
@@ -154,6 +155,8 @@ export interface ProjectScreenProps {
    * so a host with a route table wires it and one without does not offer it.
    */
   readonly onDeleted?: () => void;
+  /** The project list, as a link: the way on when the project is not on record. */
+  readonly toProjects?: RoutedLink;
   /**
    * Which section to show, as it arrived from the URL — a raw string, normalised
    * here, so a host never has to know what the valid values are.
@@ -177,6 +180,7 @@ export function ProjectScreen({
   imagesBatchId,
   onImagesBatchChange,
   onDeleted,
+  toProjects,
   tab,
   onTabChange,
   hrefFor,
@@ -489,6 +493,7 @@ export function ProjectScreen({
       {...(overviewDrawsIngest || assetsDrawIngest ? {} : { cta: { onIngest, ingest: "menu" as const } })}
       {...(meta === null ? {} : { meta })}
       {...(onDeleted === undefined ? {} : { onDeleted })}
+      {...(toProjects === undefined ? {} : { toProjects })}
       // Images lays out its own grid and detail across the pane; the Overview
       // is one sheet of cells fitted to the window, and Classes is its table
       // with the draft's commit bar at its foot.

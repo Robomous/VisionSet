@@ -179,6 +179,9 @@ import { asApiError } from "../data/errors";
 import { refusalProse } from "../data/refusals";
 import { Badge, Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, HoverCard, HoverCardContent, HoverCardTrigger, Kbd, Tooltip, TooltipContent, TooltipTrigger, cn } from "@robomous/ui-core";
 import { EmptyState, ErrorState, LoadingState } from "../patterns/AsyncStates";
+import { ErrorLink, ErrorPage } from "../patterns/ErrorPage";
+import { recordNoun } from "../patterns/error/recordNoun";
+import type { RoutedLink } from "../patterns/routed";
 import { AnnotatorPanel } from "./AnnotatorPanel";
 import { GeometryIcon } from "./GeometryIcon";
 import { keepCanvasFocus } from "./keepCanvasFocus";
@@ -451,6 +454,11 @@ export interface AnnotationPageProps {
    * rather than a dead one.
    */
   readonly onConfigureInference?: () => void;
+  /**
+   * The project list, as a link: the one way on when the job (or its batch) is
+   * not on record. Absent, that page offers no button rather than a dead one.
+   */
+  readonly toProjects?: RoutedLink;
 }
 
 export function AnnotationPage(props: AnnotationPageProps): JSX.Element {
@@ -521,6 +529,7 @@ function JobScreen({
   onOpenGallery,
   onAssetChange,
   onConfigureInference,
+  toProjects,
 }: AnnotationPageProps): JSX.Element {
   const job = useJob(jobId);
   const batch = useBatchOf(job.data?.batch_id);
@@ -646,6 +655,21 @@ function JobScreen({
   const failure = [job, batch, schema, assets].find((query) => query.isError)?.error ?? null;
   if (failure !== null) {
     const error = asApiError(failure);
+    // A record that is not there is an answer, not a failure to retry: the
+    // whole window says so, with the way back to the projects.
+    if (error.status === 404) {
+      const noun = recordNoun(error.code);
+      return (
+        <ErrorPage
+          kind="record"
+          subject={noun}
+          title={`No such ${noun}`}
+          description={refusalProse(failure)}
+          action={toProjects === undefined ? undefined : <ErrorLink to={toProjects}>Back to projects</ErrorLink>}
+          data-testid="job-not-found"
+        />
+      );
+    }
     return (
       <ErrorState code={error.code} message={refusalProse(failure)} onRetry={() => void job.refetch()} />
     );

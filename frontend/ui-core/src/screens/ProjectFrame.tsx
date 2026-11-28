@@ -21,6 +21,8 @@ import { refusalProse } from "../data/refusals";
 import { asApiError } from "../data/errors";
 import { formatCount } from "../lib/format";
 import { ErrorState } from "../patterns/AsyncStates";
+import { ErrorLink, ErrorPage } from "../patterns/ErrorPage";
+import type { RoutedLink } from "../patterns/routed";
 import { withheldSections, type ProjectSection } from "../patterns/projectSections";
 import { ProjectShell, type ProjectNavData } from "../patterns/ProjectShell";
 import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle, Input, Label, FieldError } from "@robomous/ui-core";
@@ -63,6 +65,11 @@ export interface ProjectFrameProps {
   readonly onDeleted?: () => void;
   /** The section lays itself out across the whole pane (`ProjectShell`'s `bleed`). */
   readonly bleed?: boolean;
+  /**
+   * The project list, for the one way on when the project is not on record.
+   * Absent, that page offers no button rather than a dead one.
+   */
+  readonly toProjects?: RoutedLink;
   readonly children: ReactNode;
 }
 
@@ -76,6 +83,7 @@ export function ProjectFrame({
   onDeleted,
   bleed = false,
   meta,
+  toProjects,
   children,
 }: ProjectFrameProps): JSX.Element {
   const project = useProject(projectId);
@@ -98,6 +106,25 @@ export function ProjectFrame({
     onDelete: () => setDeleting(true),
   };
 
+
+  // A project that is not on record has no sections to show and nothing to
+  // rename: the whole pane says so, once, instead of its tabs over an empty
+  // frame and every section's own refusal beneath them.
+  const refusal = project.isError ? asApiError(project.error) : null;
+  if (refusal?.status === 404) {
+    return (
+      <ErrorPage
+        kind="record"
+        subject="project"
+        title="No such project"
+        description={refusalProse(project.error)}
+        action={toProjects === undefined ? undefined : <ErrorLink to={toProjects}>Back to projects</ErrorLink>}
+        data-testid="project-not-found"
+        // The shell's tabs stand 8px taller than its status bar: given back, so the block is on the screen's centre.
+        className="pb-12"
+      />
+    );
+  }
 
   return (
     <div className="flex min-h-full min-w-0 flex-1 flex-col" data-testid="project-screen">

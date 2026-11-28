@@ -269,6 +269,39 @@
 }
 
 /*
+ * The error pages' canvas (`patterns/error/ViewfinderArt.tsx`): the box's tag,
+ * white on the box's colour for the flow tag's reason; and the short "no" a
+ * look gives when it finds nothing — two names for one shake, so a second look
+ * restarts it without remounting the box. On `transform`, so it adds to the
+ * box's own `translate`. Under reduced motion the tag's words say it alone.
+ */
+.vs-viewfinder-tag {
+  color: white;
+}
+.vs-viewfinder-no-a {
+  animation: vs-viewfinder-no-a 280ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.vs-viewfinder-no-b {
+  animation: vs-viewfinder-no-b 280ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+@keyframes vs-viewfinder-no-a {
+  25% { transform: translateX(-3px); }
+  50% { transform: translateX(3px); }
+  75% { transform: translateX(-1.5px); }
+}
+@keyframes vs-viewfinder-no-b {
+  25% { transform: translateX(-3px); }
+  50% { transform: translateX(3px); }
+  75% { transform: translateX(-1.5px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .vs-viewfinder-no-a,
+  .vs-viewfinder-no-b {
+    animation: none;
+  }
+}
+
+/*
  * A colour swatch: round, with the image-outline edge — 1px inside, pure black
  * or white at 10% — so a pale colour still reads as a circle on a pale
  * surface. Chosen, it gains a ring in its own colour, set off from it by a 2px

@@ -60,13 +60,13 @@ function spread(i: number, n: number, span: number): number {
   return span * (1 - (1 - i / (n - 1)) ** 2);
 }
 
-interface Spring {
+export interface Spring {
   readonly easing: string;
   readonly duration: number;
 }
 
 /** A spring as a `linear()` easing — Apple's model, where `duration` is the perceived length. */
-function spring(duration: number, bounce: number): Spring {
+export function spring(duration: number, bounce: number): Spring {
   const w0 = (2 * Math.PI) / duration;
   const zeta = 1 - bounce;
   const wd = w0 * Math.sqrt(1 - zeta * zeta);

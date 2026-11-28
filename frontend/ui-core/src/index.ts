@@ -60,6 +60,10 @@ export {
 } from "./patterns/AsyncStates.js";
 // The drawing an empty state carries, for a surface that composes its own.
 export { EmptyArt, type EmptyArtName, type EmptyArtProps, type EmptyArtSize } from "./patterns/EmptyArt.js";
+// The pages that cannot be what was asked for: no such page, a record that is
+// gone, a screen that stopped working — with their one way on.
+export { ErrorLink, ErrorPage, type ErrorKind, type ErrorPageProps } from "./patterns/ErrorPage.js";
+export type { RoutedLink } from "./patterns/routed.js";
 
 // The data-surface parts. Four rather than six: `EmptyState` is already
 // above and Chip is `Badge`, so neither is respelled here.

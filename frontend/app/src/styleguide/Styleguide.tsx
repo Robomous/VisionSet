@@ -56,6 +56,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   EmptyState,
+  ErrorPage,
   type EmptyArtName,
   ErrorState,
   Field,
@@ -634,6 +635,17 @@ export function Styleguide(): JSX.Element {
             <EmptyState title="plain" description="No drawing of its own." />
             <EmptyState size="compact" art="versions" title="compact" description="In a pane, a sheet or a form." />
             <EmptyState size="inline" art="batches" title="inline." description="Where a table has no rows." />
+          </div>
+        </Section>
+
+        <Section
+          title="Error pages"
+          description="An address nothing lives at, a record that is gone, a screen that stopped working: the canvas with its box, one headline, one line and one way on. On the first, the box looks around once; then point at the scene, and click."
+        >
+          <div className="grid gap-4 lg:grid-cols-3" data-testid="error-pages">
+            <ErrorPage heading="h3" kind="route" subject="overvew" title="No such page" description="Nothing in VisionSet lives here." className="py-6" />
+            <ErrorPage heading="h3" kind="record" subject="project" title="No such project" description="That project is no longer on record." className="py-6" />
+            <ErrorPage heading="h3" kind="crash" title="Something in this screen stopped working" description="A response arrived in a shape this screen could not read." className="py-6" />
           </div>
         </Section>
 

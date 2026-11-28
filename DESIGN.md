@@ -133,7 +133,9 @@ the model's card, which is words, keeps `InfoTip`.
 A drawing explains a behaviour; it is never a preview of the person's own data. The recipe's
 drawings (`screens/dataset/recipe/art.tsx`) and the annotator's views follow these rules; the
 empty states draw a window and a front card of their own (`patterns/EmptyArt.tsx`, see `EmptyState`
-in `docs/content/ui/product-principles.md`):
+in `docs/content/ui/product-principles.md`), and the error pages, of the same family, a street in
+greys under a bounding box in the empty states' coral (`patterns/error/ViewfinderArt.tsx`, see
+`ErrorPage` there):
 
 | Rule | Why |
 | --- | --- |
@@ -514,7 +516,8 @@ drawings (`frontend/ui-core/src/patterns/EmptyArt.tsx`), where it picks out the 
 motif that the empty space is for — a mark in a decorative drawing, hidden from assistive
 technology, never a control, a surface behind text, or a status. The drawings read it once, as
 variables on their root (`--vs-empty-accent` and its washes, mixed from `--brand`), and nothing
-outside them uses those. Four sites,
+outside them uses those; the error pages' canvas, the one other drawing of the family, takes them
+through `EmptyArt.tsx`'s `AccentScope`, so the brand is still read in that file alone. Four sites,
 enumerated in `tests/scripts/design_tokens.test.mjs` (the package exposes no `bg-brand`, so a site
 paints with `var(--brand)`). A functional control reaching for `brand`
 is a semantic-colour violation however many other sites already use it correctly, and the gate

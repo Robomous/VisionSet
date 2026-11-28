@@ -31,7 +31,7 @@
  * drawing is hidden from assistive technology.
  */
 
-import { useLayoutEffect, useRef, type CSSProperties, type JSX, type ReactNode } from "react";
+import { useLayoutEffect, useRef, type ComponentProps, type CSSProperties, type JSX, type ReactNode } from "react";
 import { Inbox } from "lucide-react";
 
 import { cn } from "@robomous/ui-core";
@@ -49,6 +49,15 @@ const ACCENT_VARS = {
   "--vs-empty-soft": "color-mix(in oklab, var(--brand) 35%, transparent)",
   "--vs-empty-halo": "color-mix(in oklab, var(--brand) 18%, transparent)",
 } as CSSProperties;
+
+/**
+ * A drawing of the same family that is not an empty state's — the error pages'
+ * canvas (`error/ViewfinderArt.tsx`) — gets the accent through this, so the
+ * brand is still read in this file alone.
+ */
+export function AccentScope({ style, ...props }: ComponentProps<"div">): JSX.Element {
+  return <div {...props} style={{ ...ACCENT_VARS, ...style }} />;
+}
 
 /** The pointer's lift, with a real hover only. */
 const LIFT = "transition-[translate] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none [@media(hover:hover)_and_(pointer:fine)]:group-hover/empty:-translate-y-0.5";

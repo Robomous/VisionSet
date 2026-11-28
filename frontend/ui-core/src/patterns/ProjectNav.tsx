@@ -51,7 +51,9 @@
  */
 
 import { Database, Grid3x3, ImagePlus, Images, MoreHorizontal, Tags, TextCursorInput, Trash2, type LucideIcon } from "lucide-react";
-import type { JSX, MouseEvent, ReactNode } from "react";
+import type { JSX, ReactNode } from "react";
+
+import { routed } from "./routed.js";
 
 import {
   Button,
@@ -371,16 +373,4 @@ function Overflow({ onRename, onDelete, onIngest, ingest = "action" }: ProjectNa
       </DropdownMenuContent>
     </DropdownMenu>
   );
-}
-
-/**
- * A plain left click is the host's to route; anything else — middle click, a
- * modifier, a right click — is the browser's, and the `href` answers it.
- */
-function routed(event: MouseEvent<HTMLAnchorElement>, onNavigate: (() => void) | undefined): void {
-  if (onNavigate === undefined) return;
-  if (event.defaultPrevented || event.button !== 0) return;
-  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-  event.preventDefault();
-  onNavigate();
 }
