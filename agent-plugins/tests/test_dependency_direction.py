@@ -121,17 +121,26 @@ class DependencyDirectionTest(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_the_launcher_keeps_stdout_for_the_protocol(self) -> None:
-        for flags in (["-I", "-S"], ["-I"]):
-            with self.subTest(flags=flags):
-                result = subprocess.run(
-                    [sys.executable, *flags, str(_support.RUNTIME / "launch.py")],
-                    capture_output=True,
-                    stdin=subprocess.DEVNULL,
-                    check=False,
-                )
-                self.assertEqual(result.stdout, b"")
-                self.assertNotEqual(result.returncode, 0)
-                self.assertTrue(result.stderr)
+        with tempfile.TemporaryDirectory() as scratch:
+            env = {
+                "HOME": scratch,
+                "PATH": "/usr/bin:/bin",
+                "VISIONSET_PLUGIN_DATA": str(Path(scratch) / "data"),
+                "VISIONSET_PLUGIN_NO_BOOTSTRAP": "1",
+            }
+            for flags in (["-I", "-S"], ["-I"]):
+                with self.subTest(flags=flags):
+                    result = subprocess.run(
+                        [sys.executable, *flags, str(_support.RUNTIME / "launch.py")],
+                        capture_output=True,
+                        stdin=subprocess.DEVNULL,
+                        cwd=scratch,
+                        env=env,
+                        check=False,
+                    )
+                    self.assertEqual(result.stdout, b"")
+                    self.assertEqual(result.returncode, 3)
+                    self.assertTrue(result.stderr)
 
 
 if __name__ == "__main__":
