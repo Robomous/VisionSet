@@ -8,6 +8,10 @@ over every geometry type, and the Pillow drivers' output for one fixed image.
 compares. A golden that has to change is a broken promise to every export
 already written, not a fixture to refresh.
 
+An operation registered later adds recipes of its own when it lands (``vflip``
+and ``rotate`` with #1241), and only adds: every entry already in the file
+stays byte for byte what it was.
+
     uv run python -m tests.fixtures.augmentation_goldens   # rewrite the JSON
 """
 
@@ -47,6 +51,7 @@ from visionset.kernel.domain import (
     mask_from_bitmap,
     recipe_hash,
     rot90_quarter_turns,
+    rotate_degrees,
     transform_manifest,
     variant_seed,
 )
@@ -66,10 +71,14 @@ DRIVERS = {"resize": PillowResizeDriver(), "augment": PillowAugmentDriver()}
 GEOMETRY_WIDTH, GEOMETRY_HEIGHT = 40, 30
 
 
-def _augment(op: str, amount: float | None = None) -> dict[str, Any]:
+def _augment(
+    op: str, amount: float | None = None, params: dict[str, Any] | None = None
+) -> dict[str, Any]:
     step: dict[str, Any] = {"kind": "augment", "op": op}
     if amount is not None:
         step["amount"] = amount
+    if params is not None:
+        step["params"] = params
     return step
 
 
@@ -125,6 +134,19 @@ def recipe_documents() -> dict[str, dict[str, Any]]:
             variants=2,
             target="ultralytics",
         )
+    documents.update(
+        {
+            "vflip": _doc(_augment("vflip"), variants=2),
+            "rotate": _doc(_augment("rotate"), variants=3),
+            "rotate-max-40": _doc(_augment("rotate", params={"max_degrees": 40.0}), variants=2),
+            "hflip-vflip-rotate": _doc(
+                _augment("hflip"), _augment("vflip"), _augment("rotate"), variants=2
+            ),
+            "resize-letterbox-rotate": _doc(
+                _resize("letterbox", 48, 64, pad=7), _augment("rotate"), variants=2
+            ),
+        }
+    )
     return documents
 
 
@@ -246,6 +268,9 @@ def _draws(spec: RecipeSpec, spec_hash: str) -> list[dict[str, Any]]:
         for step in spec.steps
         if isinstance(step, AugmentStep) and step.op is AugmentOp.BRIGHTNESS_CONTRAST
     ]
+    rotates = [
+        step for step in spec.steps if isinstance(step, AugmentStep) and step.op is AugmentOp.ROTATE
+    ]
     draws: list[dict[str, Any]] = []
     for content_hash in CONTENT_HASHES:
         for k in range(1, spec.variants_per_asset + 1):
@@ -260,6 +285,8 @@ def _draws(spec: RecipeSpec, spec_hash: str) -> list[dict[str, Any]]:
                 entry["brightness_contrast"] = [
                     factor.hex() for factor in brightness_contrast_factors(seed, amounts[0])
                 ]
+            if rotates:
+                entry["rotate"] = rotate_degrees(rotates[0], seed).hex()
             draws.append(entry)
     return draws
 

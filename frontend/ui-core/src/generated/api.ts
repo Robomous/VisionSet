@@ -4498,7 +4498,7 @@ export interface components {
          * @description An augmentation a recipe can apply when generating variants.
          * @enum {string}
          */
-        AugmentOp: "hflip" | "brightness_contrast" | "rot90";
+        AugmentOp: "hflip" | "brightness_contrast" | "rot90" | "vflip" | "rotate";
         /**
          * AugmentOperationOut
          * @description One registered version of one augmentation, as the registry declares it.
@@ -4569,7 +4569,7 @@ export interface components {
          * @description One augmentation applied when generating variants.
          *
          *     `amount` bounds the brightness and contrast factors, drawn uniformly from
-         *     `[1 - amount, 1 + amount]`, and means nothing to `hflip` or `rot90`.
+         *     `[1 - amount, 1 + amount]`, and means nothing to any other op.
          *     `version` names the registered version of `op` the step runs, and `params`
          *     the parameters that version declares beyond `amount`, as
          *     `GET /augmentation-operations` lists them. An unregistered version or an
@@ -5051,6 +5051,7 @@ export interface components {
             annotations: number;
             /** Assets */
             assets: number;
+            augmented_by?: components["schemas"]["AugmentOp"] | null;
             cropped_by?: components["schemas"]["ResizeStrategy"] | null;
             geometry: components["schemas"]["GeometryType"];
             /** Label Class */
@@ -7014,10 +7015,11 @@ export interface components {
          *     `variant` 0 is the base image; `1` to `spec.variants_per_asset` are the
          *     augmented outputs. A variant the spec does not make is refused.
          *
-         *     When `showcase` is true the variant's draws are fixed — hflip mirrors,
-         *     rot90 makes one quarter turn, brightness and contrast use the full
-         *     `amount` — so the image shows the step at its declared strength rather
-         *     than one seeded draw; exports never use it.
+         *     When `showcase` is true the variant's draws are fixed — hflip and vflip
+         *     mirror, rot90 makes one quarter turn, rotate turns `max_degrees`
+         *     counter-clockwise, brightness and contrast use the full `amount` — so the
+         *     image shows the step at its declared strength rather than one seeded
+         *     draw; exports never use it.
          */
         PreprocessingPreviewBody: {
             /**
@@ -7498,9 +7500,14 @@ export interface components {
          *
          *     `train_images`, `val_images` and `test_images` count each fold's files, a
          *     train image's variants included, and are null for a release published
-         *     without a split.
+         *     without a split. `augment_dropped_labels` and `augment_clipped_labels`
+         *     count the variant copies a lossy augmentation cuts away or down.
          */
         RecipeCountsOut: {
+            /** Augment Clipped Labels */
+            augment_clipped_labels: number;
+            /** Augment Dropped Labels */
+            augment_dropped_labels: number;
             /** Augmented Files */
             augmented_files: number;
             /** Clipped Labels */

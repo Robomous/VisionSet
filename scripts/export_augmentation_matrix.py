@@ -72,7 +72,9 @@ def _cell(kind: LabelKind, base: MatrixCell, task_refused: list[Task]) -> str:
     does not serve, and the cell says so rather than reading as supported.
     """
     text = (
-        "supported" if base.verdict is Verdict.SUPPORTED else f"refused: {_reasons(base.reasons)}"
+        "supported"
+        if base.verdict is Verdict.SUPPORTED
+        else f"{base.verdict.value}: {_reasons(base.reasons)}"
     )
     if kind in GATED_KINDS:
         return text

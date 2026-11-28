@@ -40,6 +40,12 @@ const OP_COPY: Partial<Record<AugmentOp, { readonly label: string; readonly titl
   hflip: { label: "Flip", title: "Mirrors left to right" },
   brightness_contrast: { label: "Brightness", title: "Darker or lighter", body: "Each variant shifts brightness and contrast, by up to its amount." },
   rot90: { label: "Rotate", title: "Quarter turns" },
+  vflip: { label: "Upside down", title: "Mirrors top to bottom" },
+  rotate: {
+    label: "Tilt",
+    title: "Small turns",
+    body: "Each variant turns by up to its angle. Labels the frame's edge cuts are trimmed or dropped, so the export asks first.",
+  },
 };
 
 const FAMILY_WORDS: Record<AugmentFamily, string> = {

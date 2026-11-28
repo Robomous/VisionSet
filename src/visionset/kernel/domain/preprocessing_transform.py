@@ -16,12 +16,13 @@ is a hash-pinned contract and this document is derived and transient.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from math import pi
+from math import pi, radians
 from typing import Final, Literal, NamedTuple, assert_never
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from visionset.kernel.domain.affine import Affine, rotation_about_centre
 from visionset.kernel.domain.annotation import Provenance
 from visionset.kernel.domain.calibration import geometry_needs_calibration
 from visionset.kernel.domain.export_target import ResizeStrategy
@@ -36,10 +37,14 @@ from visionset.kernel.domain.geometry import (
     PolygonGeometry,
     Polyline3DGeometry,
     PolylineGeometry,
+    VertexVisibility,
+    mask_area,
+    obb_corners,
 )
 from visionset.kernel.domain.preprocessing import (
     CROPPING_STRATEGIES,
     THREE_D,
+    AugmentOp,
     AugmentStep,
     RecipeSpec,
     ResizeStep,
@@ -49,10 +54,19 @@ from visionset.kernel.domain.preprocessing_plan import (
     BrightnessContrastDraw,
     HflipDraw,
     Rot90Draw,
+    RotateDraw,
     VariantPlan,
+    VflipDraw,
     sample_plan,
 )
-from visionset.kernel.domain.raster_mask import mask_mirrored, mask_resampled, mask_rotated_once
+from visionset.kernel.domain.raster_mask import (
+    mask_centres_carried,
+    mask_flipped_vertically,
+    mask_mirrored,
+    mask_resampled,
+    mask_rotated_once,
+    mask_transformed,
+)
 from visionset.kernel.domain.release import (
     Manifest,
     ManifestAnnotation,
@@ -83,7 +97,8 @@ VARIANT_ID_NAMESPACE: Final = uuid5(NAMESPACE_URL, "visionset:preprocessing:vari
 
 #: The share of a label's area a crop must leave for the label to be kept.
 #: Measured against the label as scaled onto the canvas, before the crop;
-#: below it the label is dropped rather than written as a sliver.
+#: below it the label is dropped rather than written as a sliver. A ``rotate``
+#: keeps a label by the same share, measured against the turned label.
 CROP_KEEP_FRACTION: Final = 0.5
 
 # Below this many square pixels a clipped polygon piece is a line or a point.
@@ -192,6 +207,25 @@ class TransformedAnnotation(BaseModel):
     confidence: float | None = Field(default=None, ge=0.0, le=1.0)
 
 
+class AugmentLoss(BaseModel):
+    """One label a lossy augmentation cut away (``dropped``) or cut down and kept, on one variant.
+
+    ``annotation_id`` is the manifest annotation the variant's copy came from
+    and ``op`` the step that cut it. A copy cut down by one step and cut away by
+    a later one is recorded once, as dropped by the later step.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    annotation_id: UUID
+    op: AugmentOp
+    dropped: bool
+
+
+def _empty(value: tuple[AugmentLoss, ...]) -> bool:
+    return not value
+
+
 class TransformedFile(BaseModel):
     """One image an export will write, and everything to write on and about it.
 
@@ -204,7 +238,10 @@ class TransformedFile(BaseModel):
     ``dropped`` names the manifest annotations a cropping resize cut away —
     nothing, or less than :data:`CROP_KEEP_FRACTION` of the label, was left on
     the canvas — and ``clipped`` the ones it cut down and kept; a dropped
-    label is absent from ``annotations``.
+    label is absent from ``annotations``. Every variant of an image repeats
+    its base image's two. ``augment_losses`` is what a lossy augmentation cut
+    from this variant alone, beyond the resize; it is left out of the
+    serialized file while empty.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -218,6 +255,7 @@ class TransformedFile(BaseModel):
     annotations: tuple[TransformedAnnotation, ...] = ()
     dropped: tuple[UUID, ...] = ()
     clipped: tuple[UUID, ...] = ()
+    augment_losses: tuple[AugmentLoss, ...] = Field(default=(), exclude_if=_empty)
 
 
 class TransformedView(BaseModel):
@@ -251,6 +289,16 @@ class TransformedView(BaseModel):
     def clipped_count(self) -> int:
         """How many of the release's own labels a cropping resize cut down and kept."""
         return sum(len(file.clipped) for file in self.files if file.variant == 0)
+
+    @property
+    def augment_dropped_count(self) -> int:
+        """How many variant copies of labels a lossy augmentation cut away, across all variants."""
+        return sum(loss.dropped for file in self.files for loss in file.augment_losses)
+
+    @property
+    def augment_clipped_count(self) -> int:
+        """How many variant copies of labels a lossy augmentation cut down and kept."""
+        return sum(not loss.dropped for file in self.files for loss in file.augment_losses)
 
 
 class PreprocessingPreview(BaseModel):
@@ -396,24 +444,37 @@ def _variant_file(
 ) -> TransformedFile:
     variant = plan.variant
     placed = _placed(asset, resize)
-    annotations = [annotation for annotation, _ in placed.labels]
-    geometries = [geometry for _, geometry in placed.labels]
+    labels = list(placed.labels)
     width, height = placed.width, placed.height
+    losses: dict[UUID, AugmentLoss] = {}
     for step in augments:
+        geometries = [geometry for _, geometry in labels]
         _refuse_unsupported(asset, step, geometries)
+        moves = _any_coordinates(geometries)
         match plan.draw_for(step):
             case HflipDraw():
-                if _any_coordinates(geometries):
+                if moves:
                     mirror_width = float(_known_width(width, asset, step.name))
-                    geometries = [_mirrored(geometry, mirror_width) for geometry in geometries]
+                    labels = [(one, _mirrored(geometry, mirror_width)) for one, geometry in labels]
+            case VflipDraw():
+                if moves:
+                    flip_height = float(_known_size(width, height, asset, step.name)[1])
+                    labels = [
+                        (one, _flipped_vertically(geometry, flip_height))
+                        for one, geometry in labels
+                    ]
             case Rot90Draw(quarter_turns=turns):
                 for _ in range(turns):
-                    if _any_coordinates(geometries):
+                    if moves:
                         turn_width = float(_known_width(width, asset, step.name))
-                        geometries = [
-                            _rotated_once(geometry, turn_width) for geometry in geometries
+                        labels = [
+                            (one, _rotated_once(geometry, turn_width)) for one, geometry in labels
                         ]
                     width, height = height, width
+            case RotateDraw(degrees=degrees):
+                if moves:
+                    width, height = _known_size(width, height, asset, step.name)
+                    labels = _turned_labels(labels, step.op, degrees, width, height, losses=losses)
             case BrightnessContrastDraw():
                 pass
             case unreachable:
@@ -427,11 +488,34 @@ def _variant_file(
         height=height,
         annotations=tuple(
             _copied(annotation, geometry, f"{annotation.id}-aug{variant}")
-            for annotation, geometry in zip(annotations, geometries, strict=True)
+            for annotation, geometry in labels
         ),
         dropped=placed.dropped,
         clipped=placed.clipped,
+        augment_losses=tuple(losses.values()),
     )
+
+
+def _turned_labels(
+    labels: list[tuple[ManifestAnnotation, Geometry]],
+    op: AugmentOp,
+    degrees: float,
+    width: int,
+    height: int,
+    *,
+    losses: dict[UUID, AugmentLoss],
+) -> list[tuple[ManifestAnnotation, Geometry]]:
+    turn = rotation_about_centre(width, height, degrees)
+    kept: list[tuple[ManifestAnnotation, Geometry]] = []
+    for annotation, geometry in labels:
+        turned, cut = _turned(geometry, turn, degrees, float(width), float(height))
+        if turned is None:
+            losses[annotation.id] = AugmentLoss(annotation_id=annotation.id, op=op, dropped=True)
+            continue
+        if cut and annotation.id not in losses:
+            losses[annotation.id] = AugmentLoss(annotation_id=annotation.id, op=op, dropped=False)
+        kept.append((annotation, turned))
+    return kept
 
 
 def _resized(
@@ -519,6 +603,14 @@ def _known_width(width: int | None, asset: ManifestAsset, step: str) -> int:
     if width is None:
         return _dimensions(asset, step)[0]
     return width
+
+
+def _known_size(
+    width: int | None, height: int | None, asset: ManifestAsset, step: str
+) -> tuple[int, int]:
+    if width is None or height is None:
+        return _dimensions(asset, step)
+    return width, height
 
 
 def _any_coordinates(geometries: Sequence[Geometry]) -> bool:
@@ -845,6 +937,160 @@ def _rotated_once(geometry: Geometry, width: float) -> Geometry:
             raise _unreachable_3d(geometry)
         case _:
             assert_never(geometry)
+
+
+def _flipped_vertically(geometry: Geometry, height: float) -> Geometry:
+    """The mirror top to bottom: ``(x, y)`` lands at ``(x, H - y)``, exactly.
+
+    A rotated box's centre moves the same way and its width side's direction
+    ``(cos a, sin a)`` becomes ``(cos a, -sin a)``, so ``angle`` becomes
+    ``-angle``. A mask's rows reverse, exactly.
+    """
+    match geometry:
+        case ClassificationGeometry():
+            return geometry
+        case BboxGeometry():
+            return BboxGeometry(
+                x=geometry.x,
+                y=height - geometry.y - geometry.height,
+                width=geometry.width,
+                height=geometry.height,
+            )
+        case ObbGeometry():
+            return ObbGeometry(
+                cx=geometry.cx,
+                cy=height - geometry.cy,
+                width=geometry.width,
+                height=geometry.height,
+                angle=-geometry.angle,
+            )
+        case PolygonGeometry():
+            return PolygonGeometry(points=[(x, height - y) for x, y in geometry.points])
+        case PolylineGeometry() | KeypointsGeometry():
+            return geometry.through([(x, height - y) for x, y in geometry.points])
+        case MaskGeometry():
+            return mask_flipped_vertically(geometry)
+        case Polyline3DGeometry() | Cuboid3DGeometry():
+            raise _unreachable_3d(geometry)
+        case _:
+            assert_never(geometry)
+
+
+def _turned(
+    geometry: Geometry, turn: Affine, degrees: float, width: float, height: float
+) -> tuple[Geometry | None, bool]:
+    """One label through an arbitrary turn of the canvas, and whether the turn cut it.
+
+    ``None`` means the turn cut the label away. The rules, per geometry:
+
+    - a **box** turns its four corners and is refitted to the axis-aligned box
+      holding them — looser than the object whenever the angle is not a
+      quarter turn, which is the operation's declared cost and not counted as a
+      cut — then clipped to the canvas like a cropping resize clips one: cut
+      when the refitted box leaves the canvas, dropped when less than
+      :data:`CROP_KEEP_FRACTION` of it is left;
+    - a **rotated box** turns exactly — centre moved, ``angle`` minus the turn —
+      and is kept only whole: a rotated rectangle cut by the canvas edge is no
+      longer a rectangle, so one with a corner off the canvas is dropped;
+    - a **polygon** turns its vertices and is clipped to the canvas as a crop
+      clips one: of several pieces the largest is kept, and it is dropped when
+      that piece is less than :data:`CROP_KEEP_FRACTION` of the turned polygon;
+    - **keypoints** turn exactly and are kept only whole: a keypoint carried off
+      the canvas keeps its slot, and nothing in the turn can say whether it
+      became occluded or unlabeled, so the annotation is dropped. A keypoint
+      marked ``unlabeled`` has no position to lose and never drops one;
+    - a **mask** is resampled nearest-neighbour, its uncovered pixels
+      background. What the turn cuts is judged by the foreground pixels' own
+      centres, never by the resampled area: it is cut when one is carried off
+      the canvas and dropped when fewer than :data:`CROP_KEEP_FRACTION` of them
+      stay on it. A mask whose resample lights nothing although its centres
+      stay on the canvas — a lone pixel between two sample points — is written
+      as the pixels under its carried centres instead.
+
+    Every coordinate kept lies on the canvas: float noise within
+    :data:`_EDGE_TOLERANCE` of an edge is clamped onto it.
+    """
+    match geometry:
+        case ClassificationGeometry():
+            return geometry, False
+        case BboxGeometry():
+            return _turned_box(geometry, turn, width, height)
+        case ObbGeometry():
+            cx, cy = turn((geometry.cx, geometry.cy))
+            turned = ObbGeometry(
+                cx=cx,
+                cy=cy,
+                width=geometry.width,
+                height=geometry.height,
+                angle=geometry.angle - radians(degrees),
+            )
+            if all(_on_canvas(x, y, width, height) for x, y in obb_corners(turned)):
+                return turned, False
+            return None, True
+        case PolygonGeometry():
+            moved = PolygonGeometry(points=[turn(point) for point in geometry.points])
+            cut_polygon, was_cut = _cropped_polygon(moved, width, height)
+            if cut_polygon is None:
+                return None, True
+            return PolygonGeometry(points=_clamped(cut_polygon.points, width, height)), was_cut
+        case KeypointsGeometry():
+            points = [turn(point) for point in geometry.points]
+            judged = (
+                points
+                if geometry.visibility is None
+                else [
+                    point
+                    for point, seen in zip(points, geometry.visibility, strict=True)
+                    if seen is not VertexVisibility.UNLABELED
+                ]
+            )
+            if not all(_on_canvas(x, y, width, height) for x, y in judged):
+                return None, True
+            return geometry.through(_clamped(points, width, height)), False
+        case MaskGeometry():
+            before = mask_area(geometry)
+            carried, off = mask_centres_carried(geometry, turn)
+            if before - off < CROP_KEEP_FRACTION * before:
+                return None, True
+            turned_mask = mask_transformed(geometry, turn)
+            if mask_area(turned_mask) == 0 and before > off:
+                turned_mask = carried
+            return turned_mask, off > 0
+        case PolylineGeometry():
+            raise AssertionError("no arbitrary turn transforms a polyline")
+        case Polyline3DGeometry() | Cuboid3DGeometry():
+            raise _unreachable_3d(geometry)
+        case _:
+            assert_never(geometry)
+
+
+def _turned_box(
+    box: BboxGeometry, turn: Affine, width: float, height: float
+) -> tuple[BboxGeometry | None, bool]:
+    corners = [
+        turn(corner)
+        for corner in (
+            (box.x, box.y),
+            (box.x + box.width, box.y),
+            (box.x + box.width, box.y + box.height),
+            (box.x, box.y + box.height),
+        )
+    ]
+    left, right = min(x for x, _ in corners), max(x for x, _ in corners)
+    top, bottom = min(y for _, y in corners), max(y for _, y in corners)
+    cut = not (_on_canvas(left, top, width, height) and _on_canvas(right, bottom, width, height))
+    full = (right - left) * (bottom - top)
+    left, top = max(left, 0.0), max(top, 0.0)
+    right, bottom = min(right, width), min(bottom, height)
+    if right <= left or bottom <= top:
+        return None, True
+    if cut and (right - left) * (bottom - top) < CROP_KEEP_FRACTION * full:
+        return None, True
+    return BboxGeometry(x=left, y=top, width=right - left, height=bottom - top), cut
+
+
+def _clamped(points: Sequence[Point], width: float, height: float) -> list[Point]:
+    return [(min(max(x, 0.0), width), min(max(y, 0.0), height)) for x, y in points]
 
 
 def _unreachable_3d(geometry: Polyline3DGeometry | Cuboid3DGeometry) -> AssertionError:

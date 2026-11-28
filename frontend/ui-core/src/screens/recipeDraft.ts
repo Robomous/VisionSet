@@ -294,6 +294,8 @@ const OP_WORDS: Partial<Record<AugmentOp, string>> = {
   hflip: "flip",
   brightness_contrast: "brightness/contrast",
   rot90: "rot90",
+  vflip: "vflip",
+  rotate: "rotate",
 };
 
 /** A spec in one line: `letterbox 640×640 · flip, brightness/contrast · 2 variants`. */

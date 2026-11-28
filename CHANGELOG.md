@@ -21,6 +21,17 @@ nothing was being distributed. This is the first version that is.
   toolbar's Rename and Delete are unchanged. `useRenameProject` is replaced by `useUpdateProject`, which takes the
   fields to change, and `SettingsScreen` takes `openProjects`, `onProjectDeleted` and `notFound` from its host
   (#1296).
+- **Two spatial augmentations: `vflip` and `rotate`.** `vflip` mirrors each variant top to bottom, losslessly, over
+  every 2D geometry. `rotate` turns each variant about the image centre by an angle drawn from `[-max_degrees,
+  max_degrees]` (its one parameter, 0.01 to 45, default 15), never 0, on a canvas of the same size whose
+  uncovered corners are black. Boxes are refitted around their turned corners and clipped to the canvas, polygons
+  are clipped keeping the largest piece, masks are resampled nearest-neighbour, and a rotated box or keypoints label
+  that leaves the canvas is dropped whole; polylines and 3D labels are refused. `rotate` is the first lossy
+  augmentation: the variant copies it cuts are counted in new compatibility-report rows marked `augmented_by`, in
+  the export report's `augment_dropped_annotations` / `augment_clipped_annotations` and in a recipe assessment's
+  `augment_dropped_labels` / `augment_clipped_labels`, and an export asks for `allow_lossy` when a turn cut
+  anything. Labels and pixels share one affine helper, `kernel/domain/affine.py`, in a pixel-edge coordinate frame.
+  Every existing recipe keeps its canonical bytes, hash and draws (#1241).
 - **Settings shows the workspace's integrations and job executor, read-only.** Settings gains a Workspace group in
   its column: **Integrations** (`/settings/integrations`) draws the MLflow tracking status from `GET /settings`
   (enabled, tracking server as scheme, host and port, experiment, authentication mode, whether a CA bundle and client

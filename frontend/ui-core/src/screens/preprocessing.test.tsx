@@ -1102,7 +1102,7 @@ describe("writing a new recipe", () => {
     const dialog = await openNew();
     await chooseTarget(/YOLO11/);
     const presets = within(within(dialog).getByTestId("resize-presets")).getAllByRole("radio");
-    expect(presets.map((one) => one.textContent)).toEqual(["320", "416", "640", "1024", "1280"]);
+    expect(presets.map((one) => one.textContent)).toEqual(["320 × 320", "416 × 416", "640 × 640", "1024 × 1024", "1280 × 1280"]);
     for (const preset of presets) expect(preset.getAttribute("data-size")).not.toBe("sm");
   });
 
@@ -1311,7 +1311,7 @@ describe("what the recipe makes for the release it was opened from", () => {
     // The server's answer, as a function of what it was sent: two train, one val, one test, and the variants it was asked for.
     handlers.push((request) => {
       if (request.method !== "POST" || !pathOf(request).endsWith("/recipe-assessment")) return undefined;
-      return { status: 200, body: { release_id: RELEASE, target: "yolo11", format: "ultralytics", resolution: [], refusal: null, counts: { source_files: 4, augmented_files: 6, train_images: 8, val_images: 1, test_images: 1, dropped_labels: 0, clipped_labels: 0 } } };
+      return { status: 200, body: { release_id: RELEASE, target: "yolo11", format: "ultralytics", resolution: [], refusal: null, counts: { source_files: 4, augmented_files: 6, train_images: 8, val_images: 1, test_images: 1, dropped_labels: 0, clipped_labels: 0, augment_dropped_labels: 0, augment_clipped_labels: 0 } } };
     });
     const dialog = await openFromSplitRelease();
     // No model, here or in the export: nothing to count against, and nothing asked.
@@ -1391,7 +1391,7 @@ describe("what the recipe makes for the release it was opened from", () => {
   it("says an unsplit release's count without folds, and asks for no folds", async () => {
     on("POST", /\/recipe-assessment$/, {
       status: 200,
-      body: { release_id: RELEASE, target: "yolo11", format: "ultralytics", resolution: [], refusal: null, counts: { source_files: 4, augmented_files: 0, train_images: null, val_images: null, test_images: null, dropped_labels: 1, clipped_labels: 0 } },
+      body: { release_id: RELEASE, target: "yolo11", format: "ultralytics", resolution: [], refusal: null, counts: { source_files: 4, augmented_files: 0, train_images: null, val_images: null, test_images: null, dropped_labels: 1, clipped_labels: 0, augment_dropped_labels: 0, augment_clipped_labels: 0 } },
     });
     baseline();
     const exported = await openExport();
@@ -1439,7 +1439,7 @@ describe("the augment rows read the catalog", () => {
           target: new URL(request.url).searchParams.get("target"),
           format: "ultralytics",
           resolution,
-          counts: refused ? null : { source_files: 4, augmented_files: 0, train_images: null, val_images: null, test_images: null, dropped_labels: 0, clipped_labels: 0 },
+          counts: refused ? null : { source_files: 4, augmented_files: 0, train_images: null, val_images: null, test_images: null, dropped_labels: 0, clipped_labels: 0, augment_dropped_labels: 0, augment_clipped_labels: 0 },
           refusal: refused ? { code: "AUGMENTATION_INCOMPATIBLE", message: ROT90_REFUSED } : null,
         },
       };
@@ -1553,6 +1553,42 @@ describe("the augment rows read the catalog", () => {
     await within(dialog).findByTestId("recipe-saved");
     const step = (bodyOf(sent.find((r) => r.method === "POST" && pathOf(r).endsWith("/preprocessing-recipes")) as Request).spec as RecipeSpec).steps.find((one) => one.kind === "augment");
     expect(step).toEqual({ kind: "augment", op: "brightness_contrast", amount: 0.2, version: 2, params: { seed_offset: 2, per_channel: true, gamma: 1.1 } });
+  });
+
+  it("offers the spatial ops in their own words, and rotate's angle as a slider bounded by the catalog", async () => {
+    const MAX_DEGREES: AugmentParameter = { name: "max_degrees", kind: "float", default: 15, minimum: 0.01, maximum: 45, exclusive_minimum: false, inert: false, description: "Each variant turns by up to this angle." };
+    const spatial = [
+      ...CATALOG,
+      operation("vflip", { semantics: "mirrors" }),
+      operation("rotate", { semantics: "reorients", loss: "lossy", parameters: [INERT_AMOUNT, MAX_DEGREES] }),
+    ];
+    on("GET", /\/augmentation-operations$/, { status: 200, body: { items: spatial, total: spatial.length } });
+    on("POST", /\/preprocessing-recipes$/, { status: 201, body: recipeRow("tilted", PLAIN) });
+    baseline();
+    const dialog = await openNew();
+
+    expect(rows(dialog)).toEqual(["augment-row-hflip", "augment-row-brightness_contrast", "augment-row-rot90", "augment-row-vflip", "augment-row-rotate"]);
+    expect(dialog.querySelector("#augment-vflip-detail")?.textContent?.trim()).toBe("Mirrors top to bottom. Its labels are mirrored with it.");
+    expect(dialog.querySelector("#augment-rotate-detail")?.textContent).toContain("Labels the frame's edge cuts are trimmed or dropped");
+    await userEvent.click(within(dialog).getByRole("switch", { name: "Upside down" }));
+    await userEvent.click(within(dialog).getByRole("switch", { name: "Tilt" }));
+
+    const params = await within(dialog).findByTestId("recipe-rotate-params");
+    const angle = within(params).getByRole("slider");
+    expect(angle.getAttribute("aria-valuemax")).toBe("45");
+    expect(angle.getAttribute("aria-valuenow")).toBe("15");
+    angle.focus();
+    await userEvent.keyboard("{ArrowRight}");
+
+    const name = within(dialog).getByTestId("recipe-name");
+    await userEvent.clear(name);
+    await userEvent.type(name, "tilted");
+    await userEvent.click(within(dialog).getByTestId("recipe-save"));
+    await within(dialog).findByTestId("recipe-saved");
+    const steps = (bodyOf(sent.find((r) => r.method === "POST" && pathOf(r).endsWith("/preprocessing-recipes")) as Request).spec as RecipeSpec).steps.filter((one) => one.kind === "augment");
+    expect(steps.map((one) => (one.kind === "augment" ? one.op : null))).toEqual(["vflip", "rotate"]);
+    const rotate = steps.find((one) => one.kind === "augment" && one.op === "rotate");
+    expect(rotate?.kind === "augment" ? rotate.params?.max_degrees : undefined).toBeGreaterThan(15);
   });
 
   it("opens a stored recipe's version and params as they are, saves nothing unchanged, and sends them back with an edit", async () => {

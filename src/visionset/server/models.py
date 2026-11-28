@@ -3329,6 +3329,9 @@ class ClassCompatibilityOut(BaseModel):
     # Set on the rows a cropping resize split off: the labels it cut away or
     # cut down, which no format or target refused.
     cropped_by: ResizeStrategy | None = None
+    # Set on the rows a lossy augmentation split off: variant copies of the
+    # class's labels it cut away or cut down, never the release's own labels.
+    augmented_by: AugmentOp | None = None
 
     @classmethod
     def of(cls, compatibility: ClassCompatibility) -> Self:
@@ -3340,6 +3343,11 @@ class ClassCompatibilityOut(BaseModel):
             assets=compatibility.assets,
             reason=compatibility.reason,
             cropped_by=compatibility.cropped_by,
+            augmented_by=(
+                None
+                if compatibility.augmented_by is None
+                else AugmentOp(compatibility.augmented_by)
+            ),
         )
 
 
@@ -3676,7 +3684,7 @@ class AugmentStepBody(BaseModel):
     """One augmentation applied when generating variants.
 
     `amount` bounds the brightness and contrast factors, drawn uniformly from
-    `[1 - amount, 1 + amount]`, and means nothing to `hflip` or `rot90`.
+    `[1 - amount, 1 + amount]`, and means nothing to any other op.
     `version` names the registered version of `op` the step runs, and `params`
     the parameters that version declares beyond `amount`, as
     `GET /augmentation-operations` lists them. An unregistered version or an
@@ -3787,7 +3795,8 @@ class RecipeCountsOut(BaseModel):
 
     `train_images`, `val_images` and `test_images` count each fold's files, a
     train image's variants included, and are null for a release published
-    without a split.
+    without a split. `augment_dropped_labels` and `augment_clipped_labels`
+    count the variant copies a lossy augmentation cuts away or down.
     """
 
     source_files: int
@@ -3797,6 +3806,8 @@ class RecipeCountsOut(BaseModel):
     test_images: int | None
     dropped_labels: int
     clipped_labels: int
+    augment_dropped_labels: int
+    augment_clipped_labels: int
 
     @classmethod
     def of(cls, counts: RecipeCounts) -> Self:
@@ -3808,6 +3819,8 @@ class RecipeCountsOut(BaseModel):
             test_images=counts.test_images,
             dropped_labels=counts.dropped_labels,
             clipped_labels=counts.clipped_labels,
+            augment_dropped_labels=counts.augment_dropped_labels,
+            augment_clipped_labels=counts.augment_clipped_labels,
         )
 
 
@@ -4012,10 +4025,11 @@ class PreprocessingPreviewBody(BaseModel):
     `variant` 0 is the base image; `1` to `spec.variants_per_asset` are the
     augmented outputs. A variant the spec does not make is refused.
 
-    When `showcase` is true the variant's draws are fixed — hflip mirrors,
-    rot90 makes one quarter turn, brightness and contrast use the full
-    `amount` — so the image shows the step at its declared strength rather
-    than one seeded draw; exports never use it.
+    When `showcase` is true the variant's draws are fixed — hflip and vflip
+    mirror, rot90 makes one quarter turn, rotate turns `max_degrees`
+    counter-clockwise, brightness and contrast use the full `amount` — so the
+    image shows the step at its declared strength rather than one seeded
+    draw; exports never use it.
     """
 
     model_config = ConfigDict(extra="forbid")

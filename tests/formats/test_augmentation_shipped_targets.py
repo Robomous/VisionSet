@@ -80,9 +80,20 @@ def test_a_shipped_target_adds_no_refusal_to_any_registered_op(
         gained = [one for one in addressed.refusals() if one not in format_alone.refusals()]
         assert all(
             one.geometry is GeometryType.KEYPOINTS
-            and one.reasons == (ReasonCode.TASK_UNSUPPORTED,)
+            and _refusing(one.reasons) == (ReasonCode.TASK_UNSUPPORTED,)
             and Task.POSE in target.tasks
             and operation.op is not AugmentOp.BRIGHTNESS_CONTRAST
             for one in gained
         ), (name, operation.op, gained)
-        assert addressed.conditional() == format_alone.conditional(), (name, operation.op)
+        # A lossy op's conditional entry over a label the target now refuses
+        # becomes that refusal; every other condition is the format's own.
+        refused_now = {(one.label_class, one.geometry) for one in gained}
+        assert addressed.conditional() == tuple(
+            one
+            for one in format_alone.conditional()
+            if (one.label_class, one.geometry) not in refused_now
+        ), (name, operation.op)
+
+
+def _refusing(reasons: tuple[ReasonCode, ...]) -> tuple[ReasonCode, ...]:
+    return tuple(one for one in reasons if one is not ReasonCode.LOSS_REQUIRES_CONSENT)

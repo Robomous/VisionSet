@@ -1014,6 +1014,12 @@ class ClassCompatibility(BaseModel):
     what the crop left alone. Every row's count is then the labels that meet
     its status, so totals summed by status agree with the report's.
 
+    A lossy augmentation adds rows of the same two statuses with
+    ``augmented_by`` naming its op. They count **variant copies** — a label
+    the turn of one augmented variant cut away or cut down — never the
+    release's own labels, which the base image writes whatever its variants
+    lose; the class's other row still counts every one of those.
+
     Per class rather than per annotation, and the counts are what make it useful:
     "polygon is unsupported" is a fact about the schema, while "polygon is
     unsupported, 1,204 annotations across 310 assets" is the number somebody
@@ -1044,6 +1050,7 @@ class ClassCompatibility(BaseModel):
     assets: int = Field(ge=0)
     reason: str | None = None
     cropped_by: ResizeStrategy | None = None
+    augmented_by: str | None = None
 
     @property
     def supported(self) -> bool:

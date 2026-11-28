@@ -147,6 +147,8 @@ class AugmentOp(StrEnum):
     HFLIP = "hflip"
     BRIGHTNESS_CONTRAST = "brightness_contrast"
     ROT90 = "rot90"
+    VFLIP = "vflip"
+    ROTATE = "rotate"
 
 
 AUGMENT_GEOMETRIES: Final[Mapping[AugmentOp, frozenset[GeometryType]]] = {
@@ -156,6 +158,11 @@ AUGMENT_GEOMETRIES: Final[Mapping[AugmentOp, frozenset[GeometryType]]] = {
     # A polyline's point order carries meaning relative to the frame's axes,
     # and a quarter turn re-axes the frame under it.
     AugmentOp.ROT90: PIXEL_GEOMETRIES - {GeometryType.POLYLINE},
+    AugmentOp.VFLIP: PIXEL_GEOMETRIES,
+    # An arbitrary turn re-axes a path's frame as a quarter turn does, and can
+    # carry part of it off the canvas, where which piece is the lane is not a
+    # question the arithmetic can answer.
+    AugmentOp.ROTATE: PIXEL_GEOMETRIES - {GeometryType.POLYLINE},
 }
 """Which geometries each augmentation can transform, per :class:`AugmentOp`."""
 
@@ -358,6 +365,22 @@ _COORDINATE_FREE_TASKS: Final = frozenset(Task) - {Task.DEPTH}
 _SPATIAL_TASKS: Final = _COORDINATE_FREE_TASKS - {Task.POSE}
 
 
+MAX_DEGREES: Final = AugmentParameter(
+    name="max_degrees",
+    kind=ParameterKind.FLOAT,
+    default=15.0,
+    # A floor well above zero, so every draw - at least max_degrees / 2**32 -
+    # is a real, nonzero turn in float arithmetic.
+    minimum=0.01,
+    maximum=45.0,
+    description=(
+        "Each variant turns by an angle drawn from [-max_degrees, max_degrees] degrees, "
+        "never 0, counter-clockwise when positive, about the image centre."
+    ),
+)
+"""``rotate``'s bound on the angle it draws."""
+
+
 def _operation(
     op: AugmentOp,
     *,
@@ -365,17 +388,19 @@ def _operation(
     amount: AugmentParameter,
     tasks: frozenset[Task],
     semantics: SemanticEffect,
+    parameters: tuple[AugmentParameter, ...] = (),
+    loss: LossPolicy = LossPolicy.LOSSLESS,
 ) -> AugmentOperation:
     return AugmentOperation(
         op=op,
         version=1,
         family=family,
-        parameters=(amount,),
+        parameters=(amount, *parameters),
         modalities=("image",),
         geometries=_in_declaration_order(AUGMENT_GEOMETRIES[op], GeometryType),
         tasks=_in_declaration_order(tasks, Task),
         semantics=semantics,
-        loss=LossPolicy.LOSSLESS,
+        loss=loss,
         drivers=("pillow",),
         preview=True,
     )
@@ -404,6 +429,24 @@ AUGMENT_OPERATIONS: Final[Mapping[tuple[AugmentOp, int], AugmentOperation]] = {
             amount=_INERT_AMOUNT,
             tasks=_SPATIAL_TASKS,
             semantics=SemanticEffect.REORIENTS,
+        ),
+        _operation(
+            AugmentOp.VFLIP,
+            family=AugmentFamily.SPATIAL,
+            amount=_INERT_AMOUNT,
+            tasks=_SPATIAL_TASKS,
+            semantics=SemanticEffect.MIRRORS,
+        ),
+        _operation(
+            AugmentOp.ROTATE,
+            family=AugmentFamily.SPATIAL,
+            amount=_INERT_AMOUNT,
+            tasks=_SPATIAL_TASKS,
+            semantics=SemanticEffect.REORIENTS,
+            parameters=(MAX_DEGREES,),
+            # The turned canvas no longer covers every corner of the source, so
+            # a label near an edge can be cut down or cut away.
+            loss=LossPolicy.LOSSY,
         ),
     )
 }
@@ -495,6 +538,21 @@ class AugmentStep(BaseModel):
     def operation(self) -> AugmentOperation:
         """The registered operation this step runs."""
         return augment_operation(self.op, self.version)
+
+    def parameter_value(self, name: str) -> ParameterValue:
+        """The value of a declared parameter: as the step holds it, or its declared default.
+
+        Raises:
+            ValueError: the operation declares no parameter of that name.
+        """
+        if name == AMOUNT.name:
+            return self.amount
+        if name in self.params:
+            return self.params[name]
+        declared = self.operation.parameter(name)
+        if declared is None:
+            raise ValueError(f"{self.op.value} declares no parameter {name!r}")
+        return declared.default
 
     @property
     def supported_geometries(self) -> frozenset[GeometryType]:

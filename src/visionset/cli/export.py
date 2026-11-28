@@ -242,17 +242,23 @@ def export(
     # their export would be wrong about half of what it listed. What disappears
     # and what arrives coarser are different decisions.
     #
-    # A row a cropping resize split off is the recipe's loss, not the format's,
-    # and says so.
-    for rows, by_format, by_crop in (
-        (result.compatibility.excluded, "Not carried by {}", "Cut away by the {} resize"),
+    # A row a cropping resize or a lossy augmentation split off is the recipe's
+    # loss, not the format's, and says so.
+    for rows, by_format, by_crop, by_augment in (
+        (
+            result.compatibility.excluded,
+            "Not carried by {}",
+            "Cut away by the {} resize",
+            "Variant copies cut away by {}",
+        ),
         (
             result.compatibility.degraded,
             "Written in a reduced form by {}",
             "Cut down by the {} resize",
+            "Variant copies cut down by {}",
         ),
     ):
-        format_rows = [one for one in rows if one.cropped_by is None]
+        format_rows = [one for one in rows if one.cropped_by is None and one.augmented_by is None]
         if format_rows:
             listed = ", ".join(f"{one.label_class} ({one.annotations})" for one in format_rows)
             note(f"{by_format.format(result.format_name)}: {listed}. See {EXPORT_REPORT_FILENAME}.")
@@ -260,6 +266,10 @@ def export(
             cut = [one for one in rows if one.cropped_by == strategy]
             listed = ", ".join(f"{one.label_class} ({one.annotations})" for one in cut)
             note(f"{by_crop.format(strategy)}: {listed}. See {EXPORT_REPORT_FILENAME}.")
+        for op in sorted({one.augmented_by for one in rows if one.augmented_by is not None}):
+            cut = [one for one in rows if one.augmented_by == op]
+            listed = ", ".join(f"{one.label_class} ({one.annotations})" for one in cut)
+            note(f"{by_augment.format(op)}: {listed}. See {EXPORT_REPORT_FILENAME}.")
     if result.compatibility.untagged_assets:
         note(
             f"Left out by {result.format_name}: {result.compatibility.untagged_assets} "
@@ -330,7 +340,9 @@ def _report(report: ExportCompatibility, *, json_out: bool) -> None:
         return
     if not report.compatible:
         crops = sorted({one.cropped_by for one in report.classes if one.cropped_by is not None})
+        ops = sorted({one.augmented_by for one in report.classes if one.augmented_by is not None})
         subject = report.format_name + "".join(f" after the {one} resize" for one in crops)
+        subject += "".join(f" with the {one} augmentation" for one in ops)
         note(
             f"{subject} would drop {report.excluded_annotations} annotation(s) "
             f"across {report.excluded_assets} asset(s), and write "

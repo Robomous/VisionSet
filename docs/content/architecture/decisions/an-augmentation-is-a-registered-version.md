@@ -79,3 +79,12 @@ orientation-bound. Exposing the registry and the resolution on the wire is
 [#1240](https://github.com/Robomous/VisionSet/issues/1240), which carries `version` and
 `params` on every surface's body and read-back, so a recipe written with a second version or a
 declared parameter reads back as it was written.
+
+[#1241](https://github.com/Robomous/VisionSet/issues/1241) registered the first operations
+after the legacy three, `vflip` and `rotate`, each drawing from its own `StepStream`. `rotate`
+is the first `lossy` op, so `loss_requires_consent` became a `conditional` verdict rather than a
+refusal: what a turn cuts is counted per variant copy in the compatibility report and consented
+to with `allow_lossy`, like a cropping resize's loss. A spatial op that is not a whole-pixel
+permutation is an affine map from `kernel/domain/affine.py` in the pixel-edge frame, applied to
+labels by the geometry transform and handed inverted to the pixel driver, so a later shear,
+translation or scale reuses the same arithmetic rather than spelling its own.

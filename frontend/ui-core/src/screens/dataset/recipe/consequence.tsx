@@ -225,6 +225,12 @@ function Answer({ assessment }: { readonly assessment: RecipeAssessment }): JSX.
       )}
       {counts.dropped_labels > 0 && <Row label="Labels dropped" value={formatCount(counts.dropped_labels)} note="cut away" testId="recipe-tally-dropped" />}
       {counts.clipped_labels > 0 && <Row label="Labels clipped" value={formatCount(counts.clipped_labels)} testId="recipe-tally-clipped" />}
+      {counts.augment_dropped_labels > 0 && (
+        <Row label="Variant labels dropped" value={formatCount(counts.augment_dropped_labels)} note="cut away" testId="recipe-tally-augment-dropped" />
+      )}
+      {counts.augment_clipped_labels > 0 && (
+        <Row label="Variant labels clipped" value={formatCount(counts.augment_clipped_labels)} testId="recipe-tally-augment-clipped" />
+      )}
     </dl>
   );
 }

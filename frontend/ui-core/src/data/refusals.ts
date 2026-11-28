@@ -208,7 +208,7 @@ export const REFUSAL_PROSE: Record<string, string> = {
   AUGMENTATION_REQUIRES_SPLIT:
     "This recipe augments, and the release was published without a split — publish one with folds, or export with a recipe that only resizes.",
   PREPROCESSING_STEP_UNSUPPORTED_GEOMETRY:
-    "A step in this recipe cannot move a shape this release holds — quarter turns cannot follow a polyline, and only letterbox keeps a rotated box. Take the step out, or export without the recipe.",
+    "A step in this recipe cannot move a shape this release holds — turns, quarter or tilt, cannot follow a polyline, and only letterbox keeps a rotated box. Take the step out, or export without the recipe.",
 
   // Inference connections.
   INFERENCE_CONNECTION_NOT_FOUND: "That model connection is no longer on record.",
@@ -453,6 +453,9 @@ function listed(words: readonly string[]): string {
  * Rows a cropping resize split off (`cropped_by`) are the recipe's loss, not
  * the target's, and get a sentence of their own: `"The recipe's fill resize
  * would leave 5 boxes cut away."` — alone when the target refuses nothing.
+ * Rows a lossy augmentation split off (`augmented_by`) count variant copies
+ * and get one too: `"The recipe's rotate would leave 3 boxes cut down in its
+ * variants."`
  *
  * Assets left out whole (`lostAssets`) follow, one sentence per modality and
  * one for the untagged.
@@ -477,15 +480,24 @@ function classDrops(
         ? `${target.label} accepts ${accepted[0]} only`
         : `${target.label} accepts ${listed(accepted)}`;
 
-  const refused = lost.filter((one) => one.cropped_by == null);
+  const refused = lost.filter((one) => one.cropped_by == null && one.augmented_by == null);
   const cropped = lost.filter((one) => one.cropped_by != null);
+  const augmented = lost.filter((one) => one.augmented_by != null);
   const clauses = summed(refused, (status) => (status === "degraded" ? "would be degraded" : "would be dropped"));
   const sentence = clauses.length === 0 ? `${accepts}.` : `${accepts} — ${listed(clauses)}.`;
-  if (cropped.length === 0) return sentence;
-  const crops = listed([...new Set(cropped.map((one) => one.cropped_by))].map((one) => `${one}`));
-  const cut = listed(summed(cropped, (status) => (status === "degraded" ? "cut down" : "cut away")));
-  const recipe = `The recipe's ${crops} resize would leave ${cut}.`;
-  return refused.length === 0 ? recipe : `${sentence} ${recipe}`;
+  const recipe: string[] = [];
+  if (cropped.length > 0) {
+    const crops = listed([...new Set(cropped.map((one) => one.cropped_by))].map((one) => `${one}`));
+    const cut = listed(summed(cropped, (status) => (status === "degraded" ? "cut down" : "cut away")));
+    recipe.push(`The recipe's ${crops} resize would leave ${cut}.`);
+  }
+  if (augmented.length > 0) {
+    const ops = listed([...new Set(augmented.map((one) => one.augmented_by))].map((one) => `${one}`));
+    const cut = listed(summed(augmented, (status) => (status === "degraded" ? "cut down" : "cut away")));
+    recipe.push(`The recipe's ${ops} would leave ${cut} in its variants.`);
+  }
+  if (recipe.length === 0) return sentence;
+  return refused.length === 0 ? recipe.join(" ") : `${sentence} ${recipe.join(" ")}`;
 }
 
 /** `["5 boxes would be dropped"]`: the rows' counts summed per status and geometry. */
