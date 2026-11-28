@@ -713,7 +713,9 @@ there stays on the page, dimmed, with the resolver's reason under it** — one p
 reason code, naming the geometry and the classes it is about (three, then *+N more*), and the
 resolver's own sentence for a code the client has no words for — and its switch disabled
 while off (one already on can still be switched off); a condition the resolver attaches is a
-warning glyph beside the name. The verdicts are the server's
+warning glyph beside the name. The state is never colour alone: the reason is text in the row,
+and the switch's description carries it (or the condition), so a screen reader hears why with
+the switch. A disabled switch leaves the tab order, so the keyboard passes over it. The verdicts are the server's
 (`POST /releases/{id}/recipe-assessment`, one ask with every operation on for the rows that are off,
 and the draft's own for the rows that are on), asked again when the model changes; the client
 judges none. The model is the recipe's own, else the one the export has chosen. Last, the variants per training
