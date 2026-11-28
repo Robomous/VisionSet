@@ -69,7 +69,8 @@ identifies it. Three consequences follow, and all three are by design:
 | Step | Fields | What it does |
 | --- | --- | --- |
 | `resize` | `strategy` (`letterbox`, `stretch`, `fill` or `center_crop`), `width`, `height` (32 to 8192), `pad_value` (0 to 255, default 114) | Every exported image, base and variant, lands at `width × height`. `stretch` scales each axis on its own; `letterbox` keeps the aspect, scales to fit, and pads the rest with `pad_value` - the grey YOLO trainers letterbox with themselves. `fill` keeps the aspect, scales by `max(W'/W, H'/H)` so the image covers the canvas, and crops the overflow, centred. `center_crop` does not scale: it cuts a centred `width × height` window out of the source, and pads with `pad_value` along an axis where the source is smaller than the window. The two cropping strategies can cut labels down or away - see [Cropping](#cropping-what-survives-the-cut). |
-| `augment` | `op` (`hflip`, `brightness_contrast`, `rot90`, `vflip`, `rotate`), `amount` (above 0 and at most 0.5, default 0.2), `version` (default 1), `params` (default none) | One augmentation applied when generating variants. `amount` bounds the brightness and contrast factors and means nothing to the others. `version` names which [registered version](#the-augmentation-registry) of the op runs, and `params` holds the parameters that version declares beyond `amount` - `rotate`'s `max_degrees` (0.01 to 45, default 15) and none for every other op. A parameter left out takes its declared default. The REST body, MCP's recipe tools and the CLI's `--spec FILE` accept and validate both, and every surface's read-back carries both, so a recipe written with them reads back as it was written. The CLI flag form writes version 1 with no params. |
+| `augment` | `op` (`hflip`, `brightness_contrast`, `rot90`, `vflip`, `rotate`), `amount` (above 0 and at most 0.5, default 0.2), `version` (default 1), `params` (default none) | One augmentation applied when generating variants. `amount` bounds the brightness and contrast factors and means nothing to the others. `version` names which [registered version](#the-augmentation-registry) of the op runs, and `params` holds the parameters that version declares beyond `amount` - `rotate`'s `max_degrees` (0.01 to 45, default 15) and none for every other op. A parameter left out takes its declared default, but is not written into the step, so a step
+that leaves it out and one that spells the default out hash as two recipes. The REST body, MCP's recipe tools and the CLI's `--spec FILE` accept and validate both, and every surface's read-back carries both, so a recipe written with them reads back as it was written. The CLI flag form writes version 1 with no params. |
 
 Cross-field rules, refused with the rule named: at most one `resize` step, and it comes first;
 each `op` at most once; an `augment` step needs `variants_per_asset` of at least 1; and
@@ -362,8 +363,11 @@ against the turned label:
   slot, and nothing in a turn can say whether it became occluded or unlabeled, so the annotation is
   **dropped** rather than any visibility rewritten. A point marked `unlabeled` (visibility 0) has
   no position to lose and never causes a drop;
-- a **mask** is cut when the centre of any foreground pixel leaves the canvas, and dropped when
-  less than half its foreground is left;
+- a **mask** is resampled nearest-neighbour, but what the turn cut is judged by its foreground
+  pixels' own centres, never by the resampled area: it is cut when one is carried off the canvas
+  and dropped when fewer than half of them stay on it. Resampling alone never drops or cuts a
+  mask; one whose resample lights nothing although its centres stay on the canvas - a lone pixel
+  between two sample points - is written as the pixels under its carried centres;
 - a `classification_tag` always passes. A polyline and every 3D label are refused.
 
 Every coordinate written lies on the canvas, so no box, polygon or point is ever emitted off it or

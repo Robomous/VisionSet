@@ -577,3 +577,24 @@ def test_the_smallest_max_degrees_still_draws_a_turn() -> None:
         isinstance(sample_step(step, variant_seed("r" * 64, "c" * 64, k)), RotateDraw)
         for k in range(1, 5)
     )
+
+
+@pytest.mark.parametrize(
+    ("pixel", "degrees"), [((60, 30), 25.0), ((60, 30), 30.0), ((130, 70), 45.0)]
+)
+def test_a_one_pixel_mask_on_the_canvas_is_kept_whole_and_not_counted(
+    pixel: tuple[int, int], degrees: float
+) -> None:
+    """Nearest-neighbour resampling can miss a lone pixel; the turn has cut nothing."""
+    mask = _square_mask(WIDTH, HEIGHT, pixel[0], pixel[1], pixel[0] + 1, pixel[1] + 1)
+    file = _turned(_asset(mask), degrees)
+    turned = _geometry(file)
+    assert isinstance(turned, MaskGeometry)
+    assert mask_area(turned) >= 1
+    assert file.augment_losses == ()
+
+
+def test_a_mask_is_dropped_only_by_the_share_of_its_pixels_the_turn_carries_off() -> None:
+    """A 4×4 block in the far corner: at 45 degrees every pixel centre leaves the canvas."""
+    mask = _square_mask(WIDTH, HEIGHT, 196, 0, 200, 4)
+    assert [loss.dropped for loss in _turned(_asset(mask), 45.0).augment_losses] == [True]

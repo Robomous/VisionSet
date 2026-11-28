@@ -444,29 +444,29 @@ def mask_transformed(geometry: MaskGeometry, transform: Affine) -> MaskGeometry:
     return mask_from_bitmap(result, height=height, width=width)
 
 
-def mask_leaves_canvas(geometry: MaskGeometry, transform: Affine) -> bool:
-    """Whether ``transform`` carries the centre of any foreground pixel off the mask's canvas."""
+def mask_centres_carried(geometry: MaskGeometry, transform: Affine) -> tuple[MaskGeometry, int]:
+    """Where ``transform`` carries each foreground pixel's centre, and how many it carries off.
+
+    The first value lights the pixel under every carried centre that lands on
+    the canvas — a forward splat that never loses a pixel the way a resample
+    can — and the second counts the centres that land off it.
+    """
     height, width = geometry.size
     runs = mask_runs(geometry)
-    bounds = runs_bounds(runs, height)
-    if bounds is None:
-        return False
-    x0, y0, x1, y1 = bounds
-
-    def on_canvas(point: tuple[float, float]) -> bool:
-        return 0.0 <= point[0] <= width and 0.0 <= point[1] <= height
-
-    if all(on_canvas(transform((x, y))) for x in (x0, x1) for y in (y0, y1)):
-        return False
+    result = bytearray(width * height)
+    off = 0
     start = 0
     for index, run in enumerate(runs):
         if index % 2 == 1:
             for pixel in range(start, start + run):
                 column, row = divmod(pixel, height)
-                if not on_canvas(transform((column + 0.5, row + 0.5))):
-                    return True
+                x, y = transform((column + 0.5, row + 0.5))
+                if 0.0 <= x < width and 0.0 <= y < height:
+                    result[floor(x) * height + floor(y)] = 1
+                else:
+                    off += 1
         start += run
-    return False
+    return mask_from_bitmap(result, height=height, width=width), off
 
 
 def mask_resampled(geometry: MaskGeometry, *, height: int, width: int) -> MaskGeometry:

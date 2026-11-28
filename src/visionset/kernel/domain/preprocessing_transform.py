@@ -60,8 +60,8 @@ from visionset.kernel.domain.preprocessing_plan import (
     sample_plan,
 )
 from visionset.kernel.domain.raster_mask import (
+    mask_centres_carried,
     mask_flipped_vertically,
-    mask_leaves_canvas,
     mask_mirrored,
     mask_resampled,
     mask_rotated_once,
@@ -1000,9 +1000,12 @@ def _turned(
       became occluded or unlabeled, so the annotation is dropped. A keypoint
       marked ``unlabeled`` has no position to lose and never drops one;
     - a **mask** is resampled nearest-neighbour, its uncovered pixels
-      background; it is cut when a foreground pixel's centre leaves the canvas
-      and dropped when less than :data:`CROP_KEEP_FRACTION` of its foreground is
-      left.
+      background. What the turn cuts is judged by the foreground pixels' own
+      centres, never by the resampled area: it is cut when one is carried off
+      the canvas and dropped when fewer than :data:`CROP_KEEP_FRACTION` of them
+      stay on it. A mask whose resample lights nothing although its centres
+      stay on the canvas — a lone pixel between two sample points — is written
+      as the pixels under its carried centres instead.
 
     Every coordinate kept lies on the canvas: float noise within
     :data:`_EDGE_TOLERANCE` of an edge is clamped onto it.
@@ -1045,11 +1048,14 @@ def _turned(
                 return None, True
             return geometry.through(_clamped(points, width, height)), False
         case MaskGeometry():
-            turned_mask = mask_transformed(geometry, turn)
             before = mask_area(geometry)
-            if mask_area(turned_mask) < CROP_KEEP_FRACTION * before:
+            carried, off = mask_centres_carried(geometry, turn)
+            if before - off < CROP_KEEP_FRACTION * before:
                 return None, True
-            return turned_mask, mask_leaves_canvas(geometry, turn)
+            turned_mask = mask_transformed(geometry, turn)
+            if mask_area(turned_mask) == 0 and before > off:
+                turned_mask = carried
+            return turned_mask, off > 0
         case PolylineGeometry():
             raise AssertionError("no arbitrary turn transforms a polyline")
         case Polyline3DGeometry() | Cuboid3DGeometry():
