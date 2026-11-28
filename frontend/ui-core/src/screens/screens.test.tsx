@@ -84,6 +84,12 @@ describe("the project list", () => {
    * shell's status bar carries. What the list adds up to is said there and not on
    * the page, so a test that reads a count needs the pair.
    */
+  /** The name search: unfolded from its icon when it is folded, as it is until a press or ⌘K opens it. */
+  async function searchField(): Promise<HTMLElement> {
+    const open = screen.queryByTestId("projects-search-open");
+    if (open !== null) await userEvent.click(open);
+    return screen.findByTestId("projects-search");
+  }
   async function rendered(): Promise<void> {
     renderWithData(
       <PageStatusProvider>
@@ -185,16 +191,15 @@ describe("the project list", () => {
       project(OTHER_PROJECT, "warehouse", null),
     );
     await rendered();
-    await userEvent.type(screen.getByTestId("projects-search"), "m4");
+    await userEvent.type(await searchField(), "m4");
     expect(rowNames()).toEqual(["highway"]);
     await userEvent.clear(screen.getByTestId("projects-search"));
-    await userEvent.type(screen.getByTestId("projects-search"), "zebra");
+    await userEvent.type(await searchField(), "zebra");
     const none = screen.getByTestId("projects-no-match");
     expect(none.textContent).toContain("zebra");
-    // A row of the table, spanning it — the grid and its headers stay.
-    expect(none.tagName).toBe("TD");
-    expect(screen.getByTestId("projects-table").contains(none)).toBe(true);
-    expect(none.getAttribute("colspan")).toBe("8");
+    // The grid gives way to it: the same spot "No projects yet" takes.
+    expect(screen.queryByTestId("projects-table")).toBeNull();
+    expect(none.querySelector("[data-art]")?.getAttribute("data-art")).toBe("search");
     expect(screen.queryAllByTestId(/^project-(?!stage)/)).toHaveLength(0);
     // The footer says what the search left, of everything — and with nothing
     // left there is nothing to total.
@@ -206,7 +211,7 @@ describe("the project list", () => {
   it("clears a search that matched nothing from the empty result, and gives focus back to the field", async () => {
     list(project(PROJECT, "highway", null), project(OTHER_PROJECT, "warehouse", null));
     await rendered();
-    const search = screen.getByTestId("projects-search");
+    const search = await searchField();
     await userEvent.type(search, "zebra");
     expect(screen.getByTestId("projects-no-match")).not.toBeNull();
 
@@ -234,7 +239,13 @@ describe("the project list", () => {
     expect(heading.closest("header")?.textContent).toBe("Projects");
     const add = screen.getByRole("button", { name: "New project" });
     expect(add).toBe(screen.getByTestId("new-project"));
-    expect(screen.getByTestId("projects-search").closest("div")?.parentElement?.contains(add)).toBe(true);
+    // In the one bar with the band's tools, after them: the search and the sort are the tools, New is the action.
+    const tools = screen.getByRole("group", { name: "Arrange the projects" });
+    expect(tools.contains(screen.getByTestId("projects-search-open"))).toBe(true);
+    expect(tools.contains(screen.getByTestId("projects-sort"))).toBe(true);
+    expect(tools.contains(add)).toBe(false);
+    expect(tools.parentElement?.contains(add)).toBe(true);
+    expect(tools.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByTestId("table-pager-range").textContent).toBe("1–2 of 2 projects");
     expect(screen.getByTestId("projects-images").textContent).toBe("10 assets · 10 to annotate");
     expect(screen.getByTestId("projects-screen").contains(screen.getByTestId("projects-images"))).toBe(false);
@@ -315,7 +326,7 @@ describe("the project list", () => {
     expect(screen.queryByTestId("projects-review")).toBeNull();
     expect(screen.queryByTestId("projects-table-totals")).toBeNull();
 
-    await userEvent.type(screen.getByTestId("projects-search"), "m4");
+    await userEvent.type(await searchField(), "m4");
 
     // What the search hid is said, never dropped — and the rest follows the rows left.
     expect(screen.getByTestId("table-pager-range").textContent).toBe("1 project · filtered from 2");
@@ -333,10 +344,10 @@ describe("the project list", () => {
     expect(screen.getByTestId("projects-review").textContent).toBe("2 in review");
 
     // Over the rows shown: the search leaves one that is, then one that is not.
-    await userEvent.type(screen.getByTestId("projects-search"), "also");
+    await userEvent.type(await searchField(), "also");
     expect(screen.getByTestId("projects-review").textContent).toBe("1 in review");
     await userEvent.clear(screen.getByTestId("projects-search"));
-    await userEvent.type(screen.getByTestId("projects-search"), "labelling");
+    await userEvent.type(await searchField(), "labelling");
     expect(screen.queryByTestId("projects-review")).toBeNull();
   });
 
@@ -375,15 +386,18 @@ describe("the project list", () => {
     );
     await rendered();
     const menu = screen.getByTestId("projects-sort");
-    // The toolbar says the order it is in, and the header agrees.
-    expect(menu.textContent).toBe("Sorted byActivity");
+    // The tool says the order it is in — and no dot, since that is the default — and the header agrees.
+    expect(menu.getAttribute("aria-description")).toBe("Sorted by Activity, descending");
+    expect(screen.queryByTestId("tool-dot")).toBeNull();
     expect(screen.getByRole("columnheader", { name: /activity/i }).getAttribute("aria-sort")).toBe("descending");
 
     await userEvent.click(menu);
     await userEvent.click(await screen.findByTestId("projects-sort-images"));
 
     expect(rowNames()).toEqual(["large", "middle", "small"]);
-    expect(screen.getByTestId("projects-sort").textContent).toBe("Sorted byAssets");
+    expect(screen.getByTestId("projects-sort").getAttribute("aria-description")).toBe("Sorted by Assets, descending");
+    // The order moved off its default, and the tool says so.
+    expect(screen.getByTestId("tool-dot")).toBeTruthy();
     expect(screen.getByRole("columnheader", { name: /assets/i }).getAttribute("aria-sort")).toBe("descending");
     expect(screen.getByRole("columnheader", { name: /activity/i }).getAttribute("aria-sort")).toBe("none");
 
@@ -392,7 +406,7 @@ describe("the project list", () => {
     await userEvent.click(await screen.findByRole("menuitemradio", { name: "Ascending" }));
     expect(rowNames()).toEqual(["small", "middle", "large"]);
     expect(screen.getByRole("columnheader", { name: /assets/i }).getAttribute("aria-sort")).toBe("ascending");
-    expect(screen.getByTestId("projects-sort").textContent).toBe("Sorted byAssets");
+    expect(screen.getByTestId("projects-sort").getAttribute("aria-description")).toBe("Sorted by Assets, ascending");
 
     await userEvent.click(screen.getByTestId("projects-sort"));
     await userEvent.click(await screen.findByRole("menuitemradio", { name: "Descending" }));
@@ -410,7 +424,7 @@ describe("the project list", () => {
     await userEvent.click(screen.getByTestId("sort-classes"));
     expect(rowNames()).toEqual(["many", "few"]);
     expect(screen.getByRole("columnheader", { name: /classes/i }).getAttribute("aria-sort")).toBe("descending");
-    expect(screen.getByTestId("projects-sort").textContent).toBe("Sorted byClasses");
+    expect(screen.getByTestId("projects-sort").getAttribute("aria-description")).toBe("Sorted by Classes, descending");
 
     await userEvent.click(screen.getByTestId("sort-classes"));
     expect(rowNames()).toEqual(["few", "many"]);
@@ -440,7 +454,7 @@ describe("the project list", () => {
   it("keeps the header's New project under a search that matches nothing", async () => {
     list(project(PROJECT, "highway", null));
     await rendered();
-    await userEvent.type(screen.getByTestId("projects-search"), "zebra");
+    await userEvent.type(await searchField(), "zebra");
 
     expect(screen.getByTestId("projects-no-match")).not.toBeNull();
     expect(screen.queryByTestId("projects-add-row")).toBeNull();
@@ -529,9 +543,9 @@ describe("the project list", () => {
     // So does a search, which also says what it was filtered from.
     await userEvent.click(screen.getByTestId("table-pager-next"));
     expect(screen.getByTestId("table-pager-page").textContent).toBe("Page 2 of 3");
-    await userEvent.type(screen.getByTestId("projects-search"), "p");
+    await userEvent.type(await searchField(), "p");
     expect(screen.getByTestId("table-pager-page").textContent).toBe("Page 1 of 3");
-    await userEvent.type(screen.getByTestId("projects-search"), "1");
+    await userEvent.type(await searchField(), "1");
     expect(screen.getByTestId("table-pager-page").textContent).toBe("Page 1 of 1");
     expect(screen.getByTestId("table-pager-range").textContent).toBe("1–10 of 10 projects · filtered from 60");
   });
@@ -1130,16 +1144,55 @@ describe("the project's identity and its one filled control", () => {
     expect(screen.getAllByTestId("section-meta")).toEqual([meta]);
   });
 
-  it("draws the classes as their bar of shares in the Classes card, and puts the version in no chip", async () => {
+  it("counts the classes in the Classes card, draws no chart in it, and puts the version in no chip", async () => {
     headerFor({});
     renderWithData(<ProjectScreen projectId={PROJECT} />);
 
-    // The card draws the composition instead of a sentence about it; the version is the Classes section's to say.
+    // The version is the Classes section's to say; the distribution is the card's hover card's.
     const card = await screen.findByTestId("kpi-annotations");
     expect(within(card).queryByText(/schema v3/)).toBeNull();
-    // The bar of shares, or its empty face when nothing is labelled yet — never a sentence of totals.
-    expect(within(card).queryByRole("img") ?? within(card).queryByText("No annotations yet.")).not.toBeNull();
+    expect(within(card).queryByRole("img")).toBeNull();
+    // The cell is the trigger of its hover card (closed until pointed at).
+    expect(card.getAttribute("data-state")).toBe("closed");
     expect(screen.queryByTestId("chip-version")).toBeNull();
+  });
+
+  describe("a project with no images withholds its Dataset", () => {
+    /** Withheld: the bar's tab says so with aria-disabled; the strip's trigger is disabled. */
+    function withheld(tab: HTMLElement): boolean {
+      return tab.getAttribute("aria-disabled") === "true" || tab.hasAttribute("disabled");
+    }
+
+    it("draws the Dataset tab disabled, and pressing it goes nowhere", async () => {
+      headerFor({ assets: 0 });
+      const change = vi.fn();
+      renderWithData(<ProjectScreen projectId={PROJECT} tab="overview" onTabChange={change} />);
+
+      await waitFor(() => expect(withheld(screen.getByTestId("nav-dataset"))).toBe(true));
+      // The other sections stay open: classes can be defined before any image.
+      expect(withheld(screen.getByTestId("nav-schema"))).toBe(false);
+      expect(withheld(screen.getByTestId("nav-images"))).toBe(false);
+      await userEvent.click(screen.getByTestId("nav-dataset"), { pointerEventsCheck: 0 });
+      expect(change).not.toHaveBeenCalledWith("dataset");
+    });
+
+    it("sends a Dataset address to the Overview, and puts the address right", async () => {
+      headerFor({ assets: 0 });
+      const change = vi.fn();
+      renderWithData(<ProjectScreen projectId={PROJECT} tab="dataset" onTabChange={change} />);
+
+      await waitFor(() => expect(change).toHaveBeenCalledWith("overview"));
+      expect(screen.queryByTestId("dataset-screen")).toBeNull();
+    });
+
+    it("opens the Dataset once the project has images", async () => {
+      headerFor({ assets: 3 });
+      renderWithData(<ProjectScreen projectId={PROJECT} tab="overview" onTabChange={vi.fn()} />);
+
+      await screen.findByTestId("nav-dataset");
+      await waitFor(() => expect(screen.getByTestId("nav-dataset").closest("nav, [data-testid=project-tabs]")).not.toBeNull());
+      expect(withheld(screen.getByTestId("nav-dataset"))).toBe(false);
+    });
   });
 
   it("says a schema-less project has no schema yet, rather than placeholding a version", async () => {
@@ -1321,7 +1374,7 @@ describe("the project's identity and its one filled control", () => {
     expect(screen.queryByTestId("go-annotate")).toBeNull();
   });
 
-  describe("where Add images lives: the batches band on the Overview, the bar on Images, the overflow elsewhere", () => {
+  describe("where Add images lives: the batches band on the Overview, the band on Assets, the overflow elsewhere", () => {
     function inBand(): HTMLElement | null {
       return within(screen.getByTestId("overview-batches")).queryByTestId("go-ingest");
     }
@@ -1343,9 +1396,10 @@ describe("the project's identity and its one filled control", () => {
       // Add images leads: the DOM order is the visual order.
       expect(ingest.compareDocumentPosition(annotate) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(inBand()).toBe(ingest);
-      // Last in the band, after the filter.
-      const filter = screen.getByTestId("batches-filter");
-      expect(filter.compareDocumentPosition(ingest) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      // Last in the band, after the tools: the search and the filter.
+      for (const tool of ["batches-filter-open", "batches-filter-menu"]) {
+        expect(screen.getByTestId(tool).compareDocumentPosition(ingest) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      }
       expect(filled()).toEqual([annotate]);
     });
 
@@ -1446,21 +1500,70 @@ describe("the project's identity and its one filled control", () => {
       expect(change).toHaveBeenLastCalledWith(false);
     });
 
-    it("draws exactly one filled button, in the toolbar, on the Images section: the subject is images", async () => {
+    it("draws it as a ghost icon button after the band's tools, at the end of the Assets band", async () => {
       headerFor({ batchState: "in_annotation", assets: 3 });
-      on("GET", /\/assets$/, { status: 200, body: { items: [], total: 0 } });
+      on("GET", /\/assets(\?|$)/, { status: 200, body: { items: [], total: 3 } });
       renderWithData(<ProjectScreen projectId={PROJECT} tab="images" onOpenBatch={vi.fn()} />);
 
-      await screen.findByTestId("images-screen");
       const ingest = await screen.findByTestId("go-ingest");
-      expect(screen.getAllByTestId("go-ingest")).toEqual([inToolbar()]);
-      // Not also a menu entry: one way to it per section.
+      expect(screen.getAllByTestId("go-ingest")).toEqual([ingest]);
+      expect(ingest.dataset.variant).toBe("ghost");
+      expect(ingest.textContent).toBe("");
+      expect(ingest.getAttribute("aria-label")).toBe("Add images");
+      // After the view options, the band's last tool: the DOM order is the visual order.
+      const view = screen.getByTestId("images-view");
+      expect(view.compareDocumentPosition(ingest) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      // Beside the tools rather than among them: the same band, past the hairline, at the tools' own 28px square.
+      const tools = screen.getByRole("group", { name: "View the assets" });
+      expect(tools.contains(view)).toBe(true);
+      expect(tools.contains(ingest)).toBe(false);
+      expect(tools.parentElement?.contains(ingest)).toBe(true);
+      expect(ingest.className).toContain("size-7");
+      expect(view.className).toContain("size-7");
+      // The tile size is a View option now: closed, the band carries none of it.
+      expect(screen.queryByLabelText("Tile size")).toBeNull();
+      // Nothing on the page is filled, and Annotate is the Overview's alone.
+      expect(filled()).toEqual([]);
+      expect(screen.queryByTestId("go-annotate")).toBeNull();
+    });
+
+    it("gives the project bar no Add images on Assets once the band draws it — not a button, not a menu entry", async () => {
+      headerFor({ batchState: "in_annotation", assets: 3 });
+      on("GET", /\/assets(\?|$)/, { status: 200, body: { items: [], total: 3 } });
+      renderWithData(<ProjectScreen projectId={PROJECT} tab="images" onOpenBatch={vi.fn()} />);
+
+      await screen.findByTestId("go-ingest");
+      expect(inToolbar()).toBeNull();
       await userEvent.click(screen.getByTestId("project-menu"));
       await screen.findByTestId("rename-project");
       expect(screen.queryByTestId("menu-ingest")).toBeNull();
-      expect(ingest.dataset.variant).toBe("default");
-      // Annotate is the Overview's batches band's alone.
-      expect(screen.queryByTestId("go-annotate")).toBeNull();
+    });
+
+    it("leaves an empty Assets section's Add images to its invitation alone", async () => {
+      headerFor({ batchState: "in_annotation", assets: 0 });
+      on("GET", /\/assets(\?|$)/, { status: 200, body: { items: [], total: 0 } });
+      renderWithData(<ProjectScreen projectId={PROJECT} tab="images" onOpenBatch={vi.fn()} />);
+
+      await screen.findByTestId("images-ingest");
+      expect(screen.queryByTestId("go-ingest")).toBeNull();
+      await userEvent.click(screen.getByTestId("project-menu"));
+      await screen.findByTestId("rename-project");
+      expect(screen.queryByTestId("menu-ingest")).toBeNull();
+    });
+
+    it("offers it first in the overflow while the Assets read has failed and the band is not drawn", async () => {
+      const added = vi.fn();
+      headerFor({ batchState: "in_annotation", assets: 3 });
+      on("GET", /\/assets(\?|$)/, { status: 500, body: { code: "BOOM", message: "no" } });
+      renderWithData(<ProjectScreen projectId={PROJECT} tab="images" onOpenBatch={vi.fn()} onAddImagesOpenChange={added} />);
+
+      await screen.findAllByRole("button", { name: "Try again" });
+      expect(screen.queryByTestId("go-ingest")).toBeNull();
+      await userEvent.click(screen.getByTestId("project-menu"));
+      const item = await screen.findByTestId("menu-ingest");
+      expect(item.parentElement?.querySelector('[role="menuitem"]')).toBe(item);
+      await userEvent.click(item);
+      expect(added).toHaveBeenCalledWith(true);
     });
 
     it.each([
