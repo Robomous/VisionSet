@@ -335,9 +335,11 @@ x86_64, with a stub server that logged its environment, working directory and si
 
 - **Entry point.** Both declarations run `python3 -I runtime/launch.py`. Isolated mode keeps
   `PYTHONPATH`, `PYTHONSTARTUP` and the user site, which a repository's client configuration can
-  set, away from the launcher, which puts its own directory, never the working directory, first on
-  its import path. There is no compiled shim. An OS other than Linux or macOS (Windows included)
-  and a Python older than 3.11 are refused with one stderr line and exit 2.
+  set, away from the launcher. `launch.py` is a prelude written in syntax every Python 3 parses
+  (no f-strings, annotations or `__future__` imports): it refuses a Python older than 3.11 with
+  one stderr line and exit 2, then puts its own directory, never the working directory, first on
+  the import path and runs `launcher.py`. There is no compiled shim. An OS other than Linux or
+  macOS (Windows included) is refused the same way.
 - **Order.** Read `bundle.json` (exit 5 when damaged), work out the project, check the override,
   run discovery, and only when it finds nothing run bootstrap and probe its console script (exit
   3 on failure, with the `BootstrapError` code, the reasons each candidate was skipped and the
@@ -346,16 +348,28 @@ x86_64, with a stub server that logged its environment, working directory and si
   change times) against the one recorded straight after discovery. A change is exit 3, or 4 for
   the override. `--prepare` stops before the re-check, prints the console script on stderr and
   exits 0 or 3, so a first build can happen outside a client's startup timeout.
+- **A start is bounded.** A normal start waits at most `LOCK_WAIT` (300 s) for another start's
+  build, then fails with bootstrap's `LOCK_TIMEOUT`, and gives up with exit 3 once
+  `start_deadline()` has passed (discovery's probes, the interpreter probe, `LOCK_WAIT`, the
+  install deadline, `pip --version` and `pip config list`, the two validation probes and the
+  launcher's two checks: 1410 s today). The deadline raises inside whatever is running, so a
+  probe or pip process group is killed first, and it is switched off before the server starts.
+  `--prepare` has neither bound and waits for the lock as long as bootstrap does.
 - **No project is trusted.** `PROJECT_TRUSTED` is a constant `False`, because no host gives a
   verdict, so nothing inside the project's checkout is run, whatever tier found it.
 - **The override must be something the project cannot have planted.** `VISIONSET_PLUGIN_EXECUTABLE`
   is refused, with exit 4 and no fallback, unless it is absolute; neither it nor the file it
   resolves to lies inside the checkout of the named project or of the directory the launcher
   started in (a host can name one and start in the other; the filesystem root is never a
-  checkout); it resolves to a regular executable file; and the file, its directory and the
-  directory of the path as given are owned by the user or root and writable neither by every
-  user nor by a group other than the user's primary group. A session at the home directory
-  makes home the checkout, as discovery does, so an override under home is refused there.
+  checkout); it resolves to a regular executable file owned by the user or root and writable
+  neither by every user nor by a group other than the user's primary group; and every directory
+  from the file's up to the root, and from the path's as given up to the root, is owned by the
+  user or root and, unless it is sticky, writable neither by every user nor by such a group. A
+  sticky directory such as `/tmp` is accepted because only an entry's owner, the directory's
+  owner or root can rename or remove the entry, and the entry below it is checked in turn; a
+  `~/.local/bin` writable by the user's own primary group stays accepted. A session at the home
+  directory makes home the checkout, as discovery does, so an override under home is refused
+  there.
 - **Workspace routing.** The launcher never passes `--workspace` and leaves the precedence to
   `visionset mcp`. It only picks the server's working directory: `CLAUDE_PROJECT_DIR` when it is
   an absolute existing directory, else its own working directory unless that lies inside the
@@ -384,12 +398,11 @@ x86_64, with a stub server that logged its environment, working directory and si
   variable the launcher, discovery or bootstrap reads that Codex would otherwise drop. The
   override is listed because the operator sets it and the rule above protects it. No credential
   is listed; MLflow settings and other server variables are the user's to add to their own
-  client configuration. `startup_timeout_sec` is computed by the generator from the runtime's
-  own bounds: discovery's probes, the interpreter probe, bootstrap's install deadline, `pip
-  --version` and `pip config list`, the two validation probes and the launcher's check and
-  re-check, rounded up to whole five minutes (1200 s today); a test holds it above their sum.
-  Codex kills a server that misses it without a signal the launcher can catch, which would leave
-  pip running. Claude Code users set `MCP_TIMEOUT` instead.
+  client configuration. `startup_timeout_sec` is `host_startup_timeout()`: the launcher's start
+  deadline plus 60 s for the server to open the workspace and answer, rounded up to whole five
+  minutes (1500 s today). Tests hold the deadline above the sum of its phases and the timeout
+  above the deadline, so the launcher always stops a start, and its pip, before Codex would kill
+  it without a signal the launcher can catch. Claude Code users set `MCP_TIMEOUT` instead.
 - **Duplicate registration** needs no code: the behaviour of each client is the one observed
   above, and `agent-plugins/README.md` tells a user with a manual `visionset` entry to remove
   one of the two.
@@ -405,7 +418,10 @@ root delivered through `env_vars`, the server in `/`, and the server answered `t
 server process was left after either client exited. Both launches were repeated, through the
 override wrapper, after the review changes to the launcher: in each the server's environment
 carried `PYTHONSAFEPATH=1` and `VISIONSET_MCP_ALLOW_DESTRUCTIVE=0`, Codex's copy of the
-declaration carried a 1200 s startup timeout, and the server answered `tools/list`.
+declaration carried a 1200 s startup timeout, and the server answered `tools/list`. They were
+repeated once more after the prelude, the start deadline and the directory-chain check landed:
+Codex's cached copy of the plugin held `launch.py` and `launcher.py` side by side and its
+declaration a 1500 s timeout, and both clients' servers answered `tools/list`.
 
 **What the tests prove**, on Linux with real processes: this checkout's wheel, built and installed
 offline through the launcher's bootstrap, serves `initialize`, `tools/list` and a read-only
@@ -420,8 +436,11 @@ launcher's own rule); `SIGTERM`,
 and a straggler it leaves all end with no process of the tree alive; a stop during a live pip
 leaves no pip. Unit tests cover the gate, the override rule, the scrubbed environment, an
 untrusted checkout binary, both kinds of swap and a stop signal that arrives while the server is
-being started. A mutation run removed each of 34 rules in turn, one at a time, and a test
-failed for every one.
+being started, a start past its deadline, the override's directory chain (sticky, shared,
+foreign-owned and linked) and the prelude. Real processes also show a start that waits on
+another start's build failing with `LOCK_TIMEOUT` within a shortened `LOCK_WAIT`, and one that
+passes a shortened deadline stopping its pip. A mutation run removed each of 44 rules in
+turn, one at a time, and a test failed for every one.
 
 Known limits.
 
@@ -434,20 +453,18 @@ Known limits.
   the launcher, the two-second escalation would never run, and only the closed stdin would stop
   it.
 - A first start that builds a runtime can exceed Claude Code's default 30 s `MCP_TIMEOUT`, which
-  only the user can raise; `--prepare` is the way around it. A startup timeout kills a launcher
-  in the middle of a bootstrap without a catchable signal, and the pip it leaves holds the lock
-  until it finishes, as bootstrap already allows for.
+  only the user can raise; `--prepare` is the way around it. Claude Code's timeout sends the
+  launcher `SIGINT` and `SIGTERM` before killing it, which stop a running pip; a pip that
+  outlived a kill would hold the lock until it finished, as bootstrap already allows for.
+- A start that reaches its deadline stops a pip that was still installing, so that partial build
+  is lost and the next start begins again.
 - No host gives a trust signal, so a developer inside a VisionSet checkout needs the override or
   a user install.
 - The re-check narrows the window between a probe and the start of the server, it does not close
   it: a path is checked, then started.
 - A stale `VISIONSET_WORKSPACE` in the client's environment wins, as it does without the plugin.
-- Codex's startup timeout covers one uncontended first start. A second start waiting on the
-  first one's lock (up to 1500 s) can still be killed by Codex; it holds no pip, so nothing is
-  orphaned, and its next start reuses the runtime.
-- Only the override file's own directory, and that of the path as given, are checked; their
-  parent directories are not.
-- A Python older than 3.7 fails with a `SyntaxError` before the version gate can print its
-  sentence.
+- The prelude's syntax is checked by parsing it with the oldest grammar the test interpreter
+  knows (3.4) and by scanning for constructs an early Python 3 rejects; the only older
+  interpreter actually run is a Python 3.10 when one is on `PATH`. Python 2 is not tested.
 - Codex forwards the proxy and `PIP_*` variables it lists, including any credentials in them,
   into the server's environment by design, as a manually configured server would receive them.

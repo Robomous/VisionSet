@@ -25,7 +25,8 @@ Python distribution.
 | `packages/visionset/.claude-plugin/plugin.json`, `.mcp.json` | Claude Code manifest and server declaration, **generated** |
 | `packages/visionset/.codex-plugin/plugin.json`, `codex.mcp.json` | Codex manifest and server declaration, **generated** |
 | `packages/visionset/runtime/` | The launcher, standard library only; `bundle.json` in it is **generated** and carries the rendered compatibility range |
-| `packages/visionset/runtime/launch.py` | The command both clients run (`python3 -I runtime/launch.py`): finds or builds the runtime, re-checks it and supervises `visionset mcp` |
+| `packages/visionset/runtime/launch.py` | The command both clients run (`python3 -I runtime/launch.py`): a prelude any Python 3 parses, which refuses a Python older than 3.11 and runs `launcher.py` |
+| `packages/visionset/runtime/launcher.py` | Finds or builds the runtime within a bounded time, re-checks it and supervises `visionset mcp` |
 | `packages/visionset/runtime/discover.py` | Finds a compatible installed `visionset`: the `VISIONSET_PLUGIN_EXECUTABLE` override, then user, project and plugin-cached installs |
 | `packages/visionset/runtime/bootstrap.py` | Builds the plugin-owned runtime when discovery finds nothing: a private virtual environment under the plugin's data directory, populated by its own pip with the pinned `visionset` |
 | `packages/visionset/skills/` | End-user skills, shared by every client |
@@ -84,16 +85,16 @@ planted in the project directory is never imported.
 | Exit | Meaning |
 | --- | --- |
 | 2 | Unsupported OS (anything but Linux and macOS, so Windows too), Python older than 3.11, or an unknown argument |
-| 3 | No runtime: none found, bootstrap failed or was turned off, or the chosen file changed before it started |
+| 3 | No runtime: none found, bootstrap failed or was turned off, another start's build held the lock for 300 s (`LOCK_TIMEOUT`), the start deadline passed, or the chosen file changed before it started |
 | 4 | `VISIONSET_PLUGIN_EXECUTABLE` cannot be used; nothing else is tried |
 | 5 | `runtime/bundle.json` is damaged; reinstall the plugin |
 | other | The server's own status, 128 plus the signal number when a signal ended it |
 
 Run `python3 -I <plugin root>/runtime/launch.py --prepare` once to build the runtime ahead of
-time. A first build can take longer than a client waits: Codex waits up to the 1200 s the
-declaration asks for (the generator derives it from the runtime's probe, validation and install
-bounds), and Claude Code waits `MCP_TIMEOUT` milliseconds (30000 by default), which only the
-user can raise.
+time. A first build can take longer than a client waits. A normal start gives up on its own
+after the launcher's start deadline (1410 s), stopping its pip, and Codex waits up to the
+1500 s the declaration asks for, which the generator derives from that deadline. Claude Code
+waits `MCP_TIMEOUT` milliseconds (30000 by default), which only the user can raise.
 
 **Which workspace.** The usual rule applies (`VISIONSET_WORKSPACE`, then the nearest workspace
 at or above the server's working directory). Claude Code starts the server in the project, so
@@ -104,9 +105,10 @@ stderr when it is missing.
 
 **The override.** `VISIONSET_PLUGIN_EXECUTABLE` is used only when it is absolute; it, and the
 file it links to, lie outside the checkout of the named project and of the directory the client
-started in; it is a regular executable file; and it, its directory and the directory of the link
-are owned by you or root and writable by no one else (your own primary group excepted). Only
-those directories are checked, not their parents. No binary inside the project's checkout is ever run otherwise, because no client
+started in; it is a regular executable file owned by you or root and writable by no one else
+(your own primary group excepted); and every directory above the file and above the link, up to
+the root, is owned by you or root and writable by no one else either, unless it is sticky like
+`/tmp`. No binary inside the project's checkout is ever run otherwise, because no client
 tells a server that the project is trusted.
 
 **Codex passes a server almost nothing.** Its declaration names, in `env_vars`, the variables
