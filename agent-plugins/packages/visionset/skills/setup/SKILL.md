@@ -62,7 +62,7 @@ server no data directory, so a `--prepare` run in a terminal builds where Codex 
 Code gives the server its own `CLAUDE_PLUGIN_DATA`, which a terminal does not have, so for
 Claude Code a terminal build is reused only when `VISIONSET_PLUGIN_DATA` names the same
 absolute directory, outside the project, both in the terminal and in the environment Claude
-Code starts from. A user install made with the `pipx install` command a failed start
+Code starts from, and the terminal runs the same `python3` Claude Code finds. A user install made with the `pipx install` command a failed start
 prints needs no build at all.
 
 ## Which workspace opens

@@ -95,7 +95,10 @@ Run `python3 -I <plugin root>/runtime/launch.py --prepare` once to build the run
 time. A first build can take longer than a client waits. A normal start gives up on its own
 after the launcher's start deadline (2010 s), stopping its pip, and Codex waits up to the
 2100 s the declaration asks for, which the generator derives from that deadline. Claude Code
-waits `MCP_TIMEOUT` milliseconds (30000 by default), which only the user can raise.
+waits `MCP_TIMEOUT` milliseconds (30000 by default), which only the user can raise. A terminal
+has no `CLAUDE_PLUGIN_DATA`, so a `--prepare` build there is reused by Claude Code only when
+`VISIONSET_PLUGIN_DATA` names the same directory in the terminal and in Claude Code's
+environment, and only when both run the same `python3`, which is part of the runtime's key.
 
 **Which workspace.** The usual rule applies (`VISIONSET_WORKSPACE`, then the nearest workspace
 at or above the server's working directory). Claude Code starts the server in the project, so

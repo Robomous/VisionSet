@@ -520,6 +520,11 @@ must name only tools the server marks read-only, and the whole cycle runs in the
 skills' numbered steps give, from ingest and a box measured in the asset's own pixels to an
 export into an empty directory, including a lossy export refused without consent and retried
 once with the parameter `retry_with` names. No skill is a copy of a maintainer skill.
+A mutation run removed each validator rule and each safety statement in turn, and renamed,
+reordered or dropped tools in the skills' steps; a test failed for all 86. With the committed
+bundle installed from a local marketplace, Claude Code listed the six skills and its server
+answered `tools/list` without any destructive tool, and Codex listed the six skills and its
+server did the same.
 
 Known limits.
 
