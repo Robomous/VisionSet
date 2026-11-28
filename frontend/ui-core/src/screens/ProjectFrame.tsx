@@ -31,7 +31,7 @@ import {
   useProjectDataset,
   useProject,
   useProjectStats,
-  useRenameProject,
+  useUpdateProject,
 } from "./queries";
 import type { FormEvent } from "react";
 
@@ -128,7 +128,7 @@ export function ProjectFrame({
           dialog was formatting counts it did not have, and one `undefined` took
           the whole page down. Not rendering it is cheaper than guarding it. */}
       {deleting && (
-        <DeleteDialog
+        <DeleteProjectDialog
           projectId={projectId}
           name={project.data?.name ?? ""}
           onClose={() => setDeleting(false)}
@@ -185,20 +185,28 @@ function useSectionCounts(projectId: string): Partial<Record<ProjectSection, num
  * **Blobs are not destroyed and the dialog says so.** Content is shared by hash
  * across projects, so no project can know it is the last owner — the wording
  * exists to stop somebody believing this reclaims disk.
+ *
+ * `typeToConfirm` asks for the project's name before the button enables, for a
+ * delete started from a page whose subject is the project itself (Settings).
+ * Mount it only while open, for the reason given where `ProjectFrame` does.
  */
-function DeleteDialog({
+export function DeleteProjectDialog({
   projectId,
   name,
   onClose,
   onDeleted,
+  typeToConfirm = false,
 }: {
   readonly projectId: string;
   readonly name: string;
   readonly onClose: () => void;
   readonly onDeleted?: () => void;
+  readonly typeToConfirm?: boolean;
 }): JSX.Element {
   const stats = useProjectStats(projectId);
   const remove = useDeleteProject();
+  const [typed, setTyped] = useState("");
+  const confirmed = !typeToConfirm || (name !== "" && typed === name);
 
   return (
     <Dialog open onOpenChange={(next) => !next && onClose()}>
@@ -219,6 +227,22 @@ function DeleteDialog({
               }, with every batch, job and release under it. The stored image files are shared by
               content and are not removed.`}
         </DialogDescription>
+        {typeToConfirm && (
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="delete-confirm-input">
+              Type <span className="font-semibold">{name}</span> to confirm
+            </Label>
+            <Input
+              id="delete-confirm-input"
+              data-testid="delete-confirm-input"
+              value={typed}
+              onChange={(event) => setTyped(event.target.value)}
+              autoComplete="off"
+              spellCheck={false}
+              autoFocus
+            />
+          </div>
+        )}
         {remove.isError && (
           <FieldError data-testid="delete-error">
             {refusalProse(remove.error)}
@@ -233,7 +257,7 @@ function DeleteDialog({
             data-testid="delete-submit"
             // Waiting on a count is not the same as being disabled with no
             // explanation: the description above says what it is waiting for.
-            disabled={stats.data === undefined || remove.isPending}
+            disabled={stats.data === undefined || !confirmed || remove.isPending}
             onClick={() =>
               remove.mutate(projectId, {
                 onSuccess: () => {
@@ -267,12 +291,12 @@ export function RenameProjectDialog({
   readonly open: boolean;
   readonly onClose: () => void;
 }): JSX.Element {
-  const rename = useRenameProject(projectId);
+  const rename = useUpdateProject(projectId);
   const [name, setName] = useState(current);
 
   function submit(event: FormEvent): void {
     event.preventDefault();
-    rename.mutate(name.trim(), { onSuccess: onClose });
+    rename.mutate({ name: name.trim() }, { onSuccess: onClose });
   }
 
   return (

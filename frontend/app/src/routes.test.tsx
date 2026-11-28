@@ -37,6 +37,31 @@ const WORKSPACE_SETTINGS = {
   executor: { variables: [{ name: "VISIONSET_JOB_WORKERS", value: 1, default: 1 }], problem: null },
 };
 
+const OPEN_PROJECTS_KEY = "visionset.open-projects";
+
+const PROJECT_BODY = {
+  id: PROJECT,
+  name: "Highway cameras",
+  description: null,
+  thumbnail_asset_id: null,
+  thumbnail_hash: null,
+  created_at: "2026-08-08T00:00:00Z",
+};
+
+const PROJECT_STATS = {
+  project_id: PROJECT,
+  asset_count: 3,
+  annotated_asset_count: 0,
+  annotation_count: 0,
+  class_count: 0,
+  annotated_pct: 0,
+  classes: [],
+  last_ingest_at: null,
+};
+
+let projectGone = false;
+let deleted: string[] = [];
+
 function Location(): JSX.Element {
   const location = useLocation();
   return <output data-testid="location">{`${location.pathname}${location.search}`}</output>;
@@ -179,11 +204,27 @@ describe("the project's addresses", () => {
 describe("the Settings page's addresses", () => {
   beforeEach(() => {
     writeToken("a-token");
+    projectGone = false;
+    deleted = [];
     vi.stubGlobal(
       "fetch",
-      vi.fn(async (input: RequestInfo | URL) => {
-        const url = input instanceof Request ? input.url : String(input);
-        const path = new URL(url).pathname;
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = input instanceof Request ? input : new Request(String(input), init);
+        const url = new URL(request.url);
+        const path = url.pathname;
+        const json = (body: unknown, status = 200): Response =>
+          new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+        if (path.endsWith(`/projects/${PROJECT}`) && request.method === "DELETE") {
+          deleted.push(url.search);
+          projectGone = true;
+          return new Response(null, { status: 204 });
+        }
+        if (path.endsWith(`/projects/${PROJECT}`)) {
+          return projectGone
+            ? json({ code: "PROJECT_NOT_FOUND", message: "no such project", detail: null }, 404)
+            : json(PROJECT_BODY);
+        }
+        if (path.endsWith(`/projects/${PROJECT}/stats`)) return json(PROJECT_STATS);
         if (path.endsWith("/health")) {
           return new Response(JSON.stringify({ status: "ok", version: "9.8.7" }), {
             status: 200,
@@ -204,7 +245,45 @@ describe("the Settings page's addresses", () => {
     vi.unstubAllGlobals();
     setThemePreference("system");
     localStorage.removeItem(THEME_PREF_STORAGE_KEY);
+    localStorage.removeItem(OPEN_PROJECTS_KEY);
     document.documentElement.classList.remove("dark");
+  });
+
+  it("opens an open project's settings at its own address, listed under Project", async () => {
+    localStorage.setItem(OPEN_PROJECTS_KEY, JSON.stringify([PROJECT]));
+    open(`/settings/projects/${PROJECT}`);
+    expect(await screen.findByTestId("settings-project-name")).toHaveProperty("value", "Highway cameras");
+    const entry = await screen.findByTestId(`settings-nav-project-${PROJECT}`);
+    expect(entry.getAttribute("href")).toBe(`/settings/projects/${PROJECT}`);
+    expect(entry.getAttribute("aria-current")).toBe("page");
+    expect(screen.getByTestId("rail-settings").getAttribute("aria-current")).toBe("page");
+  });
+
+  it("draws no Project group while no project is open", async () => {
+    open("/settings/about");
+    await screen.findByTestId("settings-version");
+    expect(screen.queryByTestId("settings-nav-projects")).toBeNull();
+  });
+
+  it("says not found for a project the server does not know", async () => {
+    projectGone = true;
+    open(`/settings/projects/${PROJECT}`);
+    // The app's cache retries a failed read twice before it answers.
+    await screen.findByText("No such page", undefined, { timeout: 6_000 });
+    expect(screen.getByTestId("location").textContent).toBe(`/settings/projects/${PROJECT}`);
+  }, 10_000);
+
+  it("closes a deleted project's tab and lands on the project list", async () => {
+    const user = userEvent.setup();
+    localStorage.setItem(OPEN_PROJECTS_KEY, JSON.stringify([PROJECT]));
+    open(`/settings/projects/${PROJECT}`);
+    await user.click(await screen.findByTestId("settings-project-delete-button"));
+    await user.type(await screen.findByTestId("delete-confirm-input"), "Highway cameras");
+    await waitFor(() => expect(screen.getByTestId("delete-submit")).toHaveProperty("disabled", false));
+    await user.click(screen.getByTestId("delete-submit"));
+    await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/projects"));
+    expect(deleted).toEqual(["?confirm=true"]);
+    await waitFor(() => expect(JSON.parse(localStorage.getItem(OPEN_PROJECTS_KEY) ?? "[]")).toEqual([]));
   });
 
   it("redirects /settings to its first section", async () => {
@@ -300,6 +379,7 @@ describe("the Settings page's addresses", () => {
     expect(PARENT.settingsSection("about")).toBe("/settings/about");
     expect(PARENT.settingsSection("integrations")).toBe("/settings/integrations");
     expect(PARENT.settingsSection("server")).toBe("/settings/server");
+    expect(PARENT.settingsSection({ projectId: PROJECT })).toBe(`/settings/projects/${PROJECT}`);
   });
 });
 

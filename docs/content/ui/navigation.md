@@ -17,8 +17,8 @@ section or nav entry, or changes an entry point updates this block in the same p
 /models                            Models — model connections as cards (workspace-scoped)
 /settings                          → redirects to /settings/appearance, replacing the history entry
 /settings/<section>                Settings (rail destination) — what belongs to the workspace or
-                                   to this browser, never to a project; sections as path
-                                   segments in a column beside the page's groups:
+                                   to this browser, then the projects open as tabs; sections as
+                                   path segments in a column beside the page's groups:
     appearance                       Appearance — the theme: System, Light or Dark (this browser)
     browser                          This browser — Reset layout and Show dismissed tips again
                                      under the column's Workspace label:
@@ -26,6 +26,10 @@ section or nav entry, or changes an entry point updates this block in the same p
                                      link to Models, read-only
     server                           Server — the job executor's variables and defaults, read-only
     about                            About — the version the server reports (GET /health)
+/settings/projects/:id             Settings, under the column's Project label: one entry per project
+                                   open as a tab, named for it — name and description
+                                   (PATCH /projects/:id) and Delete project; no group when no tab
+                                   is open, and an unknown id is a 404
 /projects/:id                      → redirects to /projects/:id/overview
 /projects/:id/<section>            Project — sections as path segments, drawn as a section
                                    toolbar across the pane at ≥lg and a tab strip below, in
@@ -355,7 +359,8 @@ instead, so the Overview never loses its way to it.
 - **What earns a rail entry**: a workspace-level destination that has nowhere else to live —
   an object every project uses, or the page that holds the workspace's and this browser's
   settings. Model connections carry no project id, so a project tab would state a scope the
-  object does not have; Settings holds nothing that belongs to a project, for the same reason.
+  object does not have. Settings lists a project only once it is open as a tab, and only to
+  edit its name and description or delete it, which the project's own overflow also offers.
   A destination that belongs to one project does not qualify, however often it is visited.
   The current entries: the mark, Projects, Models, the collapse toggle in the mark's row, and
   Settings and account at the bottom — nothing else. The theme left the rail for Settings
@@ -368,7 +373,10 @@ instead, so the Overview never loses its way to it.
   page's column only when it has content, so the page never links to an empty one; an
   unknown section segment is a 404. The sections today are Appearance and This browser, then
   Integrations, Server and About under a Workspace label, so a workspace fact is never read as a
-  preference this browser keeps.
+  preference this browser keeps, then one entry per open project tab under a Project label
+  (`/settings/projects/:id`), absent when no tab is open. The host hands the open tabs to
+  `SettingsScreen` (`openProjects`); a project the server does not know is a 404, and deleting
+  one from its page closes its tab and lands on `/projects`.
 - **The rail collapses and expands**: 48px collapsed (`--spacing-rail`, the default), 208px
   expanded (`--spacing-rail-expanded`), toggled with ⌘B / Ctrl+B or from the rail's top row,
   and remembered per browser (`app/src/shell/railState.ts`). Collapsed, the mark is the

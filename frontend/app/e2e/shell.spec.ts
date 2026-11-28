@@ -630,6 +630,73 @@ test("Settings > Integrations and Server show the workspace's facts, read-only",
   await expect(page.getByTestId("rail-models")).toHaveAttribute("aria-current", "page");
 });
 
+test("Settings > a project's page saves its name and description, and deletes it", async ({ page }) => {
+  await serveApi(page);
+  let saved: Wire["ProjectOut"] = {
+    id: PROJECT,
+    name: "highway",
+    description: null,
+    thumbnail_asset_id: null,
+    thumbnail_hash: null,
+    created_at: null,
+  };
+  const patches: unknown[] = [];
+  const deletes: string[] = [];
+  // Registered after `serveApi`, so it answers first; the rest falls through to it.
+  // A predicate, not a glob: the delete carries `?confirm=true`, which a glob would not match.
+  await page.route((url) => url.pathname.endsWith(`/api/projects/${PROJECT}`), (route) => {
+    const request = route.request();
+    if (request.method() === "PATCH") {
+      const body = request.postDataJSON() as Wire["ProjectUpdate"];
+      patches.push(body);
+      saved = {
+        ...saved,
+        ...(body.name == null ? {} : { name: body.name }),
+        ...(body.description == null ? {} : { description: body.description || null }),
+      };
+      return route.fulfill({ status: 200, json: saved });
+    }
+    if (request.method() === "DELETE") {
+      deletes.push(new URL(request.url()).search);
+      return route.fulfill({ status: 204 });
+    }
+    return route.fulfill({ status: 200, json: saved });
+  });
+  await page.goto(`/projects/${PROJECT}/overview`);
+  await page.getByTestId("token-input").fill("a-token");
+  await page.getByTestId("token-submit").click();
+  await expect(page.getByTestId("project-screen")).toBeVisible();
+
+  await page.getByTestId("rail-settings").click();
+  const group = page.getByRole("navigation", { name: "Settings sections" }).getByRole("group", { name: "Project" });
+  await expect(group.getByRole("link")).toHaveText(["highway"]);
+  await group.getByRole("link", { name: "highway" }).click();
+  await expect(page).toHaveURL(new RegExp(`/settings/projects/${PROJECT}$`));
+
+  const general = page.getByRole("region", { name: "General" });
+  await expect(general.getByLabel("Name")).toHaveValue("highway");
+  await general.getByLabel("Description").fill("Motorway frames.");
+  await general.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByTestId("settings-project-saved")).toHaveText("Changes saved.");
+  expect(patches).toEqual([{ description: "Motorway frames." }]);
+
+  await general.getByLabel("Name").fill("motorway");
+  await general.getByRole("button", { name: "Save changes" }).click();
+  await expect(group.getByRole("link")).toHaveText(["motorway"]);
+  await expect(page.getByTestId(`open-tab-${PROJECT}`)).toContainText("motorway");
+  expect(patches).toEqual([{ description: "Motorway frames." }, { name: "motorway" }]);
+
+  await page.getByRole("button", { name: "Delete project…" }).click();
+  const dialog = page.getByTestId("delete-dialog");
+  const submit = dialog.getByRole("button", { name: "Delete project" });
+  await expect(submit).toBeDisabled();
+  await dialog.getByLabel(/to confirm$/).fill("motorway");
+  await submit.click();
+  await expect(page).toHaveURL(/\/projects$/);
+  expect(deletes).toEqual(["?confirm=true"]);
+  await expect(page.getByTestId(`open-tab-${PROJECT}`)).toHaveCount(0);
+});
+
 test("This browser's resets clear their own preferences and keep the rest", async ({ page }) => {
   await signIn(page);
   await page.evaluate(() => {

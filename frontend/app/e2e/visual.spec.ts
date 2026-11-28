@@ -24,7 +24,8 @@
  * - **Settings** is the rail's bottom group with an entry current, beside the
  *   page's section navigation and the Appearance card, whose theme previews
  *   draw both themes on either page. Its Integrations section is the read-only
- *   fact card: a status badge, monospace values, and a footer note.
+ *   fact card: a status badge, monospace values, and a footer note. A project's
+ *   page is the editable form card beside the danger card.
  *
  * Home, Batches, Dataset and Ingest are covered by behavioural specs and
  * add no design-system vocabulary these do not already hold. A baseline that
@@ -82,6 +83,19 @@ test.describe("the Settings page", () => {
       if (theme === "dark") await useDark(page);
       await readyForCapture(page);
       await expect(page.getByTestId("settings-screen")).toHaveScreenshot(`settings-integrations-desktop-${theme}.png`);
+    });
+
+    test(`Settings > a project, desktop, ${theme}`, async ({ page }) => {
+      await page.setViewportSize(DESKTOP);
+      // Visiting the project opens its tab, which is what lists it under Project.
+      await openVisual(page, `/projects/${VISUAL.project}/schema`);
+      await expect(page.getByTestId("project-screen")).toBeVisible();
+      await page.getByTestId("rail-settings").click();
+      await page.getByTestId(`settings-nav-project-${VISUAL.project}`).click();
+      await expect(page.getByTestId("settings-project-name")).toHaveValue("highway-perception");
+      if (theme === "dark") await useDark(page);
+      await readyForCapture(page);
+      await expect(page.getByTestId("settings-screen")).toHaveScreenshot(`settings-project-desktop-${theme}.png`);
     });
   }
 });

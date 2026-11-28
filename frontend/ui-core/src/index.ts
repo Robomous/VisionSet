@@ -226,10 +226,13 @@ export { HomeScreen, type HomeScreenProps } from "./screens/HomeScreen";
 export { SettingsScreen, type SettingsScreenProps } from "./screens/SettingsScreen.js";
 export {
   DEFAULT_SETTINGS_SECTION,
+  isProjectSettingsPage,
   isSettingsSection,
   SETTINGS_NAV_GROUPS,
   SETTINGS_SECTIONS,
+  type ProjectSettingsPage,
   type SettingsNavGroup,
+  type SettingsPage,
   type SettingsSection,
 } from "./screens/settingsSections.js";
 export { ApproveDialog, BatchProgressBar } from "./screens/BatchLifecycle.js";
@@ -415,13 +418,14 @@ export {
   useOfferedGeometries,
   useProject,
   useProjects,
-  useRenameProject,
   useSchemaVersions,
+  useUpdateProject,
   type AttributeBody,
   type GeometryType,
   type LabelClassBody,
   type OfferedGeometries,
   type Project,
+  type ProjectChanges,
   type ProjectPage,
   type SchemaVersion,
   type SchemaVersionPage,

@@ -391,19 +391,25 @@ export function useCreateProject() {
   });
 }
 
-export function useRenameProject(projectId: string) {
+/** A project edit. A field left out is not sent, which the API reads as unchanged; a blank description clears it. */
+export type ProjectChanges = components["schemas"]["ProjectUpdate"];
+
+export function useUpdateProject(projectId: string) {
   const client = useApiClient();
   const queries = useQueryClient();
   return useMutation({
-    mutationFn: async (name: string) =>
+    mutationFn: async (changes: ProjectChanges) =>
       unwrap(
         await client.PATCH("/projects/{project_id}", {
           params: { path: { project_id: projectId } },
-          body: { name },
+          body: changes,
         }),
         checkUpdateProject,
       ),
-    onSuccess: () => queries.invalidateQueries({ queryKey: queryKeys.projects() }),
+    onSuccess: (updated) => {
+      queries.setQueryData(queryKeys.project(projectId), updated);
+      return queries.invalidateQueries({ queryKey: queryKeys.projects() });
+    },
   });
 }
 
@@ -426,7 +432,12 @@ export function useDeleteProject() {
         }),
         checkDeleteProject,
       ),
-    onSuccess: () => queries.invalidateQueries({ queryKey: queryKeys.projects() }),
+    onSuccess: (_, projectId) => {
+      // Dropped rather than invalidated: a refetch would be a retried 404 that the
+      // caller's navigation away waits on.
+      queries.removeQueries({ queryKey: queryKeys.project(projectId) });
+      return queries.invalidateQueries({ queryKey: queryKeys.projects() });
+    },
   });
 }
 

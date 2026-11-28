@@ -23,6 +23,7 @@ annotation, promotion, publication, verification, and export.
 | `/projects/:id/batches`, `/projects/:id/batches/:batchId`, `/projects/:id/ingest` | Redirects to Overview, opening the batch panel or Add images dialog where applicable | yes |
 | `/models` | model connections, workspace-scoped; `/inference` redirects here | yes |
 | `/settings/appearance\|browser\|integrations\|server\|about`; `/settings` redirects to the first section | the workspace's Settings page; an unknown section is a 404 | yes |
+| `/settings/projects/:id` | an open project's settings: name, description, Delete project; an unknown project is a 404 | yes |
 | `/jobs/:jobId` (`?asset=<id>`) | the annotation page, outside the shell: the whole viewport, no main rail | yes |
 | `/demo` | the annotator showcase (`?scene=bench` for #49's benchmark) | **no** |
 | `/styleguide` | the rendered design system | **no** |
@@ -2388,6 +2389,30 @@ other read does.
 - **Job executor** (Server) lists each `VISIONSET_JOB_*` variable under a short label,
   with its value here, its default, and the variable's name. When the server refuses a
   value, the values are withheld and the refusal is shown instead.
+
+### A project's settings
+
+Below Workspace, a **Project** label lists each project open as a tab, by name and in tab
+order, at `/settings/projects/:id`. The app passes its open tabs as `openProjects`; the
+screen reads no tab state itself, and with no tab open the group is not drawn. A project
+the server answers `PROJECT_NOT_FOUND` for draws the host's not-found state (`notFound`).
+
+- **General** edits the name and description and saves them together with
+  `PATCH /projects/{id}` (`useUpdateProject`), sending only the fields that changed, so an
+  unchanged one is left alone; an emptied description clears it. Save is disabled until
+  something changed and while the name is blank; Cancel puts the saved values back. A
+  refusal, such as a name another project holds, renders as prose under the fields and
+  keeps what was typed, as the rename dialog does; a save says *Changes saved.*
+- **Delete project** opens the same confirmation as the project's overflow
+  (`DeleteProjectDialog`): it counts the assets and annotations the delete takes, says the
+  stored files stay, and here also asks for the project's name to be typed before the
+  button enables. The request is `DELETE /projects/{id}?confirm=true`, and the kernel's
+  refusal is shown in the dialog rather than predicted. Once it succeeds, the project's
+  cached reads are dropped, its tab closes (`onProjectDeleted`), and the app lands on
+  `/projects`.
+
+The overflow's Rename and Delete stay where they are; both surfaces use the same mutation
+and the same refusal text.
 
 ## The 401 is handled once
 
