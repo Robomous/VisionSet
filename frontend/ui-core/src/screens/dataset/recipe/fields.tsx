@@ -45,7 +45,7 @@ import { AMOUNT, latestOperations, operationOf, paramLabel, paramValue, VARIANTS
 import { FitArt, OpArt, VariantsArt } from "./art";
 import type { OpVerdict } from "./assessment";
 import type { RecipeFlow } from "./flow";
-import { FITS, hintLine, opFacts, opWords, reasonLines, PRESS, SIZES, sizeProblem, SPLIT_NOTE, targetLine, wholePx } from "./words";
+import { FITS, hintLine, opFacts, opWords, reasonLines, type OpWords, PRESS, SIZES, sizeProblem, SPLIT_NOTE, targetLine, wholePx } from "./words";
 
 /** The line beside the save, which says the problem a field is pointed at. */
 export const STATUS_ID = "recipe-status";
@@ -336,18 +336,22 @@ function augmentRows(flow: RecipeFlow): readonly AugmentRow[] {
   return [...listed, ...unlisted];
 }
 
+/** What a row shows of the resolver's verdict: refused with its reasons, or the conditions it holds. */
+function rowVerdict(verdict: OpVerdict | undefined): { readonly refused: boolean; readonly reasons: readonly string[]; readonly notes: readonly string[] } {
+  if (verdict === undefined) return { refused: false, reasons: [], notes: [] };
+  return { refused: verdict.refused, reasons: verdict.refused ? reasonLines(verdict.reasons) : [], notes: reasonLines(verdict.notes) };
+}
+
+function opIcon(op: AugmentOp, operation: AugmentOperation | undefined): LucideIcon {
+  return ICONS[op] ?? (operation?.family === "photometric" ? SunMedium : Move);
+}
+
 function OpRow({ row, flow, verdict }: { readonly row: AugmentRow; readonly flow: RecipeFlow; readonly verdict: OpVerdict | undefined }): JSX.Element {
   const { op, operation, step } = row;
   const on = step !== undefined;
-  const refused = verdict !== undefined && verdict.refused;
+  const { refused, reasons, notes } = rowVerdict(verdict);
   const words = opWords(op, operation);
-  const facts = opFacts(operation);
-  const Icon = ICONS[op] ?? (operation?.family === "photometric" ? SunMedium : Move);
-  const amount = Number(step?.amount ?? 0) || 0;
-  const shown = (operation?.parameters ?? []).filter((one) => !one.inert);
-  const reasons = refused ? reasonLines(verdict.reasons) : [];
-  const notes = reasonLines(verdict?.notes ?? []);
-  const said = refused ? reasons : notes;
+  const Icon = opIcon(op, operation);
   return (
     <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 py-2" data-testid={`augment-row-${op}`} data-refused={refused || undefined}>
       <span
@@ -360,17 +364,7 @@ function OpRow({ row, flow, verdict }: { readonly row: AugmentRow; readonly flow
         <Label htmlFor={`augment-${op}`} className={cn("truncate text-xs font-medium", DIM, refused && "opacity-50")}>
           {words.label}
         </Label>
-        {words.known ? (
-          <ArtTip label={`About ${words.label.toLowerCase()}`} title={words.title} art={<OpArt op={op} amount={amount} className="w-full" />} testId={`augment-${op}-info`}>
-            {words.body}
-            {facts !== undefined && <span className="mt-1 block text-muted-foreground">{facts}</span>}
-          </ArtTip>
-        ) : (
-          <InfoTip label={`About ${words.label}`} title={words.title} testId={`augment-${op}-info`}>
-            {words.body}
-            {facts !== undefined && <span className="mt-1 block text-muted-foreground">{facts}</span>}
-          </InfoTip>
-        )}
+        <OpInfo op={op} operation={operation} words={words} amount={Number(step?.amount ?? 0) || 0} />
         {!refused && notes.length > 0 && (
           <WarnTip title={`${words.label} holds conditions here`} size="sm" testId={`augment-${op}-note`}>
             {notes.join(" ")}
@@ -388,7 +382,7 @@ function OpRow({ row, flow, verdict }: { readonly row: AugmentRow; readonly flow
       />
       {/* Said once on screen, in the info card; a screen reader hears it with the switch, and the reason with it. */}
       <span id={`augment-${op}-detail`} className="sr-only">
-        {words.title}. {words.body} {said.join(" ")}
+        {words.title}. {words.body} {(refused ? reasons : notes).join(" ")}
       </span>
       {refused && (
         <ul className="col-span-2 col-start-2 flex flex-col gap-0.5 pt-1 text-pretty text-muted-foreground" data-testid={`augment-${op}-reason`}>
@@ -397,15 +391,44 @@ function OpRow({ row, flow, verdict }: { readonly row: AugmentRow; readonly flow
           ))}
         </ul>
       )}
-      {shown.length > 0 && (
-        // Only there while the step is on: it opens inside the row and shuts back into it.
-        <Collapsible open={on} className="col-span-2 col-start-2">
-          <CollapsibleContent className="vs-recipe-reveal overflow-hidden" data-testid={`recipe-${op}-params`}>
-            {step !== undefined && shown.map((parameter) => <ParamField key={parameter.name} op={op} step={step} parameter={parameter} flow={flow} />)}
-          </CollapsibleContent>
-        </Collapsible>
-      )}
+      <OpParams op={op} operation={operation} step={step} flow={flow} />
     </div>
+  );
+}
+
+/** What the op does, behind the button beside its name: drawn where this build can draw it. */
+function OpInfo({ op, operation, words, amount }: { readonly op: AugmentOp; readonly operation: AugmentOperation | undefined; readonly words: OpWords; readonly amount: number }): JSX.Element {
+  const facts = opFacts(operation);
+  const body = (
+    <>
+      {words.body}
+      {facts !== undefined && <span className="mt-1 block text-muted-foreground">{facts}</span>}
+    </>
+  );
+  if (!words.known) {
+    return (
+      <InfoTip label={`About ${words.label}`} title={words.title} testId={`augment-${op}-info`}>
+        {body}
+      </InfoTip>
+    );
+  }
+  return (
+    <ArtTip label={`About ${words.label.toLowerCase()}`} title={words.title} art={<OpArt op={op} amount={amount} className="w-full" />} testId={`augment-${op}-info`}>
+      {body}
+    </ArtTip>
+  );
+}
+
+/** The step's drawn parameters, only there while it is on: they open inside the row and shut back into it. */
+function OpParams({ op, operation, step, flow }: { readonly op: AugmentOp; readonly operation: AugmentOperation | undefined; readonly step: DraftAugment | undefined; readonly flow: RecipeFlow }): JSX.Element | null {
+  const shown = (operation?.parameters ?? []).filter((one) => !one.inert);
+  if (shown.length === 0) return null;
+  return (
+    <Collapsible open={step !== undefined} className="col-span-2 col-start-2">
+      <CollapsibleContent className="vs-recipe-reveal overflow-hidden" data-testid={`recipe-${op}-params`}>
+        {step !== undefined && shown.map((parameter) => <ParamField key={parameter.name} op={op} step={step} parameter={parameter} flow={flow} />)}
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
 

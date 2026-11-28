@@ -161,30 +161,29 @@ function Session({ projectId, release, exportTarget, name, editor, onRequestClos
   // Only the opening name decides what loads: a save that renames the recipe is
   // the session's own news, not a reason to start again.
   const opening = useRef(name).current;
-  const context = opening;
 
   if (recipes.isError) {
     return (
-      <Before context={context}>
+      <Before context={opening}>
         <div className="grid place-items-center p-8" data-testid="recipe-dialog-error">
           <ErrorState message={refusalProse(recipes.error)} onRetry={() => void recipes.refetch()} />
         </div>
       </Before>
     );
   }
-  if (recipes.data === undefined || (targets.data === undefined && !targets.isError) || (operations.data === undefined && !operations.isError)) {
+  if (recipes.data === undefined || !settled(targets) || !settled(operations)) {
     return (
-      <Before context={context}>
+      <Before context={opening}>
         <div className="px-4 py-3">
           <LoadingState rows={3} />
         </div>
       </Before>
     );
   }
-  const stored = opening === null ? null : recipes.data.items.find((one) => one.name === opening);
-  if (opening !== null && stored === undefined) {
+  const opened = openedRecipe(opening, recipes.data.items);
+  if (opened === "missing") {
     return (
-      <Before context={context}>
+      <Before context={opening}>
         <div className="grid place-items-center p-8 text-center" data-testid="recipe-dialog-missing">
           <p className="max-w-sm text-sm text-pretty text-muted-foreground">
             This project has no recipe called {opening} any more. It may have been renamed or deleted elsewhere.
@@ -194,30 +193,49 @@ function Session({ projectId, release, exportTarget, name, editor, onRequestClos
     );
   }
   const catalog = targets.data?.items ?? [];
-  // The model the project last exported a recipe with is the likeliest one for a new recipe.
-  const lastTarget = recipes.data.items.map((one) => one.used_by?.target).find((one) => one != null);
   return (
     <Editor
       projectId={projectId}
       release={release}
       exportTarget={exportTarget}
-      opened={stored === undefined || stored === null ? null : { name: stored.name, spec: stored.spec }}
-      seed={opening === null ? catalog.find((one) => one.name === lastTarget) : undefined}
+      opened={opened}
+      seed={opening === null ? lastExportedTarget(recipes.data.items, catalog) : undefined}
       catalog={catalog}
       operations={operations.data ?? []}
-      operationsFailure={
-        operations.isError ? (
-          <div data-testid="recipe-operations-error">
-            <ErrorState message={`${refusalProse(operations.error)} The augmentations cannot be listed; the recipe keeps the ones it has.`} onRetry={() => void operations.refetch()} />
-          </div>
-        ) : undefined
-      }
+      operationsFailure={operationsNotice(operations.isError ? operations.error : null, () => void operations.refetch())}
       notice={targetsNotice(targets.isError ? targets.error : null, catalog.length, () => void targets.refetch())}
       usage={usedBy(opening, recipes.data.items, catalog)}
       editor={editor}
       onRequestClose={onRequestClose}
       onSaved={onSaved}
     />
+  );
+}
+
+/** A read that has answered, with data or with a failure the editor says in place. */
+function settled(query: { readonly data: unknown; readonly isError: boolean }): boolean {
+  return query.data !== undefined || query.isError;
+}
+
+/** The stored recipe the dialog opens, `null` for a new one, or `"missing"` when the name is gone. */
+function openedRecipe(opening: string | null, recipes: readonly PreprocessingRecipe[]): Stored | null | "missing" {
+  if (opening === null) return null;
+  const stored = recipes.find((one) => one.name === opening);
+  return stored === undefined ? "missing" : { name: stored.name, spec: stored.spec };
+}
+
+/** The model the project last exported a recipe with: the likeliest one for a new recipe. */
+function lastExportedTarget(recipes: readonly PreprocessingRecipe[], catalog: readonly ExportTarget[]): ExportTarget | undefined {
+  const last = recipes.map((one) => one.used_by?.target).find((one) => one != null);
+  return catalog.find((one) => one.name === last);
+}
+
+function operationsNotice(failed: unknown, onRetry: () => void): ReactNode {
+  if (failed === null) return undefined;
+  return (
+    <div data-testid="recipe-operations-error">
+      <ErrorState message={`${refusalProse(failed)} The augmentations cannot be listed; the recipe keeps the ones it has.`} onRetry={onRetry} />
+    </div>
   );
 }
 
