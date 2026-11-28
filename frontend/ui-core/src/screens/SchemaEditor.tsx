@@ -110,11 +110,12 @@
  */
 
 import { History as HistoryIcon, Info, Plus, Search, Tags, Trash2, TriangleAlert, X } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState, type JSX, type MutableRefObject, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type JSX, type MutableRefObject, type ReactNode, type RefObject } from "react";
 
 import { asApiError } from "../data/errors";
 import { classBlockers, describeClassCount, refusalProse } from "../data/refusals";
 import { Alert, AlertDescription, AlertTitle, Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle, Kbd, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Tooltip, TooltipContent, TooltipTrigger, cn } from "@robomous/ui-core";
+import { EmptyState } from "../patterns/AsyncStates";
 import { ClassFields, ClassReadout } from "../patterns/ClassFields";
 import { swatchOf } from "../patterns/classFieldsRules";
 import { PAGE_INSET } from "../patterns/ListPage";
@@ -363,6 +364,9 @@ function shownDraft({
   }
   return freshFromActive(projectId, active);
 }
+
+/** The band under the project bar is 3rem: what it leaves of the empty state's spot (`.vs-empty-top`). */
+const EMPTY_UNDER_BAND = { "--vs-empty-offset": "3.8125rem" } as CSSProperties;
 
 export function SchemaEditor({
   projectId,
@@ -1071,6 +1075,7 @@ export function SchemaEditor({
       aria-label="Classes"
       data-testid="schema-editor"
       className={cn("flex min-w-0 flex-col bg-background", FIT, FRAMED_BELOW_LG)}
+      style={EMPTY_UNDER_BAND}
     >
       {/* The section's band: its name and size, and how it is being looked at. */}
       <header className={cn("flex min-h-12 shrink-0 flex-wrap items-center gap-x-2.5 gap-y-2 border-b border-border/70 py-2", PAGE_INSET)}>
@@ -1246,9 +1251,7 @@ export function SchemaEditor({
                 </p>
               </div>
             ) : shownRows.length === 0 ? (
-              <p className={cn("py-6 text-sm text-pretty text-muted-foreground", PAGE_INSET)} data-testid="filter-empty">
-                {emptyLine}
-              </p>
+              <EmptyState size="inline" art="search" data-testid="filter-empty" title={emptyLine} />
             ) : (
               // A published version opens to read, never to edit: its sheet shows
               // the whole class, with no field to change — not a disabled one.
@@ -1272,24 +1275,23 @@ export function SchemaEditor({
               />
             )
           ) : !hasRows ? (
-            <div data-testid="classes-none" className={cn("flex flex-col items-start gap-3 py-6", PAGE_INSET)}>
-              <div className="flex flex-col gap-1">
-                <p className="text-sm font-medium">No classes yet</p>
-                <p className="max-w-prose text-sm text-pretty text-muted-foreground">
-                  A class is a name for what you draw, and the shapes it may be drawn with.
-                </p>
-              </div>
-              <Button ref={addButton} data-testid="add-class" disabled={draftLocked} onClick={addClass}>
-                <Plus data-icon="inline-start" className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
-                New class
-              </Button>
-            </div>
+            <EmptyState
+              place="top"
+              art="classes"
+              data-testid="classes-none"
+              title="No classes yet"
+              description="A class is a name for what you draw, and the shapes it may be drawn with."
+              action={
+                <Button ref={addButton} data-testid="add-class" disabled={draftLocked} onClick={addClass}>
+                  <Plus data-icon="inline-start" className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+                  New class
+                </Button>
+              }
+            />
           ) : (
             <>
               {shownRows.length === 0 ? (
-                <p className={cn("py-6 text-sm text-pretty text-muted-foreground", PAGE_INSET)} data-testid="filter-empty">
-                  {emptyLine}
-                </p>
+                <EmptyState size="inline" art="search" data-testid="filter-empty" title={emptyLine} />
               ) : (
                 <ClassTable
                   rows={shownRows}
@@ -1463,7 +1465,8 @@ const FIT = "lg:h-[calc(100dvh-var(--page-inset-top,0px)-var(--page-inset-bottom
  * a hidden overflow is a scroll container, and the commit bar's sticky slot
  * would stick to it rather than to the window.
  */
-const FRAMED_BELOW_LG = "max-lg:overflow-clip max-lg:rounded-lg max-lg:border max-lg:border-border/70";
+// The frame's top rule is 1px of the empty state's distance to its spot (`.vs-empty-top`).
+const FRAMED_BELOW_LG = "max-lg:overflow-clip max-lg:rounded-lg max-lg:border max-lg:border-border/70 max-lg:[--vs-empty-frame:1px]";
 
 type Lens = "all" | "changed" | "unused";
 

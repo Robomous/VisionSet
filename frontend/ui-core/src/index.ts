@@ -59,7 +59,7 @@ export {
   type LoadingStateProps,
 } from "./patterns/AsyncStates.js";
 // The drawing an empty state carries, for a surface that composes its own.
-export { EmptyArt, type EmptyArtName, type EmptyArtProps } from "./patterns/EmptyArt.js";
+export { EmptyArt, type EmptyArtName, type EmptyArtProps, type EmptyArtSize } from "./patterns/EmptyArt.js";
 
 // The data-surface parts. Four rather than six: `EmptyState` is already
 // above and Chip is `Badge`, so neither is respelled here.

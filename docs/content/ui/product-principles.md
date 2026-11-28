@@ -105,7 +105,7 @@ filtered out.
 
 Where the items of a list are things a person configures so that *something else* becomes
 possible, each item says which abilities it enables, in a user's words, and the list is
-filtered rather than sectioned — one dropdown per dimension the items vary on, each at
+filtered rather than sectioned — one choice per dimension the items vary on, each at
 **All** until somebody chooses, combined so an item is shown only while it answers every
 choice. An item enabling two abilities is one item, not two copies. The Models page is the
 specimen. Four rules make it honest:
@@ -126,7 +126,7 @@ specimen. Four rules make it honest:
   matches*, keeps the count of what it hid, and offers **Clear**. The view's dominant action
   stays in the header.
 
-A text filter crossing such a list narrows what the dropdowns show, and is held to the same
+A text filter crossing such a list narrows what the filters show, and is held to the same
 emptied-result rule.
 
 ## Tabs
@@ -279,7 +279,7 @@ Presentational contracts, all in `ui-core`, all data-only — no fetching, no ro
 | `StatCard` | Muted meta-size label above a large value, tinted surface, no border. Used in grids of 3–4. Optional context line under the value. |
 | `DistributionBar` | One row of a bar chart: swatch · fixed-width label · proportional bar in the class colour · right-aligned count. All bars in one chart share a single max-value scale. |
 | `ClassListRow` | Swatch + name + a `geometry · count` secondary line. Selected = tinted background + 2px left accent rule covering the row's full height. The whole row is the click target and a real `<button>` — except when it carries shape chips, which are press targets and cannot nest inside a button: that row is a `role="group"` with an inner name button, addressed by the same `-name` handle in both markups. A row carrying a refusal never takes the group form, because only the button can be disabled. |
-| `EmptyState` | A drawing + a headline naming the space + one line of body + a verb-first CTA. Never a bare "No items". Not a card: no border and no fill around the state. The drawing is a small stack of the product's own surfaces — cards with a layered shadow, fanned — one per space (projects, images, classes, models, dataset, recipes); a space without its own gets the plain stack, whose front card holds an icon. `compact` draws it at about three quarters, for a pane, a sheet or a form. The cards settle in once, staggered, when the state appears, and spread slightly while the pointer is over the invitation; both are off under reduced motion. The drawing is decoration and hidden from assistive technology. |
+| `EmptyState` | A drawing + a headline naming the space + one line of body + a verb-first CTA. Never a bare "No items". Not a card: no border and no fill around the state. The drawing is a quiet window — three dots, a rule, skeleton lines — with one card raised in front of it and wider than it, holding the thing the space is for, one element of it in Robomous coral (green only for success, red only for an error). One motif per space (projects, images, classes, models, dataset, versions, batches, search, success, error); a space without its own gets the plain motif, whose front card holds an icon. `compact` draws it at four fifths, for a pane, a sheet or a form; `inline`, where a table or a list has no rows (or none matching), draws the front card alone and reads the headline and its line as one sentence. A view's own empty state (`place="top"`) — an empty project's Assets and Classes, an empty Projects or Models page, a search or filter that matches nothing, which takes the grid's place — stands on one spot of the screen, always at the default size: the same box on the same pixels whichever view it is, in the middle of the screen — a typical state (drawing, headline, one line, a button) centred on it, so a longer one grows downward without moving its drawing — and, on a screen too short for that, just under the chrome, with each view's extra chrome subtracted; at every width, since below `lg`, where a project's navigation becomes a tab strip, a list page leaves the strip's room (`.vs-empty-top`, held by `frontend/app/e2e/empty-states.spec.ts`). An empty project's Overview draws its steps on the same spot instead of a drawing (`docs/content/ui.md`, Overview). The drawing settles in piece by piece, once: the window as the stage, the front card rising onto it, the coral piece landing first, and every other piece popping into place by its distance from it, on springs (`patterns/empty/settle.ts`); the words follow in reading order. A table row's state arrives in one step. The front card lifts 2px while the pointer is over the invitation; under reduced motion the drawing and the words only fade. The drawing is decoration and hidden from assistive technology. |
 | `ThumbnailGrid` | Square tiles, 6px gap, small radius. The last tile becomes a `+N` overflow linking onward. Missing thumbnails show a photo icon on a subtle fill — never a broken-image glyph. |
 | Chip | `primitives/badge.tsx`, which already is one. It gains variants; it is not reimplemented. |
 

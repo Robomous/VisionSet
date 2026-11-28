@@ -39,6 +39,8 @@ import { useEffect, useRef, useState, type JSX, type RefObject } from "react";
 import { ImageIcon } from "lucide-react";
 
 import { Button, cn } from "@robomous/ui-core";
+
+import { EmptyState } from "../../patterns/AsyncStates";
 import { DetailPane } from "../../patterns/DetailPane";
 import { WarnTip } from "../../patterns/WarnTip";
 import { assetNoun } from "../../lib/assetNoun";
@@ -263,11 +265,14 @@ function WallGrid({
   if (pending) return <p className="text-sm text-muted-foreground">Loading assets…</p>;
   if (items.length === 0) {
     return (
-      <p className="text-sm text-pretty text-muted-foreground" data-testid="trunk-empty">
-        {release === null
-          ? "Nothing added yet. Completing a batch and adding it to the dataset puts its assets here."
-          : "None of its assets are in the dataset now. Every asset this release froze has since been taken out; the release itself is unchanged."}
-      </p>
+      <EmptyState
+        size="inline"
+        art="dataset"
+        data-testid="trunk-empty"
+        {...(release === null
+          ? { title: "Nothing added yet.", description: "Completing a batch and adding it to the dataset puts its assets here." }
+          : { title: "None of its assets are in the dataset now.", description: "Every asset this release froze has since been taken out; the release itself is unchanged." })}
+      />
     );
   }
   return (

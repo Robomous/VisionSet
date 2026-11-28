@@ -18,11 +18,12 @@
  */
 
 import { TriangleAlert } from "lucide-react";
-import type { CSSProperties, JSX, ReactNode } from "react";
+import type { JSX, ReactNode } from "react";
 
 import { cn, Alert, AlertDescription, AlertTitle, Button, Skeleton } from "@robomous/ui-core";
 
 import { EmptyArt, type EmptyArtName } from "./EmptyArt.js";
+import { STEP, STEPS } from "./empty/steps.js";
 
 export interface LoadingStateProps {
   /** How many placeholder rows. Match the shape being waited for. */
@@ -58,17 +59,29 @@ export interface EmptyStateProps {
   readonly description?: ReactNode;
   /** One primary action, per `DESIGN.md`. Two is a decision, not an empty state. */
   readonly action?: ReactNode;
-  /** The space's own drawing. Without one, the stack's front card holds `icon`. */
+  /** The space's own drawing. Without one, the front card holds `icon`. */
   readonly art?: EmptyArtName;
   readonly icon?: ReactNode;
-  /** `compact` inside a pane, a sheet or a form: a smaller drawing and smaller type. */
-  readonly size?: "default" | "compact";
+  /**
+   * `compact` inside a pane, a sheet or a form: a smaller drawing and smaller
+   * type. `inline` where a table or a list has no rows: the drawing's front
+   * card alone, and the headline and its line read as one sentence.
+   */
+  readonly size?: "default" | "compact" | "inline";
+  /**
+   * `top` for a view's own empty state: one spot on the screen for every view
+   * (`.vs-empty-top` in styles.css) rather than centred in whatever height is
+   * left, so every empty state — none yet, none matching, the next step, on
+   * any section — lands on the same pixels, which do not move with the
+   * window's height. Always the default size.
+   */
+  readonly place?: "middle" | "top";
   readonly className?: string;
+  readonly "data-testid"?: string;
 }
 
-/** Where each line stands in the entrance, after the drawing's cards. */
-function rise(order: number): CSSProperties {
-  return { "--vs-empty-i": order } as CSSProperties;
+function present(node: ReactNode): boolean {
+  return node !== undefined && node !== null && node !== false;
 }
 
 /**
@@ -80,8 +93,11 @@ function rise(order: number): CSSProperties {
  * is that nothing is here yet. In a flex column it takes the room it is given
  * and centres in it; anywhere else it is as tall as its content.
  *
- * The pointer spreads the drawing only while it is over the invitation itself
- * (`.vs-empty`), never the empty page around it.
+ * The pointer lifts the drawing's front card while it is over the invitation
+ * itself (`group/empty`), never the empty page around it. It arrives as one
+ * gesture: the drawing's window, its front card and mark, then the headline,
+ * its line and the action in reading order (`empty/steps.ts`); in a table row
+ * all of it at once.
  */
 export function EmptyState({
   title,
@@ -90,23 +106,43 @@ export function EmptyState({
   art,
   icon,
   size = "default",
+  place = "middle",
   className,
+  "data-testid": testId,
 }: EmptyStateProps): JSX.Element {
+  const drawing = <EmptyArt {...(art === undefined ? {} : { name: art })} icon={icon} size={size} />;
+  if (size === "inline") {
+    return (
+      <div className={cn("flex min-w-0 flex-1 flex-col items-center justify-center px-6 py-8 text-center", className)} data-testid={testId}>
+        <div className={cn("group/empty flex max-w-full flex-col items-center gap-3", STEP)} style={STEPS.inline}>
+          {drawing}
+          <p className="max-w-md text-sm text-pretty text-muted-foreground">
+            <span className="text-foreground">{title}</span>
+            {present(description) && <> {description}</>}
+          </p>
+          {present(action) && action}
+        </div>
+      </div>
+    );
+  }
   const compact = size === "compact";
   return (
-    <div className={cn("flex min-w-0 flex-1 flex-col items-center justify-center text-center", compact ? "px-4 py-6" : "px-6 py-10", className)}>
-      <div className="vs-empty flex max-w-full flex-col items-center">
-        <EmptyArt {...(art === undefined ? {} : { name: art })} icon={icon} compact={compact} />
-        <p className={cn("vs-empty-rise-text font-heading font-semibold tracking-tight text-balance", compact ? "mt-2 text-sm" : "mt-4 text-base")} style={rise(4)}>
+    <div
+      className={cn("flex min-w-0 flex-1 flex-col items-center text-center", place === "top" ? "justify-start" : "justify-center", compact ? "px-4 py-6" : place === "top" ? "vs-empty-top px-6" : "px-6 py-10", className)}
+      data-testid={testId}
+    >
+      <div className="group/empty flex max-w-full flex-col items-center">
+        {drawing}
+        <p className={cn("font-heading font-semibold tracking-tight text-balance", compact ? "mt-3 text-sm" : "mt-6 text-base", STEP)} style={STEPS.title}>
           {title}
         </p>
-        {description !== undefined && (
-          <p className={cn("vs-empty-rise-text mt-1.5 text-pretty text-muted-foreground", compact ? "max-w-xs text-xs/5" : "max-w-sm text-sm/6")} style={rise(5)}>
+        {present(description) && (
+          <p className={cn("mt-1.5 text-pretty text-muted-foreground", compact ? "max-w-xs text-xs/5" : "max-w-sm text-sm/6", STEP)} style={STEPS.line}>
             {description}
           </p>
         )}
-        {action !== undefined && action !== null && action !== false && (
-          <div className="vs-empty-rise-text mt-4" style={rise(6)}>
+        {present(action) && (
+          <div className={cn("mt-4", STEP)} style={STEPS.action}>
             {action}
           </div>
         )}

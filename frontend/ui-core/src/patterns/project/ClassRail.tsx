@@ -27,6 +27,8 @@ import { ArrowUpRight, Tags, TriangleAlert } from "lucide-react";
 import { useState, type JSX, type ReactNode } from "react";
 
 import { Tooltip, TooltipContent, TooltipTrigger, cn } from "@robomous/ui-core";
+
+import { EmptyState } from "../AsyncStates";
 import { formatCount } from "../../lib/format";
 import { ClassShareBar } from "./ClassShareBar";
 
@@ -138,7 +140,7 @@ export function ClassRail({ rows, totalAnnotations, note, onOpen, className }: C
       </header>
 
       {rows.length === 0 ? (
-        <p className="px-4 py-4 text-xs text-pretty text-muted-foreground md:px-6">No classes yet. A class is what an annotation can say a shape is.</p>
+        <EmptyState size="inline" art="classes" title="No classes yet." description="A class is what an annotation can say a shape is." />
       ) : (
         <div className="flex flex-col gap-3 px-4 pt-4 pb-3 md:px-6" onMouseLeave={() => setHover(null)}>
           <ClassShareBar rows={shown} totalAnnotations={totalAnnotations} pointed={hover} onPoint={setHover} emphasis={pinned} className="gap-3" />
