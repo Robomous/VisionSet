@@ -10,7 +10,14 @@ from pathlib import Path
 from typing import Any
 
 import _support
-from bootstrap import DATA_ENV, INSTALL_TIMEOUT, NO_BOOTSTRAP_ENV, PIP_ENV_KEEP, PROXY_ENV
+from bootstrap import (
+    DATA_ENV,
+    INSTALL_TIMEOUT,
+    NO_BOOTSTRAP_ENV,
+    PIP_ENV_KEEP,
+    PROXY_ENV,
+    VALIDATION_TIMEOUT,
+)
 from bundle import (
     CLAUDE_MCP,
     CODEX_MANIFEST,
@@ -22,7 +29,7 @@ from bundle import (
     render,
     stale,
 )
-from discover import OVERRIDE_ENV
+from discover import OVERRIDE_ENV, PROBE_TIMEOUT
 from launch import ALLOW_DESTRUCTIVE_ENV, WORKSPACE_ENV
 
 EXPECTED = (
@@ -140,8 +147,10 @@ class DeclarationTest(unittest.TestCase):
         self.assertNotIn(ALLOW_DESTRUCTIVE_ENV, forwarded)
         self.assertNotIn("PYTHONPATH", forwarded)
 
-    def test_codex_waits_as_long_as_a_first_build_may_take(self) -> None:
-        self.assertEqual(self.server(CODEX_MCP)["startup_timeout_sec"], INSTALL_TIMEOUT)
+    def test_codex_waits_longer_than_every_phase_of_a_first_build(self) -> None:
+        # Discovery (2), interpreter (1), pip --version and config (2), launcher checks (4).
+        phases = INSTALL_TIMEOUT + 2 * VALIDATION_TIMEOUT + 9 * PROBE_TIMEOUT
+        self.assertGreater(self.server(CODEX_MCP)["startup_timeout_sec"], phases)
 
     def test_claude_code_declares_no_timeout_key(self) -> None:
         self.assertEqual(sorted(self.server(CLAUDE_MCP)), ["args", "command"])

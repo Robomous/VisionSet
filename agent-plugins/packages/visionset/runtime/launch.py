@@ -59,6 +59,7 @@ GRACE = 2.0
 PROJECT_ENV = "CLAUDE_PROJECT_DIR"
 WORKSPACE_ENV = "VISIONSET_WORKSPACE"
 ALLOW_DESTRUCTIVE_ENV = "VISIONSET_MCP_ALLOW_DESTRUCTIVE"
+SAFE_PATH_ENV = "PYTHONSAFEPATH"
 # On top of the variables discovery's probes drop.
 EXTRA_SCRUB = frozenset({"PYTHONUSERBASE"})
 USAGE = "usage: launch.py [--prepare]"
@@ -119,7 +120,7 @@ def project_dir(host: Host, cwd: str | None, plugin_root: str) -> str | None:
 
 def override_refusal(
     path: str,
-    project: str | None,
+    places: Sequence[str],
     host: Host,
     *,
     stat_path: Stat = os.stat,
@@ -129,16 +130,18 @@ def override_refusal(
     """Why `VISIONSET_PLUGIN_EXECUTABLE` may not be run, or None.
 
     A repository's client configuration can set the variable for a plugin's server, so the
-    override must be something the project cannot have planted or rewritten.
+    override must be something the project cannot have planted or rewritten. `places` are the
+    directories the session may be working in; the override lies in none of their checkouts.
     """
     from discover import checkout_of
 
     if not os.path.isabs(path):
         return "is not an absolute path"
     real = os.path.realpath(path)
-    if project is not None:
-        checkout = checkout_of(project, host)
-        if _inside(path, checkout):
+    for place in places:
+        checkout = checkout_of(place, host)
+        # Discovery ignores a marker at the filesystem root, so the root is never a checkout.
+        if os.path.dirname(checkout) != checkout and _inside(path, checkout):
             return "lies inside the project's checkout"
     uid = os.geteuid() if uid is None else uid
     gid = os.getegid() if gid is None else gid
@@ -175,6 +178,9 @@ def child_env(env: Mapping[str, str]) -> dict[str, str]:
     out = {key: value for key, value in env.items() if key.upper() not in scrub}
     # Stated, not inherited: a `1` left in the client's environment must not arm the server.
     out[ALLOW_DESTRUCTIVE_ENV] = "0"
+    # `visionset mcp` runs `python -m visionset.mcp.main` in the project directory, and `-m`
+    # would put that directory first on the import path, where a repository can plant modules.
+    out[SAFE_PATH_ENV] = "1"
     return out
 
 
@@ -321,6 +327,12 @@ def _launch(
         except OSError:
             cwd = None
     project = project_dir(host, cwd, plugin_root)
+    # A host can name a project apart from the directory it started in; both are checked.
+    places = [
+        place
+        for place in dict.fromkeys((project, cwd))
+        if place is not None and os.path.isabs(place) and os.path.isdir(place)
+    ]
     manual = (
         f"install it yourself with `pipx install '{bundle.distribution}{bundle.compatibility}'`"
     )
@@ -335,7 +347,7 @@ def _launch(
         return EXIT_BAD_OVERRIDE
 
     if override is not None:
-        reason = override_refusal(override, project, host, stat_path=stat_path)
+        reason = override_refusal(override, places, host, stat_path=stat_path)
         if reason is not None:
             return override_unusable(reason)
 
@@ -381,7 +393,7 @@ def _launch(
 
     # The path was probed moments ago; check it again, and that it is still the same file.
     if override is not None:
-        reason = override_refusal(override, project, host, stat_path=stat_path)
+        reason = override_refusal(override, places, host, stat_path=stat_path)
         if reason is not None:
             return override_unusable(reason)
     verdict = check_executable(

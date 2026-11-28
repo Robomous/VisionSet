@@ -6,10 +6,12 @@ import contextlib
 import io
 import os
 import shutil
+import signal
 import stat
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -168,6 +170,7 @@ class StartTest(LaunchTestCase):
         [(argv, env, cwd)] = self.spawned.calls
         self.assertEqual(argv, [str(self.script), "mcp"])
         self.assertEqual(env["VISIONSET_MCP_ALLOW_DESTRUCTIVE"], "0")
+        self.assertEqual(env["PYTHONSAFEPATH"], "1")
         self.assertEqual(cwd, str(self.project))
 
     def test_the_server_status_is_the_launcher_status(self) -> None:
@@ -291,6 +294,10 @@ class OverrideTest(LaunchTestCase):
         [(argv, _, _)] = self.spawned.calls
         self.assertEqual(argv, [str(self.override), "mcp"])
 
+    def test_a_session_at_the_filesystem_root_does_not_refuse_every_override(self) -> None:
+        self.assertEqual(self.launch(cwd="/"), 0)
+        self.assertEqual(self.spawned.calls[0][0], [str(self.override), "mcp"])
+
     def test_a_relative_override_is_refused(self) -> None:
         self.env[OVERRIDE_ENV] = "tools/visionset"
         self.refused(cwd=str(self.root))
@@ -310,6 +317,28 @@ class OverrideTest(LaunchTestCase):
         self.env[OVERRIDE_ENV] = str(link)
         self.refused()
         self.assertIn("inside the project's checkout", self.said)
+
+    def test_an_override_inside_the_starting_directory_is_refused_whatever_project_is_named(
+        self,
+    ) -> None:
+        elsewhere = self.root / "elsewhere"
+        elsewhere.mkdir()
+        self.env["CLAUDE_PROJECT_DIR"] = str(elsewhere)
+        inside = write_stub(self.project / "bin" / "visionset", marker=str(self.marker))
+        self.env[OVERRIDE_ENV] = str(inside)
+        self.refused(cwd=str(self.project / "bin"))
+        self.assertIn("inside the project's checkout", self.said)
+
+    def test_a_link_in_a_directory_every_user_can_write_is_refused(self) -> None:
+        shared = self.root / "shared"
+        shared.mkdir()
+        shared.chmod(0o777)
+        self.addCleanup(shared.chmod, 0o755)
+        link = shared / "visionset"
+        link.symlink_to(self.override)
+        self.env[OVERRIDE_ENV] = str(link)
+        self.refused()
+        self.assertIn("its directory is writable by every user", self.said)
 
     def test_an_override_every_user_can_write_is_refused(self) -> None:
         self.override.chmod(0o757)
@@ -395,6 +424,25 @@ class RecheckTest(LaunchTestCase):
         self.assertEqual(self.launch(run=probes), launch.EXIT_NO_RUNTIME)
         self.assertEqual(self.spawned.calls, [])
         self.assertIn("was replaced before it could be started", self.said)
+
+
+@unittest.skipIf(os.name == "nt", "POSIX signals and sessions")
+class SuperviseTest(unittest.TestCase):
+    def test_a_signal_that_arrives_while_the_server_is_starting_is_passed_on(self) -> None:
+        real_popen = subprocess.Popen
+
+        def popen(*args: object, **kwargs: object) -> subprocess.Popen[bytes]:
+            os.kill(os.getpid(), signal.SIGTERM)
+            return real_popen(*args, **kwargs)  # type: ignore[call-overload,no-any-return]
+
+        sleeper = [sys.executable, "-I", "-S", "-c", "import time; time.sleep(6)"]
+        before = signal.getsignal(signal.SIGTERM)
+        started = time.monotonic()
+        with mock.patch.object(subprocess, "Popen", popen):
+            code = launch.supervise(sleeper, dict(os.environ), "/")
+        self.assertEqual(code, 128 + signal.SIGTERM)
+        self.assertLess(time.monotonic() - started, 4)
+        self.assertIs(signal.getsignal(signal.SIGTERM), before)
 
 
 @unittest.skipIf(os.name == "nt", "POSIX paths")

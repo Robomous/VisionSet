@@ -8,7 +8,9 @@ holds the committed bytes to what this module produces.
 from __future__ import annotations
 
 import json
+import math
 import re
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -17,6 +19,12 @@ REPO = Path(__file__).resolve().parents[2]
 METADATA = REPO / "agent-plugins" / "metadata.json"
 PLUGIN_ROOT = REPO / "agent-plugins" / "packages" / "visionset"
 VERSION_FILE = REPO / "VERSION"
+
+# The runtime's own timeouts bound the Codex startup timeout below.
+if str(PLUGIN_ROOT / "runtime") not in sys.path:
+    sys.path.insert(0, str(PLUGIN_ROOT / "runtime"))
+from bootstrap import INSTALL_TIMEOUT, VALIDATION_TIMEOUT  # noqa: E402
+from discover import PROBE_TIMEOUT  # noqa: E402
 
 CLAUDE_MANIFEST = ".claude-plugin/plugin.json"
 CODEX_MANIFEST = ".codex-plugin/plugin.json"
@@ -65,9 +73,6 @@ CODEX_ENV_VARS = (
     "PIP_DEFAULT_TIMEOUT",
     "PIP_USE_FEATURE",
 )
-# Bootstrap's install deadline, so Codex does not give up on a first start sooner than the
-# build itself would. Claude Code has no such key; its users set MCP_TIMEOUT.
-CODEX_STARTUP_TIMEOUT_SEC = 900
 
 # The compatibility range is a PEP 440 specifier rendered from VERSION. While the project is
 # 0.0.x it is exactly the current version; widening it is a change to the architecture
@@ -81,6 +86,28 @@ _PEP440 = re.compile(r"^(\d+\.\d+\.\d+)(?:\.?(dev|a|b|rc)(\d+))?$")
 _PRERELEASE = {"a": "alpha", "b": "beta", "rc": "rc", "dev": "dev"}
 
 _FIELDS = ("name", "description", "license", "repository", "publisher", "compatibility")
+
+
+def codex_startup_timeout() -> int:
+    """How long Codex waits for a first start, from the bounds of every phase of one.
+
+    Codex kills a server that misses it with no signal the launcher can catch, which would
+    orphan a running pip, so it must outlast an uncontended cold start: discovery's two probes,
+    the interpreter probe, the install deadline (venv and pip, with its retry), `pip --version`
+    and `pip config list`, the two validation probes, then the launcher's check of the new
+    runtime and its re-check. Rounded up to whole five-minute steps. Waiting on another
+    start's lock is not covered. Claude Code has no such key; its users set MCP_TIMEOUT.
+    """
+    phases = (
+        2 * PROBE_TIMEOUT
+        + PROBE_TIMEOUT
+        + INSTALL_TIMEOUT
+        + 2 * PROBE_TIMEOUT
+        + 2 * VALIDATION_TIMEOUT
+        + 4 * PROBE_TIMEOUT
+    )
+    step = 300
+    return int(math.ceil(phases / step) * step)
 
 
 class BundleError(ValueError):
@@ -166,7 +193,7 @@ def render(metadata: Metadata, pep440: str) -> dict[str, str]:
         "args": [*INTERPRETER_FLAGS, f"./{LAUNCHER}"],
         "cwd": ".",
         "env_vars": list(CODEX_ENV_VARS),
-        "startup_timeout_sec": CODEX_STARTUP_TIMEOUT_SEC,
+        "startup_timeout_sec": codex_startup_timeout(),
     }
     runtime = {
         "distribution": DISTRIBUTION,

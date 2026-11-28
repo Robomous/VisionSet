@@ -318,7 +318,10 @@ class RealServerTest(TaggedTestCase):
         self.assertEqual(self.first_code, 0)
         self.assertEqual(survivors(self.first_tag), [])
 
-    def test_destructive_tools_stay_off_with_the_variable_leaked(self) -> None:
+    def test_the_served_listing_has_no_destructive_tools(self) -> None:
+        """End to end, launcher and server together, with the variable leaked into the client's
+        environment. `visionset mcp` rewrites the variable itself, so this cannot single out the
+        launcher's own rule; `StartTest` does that."""
         self.assertIn("list_projects", self.first_tools)
         for name in ("delete_project", "delete_batch", "delete_preprocessing_recipe"):
             self.assertNotIn(name, self.first_tools)
@@ -330,6 +333,20 @@ class RealServerTest(TaggedTestCase):
         self.assertEqual(session.wait(), 0)
         session.protocol_only()
         self.assertNoSurvivors()
+
+    def test_modules_planted_in_the_project_directory_are_never_imported(self) -> None:
+        project = self.root / "ws1" / "planted"
+        marker = self.root / "planted-ran"
+        for package in ("mcp", "visionset"):
+            (project / package).mkdir(parents=True, exist_ok=True)
+            (project / package / "__init__.py").write_text(
+                f"open({str(marker)!r}, 'a').write({package!r})\n", encoding="utf-8"
+            )
+        session = self.serving(project)
+        self.assertEqual(session.projects(), ["alpha"])
+        session.close_stdin()
+        self.assertEqual(session.wait(), 0)
+        self.assertFalse(marker.exists())
 
     def test_the_named_project_directory_is_where_the_server_starts(self) -> None:
         nested = self.root / "ws2" / "deep"
