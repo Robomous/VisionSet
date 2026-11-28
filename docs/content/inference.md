@@ -899,19 +899,23 @@ downloaded declares no ability yet, because what a model answers is read out of 
 The status bar says how many connections there are - *2 of 4 models* while a filter narrows them
 - how many of those are ready, and how many are not set up.
 
-At the end of the toolbar, right beside **New**, sit dropdown filters, one per dimension the workspace varies on - **Origin**,
-**Ability**, **Runs** (local or HTTP), **State** (ready or not set up) - each a pill reading its
-name and its value, at **All** until somebody chooses, and combined: a row is shown only while it
-answers every chosen value. A filter offers only the values on the page, named in a person's
+At the end of the toolbar, before a hairline and **New**, sit the band's tools as quiet icons
+(`DESIGN.md`, *Band tools*). **Filter** opens a searchable menu of the dimensions the workspace
+varies on - **Origin**, **Ability**, **Runs** (local or HTTP), **State** (ready or not set up) -
+each with its column's icon and, once chosen, its value; choosing one lists its values in the same
+menu, at **All** until somebody chooses, and a choice returns to the dimensions so they combine: a
+row is shown only while it answers every chosen value, and the icon counts how many are chosen. A filter offers only the values on the page, named in a person's
 words where this build knows them and printed raw where it does not; and a dimension on which
-every connection agrees is not offered at all, because a dropdown whose every choice shows the
+every connection agrees is not offered at all, because a choice that shows the
 same rows is a control in a useless state - a workspace with one connection shows no filter, and
 one whose connections differ only in ability shows exactly one. A connection that has declared no
-ability answers **All** only. While anything is chosen a **Clear** control, ahead of the filters, puts every filter back
+ability answers **All** only. While anything is chosen the menu ends with **Clear**, which puts every filter back,
 and the status bar says how many rows the choice left of how many there are; an empty result says
-*nothing here matches the filter* in the grid and invites nothing, because every choice on offer
-is one some row answers, so what left nothing is the combination. Above twenty connections the
-toolbar also grows a text filter, which matches a name substring.
+*nothing here matches the filter* in the grid's place - where *Connect a model* stands, 4rem under
+the toolbar - with **Clear filters** under it, and invites nothing else,
+because every choice on offer is one some row answers, so what left nothing is the combination.
+Above twenty connections the toolbar also grows a search, an icon that unfolds into a field, which
+matches a name substring.
 
 **A row is read; its sheet is where a model is managed.** The row's State cell is the state's
 word or, while a download or a check runs, the run itself - its name, its amounts and a bar - at

@@ -409,11 +409,18 @@ it("shows the model and its revision the way a person reads them", async () => {
   expect(reference.firstElementChild?.textContent).toBe(` @ ${SAM_BASE_PLUS_COMMIT}`);
 });
 
+/** Unfold the band's search from its icon, and type into the field it becomes. */
+async function search(text: string): Promise<void> {
+  await userEvent.click(await screen.findByTestId("connection-filter-open"));
+  await userEvent.type(screen.getByTestId("connection-filter"), text);
+}
+
 it("carries no filter until a list could be long enough to need one", async () => {
   listing([connection()]);
   renderModels();
   await screen.findByTestId("models-grid");
   expect(screen.queryByTestId("connection-filter")).toBeNull();
+  expect(screen.queryByTestId("connection-filter-open")).toBeNull();
 });
 
 it("filters by name and keeps saying how many it hid", async () => {
@@ -422,7 +429,7 @@ it("filters by name and keeps saying how many it hid", async () => {
   );
   listing(many);
   renderModels();
-  await userEvent.type(await screen.findByTestId("connection-filter"), "need");
+  await search("need");
   expect(screen.getByTestId("table-pager-range").textContent).toBe("1 model · filtered from 24");
   expect(screen.getByTestId("connection-needle")).not.toBeNull();
 });
@@ -446,7 +453,7 @@ it("pages the list 25 to a page from a footer, and starts over when a filter nar
   await userEvent.click(screen.getByTestId("table-pager-last"));
   expect(screen.getByTestId("models-grid").querySelectorAll("tbody > tr")).toHaveLength(10);
 
-  await userEvent.type(screen.getByTestId("connection-filter"), "m-1");
+  await search("m-1");
   expect(screen.getByTestId("table-pager-page").textContent).toBe("Page 1 of 1");
   expect(screen.getByTestId("table-pager-range").textContent).toBe("1–10 of 10 models · filtered from 60");
 });
@@ -455,7 +462,12 @@ it("names the search box for what it filters", async () => {
   listing(Array.from({ length: 24 }, (_, index) => connection({ id: `id-${index}`, name: `hay-${index}` })));
   renderModels();
 
-  const filter = await screen.findByRole("searchbox", { name: "Filter connections" });
+  // Folded, it is an icon named for what it filters; a press unfolds the field, named the same.
+  const icon = await screen.findByRole("button", { name: "Filter models by name" });
+  expect(icon).toBe(screen.getByTestId("connection-filter-open"));
+  expect(screen.queryByTestId("connection-filter")).toBeNull();
+  await userEvent.click(icon);
+  const filter = await screen.findByRole("searchbox", { name: "Filter models by name" });
   expect(filter).toBe(screen.getByTestId("connection-filter"));
   expect(within(screen.getByTestId("model-filters")).getByTestId("connection-filter")).toBe(filter);
 });
@@ -568,19 +580,17 @@ it("counts what the filter left, of everything, in the footer", async () => {
   expect(screen.queryByTestId("models-grid-totals")).toBeNull();
 });
 
-it("says nothing matches in a row of the table, not outside it", async () => {
+it("says nothing matches where the grid was, the spot an empty list takes", async () => {
   const many = Array.from({ length: 24 }, (_, index) =>
     connection({ id: `id-${index}`, name: `hay-${index}`, setup_state: "ready", allowed_actions: ["update", "delete"] }),
   );
   listing(many);
   renderModels();
-  await userEvent.type(await screen.findByTestId("connection-filter"), "zzz");
+  await search("zzz");
 
   const none = await screen.findByTestId("filtered-out");
-  expect(none.tagName).toBe("TD");
-  expect(screen.getByTestId("models-grid").contains(none)).toBe(true);
-  // It spans the grid, whatever the number of columns.
-  expect(none.getAttribute("colspan")).toBe("6");
+  expect(screen.queryByTestId("models-grid")).toBeNull();
+  expect(none.querySelector("[data-art]")?.getAttribute("data-art")).toBe("search");
   expect(screen.getByTestId("table-pager-range").textContent).toBe("No models match");
   // Nothing shown, so nothing to call ready or waiting.
   expect(screen.queryByTestId("models-ready")).toBeNull();
@@ -1023,9 +1033,21 @@ it("opens an edit on its first field rather than an info button, so one Escape c
 
 // --- the filters -----------------------------------------------------------------
 
-/** Open one filter dropdown and pick the option whose label matches. */
+/** Open the band's Filter menu, unless it is already open. */
+async function openFilterMenu(): Promise<void> {
+  if (screen.queryByTestId("model-filter-menu-panel") === null) await userEvent.click(screen.getByTestId("model-filter-menu"));
+  await screen.findByTestId("model-filter-menu-panel");
+}
+
+/**
+ * Open the Filter menu, step into one property and pick the value whose label
+ * matches. With several properties a choice returns to the list of them; with one
+ * the menu opens on its values and closes.
+ */
 async function choose(filter: string, option: string | RegExp): Promise<void> {
-  await userEvent.click(screen.getByTestId(filter));
+  await openFilterMenu();
+  const property = screen.queryByTestId(filter);
+  if (property !== null) await userEvent.click(property);
   await userEvent.click(await screen.findByRole("option", { name: option }));
 }
 
@@ -1050,10 +1072,10 @@ function varied(): Connection[] {
   ];
 }
 
-it("offers no dropdown while there is nothing to choose", async () => {
+it("offers no filter while there is nothing to choose", async () => {
   // One connection: one origin, one ability at most, one kind, one state. A
-  // dropdown whose every choice shows the same card is a control in a useless
-  // state, so none is on screen — and neither is the row they would sit in.
+  // filter whose every choice shows the same card is a control in a useless
+  // state, so none is on screen — and neither is the row it would sit in.
   listing([connection()]);
   renderModels();
   await screen.findByTestId("models-grid");
@@ -1062,40 +1084,48 @@ it("offers no dropdown while there is nothing to choose", async () => {
   expect(screen.getAllByRole("combobox").map((one) => one.getAttribute("aria-label"))).toEqual(["Rows per page"]);
 });
 
-it("offers a dropdown per dimension with a choice to make, each at All, in the page's order", async () => {
+it("offers a property per dimension with a choice to make, each at All, in the page's order", async () => {
   listing(varied());
   renderModels();
   const filters = await screen.findByTestId("model-filters");
-  const triggers = within(filters).getAllByRole("combobox");
-  // Each pill reads its dimension and then its choice, and is named by the
-  // dimension alone — through the label that is there for a screen reader.
-  expect(triggers.map((trigger) => trigger.textContent)).toEqual(["OriginAll", "AbilityAll", "RunsAll", "StateAll"]);
-  expect(triggers.map((trigger) => trigger.getAttribute("data-testid"))).toEqual([
+  // One Filter tool, named for what it does, with nothing applied: no count.
+  const trigger = within(filters).getByTestId("model-filter-menu");
+  expect(trigger.getAttribute("aria-label")).toBe("Filter");
+  expect(screen.queryByTestId("tool-count")).toBeNull();
+  await userEvent.click(trigger);
+  const properties = await screen.findAllByRole("option");
+  // Each property reads its dimension — and, once chosen, its value, which none is yet.
+  expect(properties.map((property) => property.textContent)).toEqual(["Origin", "Ability", "Runs", "State"]);
+  expect(properties.map((property) => property.getAttribute("data-testid"))).toEqual([
     "filter-origin",
     "filter-capability",
     "filter-kind",
     "filter-state",
   ]);
-  for (const name of ["Origin", "Ability", "Runs", "State"]) {
-    expect(within(filters).getByRole("combobox", { name })).not.toBeNull();
-  }
   // Nothing narrowed, so nothing to clear, and the footer says how many there
   // are rather than how many were filtered from.
+  expect(screen.queryByTestId("model-filter-menu-clear")).toBeNull();
   expect(screen.queryByTestId("clear-filters")).toBeNull();
   expect(screen.queryByTestId("filter-count")).toBeNull();
   expect(screen.getByTestId("table-pager-range").textContent).toBe("1–4 of 4 models");
 });
 
 it("offers only the dimensions the workspace varies on", async () => {
-  // Two abilities, everything else alike: one dropdown, and it is Ability.
+  // Two abilities, everything else alike: one property, and it is Ability — so
+  // the menu opens straight on its values rather than on a list of one.
   listing([
     connection({ id: "a", name: "suggest", setup_state: "ready", capabilities: ["point_suggest"] }),
     connection({ id: "b", name: "detect", setup_state: "ready", capabilities: ["text_detect"] }),
   ]);
   renderModels();
-  const filters = await screen.findByTestId("model-filters");
-  expect(within(filters).getAllByRole("combobox")).toHaveLength(1);
-  expect(screen.getByTestId("filter-capability")).not.toBeNull();
+  await screen.findByTestId("model-filters");
+  await openFilterMenu();
+  expect(screen.getByTestId("filter-capability-all")).not.toBeNull();
+  expect(screen.getByTestId("filter-capability-point_suggest")).not.toBeNull();
+  expect(screen.getByTestId("filter-capability-text_detect")).not.toBeNull();
+  // No list of properties to step through, and no way back to one.
+  expect(screen.queryByTestId("filter-capability")).toBeNull();
+  expect(screen.queryByTestId("model-filter-menu-back")).toBeNull();
   expect(screen.queryByTestId("filter-origin")).toBeNull();
   expect(screen.queryByTestId("filter-kind")).toBeNull();
   expect(screen.queryByTestId("filter-state")).toBeNull();
@@ -1104,6 +1134,7 @@ it("offers only the dimensions the workspace varies on", async () => {
 it("lists only the values on the page, named in a person's words", async () => {
   listing(varied());
   renderModels();
+  await userEvent.click(await screen.findByTestId("model-filter-menu"));
   await userEvent.click(await screen.findByTestId("filter-capability"));
   expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([
     "All",
@@ -1111,7 +1142,8 @@ it("lists only the values on the page, named in a person's words", async () => {
     "Text prompts",
   ]);
   await userEvent.keyboard("{Escape}");
-  await userEvent.click(screen.getByTestId("filter-origin"));
+  await userEvent.click(screen.getByTestId("model-filter-menu"));
+  await userEvent.click(await screen.findByTestId("filter-origin"));
   // Robomous is a name this build knows and nothing on the page carries: not offered.
   expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([
     "All",
@@ -1129,8 +1161,11 @@ it("narrows the grid to the ability chosen, and All brings everything back", asy
   expect(screen.getAllByTestId(cards)).toHaveLength(4);
 
   await choose("filter-capability", "Point prompts");
+  // The property now carries its value, and the tool says one filter applies.
   expect(screen.getByTestId("filter-capability").textContent).toBe("AbilityPoint prompts");
   expect(screen.getByTestId("filter-capability").getAttribute("data-chosen")).toBe("true");
+  expect(screen.getByTestId("tool-count").textContent).toBe("1");
+  expect(screen.getByTestId("model-filter-menu").getAttribute("aria-label")).toBe("Filter, 1 applied");
   expect(screen.getByTestId("connection-suggest")).not.toBeNull();
   expect(screen.queryByTestId("connection-detect")).toBeNull();
   // A connection that has declared nothing answers All and no other choice.
@@ -1142,7 +1177,7 @@ it("narrows the grid to the ability chosen, and All brings everything back", asy
   expect(screen.getAllByTestId(cards)).toHaveLength(4);
 });
 
-it("combines the dropdowns, and Clear puts every one back to All", async () => {
+it("combines the filters, and Clear puts every one back to All", async () => {
   listing(varied());
   renderModels();
   await screen.findByTestId("models-grid");
@@ -1158,12 +1193,30 @@ it("combines the dropdowns, and Clear puts every one back to All", async () => {
   // No endpoint is waiting for weights: the combination, not any one choice,
   // is what left nothing — and every choice on offer is one some card answers,
   // so an empty result is only ever the combination.
-  expect(screen.getByTestId("filtered-out").textContent).toBe("Nothing here matches the filter.");
+  expect(screen.getByTestId("filtered-out").textContent).toContain("Nothing here matches the filter.");
   expect(screen.getByTestId("table-pager-range").textContent).toBe("No models match");
+  expect(screen.getByTestId("tool-count").textContent).toBe("3");
 
+  // The empty row says the way out, since the filters are folded into the bar's menu.
   await userEvent.click(screen.getByTestId("clear-filters"));
   expect(screen.getAllByTestId(cards)).toHaveLength(4);
   expect(screen.queryByTestId("clear-filters")).toBeNull();
+  expect(screen.queryByTestId("tool-count")).toBeNull();
+});
+
+it("clears every filter from the menu's own Clear, as well as from the empty row", async () => {
+  listing(varied());
+  renderModels();
+  await screen.findByTestId("models-grid");
+  const cards = /^connection-(suggest|detect|fresh|remote)$/;
+
+  await choose("filter-capability", "Text prompts");
+  await choose("filter-kind", "HTTP");
+  expect(screen.getAllByTestId(cards)).toHaveLength(1);
+
+  await userEvent.click(screen.getByTestId("model-filter-menu-clear"));
+  expect(screen.getAllByTestId(cards)).toHaveLength(4);
+  expect(screen.queryByTestId("tool-count")).toBeNull();
 });
 
 it("keeps a connection that has declared nothing on the page, and its remedy one press away", async () => {
@@ -1191,8 +1244,9 @@ it("offers an ability this build has no name for, from the value itself", async 
   ]);
   renderModels();
   await screen.findByTestId("models-grid");
-  await userEvent.click(screen.getByTestId("filter-capability"));
-  const generic = await screen.findByRole("option", { name: "depth_estimate" });
+  await openFilterMenu();
+  const generic = await screen.findByTestId("filter-capability-depth_estimate");
+  expect(generic.textContent).toBe("depth_estimate");
   expect(generic.dataset.known).toBe("false");
   await userEvent.click(generic);
   expect(screen.getByTestId("connection-sam2-local")).not.toBeNull();
@@ -1210,11 +1264,11 @@ it("says nothing matches rather than inviting mid-filter", async () => {
   );
   listing(many);
   renderModels();
-  await userEvent.type(await screen.findByTestId("connection-filter"), "need");
+  await search("need");
   // `needle` is index 3: a point-prompt model. Text prompts leaves nothing.
   await choose("filter-capability", "Text prompts");
 
-  expect(screen.getByTestId("filtered-out").textContent).toBe("Nothing here matches the filter.");
+  expect(screen.getByTestId("filtered-out").textContent).toContain("Nothing here matches the filter.");
   // And the footer says both filters left none.
   expect(screen.getByTestId("table-pager-range").textContent).toBe("No models match");
 });
@@ -1251,12 +1305,19 @@ it("falls back to All when the value chosen stops being declared", async () => {
   await choose("filter-capability", "depth_estimate");
   expect(screen.getByTestId("connection-remote-seg")).not.toBeNull();
   expect(screen.queryByTestId("connection-other")).toBeNull();
+  // Put the menu away: the sheet is opened over the page, not over a popover.
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByTestId("model-filter-menu-panel")).toBeNull());
 
   await openSheet("remote-seg");
   await userEvent.click(await screen.findByTestId("action-test-endpoint"));
-  // Both now answer point prompts: one ability, so the dropdown itself is gone,
-  // and the choice it held reads as All.
-  await waitFor(() => expect(screen.queryByTestId("filter-capability")).toBeNull());
+  // Both now answer point prompts: one ability, so the property itself is gone
+  // from the menu, and the choice it held reads as All — nothing applies.
+  await waitFor(() => expect(screen.queryByTestId("tool-count")).toBeNull());
+  // The sheet holds the page inert while it is open; put it away to look at the menu.
+  await closeSheet();
+  await openFilterMenu();
+  expect(screen.queryByTestId("filter-capability")).toBeNull();
   expect(screen.getByTestId("connection-remote-seg")).not.toBeNull();
   expect(screen.getByTestId("connection-other")).not.toBeNull();
 });

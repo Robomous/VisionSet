@@ -7,7 +7,7 @@
  *
  * Each row's name is a real button, so `Tab` reaches the table and a screen
  * reader announces a row as an action. `J`/`K` or `↓`/`↑` move between rows,
- * `Enter` opens the focused one, and `/` focuses the filter from anywhere on
+ * `Enter` opens the focused one, and `/` opens the name filter from anywhere on
  * the page. Nothing here animates: moving through rows is the most frequent
  * thing on the page, and it answers instantly.
  *
@@ -37,6 +37,8 @@ import { CircleCheckBig, CircleDashed, FolderOpen, Users } from "lucide-react";
 import { useMemo, useRef, useState, type JSX, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 
 import { cn } from "@robomous/ui-core";
+
+import { EmptyState } from "../AsyncStates";
 import type { Modality } from "../../lib/assetNoun";
 import { formatCount } from "../../lib/format";
 import { initials, lensAdmits, phaseState, rowNoun, type BatchPhase, type Lens } from "./batchRowModel";
@@ -48,7 +50,7 @@ import { usePagination, type Pagination } from "../pagination";
 import { TableFooter } from "../TablePager";
 import { ProgressReadout } from "../ProgressRing";
 import { BatchesBand } from "./BatchesBand";
-import { nextRowId, useSlashFocus } from "./rowKeys";
+import { nextRowId } from "./rowKeys";
 
 /** The wire's split of a batch's or a job's assets by annotation state. */
 export interface LabelCounts {
@@ -147,12 +149,10 @@ export interface BatchTableProps {
 
 export function BatchTable({ rows, view, openId, onOpen, actions, tools, note, emptyAction, bandActions, className }: BatchTableProps): JSX.Element {
   const { lens, setLens, query, setQuery, shown, pagination } = view;
-  const filter = useRef<HTMLInputElement>(null);
   const frame = useRef<HTMLDivElement>(null);
   const rowButtons = useRef(new Map<string, HTMLButtonElement>());
 
 
-  useSlashFocus(filter);
 
   function onTableKey(event: KeyboardEvent<HTMLDivElement>): void {
     const next = nextRowId(event, pagination.slice);
@@ -174,19 +174,22 @@ export function BatchTable({ rows, view, openId, onOpen, actions, tools, note, e
         rows={rows.length}
         shown={shown.length}
         {...{ lens, setLens, query, setQuery, tools }}
-        filterRef={filter}
         actions={bandActions}
       />
 
       {note}
 
       {rows.length === 0 ? (
-        <Empty data-testid="batches-none">
-          No batches yet. Adding images creates the first one, as a draft you look over before anyone labels it.
-          {emptyAction}
-        </Empty>
+        <EmptyState
+          size="inline"
+          art="batches"
+          data-testid="batches-none"
+          title="No batches yet."
+          description="Adding images creates the first one, as a draft you look over before anyone labels it."
+          action={emptyAction}
+        />
       ) : shown.length === 0 ? (
-        <Empty>{query.trim() === "" ? "No batch in this view." : `No batch matches “${query.trim()}”.`}</Empty>
+        <EmptyState size="inline" art="search" title={query.trim() === "" ? "No batch in this view." : `No batch matches “${query.trim()}”.`} />
       ) : (
         // Fills the section and scrolls inside it; the header row stays on top
         // on the page's own surface, so rows never show through it. Below the
@@ -251,14 +254,6 @@ const COLUMNS: readonly ListColumn[] = [
   { key: "jobs", width: "w-32" },
   { key: "menu", width: "w-14" },
 ];
-
-function Empty({ children, "data-testid": testId }: { readonly children: ReactNode; readonly "data-testid"?: string }): JSX.Element {
-  return (
-    <div className="flex flex-col items-start gap-3 px-4 py-6 text-sm text-pretty text-muted-foreground md:px-6" data-testid={testId}>
-      {children}
-    </div>
-  );
-}
 
 function Row({
   row,

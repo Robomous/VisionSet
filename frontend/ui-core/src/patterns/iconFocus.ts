@@ -42,3 +42,11 @@ export function focusQuietly(target: HTMLElement): void {
 export function quietUnlessVisible(event: FocusEvent<HTMLElement>): void {
   if (quiet) event.preventDefault();
 }
+
+/**
+ * Whether the person's last input was a key rather than a pointer — for motion
+ * that answers a press but not a key, which is done too often to animate.
+ */
+export function lastInputWasKey(): boolean {
+  return byKeyboard;
+}
