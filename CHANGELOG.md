@@ -61,13 +61,16 @@ nothing was being distributed. This is the first version that is.
   imported by the server. The server starts in the project directory (`CLAUDE_PROJECT_DIR` or the
   working directory), never in the plugin's own; under Codex, which names no project, a missing `VISIONSET_WORKSPACE`
   is reported on stderr. No project is trusted, and `VISIONSET_PLUGIN_EXECUTABLE` is refused unless it is absolute,
-  outside the checkout of both the named project and the starting directory, a regular executable file, and, with
-  every directory above it that is not sticky, owned by the user or root and writable by no one else but the user's
-  primary group. Windows and Python older than 3.11 are refused. `--prepare`
+  outside the checkout of both the named project and the starting directory, and a regular executable file. It, every
+  directory above it and every link on the way must be owned by the user or root and carry no POSIX access list; none
+  may be writable by every user or by a group any other account belongs to, except that a directory with the sticky
+  bit (`/tmp`) may be writable by others while its owner is still checked. Refusals are redacted. Windows and Python
+  older than 3.11 are refused. `--prepare`
   builds the runtime without starting a server. The Codex declaration forwards the variables the plugin reads through
   `env_vars`. A start waits at most 300 s for another start's build (`LOCK_TIMEOUT`) and gives up, stopping its pip,
-  at a deadline derived from the runtime's own bounds (1410 s); Codex is told to wait 1500 s, derived from the same
-  deadline. `launch.py` is a prelude any Python 3 parses, so an older interpreter is refused in one line. Claude Code 2.1.332 and Codex CLI 0.172.0 each launched it and
+  at a deadline derived from the runtime's own bounds (2010 s); Codex is told to wait 2100 s, derived from the same
+  deadline. `launch.py` is a prelude that parses on any Python 3, so Python 3.4 to 3.10 is refused in one line (3.0 to
+  3.3 stop earlier, at the declarations' `-I` flag), and it finds its siblings through a symbolic link. Claude Code 2.1.332 and Codex CLI 0.172.0 each launched it and
   listed its tools on Linux (#1259).
 - **The agent plugin can build its own runtime.** When discovery finds no compatible `visionset`,
   `agent-plugins/packages/visionset/runtime/bootstrap.py` creates a private virtual environment under the plugin's

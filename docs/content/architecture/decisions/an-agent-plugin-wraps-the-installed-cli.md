@@ -337,8 +337,9 @@ x86_64, with a stub server that logged its environment, working directory and si
   `PYTHONPATH`, `PYTHONSTARTUP` and the user site, which a repository's client configuration can
   set, away from the launcher. `launch.py` is a prelude written in syntax every Python 3 parses
   (no f-strings, annotations or `__future__` imports): it refuses a Python older than 3.11 with
-  one stderr line and exit 2, then puts its own directory, never the working directory, first on
-  the import path and runs `launcher.py`. There is no compiled shim. An OS other than Linux or
+  one stderr line and exit 2, then puts the directory of its real path (so a link to it works),
+  never the working directory, first on the import path and runs `launcher.py`. Python 3.0 to
+  3.3 do not reach it: they reject the declarations' `-I` flag first. There is no compiled shim. An OS other than Linux or
   macOS (Windows included) is refused the same way.
 - **Order.** Read `bundle.json` (exit 5 when damaged), work out the project, check the override,
   run discovery, and only when it finds nothing run bootstrap and probe its console script (exit
@@ -350,9 +351,13 @@ x86_64, with a stub server that logged its environment, working directory and si
   exits 0 or 3, so a first build can happen outside a client's startup timeout.
 - **A start is bounded.** A normal start waits at most `LOCK_WAIT` (300 s) for another start's
   build, then fails with bootstrap's `LOCK_TIMEOUT`, and gives up with exit 3 once
-  `start_deadline()` has passed (discovery's probes, the interpreter probe, `LOCK_WAIT`, the
-  install deadline, `pip --version` and `pip config list`, the two validation probes and the
-  launcher's two checks: 1410 s today). The deadline raises inside whatever is running, so a
+  `start_deadline()` has passed: two probes of four discovery candidates, a probe of each of the
+  seven interpreters bootstrap may try, one published runtime re-validated before and again after
+  the lock (two checks, each tried twice), `LOCK_WAIT`, the install deadline, `pip --version`
+  and `pip config list`, the two validation probes and the launcher's two checks, 2010 s today.
+  The true worst case, with five published runtimes re-validated on each side of the lock and
+  every PATH candidate probed, is over 3900 s; a Codex timeout above an hour would hide a hung
+  server that long, so the deadline budgets one re-validation and stops the rarer cases. The deadline raises inside whatever is running, so a
   probe or pip process group is killed first, and it is switched off before the server starts.
   `--prepare` has neither bound and waits for the lock as long as bootstrap does.
 - **No project is trusted.** `PROJECT_TRUSTED` is a constant `False`, because no host gives a
@@ -361,13 +366,17 @@ x86_64, with a stub server that logged its environment, working directory and si
   is refused, with exit 4 and no fallback, unless it is absolute; neither it nor the file it
   resolves to lies inside the checkout of the named project or of the directory the launcher
   started in (a host can name one and start in the other; the filesystem root is never a
-  checkout); it resolves to a regular executable file owned by the user or root and writable
-  neither by every user nor by a group other than the user's primary group; and every directory
-  from the file's up to the root, and from the path's as given up to the root, is owned by the
-  user or root and, unless it is sticky, writable neither by every user nor by such a group. A
-  sticky directory such as `/tmp` is accepted because only an entry's owner, the directory's
-  owner or root can rename or remove the entry, and the entry below it is checked in turn; a
-  `~/.local/bin` writable by the user's own primary group stays accepted. A session at the home
+  checkout); and it resolves to a regular executable file. The file, every directory from its
+  directory up to the root and from the as-given path's directory up to the root, and every
+  symbolic link among them (checked with `lstat`, since macOS does not protect links in sticky
+  directories), must be owned by the user or root and carry no POSIX access list (an access
+  list's mask shows as the group bits, so the mode cannot be trusted). None may be writable by
+  every user, nor by its group unless that group is the user's and no other account belongs to
+  it, either listed as a member or as its primary group: Ubuntu's per-user groups pass, macOS's
+  `staff` and SUSE's `users` do not. A directory with the sticky bit, such as `/tmp`, may be
+  writable by others, because only an entry's owner, the directory's owner or root can rename or
+  remove the entry; its owner is still checked, and the entry below it is checked in turn. The
+  reason given for a refusal is redacted. A session at the home
   directory makes home the checkout, as discovery does, so an override under home is refused
   there.
 - **Workspace routing.** The launcher never passes `--workspace` and leaves the precedence to
@@ -400,7 +409,7 @@ x86_64, with a stub server that logged its environment, working directory and si
   is listed; MLflow settings and other server variables are the user's to add to their own
   client configuration. `startup_timeout_sec` is `host_startup_timeout()`: the launcher's start
   deadline plus 60 s for the server to open the workspace and answer, rounded up to whole five
-  minutes (1500 s today). Tests hold the deadline above the sum of its phases and the timeout
+  minutes (2100 s today). Tests hold the deadline above the sum of its phases and the timeout
   above the deadline, so the launcher always stops a start, and its pip, before Codex would kill
   it without a signal the launcher can catch. Claude Code users set `MCP_TIMEOUT` instead.
 - **Duplicate registration** needs no code: the behaviour of each client is the one observed
@@ -421,7 +430,9 @@ carried `PYTHONSAFEPATH=1` and `VISIONSET_MCP_ALLOW_DESTRUCTIVE=0`, Codex's copy
 declaration carried a 1200 s startup timeout, and the server answered `tools/list`. They were
 repeated once more after the prelude, the start deadline and the directory-chain check landed:
 Codex's cached copy of the plugin held `launch.py` and `launcher.py` side by side and its
-declaration a 1500 s timeout, and both clients' servers answered `tools/list`.
+declaration a 1500 s timeout, and both clients' servers answered `tools/list`. The last run,
+after the access-list, group and link checks and the longer deadline, showed the same with a
+2100 s timeout.
 
 **What the tests prove**, on Linux with real processes: this checkout's wheel, built and installed
 offline through the launcher's bootstrap, serves `initialize`, `tools/list` and a read-only
@@ -437,9 +448,11 @@ and a straggler it leaves all end with no process of the tree alive; a stop duri
 leaves no pip. Unit tests cover the gate, the override rule, the scrubbed environment, an
 untrusted checkout binary, both kinds of swap and a stop signal that arrives while the server is
 being started, a start past its deadline, the override's directory chain (sticky, shared,
-foreign-owned and linked) and the prelude. Real processes also show a start that waits on
+foreign-owned and linked), access lists (faked, and a real one set with `setfacl` where the
+filesystem takes one), private and shared groups, links owned by another user, a redacted
+refusal, the prelude and a link to it. Real processes also show a start that waits on
 another start's build failing with `LOCK_TIMEOUT` within a shortened `LOCK_WAIT`, and one that
-passes a shortened deadline stopping its pip. A mutation run removed each of 44 rules in
+passes a shortened deadline stopping its pip. A mutation run removed each of 56 rules in
 turn, one at a time, and a test failed for every one.
 
 Known limits.
@@ -466,5 +479,9 @@ Known limits.
 - The prelude's syntax is checked by parsing it with the oldest grammar the test interpreter
   knows (3.4) and by scanning for constructs an early Python 3 rejects; the only older
   interpreter actually run is a Python 3.10 when one is on `PATH`. Python 2 is not tested.
+- Access lists are read with `os.listxattr`, which macOS's Python does not have, so there no
+  access list is seen; an NFSv4 access list is not looked for either.
+- A start past its budget (more discovery candidates, or more published runtimes to re-validate
+  than budgeted) is stopped by the deadline with exit 3 rather than allowed to finish.
 - Codex forwards the proxy and `PIP_*` variables it lists, including any credentials in them,
   into the server's environment by design, as a manually configured server would receive them.
