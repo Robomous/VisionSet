@@ -13,6 +13,7 @@ import _support
 from bootstrap import (
     DATA_ENV,
     INSTALL_TIMEOUT,
+    LOCK_TIMEOUT,
     NO_BOOTSTRAP_ENV,
     PIP_ENV_KEEP,
     PROXY_ENV,
@@ -30,7 +31,13 @@ from bundle import (
     stale,
 )
 from discover import OVERRIDE_ENV, PROBE_TIMEOUT
-from launch import ALLOW_DESTRUCTIVE_ENV, WORKSPACE_ENV
+from launcher import (
+    ALLOW_DESTRUCTIVE_ENV,
+    LOCK_WAIT,
+    SERVER_START,
+    WORKSPACE_ENV,
+    start_deadline,
+)
 
 EXPECTED = (
     "agent-plugins/README.md",
@@ -43,6 +50,7 @@ EXPECTED = (
     "agent-plugins/packages/visionset/runtime/discover.py",
     "agent-plugins/packages/visionset/runtime/bootstrap.py",
     "agent-plugins/packages/visionset/runtime/launch.py",
+    "agent-plugins/packages/visionset/runtime/launcher.py",
     "agent-plugins/packages/visionset/skills",
     "agent-plugins/schemas/claude-plugin.schema.json",
     "agent-plugins/schemas/codex-plugin.schema.json",
@@ -147,10 +155,14 @@ class DeclarationTest(unittest.TestCase):
         self.assertNotIn(ALLOW_DESTRUCTIVE_ENV, forwarded)
         self.assertNotIn("PYTHONPATH", forwarded)
 
-    def test_codex_waits_longer_than_every_phase_of_a_first_build(self) -> None:
+    def test_codex_waits_longer_than_the_launcher_ever_takes_to_give_up(self) -> None:
         # Discovery (2), interpreter (1), pip --version and config (2), launcher checks (4).
-        phases = INSTALL_TIMEOUT + 2 * VALIDATION_TIMEOUT + 9 * PROBE_TIMEOUT
-        self.assertGreater(self.server(CODEX_MCP)["startup_timeout_sec"], phases)
+        phases = INSTALL_TIMEOUT + 2 * VALIDATION_TIMEOUT + 9 * PROBE_TIMEOUT + LOCK_WAIT
+        deadline = start_deadline()
+        self.assertGreaterEqual(deadline, phases)
+        timeout = self.server(CODEX_MCP)["startup_timeout_sec"]
+        self.assertGreater(timeout, deadline + SERVER_START)
+        self.assertLess(LOCK_WAIT, LOCK_TIMEOUT)
 
     def test_claude_code_declares_no_timeout_key(self) -> None:
         self.assertEqual(sorted(self.server(CLAUDE_MCP)), ["args", "command"])

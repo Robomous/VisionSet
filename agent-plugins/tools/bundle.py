@@ -8,7 +8,6 @@ holds the committed bytes to what this module produces.
 from __future__ import annotations
 
 import json
-import math
 import re
 import sys
 from dataclasses import dataclass
@@ -20,11 +19,10 @@ METADATA = REPO / "agent-plugins" / "metadata.json"
 PLUGIN_ROOT = REPO / "agent-plugins" / "packages" / "visionset"
 VERSION_FILE = REPO / "VERSION"
 
-# The runtime's own timeouts bound the Codex startup timeout below.
+# The launcher owns the start deadline the Codex startup timeout is derived from.
 if str(PLUGIN_ROOT / "runtime") not in sys.path:
     sys.path.insert(0, str(PLUGIN_ROOT / "runtime"))
-from bootstrap import INSTALL_TIMEOUT, VALIDATION_TIMEOUT  # noqa: E402
-from discover import PROBE_TIMEOUT  # noqa: E402
+from launcher import host_startup_timeout  # noqa: E402
 
 CLAUDE_MANIFEST = ".claude-plugin/plugin.json"
 CODEX_MANIFEST = ".codex-plugin/plugin.json"
@@ -86,28 +84,6 @@ _PEP440 = re.compile(r"^(\d+\.\d+\.\d+)(?:\.?(dev|a|b|rc)(\d+))?$")
 _PRERELEASE = {"a": "alpha", "b": "beta", "rc": "rc", "dev": "dev"}
 
 _FIELDS = ("name", "description", "license", "repository", "publisher", "compatibility")
-
-
-def codex_startup_timeout() -> int:
-    """How long Codex waits for a first start, from the bounds of every phase of one.
-
-    Codex kills a server that misses it with no signal the launcher can catch, which would
-    orphan a running pip, so it must outlast an uncontended cold start: discovery's two probes,
-    the interpreter probe, the install deadline (venv and pip, with its retry), `pip --version`
-    and `pip config list`, the two validation probes, then the launcher's check of the new
-    runtime and its re-check. Rounded up to whole five-minute steps. Waiting on another
-    start's lock is not covered. Claude Code has no such key; its users set MCP_TIMEOUT.
-    """
-    phases = (
-        2 * PROBE_TIMEOUT
-        + PROBE_TIMEOUT
-        + INSTALL_TIMEOUT
-        + 2 * PROBE_TIMEOUT
-        + 2 * VALIDATION_TIMEOUT
-        + 4 * PROBE_TIMEOUT
-    )
-    step = 300
-    return int(math.ceil(phases / step) * step)
 
 
 class BundleError(ValueError):
@@ -193,7 +169,7 @@ def render(metadata: Metadata, pep440: str) -> dict[str, str]:
         "args": [*INTERPRETER_FLAGS, f"./{LAUNCHER}"],
         "cwd": ".",
         "env_vars": list(CODEX_ENV_VARS),
-        "startup_timeout_sec": codex_startup_timeout(),
+        "startup_timeout_sec": host_startup_timeout(),
     }
     runtime = {
         "distribution": DISTRIBUTION,

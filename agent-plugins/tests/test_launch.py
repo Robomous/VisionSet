@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import contextlib
 import io
 import os
@@ -18,7 +19,7 @@ from pathlib import Path
 from unittest import mock
 
 import _support
-import launch
+import launcher
 from discover import OVERRIDE_ENV, Host, ProbeResult, run_bounded
 
 VERSION = "0.0.1b4"
@@ -119,7 +120,7 @@ class LaunchTestCase(unittest.TestCase):
         options.update(seams)
         stdout = io.StringIO()
         with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(self.stderr):
-            code = launch.main(list(args), **options)  # type: ignore[arg-type]
+            code = launcher.main(list(args), **options)  # type: ignore[arg-type]
         self.assertEqual(stdout.getvalue(), "")
         return code
 
@@ -132,30 +133,24 @@ class GateTest(LaunchTestCase):
     def test_windows_and_unverified_platforms_are_refused(self) -> None:
         for platform in ("win32", "cygwin", "freebsd14"):
             with self.subTest(platform=platform):
-                self.assertEqual(self.launch(platform=platform), launch.EXIT_UNSUPPORTED)
+                self.assertEqual(self.launch(platform=platform), launcher.EXIT_UNSUPPORTED)
         self.assertEqual(self.spawned.calls, [])
         self.assertIn("has not been verified on win32", self.said)
 
     def test_an_old_python_is_refused_before_anything_runs(self) -> None:
         probes = Probes()
-        self.assertEqual(self.launch(version=(3, 10), run=probes), launch.EXIT_UNSUPPORTED)
+        self.assertEqual(self.launch(version=(3, 10), run=probes), launcher.EXIT_UNSUPPORTED)
         self.assertEqual((probes.calls, self.spawned.calls), ([], []))
         self.assertIn("Python 3.10", self.said)
         self.assertEqual(len(self.said.strip().splitlines()), 1)
 
     def test_unknown_arguments_are_refused(self) -> None:
-        self.assertEqual(self.launch("--workspace", "/x"), launch.EXIT_UNSUPPORTED)
+        self.assertEqual(self.launch("--workspace", "/x"), launcher.EXIT_UNSUPPORTED)
         self.assertEqual(self.spawned.calls, [])
-
-    def test_the_launcher_parses_on_old_interpreters(self) -> None:
-        import ast
-
-        source = (_support.RUNTIME / "launch.py").read_text(encoding="utf-8")
-        ast.parse(source, feature_version=(3, 8))
 
     def test_a_damaged_bundle_is_its_own_failure(self) -> None:
         (self.plugin / "runtime" / "bundle.json").write_text("{", encoding="utf-8")
-        self.assertEqual(self.launch(), launch.EXIT_BAD_BUNDLE)
+        self.assertEqual(self.launch(), launcher.EXIT_BAD_BUNDLE)
         self.assertEqual(self.spawned.calls, [])
 
 
@@ -201,7 +196,7 @@ class StartTest(LaunchTestCase):
 
     def test_no_runtime_and_no_bootstrap_is_exit_3_with_the_manual_command(self) -> None:
         self.script.unlink()
-        self.assertEqual(self.launch(), launch.EXIT_NO_RUNTIME)
+        self.assertEqual(self.launch(), launcher.EXIT_NO_RUNTIME)
         self.assertEqual(self.spawned.calls, [])
         self.assertIn("OPTED_OUT", self.said)
         self.assertIn("pipx install 'visionset==0.0.1b4'", self.said)
@@ -259,16 +254,16 @@ class TrustTest(LaunchTestCase):
         )
 
     def test_no_host_trusts_a_project(self) -> None:
-        self.assertIs(launch.PROJECT_TRUSTED, False)
+        self.assertIs(launcher.PROJECT_TRUSTED, False)
 
     def test_a_binary_in_the_checkout_is_never_run(self) -> None:
-        self.assertEqual(self.launch(), launch.EXIT_NO_RUNTIME)
+        self.assertEqual(self.launch(), launcher.EXIT_NO_RUNTIME)
         self.assertFalse(self.marker.exists())
         self.assertEqual(self.spawned.calls, [])
         self.assertIn("has not trusted", self.said)
 
     def test_the_same_layout_does_run_it_when_trusted(self) -> None:
-        with mock.patch.object(launch, "PROJECT_TRUSTED", True):
+        with mock.patch.object(launcher, "PROJECT_TRUSTED", True):
             self.assertEqual(self.launch(), 0)
         self.assertTrue(self.marker.exists())
 
@@ -283,7 +278,7 @@ class OverrideTest(LaunchTestCase):
         self.env[OVERRIDE_ENV] = str(self.override)
 
     def refused(self, cwd: str | None = None, **seams: object) -> None:
-        self.assertEqual(self.launch(cwd=cwd, **seams), launch.EXIT_BAD_OVERRIDE)
+        self.assertEqual(self.launch(cwd=cwd, **seams), launcher.EXIT_BAD_OVERRIDE)
         self.assertEqual(self.spawned.calls, [])
         self.assertFalse(self.marker.exists())
         self.assertIn(f"{OVERRIDE_ENV}=", self.said)
@@ -385,7 +380,7 @@ class OverrideTest(LaunchTestCase):
 
     def test_an_override_made_writable_after_discovery_is_refused(self) -> None:
         probes = Probes({2: lambda: self.override.chmod(0o757)})
-        self.assertEqual(self.launch(run=probes), launch.EXIT_BAD_OVERRIDE)
+        self.assertEqual(self.launch(run=probes), launcher.EXIT_BAD_OVERRIDE)
         self.assertEqual(len(probes.calls), 2)
         self.assertEqual(self.spawned.calls, [])
         self.assertIn("writable by every user", self.said)
@@ -394,6 +389,116 @@ class OverrideTest(LaunchTestCase):
         write_stub(self.user_bin / "visionset")
         self.override.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
         self.refused()
+
+
+class DirectoryChainTest(LaunchTestCase):
+    """Every directory above the override, as resolved and as given, is checked too."""
+
+    def override_under(self, *modes: int) -> Path:
+        directory = self.root
+        for index, mode in enumerate(modes):
+            directory = directory / f"d{index}"
+            directory.mkdir()
+            directory.chmod(mode)
+            self.addCleanup(directory.chmod, 0o755)
+        stub = write_stub(directory / "visionset")
+        self.env[OVERRIDE_ENV] = str(stub)
+        return stub
+
+    def test_a_world_writable_directory_above_it_is_refused(self) -> None:
+        self.override_under(0o777, 0o755)
+        self.assertEqual(self.launch(), launcher.EXIT_BAD_OVERRIDE)
+        self.assertIn("above it is writable by every user", self.said)
+        self.assertEqual(self.spawned.calls, [])
+
+    def test_a_sticky_shared_directory_above_it_is_accepted(self) -> None:
+        stub = self.override_under(0o1777, 0o755)
+        self.assertEqual(self.launch(), 0, self.said)
+        self.assertEqual(self.spawned.calls[0][0], [str(stub), "mcp"])
+
+    def test_a_link_into_an_unsafe_chain_is_refused(self) -> None:
+        stub = self.override_under(0o777, 0o755)
+        links = self.root / "links"
+        links.mkdir()
+        (links / "visionset").symlink_to(stub)
+        self.env[OVERRIDE_ENV] = str(links / "visionset")
+        self.assertEqual(self.launch(), launcher.EXIT_BAD_OVERRIDE)
+        self.assertIn("above it is writable by every user", self.said)
+
+    def test_a_link_kept_under_an_unsafe_chain_is_refused(self) -> None:
+        stub = self.override_under(0o755)
+        unsafe = self.root / "open"
+        unsafe.mkdir()
+        unsafe.chmod(0o777)
+        self.addCleanup(unsafe.chmod, 0o755)
+        (unsafe / "links").mkdir()
+        (unsafe / "links" / "visionset").symlink_to(stub)
+        self.env[OVERRIDE_ENV] = str(unsafe / "links" / "visionset")
+        self.assertEqual(self.launch(), launcher.EXIT_BAD_OVERRIDE)
+        self.assertIn("above it is writable by every user", self.said)
+
+    def faked(self, **changes: int) -> object:
+        top = str(self.root)
+
+        def stat_path(path: str) -> os.stat_result:
+            real = os.stat(path)
+            if path == top:
+                return fake_stat(real, **changes)
+            return real
+
+        return stat_path
+
+    def test_a_home_like_chain_writable_by_the_primary_group_is_accepted(self) -> None:
+        self.override_under(0o775, 0o775)
+
+        def stat_path(path: str) -> os.stat_result:
+            real = os.stat(path)
+            if stat.S_ISDIR(real.st_mode) and path.startswith(str(self.root)):
+                return fake_stat(real, st_mode=real.st_mode | 0o020, st_gid=os.getegid())
+            return real
+
+        self.assertEqual(self.launch(stat_path=stat_path), 0, self.said)
+
+    def test_a_directory_above_it_another_user_owns_is_refused(self) -> None:
+        self.override_under(0o755)
+        self.assertEqual(
+            self.launch(stat_path=self.faked(st_uid=os.geteuid() + 4242)),
+            launcher.EXIT_BAD_OVERRIDE,
+        )
+        self.assertIn("above it is owned by another user", self.said)
+
+    def test_a_directory_above_it_a_shared_group_can_write_is_refused(self) -> None:
+        self.override_under(0o755)
+        mode = stat.S_IFDIR | 0o775
+        stat_path = self.faked(st_mode=mode, st_gid=os.getegid() + 4242)
+        self.assertEqual(self.launch(stat_path=stat_path), launcher.EXIT_BAD_OVERRIDE)
+        self.assertIn("above it is writable by a shared group", self.said)
+
+
+class DeadlineTest(LaunchTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        write_stub(self.user_bin / "visionset")
+
+    def test_a_start_past_its_deadline_gives_up_before_the_host_would(self) -> None:
+        probes = Probes({1: lambda: time.sleep(5)})
+        started = time.monotonic()
+        self.assertEqual(self.launch(run=probes, deadline=0.5), launcher.EXIT_NO_RUNTIME)
+        self.assertLess(time.monotonic() - started, 3)
+        self.assertEqual(self.spawned.calls, [])
+        self.assertIn("before the client's startup timeout", self.said)
+        self.assertEqual(signal.getitimer(signal.ITIMER_REAL), (0.0, 0.0))
+
+    def test_the_deadline_is_off_once_the_server_runs(self) -> None:
+        def spawn(argv: Sequence[str], env: Mapping[str, str], cwd: str) -> int:
+            time.sleep(2.5)
+            return 0
+
+        self.assertEqual(self.launch(spawn=spawn, deadline=2.0), 0, self.said)
+
+    def test_prepare_has_no_deadline(self) -> None:
+        probes = Probes({1: lambda: time.sleep(1.5)})
+        self.assertEqual(self.launch("--prepare", run=probes, deadline=0.5), 0, self.said)
 
 
 class RecheckTest(LaunchTestCase):
@@ -415,15 +520,80 @@ class RecheckTest(LaunchTestCase):
 
     def test_a_binary_swapped_after_discovery_probed_it_is_probed_again(self) -> None:
         probes = Probes({2: lambda: self.swap("9.9.9")})
-        self.assertEqual(self.launch(run=probes), launch.EXIT_NO_RUNTIME)
+        self.assertEqual(self.launch(run=probes), launcher.EXIT_NO_RUNTIME)
         self.assertEqual(self.spawned.calls, [])
         self.assertIn("changed before it could be started", self.said)
 
     def test_a_binary_replaced_during_the_second_probe_is_not_run(self) -> None:
         probes = Probes({4: lambda: self.swap(VERSION)})
-        self.assertEqual(self.launch(run=probes), launch.EXIT_NO_RUNTIME)
+        self.assertEqual(self.launch(run=probes), launcher.EXIT_NO_RUNTIME)
         self.assertEqual(self.spawned.calls, [])
         self.assertIn("was replaced before it could be started", self.said)
+
+
+class PreludeTest(unittest.TestCase):
+    """`launch.py` must reach its version check on any Python 3.
+
+    This interpreter can only parse with grammar checks back to 3.4 and scan for what an older
+    3.x would reject; no Python older than the one found on PATH here is run.
+    """
+
+    source = (_support.RUNTIME / "launch.py").read_text(encoding="utf-8")
+
+    def test_it_parses_with_the_oldest_grammar_this_interpreter_knows(self) -> None:
+        ast.parse(self.source, feature_version=(3, 4))
+
+    def test_it_uses_nothing_an_early_python_3_rejects(self) -> None:
+        tree = ast.parse(self.source)
+        found = []
+        for node in ast.walk(tree):
+            if isinstance(node, ast.JoinedStr | ast.AnnAssign | ast.NamedExpr):
+                found.append(type(node).__name__)
+            elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+                arguments = node.args
+                every = arguments.posonlyargs + arguments.args + arguments.kwonlyargs
+                if node.returns is not None or any(a.annotation for a in every):
+                    found.append("annotation")
+                if isinstance(node, ast.AsyncFunctionDef) or arguments.posonlyargs:
+                    found.append(type(node).__name__)
+            elif isinstance(node, ast.ImportFrom):
+                found.append(f"from {node.module} import")
+            elif isinstance(node, ast.Import):
+                found += [a.name for a in node.names if a.name not in ("os", "sys", "launcher")]
+        self.assertEqual(found, [])
+
+    def test_the_gate_comes_before_the_runtime_is_imported(self) -> None:
+        tree = ast.parse(self.source)
+        imports = [n.lineno for n in ast.walk(tree) if isinstance(n, ast.Import)]
+        launcher_line = next(
+            n.lineno
+            for n in ast.walk(tree)
+            if isinstance(n, ast.Import) and n.names[0].name == "launcher"
+        )
+        gate = next(
+            n.lineno
+            for n in ast.walk(tree)
+            if isinstance(n, ast.Compare)
+            and isinstance(n.comparators[0], ast.Name)
+            and n.comparators[0].id == "MIN_PYTHON"
+        )
+        self.assertLess(gate, launcher_line)
+        self.assertEqual(sorted(imports)[-1], launcher_line)
+
+    def test_an_older_python_on_this_machine_is_refused_in_one_line(self) -> None:
+        old = next((p for p in ("python3.10", "python3.9", "python3.8") if shutil.which(p)), None)
+        if old is None:
+            self.skipTest("no Python older than 3.11 on PATH")
+        result = subprocess.run(
+            [old, "-I", str(_support.RUNTIME / "launch.py")],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, launcher.EXIT_UNSUPPORTED)
+        self.assertEqual(result.stdout, b"")
+        self.assertEqual(len(result.stderr.splitlines()), 1, result.stderr)
+        self.assertIn(b"needs Python 3.11 or newer", result.stderr)
 
 
 @unittest.skipIf(os.name == "nt", "POSIX signals and sessions")
@@ -439,7 +609,7 @@ class SuperviseTest(unittest.TestCase):
         before = signal.getsignal(signal.SIGTERM)
         started = time.monotonic()
         with mock.patch.object(subprocess, "Popen", popen):
-            code = launch.supervise(sleeper, dict(os.environ), "/")
+            code = launcher.supervise(sleeper, dict(os.environ), "/")
         self.assertEqual(code, 128 + signal.SIGTERM)
         self.assertLess(time.monotonic() - started, 4)
         self.assertIs(signal.getsignal(signal.SIGTERM), before)
@@ -451,7 +621,7 @@ class ImportPathTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as scratch:
             root = Path(scratch)
             marker = root / "planted-ran"
-            for name in ("discover", "bootstrap"):
+            for name in ("discover", "bootstrap", "launcher"):
                 (root / f"{name}.py").write_text(
                     f"open({str(marker)!r}, 'w').close()\n", encoding="utf-8"
                 )
@@ -473,7 +643,7 @@ class ImportPathTest(unittest.TestCase):
                         check=False,
                     )
                     self.assertEqual(result.stdout, b"")
-                    self.assertEqual(result.returncode, launch.EXIT_NO_RUNTIME, result.stderr)
+                    self.assertEqual(result.returncode, launcher.EXIT_NO_RUNTIME, result.stderr)
                     self.assertFalse(marker.exists())
 
 

@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any
 
 import _support
-import launch
+import launcher
 from bootstrap import DATA_ENV, cached_prefixes
 from discover import OVERRIDE_ENV, Host, load_bundle
 from test_bootstrap_real import (
@@ -103,10 +103,16 @@ class Session:
     """The launcher with piped stdio, read on threads so a full pipe never stalls it."""
 
     def __init__(
-        self, python: str, launcher: Path, env: Mapping[str, str], cwd: Path, *args: str
+        self,
+        python: str,
+        launcher: Path,
+        env: Mapping[str, str],
+        cwd: Path,
+        *args: str,
+        command: list[str] | None = None,
     ) -> None:
         self.process = subprocess.Popen(
-            [python, "-I", str(launcher), *args],
+            command or [python, "-I", str(launcher), *args],
             env=dict(env),
             cwd=cwd,
             stdin=subprocess.PIPE,
@@ -516,7 +522,7 @@ class StubServerTest(TaggedTestCase):
         started = time.monotonic()
         os.kill(session.process.pid, signal.SIGTERM)
         self.assertEqual(session.wait(30), 128 + signal.SIGKILL)
-        self.assertGreaterEqual(time.monotonic() - started, launch.GRACE - 0.5)
+        self.assertGreaterEqual(time.monotonic() - started, launcher.GRACE - 0.5)
         self.assertNoSurvivors()
 
     def test_a_straggler_the_server_leaves_behind_is_killed(self) -> None:
@@ -526,36 +532,79 @@ class StubServerTest(TaggedTestCase):
 
 
 @unittest.skipIf(not Path("/proc/self/environ").exists(), "needs Linux /proc")
+def patched(**names: str) -> list[str]:
+    """The launcher started the way `launch.py` starts it, with module attributes replaced."""
+    assignments = "".join(f"launcher.{name} = {value}; " for name, value in names.items())
+    code = (
+        f"import sys; sys.path.insert(0, {str(_support.RUNTIME)!r}); import launcher; "
+        f"{assignments}raise SystemExit(launcher.run())"
+    )
+    return [sys.executable, "-I", "-c", code]
+
+
 class StopDuringBootstrapTest(TaggedTestCase):
-    def check(self, signum: int) -> None:
+    """A start whose pip hangs on an index that never answers."""
+
+    def setUp(self) -> None:
+        super().setUp()
         release = threading.Event()
         server = stalling_index(release)
-        try:
-            with tempfile.TemporaryDirectory() as scratch:
-                root = Path(scratch).resolve()
-                data = root / "data"
-                env = {
-                    "HOME": str(root),
-                    "PATH": "/usr/bin:/bin",
-                    DATA_ENV: str(data),
-                    "PIP_INDEX_URL": f"http://127.0.0.1:{server.server_address[1]}/simple",
-                    "PIP_TIMEOUT": "120",
-                    "PIP_RETRIES": "0",
-                    TAG: self.tag,
-                }
-                project = root / "project"
-                project.mkdir()
-                session = Session(sys.executable, LAUNCHER, env, project)
-                wait_for(lambda: pip_installing(data) or session.process.poll() is not None, 120)
-                self.assertIsNone(session.process.poll(), session.stderr.decode())
-                os.kill(session.process.pid, signum)
-                self.assertEqual(session.wait(60), 128 + signum)
-                self.assertEqual(session.stdout, [])
-                self.assertNoSurvivors()
-                self.assertEqual(processes_using(data), [])
-        finally:
-            release.set()
-            server.shutdown()
+        self.addCleanup(server.shutdown)
+        self.addCleanup(release.set)
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        root = Path(scratch.name).resolve()
+        self.data = root / "data"
+        self.env = {
+            "HOME": str(root),
+            "PATH": "/usr/bin:/bin",
+            DATA_ENV: str(self.data),
+            "PIP_INDEX_URL": f"http://127.0.0.1:{server.server_address[1]}/simple",
+            "PIP_TIMEOUT": "120",
+            "PIP_RETRIES": "0",
+            TAG: self.tag,
+        }
+        self.project = root / "project"
+        self.project.mkdir()
+
+    def installing(self, command: list[str] | None = None) -> Session:
+        session = Session(sys.executable, LAUNCHER, self.env, self.project, command=command)
+        wait_for(lambda: pip_installing(self.data) or session.process.poll() is not None, 120)
+        self.assertIsNone(session.process.poll(), session.stderr.decode())
+        return session
+
+    def check(self, signum: int) -> None:
+        session = self.installing()
+        os.kill(session.process.pid, signum)
+        self.assertEqual(session.wait(60), 128 + signum)
+        self.assertEqual(session.stdout, [])
+        self.assertNoSurvivors()
+        self.assertEqual(processes_using(self.data), [])
+
+    def test_a_start_that_misses_its_deadline_stops_its_pip_and_says_so(self) -> None:
+        session = self.installing(patched(start_deadline="lambda: 6.0"))
+        self.assertEqual(session.wait(60), launcher.EXIT_NO_RUNTIME)
+        self.assertEqual(session.stdout, [])
+        self.assertIn(b"no runtime was ready within 6 s", bytes(session.stderr))
+        self.assertNoSurvivors()
+        self.assertEqual(processes_using(self.data), [])
+
+    def test_a_start_waiting_on_another_build_gives_up_with_lock_timeout(self) -> None:
+        first = self.installing()
+        started = time.monotonic()
+        second = Session(
+            sys.executable, LAUNCHER, self.env, self.project, command=patched(LOCK_WAIT="2.0")
+        )
+        self.assertEqual(second.wait(60), launcher.EXIT_NO_RUNTIME)
+        self.assertLess(time.monotonic() - started, 45)
+        self.assertEqual(second.stdout, [])
+        said = bytes(second.stderr)
+        self.assertIn(b"LOCK_TIMEOUT", said)
+        self.assertIn(b"after 2 s", said)
+        self.assertIsNone(first.process.poll())
+        os.kill(first.process.pid, signal.SIGTERM)
+        first.wait(60)
+        self.assertNoSurvivors()
 
     def test_sigterm_during_pip_leaves_no_pip_behind(self) -> None:
         self.check(signal.SIGTERM)
