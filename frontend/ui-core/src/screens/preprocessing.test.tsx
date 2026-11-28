@@ -1423,14 +1423,22 @@ describe("what the recipe makes for the release it was opened from", () => {
 describe("the augment rows read the catalog", () => {
   const ROT90_REFUSED = "rot90 over class 'lane' (polyline): a quarter turn cannot move a polyline.";
 
-  /** The resolver's answer for whatever spec is sent: rot90 refused over the lanes, the rest supported. */
+  const HFLIP_HELD = "hflip over class 'lane' (polyline): kept, with the loss consented to.";
+
+  /** The resolver's answer for whatever spec is sent: rot90 refused over the lanes, hflip conditional, the rest supported. */
+  function verdictFor(op: string): StepCompatibility {
+    if (op === "rot90") return entry("rot90", "refused", ROT90_REFUSED);
+    if (op === "hflip") return entry("hflip", "conditional", HFLIP_HELD, { reasons: ["loss_requires_consent"] });
+    return entry(op, "supported", `${op}: supported.`, { reasons: [] });
+  }
+
   function resolver(): void {
     handlers.push((request) => {
       if (request.method !== "POST" || !pathOf(request).endsWith("/recipe-assessment")) return undefined;
       const steps = (JSON.parse(bodies.get(request) ?? "{}") as { steps: { kind: string; op?: string }[] }).steps;
       const resolution = steps
         .filter((step) => step.kind === "augment")
-        .map((step) => (step.op === "rot90" ? entry("rot90", "refused", ROT90_REFUSED) : entry(step.op ?? "", "supported", `${step.op}: supported.`, { reasons: [] })));
+        .map((step) => verdictFor(step.op ?? ""));
       const refused = resolution.some((one) => one.verdict === "refused");
       return {
         status: 200,
@@ -1456,6 +1464,9 @@ describe("the augment rows read the catalog", () => {
     return dialog;
   }
 
+  /** Dimmed unconditionally: the label primitive's own `peer-disabled:opacity-50` does not count. */
+  const dimmed = (node: HTMLElement): boolean => node.className.split(/\s+/).includes("opacity-50");
+
   const rows = (dialog: HTMLElement): string[] => [...dialog.querySelectorAll("[data-testid^='augment-row-']")].map((one) => one.getAttribute("data-testid") ?? "");
 
   it("draws one row per op the catalog lists, in its order, and nothing the catalog leaves out", async () => {
@@ -1473,7 +1484,7 @@ describe("the augment rows read the catalog", () => {
     const rotate = within(dialog).getByTestId("augment-row-rot90");
     await waitFor(() => expect(rotate.getAttribute("data-refused")).toBe("true"), { timeout: 2000 });
     expect(within(rotate).getByTestId("augment-rot90-reason").textContent).toBe("Can't be used with polyline labels (class 'lane').");
-    expect(within(rotate).getByText("Rotate").className).toContain("opacity-50");
+    expect(dimmed(within(rotate).getByText("Rotate"))).toBe(true);
     const toggle = within(dialog).getByRole("switch", { name: "Rotate" });
     expect(toggle).toHaveProperty("disabled", true);
     // The reason is heard with the switch.
@@ -1486,6 +1497,50 @@ describe("the augment rows read the catalog", () => {
     // The verdicts are the probe's: every op asked about at once, for the model chosen.
     const probe = sent.filter((r) => pathOf(r).endsWith("/recipe-assessment")).map(bodyOf).find((body) => body.variants_per_asset === 1);
     expect(probe).toEqual(probeSpec(CATALOG));
+  });
+
+  it("draws each verdict the wire carries: refused dimmed with its reason, conditional with a warning, supported plain", async () => {
+    const dialog = await openFromRelease();
+    await chooseTarget(/YOLO11/);
+    const rotate = within(dialog).getByTestId("augment-row-rot90");
+    await waitFor(() => expect(rotate.getAttribute("data-refused")).toBe("true"), { timeout: 2000 });
+    expect(within(rotate).queryByTestId("augment-rot90-note")).toBeNull();
+
+    const flip = within(dialog).getByTestId("augment-row-hflip");
+    expect(flip.getAttribute("data-refused")).toBeNull();
+    expect(within(flip).queryByTestId("augment-hflip-reason")).toBeNull();
+    expect(dimmed(within(flip).getByText("Flip"))).toBe(false);
+    const note = within(flip).getByTestId("augment-hflip-note");
+    expect(warningSaid(note)).toContain("Loses polyline labels (class 'lane'); the export asks first.");
+    const flipSwitch = within(dialog).getByRole("switch", { name: "Flip" });
+    expect(flipSwitch).toHaveProperty("disabled", false);
+    expect(document.getElementById(flipSwitch.getAttribute("aria-describedby") ?? "")?.textContent).toContain("Loses polyline labels (class 'lane'); the export asks first.");
+
+    const brightness = within(dialog).getByTestId("augment-row-brightness_contrast");
+    expect(brightness.getAttribute("data-refused")).toBeNull();
+    expect(within(brightness).queryByTestId("augment-brightness_contrast-reason")).toBeNull();
+    expect(within(brightness).queryByTestId("augment-brightness_contrast-note")).toBeNull();
+    const brightnessSwitch = within(dialog).getByRole("switch", { name: "Brightness" });
+    expect(brightnessSwitch).toHaveProperty("disabled", false);
+    expect(document.getElementById(brightnessSwitch.getAttribute("aria-describedby") ?? "")?.textContent).not.toMatch(/Can't|Loses/);
+  });
+
+  it("keeps a refused operation that is already on switchable off, with its reason, and disables it once off", async () => {
+    const dialog = await openFromRelease();
+    await userEvent.click(within(dialog).getByRole("switch", { name: "Rotate" }));
+    await chooseTarget(/YOLO11/);
+
+    const rotate = within(dialog).getByTestId("augment-row-rot90");
+    await waitFor(() => expect(rotate.getAttribute("data-refused")).toBe("true"), { timeout: 2000 });
+    expect(within(rotate).getByTestId("augment-rot90-reason").textContent).toBe("Can't be used with polyline labels (class 'lane').");
+    const toggle = within(dialog).getByRole("switch", { name: "Rotate" });
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    expect(toggle).toHaveProperty("disabled", false);
+
+    await userEvent.click(toggle);
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    expect(toggle).toHaveProperty("disabled", true);
+    expect(rotate.getAttribute("data-refused")).toBe("true");
   });
 
   it("asks again when the model changes, and asks for nothing without one", async () => {

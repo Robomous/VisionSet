@@ -204,6 +204,31 @@ const EXPORT_JOB = {
   result: {},
 } satisfies Wire["BackgroundJobOut"];
 
+/**
+ * The resolver's answer over the lanes, one verdict of each kind the wire
+ * carries: Rotate refused, Flip conditional, Brightness supported. The dialog
+ * judges none of it, so the answer is keyed on the op alone.
+ */
+function laneVerdict(op: string): Wire["StepCompatibilityOut"] {
+  const over = { step: op, version: 1, label_class: "lane", geometry: "polyline", modality: "image", annotations: 3 } as const;
+  if (op === "rot90") return { ...over, verdict: "refused", reasons: ["geometry_unsupported"], message: "rot90 over class 'lane' (polyline): refused." };
+  if (op === "hflip") return { ...over, verdict: "conditional", reasons: ["loss_requires_consent"], message: "hflip over class 'lane' (polyline): conditional." };
+  return { ...over, verdict: "supported", reasons: [], message: `${op} over class 'lane' (polyline): supported.` };
+}
+
+function assessment(body: Wire["RecipeSpecBody"], target: string | null): Wire["RecipeAssessmentOut"] {
+  const resolution = body.steps.flatMap((step) => (step.kind === "augment" ? [laneVerdict(step.op)] : []));
+  const refused = resolution.some((one) => one.verdict === "refused");
+  return {
+    release_id: RELEASE.id,
+    target,
+    format: "openlane",
+    resolution,
+    counts: refused ? null : { source_files: 3, augmented_files: 0, train_images: null, val_images: null, test_images: null, dropped_labels: 0, clipped_labels: 0 },
+    refusal: refused ? { code: "AUGMENTATION_INCOMPATIBLE", message: "rot90 cannot move polyline labels." } : null,
+  };
+}
+
 async function serveApi(page: Page): Promise<void> {
   // The membership, and the DELETE actually takes something out of it. Widened
   // to `string`, because the ids arriving off the wire are not the literal union
@@ -307,6 +332,10 @@ async function serveApi(page: Page): Promise<void> {
         return route.fulfill({ status: 409, json: LOSSY_REFUSAL });
       }
       return route.fulfill({ status: 202, json: EXPORT_JOB });
+    }
+    if (path === `/releases/${RELEASE.id}/recipe-assessment` && request.method() === "POST") {
+      const target = new URL(request.url()).searchParams.get("target");
+      return route.fulfill({ json: assessment(request.postDataJSON() as Wire["RecipeSpecBody"], target) });
     }
     if (path === `/background-jobs/${EXPORT_JOB.id}`) {
       return route.fulfill({ json: EXPORT_JOB });
@@ -618,5 +647,50 @@ for (const viewport of [
     expect(layout.clipped).toEqual([]);
     expect(layout.switches).toHaveLength(AUGMENTATIONS.length);
     expect(new Set(layout.switches).size).toBe(1);
+  });
+
+  test(`an operation the lanes cannot take stays in the recipe dialog, dimmed, with the resolver's reason, at ${viewport.width} wide`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await openDataset(page);
+    const form = await openReleaseExport(page);
+    await form.getByTestId("recipe-new").click();
+    const dialog = page.getByTestId("recipe-dialog");
+    await expect(dialog.getByTestId("recipe-editor")).toBeVisible();
+    await dialog.getByTestId("recipe-target").click();
+    await page.getByRole("option", { name: /openlane-2d/ }).click();
+
+    const rotate = dialog.getByTestId("augment-row-rot90");
+    await expect(rotate).toHaveAttribute("data-refused", "true");
+    const reason = rotate.getByTestId("augment-rot90-reason");
+    await expect(reason).toHaveText("Can't be used with polyline labels (class 'lane').");
+    await expect(reason).toBeInViewport();
+    const toggle = dialog.getByRole("switch", { name: "Rotate" });
+    await expect(toggle).toBeDisabled();
+    await expect(toggle).toHaveAccessibleDescription(/Can't be used with polyline labels \(class 'lane'\)\./);
+    const dimmed = await rotate.getByText("Rotate", { exact: true }).evaluate((node) => Number(getComputedStyle(node).opacity));
+    expect(dimmed).toBeLessThan(1);
+
+    // The reason stays inside the dialog at a phone's width as at a desktop's.
+    const box = await dialog.boundingBox();
+    const said = await reason.boundingBox();
+    expect((said?.x ?? Infinity) + (said?.width ?? 0)).toBeLessThanOrEqual((box?.x ?? 0) + (box?.width ?? 0));
+
+    const flip = dialog.getByTestId("augment-row-hflip");
+    await expect(flip).not.toHaveAttribute("data-refused", /.*/);
+    await expect(flip.getByTestId("augment-hflip-reason")).toHaveCount(0);
+    await expect(flip.getByTestId("augment-hflip-note")).toBeVisible();
+    await expect(dialog.getByRole("switch", { name: "Flip" })).toBeEnabled();
+    await expect(dialog.getByRole("switch", { name: "Flip" })).toHaveAccessibleDescription(/Loses polyline labels \(class 'lane'\); the export asks first\./);
+
+    const brightness = dialog.getByTestId("augment-row-brightness_contrast");
+    await expect(brightness).not.toHaveAttribute("data-refused", /.*/);
+    await expect(brightness.getByTestId("augment-brightness_contrast-reason")).toHaveCount(0);
+    await expect(brightness.getByTestId("augment-brightness_contrast-note")).toHaveCount(0);
+    await expect(dialog.getByRole("switch", { name: "Brightness" })).toBeEnabled();
+
+    // A disabled switch is out of the tab order; the keyboard moves from Brightness past Rotate.
+    await dialog.getByRole("switch", { name: "Brightness" }).focus();
+    await page.keyboard.press("Tab");
+    await expect(toggle).not.toBeFocused();
   });
 }
