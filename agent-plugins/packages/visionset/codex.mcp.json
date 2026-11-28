@@ -3,9 +3,41 @@
     "visionset": {
       "command": "python3",
       "args": [
+        "-I",
         "./runtime/launch.py"
       ],
-      "cwd": "."
+      "cwd": ".",
+      "env_vars": [
+        "VISIONSET_WORKSPACE",
+        "VISIONSET_PLUGIN_EXECUTABLE",
+        "VISIONSET_PLUGIN_DATA",
+        "VISIONSET_PLUGIN_NO_BOOTSTRAP",
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "ALL_PROXY",
+        "NO_PROXY",
+        "http_proxy",
+        "https_proxy",
+        "all_proxy",
+        "no_proxy",
+        "PIP_INDEX_URL",
+        "PIP_EXTRA_INDEX_URL",
+        "PIP_FIND_LINKS",
+        "PIP_NO_INDEX",
+        "PIP_TRUSTED_HOST",
+        "PIP_CERT",
+        "PIP_CLIENT_CERT",
+        "PIP_PROXY",
+        "PIP_RETRIES",
+        "PIP_TIMEOUT",
+        "PIP_CONFIG_FILE",
+        "PIP_KEYRING_PROVIDER",
+        "PIP_CACHE_DIR",
+        "PIP_NO_CACHE_DIR",
+        "PIP_DEFAULT_TIMEOUT",
+        "PIP_USE_FEATURE"
+      ],
+      "startup_timeout_sec": 900
     }
   }
 }

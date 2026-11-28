@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$comment": "Hand-written for the fields this bundle emits, from https://developers.openai.com/plugins/build/plugins (read 2026-11-27). Codex substitutes no variable in an MCP server entry and resolves cwd against its cached plugin root. Both clients accepted a PEP 440 version during the 2026-11-27 install check; the semver pattern is this bundle's own rule.",
+  "$comment": "Hand-written for the fields this bundle emits, from https://developers.openai.com/plugins/build/plugins (read 2026-11-27). Codex substitutes no variable in an MCP server entry and resolves cwd against its cached plugin root. Both clients accepted a PEP 440 version during the 2026-11-27 install check; the semver pattern is this bundle's own rule. `env_vars` (names Codex copies from its own environment into the server's) and `startup_timeout_sec` were observed honoured by Codex CLI 0.172.0 on 2026-11-28 (#1259).",
   "type": "object",
   "required": [
     "mcpServers"
@@ -38,6 +38,13 @@
           "type": "object",
           "additionalProperties": {
             "type": "string"
+          }
+        },
+        "env_vars": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
           }
         },
         "cwd": {

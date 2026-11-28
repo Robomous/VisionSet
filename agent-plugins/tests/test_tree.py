@@ -1,14 +1,18 @@
 from __future__ import annotations
 
+import json
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 
 import _support
+from bootstrap import DATA_ENV, INSTALL_TIMEOUT, NO_BOOTSTRAP_ENV, PIP_ENV_KEEP, PROXY_ENV
 from bundle import (
+    CLAUDE_MCP,
     CODEX_MANIFEST,
     CODEX_MCP,
     GENERATED,
@@ -18,6 +22,8 @@ from bundle import (
     render,
     stale,
 )
+from discover import OVERRIDE_ENV
+from launch import ALLOW_DESTRUCTIVE_ENV, WORKSPACE_ENV
 
 EXPECTED = (
     "agent-plugins/README.md",
@@ -108,6 +114,37 @@ class TreeTest(unittest.TestCase):
                 self.assertNotIn("allow-destructive", text)
                 committed = (PLUGIN_ROOT / relative).read_text(encoding="utf-8")
                 self.assertNotIn("allow-destructive", committed)
+
+
+class DeclarationTest(unittest.TestCase):
+    """What each client is told to run, and what Codex is told to pass through."""
+
+    def server(self, relative: str) -> dict[str, Any]:
+        document: dict[str, Any] = json.loads(current()[relative])
+        server: dict[str, Any] = document["mcpServers"]["visionset"]
+        return server
+
+    def test_both_clients_run_the_launcher_isolated(self) -> None:
+        for relative in (CLAUDE_MCP, CODEX_MCP):
+            with self.subTest(file=relative):
+                server = self.server(relative)
+                self.assertEqual(server["command"], "python3")
+                self.assertEqual(server["args"][0], "-I")
+                self.assertTrue(server["args"][1].endswith("runtime/launch.py"))
+
+    def test_codex_passes_every_variable_the_runtime_reads(self) -> None:
+        forwarded = set(self.server(CODEX_MCP)["env_vars"])
+        needed = {WORKSPACE_ENV, OVERRIDE_ENV, DATA_ENV, NO_BOOTSTRAP_ENV, *PIP_ENV_KEEP}
+        needed |= set(PROXY_ENV) | {"NO_PROXY", "no_proxy"}
+        self.assertEqual(sorted(needed - forwarded), [])
+        self.assertNotIn(ALLOW_DESTRUCTIVE_ENV, forwarded)
+        self.assertNotIn("PYTHONPATH", forwarded)
+
+    def test_codex_waits_as_long_as_a_first_build_may_take(self) -> None:
+        self.assertEqual(self.server(CODEX_MCP)["startup_timeout_sec"], INSTALL_TIMEOUT)
+
+    def test_claude_code_declares_no_timeout_key(self) -> None:
+        self.assertEqual(sorted(self.server(CLAUDE_MCP)), ["args", "command"])
 
 
 if __name__ == "__main__":

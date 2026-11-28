@@ -29,7 +29,45 @@ DISTRIBUTION = "visionset"
 CONSOLE_SCRIPT = "visionset"
 REQUIRES_PYTHON = ">=3.11"
 INTERPRETER = "python3"
+# Isolated mode: no PYTHONPATH, PYTHONSTARTUP or user site reaches the launcher before it runs.
+INTERPRETER_FLAGS = ("-I",)
 LAUNCHER = "runtime/launch.py"
+# Codex hands a server only HOME, LANG, LOGNAME, PATH, SHELL, TERM and USER, plus what the
+# declaration names. These are the variables the launcher, discovery and bootstrap read: the
+# workspace, the plugin's own switches, proxies, and the pip settings bootstrap passes through.
+CODEX_ENV_VARS = (
+    "VISIONSET_WORKSPACE",
+    "VISIONSET_PLUGIN_EXECUTABLE",
+    "VISIONSET_PLUGIN_DATA",
+    "VISIONSET_PLUGIN_NO_BOOTSTRAP",
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+    "NO_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "all_proxy",
+    "no_proxy",
+    "PIP_INDEX_URL",
+    "PIP_EXTRA_INDEX_URL",
+    "PIP_FIND_LINKS",
+    "PIP_NO_INDEX",
+    "PIP_TRUSTED_HOST",
+    "PIP_CERT",
+    "PIP_CLIENT_CERT",
+    "PIP_PROXY",
+    "PIP_RETRIES",
+    "PIP_TIMEOUT",
+    "PIP_CONFIG_FILE",
+    "PIP_KEYRING_PROVIDER",
+    "PIP_CACHE_DIR",
+    "PIP_NO_CACHE_DIR",
+    "PIP_DEFAULT_TIMEOUT",
+    "PIP_USE_FEATURE",
+)
+# Bootstrap's install deadline, so Codex does not give up on a first start sooner than the
+# build itself would. Claude Code has no such key; its users set MCP_TIMEOUT.
+CODEX_STARTUP_TIMEOUT_SEC = 900
 
 # The compatibility range is a PEP 440 specifier rendered from VERSION. While the project is
 # 0.0.x it is exactly the current version; widening it is a change to the architecture
@@ -119,8 +157,17 @@ def render(metadata: Metadata, pep440: str) -> dict[str, str]:
     # Claude Code substitutes ${CLAUDE_PLUGIN_ROOT} in args and starts the server in the
     # project directory. Codex substitutes nothing and resolves `cwd` against its cached
     # copy of the plugin root, so its launcher path is relative to that.
-    claude_server = {"command": INTERPRETER, "args": [f"${{CLAUDE_PLUGIN_ROOT}}/{LAUNCHER}"]}
-    codex_server = {"command": INTERPRETER, "args": [f"./{LAUNCHER}"], "cwd": "."}
+    claude_server = {
+        "command": INTERPRETER,
+        "args": [*INTERPRETER_FLAGS, f"${{CLAUDE_PLUGIN_ROOT}}/{LAUNCHER}"],
+    }
+    codex_server = {
+        "command": INTERPRETER,
+        "args": [*INTERPRETER_FLAGS, f"./{LAUNCHER}"],
+        "cwd": ".",
+        "env_vars": list(CODEX_ENV_VARS),
+        "startup_timeout_sec": CODEX_STARTUP_TIMEOUT_SEC,
+    }
     runtime = {
         "distribution": DISTRIBUTION,
         "console_script": CONSOLE_SCRIPT,
