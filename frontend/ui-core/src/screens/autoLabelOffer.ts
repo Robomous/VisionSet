@@ -23,7 +23,7 @@
  */
 
 import { BATCH_ACTION, declares } from "../data/capabilities";
-import { readPref, writePref } from "../data/prefs";
+import { AUTO_LABEL_DISMISSAL_PREF_PREFIX, readPref, writePref } from "../data/prefs";
 import { isDrafting } from "./overviewRows";
 import type { Batch } from "./queries";
 
@@ -45,7 +45,7 @@ export function autoLabelOffer(batches: readonly Batch[], dismissedAt: number | 
   return { eligible, waiting, line, tool: eligible.length > 0 && !line };
 }
 
-const dismissalKey = (projectId: string): string => `autolabel.dismissed.${projectId}`;
+const dismissalKey = (projectId: string): string => `${AUTO_LABEL_DISMISSAL_PREF_PREFIX}${projectId}`;
 
 /** The count "Not now" was said to in this project, or `null` if it never was. */
 export function readDismissal(projectId: string): number | null {

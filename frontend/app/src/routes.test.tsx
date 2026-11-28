@@ -10,6 +10,8 @@
  */
 
 import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { setThemePreference, THEME_PREF_STORAGE_KEY } from "@visionset/ui-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { JSX } from "react";
 import { MemoryRouter, useLocation, useNavigate } from "react-router";
@@ -176,11 +178,16 @@ describe("the Settings page's addresses", () => {
       }),
     );
   });
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    setThemePreference("system");
+    localStorage.removeItem(THEME_PREF_STORAGE_KEY);
+    document.documentElement.classList.remove("dark");
+  });
 
   it("redirects /settings to its first section", async () => {
     open("/settings");
-    await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/settings/about"));
+    await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/settings/appearance"));
     await screen.findByTestId("settings-screen");
   });
 
@@ -195,7 +202,7 @@ describe("the Settings page's addresses", () => {
       </MemoryRouter>,
     );
     await screen.findByTestId("settings-screen");
-    expect(screen.getByTestId("location").textContent).toBe("/settings/about");
+    expect(screen.getByTestId("location").textContent).toBe("/settings/appearance");
     screen.getByTestId("back").click();
     await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/projects"));
   });
@@ -206,9 +213,28 @@ describe("the Settings page's addresses", () => {
   });
 
   it("says not found for a section that does not exist", async () => {
-    open("/settings/appearance");
+    open("/settings/nowhere");
     await screen.findByText("No such page");
-    expect(screen.getByTestId("location").textContent).toBe("/settings/appearance");
+    expect(screen.getByTestId("location").textContent).toBe("/settings/nowhere");
+  });
+
+  it("switches the page's theme from Appearance and keeps the choice in this browser", async () => {
+    const user = userEvent.setup();
+    open("/settings/appearance");
+    await user.click(await screen.findByRole("radio", { name: "Dark" }));
+    expect(document.documentElement.classList.contains("dark")).toBe(true);
+    expect(localStorage.getItem(THEME_PREF_STORAGE_KEY)).toBe("dark");
+    expect(screen.getByRole("radio", { name: "Dark" }).getAttribute("aria-checked")).toBe("true");
+    await user.click(screen.getByRole("radio", { name: "Light" }));
+    expect(document.documentElement.classList.contains("dark")).toBe(false);
+    expect(localStorage.getItem(THEME_PREF_STORAGE_KEY)).toBe("light");
+  });
+
+  it("leaves the theme off the rail", async () => {
+    open("/settings/appearance");
+    await screen.findByTestId("settings-screen");
+    expect(screen.queryByTestId("rail-theme")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Theme/ })).toBeNull();
   });
 
   it("lights the rail's Settings entry on every Settings address, and only there", async () => {
@@ -229,7 +255,7 @@ describe("the Settings page's addresses", () => {
   });
 
   it("spells the first section outright and every section as a segment", () => {
-    expect(PARENT.settings).toBe("/settings/about");
+    expect(PARENT.settings).toBe("/settings/appearance");
     expect(PARENT.settingsSection("about")).toBe("/settings/about");
   });
 });

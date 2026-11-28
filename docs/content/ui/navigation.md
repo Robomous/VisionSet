@@ -15,10 +15,12 @@ section or nav entry, or changes an entry point updates this block in the same p
 /                                  → /projects (no Home page; the list is the front door)
 /projects                          Projects list (rail destination)
 /models                            Models — model connections as cards (workspace-scoped)
-/settings                          → redirects to /settings/about, replacing the history entry
+/settings                          → redirects to /settings/appearance, replacing the history entry
 /settings/<section>                Settings (rail destination) — what belongs to the workspace or
                                    to this browser, never to a project; sections as path
                                    segments in a column beside the page's groups:
+    appearance                       Appearance — the theme: System, Light or Dark (this browser)
+    browser                          This browser — Reset layout and Show dismissed tips again
     about                            About — the version the server reports (GET /health)
 /projects/:id                      → redirects to /projects/:id/overview
 /projects/:id/<section>            Project — sections as path segments, drawn as a section
@@ -352,14 +354,15 @@ instead, so the Overview never loses its way to it.
   object does not have; Settings holds nothing that belongs to a project, for the same reason.
   A destination that belongs to one project does not qualify, however often it is visited.
   The current entries: the mark, Projects, Models, the collapse toggle in the mark's row, and
-  theme, Settings and account at the bottom — nothing else. The Models entry is named for the
+  Settings and account at the bottom — nothing else. The theme left the rail for Settings
+  (#1285), so a preference never needs a rail control of its own. The Models entry is named for the
   noun it lists — the models a workspace can run — rather than for one use of them, and its
   route is `/models`; `/inference`, the address it had before, redirects there.
 - **Settings is one entry with sections in the URL.** The rail links to `/settings`, which
   redirects to the first section with `replace`, as a bare project URL does; the entry is
   current (`aria-current="page"`) on `/settings` and every path under it. A section joins the
   page's column only when it has content, so the page never links to an empty one; an
-  unknown section segment is a 404. About is the only section today.
+  unknown section segment is a 404. The sections today are Appearance, This browser and About.
 - **The rail collapses and expands**: 48px collapsed (`--spacing-rail`, the default), 208px
   expanded (`--spacing-rail-expanded`), toggled with ⌘B / Ctrl+B or from the rail's top row,
   and remembered per browser (`app/src/shell/railState.ts`). Collapsed, the mark is the
@@ -368,14 +371,15 @@ instead, so the Overview never loses its way to it.
   whose label is its accessible name and its tooltip; expanded, the full logo and the labels
   show and the tooltips go. Every icon sits in the same 40px-wide slot in both states and the
   logo's mark at the same x, so expanding only adds labels.
-- **The theme is the rail's, and the screens only follow it.** The control above Settings
-  opens a menu of System, Light and Dark; its icon and accessible name say the current choice.
-  System follows `prefers-color-scheme`, light when the system says nothing, and keeps
+- **The theme is chosen in Settings, and the screens only follow it.** Settings > Appearance
+  offers System, Light and Dark as three radio tiles, each drawing a small preview of its
+  theme. System follows `prefers-color-scheme`, light when the system says nothing, and keeps
   following it live. The choice is kept per browser through `ui-core`'s `data/prefs.ts`, never
   on the server. `index.html` sets `.dark` on `<html>` before the first paint and `main.tsx`
   takes over from it (`startTheme` in `ui-core`'s `lib/theme.ts`), so a page never paints in
   the wrong theme first. A screen reads the theme only from `.dark` (`useTheme`) and never
-  sets it; a host that mounts the screens brings its own control.
+  sets it: `SettingsScreen` takes the current choice from its host (`theme`) and hands a new
+  one back (`onThemeChange`), so a host that mounts the screens keeps its own theme state.
 - **The change is instant.** A panel flipped many times a day is where motion costs more
   than it tells, and animating the width would re-lay out the Overview's panel and the
   tables beside it on every frame. The pages beside the rail reflow once, to the new width.

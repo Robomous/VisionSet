@@ -165,7 +165,7 @@ test("the token survives a reload, because losing it mid-job is the worst moment
   await expect(page.getByTestId("app-rail")).toBeVisible();
 });
 
-/** The rail: the mark (the collapse toggle's row), Projects, Models, the theme, Settings and account controls. No more. */
+/** The rail: the mark (the collapse toggle's row), Projects, Models, Settings and the account control. No more. */
 test("the rail carries exactly what the design gives it", async ({ page }) => {
   await signIn(page);
 
@@ -180,8 +180,9 @@ test("the rail carries exactly what the design gives it", async ({ page }) => {
   await expect(page.getByTestId("rail-settings")).toBeVisible();
   await expect(page.getByTestId("rail-mark")).toHaveAccessibleName("Robomous VisionSet");
   await expect(page.getByTestId("rail-collapse")).toBeVisible();
-  await expect(page.getByTestId("rail-theme")).toBeVisible();
   await expect(page.getByTestId("rail-sign-out")).toBeVisible();
+  // The theme moved to Settings > Appearance.
+  await expect(page.getByTestId("rail-theme")).toHaveCount(0);
 });
 
 test("the Models entry goes to the page, and is current once you are on it", async ({
@@ -208,18 +209,23 @@ test("the Settings entry opens the page on its first section, and stays current 
   const entry = page.getByTestId("rail-settings");
   await expect(entry).toHaveAttribute("href", "/settings");
   await expect(entry).toHaveAccessibleName("Settings");
-  // Bottom group, between the theme control and account.
+  // Bottom group, above account.
   const y = async (testId: string): Promise<number> => (await page.getByTestId(testId).boundingBox())!.y;
-  expect(await y("rail-theme")).toBeLessThan(await y("rail-settings"));
+  expect(await y("rail-models")).toBeLessThan(await y("rail-settings"));
   expect(await y("rail-settings")).toBeLessThan(await y("rail-sign-out"));
 
   await entry.click();
-  await expect(page).toHaveURL(/\/settings\/about$/);
+  await expect(page).toHaveURL(/\/settings\/appearance$/);
   await expect(page.getByTestId("settings-screen")).toBeVisible();
-  await expect(page.getByTestId("settings-version")).toHaveText("0.0.0-e2e");
+  await expect(page.getByRole("radiogroup", { name: "Theme" })).toBeVisible();
   await expect(entry).toHaveAttribute("aria-current", "page");
   await expect(page.getByTestId("rail-projects")).not.toHaveAttribute("aria-current", "page");
-  await expect(page.getByTestId("settings-nav-about")).toHaveAttribute("aria-current", "page");
+  await expect(page.getByTestId("settings-nav-appearance")).toHaveAttribute("aria-current", "page");
+
+  await page.getByTestId("settings-nav-about").click();
+  await expect(page).toHaveURL(/\/settings\/about$/);
+  await expect(page.getByTestId("settings-version")).toHaveText("0.0.0-e2e");
+  await expect(entry).toHaveAttribute("aria-current", "page");
   await expect(page.getByTestId("back-link")).toHaveCount(0);
 
   // The redirect replaced the bare address, so Back leaves Settings.
@@ -536,28 +542,26 @@ test("the open tabs survive a reload", async ({ page }) => {
 const isDark = (page: Page): Promise<boolean> =>
   page.evaluate(() => document.documentElement.classList.contains("dark"));
 
-test("the theme control switches the page, and the choice survives a reload", async ({ page }) => {
+test("Settings > Appearance switches the page, and the choice survives a reload", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "light" });
   await signIn(page);
-  const control = page.getByTestId("rail-theme");
-  await expect(control).toHaveAccessibleName("Theme: System");
+  await page.getByTestId("rail-settings").click();
+  const radio = (name: string) => page.getByRole("radiogroup", { name: "Theme" }).getByRole("radio", { name });
+  await expect(radio("System")).toHaveAttribute("aria-checked", "true");
   expect(await isDark(page)).toBe(false);
 
-  await control.click();
-  await expect(page.getByRole("menuitemradio", { name: "System" })).toHaveAttribute("aria-checked", "true");
-  await page.getByRole("menuitemradio", { name: "Dark" }).click();
+  await radio("Dark").click();
   expect(await isDark(page)).toBe(true);
   expect(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme)).toBe("dark");
-  await expect(control).toHaveAccessibleName("Theme: Dark");
+  await expect(radio("Dark")).toHaveAttribute("aria-checked", "true");
 
   await page.reload();
   await expect(page.getByTestId("app-rail")).toBeVisible();
   expect(await isDark(page)).toBe(true);
-  await expect(page.getByTestId("rail-theme")).toHaveAccessibleName("Theme: Dark");
+  await expect(radio("Dark")).toHaveAttribute("aria-checked", "true");
 
   // Back to System, which then follows the system as it changes.
-  await page.getByTestId("rail-theme").click();
-  await page.getByRole("menuitemradio", { name: "System" }).click();
+  await radio("System").click();
   expect(await isDark(page)).toBe(false);
   await page.emulateMedia({ colorScheme: "dark" });
   await expect.poll(() => isDark(page)).toBe(true);
@@ -572,4 +576,27 @@ test("the stored theme is on the page before any module runs", async ({ page }) 
   await page.goto("/");
   expect(await isDark(page)).toBe(true);
   await expect(page.getByTestId("app-rail")).toHaveCount(0);
+});
+
+test("This browser's resets clear their own preferences and keep the rest", async ({ page }) => {
+  await signIn(page);
+  await page.evaluate(() => {
+    localStorage.setItem("visionset.prefs.detail-width:model-sheet", "720");
+    localStorage.setItem("visionset.prefs.autolabel.dismissed.p1", "3");
+    localStorage.setItem("visionset.prefs.annotator.precise-device", "seen");
+    localStorage.setItem("visionset.prefs.theme", "dark");
+  });
+  await page.goto("/settings/browser");
+  const stored = (key: string) => page.evaluate((one) => localStorage.getItem(one), key);
+
+  await page.getByRole("button", { name: "Reset layout" }).click();
+  await expect(page.getByTestId("settings-reset-layout-status")).toHaveText("Panel widths are back to their defaults.");
+  expect(await stored("visionset.prefs.detail-width:model-sheet")).toBeNull();
+  expect(await stored("visionset.prefs.autolabel.dismissed.p1")).toBe("3");
+
+  await page.getByRole("button", { name: "Show again" }).click();
+  await expect(page.getByTestId("settings-reset-tips-status")).toHaveText("Dismissed tips will show again.");
+  expect(await stored("visionset.prefs.autolabel.dismissed.p1")).toBeNull();
+  expect(await stored("visionset.prefs.annotator.precise-device")).toBeNull();
+  expect(await stored("visionset.prefs.theme")).toBe("dark");
 });

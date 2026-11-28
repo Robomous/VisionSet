@@ -22,7 +22,7 @@ annotation, promotion, publication, verification, and export.
 | `/projects`, `/projects/:id/overview\|images\|schema\|dataset` | Projects, Overview, Assets, Classes, and Dataset | yes |
 | `/projects/:id/batches`, `/projects/:id/batches/:batchId`, `/projects/:id/ingest` | Redirects to Overview, opening the batch panel or Add images dialog where applicable | yes |
 | `/models` | model connections, workspace-scoped; `/inference` redirects here | yes |
-| `/settings/about`; `/settings` redirects to the first section | the workspace's Settings page; an unknown section is a 404 | yes |
+| `/settings/appearance\|browser\|about`; `/settings` redirects to the first section | the workspace's Settings page; an unknown section is a 404 | yes |
 | `/jobs/:jobId` (`?asset=<id>`) | the annotation page, outside the shell: the whole viewport, no main rail | yes |
 | `/demo` | the annotator showcase (`?scene=bench` for #49's benchmark) | **no** |
 | `/styleguide` | the rendered design system | **no** |
@@ -57,7 +57,7 @@ path no file backs; [`api.md`](api.md#where-the-ui-lives) describes the server-s
 fallback that answers it.
 
 The shell is the workbench: a collapsible rail (the logo, Projects, Models, the collapse
-toggle, the theme, Settings, sign out — 48px collapsed by default, 208px expanded), the open-project tabs across the top, the status bar along the bottom — the rules
+toggle, Settings, sign out — 48px collapsed by default, 208px expanded), the open-project tabs across the top, the status bar along the bottom — the rules
 are in [`ui/navigation.md`](ui/navigation.md#the-workbench-frame). Anything richer growing on the rail is what the thin-app audit exists to catch - a
 capability in `app/` is one the future enterprise UI cannot reuse. `Models` joined by
 the decision recorded on #421 (2026-08-08), as *Inference* until the page was renamed for
@@ -2307,8 +2307,10 @@ of to a blank page.
 
 Light and dark are one stylesheet: every token has a counterpart under `.dark` on
 `<html>`, and a screen follows that class through `useTheme` and never sets it. The
-standalone app sets it from a **System / Light / Dark** control on the rail, above
-Settings ([navigation.md](ui/navigation.md#the-rail)). System follows
+standalone app sets it from the **System / Light / Dark** tiles in Settings >
+Appearance (`/settings/appearance`; [navigation.md](ui/navigation.md#the-rail)), which
+replaced the rail's theme menu in #1285. Each tile draws a small preview of its theme
+in either page theme, System half light and half dark. System follows
 `prefers-color-scheme`, light when the system says nothing, and keeps following it
 live; Light and Dark pin it.
 
@@ -2321,9 +2323,27 @@ two browsers on one workspace each keep their own, and losing it costs one click
 The app's `index.html` reads the same key in an inline script and sets `.dark` before
 the first paint, because the module entry is deferred and a dark page would otherwise
 flash light; `startTheme` in `ui-core`'s `lib/theme.ts` takes over from it, and the
-app's `src/prePaint.test.ts` holds the two to the same answers. A host that mounts the
-screens brings its own control and calls `startTheme` and `setThemePreference`, or
-sets the class itself.
+app's `src/prePaint.test.ts` holds the two to the same answers. `SettingsScreen` sets
+nothing itself: it takes the current choice as `theme` and reports a new one through
+`onThemeChange`. The app passes `useThemePreference()` and `setThemePreference`; a host
+that mounts the screens passes its own state and calls `startTheme` and
+`setThemePreference`, or sets the class itself.
+
+### What this browser remembers, and the resets
+
+Settings > This browser holds two resets. Each clears only its own `visionset.prefs.*`
+keys, through `data/prefs.ts`, and says whether there was anything to clear:
+
+| Button | Clears | Written by |
+| --- | --- | --- |
+| **Reset layout** | `detail-width:*`, every resizable panel's and sheet's width | `DetailPane`, `SideSheet` (the model sheet), the Overview's batch sheet |
+| **Show again** | `autolabel.dismissed.*` and `annotator.precise-device` | the auto-label offer's "Not now", the annotator's precise-device hint |
+
+The key families are named once in `data/prefs.ts` (`PANEL_WIDTH_PREF_PREFIX`,
+`AUTO_LABEL_DISMISSAL_PREF_PREFIX`, `PRECISE_DEVICE_HINT_PREF`) and the writers use
+those names, so a reset cannot drift from what it resets. Neither touches the theme, the
+rail's state, the open-project tabs, or the annotator's per-project preferred connection
+and suggest target: those are choices made where they take effect, not leftovers.
 
 ## The 401 is handled once
 

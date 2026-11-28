@@ -13,6 +13,13 @@ nothing was being distributed. This is the first version that is.
 
 ### Added
 
+- **The theme moved into Settings, beside two browser resets.** Settings > Appearance (`/settings/appearance`, now
+  the page's first section) offers System, Light and Dark as radio tiles with a small preview of each, and the rail's
+  theme menu is gone. The stored choice (`visionset.prefs.theme`), `startTheme`, `setThemePreference` and the
+  pre-paint script are unchanged, so no choice is lost. Settings > This browser adds **Reset layout**, which returns
+  every panel and sheet to its default width, and **Show again**, which brings back dismissed auto-label offers and
+  the annotator's seen-once hint. Each clears only its own `visionset.prefs.*` keys and says whether there was
+  anything to clear. `SettingsScreen` now takes `theme` and `onThemeChange` from its host (#1285).
 - **Assess a draft pre-processing recipe against a release.** `ReleaseService.assess_recipe` answers what a recipe,
   saved or not, would do to one release for one target or format: the compatibility resolver's verdict for every step
   over each class, geometry and modality the export would carry, then either the files the export would write

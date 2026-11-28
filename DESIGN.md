@@ -29,9 +29,12 @@ instead of here: `AppShell` is their only reader. Collapsed, the rail holds exac
 navigation, so nothing reusable reads the standalone shell's rail widths.
 
 The theme is the host's too: a screen follows `.dark` on `<html>` and never sets it. The standalone
-app sets it from the viewer's System / Light / Dark choice on the rail
+app sets it from the viewer's System / Light / Dark choice in Settings > Appearance
 ([`docs/content/ui/navigation.md`](docs/content/ui/navigation.md#the-rail)), kept per browser and
-never on the server ([`docs/content/ui.md`](docs/content/ui.md#the-theme-and-where-the-choice-is-kept)).
+never on the server ([`docs/content/ui.md`](docs/content/ui.md#the-theme-and-where-the-choice-is-kept));
+the rail holds no theme control. The choice's tiles each preview their own theme on either page,
+so their drawings (`.vs-theme-preview` in `frontend/ui-core/src/styles.css`) name the neutral ramp
+both themes are built from rather than the tokens, which follow the page.
 
 **Light and dark are both first-class.** Every rule on this page holds in each: a surface, ink or
 extension is a token with a value in both, never a colour that only one theme defines, and the
