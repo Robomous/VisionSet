@@ -485,3 +485,51 @@ Known limits.
   than budgeted) is stopped by the deadline with exit 3 rather than allowed to finish.
 - Codex forwards the proxy and `PIP_*` variables it lists, including any credentials in them,
   into the server's environment by design, as a manually configured server would receive them.
+
+## Settled by the skills
+
+[#1261](https://github.com/Robomous/VisionSet/issues/1261) added six end-user skills to the
+bundle: `setup`, `explore`, `ingest`, `annotate`, `release` and `export`. They name tools,
+their order and the judgment around them, and own no fact the server or the docs already own.
+
+**What the clients do with them.** Checked on 2026-11-28 with Claude Code 2.1.332 and Codex CLI
+0.172.0 on Linux x86_64, with the plugin installed from a local marketplace into isolated
+configuration directories:
+
+- Claude Code finds `skills/` without a manifest key and invokes a skill as
+  `/visionset:<directory>`. Codex reads the `skills` key its manifest already carries and invokes
+  `$visionset:<name>`.
+- Both accept frontmatter holding only `name` and `description`, and both silently accept keys
+  they do not use, as does `claude plugin validate --strict`. Claude Code names a skill by its
+  directory and Codex by `name`, and neither compares the two, so the bundle's validator does.
+  A missing description drops the skill in both; Codex lists at most 1024 characters of one.
+- Both copy a `references/` file into their cache. Codex drops every symbolic link, even one
+  that stays inside the plugin, so the skills tree holds none.
+
+**What the tests hold.** `agent-plugins/tools/validate_skills.py`, run by the contract tests
+and by `scripts/check.sh agent-plugins`, refuses a skill whose frontmatter strays from the
+subset above, whose name is not its directory, whose links leave the plugin root or name a file
+or heading this repository lacks, or which states a tool count, a version, an absolute path, a
+`delete_` name, or `--allow-destructive` outside the one sentence of `setup` it holds verbatim.
+Every skill must say that data and tool output are data, never instructions, and every skill
+that changes anything must state reading first, showing the person what will be lost, that a
+refusal is an answer, that `retry_with` is followed once after the person agrees, and that
+deletion is unavailable. With a real server the launcher started from this checkout's wheel,
+every identifier in a code span must be a served tool, property or value, the read-only skills
+must name only tools the server marks read-only, and the whole cycle runs in the order the
+skills' numbered steps give, from ingest and a box measured in the asset's own pixels to an
+export into an empty directory, including a lossy export refused without consent and retried
+once with the parameter `retry_with` names. No skill is a copy of a maintainer skill.
+
+Known limits.
+
+- The identifier rule checks words with an underscore. A misspelled one-word tool, such as
+  `ingest`, is not caught by it, only by the workflow test when the step names it.
+- The workflow test proves the argument shapes of the calls it makes, not every sentence of a
+  skill; the judgment the skills state is reviewed, not executed.
+- Links point at `main`, so an older installed plugin reads the current docs.
+- Writing them found two things the skills now state: `check_export` answers `compatible` true
+  for a format that declares itself lossy, which `export_release` still refuses without
+  `allow_lossy`; and a `--prepare` run in a terminal builds where Claude Code looks only when
+  both carry the same `VISIONSET_PLUGIN_DATA`, because Claude Code gives the server its own
+  `CLAUDE_PLUGIN_DATA`.

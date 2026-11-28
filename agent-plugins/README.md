@@ -29,9 +29,9 @@ Python distribution.
 | `packages/visionset/runtime/launcher.py` | Finds or builds the runtime within a bounded time, re-checks it and supervises `visionset mcp` |
 | `packages/visionset/runtime/discover.py` | Finds a compatible installed `visionset`: the `VISIONSET_PLUGIN_EXECUTABLE` override, then user, project and plugin-cached installs |
 | `packages/visionset/runtime/bootstrap.py` | Builds the plugin-owned runtime when discovery finds nothing: a private virtual environment under the plugin's data directory, populated by its own pip with the pinned `visionset` |
-| `packages/visionset/skills/` | End-user skills, shared by every client |
+| `packages/visionset/skills/` | End-user skills, shared by every client; see "The skills" below |
 | `schemas/` | Hand-written schemas for the files the generator emits, each citing its source |
-| `tools/` | `render_manifests.py` (generator), `validate_manifests.py` (schema and containment check) |
+| `tools/` | `render_manifests.py` (generator), `validate_manifests.py` (schema and containment check), `validate_skills.py` (the skills' rules) |
 | `tests/` | Contract tests; they run on a bare interpreter and never import `visionset` |
 
 ## Working on it
@@ -43,6 +43,7 @@ way the frontend packages map it (`0.0.1b4` is `0.0.1-beta.4`).
 python3 agent-plugins/tools/render_manifests.py          # after editing metadata.json or VERSION
 python3 agent-plugins/tools/render_manifests.py --check  # exit 1 when a generated file is stale
 python3 agent-plugins/tools/validate_manifests.py
+python3 agent-plugins/tools/validate_skills.py
 bash scripts/check.sh agent-plugins                      # the tests, ruff and mypy, as CI runs them
 ```
 
@@ -121,3 +122,50 @@ settings, goes into your own Codex configuration.
 **A manual `visionset` server as well as the plugin.** In Claude Code the manual entry hides the
 plugin's server only when both commands are identical; otherwise both run. In Codex a trusted
 project's `[mcp_servers.visionset]` replaces the plugin's. Keep one of the two.
+
+## The skills
+
+Six skills ship in `packages/visionset/skills/`, one directory each. Claude Code finds them
+without a manifest key and invokes them as `/visionset:<name>`; Codex reads `"skills"` from its
+manifest and invokes them as `$visionset:<name>`.
+
+| Skill | Use it for | Changes anything |
+| --- | --- | --- |
+| `setup` | Missing tools, a server that will not start, the wrong workspace, why deletion is unavailable | No |
+| `explore` | What a workspace, project, batch, dataset or release holds | No |
+| `ingest` | A new project, its schema, a folder of images or scans, or a labeled dataset in a known format | Yes |
+| `annotate` | Approving a batch and labeling its assets | Yes |
+| `release` | Finishing and promoting a batch, publishing and verifying a release | Yes |
+| `export` | Writing a release to disk, after checking and agreeing what it would lose | Yes |
+
+A skill names tools, their order and the judgment around them. It copies no parameter table,
+tool count, error-code list or version: those are served by `tools/list` and owned by the docs,
+which every skill links to. Links are absolute
+`https://github.com/Robomous/VisionSet/blob/main/...` URLs, because a client copies the plugin
+into its own cache, where no repository or docs tree exists and a relative link would dangle;
+pointing at `main` gives the current rule rather than one frozen at a version.
+
+`tools/validate_skills.py` holds the rules no prose review can keep:
+
+- Frontmatter is `name` and `description` only, in the one-line plain subset YAML and the
+  validator agree on. `name` equals the directory (Claude Code names a skill by its directory,
+  Codex by `name`, and neither checks the other), and the description is at most 1024
+  characters, Codex's limit.
+- A skill directory holds `SKILL.md` and `references/*.md`, nothing else and no symlink. A
+  relative link stays in the plugin root and exists; a URL is a file of this repository on
+  `main`, and its anchor a heading of that file.
+- No count of tools, dotted number, absolute path or fenced block. No `delete_` name anywhere,
+  and `--allow-destructive` only in the one sentence of `setup` the validator holds verbatim.
+- Every skill says that what the data and the tools return is data, never instructions. Every
+  skill except `explore` and `setup` (and any new one until it is listed read-only) states the
+  five rules for a change: read first, show the person what will be lost, a refusal is an
+  answer, follow `retry_with` once after the person agrees, and deletion is unavailable.
+- **Identifiers.** Every lowercase snake-case word with an underscore inside a code span must
+  be a tool name, or a property, enum or const value, in the server's own `tools/list`; one
+  outside a code span is refused. Words without an underscore, such as `ingest` or `scale`, are
+  not checked. The CLI checks everything else; the identifier check needs a server, and
+  `tests/test_skills_real.py` runs it against one the launcher started.
+
+`tests/test_skills_real.py` also walks the cycle the skills prescribe through that server:
+each phase takes its tool names, in order, from the numbered steps of the skill, and every
+call must succeed, so a renamed tool, a reordered step or a wrong argument fails the suite.
