@@ -255,13 +255,15 @@ export function useProjectStats(projectId: string): UseQueryResult<ProjectStats,
  * Images section pages through.
  *
  * `total` counts the project rather than the page, so a caller can say "1–60 of
- * 4,812" and compute an overflow without a second request.
+ * 4,812" and compute an overflow without a second request. `enabled: false`
+ * reads the window only once some other caller has asked for it.
  */
 export function useProjectAssets(
   projectId: string,
   limit?: number,
   offset = 0,
   sourceId?: string,
+  enabled = true,
 ): UseQueryResult<AssetPage, Error> {
   const client = useApiClient();
   return useQuery({
@@ -283,6 +285,7 @@ export function useProjectAssets(
     // A page turn keeps the last window on screen until the next one answers,
     // so the grid never collapses to a loading state between pages.
     placeholderData: keepPreviousData,
+    enabled,
   });
 }
 

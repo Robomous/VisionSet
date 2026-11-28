@@ -237,7 +237,10 @@ describe("the Images section", () => {
     expect(names).toEqual(["Show only walkthrough.mp4", "Show only site-survey/2026-09-15"]);
     expect(sections.length).toBeGreaterThanOrEqual(2);
     expect(screen.getByTestId(`images-source-${FOLDER}`).textContent).toContain("Folder · 5 images · 640 × 480 · PNG");
-    expect(screen.getByTestId("images-source-menu").getAttribute("aria-label")).toBe("Source: All sources");
+    // Every source: the band says so, and the filter carries no count.
+    expect(screen.getByTestId("images-source-current").textContent).toContain("All sources");
+    expect(screen.getByTestId("images-source-menu").getAttribute("aria-label")).toBe("Filter by source");
+    expect(screen.queryByTestId("tool-count")).toBeNull();
     expect(screen.getByTestId("images-source-line").textContent).toBe("8 images from 2 sources");
   });
 
@@ -246,7 +249,9 @@ describe("the Images section", () => {
     renderImages();
 
     await userEvent.click(await screen.findByRole("button", { name: "Show only site-survey/2026-09-15" }));
-    expect(screen.getByTestId("images-source-menu").getAttribute("aria-label")).toBe("Source: site-survey/2026-09-15");
+    // The source is the one filter applied, and the band names it.
+    expect(screen.getByTestId("images-source-menu").getAttribute("aria-label")).toBe("Filter by source, 1 applied");
+    expect(screen.getByTestId("images-source-current").textContent).toContain("site-survey/2026-09-15");
     expect(screen.queryByTestId(`images-source-${CLIP}`)).toBeNull();
     // One source on the page: its band says what it is, so its heading goes.
     expect(screen.queryByRole("button", { name: /^Show only/ })).toBeNull();
@@ -599,10 +604,15 @@ describe("the Images section narrowed to a batch", () => {
     void view;
 
     await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(4));
+    await userEvent.click(screen.getByTestId("images-view"));
     await userEvent.click(screen.getByRole("radio", { name: "Large tiles" }));
+    await userEvent.keyboard("{Escape}");
     await userEvent.click(screen.getByTestId("images-batch-clear"));
     await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(8));
     expect(screen.queryByTestId("images-batch")).toBeNull();
+    // The tile size lives in the View popover; it still reads Large, and says it moved off its default.
+    expect(screen.getByTestId("tool-dot")).toBeTruthy();
+    await userEvent.click(screen.getByTestId("images-view"));
     expect(screen.getByRole("radio", { name: "Large tiles" }).getAttribute("data-state")).toBe("on");
     expect(screen.getByTestId("images-source-menu")).toBeTruthy();
   });
