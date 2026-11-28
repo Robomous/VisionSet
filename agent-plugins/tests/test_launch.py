@@ -346,6 +346,16 @@ class OverrideTest(LaunchTestCase):
         self.refused()
         self.assertIn("its directory is writable by every user", self.said)
 
+    def test_a_reason_naming_the_home_directory_is_redacted(self) -> None:
+        exposed = self.home / "open"
+        exposed.mkdir()
+        exposed.chmod(0o777)
+        self.addCleanup(exposed.chmod, 0o755)
+        self.env[OVERRIDE_ENV] = str(write_stub(exposed / "bin" / "visionset"))
+        self.refused()
+        self.assertIn("the directory ~/open above it", self.said)
+        self.assertNotIn(str(self.home), self.said)
+
     def test_an_override_another_user_owns_is_refused(self) -> None:
         def stat_path(path: str) -> os.stat_result:
             real = os.stat(path)
@@ -365,7 +375,7 @@ class OverrideTest(LaunchTestCase):
             return real
 
         self.refused(stat_path=stat_path)
-        self.assertIn("writable by a shared group", self.said)
+        self.assertIn("writable by a group other users belong to", self.said)
 
     def test_root_owned_overrides_are_accepted(self) -> None:
         def stat_path(path: str) -> os.stat_result:
@@ -457,7 +467,11 @@ class DirectoryChainTest(LaunchTestCase):
                 return fake_stat(real, st_mode=real.st_mode | 0o020, st_gid=os.getegid())
             return real
 
-        self.assertEqual(self.launch(stat_path=stat_path), 0, self.said)
+        with mock.patch.object(launcher, "_private_group", lambda gid: gid == os.getegid()):
+            self.assertEqual(self.launch(stat_path=stat_path), 0, self.said)
+        with mock.patch.object(launcher, "_private_group", lambda gid: False):
+            self.assertEqual(self.launch(stat_path=stat_path), launcher.EXIT_BAD_OVERRIDE)
+        self.assertIn("writable by a group other users belong to", self.said)
 
     def test_a_directory_above_it_another_user_owns_is_refused(self) -> None:
         self.override_under(0o755)
@@ -472,7 +486,115 @@ class DirectoryChainTest(LaunchTestCase):
         mode = stat.S_IFDIR | 0o775
         stat_path = self.faked(st_mode=mode, st_gid=os.getegid() + 4242)
         self.assertEqual(self.launch(stat_path=stat_path), launcher.EXIT_BAD_OVERRIDE)
-        self.assertIn("above it is writable by a shared group", self.said)
+        self.assertIn("above it is writable by a group other users belong to", self.said)
+
+
+class AccessListTest(LaunchTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.tools = self.root / "tools"
+        self.tools.mkdir(mode=0o755)
+        self.tools.chmod(0o755)
+        self.override = write_stub(self.tools / "visionset")
+        self.env[OVERRIDE_ENV] = str(self.override)
+
+    def refused_with(self, verdict: dict[str, bool | None], expected: str) -> None:
+        def has_acl(path: str) -> bool | None:
+            return verdict.get(path, False)
+
+        with mock.patch.object(launcher, "_has_acl", has_acl):
+            self.assertEqual(self.launch(), launcher.EXIT_BAD_OVERRIDE)
+        self.assertIn(expected, self.said)
+        self.assertEqual(self.spawned.calls, [])
+
+    def test_a_file_with_an_access_list_is_refused(self) -> None:
+        self.refused_with({str(self.override): True}, "it has an access list")
+
+    def test_a_directory_above_it_with_an_access_list_is_refused(self) -> None:
+        self.refused_with({str(self.root): True}, "above it has an access list")
+
+    def test_an_access_list_that_cannot_be_read_is_refused(self) -> None:
+        self.refused_with({str(self.tools): None}, "access list that cannot be read")
+
+    def test_a_real_access_list_is_seen(self) -> None:
+        setfacl = shutil.which("setfacl")
+        if setfacl is None or not hasattr(os, "listxattr"):
+            self.skipTest("needs setfacl and listxattr")
+        done = subprocess.run(
+            [setfacl, "-m", "u:nobody:rwx", str(self.tools)], capture_output=True, check=False
+        )
+        if done.returncode != 0:
+            self.skipTest(f"this filesystem takes no access list: {done.stderr!r}")
+        self.assertEqual(self.launch(), launcher.EXIT_BAD_OVERRIDE)
+        self.assertIn("its directory has an access list", self.said)
+
+    def test_without_listxattr_there_is_no_access_list(self) -> None:
+        with mock.patch.object(os, "listxattr", None, create=True):
+            self.assertIs(launcher._has_acl(str(self.tools)), False)
+
+
+class PrivateGroupTest(unittest.TestCase):
+    def verdict(self, members: list[str], accounts: list[tuple[str, int]]) -> bool:
+        me = mock.Mock(pw_name="me")
+        group = mock.Mock(gr_mem=members)
+        entries = [mock.Mock(pw_name=name, pw_gid=gid) for name, gid in accounts]
+        launcher._private_group.cache_clear()
+        self.addCleanup(launcher._private_group.cache_clear)
+        with (
+            mock.patch("pwd.getpwuid", return_value=me),
+            mock.patch("pwd.getpwall", return_value=entries),
+            mock.patch("grp.getgrgid", return_value=group),
+        ):
+            return launcher._private_group(500)
+
+    def test_a_per_user_group_is_private(self) -> None:
+        self.assertTrue(self.verdict([], [("me", 500), ("other", 20)]))
+        self.assertTrue(self.verdict(["me"], [("me", 500)]))
+
+    def test_a_group_with_another_member_is_shared(self) -> None:
+        self.assertFalse(self.verdict(["alice"], [("me", 500)]))
+
+    def test_a_group_another_account_has_as_primary_is_shared(self) -> None:
+        # macOS `staff` and SUSE `users`: every account's primary group.
+        self.assertFalse(self.verdict([], [("me", 500), ("bob", 500)]))
+
+    def test_an_unknown_group_is_shared(self) -> None:
+        launcher._private_group.cache_clear()
+        self.addCleanup(launcher._private_group.cache_clear)
+        with mock.patch("grp.getgrgid", side_effect=KeyError(500)):
+            self.assertFalse(launcher._private_group(500))
+
+
+class LinkOwnerTest(LaunchTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.tools = self.root / "tools"
+        self.tools.mkdir()
+        self.tools.chmod(0o755)
+        self.override = write_stub(self.tools / "visionset")
+        self.host = Host(env=self.env, windows=False, home=str(self.home))
+
+    def refusal(self, path: str, foreign: str) -> str | None:
+        def lstat_path(target: str) -> os.stat_result:
+            real = os.lstat(target)
+            if target == foreign:
+                return fake_stat(real, st_mode=stat.S_IFLNK | 0o777, st_uid=os.geteuid() + 4242)
+            return real
+
+        return launcher.override_refusal(path, [], self.host, lstat_path=lstat_path)
+
+    def test_a_link_component_another_user_owns_is_refused(self) -> None:
+        reason = self.refusal(str(self.override), str(self.tools))
+        self.assertEqual(reason, "its directory is a link owned by another user")
+
+    def test_an_override_that_is_a_link_another_user_owns_is_refused(self) -> None:
+        reason = self.refusal(str(self.override), str(self.override))
+        self.assertEqual(reason, "it is a link owned by another user")
+
+    def test_links_the_user_owns_are_accepted(self) -> None:
+        link = self.root / "link"
+        link.symlink_to(self.tools)
+        self.assertIsNone(launcher.override_refusal(str(link / "visionset"), [], self.host))
 
 
 class DeadlineTest(LaunchTestCase):
@@ -594,6 +716,31 @@ class PreludeTest(unittest.TestCase):
         self.assertEqual(result.stdout, b"")
         self.assertEqual(len(result.stderr.splitlines()), 1, result.stderr)
         self.assertIn(b"needs Python 3.11 or newer", result.stderr)
+
+
+@unittest.skipIf(os.name == "nt", "POSIX signals and sessions")
+class LinkedPreludeTest(unittest.TestCase):
+    def test_a_link_to_launch_py_finds_the_runtime_beside_the_real_file(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            link = root / "launch-link.py"
+            link.symlink_to(_support.RUNTIME / "launch.py")
+            env = {
+                "HOME": str(root),
+                "PATH": "/usr/bin:/bin",
+                "VISIONSET_PLUGIN_DATA": str(root / "data"),
+                "VISIONSET_PLUGIN_NO_BOOTSTRAP": "1",
+            }
+            result = subprocess.run(
+                [sys.executable, "-I", str(link), "--prepare"],
+                cwd=root,
+                env=env,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(result.returncode, launcher.EXIT_NO_RUNTIME, result.stderr)
+            self.assertNotIn(b"Traceback", result.stderr)
 
 
 @unittest.skipIf(os.name == "nt", "POSIX signals and sessions")

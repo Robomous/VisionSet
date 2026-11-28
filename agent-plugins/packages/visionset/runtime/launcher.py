@@ -21,6 +21,8 @@ declaration) can kill it with no chance to stop a running pip.
 from __future__ import annotations
 
 import contextlib
+import errno
+import functools
 import math
 import os
 import signal
@@ -31,7 +33,13 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from bootstrap import INSTALL_TIMEOUT, LOCK_TIMEOUT, VALIDATION_TIMEOUT
+from bootstrap import (
+    INSTALL_TIMEOUT,
+    LOCK_TIMEOUT,
+    MIN_PYTHON,
+    NEWEST_MINOR,
+    VALIDATION_TIMEOUT,
+)
 from discover import PROBE_TIMEOUT
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
@@ -50,7 +58,6 @@ EXIT_NO_RUNTIME = 3
 EXIT_BAD_OVERRIDE = 4
 EXIT_BAD_BUNDLE = 5
 
-MIN_PYTHON = (3, 11)
 SUPPORTED_PLATFORMS = ("linux", "darwin")
 # Neither Claude Code nor Codex tells an MCP server whether the user trusts the project, so no
 # binary or interpreter inside the project's checkout is ever run (#1259 spike, 2026-11-28).
@@ -71,19 +78,30 @@ LOCK_WAIT = 300.0
 # Opening the workspace and answering `initialize`, once the server has started.
 SERVER_START = 60.0
 TIMEOUT_STEP = 300
+# Discovery candidates budgeted for: the override or a user install, a project install, and
+# two published runtimes. A start that probes more is stopped by the deadline.
+BUDGETED_CANDIDATES = 4
+# Published runtimes bootstrap may re-validate before and again after the lock. Each takes two
+# checks, each tried twice. Bootstrap allows up to MAX_GENERATIONS; the deadline stops the rest.
+BUDGETED_REVALIDATIONS = 1
 
 
 def start_deadline() -> float:
-    """The longest an uncontended start, or one that waits `LOCK_WAIT`, may take.
+    """The longest a start may take before the launcher gives up, from the runtime's bounds.
 
-    Discovery's two probes, the interpreter probe, the lock wait, the install deadline (venv
-    and pip, with its retry), `pip --version` and `pip config list`, the two validation probes,
-    and the launcher's check of a new runtime and its re-check.
+    Discovery's probes of `BUDGETED_CANDIDATES`, a probe of every interpreter bootstrap may try,
+    `BUDGETED_REVALIDATIONS` published runtimes re-validated before and after the lock, the lock
+    wait, the install deadline (venv and pip, with its retry), `pip --version` and `pip config
+    list`, the two validation probes, and the launcher's check of a new runtime and its re-check.
     """
+    interpreters = (NEWEST_MINOR - MIN_PYTHON[1] + 1) + 3
+    revalidation = BUDGETED_REVALIDATIONS * 2 * 2 * VALIDATION_TIMEOUT
     return (
-        2 * PROBE_TIMEOUT
-        + PROBE_TIMEOUT
+        BUDGETED_CANDIDATES * 2 * PROBE_TIMEOUT
+        + interpreters * PROBE_TIMEOUT
+        + revalidation
         + LOCK_WAIT
+        + revalidation
         + INSTALL_TIMEOUT
         + 2 * PROBE_TIMEOUT
         + 2 * VALIDATION_TIMEOUT
@@ -160,6 +178,7 @@ def override_refusal(
     host: Host,
     *,
     stat_path: Stat = os.stat,
+    lstat_path: Stat = os.lstat,
     uid: int | None = None,
     gid: int | None = None,
 ) -> str | None:
@@ -191,18 +210,81 @@ def override_refusal(
         return "is not executable"
     if info.st_uid not in (uid, 0):
         return "it is owned by another user"
-    if info.st_mode & stat.S_IWOTH:
-        return "it is writable by every user"
-    if info.st_mode & stat.S_IWGRP and info.st_gid != gid:
-        return "it is writable by a shared group"
-    for start in dict.fromkeys((os.path.dirname(real), os.path.dirname(os.path.abspath(path)))):
-        reason = _unsafe_chain(start, stat_path, uid, gid)
+    reason = _writable_by_others("it", real, info, gid, sticky_ok=False)
+    if reason is not None:
+        return reason
+    given = os.path.abspath(path)
+    reason = _foreign_link("it", given, lstat_path, uid)
+    if reason is not None:
+        return reason
+    for start in dict.fromkeys((os.path.dirname(real), os.path.dirname(given))):
+        reason = _unsafe_chain(start, stat_path, lstat_path, uid, gid)
         if reason is not None:
             return reason
     return None
 
 
-def _unsafe_chain(directory: str, stat_path: Stat, uid: int, gid: int) -> str | None:
+def _foreign_link(what: str, path: str, lstat_path: Stat, uid: int) -> str | None:
+    """A symbolic link whose owner is neither the user nor root could be pointed elsewhere."""
+    try:
+        info = lstat_path(path)
+    except OSError as error:
+        return f"{what} cannot be read: {error.strerror or type(error).__name__}"
+    if stat.S_ISLNK(info.st_mode) and info.st_uid not in (uid, 0):
+        return f"{what} is a link owned by another user"
+    return None
+
+
+def _writable_by_others(
+    what: str, path: str, info: os.stat_result, gid: int, *, sticky_ok: bool
+) -> str | None:
+    if not (sticky_ok and info.st_mode & stat.S_ISVTX):
+        if info.st_mode & stat.S_IWOTH:
+            return f"{what} is writable by every user"
+        if info.st_mode & stat.S_IWGRP and not (info.st_gid == gid and _private_group(gid)):
+            return f"{what} is writable by a group other users belong to"
+    acl = _has_acl(path)
+    if acl is None:
+        return f"{what} has an access list that cannot be read"
+    if acl:
+        # An access list's mask shows as the group bits, so the mode alone says nothing.
+        return f"{what} has an access list, which the plugin does not evaluate"
+    return None
+
+
+def _has_acl(path: str) -> bool | None:
+    """Whether a POSIX access ACL is set; False where the system cannot report one (macOS)."""
+    listxattr = getattr(os, "listxattr", None)
+    if listxattr is None:
+        return False
+    try:
+        names = listxattr(path)
+    except OSError as error:
+        if error.errno in (errno.ENOTSUP, errno.EOPNOTSUPP):
+            return False
+        return None
+    return "system.posix_acl_access" in names
+
+
+@functools.cache
+def _private_group(gid: int) -> bool:
+    """Whether the group is the user's alone: no listed member but the user, and no other
+    account with it as its primary group, as with the per-user groups of a `002` umask."""
+    try:
+        import grp
+        import pwd
+
+        me = pwd.getpwuid(os.geteuid()).pw_name
+        members = set(grp.getgrgid(gid).gr_mem) - {me}
+        others = [entry for entry in pwd.getpwall() if entry.pw_gid == gid and entry.pw_name != me]
+    except (ImportError, KeyError, OSError):
+        return False
+    return not members and not others
+
+
+def _unsafe_chain(
+    directory: str, stat_path: Stat, lstat_path: Stat, uid: int, gid: int
+) -> str | None:
     """Why someone other than the user or root could replace an entry in this directory or in
     any directory above it, or None.
 
@@ -218,11 +300,11 @@ def _unsafe_chain(directory: str, stat_path: Stat, uid: int, gid: int) -> str | 
             return f"{what} cannot be read: {error.strerror or type(error).__name__}"
         if info.st_uid not in (uid, 0):
             return f"{what} is owned by another user"
-        if not info.st_mode & stat.S_ISVTX:
-            if info.st_mode & stat.S_IWOTH:
-                return f"{what} is writable by every user"
-            if info.st_mode & stat.S_IWGRP and info.st_gid != gid:
-                return f"{what} is writable by a shared group"
+        reason = _writable_by_others(what, directory, info, gid, sticky_ok=True)
+        if reason is None:
+            reason = _foreign_link(what, directory, lstat_path, uid)
+        if reason is not None:
+            return reason
         parent = os.path.dirname(directory)
         if parent == directory:
             return None
@@ -442,7 +524,8 @@ def _resolve_and_start(
 
     def override_unusable(reason: str) -> int:
         _say(
-            f"{OVERRIDE_ENV}={redact(override or '', host)} cannot be used: {reason}; "
+            f"{OVERRIDE_ENV}={redact(override or '', host)} cannot be used: "
+            f"{redact(reason, host)}; "
             "nothing else is tried"
         )
         return EXIT_BAD_OVERRIDE

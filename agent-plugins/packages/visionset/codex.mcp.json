@@ -37,7 +37,7 @@
         "PIP_DEFAULT_TIMEOUT",
         "PIP_USE_FEATURE"
       ],
-      "startup_timeout_sec": 1500
+      "startup_timeout_sec": 2100
     }
   }
 }

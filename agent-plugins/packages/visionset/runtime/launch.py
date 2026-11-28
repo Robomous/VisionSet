@@ -24,7 +24,7 @@ def main():  # type: () -> int
             + "; the plugin needs Python 3.11 or newer on PATH\n"
         )
         return EXIT_UNSUPPORTED
-    here = os.path.dirname(os.path.abspath(__file__))
+    here = os.path.dirname(os.path.realpath(__file__))
     # Run with `-I`, so neither the working directory nor this directory is on the path.
     if sys.path[:1] != [here]:
         sys.path.insert(0, here)

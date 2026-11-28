@@ -156,8 +156,19 @@ class DeclarationTest(unittest.TestCase):
         self.assertNotIn("PYTHONPATH", forwarded)
 
     def test_codex_waits_longer_than_the_launcher_ever_takes_to_give_up(self) -> None:
-        # Discovery (2), interpreter (1), pip --version and config (2), launcher checks (4).
-        phases = INSTALL_TIMEOUT + 2 * VALIDATION_TIMEOUT + 9 * PROBE_TIMEOUT + LOCK_WAIT
+        # Four candidates probed twice; seven interpreters (the running one, python3.14 down to
+        # python3.11, python3, python); one runtime re-validated (two checks, two tries) before
+        # and after the lock; pip --version and config (2); validation (2); launcher checks (4).
+        phases = (
+            4 * 2 * PROBE_TIMEOUT
+            + 7 * PROBE_TIMEOUT
+            + 2 * (2 * 2 * VALIDATION_TIMEOUT)
+            + LOCK_WAIT
+            + INSTALL_TIMEOUT
+            + 2 * PROBE_TIMEOUT
+            + 2 * VALIDATION_TIMEOUT
+            + 4 * PROBE_TIMEOUT
+        )
         deadline = start_deadline()
         self.assertGreaterEqual(deadline, phases)
         timeout = self.server(CODEX_MCP)["startup_timeout_sec"]
