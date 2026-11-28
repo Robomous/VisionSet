@@ -738,7 +738,9 @@ nothing was being distributed. This is the first version that is.
   *Fit* options *Letterbox* and *Original* were clipped, the common sizes were squeezed into 42 px cells at the
   small type size, and the *Resize* drawing's card ran 8 px past the dialog's edge. The dialog is never wider than
   the window less 2 rem, no option is narrower than its label, and nothing runs past the dialog's edge; Crop is
-  drawn clearly larger than Fill, so the two fits read apart (#1277).
+  drawn clearly larger than Fill, so the two fits read apart. A Chromium check in `frontend/app/e2e/dataset.spec.ts`
+  now holds this at 1440 and 390 px, with every augmentation on: no element past the dialog's right edge, no toggle
+  option whose label overflows it, and every augmentation switch on one right edge (#1277).
 - **A mask is decoded once per write and not again on read.** Writing a `mask` annotation decoded its counts about
   six times, plus once more for every mask already on the asset; reading one back decoded it twice. A write now
   decodes the new mask once, and a mask read back from the workspace store is trusted as the canonical form the

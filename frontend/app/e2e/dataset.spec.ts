@@ -153,6 +153,39 @@ const LOSSY_REFUSAL = {
   },
 };
 
+const AMOUNT: Wire["AugmentParameterOut"] = {
+  name: "amount",
+  kind: "float",
+  default: 0.2,
+  minimum: 0,
+  maximum: 0.5,
+  exclusive_minimum: true,
+  inert: false,
+  description: "Brightness and contrast factors are each drawn from [1 - amount, 1 + amount].",
+};
+
+function augmentation(op: Wire["AugmentOp"], family: Wire["AugmentFamily"], semantics: Wire["SemanticEffect"]): Wire["AugmentOperationOut"] {
+  return {
+    op,
+    version: 1,
+    family,
+    parameters: [op === "brightness_contrast" ? AMOUNT : { ...AMOUNT, inert: true }],
+    modalities: ["image"],
+    geometries: ["bbox", "polygon"],
+    tasks: ["detect", "segment"],
+    semantics,
+    loss: "lossless",
+    drivers: ["pillow"],
+    preview: true,
+  };
+}
+
+const AUGMENTATIONS = [
+  augmentation("hflip", "spatial", "mirrors"),
+  augmentation("brightness_contrast", "photometric", "preserves"),
+  augmentation("rot90", "spatial", "reorients"),
+];
+
 /** The consented export, already finished: the first poll answers `succeeded`. */
 const EXPORT_JOB = {
   id: "cccccccc-0000-4000-8000-000000000001",
@@ -262,6 +295,12 @@ async function serveApi(page: Page): Promise<void> {
     }
     if (path === "/formats") {
       return route.fulfill({ json: { items: [LANE_FORMAT], total: 1 } satisfies Wire["FormatPage"] });
+    }
+    if (path === "/augmentation-operations") {
+      return route.fulfill({ json: { items: AUGMENTATIONS, total: AUGMENTATIONS.length } satisfies Wire["AugmentOperationPage"] });
+    }
+    if (path === `/projects/${PROJECT}/preprocessing-recipes` && request.method() === "GET") {
+      return route.fulfill({ json: { items: [], total: 0 } satisfies Wire["PreprocessingRecipePage"] });
     }
     if (path === `/releases/${RELEASE.id}/export` && request.method() === "POST") {
       if (new URL(request.url()).searchParams.get("allow_lossy") !== "true") {
@@ -527,5 +566,57 @@ for (const [from, to] of [
     await expect(after.getByTestId("export-target")).toHaveText(/openlane-2d/);
     await expect(after.getByTestId("lossy-checkbox")).toBeChecked();
     await expect(after.getByTestId("export-submit")).toBeEnabled();
+  });
+}
+
+/**
+ * The recipe dialog's layout, which jsdom cannot measure: nothing in it may end
+ * past its right edge, no Fit card may clip its name, and the augmentation
+ * switches end on one edge so what is on reads down one column.
+ */
+for (const viewport of [
+  { width: 1440, height: 900 },
+  { width: 390, height: 844 },
+]) {
+  test(`the recipe dialog holds its controls at ${viewport.width} wide`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await openDataset(page);
+    const form = await openReleaseExport(page);
+    await form.getByTestId("recipe-new").click();
+    const dialog = page.getByTestId("recipe-dialog");
+    await expect(dialog.getByTestId("recipe-editor")).toBeVisible();
+    for (const op of ["hflip", "brightness_contrast", "rot90"]) {
+      await dialog.getByTestId(`augment-${op}`).click();
+    }
+    await expect(dialog.getByTestId("recipe-brightness_contrast-params")).toBeVisible();
+    // The dialog's open and the width transitions settle before anything is measured.
+    await dialog.evaluate((node) => Promise.all(node.getAnimations({ subtree: true }).map((one) => one.finished)));
+
+    const layout = await dialog.evaluate((node) => {
+      const edge = node.getBoundingClientRect().right;
+      const visible = (one: Element): boolean => {
+        const box = one.getBoundingClientRect();
+        if (box.width === 0 || box.height === 0) return false;
+        const style = getComputedStyle(one);
+        return style.visibility !== "hidden" && style.clip !== "rect(0px, 0px, 0px, 0px)" && !one.closest(".sr-only");
+      };
+      const past = [...node.querySelectorAll("*")]
+        .filter((one) => visible(one) && one.getBoundingClientRect().right > edge + 0.5)
+        .map((one) => `${one.tagName.toLowerCase()}${one.getAttribute("data-testid") === null ? "" : `[${one.getAttribute("data-testid")}]`} ${Math.round(one.getBoundingClientRect().right - edge)}px`);
+      const clipped = [...node.querySelectorAll('[role="radiogroup"] [role="radio"], [role="radiogroup"] [role="radio"] *')]
+        .filter((one) => visible(one) && one.scrollWidth > one.clientWidth)
+        .map((one) => `${one.closest("[data-testid]")?.getAttribute("data-testid")} ${one.scrollWidth}>${one.clientWidth}`);
+      const switches = [...node.querySelectorAll('[data-testid^="augment-row-"] > [role="switch"]')].map((one) => Math.round(one.getBoundingClientRect().right));
+      const radios = node.querySelectorAll('[role="radiogroup"] [role="radio"]').length;
+      return { width: Math.round(node.getBoundingClientRect().width), past, clipped, radios, switches };
+    });
+
+    expect(layout.width).toBeLessThanOrEqual(viewport.width - 32);
+    expect(layout.past).toEqual([]);
+    // Five fits, five common sizes, eight variant counts: the clip check has something to measure.
+    expect(layout.radios).toBe(18);
+    expect(layout.clipped).toEqual([]);
+    expect(layout.switches).toHaveLength(AUGMENTATIONS.length);
+    expect(new Set(layout.switches).size).toBe(1);
   });
 }

@@ -637,7 +637,10 @@ does, asks *Discard changes to yolo-640?* first — *Keep editing* leaves everyt
 **The recipe editor uses one page.** The header reads *New recipe* or *Edit recipe*, with
 *Name* and *Model* below it. The editable settings and preview sit side by side. Below a modal
 width of 40 rem, the preview moves under the settings and both scroll together. In the wider
-layout the settings pane scrolls independently, keeping the bottom bar visible.
+layout the settings pane scrolls independently, keeping the bottom bar visible. The modal is
+never wider than the window less 2 rem; nothing in it ends past its right edge, no option of a
+toggle group is narrower than its label, and the augmentation switches end on one edge. jsdom
+cannot measure that, so `frontend/app/e2e/dataset.spec.ts` does, in Chromium at 1440 and 390 px.
 
 The bottom bar offers *Cancel* and either *Create recipe* or *Save changes*. The save action
 becomes available when the draft changes and meets validation. Enter in a field submits the
