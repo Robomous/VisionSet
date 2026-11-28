@@ -25,6 +25,7 @@ Python distribution.
 | `packages/visionset/.claude-plugin/plugin.json`, `.mcp.json` | Claude Code manifest and server declaration, **generated** |
 | `packages/visionset/.codex-plugin/plugin.json`, `codex.mcp.json` | Codex manifest and server declaration, **generated** |
 | `packages/visionset/runtime/` | The launcher, standard library only; `bundle.json` in it is **generated** and carries the rendered compatibility range |
+| `packages/visionset/runtime/launch.py` | The command both clients run (`python3 -I runtime/launch.py`): finds or builds the runtime, re-checks it and supervises `visionset mcp` |
 | `packages/visionset/runtime/discover.py` | Finds a compatible installed `visionset`: the `VISIONSET_PLUGIN_EXECUTABLE` override, then user, project and plugin-cached installs |
 | `packages/visionset/runtime/bootstrap.py` | Builds the plugin-owned runtime when discovery finds nothing: a private virtual environment under the plugin's data directory, populated by its own pip with the pinned `visionset` |
 | `packages/visionset/skills/` | End-user skills, shared by every client |
@@ -72,3 +73,44 @@ directory; `CLAUDE_PLUGIN_DATA` and the OS default under home are accepted there
 The rules, and what the tests prove, are in the decision record's "Settled by bootstrap"
 section. The real-install tests run on Linux, and one of them builds this checkout's wheel with
 `uv build`.
+
+## The launcher
+
+`launch.py` never writes to stdout, which belongs to the MCP protocol; its messages and
+bootstrap's progress go to stderr, where clients keep a server's log. It never passes
+`--workspace` or `--allow-destructive`.
+
+| Exit | Meaning |
+| --- | --- |
+| 2 | Unsupported OS (anything but Linux and macOS, so Windows too), Python older than 3.11, or an unknown argument |
+| 3 | No runtime: none found, bootstrap failed or was turned off, or the chosen file changed before it started |
+| 4 | `VISIONSET_PLUGIN_EXECUTABLE` cannot be used; nothing else is tried |
+| 5 | `runtime/bundle.json` is damaged; reinstall the plugin |
+| other | The server's own status, 128 plus the signal number when a signal ended it |
+
+Run `python3 -I <plugin root>/runtime/launch.py --prepare` once to build the runtime ahead of
+time. A first build can take longer than a client waits: Codex waits up to the 900 s the
+declaration asks for, and Claude Code waits `MCP_TIMEOUT` milliseconds (30000 by default),
+which only the user can raise.
+
+**Which workspace.** The usual rule applies (`VISIONSET_WORKSPACE`, then the nearest workspace
+at or above the server's working directory). Claude Code starts the server in the project, so
+a workspace there, or above it, is found. Codex starts it in the plugin's own directory, which
+says nothing about the project and is never searched, so Codex users set `VISIONSET_WORKSPACE`
+to the workspace's absolute path in the environment Codex runs in; the launcher says so on
+stderr when it is missing.
+
+**The override.** `VISIONSET_PLUGIN_EXECUTABLE` is used only when it is absolute, lies outside
+the project's checkout (as does the file it links to), is a regular executable file, and it and
+its directory are owned by you or root and writable by no one else (your own primary group
+excepted). No binary inside the project's checkout is ever run otherwise, because no client
+tells a server that the project is trusted.
+
+**Codex passes a server almost nothing.** Its declaration names, in `env_vars`, the variables
+the plugin reads: `VISIONSET_WORKSPACE`, the `VISIONSET_PLUGIN_*` variables, the proxy
+variables and bootstrap's `PIP_*` allow-list. Anything else the server needs, such as MLflow
+settings, goes into your own Codex configuration.
+
+**A manual `visionset` server as well as the plugin.** In Claude Code the manual entry hides the
+plugin's server only when both commands are identical; otherwise both run. In Codex a trusted
+project's `[mcp_servers.visionset]` replaces the plugin's. Keep one of the two.
