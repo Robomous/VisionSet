@@ -36,6 +36,7 @@ from visionset.kernel.domain import (
     Step,
     TargetFamily,
     Task,
+    assign_split,
     recipe_hash,
 )
 from visionset.kernel.errors import (
@@ -680,4 +681,90 @@ def test_a_polyline_is_refused_by_a_crop_and_carried_by_a_letterbox(tmp_path: Pa
         fixture.releases.check_export(release.id, ImageWriter(), recipe=CROP_DOWN)
     assert (caught.value.step, caught.value.geometry) == ("resize", "polyline")
     assert fixture.releases.check_export(release.id, ImageWriter(), recipe=LETTERBOX).compatible
+    fixture.close()
+
+
+#: The corner box of every asset: any turn about the centre carries the corner
+#: of the canvas off it, so every variant cuts this box down or away.
+CORNER = BboxGeometry(x=0.0, y=0.0, width=60.0, height=40.0)
+ROTATE = RecipeSpec(
+    target=None,
+    steps=(AugmentStep(op=AugmentOp.ROTATE, params={"max_degrees": 30.0}),),
+    variants_per_asset=2,
+)
+
+
+def _cornered(fixture: Fixture) -> Release:
+    fixture.schemas.create_version(fixture.project.id, [SIGN])
+    batch = fixture.batches.create(fixture.project.id, "corners", fixture.asset_ids)
+    fixture.batches.approve(batch.id)
+    (job,) = fixture.batches.jobs(batch.id)
+    fixture.batches.start(batch.id)
+    fixture.jobs.start(job.id)
+    for asset_id in fixture.asset_ids:
+        fixture.annotations.add(
+            job.id, [_annotation(asset_id, "sign", CORNER), _annotation(asset_id, "sign", CENTRED)]
+        )
+    fixture.jobs.complete(job.id)
+    fixture.batches.complete(batch.id)
+    fixture.datasets.promote(batch.id)
+    return fixture.releases.publish(fixture.dataset_id, "v1", split=SPLIT)
+
+
+def test_a_rotate_asks_consent_for_what_it_cuts_and_reports_the_variant_copies(
+    tmp_path: Path,
+) -> None:
+    fixture = Fixture(tmp_path)
+    release = _cornered(fixture)
+    dest = tmp_path / "out"
+
+    with pytest.raises(LossyExportNotConsented, match="with its rotate augmentation") as caught:
+        fixture.releases.require_export_consent(
+            release.id, ImageWriter(), allow_lossy=False, recipe=ROTATE
+        )
+    checked = fixture.releases.check_export(release.id, ImageWriter(), recipe=ROTATE)
+    result = fixture.releases.export(
+        release.id,
+        ImageWriter(),
+        dest,
+        allow_lossy=True,
+        recipe=ROTATE,
+        drivers=drivers_of(MarkingDriver()),
+    )
+
+    assert caught.value.compatibility == checked == result.compatibility
+    assert not checked.compatible
+    report = _report(dest)
+    rows = [
+        (one["status"], one["annotations"], one["cropped_by"], one["augmented_by"])
+        for one in report["classes"]
+        if one["label_class"] == "sign"
+    ]
+    base, *cut = rows
+    assert base == ("supported", 10, None, None)
+    assert cut and all(row[3] == "rotate" and row[2] is None for row in cut)
+    dropped = sum(row[1] for row in cut if row[0] == "dropped")
+    clipped = sum(row[1] for row in cut if row[0] == "degraded")
+    preprocessing = report["preprocessing"]
+    assert (
+        preprocessing["augment_dropped_annotations"],
+        preprocessing["augment_clipped_annotations"],
+    ) == (dropped, clipped)
+    assert (preprocessing["dropped_annotations"], preprocessing["clipped_annotations"]) == (0, 0)
+    manifest = fixture.releases.manifest(release.id)
+    train = len(assign_split(SPLIT, manifest.assets).train)
+    assert dropped + clipped == 2 * train
+    assert (report["excluded_annotations"], report["degraded_annotations"]) == (dropped, clipped)
+    fixture.close()
+
+
+def test_a_lossless_spatial_recipe_needs_no_consent(tmp_path: Path) -> None:
+    fixture = Fixture(tmp_path)
+    release = _cornered(fixture)
+    vflip = RecipeSpec(target=None, steps=(AugmentStep(op=AugmentOp.VFLIP),), variants_per_asset=2)
+
+    report = fixture.releases.check_export(release.id, ImageWriter(), recipe=vflip)
+
+    assert report.compatible
+    assert all(one.augmented_by is None for one in report.classes)
     fixture.close()

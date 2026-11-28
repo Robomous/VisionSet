@@ -26,7 +26,9 @@ class RecipeCounts(BaseModel):
     each fold receives, a train image's variants included; all three are
     ``None`` for a release published without a split. ``dropped_labels`` and
     ``clipped_labels`` count the release's own labels a cropping resize cuts
-    away or cuts down.
+    away or cuts down. ``augment_dropped_labels`` and ``augment_clipped_labels``
+    count the variant copies a lossy augmentation cuts away or cuts down, over
+    every augmented variant.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -38,6 +40,8 @@ class RecipeCounts(BaseModel):
     test_images: int | None = Field(default=None, ge=0)
     dropped_labels: int = Field(default=0, ge=0)
     clipped_labels: int = Field(default=0, ge=0)
+    augment_dropped_labels: int = Field(default=0, ge=0)
+    augment_clipped_labels: int = Field(default=0, ge=0)
 
 
 class RecipeRefusal(BaseModel):

@@ -1106,6 +1106,7 @@ def class_compatibility(value: ClassCompatibility) -> shapes.ClassCompatibility:
         "assets": value.assets,
         "reason": value.reason,
         "cropped_by": None if value.cropped_by is None else value.cropped_by.value,
+        "augmented_by": value.augmented_by,
     }
 
 
@@ -1221,6 +1222,8 @@ def recipe_counts(value: RecipeCounts) -> shapes.RecipeCounts:
         "test_images": value.test_images,
         "dropped_labels": value.dropped_labels,
         "clipped_labels": value.clipped_labels,
+        "augment_dropped_labels": value.augment_dropped_labels,
+        "augment_clipped_labels": value.augment_clipped_labels,
     }
 
 
@@ -1320,6 +1323,8 @@ def export_preprocessing(value: ExportPreprocessing) -> shapes.ExportPreprocessi
         "mapping": [export_file_mapping(row) for row in value.mapping],
         "dropped_annotations": value.dropped_annotations,
         "clipped_annotations": value.clipped_annotations,
+        "augment_dropped_annotations": value.augment_dropped_annotations,
+        "augment_clipped_annotations": value.augment_clipped_annotations,
     }
 
 

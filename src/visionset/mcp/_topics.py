@@ -235,8 +235,10 @@ before it is saved. It never refuses for the recipe: what `export_release` with
 geometry. When nothing refuses, `counts` says what the export would write:
 `source_files` (the images the format reads), `augmented_files`, the files in each
 fold (null without a split) and the labels a cropping resize cuts away
-(`dropped_labels`) or down (`clipped_labels`). Consent is not judged: without
-`allow_lossy`, a lossy format or a cropping resize is refused for the loss first,
+(`dropped_labels`) or down (`clipped_labels`), and the variant copies a lossy
+augmentation such as `rotate` cuts away (`augment_dropped_labels`) or down
+(`augment_clipped_labels`). Consent is not judged: without `allow_lossy`, a lossy
+format, a cropping resize or a lossy augmentation is refused for the loss first,
 and `check_export` says whether it will be.
 """
 

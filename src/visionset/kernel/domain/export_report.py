@@ -49,7 +49,9 @@ class ExportPreprocessing(BaseModel):
     ``dropped_annotations`` and ``clipped_annotations`` count the release's own
     labels a cropping resize — ``fill`` or ``center_crop`` — cut away, and cut
     down and kept; each variant of an image loses the same ones. Both are 0
-    for every other recipe.
+    for every other recipe. ``augment_dropped_annotations`` and
+    ``augment_clipped_annotations`` count the variant copies a lossy
+    augmentation — ``rotate`` — cut away or cut down, over every variant written.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -61,6 +63,8 @@ class ExportPreprocessing(BaseModel):
     mapping: tuple[ExportFileMapping, ...] = ()
     dropped_annotations: int = Field(default=0, ge=0)
     clipped_annotations: int = Field(default=0, ge=0)
+    augment_dropped_annotations: int = Field(default=0, ge=0)
+    augment_clipped_annotations: int = Field(default=0, ge=0)
 
 
 class ExportResult(BaseModel):

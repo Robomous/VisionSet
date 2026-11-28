@@ -64,6 +64,7 @@ from visionset.kernel.domain import (
     AnnotationSchema,
     Asset,
     AugmentationResolution,
+    AugmentLoss,
     ClassCompatibility,
     ClassCount,
     ClassExportStatus,
@@ -787,6 +788,8 @@ class ReleaseService:
                 mapping=reader.mapping(dest, written),
                 dropped_annotations=0 if view is None else view.dropped_count,
                 clipped_annotations=0 if view is None else view.clipped_count,
+                augment_dropped_annotations=0 if view is None else view.augment_dropped_count,
+                augment_clipped_annotations=0 if view is None else view.augment_clipped_count,
             )
         )
         _write_report(dest, compatibility, preprocessing)
@@ -1258,8 +1261,8 @@ def _consented(
     """The report, and the recipe's view, or refuse an export nobody consented to.
 
     The transform is pure, so it runs first and the one consent question is
-    asked over everything the export would lose — the format's and a cropping
-    resize's together — so the report a refusal carries is the report the
+    asked over everything the export would lose — the format's, a cropping
+    resize's and a lossy augmentation's together — so the report a refusal carries is the report the
     export writes. A recipe the transform refuses outright is answered after
     consent, as before: a caller who has not accepted the format's loss hears
     about that first. Nothing is written either way.
@@ -1291,8 +1294,11 @@ def _require_consent(
 ) -> None:
     if (exporter.lossy or not compatibility.compatible) and not allow_lossy:
         subject = f"format {exporter.format_name!r}"
-        if cropping is not None:
+        if cropping is not None and cropping.strategy is not None:
             subject = f"{subject} after a {cropping.strategy} resize"
+        if cropping is not None and cropping.augmented:
+            ops = sorted({loss.op.value for loss in cropping.augmented})
+            subject = f"{subject} with its {' and '.join(ops)} augmentation"
         raise LossyExportNotConsented(
             f"{subject} cannot carry everything release "
             f"{release.tag!r} holds ({_loss_reason(compatibility)}); "
@@ -1303,28 +1309,39 @@ def _require_consent(
 
 @dataclass(frozen=True)
 class _Cropping:
-    """What a cropping resize did to the release's own labels, by annotation id."""
+    """What a recipe cut from the labels an export writes.
 
-    strategy: ResizeStrategy
+    ``strategy``, ``dropped`` and ``clipped`` are a cropping resize's losses of
+    the release's own labels, by annotation id; ``strategy`` is ``None`` when
+    the recipe crops nothing. ``augmented`` is every variant copy a lossy
+    augmentation cut, one entry per copy.
+    """
+
+    strategy: ResizeStrategy | None
     dropped: frozenset[UUID]
     clipped: frozenset[UUID]
+    augmented: tuple[AugmentLoss, ...] = ()
 
 
 def _cropping_of(recipe: RecipeSpec, view: TransformedView) -> _Cropping | None:
-    """The base images' crop losses, or ``None`` when the recipe crops nothing.
+    """The recipe's losses, or ``None`` when it cuts nothing a report must count.
 
-    Read from the base images alone: the resize runs before every
-    augmentation and identically for every variant, so a variant loses
-    exactly the labels its base image does.
+    The crop's are read from the base images alone: the resize runs before
+    every augmentation and identically for every variant, so a variant loses
+    exactly the labels its base image does. A lossy augmentation's are read
+    from each variant, because each variant draws its own.
     """
     resize = next((step for step in recipe.steps if isinstance(step, ResizeStep)), None)
-    if resize is None or resize.strategy not in CROPPING_STRATEGIES:
+    cropping = resize is not None and resize.strategy in CROPPING_STRATEGIES
+    augmented = tuple(loss for file in view.files for loss in file.augment_losses)
+    if not cropping and not augmented:
         return None
     base = [file for file in view.files if file.variant == 0]
     return _Cropping(
-        strategy=resize.strategy,
+        strategy=resize.strategy if cropping and resize is not None else None,
         dropped=frozenset(one for file in base for one in file.dropped),
         clipped=frozenset(one for file in base for one in file.clipped),
+        augmented=augmented,
     )
 
 
@@ -1455,6 +1472,8 @@ def _counted(
         test_images=folds.get("test", 0) if split else None,
         dropped_labels=view.dropped_count,
         clipped_labels=view.clipped_count,
+        augment_dropped_labels=view.augment_dropped_count,
+        augment_clipped_labels=view.augment_clipped_count,
     )
 
 
@@ -2006,6 +2025,14 @@ def _compatibility(
             counts[status] += 1
             touched[status].add(asset.asset_id)
 
+    augmented_rows = _augmented_rows(manifest, cropping)
+    for row in (one for rows in augmented_rows.values() for one in rows):
+        counts[row.status] += row.annotations
+    for status, assets_touched in _augmented_assets(manifest, cropping).items():
+        touched[status] |= assets_touched
+    for key in augmented_rows:
+        per_shape.setdefault(key, (0, set()))
+
     left_out: dict[tuple[str, GeometryType], int] = {}
     for asset in unopenable:
         for annotation in asset.annotations:
@@ -2070,6 +2097,7 @@ def _compatibility(
                     ),
                 ),
             )
+        crop_rows.extend(augmented_rows.get((name, geometry), ()))
         if count or not crop_rows:
             classes.append(
                 ClassCompatibility(
@@ -2154,6 +2182,71 @@ def _crop_status(cropping: _Cropping | None, annotation_id: UUID) -> ClassExport
     if annotation_id in cropping.clipped:
         return ClassExportStatus.DEGRADED
     return None
+
+
+def _augmented_losses(
+    manifest: Manifest, cropping: _Cropping | None
+) -> list[tuple[UUID, str, GeometryType, AugmentLoss]]:
+    if cropping is None or not cropping.augmented:
+        return []
+    where = {
+        annotation.id: (
+            asset.asset_id,
+            annotation.label_class,
+            GeometryType(annotation.geometry.type),
+        )
+        for asset in manifest.assets
+        for annotation in asset.annotations
+    }
+    return [
+        (*where[loss.annotation_id], loss)
+        for loss in cropping.augmented
+        if loss.annotation_id in where
+    ]
+
+
+def _augmented_rows(
+    manifest: Manifest, cropping: _Cropping | None
+) -> dict[tuple[str, GeometryType], list[ClassCompatibility]]:
+    """Rows per ``(class, geometry)``: the variant copies each augmentation cut, by status."""
+    tallies: dict[tuple[str, GeometryType, str, ClassExportStatus], tuple[int, set[UUID]]] = {}
+    for asset_id, name, geometry, loss in _augmented_losses(manifest, cropping):
+        status = ClassExportStatus.DROPPED if loss.dropped else ClassExportStatus.DEGRADED
+        key = (name, geometry, loss.op.value, status)
+        count, assets = tallies.get(key, (0, set()))
+        tallies[key] = (count + 1, assets | {asset_id})
+    rows: dict[tuple[str, GeometryType], list[ClassCompatibility]] = {}
+    for (name, geometry, op, status), (count, assets) in sorted(
+        tallies.items(),
+        key=lambda item: (item[0][0], item[0][1].value, item[0][2], _LOSS_ORDER[item[0][3]]),
+    ):
+        cut = (
+            "off the canvas"
+            if status is ClassExportStatus.DROPPED
+            else "down to the part on the canvas"
+        )
+        rows.setdefault((name, geometry), []).append(
+            ClassCompatibility(
+                label_class=name,
+                geometry=geometry,
+                status=status,
+                annotations=count,
+                assets=len(assets),
+                reason=f"the {op} augmentation cuts {count} variant copies of these {cut}",
+                augmented_by=op,
+            )
+        )
+    return rows
+
+
+def _augmented_assets(
+    manifest: Manifest, cropping: _Cropping | None
+) -> dict[ClassExportStatus, set[UUID]]:
+    touched: dict[ClassExportStatus, set[UUID]] = {}
+    for asset_id, _, _, loss in _augmented_losses(manifest, cropping):
+        status = ClassExportStatus.DROPPED if loss.dropped else ClassExportStatus.DEGRADED
+        touched.setdefault(status, set()).add(asset_id)
+    return touched
 
 
 def _crop_reason(cropping: _Cropping | None, status: ClassExportStatus, count: int) -> str:

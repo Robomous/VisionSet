@@ -3329,6 +3329,9 @@ class ClassCompatibilityOut(BaseModel):
     # Set on the rows a cropping resize split off: the labels it cut away or
     # cut down, which no format or target refused.
     cropped_by: ResizeStrategy | None = None
+    # Set on the rows a lossy augmentation split off: variant copies of the
+    # class's labels it cut away or cut down, never the release's own labels.
+    augmented_by: AugmentOp | None = None
 
     @classmethod
     def of(cls, compatibility: ClassCompatibility) -> Self:
@@ -3340,6 +3343,11 @@ class ClassCompatibilityOut(BaseModel):
             assets=compatibility.assets,
             reason=compatibility.reason,
             cropped_by=compatibility.cropped_by,
+            augmented_by=(
+                None
+                if compatibility.augmented_by is None
+                else AugmentOp(compatibility.augmented_by)
+            ),
         )
 
 
@@ -3787,7 +3795,8 @@ class RecipeCountsOut(BaseModel):
 
     `train_images`, `val_images` and `test_images` count each fold's files, a
     train image's variants included, and are null for a release published
-    without a split.
+    without a split. `augment_dropped_labels` and `augment_clipped_labels`
+    count the variant copies a lossy augmentation cuts away or down.
     """
 
     source_files: int
@@ -3797,6 +3806,8 @@ class RecipeCountsOut(BaseModel):
     test_images: int | None
     dropped_labels: int
     clipped_labels: int
+    augment_dropped_labels: int
+    augment_clipped_labels: int
 
     @classmethod
     def of(cls, counts: RecipeCounts) -> Self:
@@ -3808,6 +3819,8 @@ class RecipeCountsOut(BaseModel):
             test_images=counts.test_images,
             dropped_labels=counts.dropped_labels,
             clipped_labels=counts.clipped_labels,
+            augment_dropped_labels=counts.augment_dropped_labels,
+            augment_clipped_labels=counts.augment_clipped_labels,
         )
 
 

@@ -672,6 +672,7 @@ class ClassCompatibility(TypedDict):
     assets: int
     reason: str | None
     cropped_by: str | None
+    augmented_by: str | None
 
 
 @closed
@@ -775,6 +776,8 @@ class RecipeCounts(TypedDict):
     test_images: int | None
     dropped_labels: int
     clipped_labels: int
+    augment_dropped_labels: int
+    augment_clipped_labels: int
 
 
 @closed
@@ -857,6 +860,8 @@ class ExportPreprocessing(TypedDict):
     mapping: list[ExportFileMapping]
     dropped_annotations: int
     clipped_annotations: int
+    augment_dropped_annotations: int
+    augment_clipped_annotations: int
 
 
 @closed
