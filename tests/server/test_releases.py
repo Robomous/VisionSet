@@ -967,6 +967,8 @@ def test_a_draft_recipe_is_assessed_with_its_counts_and_creates_no_job(
         "test_images": None,
         "dropped_labels": 0,
         "clipped_labels": 0,
+        "augment_dropped_labels": 0,
+        "augment_clipped_labels": 0,
     }
     assert {entry["step"] for entry in body["resolution"]} == {"resize"}
     assert {entry["verdict"] for entry in body["resolution"]} == {"supported"}
