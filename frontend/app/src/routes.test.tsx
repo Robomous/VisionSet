@@ -22,6 +22,21 @@ import { AppRoutes, PARENT, projectRedirectTarget } from "./routes";
 
 const PROJECT = "11111111-1111-4111-8111-111111111111";
 
+const WORKSPACE_SETTINGS = {
+  version: "9.8.7",
+  tracking: {
+    enabled: true,
+    experiment: "visionset-dev",
+    server: { scheme: "http", host: "mlflow", port: 5000 },
+    auth: "none",
+    ca_bundle_configured: false,
+    client_certificate_configured: false,
+    client_installed: true,
+    problem: null,
+  },
+  executor: { variables: [{ name: "VISIONSET_JOB_WORKERS", value: 1, default: 1 }], problem: null },
+};
+
 function Location(): JSX.Element {
   const location = useLocation();
   return <output data-testid="location">{`${location.pathname}${location.search}`}</output>;
@@ -168,8 +183,15 @@ describe("the Settings page's addresses", () => {
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
         const url = input instanceof Request ? input.url : String(input);
-        if (new URL(url).pathname.endsWith("/health")) {
+        const path = new URL(url).pathname;
+        if (path.endsWith("/health")) {
           return new Response(JSON.stringify({ status: "ok", version: "9.8.7" }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          });
+        }
+        if (path.endsWith("/settings")) {
+          return new Response(JSON.stringify(WORKSPACE_SETTINGS), {
             status: 200,
             headers: { "content-type": "application/json" },
           });
@@ -210,6 +232,25 @@ describe("the Settings page's addresses", () => {
   it("shows the version the server reports", async () => {
     open("/settings/about");
     expect((await screen.findByTestId("settings-version")).textContent).toBe("9.8.7");
+  });
+
+  it("opens Integrations at its own address", async () => {
+    open("/settings/integrations");
+    expect((await screen.findByTestId("settings-tracking-experiment")).textContent).toBe("visionset-dev");
+  });
+
+  it("opens Server at its own address", async () => {
+    open("/settings/server");
+    expect((await screen.findByTestId("settings-executor-VISIONSET_JOB_WORKERS")).textContent).toMatch(/^1 · default/);
+  });
+
+  it("links Integrations to the Models page through the router", async () => {
+    const user = userEvent.setup();
+    open("/settings/integrations");
+    const link = await screen.findByRole("link", { name: "Open Models" });
+    expect(link.getAttribute("href")).toBe("/models");
+    await user.click(link);
+    await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/models"));
   });
 
   it("says not found for a section that does not exist", async () => {
@@ -257,6 +298,8 @@ describe("the Settings page's addresses", () => {
   it("spells the first section outright and every section as a segment", () => {
     expect(PARENT.settings).toBe("/settings/appearance");
     expect(PARENT.settingsSection("about")).toBe("/settings/about");
+    expect(PARENT.settingsSection("integrations")).toBe("/settings/integrations");
+    expect(PARENT.settingsSection("server")).toBe("/settings/server");
   });
 });
 

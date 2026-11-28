@@ -380,6 +380,8 @@ function Settings(): JSX.Element {
       onSectionChange={(next) => void navigate(PARENT.settingsSection(next), { replace: true })}
       theme={theme}
       onThemeChange={setThemePreference}
+      modelsHref={PARENT.models}
+      onOpenModels={() => void navigate(PARENT.models)}
     />
   );
 }
