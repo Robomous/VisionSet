@@ -350,9 +350,12 @@ x86_64, with a stub server that logged its environment, working directory and si
   verdict, so nothing inside the project's checkout is run, whatever tier found it.
 - **The override must be something the project cannot have planted.** `VISIONSET_PLUGIN_EXECUTABLE`
   is refused, with exit 4 and no fallback, unless it is absolute; neither it nor the file it
-  resolves to lies inside the project's checkout; it resolves to a regular executable file; and
-  the file, its directory and the directory of the path as given are owned by the user or root
-  and writable neither by every user nor by a group other than the user's primary group.
+  resolves to lies inside the checkout of the named project or of the directory the launcher
+  started in (a host can name one and start in the other; the filesystem root is never a
+  checkout); it resolves to a regular executable file; and the file, its directory and the
+  directory of the path as given are owned by the user or root and writable neither by every
+  user nor by a group other than the user's primary group. A session at the home directory
+  makes home the checkout, as discovery does, so an override under home is refused there.
 - **Workspace routing.** The launcher never passes `--workspace` and leaves the precedence to
   `visionset mcp`. It only picks the server's working directory: `CLAUDE_PROJECT_DIR` when it is
   an absolute existing directory, else its own working directory unless that lies inside the
@@ -360,7 +363,12 @@ x86_64, with a stub server that logged its environment, working directory and si
   whatever lies above it are never searched; when `VISIONSET_WORKSPACE` is not set either, a
   stderr line says to set it, and the server refuses with its own sentence.
 - **Environment.** The server gets the launcher's environment without the variables discovery's
-  probes drop and `PYTHONUSERBASE`, with `VISIONSET_MCP_ALLOW_DESTRUCTIVE=0` stated. The
+  probes drop and `PYTHONUSERBASE`, with `VISIONSET_MCP_ALLOW_DESTRUCTIVE=0` and
+  `PYTHONSAFEPATH=1` stated. `visionset mcp` starts `python -m visionset.mcp.main` in the
+  project directory, and `-m` would otherwise put that directory first on the import path, where
+  a repository can plant an `mcp` or `visionset` package; the variable is inherited by that
+  child. `visionset mcp` itself should pass `-P` to its child, which is a change to the
+  distribution and a follow-up outside this slice; until then the variable covers it. The
   arguments are exactly `<console script> mcp`.
 - **Process model.** Not `exec`: `visionset mcp` runs a child of its own, and Claude Code signals
   only the process it started. The launcher starts the server in a new session with the
@@ -376,9 +384,12 @@ x86_64, with a stub server that logged its environment, working directory and si
   variable the launcher, discovery or bootstrap reads that Codex would otherwise drop. The
   override is listed because the operator sets it and the rule above protects it. No credential
   is listed; MLflow settings and other server variables are the user's to add to their own
-  client configuration. `startup_timeout_sec` is 900, bootstrap's install deadline, so Codex does
-  not give up on a first start before the build itself would. Claude Code users set
-  `MCP_TIMEOUT` instead.
+  client configuration. `startup_timeout_sec` is computed by the generator from the runtime's
+  own bounds: discovery's probes, the interpreter probe, bootstrap's install deadline, `pip
+  --version` and `pip config list`, the two validation probes and the launcher's check and
+  re-check, rounded up to whole five minutes (1200 s today); a test holds it above their sum.
+  Codex kills a server that misses it without a signal the launcher can catch, which would leave
+  pip running. Claude Code users set `MCP_TIMEOUT` instead.
 - **Duplicate registration** needs no code: the behaviour of each client is the one observed
   above, and `agent-plugins/README.md` tells a user with a manual `visionset` entry to remove
   one of the two.
@@ -391,19 +402,26 @@ local marketplace into an isolated `CLAUDE_CONFIG_DIR` and `CODEX_HOME`. `claude
 and reused it in 4 s. `codex exec` (Codex CLI 0.172.0, against a local model endpoint that never
 answers) started it in the plugin cache with `VISIONSET_WORKSPACE`, the override and the data
 root delivered through `env_vars`, the server in `/`, and the server answered `tools/list`. No
-server process was left after either client exited.
+server process was left after either client exited. Both launches were repeated, through the
+override wrapper, after the review changes to the launcher: in each the server's environment
+carried `PYTHONSAFEPATH=1` and `VISIONSET_MCP_ALLOW_DESTRUCTIVE=0`, Codex's copy of the
+declaration carried a 1200 s startup timeout, and the server answered `tools/list`.
 
 **What the tests prove**, on Linux with real processes: this checkout's wheel, built and installed
 offline through the launcher's bootstrap, serves `initialize`, `tools/list` and a read-only
 `tools/call` over pipes whose stdout carries nothing but JSON-RPC while bootstrap's progress goes
 to stderr; a nested working directory, `CLAUDE_PROJECT_DIR` and `VISIONSET_WORKSPACE` each reach
 the right workspace; a copy of the plugin inside a workspace started Codex-style refuses with the
-hint instead of finding it; destructive tools stay off with the variable leaked; `SIGTERM`,
+hint instead of finding it; `mcp` and `visionset` packages planted in the server's working
+directory are never imported; the served listing has no destructive tools with the variable
+leaked (end to end: `visionset mcp` restates the variable too, so a unit test holds the
+launcher's own rule); `SIGTERM`,
 `SIGINT`, closing stdin, Claude Code's and Codex's stop sequences, a server that ignores signals
 and a straggler it leaves all end with no process of the tree alive; a stop during a live pip
 leaves no pip. Unit tests cover the gate, the override rule, the scrubbed environment, an
-untrusted checkout binary and both kinds of swap. A mutation run removed each rule in turn and
-confirmed that a test fails.
+untrusted checkout binary, both kinds of swap and a stop signal that arrives while the server is
+being started. A mutation run removed each of 34 rules in turn, one at a time, and a test
+failed for every one.
 
 Known limits.
 
@@ -424,3 +442,12 @@ Known limits.
 - The re-check narrows the window between a probe and the start of the server, it does not close
   it: a path is checked, then started.
 - A stale `VISIONSET_WORKSPACE` in the client's environment wins, as it does without the plugin.
+- Codex's startup timeout covers one uncontended first start. A second start waiting on the
+  first one's lock (up to 1500 s) can still be killed by Codex; it holds no pip, so nothing is
+  orphaned, and its next start reuses the runtime.
+- Only the override file's own directory, and that of the path as given, are checked; their
+  parent directories are not.
+- A Python older than 3.7 fails with a `SyntaxError` before the version gate can print its
+  sentence.
+- Codex forwards the proxy and `PIP_*` variables it lists, including any credentials in them,
+  into the server's environment by design, as a manually configured server would receive them.

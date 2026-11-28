@@ -78,7 +78,8 @@ section. The real-install tests run on Linux, and one of them builds this checko
 
 `launch.py` never writes to stdout, which belongs to the MCP protocol; its messages and
 bootstrap's progress go to stderr, where clients keep a server's log. It never passes
-`--workspace` or `--allow-destructive`.
+`--workspace` or `--allow-destructive`. The server gets `PYTHONSAFEPATH=1`, so a module
+planted in the project directory is never imported.
 
 | Exit | Meaning |
 | --- | --- |
@@ -89,9 +90,10 @@ bootstrap's progress go to stderr, where clients keep a server's log. It never p
 | other | The server's own status, 128 plus the signal number when a signal ended it |
 
 Run `python3 -I <plugin root>/runtime/launch.py --prepare` once to build the runtime ahead of
-time. A first build can take longer than a client waits: Codex waits up to the 900 s the
-declaration asks for, and Claude Code waits `MCP_TIMEOUT` milliseconds (30000 by default),
-which only the user can raise.
+time. A first build can take longer than a client waits: Codex waits up to the 1200 s the
+declaration asks for (the generator derives it from the runtime's probe, validation and install
+bounds), and Claude Code waits `MCP_TIMEOUT` milliseconds (30000 by default), which only the
+user can raise.
 
 **Which workspace.** The usual rule applies (`VISIONSET_WORKSPACE`, then the nearest workspace
 at or above the server's working directory). Claude Code starts the server in the project, so
@@ -100,10 +102,11 @@ says nothing about the project and is never searched, so Codex users set `VISION
 to the workspace's absolute path in the environment Codex runs in; the launcher says so on
 stderr when it is missing.
 
-**The override.** `VISIONSET_PLUGIN_EXECUTABLE` is used only when it is absolute, lies outside
-the project's checkout (as does the file it links to), is a regular executable file, and it and
-its directory are owned by you or root and writable by no one else (your own primary group
-excepted). No binary inside the project's checkout is ever run otherwise, because no client
+**The override.** `VISIONSET_PLUGIN_EXECUTABLE` is used only when it is absolute; it, and the
+file it links to, lie outside the checkout of the named project and of the directory the client
+started in; it is a regular executable file; and it, its directory and the directory of the link
+are owned by you or root and writable by no one else (your own primary group excepted). Only
+those directories are checked, not their parents. No binary inside the project's checkout is ever run otherwise, because no client
 tells a server that the project is trusted.
 
 **Codex passes a server almost nothing.** Its declaration names, in `env_vars`, the variables

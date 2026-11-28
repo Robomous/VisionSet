@@ -54,14 +54,18 @@ nothing was being distributed. This is the first version that is.
 - **The agent plugin starts VisionSet.** `agent-plugins/packages/visionset/runtime/launch.py`, run by both clients as
   `python3 -I runtime/launch.py`, finds a compatible `visionset` (or builds one), probes it again and checks it is the
   same file, and runs `visionset mcp` in its own process group, forwarding `SIGINT`, `SIGTERM` and `SIGHUP` to the
-  group and killing it two seconds later, so no server process outlives a client that signals only the launcher. It
-  never writes to stdout, passes no `--workspace` or `--allow-destructive`, drops interpreter-steering variables and
-  states `VISIONSET_MCP_ALLOW_DESTRUCTIVE=0`. The server starts in the project directory (`CLAUDE_PROJECT_DIR` or the
+  group and killing the group two seconds later and again once the server exits, so a server that stops on those
+  signals leaves no process behind even when the client signals only the launcher. It never writes to stdout, passes
+  no `--workspace` or `--allow-destructive`, drops interpreter-steering variables and states
+  `VISIONSET_MCP_ALLOW_DESTRUCTIVE=0` and `PYTHONSAFEPATH=1`, so no module planted in the project directory is
+  imported by the server. The server starts in the project directory (`CLAUDE_PROJECT_DIR` or the
   working directory), never in the plugin's own; under Codex, which names no project, a missing `VISIONSET_WORKSPACE`
-  is reported on stderr. No project is trusted, and `VISIONSET_PLUGIN_EXECUTABLE` is refused unless absolute, outside
-  the checkout, and owned and writable by the user alone. Windows and Python older than 3.11 are refused. `--prepare`
+  is reported on stderr. No project is trusted, and `VISIONSET_PLUGIN_EXECUTABLE` is refused unless it is absolute,
+  outside the checkout of both the named project and the starting directory, a regular executable file, and, with its
+  directory, owned by the user or root and writable by no one else but the user's primary group. Windows and Python older than 3.11 are refused. `--prepare`
   builds the runtime without starting a server. The Codex declaration forwards the variables the plugin reads through
-  `env_vars` and waits up to 900 s on a first start. Claude Code 2.1.332 and Codex CLI 0.172.0 each launched it and
+  `env_vars`, and waits on a first start for the sum of the runtime's own probe, validation and install bounds,
+  rounded up (1200 s). Claude Code 2.1.332 and Codex CLI 0.172.0 each launched it and
   listed its tools on Linux (#1259).
 - **The agent plugin can build its own runtime.** When discovery finds no compatible `visionset`,
   `agent-plugins/packages/visionset/runtime/bootstrap.py` creates a private virtual environment under the plugin's
