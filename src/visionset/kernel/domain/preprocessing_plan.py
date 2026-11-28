@@ -27,9 +27,10 @@ import hashlib
 from dataclasses import dataclass, field
 from typing import Annotated, Final, Literal, assert_never
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from visionset.kernel.domain.preprocessing import (
+    MAX_DEGREES,
     SHOWCASE_SEED,
     AugmentOp,
     AugmentStep,
@@ -74,7 +75,42 @@ class Rot90Draw(BaseModel):
     quarter_turns: int = Field(ge=1, le=3)
 
 
-StepDraw = Annotated[HflipDraw | BrightnessContrastDraw | Rot90Draw, Field(discriminator="op")]
+class VflipDraw(BaseModel):
+    """``vflip`` draws nothing: every variant mirrors top to bottom."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    op: Literal[AugmentOp.VFLIP] = AugmentOp.VFLIP
+    version: int = Field(default=1, ge=1)
+
+
+class RotateDraw(BaseModel):
+    """The angle one variant turns by, in degrees, counter-clockwise on screen when positive.
+
+    Never 0, which would be the base image, and never beyond the step's
+    ``max_degrees``. The turn is about the image centre and keeps the canvas size.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    op: Literal[AugmentOp.ROTATE] = AugmentOp.ROTATE
+    version: int = Field(default=1, ge=1)
+    degrees: float = Field(allow_inf_nan=False)
+
+    @field_validator("degrees")
+    @classmethod
+    def _turns(cls, value: float) -> float:
+        if value == 0.0:
+            raise ValueError("a rotate draw of 0 degrees would be the base image")
+        if MAX_DEGREES.maximum is not None and abs(value) > MAX_DEGREES.maximum:
+            raise ValueError(f"a rotate draw turns at most {MAX_DEGREES.maximum} degrees")
+        return value
+
+
+StepDraw = Annotated[
+    HflipDraw | BrightnessContrastDraw | Rot90Draw | VflipDraw | RotateDraw,
+    Field(discriminator="op"),
+]
 """What one augmentation step drew for one variant, discriminated by ``op``."""
 
 
@@ -156,6 +192,27 @@ def step_stream(seed: bytes, step: AugmentStep) -> StepStream:
     return StepStream.of(seed, step.op.value, step.version)
 
 
+#: Which words of its own stream ``rotate`` v1 reads: the magnitude, then the sign.
+_ROTATE_MAGNITUDE_WORD: Final = 0
+_ROTATE_SIGN_WORD: Final = 1
+
+
+def rotate_degrees(step: AugmentStep, seed: bytes) -> float:
+    """The angle a ``rotate`` step turns this variant by, in ``[-max_degrees, max_degrees]``.
+
+    The magnitude is ``max_degrees · (w + 1) / 2**32`` for word 0 of the
+    step's stream, so it lies in ``(0, max_degrees]`` and is never 0; the low
+    bit of word 1 is the sign, odd for counter-clockwise. :data:`SHOWCASE_SEED`
+    answers ``max_degrees``, the declared strength, turning counter-clockwise.
+    """
+    max_degrees = float(step.parameter_value(MAX_DEGREES.name))
+    if seed == SHOWCASE_SEED:
+        return max_degrees
+    stream = step_stream(seed, step)
+    magnitude = max_degrees * (stream.word(_ROTATE_MAGNITUDE_WORD) + 1) / 2**32
+    return magnitude if stream.word(_ROTATE_SIGN_WORD) & 1 else -magnitude
+
+
 def sample_step(step: AugmentStep, seed: bytes) -> StepDraw:
     """What one augmentation step draws from one variant seed."""
     match step.op:
@@ -168,6 +225,10 @@ def sample_step(step: AugmentStep, seed: bytes) -> StepDraw:
             )
         case AugmentOp.ROT90:
             return Rot90Draw(version=step.version, quarter_turns=rot90_quarter_turns(seed))
+        case AugmentOp.VFLIP:
+            return VflipDraw(version=step.version)
+        case AugmentOp.ROTATE:
+            return RotateDraw(version=step.version, degrees=rotate_degrees(step, seed))
         case _:
             assert_never(step.op)
 

@@ -62,6 +62,29 @@ EXPECTED: dict[tuple[str, int], dict[str, Any]] = {
         "preview": True,
         "parameters": (("amount", "float", 0.2, 0.0, 0.5, True, True),),
     },
+    ("vflip", 1): {
+        "family": "spatial",
+        "semantics": "mirrors",
+        "loss": "lossless",
+        "modalities": ("image",),
+        "tasks": ("detect", "segment", "classify", "obb", "semantic"),
+        "drivers": ("pillow",),
+        "preview": True,
+        "parameters": (("amount", "float", 0.2, 0.0, 0.5, True, True),),
+    },
+    ("rotate", 1): {
+        "family": "spatial",
+        "semantics": "reorients",
+        "loss": "lossy",
+        "modalities": ("image",),
+        "tasks": ("detect", "segment", "classify", "obb", "semantic"),
+        "drivers": ("pillow",),
+        "preview": True,
+        "parameters": (
+            ("amount", "float", 0.2, 0.0, 0.5, True, True),
+            ("max_degrees", "float", 15.0, 0.0, 45.0, True, False),
+        ),
+    },
 }
 
 

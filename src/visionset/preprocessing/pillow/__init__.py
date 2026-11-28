@@ -36,14 +36,21 @@ from visionset.kernel.domain import (
     ResizeStep,
     ResizeStrategy,
     Rot90Draw,
+    RotateDraw,
     Step,
     StepDraw,
+    VflipDraw,
     canvas_fit,
+    rotation_about_centre,
     sample_step,
 )
 from visionset.kernel.errors import UnsupportedMedia
 
 JPEG_QUALITY: Final = 95
+
+#: The grey a ``rotate`` fills the corners its turned canvas no longer covers
+#: with: black, opaque where the image has alpha.
+ROTATE_FILL: Final = 0
 
 #: The bytes a driver returns are always in one of these, keyed by Pillow's name.
 #: Anything else the decoder can open — an MPO is a JPEG container — is written
@@ -206,7 +213,7 @@ def _placed(source: Image.Image, step: ResizeStep) -> Image.Image:
 
 
 class PillowAugmentDriver:
-    """``augment`` steps: mirror, brightness then contrast, or a quarter turn.
+    """``augment`` steps: a mirror either way, brightness then contrast, or a turn.
 
     The driver applies the step's ``draw`` from the variant's plan — the value
     the geometry transform moved the labels by — and samples it with the
@@ -215,11 +222,21 @@ class PillowAugmentDriver:
     returned untouched apart from orientation and re-encoding, which is what a
     step applied to it means. ``operations`` is every ``(op, version)`` it
     applies, which the registry's ``drivers`` column is held to.
+
+    ``rotate`` resamples bilinearly through the inverse of the kernel's own
+    :func:`rotation_about_centre` map — the map the labels moved by — on a
+    canvas of the source's size, the uncovered corners :data:`ROTATE_FILL`.
     """
 
     step_kinds: frozenset[str] = frozenset({"augment"})
     operations: frozenset[tuple[AugmentOp, int]] = frozenset(
-        {(AugmentOp.HFLIP, 1), (AugmentOp.BRIGHTNESS_CONTRAST, 1), (AugmentOp.ROT90, 1)}
+        {
+            (AugmentOp.HFLIP, 1),
+            (AugmentOp.BRIGHTNESS_CONTRAST, 1),
+            (AugmentOp.ROT90, 1),
+            (AugmentOp.VFLIP, 1),
+            (AugmentOp.ROTATE, 1),
+        }
     )
 
     def apply(
@@ -256,5 +273,16 @@ def _augmented(source: Image.Image, draw: StepDraw) -> Image.Image:
             return ImageEnhance.Contrast(brightened).enhance(contrast)
         case Rot90Draw(quarter_turns=turns):
             return source.transpose(_QUARTER_TURNS[turns])
+        case VflipDraw():
+            return ImageOps.flip(source)
+        case RotateDraw(degrees=degrees):
+            turn = rotation_about_centre(source.width, source.height, degrees)
+            return source.transform(
+                source.size,
+                Image.Transform.AFFINE,
+                turn.inverse().coefficients(),
+                resample=Image.Resampling.BILINEAR,
+                fillcolor=_pad_colour(source.mode, ROTATE_FILL),
+            )
         case unreachable:
             assert_never(unreachable)

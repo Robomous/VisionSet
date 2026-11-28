@@ -341,11 +341,15 @@ def _judge_augment(
                 f"{name} cannot serve the {_task_names(missing)} task the target trains "
                 f"{geometry.value} labels for",
             )
-    if operation.loss is LossPolicy.LOSSY:
-        judged.refuse(
+    if (
+        operation.loss is LossPolicy.LOSSY
+        and geometry in operation.geometries
+        and geometry is not GeometryType.CLASSIFICATION_TAG
+    ):
+        judged.condition(
             ReasonCode.LOSS_REQUIRES_CONSENT,
-            f"{name} can cut a label away, and no export report accounts for an "
-            "augmentation's loss yet",
+            f"{name} can cut a variant's {geometry.value} down or away, which the export "
+            "report counts and consent must cover",
         )
     return judged
 

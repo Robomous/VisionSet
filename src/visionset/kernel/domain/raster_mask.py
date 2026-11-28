@@ -31,14 +31,16 @@ from __future__ import annotations
 from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 from itertools import groupby
-from math import ceil, isfinite
+from math import ceil, floor, isfinite
 
+from visionset.kernel.domain.affine import Affine
 from visionset.kernel.domain.geometry import MaskGeometry, PolygonGeometry, mask_runs
 from visionset.kernel.domain.rle import (
     MaskEncodingError,
     bitmap_from_runs,
     check_mask_size,
     encode_counts,
+    runs_bounds,
     runs_from_bitmap,
 )
 from visionset.kernel.domain.segmentation import Mask
@@ -398,6 +400,73 @@ def mask_rotated_once(geometry: MaskGeometry) -> MaskGeometry:
     bitmap = bytes(mask_bitmap(geometry))
     turned = b"".join(bitmap[y::height][::-1] for y in range(height))
     return mask_from_bitmap(turned, height=width, width=height)
+
+
+def mask_flipped_vertically(geometry: MaskGeometry) -> MaskGeometry:
+    """The mask mirrored top to bottom: pixel ``(x, y)`` lands at ``(x, H - 1 - y)``. Exact."""
+    height, width = geometry.size
+    bitmap = mask_bitmap(geometry)
+    flipped = b"".join(bytes(bitmap[x * height : (x + 1) * height][::-1]) for x in range(width))
+    return mask_from_bitmap(flipped, height=height, width=width)
+
+
+def mask_transformed(geometry: MaskGeometry, transform: Affine) -> MaskGeometry:
+    """The mask carried through ``transform`` onto a canvas of its own size, nearest-neighbour.
+
+    Each output pixel takes the source pixel under the point its centre came
+    from — ``floor`` of ``transform.inverse()`` at ``(x + 0.5, y + 0.5)`` — and
+    is background where that point is off the source: the background class is
+    the fill. Pillow's nearest resampling reads the same pixel for the same
+    map. Lossy whenever the map is not a whole-pixel permutation: a feature
+    thinner than a pixel can vanish or thicken, and what the map carries off
+    the canvas is gone.
+    """
+    height, width = geometry.size
+    runs = mask_runs(geometry)
+    bounds = runs_bounds(runs, height)
+    if bounds is None:
+        return geometry
+    x0, y0, x1, y1 = bounds
+    corners = [transform((x, y)) for x in (x0, x1) for y in (y0, y1)]
+    left = max(0, floor(min(x for x, _ in corners)))
+    right = min(width, ceil(max(x for x, _ in corners)))
+    top = max(0, floor(min(y for _, y in corners)))
+    bottom = min(height, ceil(max(y for _, y in corners)))
+    source = bitmap_from_runs(runs)
+    inverse = transform.inverse()
+    result = bytearray(width * height)
+    for x in range(left, right):
+        for y in range(top, bottom):
+            sx, sy = inverse((x + 0.5, y + 0.5))
+            column, row = floor(sx), floor(sy)
+            if x0 <= column < x1 and y0 <= row < y1 and source[column * height + row]:
+                result[x * height + y] = 1
+    return mask_from_bitmap(result, height=height, width=width)
+
+
+def mask_leaves_canvas(geometry: MaskGeometry, transform: Affine) -> bool:
+    """Whether ``transform`` carries the centre of any foreground pixel off the mask's canvas."""
+    height, width = geometry.size
+    runs = mask_runs(geometry)
+    bounds = runs_bounds(runs, height)
+    if bounds is None:
+        return False
+    x0, y0, x1, y1 = bounds
+
+    def on_canvas(point: tuple[float, float]) -> bool:
+        return 0.0 <= point[0] <= width and 0.0 <= point[1] <= height
+
+    if all(on_canvas(transform((x, y))) for x in (x0, x1) for y in (y0, y1)):
+        return False
+    start = 0
+    for index, run in enumerate(runs):
+        if index % 2 == 1:
+            for pixel in range(start, start + run):
+                column, row = divmod(pixel, height)
+                if not on_canvas(transform((column + 0.5, row + 0.5))):
+                    return True
+        start += run
+    return False
 
 
 def mask_resampled(geometry: MaskGeometry, *, height: int, width: int) -> MaskGeometry:

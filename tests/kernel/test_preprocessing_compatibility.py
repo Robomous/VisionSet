@@ -62,29 +62,45 @@ G = ReasonCode.GEOMETRY_UNSUPPORTED
 T = ReasonCode.TASK_UNSUPPORTED
 S = ReasonCode.SEMANTICS_UNREPRESENTABLE
 U = ReasonCode.UNKNOWN_COMBINATION
+L = ReasonCode.LOSS_REQUIRES_CONSENT
 
-#: Without a target: kind -> (hflip, brightness_contrast, rot90) refusal reasons.
+#: Without a target: kind -> (hflip, brightness_contrast, rot90, vflip, rotate) refusal reasons.
 WITHOUT_A_TARGET: dict[LabelKind, tuple[tuple[ReasonCode, ...], ...]] = {
-    LabelKind.CLASSIFICATION: ((), (), ()),
-    LabelKind.BBOX: ((), (), ()),
-    LabelKind.OBB: ((), (), ()),
-    LabelKind.POLYGON: ((), (), ()),
-    LabelKind.MASK: ((), (), ()),
-    LabelKind.LANE: ((), (), (G,)),
-    LabelKind.KEYPOINTS: ((), (), ()),
-    LabelKind.IMAGE_3D: ((G,), (), (G,)),
-    LabelKind.SCAN: ((M, G), (M,), (M, G)),
-    LabelKind.TEXT: ((U, S), (U,), (U, S)),
-    LabelKind.PANOPTIC: ((U,), (U,), (U,)),
+    LabelKind.CLASSIFICATION: ((), (), (), (), ()),
+    LabelKind.BBOX: ((), (), (), (), ()),
+    LabelKind.OBB: ((), (), (), (), ()),
+    LabelKind.POLYGON: ((), (), (), (), ()),
+    LabelKind.MASK: ((), (), (), (), ()),
+    LabelKind.LANE: ((), (), (G,), (), (G,)),
+    LabelKind.KEYPOINTS: ((), (), (), (), ()),
+    LabelKind.IMAGE_3D: ((G,), (), (G,), (G,), (G,)),
+    LabelKind.SCAN: ((M, G), (M,), (M, G), (M, G), (M, G)),
+    LabelKind.TEXT: ((U, S), (U,), (U, S), (U, S), (U, S)),
+    LabelKind.PANOPTIC: ((U,), (U,), (U,), (U,), (U,)),
 }
 
-OPS = (AugmentOp.HFLIP, AugmentOp.BRIGHTNESS_CONTRAST, AugmentOp.ROT90)
+OPS = (
+    AugmentOp.HFLIP,
+    AugmentOp.BRIGHTNESS_CONTRAST,
+    AugmentOp.ROT90,
+    AugmentOp.VFLIP,
+    AugmentOp.ROTATE,
+)
 
 #: The tasks each op refuses to serve, by hand.
 REFUSED_TASKS: dict[AugmentOp, frozenset[Task]] = {
     AugmentOp.HFLIP: frozenset({Task.POSE, Task.DEPTH}),
     AugmentOp.BRIGHTNESS_CONTRAST: frozenset({Task.DEPTH}),
     AugmentOp.ROT90: frozenset({Task.POSE, Task.DEPTH}),
+    AugmentOp.VFLIP: frozenset({Task.POSE, Task.DEPTH}),
+    AugmentOp.ROTATE: frozenset({Task.POSE, Task.DEPTH}),
+}
+
+#: The kinds a lossy op can cut down or away, which run conditional on consent.
+CUTTABLE: dict[AugmentOp, frozenset[LabelKind]] = {
+    AugmentOp.ROTATE: frozenset(
+        {LabelKind.BBOX, LabelKind.OBB, LabelKind.POLYGON, LabelKind.MASK, LabelKind.KEYPOINTS}
+    ),
 }
 
 TARGETS: tuple[Task | None, ...] = (
@@ -101,11 +117,21 @@ TARGETS: tuple[Task | None, ...] = (
 GATED = {LabelKind.TEXT, LabelKind.PANOPTIC}
 
 
-def _expected(kind: LabelKind, op: AugmentOp, task: Task | None) -> tuple[ReasonCode, ...]:
+def _expected(
+    kind: LabelKind, op: AugmentOp, task: Task | None
+) -> tuple[tuple[ReasonCode, ...], Verdict]:
     reasons = WITHOUT_A_TARGET[kind][OPS.index(op)]
     if task is not None and kind not in GATED and task in REFUSED_TASKS[op]:
         reasons = (*reasons, T)
-    return reasons
+    if reasons:
+        verdict = Verdict.REFUSED
+    elif kind in CUTTABLE.get(op, frozenset()):
+        verdict = Verdict.CONDITIONAL
+    else:
+        verdict = Verdict.SUPPORTED
+    if kind in CUTTABLE.get(op, frozenset()):
+        reasons = (*reasons, L)
+    return reasons, verdict
 
 
 @pytest.mark.parametrize("task", TARGETS, ids=lambda task: "none" if task is None else task.value)
@@ -116,8 +142,7 @@ def test_the_matrix_answers_every_kind_and_op(task: Task | None) -> None:
     expected = {}
     for kind in LabelKind:
         for op in OPS:
-            reasons = _expected(kind, op, task)
-            expected[kind, op.value] = (reasons, Verdict.REFUSED if reasons else Verdict.SUPPORTED)
+            expected[kind, op.value] = _expected(kind, op, task)
 
     assert len(cells) == len(by_key)
     assert by_key == expected
@@ -139,13 +164,15 @@ def test_an_empty_task_set_is_no_trainer_and_constrains_nothing() -> None:
     assert augmentation_matrix(frozenset()) == augmentation_matrix(None)
 
 
-def test_a_lossy_operation_is_refused_until_its_loss_is_accounted() -> None:
+def test_a_lossy_operation_runs_conditional_on_consent_for_what_it_can_cut() -> None:
     lossy = augment_operation(AugmentOp.HFLIP).model_copy(update={"loss": LossPolicy.LOSSY})
 
     cells = {one.kind: one for one in augmentation_matrix(operations=[lossy])}
 
-    assert cells[LabelKind.BBOX].verdict is Verdict.REFUSED
+    assert cells[LabelKind.BBOX].verdict is Verdict.CONDITIONAL
     assert cells[LabelKind.BBOX].reasons == (ReasonCode.LOSS_REQUIRES_CONSENT,)
+    assert cells[LabelKind.CLASSIFICATION].verdict is Verdict.SUPPORTED
+    assert cells[LabelKind.IMAGE_3D].reasons == (ReasonCode.GEOMETRY_UNSUPPORTED,)
 
 
 def _carried(*labels: CarriedLabels, split: bool = True) -> CarriedExport:
