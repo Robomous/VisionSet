@@ -100,9 +100,15 @@ docs:
 
 # The agent-plugin bundle, and what its contract tests read outside it: the version and
 # the distribution metadata it is held to, the maintainer-skill linker it must stay out
-# of, and the frontend package whose version spelling it shares.
+# of, the frontend package whose version spelling it shares, the maintainer skills its
+# end-user skills must not copy, and the two things those skills are checked against: the
+# served tool listing, built from the distribution's source, and the documentation pages
+# they link to.
 agent-plugins:
   - "agent-plugins/**"
+  - "src/visionset/**"
+  - "docs/content/**"
+  - ".agents/skills/**"
   - "VERSION"
   - "pyproject.toml"
   - "uv.lock"
@@ -143,8 +149,6 @@ inert:
   # React Doctor's settings. Read only by that workflow, which runs on every pull
   # request with no path filter, and by `pnpm doctor` locally; no ci.yml job reads it.
   - "doctor.config.ts"
-  # The committed skills, read by coding agents and by no check.
-  - ".agents/**"
   # The placeholder that keeps the dev stack's data directory in the tree while
   # its contents stay ignored. An empty file; nothing reads it.
   - "workspace-data/.gitkeep"
