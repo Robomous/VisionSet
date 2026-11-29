@@ -782,7 +782,9 @@ nothing was being distributed. This is the first version that is.
   `LOSSY_EXPORT_NOT_CONSENTED`. The report now carries `consent_required` (`format_is_lossy or not compatible`),
   the one field the export's gate reads, on the SDK, REST, CLI and MCP. `compatible` keeps meaning the release
   verdict and `format_is_lossy` stays; a test holds the check to the gate for every installed format.
-
+- **`visionset mcp` no longer imports from the working directory.** Its child ran as `python -m`, which puts the
+  current directory first on the import path, so a project containing `mcp/` or `visionset/` ran its own code in the
+  server. The child now runs with `-P`.
 - **`dota` keeps small hand-drawn boxes on whole pixels.** A row spelling `76.0` was read as precise to a tenth, so a
   box too small to judge by shape could stray 0.1 pixels from its nearest rectangle, and 5.90% of DOTA v1.5's train
   and val rows were refused, most of them vehicles under 8 pixels. `dota` now reads the precision from significant
