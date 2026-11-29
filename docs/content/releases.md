@@ -527,7 +527,8 @@ computed once where the report is built, and `export` gates on the field and on 
 `compatible: true, format_is_lossy: true, consent_required: true`. A caller asking "will
 `export_release` go through without `allow_lossy`?" reads `consent_required`, never `compatible`.
 `tests/kernel/test_export_consent_parity.py` holds the two to one answer for every registered
-format. The field is additive on the wire; a client that ignores it behaves as before.
+format. The field is additive on the wire, and a report file written before it existed reads with the field
+derived by that same rule; a client that ignores it behaves as before.
 
 The refusal carries the report, so a caller can say what it is consenting to without asking
 twice: `LossyExportNotConsented.compatibility` in Python, and `detail.compatibility` on the API's

@@ -168,9 +168,10 @@ what the format declares it can write, so the numbers are exact. Each class has 
   box, as `yolov5-yaml` and `voc` do), counted by `degraded_annotations` and
   `degraded_assets`. `reason` says which.
 
-`compatible` true means the format loses nothing from this release and
-`export_release` runs without `allow_lossy`. False means it refuses until you pass it;
-the same report comes back with that refusal and is written to the export directory
+`compatible` is the release verdict: true means the format loses nothing from this
+release. `consent_required` is what `allow_lossy` gates: true when `compatible` is false
+or the format declares itself lossy, and `export_release` then refuses until you pass
+it. The same report comes back with that refusal and is written to the export directory
 as `visionset-export-report.json`, so checking first is a convenience.
 
 A class with zero annotations never makes a release incompatible, whatever its

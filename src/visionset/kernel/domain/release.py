@@ -1170,6 +1170,21 @@ class ExportCompatibility(BaseModel):
     #: is counted in ``excluded_assets`` and ``classes`` for that label as usual.
     untagged_assets: int = Field(default=0, ge=0)
 
+    @model_validator(mode="before")
+    @classmethod
+    def _derive_consent(cls, data: object) -> object:
+        if (
+            isinstance(data, dict)
+            and "consent_required" not in data
+            and "compatible" in data
+            and "format_is_lossy" in data
+        ):
+            return {
+                **data,
+                "consent_required": bool(data["format_is_lossy"]) or not data["compatible"],
+            }
+        return data
+
     @field_validator("classes")
     @classmethod
     def _by_name(cls, value: tuple[ClassCompatibility, ...]) -> tuple[ClassCompatibility, ...]:
