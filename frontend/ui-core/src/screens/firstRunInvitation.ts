@@ -10,12 +10,12 @@ import type { ProjectReadiness } from "./queries";
  * none.
  *
  * Three names for three states rather than a pair of booleans read at every
- * call site. `ingest-first` and `ingest` lead to the same place and say
- * different things, because "you have nothing yet" and "your classes are in,
- * bring the images" are sentences for different readers — and only the first
- * can honestly offer the other order.
+ * call site. `schema-first` and `ingest` are the same three steps at two
+ * moments: "you have nothing yet — start with the classes" and "your classes
+ * are in, bring the images" are sentences for different readers, and only the
+ * first can honestly offer the other order.
  */
-export type FirstRunInvitation = "ingest-first" | "ingest" | "classes-after-ingest";
+export type FirstRunInvitation = "schema-first" | "ingest" | "classes-after-ingest";
 
 /**
  * The state-driven Overview's one rule.
@@ -29,12 +29,12 @@ export type FirstRunInvitation = "ingest-first" | "ingest" | "classes-after-inge
  * *beside* it would say *labels* while the header and the invitation both said
  * *ingest*: two hierarchies are none.
  *
- * **It guides and never gates.** Ingest and Schema stay independently reachable
- * throughout — both orders are legitimate — which is why the classes step in
- * state 1 says so and carries its own link to the Classes section. Ingest leads
- * because it is the step with something to look at afterwards: images give the
- * dashboard its counts and samples, while a schema over an empty project only
- * changes one chip.
+ * **It guides and never gates.** Schema and Ingest stay independently reachable
+ * throughout — both orders are legitimate — which is why the images step in
+ * state 1 says so and carries its own link to Add images. The schema leads,
+ * then the images, then labelling: the classes are what every image is labelled
+ * with and what a batch is approved against, so naming them first is the order
+ * the work itself takes.
  *
  * A pure function on `imbalanceNote`'s precedent: the state table is the thing
  * worth pinning, and pinning it should not need a DOM.
@@ -44,5 +44,5 @@ export function firstRunInvitation({
   hasAssets,
 }: ProjectReadiness): FirstRunInvitation | null {
   if (hasSchema) return hasAssets ? null : "ingest";
-  return hasAssets ? "classes-after-ingest" : "ingest-first";
+  return hasAssets ? "classes-after-ingest" : "schema-first";
 }

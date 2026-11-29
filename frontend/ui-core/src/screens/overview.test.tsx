@@ -408,8 +408,9 @@ describe("the Overview panel", () => {
     renderWithData(<OverviewPanel projectId={PROJECT} onIngest={ingest} />);
 
     const empty = await screen.findByTestId("overview-empty");
-    // An invitation, not an apology: the way in, its first step open.
+    // An invitation, not an apology: the classes are in, so the step it is on is the images.
     expect(empty.textContent).toContain("Get this project ready");
+    expect(empty.querySelector('[data-step="classes"]')?.getAttribute("data-standing")).toBe("done");
     expect(empty.querySelector('[data-step="images"]')?.getAttribute("data-standing")).toBe("current");
     expect(screen.getByTestId("overview-ingest").textContent).toBe("Add images");
     expect(empty.textContent).not.toContain("Nothing here yet");
@@ -590,7 +591,7 @@ describe("firstRunInvitation", () => {
   // the one the page depends on most: a project with both halves is a dashboard,
   // and an invitation over it would be onboarding somebody who is already here.
   it("answers exactly one invitation per state, and none once both halves exist", () => {
-    expect(firstRunInvitation({ hasSchema: false, hasAssets: false })).toBe("ingest-first");
+    expect(firstRunInvitation({ hasSchema: false, hasAssets: false })).toBe("schema-first");
     expect(firstRunInvitation({ hasSchema: true, hasAssets: false })).toBe("ingest");
     expect(firstRunInvitation({ hasSchema: false, hasAssets: true })).toBe("classes-after-ingest");
     expect(firstRunInvitation({ hasSchema: true, hasAssets: true })).toBeNull();
@@ -667,13 +668,13 @@ describe("the first-run invitation", () => {
     classes: [],
   });
 
-  it("invites a schema-less, empty project to ingest, and nothing else", async () => {
+  it("invites a schema-less, empty project to define its classes first, with Add images already open", async () => {
     readinessOf({ schema: false, stats: empty });
     const ingest = vi.fn();
     renderWithData(<OverviewPanel projectId={PROJECT} onOpenSchema={vi.fn()} onIngest={ingest} />);
 
     const region = await screen.findByTestId("first-run");
-    expect(region.dataset.invitation).toBe("ingest-first");
+    expect(region.dataset.invitation).toBe("schema-first");
     expect(region.textContent).toContain("Add images");
     expect(region.textContent).toContain("0 of 3 done");
     // No filled button at all: each step's way on is a link under its sentence
@@ -693,12 +694,13 @@ describe("the first-run invitation", () => {
     const schema = vi.fn();
     renderWithData(<OverviewPanel projectId={PROJECT} onOpenSchema={schema} onIngest={vi.fn()} />);
 
-    const alt = await screen.findByTestId("first-run-alt");
-    expect(alt.className).not.toContain("bg-primary");
-    expect(screen.getByTestId("first-run").textContent).toContain("both orders work");
+    const classes = await screen.findByTestId("first-run-classes");
+    expect(classes.className).not.toContain("bg-primary");
+    // The images step names the other order: Add images before the classes works too.
+    expect(document.querySelector('[data-step="images"]')?.textContent).toContain("both orders work");
     expect(filledButtons()).toEqual([]);
 
-    await userEvent.click(alt);
+    await userEvent.click(classes);
     expect(schema).toHaveBeenCalledOnce();
   });
 
@@ -710,7 +712,8 @@ describe("the first-run invitation", () => {
     expect(region.dataset.invitation).toBe("ingest");
     expect(screen.getByTestId("overview-ingest")).not.toBeNull();
     // Classes exist, so there is no other order left to name.
-    expect(screen.queryByTestId("first-run-alt")).toBeNull();
+    expect(screen.queryByTestId("first-run-classes")).toBeNull();
+    expect(document.querySelector('[data-step="images"]')?.getAttribute("data-standing")).toBe("current");
     // The invitation's Add images is a link; the page fills nothing.
     expect(filledButtons()).toEqual([]);
     expect(screen.queryByTestId("first-run-cta")).toBeNull();
@@ -3374,13 +3377,14 @@ describe("the way in, as steps", () => {
   const empty = statsOf({ asset_count: 0, annotated_asset_count: 0, annotation_count: 0, annotated_pct: 0, classes: [] });
   const standing = (step: string): string | null | undefined => document.querySelector(`[data-step="${step}"]`)?.getAttribute("data-standing");
 
-  it("opens Add images, offers classes any time, and only says when labelling opens", async () => {
+  it("puts the classes first, the images second, labelling last — and only says when labelling opens", async () => {
     readinessOf({ schema: false, stats: empty });
     renderWithData(<OverviewPanel projectId={PROJECT} onOpenSchema={vi.fn()} onIngest={vi.fn()} />);
 
     await screen.findByTestId("first-run-steps");
-    expect(standing("images")).toBe("current");
-    expect(standing("classes")).toBe("open");
+    expect([...document.querySelectorAll("[data-step]")].map((step) => step.getAttribute("data-step"))).toEqual(["classes", "images", "label"]);
+    expect(standing("classes")).toBe("current");
+    expect(standing("images")).toBe("open");
     expect(standing("label")).toBe("later");
     // Labelling has nothing to press until a batch is approved.
     const label = document.querySelector('[data-step="label"]')!;
@@ -3440,6 +3444,6 @@ describe("the way in, as steps", () => {
     await userEvent.click(screen.getByRole("button", { name: "Add images" }));
     expect(ingest).toHaveBeenCalledOnce();
     // No onOpenSchema and no address: the classes step offers nothing.
-    expect(screen.queryByTestId("first-run-alt")).toBeNull();
+    expect(screen.queryByTestId("first-run-classes")).toBeNull();
   });
 });

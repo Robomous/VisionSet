@@ -1648,7 +1648,7 @@ describe("the project's identity and its one filled control", () => {
       <ProjectScreen projectId={PROJECT} onTabChange={vi.fn()} />,
     );
 
-    await screen.findByTestId("first-run-alt");
+    await screen.findByTestId("first-run-classes");
     expect(filled()).toEqual([]);
     expect(screen.queryByTestId("go-ingest")).toBeNull();
   });
@@ -1672,7 +1672,7 @@ describe("the project's identity and its one filled control", () => {
     headerFor({ schema: false, assets: 0 });
     renderWithData(<ProjectScreen projectId={PROJECT} />);
 
-    const alt = await screen.findByTestId("first-run-alt");
+    const alt = await screen.findByTestId("first-run-classes");
     expect(filled()).toEqual([]);
     await userEvent.click(alt);
     await screen.findByTestId("schema-editor");
