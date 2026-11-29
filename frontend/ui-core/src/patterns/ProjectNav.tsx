@@ -50,7 +50,7 @@
  * and a hairline, no `sidebar-*` token anywhere in it.
  */
 
-import { Database, Grid3x3, ImagePlus, Images, MoreHorizontal, Tags, TextCursorInput, Trash2, type LucideIcon } from "lucide-react";
+import { Database, Grid3x3, ImagePlus, Images, MoreHorizontal, Pencil, Tags, Trash2, type LucideIcon } from "lucide-react";
 import type { JSX, ReactNode } from "react";
 
 import { routed } from "./routed.js";
@@ -359,8 +359,8 @@ function Overflow({ onRename, onDelete, onIngest, ingest = "action" }: ProjectNa
         )}
         {onRename !== undefined && (
           <DropdownMenuItem data-testid="rename-project" onSelect={onRename}>
-            <TextCursorInput aria-hidden="true" />
-            Rename
+            <Pencil aria-hidden="true" />
+            Edit details…
           </DropdownMenuItem>
         )}
         {onRename !== undefined && onDelete !== undefined && <DropdownMenuSeparator />}

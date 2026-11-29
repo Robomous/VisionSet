@@ -635,14 +635,14 @@ describe("the project list", () => {
     expect(opened).not.toHaveBeenCalled();
   });
 
-  it("opens the row's menu on a right-click, the same list as its ⋯, and renames from it without opening", async () => {
+  it("opens the row's menu on a right-click, the same list as its ⋯, and edits its details from it without opening", async () => {
     list(project(PROJECT, "highway", null));
     const opened = vi.fn();
 
     renderWithData(<ProjectsScreen onOpenProject={opened} />);
     fireEvent.contextMenu(await screen.findByTestId("project-highway"));
     const menu = await screen.findByTestId("project-menu-highway");
-    expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Open", "Rename…", "Delete…"]);
+    expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Open", "Edit details…", "Delete…"]);
     await userEvent.click(within(menu).getByTestId("rename-highway"));
 
     expect(await screen.findByTestId("rename-input")).toBeTruthy();

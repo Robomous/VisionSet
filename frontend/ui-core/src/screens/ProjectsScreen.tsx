@@ -68,7 +68,7 @@ import { usePagination } from "../patterns/pagination";
 import { clickedRowId, walkRowButtons } from "../patterns/rowDelegation";
 import { TableFooter } from "../patterns/TablePager";
 import { AssetThumbnail, ThumbnailPlaceholder } from "./AssetThumbnail";
-import { RenameProjectDialog } from "./ProjectFrame";
+import { ProjectDetailsDialog } from "./ProjectFrame";
 import { lastMoved, leftToAnnotate, orderedProjects, type Direction, type ProjectSortKey } from "./projectOrder";
 import { useCreateProject, useDeleteProject, useProjects, type Project, type ProjectListItem, type ProjectStage } from "./queries";
 
@@ -318,9 +318,10 @@ export function ProjectsScreen({ onOpenProject }: ProjectsScreenProps): JSX.Elem
       />
       <DeleteProjectDialog project={doomed} onClose={() => setDoomed(null)} />
       {renaming !== null && (
-        <RenameProjectDialog
+        <ProjectDetailsDialog
           projectId={renaming.id}
-          current={renaming.name}
+          name={renaming.name}
+          description={renaming.description}
           open
           onClose={() => setRenaming(null)}
         />
@@ -442,7 +443,7 @@ function Row({
   const menu: MenuGroups = [
     [
       { kind: "action", id: "open", label: "Open", icon: ArrowUpRight, testId: `menu-open-${project.name}`, onSelect: onOpen },
-      { kind: "action", id: "rename", label: "Rename…", icon: Pencil, testId: `rename-${project.name}`, onSelect: onRename },
+      { kind: "action", id: "rename", label: "Edit details…", icon: Pencil, testId: `rename-${project.name}`, onSelect: onRename },
     ],
     [{ kind: "action", id: "delete", label: "Delete…", icon: Trash2, destructive: true, testId: `delete-${project.name}`, onSelect: onDelete }],
   ];
