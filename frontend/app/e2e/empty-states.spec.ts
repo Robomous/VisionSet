@@ -86,10 +86,8 @@ for (const width of [1280, 1600, 900, 390]) {
     await page.setViewportSize({ width, height: 900 });
     await serveEmpty(page);
     await signIn(page, `/projects/${PROJECT}/overview`);
-    // An empty project's Overview is the way in, as steps: its first line, and
-    // the diagram's first card where there is room for it, on the same line.
+    // An empty project's Overview is the way in, as steps: its first line on the same line.
     const way = await settled(page, "first-run-way");
-    const flow = width >= 768 ? await settled(page, "first-run-flow") : null;
 
     await page.goto(`/projects/${PROJECT}/images`);
     const spot = await drawing(page);
@@ -97,7 +95,6 @@ for (const width of [1280, 1600, 900, 390]) {
     // a button — 294px) centred on it, so its drawing starts 147px above.
     expect(spot.y, "centred on the screen").toBe(900 / 2 - 147);
     expect(way.y, "the Overview's steps").toBe(spot.y);
-    if (flow !== null) expect(flow.y, "the Overview's diagram").toBe(spot.y);
 
     const views: [string, string][] = [
       ["Classes", `/projects/${PROJECT}/schema`],

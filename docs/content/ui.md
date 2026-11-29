@@ -423,17 +423,15 @@ never scrolls; the batch table and the images scroll inside their own cells - wi
 which the page scrolls rather than crushing the table.
 
 **A project with nothing in it has no console yet: its Overview is the way in, as three steps**
-(`screens/firstRun/FirstRunSteps.tsx`). Down a rail, *Add images* is the step you are on - open,
-with its sentence and the page's one filled button; *Define classes* can be done any time, so it
-carries an outline button and says both orders work, or, once the project has classes, is done,
-names them and offers to edit them; *Label the first batch* says it opens once a batch of images
-is approved and offers nothing. Beside the steps, from `md`, the same way drawn as a diagram you
-can touch (`FlowDiagram.tsx`): images, classes and a labelled image, three cards joined by a line.
-A card shows its step working while it is lit - the images drop into their slots, the classes can
-be picked, the labelled image draws its box in the class picked - and a step's row and its card
-light each other; a card's name does its step where the host has somewhere to send anybody. The
-block stands on the empty states' spot, its first line on the line every empty view draws its
-drawing on. Once images are in and classes are not, the console renders with one invitation above
+(`screens/firstRun/FirstRunSteps.tsx`). Down a rail, *Add images* is the step you are on;
+*Define classes* can be done any time, so it says both orders work, or, once the project has
+classes, is done, names them and offers to edit them; *Label the first batch* says it opens once a
+batch of images is approved and offers nothing. Every step's way on is a **link** under its
+sentence - *Add images* to the Add images dialog's address (`?add=images`), *Define classes* and
+*Edit classes* to the Classes section - so it opens in a new tab like any link, and a plain click
+is routed in place; the view fills no button. The steps stand alone in one column, with room
+between them (40px, against 4 and 12px inside a step), and the block stands on the empty states'
+spot, its first line on the line every empty view draws its drawing on. Once images are in and classes are not, the console renders with one invitation above
 it, *Define your classes*.
 
 **Four cells** across the top - Assets, Labeled, In dataset, Classes - each with its icon and

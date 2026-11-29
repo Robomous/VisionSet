@@ -1614,16 +1614,16 @@ describe("the project's identity and its one filled control", () => {
     return [...document.querySelectorAll<HTMLElement>("button.bg-primary")];
   }
 
-  it("fills the invitation's Add images over an empty, schema-less project, with the other order as prose", async () => {
-    // An empty Overview has no batches band, so the invitation's Add images is
-    // the page's only one and it is filled; the classes order is a link beneath.
+  it("fills nothing over an empty, schema-less project: its steps' ways on are links", async () => {
+    // An empty Overview has no batches band, and its steps carry their ways on
+    // as links under their sentences, so the view has no filled control at all.
     headerFor({ schema: false, assets: 0 });
     renderWithData(
       <ProjectScreen projectId={PROJECT} onTabChange={vi.fn()} />,
     );
 
     await screen.findByTestId("first-run-alt");
-    expect(filled()).toEqual([screen.getByTestId("overview-ingest")]);
+    expect(filled()).toEqual([]);
     expect(screen.queryByTestId("go-ingest")).toBeNull();
   });
 
@@ -1647,17 +1647,17 @@ describe("the project's identity and its one filled control", () => {
     renderWithData(<ProjectScreen projectId={PROJECT} />);
 
     const alt = await screen.findByTestId("first-run-alt");
-    expect(filled()).toEqual([screen.getByTestId("overview-ingest")]);
+    expect(filled()).toEqual([]);
     await userEvent.click(alt);
     await screen.findByTestId("schema-editor");
   });
 
-  it("fills the invitation's Add images when the invitation is the ingest one", async () => {
+  it("fills nothing when the invitation is the ingest one: Add images is its step's link", async () => {
     headerFor({ assets: 0 });
     renderWithData(<ProjectScreen projectId={PROJECT} />);
 
     await screen.findByTestId("overview-ingest");
-    expect(filled()).toEqual([screen.getByTestId("overview-ingest")]);
+    expect(filled()).toEqual([]);
   });
 
   it("fills nothing once the project has classes and images but no batch open: Add images stays a ghost icon", async () => {

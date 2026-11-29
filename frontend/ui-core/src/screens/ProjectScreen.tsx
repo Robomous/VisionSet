@@ -130,6 +130,12 @@ export interface ProjectScreenProps {
    */
   readonly addImagesOpen?: boolean;
   readonly onAddImagesOpenChange?: (open: boolean) => void;
+  /**
+   * The address that opens the Add images dialog, so an empty project's
+   * Overview can offer it as a link. `ui-core` spells no URL; absent, that
+   * step is a button that opens the dialog all the same.
+   */
+  readonly addImagesHref?: string;
   /** A batch, opened in the Overview's panel — the one place a batch is shown and moved. */
   readonly onOpenBatch?: (batchId: string) => void;
   /**
@@ -172,6 +178,7 @@ export function ProjectScreen({
   projectId,
   addImagesOpen,
   onAddImagesOpenChange,
+  addImagesHref,
   onOpenBatch,
   openBatchId,
   onOpenBatchChange,
@@ -505,6 +512,10 @@ export function ProjectScreen({
         classes={schema.data?.classes}
         go={go}
         onIngest={onIngest}
+        firstRunHrefs={{
+          ...(addImagesHref === undefined ? {} : { ingest: addImagesHref }),
+          ...(hrefFor === undefined ? {} : { schema: hrefFor("schema") }),
+        }}
         onOpenBatch={onOpenBatch}
         openBatch={onOpenBatchChange === undefined ? undefined : { id: openBatchId ?? null, onChange: onOpenBatchChange }}
         onOpenJob={onOpenJob}
@@ -592,6 +603,7 @@ function Section({
   classes,
   go,
   onIngest,
+  firstRunHrefs,
   onOpenBatch,
   openBatch,
   onOpenJob,
@@ -606,6 +618,7 @@ function Section({
   readonly classes: readonly LabelClassBody[] | undefined;
   readonly go: (tab: ProjectTab) => void;
   readonly onIngest: (() => void) | undefined;
+  readonly firstRunHrefs: { readonly ingest?: string; readonly schema?: string };
   readonly onOpenBatch: ((batchId: string) => void) | undefined;
   readonly openBatch: { readonly id: string | null; readonly onChange: (batchId: string | null) => void } | undefined;
   readonly onOpenJob: ((jobId: string) => void) | undefined;
@@ -628,6 +641,7 @@ function Section({
           classes={classes}
           go={go}
           onIngest={onIngest}
+          firstRunHrefs={firstRunHrefs}
           openBatch={openBatch}
           onOpenJob={onOpenJob}
           onOpenBatchAssets={onOpenBatchAssets}
@@ -660,6 +674,8 @@ interface OverviewSectionProps {
   readonly classes: readonly LabelClassBody[] | undefined;
   readonly go: (tab: ProjectTab) => void;
   readonly onIngest: (() => void) | undefined;
+  /** The addresses behind an empty project's steps (`FirstRunSteps`). */
+  readonly firstRunHrefs: { readonly ingest?: string; readonly schema?: string };
   readonly openBatch: { readonly id: string | null; readonly onChange: (batchId: string | null) => void } | undefined;
   readonly onOpenJob: ((jobId: string) => void) | undefined;
   readonly onOpenBatchAssets: ((batchId: string) => void) | undefined;
@@ -667,7 +683,7 @@ interface OverviewSectionProps {
 }
 
 /** The Overview, with the host's optional ways out passed on only where it gave one. */
-function OverviewSection({ projectId, classes, go, onIngest, openBatch, onOpenJob, onOpenBatchAssets, onDatasetTabChange }: OverviewSectionProps): JSX.Element {
+function OverviewSection({ projectId, classes, go, onIngest, firstRunHrefs, openBatch, onOpenJob, onOpenBatchAssets, onDatasetTabChange }: OverviewSectionProps): JSX.Element {
   return (
     <>
       {/* The bar is the section's header: its tab names the page to the
@@ -689,6 +705,7 @@ function OverviewSection({ projectId, classes, go, onIngest, openBatch, onOpenJo
           go("dataset");
         }}
         onOpenSchema={() => go("schema")}
+        firstRunHrefs={firstRunHrefs}
         onOpenImages={() => go("images")}
         {...(openBatch === undefined ? {} : { openBatchId: openBatch.id, onOpenBatchChange: openBatch.onChange })}
         {...(onOpenJob === undefined ? {} : { onOpenJob })}

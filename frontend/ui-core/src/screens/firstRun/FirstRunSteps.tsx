@@ -1,55 +1,54 @@
 /**
- * An empty project's Overview: the way in, as three steps down a rail, with
- * the way drawn beside them as a diagram you can touch (`FlowDiagram`).
+ * An empty project's Overview: the way in, as three steps down a rail.
  *
  * The steps are the invitation itself, not a checklist beside one: the step
- * you are on — Add images — is open, with its sentence and the page's one
- * filled button; the others are a line each. Defining classes can be done any
- * time, so its step carries an outline button and says both orders work; once
- * the project has classes, it is done and offers to edit them. Labelling
- * opens with the first approved batch, and its step says so rather than
- * offering anything. It guides and never gates (`firstRunInvitation.ts`).
+ * you are on — Add images — is open; defining classes can be done any time,
+ * so its step says both orders work, and once the project has classes it is
+ * done and offers to edit them; labelling opens with the first approved batch,
+ * and its step says so rather than offering anything. It guides and never
+ * gates (`firstRunInvitation.ts`).
  *
- * A row and its card light each other: the pointer on a step shows that step
- * working in the diagram, and the pointer on a card marks its step. Each
- * action is absent, never disabled, when the host has nowhere to send anybody.
+ * ## Each step's way on is a link, under its sentence
  *
- * The block stands on the empty states' spot (`.vs-empty-top`) — the steps'
- * first line and the diagram's first card on the line every empty view draws
- * its drawing on. On a narrow pane the steps are the page and the diagram
- * steps aside.
+ * Every action here goes somewhere — the Add images dialog's address, the
+ * Classes section — so each is a link: a real `href` that opens in a new tab
+ * like any other, routed by the host on a plain click (`WayLink`). It sits
+ * under the step's sentence, always, so the eye reads what a step is before
+ * what to do about it, and the three steps keep one shape. Where the host
+ * gives an action but no address, the same link is drawn as a button; where
+ * it gives neither, there is none — never a dead one.
+ *
+ * The block stands on the empty states' spot (`.vs-empty-top`), its heading
+ * on the line every empty view draws its drawing on.
  */
 
-import { Check, Lock, Tags, Upload } from "lucide-react";
-import { useState, type JSX, type ReactNode } from "react";
+import { Check, Lock } from "lucide-react";
+import type { JSX } from "react";
 
-import { Button, cn } from "@robomous/ui-core";
+import { cn } from "@robomous/ui-core";
 
 import type { LabelClassBody } from "../queries";
-import { swatchOf } from "../../patterns/classFieldsRules";
 import { STEP, step as stepStyle } from "../../patterns/empty/steps.js";
+import { WayLink } from "../../patterns/WayLink.js";
 import type { FirstRunInvitation } from "../firstRunInvitation";
-import { FlowDiagram, type FlowClass, type FlowStage } from "./FlowDiagram";
 
 type Standing = "current" | "open" | "done" | "later";
 
+/** Where a step's link goes: an address, the host's own way there, or both. */
+interface StepAction {
+  readonly label: string;
+  readonly testId: string;
+  readonly href?: string | undefined;
+  readonly onNavigate?: (() => void) | undefined;
+}
+
 interface Step {
-  readonly stage: FlowStage;
+  readonly stage: "images" | "classes" | "label";
   readonly standing: Standing;
   readonly title: string;
   readonly line: string;
-  readonly action: ReactNode;
+  readonly action: StepAction | null;
 }
-
-/** What the classes card shows before a project has any of its own. */
-const EXAMPLES: readonly FlowClass[] = [
-  { name: "car", color: "#2563EB" },
-  { name: "person", color: "#DB2777" },
-  { name: "bike", color: "#D97706" },
-];
-
-/** The press every pressable here shares, as `IconAction`'s: 97%, 100ms. */
-const PRESS = "transition-[scale] duration-100 ease-out active:scale-[0.97] motion-reduce:transition-none";
 
 /** The list arrives as one surface; its rows are already in it. */
 const ARRIVE = stepStyle({ at: 0, from: 6, for: 300 });
@@ -85,46 +84,24 @@ export interface FirstRunStepsProps {
   /** The project's declared classes, where it has any. */
   readonly classes?: readonly LabelClassBody[] | undefined;
   readonly onIngest?: (() => void) | undefined;
+  /** The Add images dialog's address, so its step is a link. */
+  readonly ingestHref?: string | undefined;
   readonly onOpenSchema?: (() => void) | undefined;
+  /** The Classes section's address, so its step is a link. */
+  readonly schemaHref?: string | undefined;
 }
 
-/** What each card's name does: the step's own action, where the host has one. */
-function flowActions(onIngest: (() => void) | undefined, onOpenSchema: (() => void) | undefined): Partial<Record<FlowStage, () => void>> {
-  return { ...(onIngest === undefined ? {} : { images: onIngest }), ...(onOpenSchema === undefined ? {} : { classes: onOpenSchema }) };
-}
-
-function imagesStep(onIngest: (() => void) | undefined): Step {
+function imagesStep(href: string | undefined, onIngest: (() => void) | undefined): Step {
   return {
     stage: "images",
     standing: "current",
     title: "Add images",
     line: "Images or a video are what you will label. Add a few to see counts, batches and classes here.",
-    action:
-      onIngest === undefined ? null : (
-        // Filled: an empty Overview has no batches band, and the project bar defers to this step.
-        <Button data-testid="overview-ingest" className={PRESS} onClick={onIngest}>
-          <Upload aria-hidden="true" />
-          Add images
-        </Button>
-      ),
+    action: { label: "Add images", testId: "overview-ingest", href, onNavigate: onIngest },
   };
 }
 
-function classesAction(defined: boolean, onOpenSchema: (() => void) | undefined): ReactNode {
-  if (onOpenSchema === undefined) return null;
-  return defined ? (
-    <Button size="sm" variant="ghost" data-testid="first-run-edit-classes" className={PRESS} onClick={onOpenSchema}>
-      Edit classes
-    </Button>
-  ) : (
-    <Button size="sm" variant="outline" data-testid="first-run-alt" className={PRESS} onClick={onOpenSchema}>
-      <Tags aria-hidden="true" />
-      Define classes
-    </Button>
-  );
-}
-
-function classesStep(defined: boolean, classes: readonly LabelClassBody[], onOpenSchema: (() => void) | undefined): Step {
+function classesStep(defined: boolean, classes: readonly LabelClassBody[], href: string | undefined, onOpenSchema: (() => void) | undefined): Step {
   const count = classes.length;
   const named = count === 0 ? "Classes defined" : `${count} ${count === 1 ? "class" : "classes"} defined`;
   return {
@@ -132,75 +109,54 @@ function classesStep(defined: boolean, classes: readonly LabelClassBody[], onOpe
     standing: defined ? "done" : "open",
     title: defined ? named : "Define classes",
     line: defined ? namesOf(classes) : "Name what you will draw. Before the images or after — both orders work.",
-    action: classesAction(defined, onOpenSchema),
+    action: defined
+      ? { label: "Edit classes", testId: "first-run-edit-classes", href, onNavigate: onOpenSchema }
+      : { label: "Define classes", testId: "first-run-alt", href, onNavigate: onOpenSchema },
   };
 }
 
 const LABEL_STEP: Step = { stage: "label", standing: "later", title: "Label the first batch", line: "Opens once a batch of images is approved.", action: null };
 
-/** The classes the diagram shows: the project's own first three, or examples. */
-function flowClassesOf(defined: boolean, classes: readonly LabelClassBody[]): readonly FlowClass[] {
-  if (!defined || classes.length === 0) return EXAMPLES;
-  return classes.slice(0, 3).map((c, i) => ({ name: c.name || `class ${i + 1}`, color: swatchOf(c, i) }));
-}
-
-/** One step on the rail: its marker, its title — the action beside it, or under it for the step you are on. */
-function StepRow({ step: s, index, last, active, onActive }: { readonly step: Step; readonly index: number; readonly last: boolean; readonly active: boolean; readonly onActive: (stage: FlowStage | null) => void }): JSX.Element {
+/** One step on the rail: its marker, its title, its sentence — and under it, its link. */
+function StepRow({ step: s, index, last }: { readonly step: Step; readonly index: number; readonly last: boolean }): JSX.Element {
   const current = s.standing === "current";
   return (
-    <li
-      data-step={s.stage}
-      data-standing={s.standing}
-      aria-current={current ? "step" : undefined}
-      className="relative flex gap-3 pb-5 last:pb-0"
-      onPointerEnter={() => onActive(s.stage)}
-      onPointerLeave={() => onActive(null)}
-    >
-      {/* The rail: from this marker to the next one, never past the last. */}
-      {!last && <span aria-hidden="true" className="absolute top-6 bottom-0 left-[11.5px] w-px bg-border" />}
+    <li data-step={s.stage} data-standing={s.standing} aria-current={current ? "step" : undefined} className="relative flex gap-4 pb-10 last:pb-0">
+      {/* The rail: from under this marker to just above the next, never past the last. */}
+      {!last && <span aria-hidden="true" className="absolute top-8 bottom-2 left-[11.5px] w-px rounded-full bg-border" />}
       <Marker standing={s.standing} index={index} />
-      <div className={cn("flex min-w-0 flex-1 flex-col gap-1 pt-0.5", s.standing === "later" && "text-muted-foreground")}>
-        <div className="flex items-center justify-between gap-3">
-          <p className={cn("text-sm", current ? "font-semibold" : "font-medium", active && "underline decoration-foreground/30 underline-offset-4")}>{s.title}</p>
-          {!current && s.action}
-        </div>
-        <p className="max-w-sm text-xs/5 text-pretty text-muted-foreground">{s.line}</p>
-        {current && s.action !== null && <div className="pt-2">{s.action}</div>}
+      <div className={cn("flex min-w-0 flex-1 flex-col pt-0.5", s.standing === "later" && "text-muted-foreground")}>
+        <p className={cn("text-sm text-balance", current ? "font-semibold" : "font-medium")}>{s.title}</p>
+        <p className="mt-1 max-w-sm text-sm/6 text-pretty text-muted-foreground">{s.line}</p>
+        {s.action !== null && (
+          <div className="mt-3 flex">
+            <WayLink href={s.action.href} onNavigate={s.action.onNavigate} tone={current ? "strong" : "quiet"} data-testid={s.action.testId}>
+              {s.action.label}
+            </WayLink>
+          </div>
+        )}
       </div>
     </li>
   );
 }
 
-export function FirstRunSteps({ invitation, classes = [], onIngest, onOpenSchema }: FirstRunStepsProps): JSX.Element {
-  // The step the pointer is on — a row or a card — lights the other half too.
-  const [active, setActive] = useState<FlowStage | null>(null);
+export function FirstRunSteps({ invitation, classes = [], onIngest, ingestHref, onOpenSchema, schemaHref }: FirstRunStepsProps): JSX.Element {
   const defined = invitation === "ingest";
-  const steps: readonly Step[] = [imagesStep(onIngest), classesStep(defined, classes, onOpenSchema), LABEL_STEP];
+  const steps: readonly Step[] = [imagesStep(ingestHref, onIngest), classesStep(defined, classes, schemaHref, onOpenSchema), LABEL_STEP];
   const done = steps.filter((s) => s.standing === "done").length;
 
   return (
     <div className="vs-empty-top flex justify-center px-6" data-testid="first-run-steps">
-      <div className="flex w-full max-w-3xl items-start gap-12">
-        <div className={cn("flex min-w-0 flex-1 flex-col gap-5", STEP)} style={ARRIVE} data-testid="first-run-way">
-          <div className="flex items-baseline justify-between gap-4">
-            <h2 className="font-heading text-base font-semibold tracking-tight">Get this project ready</h2>
-            <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{done} of 3 done</span>
-          </div>
-          <ol className="flex flex-col">
-            {steps.map((s, i) => (
-              <StepRow key={s.stage} step={s} index={i} last={i === steps.length - 1} active={active === s.stage} onActive={setActive} />
-            ))}
-          </ol>
+      <div className={cn("flex w-full max-w-md flex-col gap-10", STEP)} style={ARRIVE} data-testid="first-run-way">
+        <div className="flex items-baseline justify-between gap-4">
+          <h2 className="font-heading text-base font-semibold tracking-tight text-balance">Get this project ready</h2>
+          <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{done} of 3 done</span>
         </div>
-        <div className="hidden shrink-0 md:block">
-          <FlowDiagram
-            classes={flowClassesOf(defined, classes)}
-            examples={!defined || classes.length === 0}
-            focus={active ?? "images"}
-            onFocus={setActive}
-            actions={flowActions(onIngest, onOpenSchema)}
-          />
-        </div>
+        <ol className="flex flex-col">
+          {steps.map((s, i) => (
+            <StepRow key={s.stage} step={s} index={i} last={i === steps.length - 1} />
+          ))}
+        </ol>
       </div>
     </div>
   );

@@ -676,10 +676,10 @@ describe("the first-run invitation", () => {
     expect(region.dataset.invitation).toBe("ingest-first");
     expect(region.textContent).toContain("Add images");
     expect(region.textContent).toContain("0 of 3 done");
-    // One filled button: the invitation's Add images, the page's only one — an
-    // empty Overview has no batches band and the bar draws none here — and the
-    // classes CTA is gone: three voices became one.
-    expect(filledButtons()).toEqual([screen.getByTestId("overview-ingest")]);
+    // No filled button at all: each step's way on is a link under its sentence
+    // — an empty Overview has no batches band and the bar draws none here — and
+    // the classes CTA is gone: three voices became one.
+    expect(filledButtons()).toEqual([]);
     expect(screen.queryByTestId("first-run-cta")).toBeNull();
 
     await userEvent.click(screen.getByTestId("overview-ingest"));
@@ -696,7 +696,7 @@ describe("the first-run invitation", () => {
     const alt = await screen.findByTestId("first-run-alt");
     expect(alt.className).not.toContain("bg-primary");
     expect(screen.getByTestId("first-run").textContent).toContain("both orders work");
-    expect(filledButtons()).toEqual([screen.getByTestId("overview-ingest")]);
+    expect(filledButtons()).toEqual([]);
 
     await userEvent.click(alt);
     expect(schema).toHaveBeenCalledOnce();
@@ -711,8 +711,8 @@ describe("the first-run invitation", () => {
     expect(screen.getByTestId("overview-ingest")).not.toBeNull();
     // Classes exist, so there is no other order left to name.
     expect(screen.queryByTestId("first-run-alt")).toBeNull();
-    // The invitation's Add images is the page's one filled button.
-    expect(filledButtons()).toEqual([screen.getByTestId("overview-ingest")]);
+    // The invitation's Add images is a link; the page fills nothing.
+    expect(filledButtons()).toEqual([]);
     expect(screen.queryByTestId("first-run-cta")).toBeNull();
   });
 
@@ -3369,30 +3369,39 @@ describe("the way in, as steps", () => {
     expect(schema).toHaveBeenCalledOnce();
   });
 
-  it("lights a step's card in the diagram while the pointer is on its row", async () => {
+  it("makes each step's way on a link to its page, under the step's sentence", async () => {
     readinessOf({ schema: false, stats: empty });
-    renderWithData(<OverviewPanel projectId={PROJECT} onOpenSchema={vi.fn()} onIngest={vi.fn()} />);
+    const ingest = vi.fn();
+    renderWithData(
+      <OverviewPanel projectId={PROJECT} onIngest={ingest} onOpenSchema={vi.fn()} firstRunHrefs={{ ingest: "/projects/p/overview?add=images", schema: "/projects/p/schema" }} />,
+    );
 
-    await screen.findByTestId("first-run-flow");
-    const card = (stage: string): Element => document.querySelector(`[data-stage="${stage}"]`)!;
-    // At rest, the step you are on.
-    expect(card("images").hasAttribute("data-lit")).toBe(true);
-    await userEvent.hover(document.querySelector('[data-step="label"]')!);
-    expect(card("label").hasAttribute("data-lit")).toBe(true);
-    expect(card("images").hasAttribute("data-lit")).toBe(false);
+    await screen.findByTestId("first-run-steps");
+    const add = screen.getByRole("link", { name: "Add images" });
+    expect(add.getAttribute("href")).toBe("/projects/p/overview?add=images");
+    expect(screen.getByRole("link", { name: "Define classes" }).getAttribute("href")).toBe("/projects/p/schema");
+    // Links, not buttons: the empty Overview fills nothing.
+    expect(filledButtons()).toEqual([]);
+    // Under its sentence, in every step that has one.
+    for (const step of ["images", "classes"]) {
+      const row = document.querySelector(`[data-step="${step}"]`)!;
+      const [line, link] = [row.querySelector("p:last-of-type"), row.querySelector("a")];
+      expect(line!.compareDocumentPosition(link!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+    // A plain click is the host's to route.
+    await userEvent.click(add);
+    expect(ingest).toHaveBeenCalledOnce();
   });
 
-  it("lets a card's name do its step, and leaves it a name where the host has nowhere to send anybody", async () => {
+  it("draws a step's link as a button where the host gives a way but no address, and nothing where it gives neither", async () => {
     readinessOf({ schema: false, stats: empty });
     const ingest = vi.fn();
     renderWithData(<OverviewPanel projectId={PROJECT} onIngest={ingest} />);
 
-    await screen.findByTestId("first-run-flow");
-    const images = screen.getByRole("group", { name: "Images" });
-    await userEvent.click(within(images).getByRole("button", { name: /Images/ }));
+    await screen.findByTestId("first-run-steps");
+    await userEvent.click(screen.getByRole("button", { name: "Add images" }));
     expect(ingest).toHaveBeenCalledOnce();
-    // No onOpenSchema: the classes card's name is not a button, and the step offers nothing.
-    expect(within(screen.getByRole("group", { name: "Classes" })).queryByRole("button", { name: /^2/ })).toBeNull();
+    // No onOpenSchema and no address: the classes step offers nothing.
     expect(screen.queryByTestId("first-run-alt")).toBeNull();
   });
 });

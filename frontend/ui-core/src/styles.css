@@ -260,15 +260,6 @@
 }
 
 /*
- * The first-run diagram's label tag (`screens/firstRun/FlowDiagram.tsx`): white
- * on the class's own colour, as a label reads on the canvas. A rule rather than
- * a class string, because the package closes black and white.
- */
-.vs-flow-tag {
-  color: white;
-}
-
-/*
  * The error pages' canvas (`patterns/error/ViewfinderArt.tsx`): the box's tag,
  * white on the box's colour for the flow tag's reason; and the short "no" a
  * look gives when it finds nothing — two names for one shake, so a second look

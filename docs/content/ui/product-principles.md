@@ -234,7 +234,7 @@ batch open for annotation there is nowhere to send anybody, so the button is abs
 principle 4, rather than a disabled control that never says what would enable it. Add images
 stays reachable beside it as a quiet `ghost` icon button, before it at the band's end — one
 way to it per section: the band on the Overview (the overflow's first entry while the band
-cannot be drawn, and the invitation's filled button while the project has no images), the bar
+cannot be drawn, and its first step's link while the project has no images), the bar
 on Images, the overflow on Classes and Dataset. With exactly one, it jumps straight there — into that batch's one job where it
 has exactly one, and onto its panel to pick a job otherwise, since a batch cut into several is
 a second choice nobody has made yet. With two or more it

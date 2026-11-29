@@ -286,6 +286,8 @@ function Project(): JSX.Element {
       // rather than reopen one. Leaving it for a batch or for Classes is a
       // navigation, and the destination's address does not carry the flag.
       addImagesOpen={query.get(ADD_IMAGES) === "images"}
+      // Its address, so an empty project's Overview offers Add images as a link.
+      addImagesHref={PARENT.addImages(projectId)}
       onAddImagesOpenChange={(open) => {
         // The batch panel's guard, for the same reason: a close that lands after
         // a navigation must not put the old address back.

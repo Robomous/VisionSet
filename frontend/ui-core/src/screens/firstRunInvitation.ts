@@ -24,13 +24,14 @@ export type FirstRunInvitation = "ingest-first" | "ingest" | "classes-after-inge
  * halves — `DESIGN.md` principle 8 applied at minute zero rather than only once
  * a project has data. Over an empty project the invitation is drawn as the way
  * in, three steps (`firstRun/FirstRunSteps.tsx`) — the steps *are* the
- * invitation, with one filled button, the step it is on. An onboarding strip
+ * invitation, each step's way on a link under its sentence, the step it is on
+ * first. An onboarding strip
  * *beside* it would say *labels* while the header and the invitation both said
  * *ingest*: two hierarchies are none.
  *
  * **It guides and never gates.** Ingest and Schema stay independently reachable
  * throughout — both orders are legitimate — which is why the classes step in
- * state 1 carries an outline button that says so, never a second filled one. Ingest leads
+ * state 1 says so and carries its own link to the Classes section. Ingest leads
  * because it is the step with something to look at afterwards: images give the
  * dashboard its counts and samples, while a schema over an empty project only
  * changes one chip.

@@ -130,6 +130,12 @@ export interface OverviewPanelProps {
   readonly onOpenReleases?: () => void;
   /** The Classes section — the first-run invitation's destination too. */
   readonly onOpenSchema?: () => void;
+  /**
+   * The addresses behind Add images and the Classes section, so an empty
+   * project's steps are links (`FirstRunSteps`). Absent, they are drawn as
+   * buttons that do the same.
+   */
+  readonly firstRunHrefs?: { readonly ingest?: string; readonly schema?: string };
   /** The Images section. */
   readonly onOpenImages?: () => void;
   /**
@@ -151,6 +157,7 @@ export function OverviewPanel({
   onBrowseDataset,
   onOpenReleases,
   onOpenSchema,
+  firstRunHrefs,
   onOpenImages,
   openBatchId,
   onOpenBatchChange,
@@ -185,6 +192,7 @@ export function OverviewPanel({
         classes={classes}
         {...(onOpenSchema === undefined ? {} : { onOpenSchema })}
         {...(onIngest === undefined ? {} : { onIngest })}
+        {...(firstRunHrefs === undefined ? {} : { hrefs: firstRunHrefs })}
       />
     );
 
@@ -989,8 +997,8 @@ function Tile({ asset, projectId, onOpen }: { readonly asset: Asset; readonly pr
  * The one invitation, drawn.
  *
  * Over a project with nothing in it, the way in as steps (`FirstRunSteps`):
- * Add images open and filled, classes any time, labelling once a batch is
- * approved. Over one whose images are in and classes are not, an
+ * Add images open, classes any time, labelling once a batch is approved —
+ * each step's way on a link under its sentence. Over one whose images are in and classes are not, an
  * `EmptyState` above the dashboard: a drawing, a headline naming the space,
  * one line of body, and a verb-first action — `DESIGN.md`'s shape for exactly
  * this moment. Copy is an invitation rather than an apology, sentence case,
@@ -1005,12 +1013,14 @@ function FirstRun({
   classes,
   onOpenSchema,
   onIngest,
+  hrefs,
 }: {
   readonly invitation: FirstRunInvitation;
   readonly assetCount: number;
   readonly classes: readonly LabelClassBody[] | undefined;
   readonly onOpenSchema?: () => void;
   readonly onIngest?: () => void;
+  readonly hrefs?: { readonly ingest?: string; readonly schema?: string };
 }): JSX.Element {
   if (invitation === "classes-after-ingest") {
     return (
@@ -1039,7 +1049,7 @@ function FirstRun({
   // Nothing is in yet: the invitation is the way in, as steps (`firstRun/FirstRunSteps.tsx`).
   return (
     <div data-testid="first-run" data-invitation={invitation}>
-      <FirstRunSteps invitation={invitation} classes={classes} onIngest={onIngest} onOpenSchema={onOpenSchema} />
+      <FirstRunSteps invitation={invitation} classes={classes} onIngest={onIngest} ingestHref={hrefs?.ingest} onOpenSchema={onOpenSchema} schemaHref={hrefs?.schema} />
     </div>
   );
 }
