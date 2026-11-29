@@ -1,31 +1,26 @@
 # The REST API
 
-The REST surface is a thin SDK client: each route parses input, calls one service, and shapes
-the output. This document covers the parts of the contract shared by all endpoints, including
-the failure format and how clients should interpret it.
+Use REST to work with a running VisionSet server from another process. The
+[OpenAPI specification](../../openapi.json) lists the operations and their request and response
+schemas. This page covers the conventions shared across operations.
 
-The routes themselves are described by [`openapi.json`](../../openapi.json) at the repo root, which
-is generated (`uv run python scripts/export_openapi.py`) and diffed in CI. Never hand-edit it.
-
-For a worked external client, [`examples/http_end_to_end.py`](../../examples/http_end_to_end.py) starts
-`visionset server` on a free port and drives the whole cycle - upload, launch-and-poll ingest,
-annotate, promote, publish, verify, export - with `urllib` and a bearer token, and nothing else. It
-is deliberately dependency-free: a contract only a smart client can drive is not really a contract.
+[The HTTP example](../../examples/http_end_to_end.py) starts a server on a free port and uses
+Python's standard library to upload, poll ingestion, annotate, promote, publish, verify, and
+export. CI checks the committed specification against the output of
+`uv run python scripts/export_openapi.py`.
 
 ## Authentication
 
-Every endpoint except `/health` requires a workspace API token:
+For a protected operation, send the token issued by `visionset token create`:
 
-```
-Authorization: Bearer vst_hK3n...
+```http
+Authorization: Bearer <workspace-token>
 ```
 
-Missing, malformed, unknown and revoked are one identical **401** with a `WWW-Authenticate:
-Bearer` challenge - deliberately indistinguishable, so a client cannot use the response to probe
-which credentials exist. Tokens come from `visionset token create`; the server serves the single
-workspace named by `VISIONSET_WORKSPACE`, and one pointed at something else answers 500
-`NOT_A_WORKSPACE`. See [auth.md](auth.md) for the whole picture, including how to build a
-protected route.
+`GET /health` is public. The OpenAPI document and its interactive viewers are public too.
+The app served by VisionSet can authenticate through a browser session. When neither credential
+validates, a protected operation returns **401** with a `WWW-Authenticate: Bearer` challenge.
+See [Authentication](auth.md) for session eligibility and workspace selection.
 
 ## Conventions
 
@@ -58,6 +53,11 @@ POST   /projects/{project_id}/sources/images              multipart
 POST   /projects/{project_id}/sources/point-clouds        multipart + frame; 409 CALIBRATION_IN_USE
 GET    /projects/{project_id}/sources
 GET    /sources/{source_id}
+GET    /sources/{source_id}/occurrences                   frame occurrences, in position order
+GET    /sources/{source_id}/tracks
+POST   /sources/{source_id}/tracks                        empty, of a declared class; sequence sources only
+GET    /tracks/{track_id}
+GET    /tracks/{track_id}/status                          ?batch_id=, required
 GET    /sources/{source_id}/calibration                   null when none is stated
 PUT    /sources/{source_id}/calibration                   replaces whole; 409 CALIBRATION_IN_USE
 DELETE /sources/{source_id}/calibration                   204; 409 CALIBRATION_IN_USE
@@ -79,6 +79,7 @@ PUT    /projects/{project_id}/assets/{asset_id}/calibration  the override, repla
 DELETE /projects/{project_id}/assets/{asset_id}/calibration  204; falls back to the source's, if it fits; 409 CALIBRATION_IN_USE
 POST   /projects/{project_id}/thumbnail-backfill-jobs     launch; renders missing previews
 GET    /projects/{project_id}/assets/{asset_id}/batches    which batches carry it
+GET    /projects/{project_id}/assets/{asset_id}/occurrences frame occurrences in every source it sits in
 GET    /projects/{project_id}/batches
 POST   /projects/{project_id}/batches                     curate one by hand
 GET    /batches/{batch_id}
@@ -98,6 +99,7 @@ POST   /batches/{batch_id}/assets                         draft only
 DELETE /batches/{batch_id}/assets?id=&id=                 draft only
 GET    /jobs/{job_id}
 GET    /jobs/{job_id}/progress
+PUT    /jobs/{job_id}/assignee                            informational assignee
 POST   /jobs/{job_id}/start
 POST   /jobs/{job_id}/complete
 POST   /jobs/{job_id}/pre-label                           launch over one job; replace_model_labels redoes an earlier pass, geometries narrows the shapes
@@ -107,6 +109,13 @@ GET    /jobs/{job_id}/assets/{asset_id}/annotations
 POST   /jobs/{job_id}/annotations                         bulk, all-or-nothing
 PATCH  /jobs/{job_id}/annotations                         bulk, all-or-nothing
 DELETE /jobs/{job_id}/annotations                         ?id=&id=
+POST   /jobs/{job_id}/tracks                              start a track observing an annotation; one write
+POST   /jobs/{job_id}/tracks/{track_id}/observations      an annotation already drawn
+DELETE /jobs/{job_id}/tracks/{track_id}/observations/{occurrence_id}  204; the annotation stays
+PUT    /jobs/{job_id}/tracks/{track_id}/class             the track and every annotation it observes
+POST   /jobs/{job_id}/tracks/{track_id}/merge             absorbs body.track_id
+POST   /jobs/{job_id}/tracks/{track_id}/split             { kept, created }
+DELETE /jobs/{job_id}/tracks/{track_id}                   204; ?with_annotations=, no confirmation gate
 GET    /projects/{project_id}/dataset                     the one trunk
 GET    /datasets/{dataset_id}
 GET    /datasets/{dataset_id}/stats
@@ -122,8 +131,10 @@ GET    /releases/{release_id}/manifest                    bytes
 GET    /releases/{release_id}/verify
 GET    /releases/{release_id}/assignment
 GET    /releases/{release_id}/export-compatibility        ?target=|format=, exactly one; &recipe=
+POST   /releases/{release_id}/recipe-assessment           ?target=|format=, exactly one; a draft spec as the body, read-only
 POST   /releases/{release_id}/export                      ?target=|format=&allow_lossy=&recipe=, launch
 GET    /formats
+GET    /formats/matrix                                    every installed importer and exporter, with its verification evidence
 GET    /export-targets                                    the models a release can be exported for
 GET    /projects/{project_id}/preprocessing-recipes       the project's pre-processing recipes
 POST   /projects/{project_id}/preprocessing-recipes
@@ -131,24 +142,29 @@ GET    /projects/{project_id}/preprocessing-recipes/{name}
 PUT    /projects/{project_id}/preprocessing-recipes/{name}   whole-value; a rename is `name` in the body
 DELETE /projects/{project_id}/preprocessing-recipes/{name}   no confirmation gate
 POST   /projects/{project_id}/preprocessing-preview       one asset through a spec, seeded or `showcase`; never cached
+GET    /augmentation-operations                           every registered augmentation (op, version), with its parameters
 
 GET    /inference/connections
 POST   /inference/connections
 GET    /inference/connections/{connection_id}
 PATCH  /inference/connections/{connection_id}
 DELETE /inference/connections/{connection_id}             no confirmation gate
+POST   /inference/connections/{connection_id}/test-endpoint  test an HTTP connection and record its response
 POST   /inference/connections/{connection_id}/download    launch
 POST   /inference/connections/{connection_id}/check-integrity   launch
 GET    /inference/download-size                           ?model_id=&model_revision=
 GET    /inference/providers                               which models the installation can run
 POST   /inference/suggest                                 a shape under some points
+POST   /inference/detect                                  every instance of one class, nothing written
 
 GET    /background-jobs                                   every launched job
 GET    /background-jobs/{job_id}                          poll
 GET    /background-jobs/{job_id}/artifact                 bytes
 POST   /background-jobs/{job_id}/cancel
 
-GET    /health                                            the one route needing no token
+GET    /home                                              workspace dashboard data
+GET    /settings                                          version, tracking status, and executor settings
+GET    /health                                            public liveness and version
 ```
 
 Two families sit outside the project tree, and both are workspace-scoped for the same
@@ -351,6 +367,16 @@ Two of them are worth reading precisely:
 An empty list is normal and means what it says. Every asset of a `completed` batch declares
 nothing, because nothing may be written into a batch that has closed.
 
+**A track is read on its own and written through a job.** Listing, reading, creating and
+counting a track hang off its source and its id; every other write sits under
+`/jobs/{job_id}/tracks`, because the job is the actor whose write scope is checked - against
+every observation the operation touches, not only the one it adds. A job that does not carry
+those assets answers 409 `ASSET_NOT_IN_JOB`, not the 404 an asset path segment gets: no asset is
+named in the path, and the remedy is to act through the job that holds them. `GET
+/tracks/{id}/status?batch_id=` is derived on every read; its `settled` is true only when the
+track has an observation, the batch holds every one (`outside` is 0) and each sits on a settled
+asset.
+
 **Statuses.** 201 with the created resource in the body; 200 for a read or an update; 204 with an
 empty body for a delete. And **202 when the work has not happened yet** - see below.
 
@@ -460,16 +486,19 @@ job), and joins the pass already live for that project rather than starting a se
 **Request bodies forbid unknown fields.** A misspelled key is a 422 `VALIDATION_ERROR`, never a
 silently ignored one - a typo that looked like it worked is worse than a refusal.
 
-**Only what a service can honour is on the wire.** `PATCH /projects/{id}` takes a name and nothing
-else, because the SDK has no way to update a description. The API does not grow a field it would
-have to fake.
+`PATCH /projects/{id}` updates the project's `name`, `description`, or both in one operation.
+Omitted or null fields keep their current values. An empty description clears it. See
+[Projects](projects.md) for how a rename also updates the dataset name.
 
 **Response shapes are wire models, not domain models.** They live in `server/models.py` and are
 written out field by field, so a field reaches a client because somebody published it and never
 because somebody added it to an entity.
 
-**One endpoint is a projection rather than a resource, and it is the exception that states the
-rule.** `GET /home` composes the workspace's front page - totals across every project, the batch
+`GET /settings` reports the server process's VisionSet version, MLflow tracking status, and
+job executor settings. It requires authentication and returns read-only diagnostics. See
+[Reading the tracking status](tracking.md#reading-the-status).
+
+`GET /home` composes the workspace's front page - totals across every project, the batch
 to carry on with, what is waiting, and a feed derived from timestamps that already exist. It takes
 no path parameters, has no verb but `GET`, and carries **no `allowed_actions`**: there is nothing
 here to act on, only rows pointing at resources that declare their own capabilities. It exists
@@ -615,8 +644,8 @@ Both are reachable on the same route, and they differ in `detail`:
 
 Most malformed input arrives as the first: a `LabelClass` that cannot be constructed never
 reaches a service to be refused by one. The export address is one more of the first kind:
-`POST /releases/{id}/export` and `GET /releases/{id}/export-compatibility` take exactly one of
-`target` and `format`, and both or neither is a 422 `VALIDATION_ERROR` whose single error has
+`POST /releases/{id}/export`, `GET /releases/{id}/export-compatibility` and
+`POST /releases/{id}/recipe-assessment` take exactly one of `target` and `format`, and both or neither is a 422 `VALIDATION_ERROR` whose single error has
 `loc: ["query"]`, `msg: "give exactly one of target and format"` and an `input` echoing the two
 values as sent.
 
@@ -640,7 +669,7 @@ sentence. The real message and traceback go to the server log under the same id 
 greps one string, and a response body never becomes a channel for filesystem paths, SQL text, or
 a stack trace.
 
-Eight errors opt out and expose their real message, each because that message *is* the remedy:
+Nine errors opt out and expose their real message, each because that message *is* the remedy:
 
 | Code | Why the message is published |
 | --- | --- |
@@ -648,6 +677,7 @@ Eight errors opt out and expose their real message, each because that message *i
 | `WORKSPACE_FORMAT_TOO_NEW` | Says which of the two things happened - a later VisionSet wrote it, or one that numbered its generations differently - and only one of those has a fix. |
 | `WORKSPACE_SCHEMA_MISMATCH` | Names the table and column the workspace lacks. Opaque, this is a 500 with no cause on a route with no connection to it, and the answer is only in the server's log. |
 | `LOCAL_INFERENCE_UNAVAILABLE` | Carries the `pip install` for the optional runtime it is missing. |
+| `TRACKING_UNAVAILABLE` | Tracking was turned on and cannot run here: names the variable to set or the extra to install. Never carries the configured tracking URI. |
 | `INFERENCE_CONNECTION_NOT_RUNNABLE` | Says which of the two things nothing installed here can run - a recorded driver that is not installed, or a model family (declared by the config, or by the endpoint) no installed driver serves - and lists what is installed instead. A fact about the installation rather than about the request, and one that changes when a driver is installed. |
 | `INFERENCE_OUT_OF_MEMORY` | Names which memory ran out - the device's or the machine's - and the ways off it, which are not the same ways: a full device can be answered by moving the connection to the CPU, and a full machine is only made worse by it. No generic sentence can carry that. |
 | `INFERENCE_ENDPOINT_UNAVAILABLE` | Names the endpoint an `http` connection points at and what it did - unreachable, timed out, a bad status, or a body outside the contract - which is the whole remedy: look at the endpoint, not at this connection or this machine. |
@@ -680,13 +710,13 @@ argument for branching on `code`.
 | Status | Codes |
 | --- | --- |
 | **401** | `UNAUTHORIZED` — with a `WWW-Authenticate: Bearer` challenge |
-| **404** | `PROJECT_NOT_FOUND` · `SCHEMA_NOT_FOUND` · `SCHEMA_DRAFT_NOT_FOUND` · `BATCH_NOT_FOUND` · `JOB_NOT_FOUND` · `INGEST_JOB_NOT_FOUND` · `VIDEO_IMPORT_NOT_FOUND` · `BACKGROUND_JOB_NOT_FOUND` · `ASSET_NOT_FOUND` · `SOURCE_NOT_FOUND` · `DATASET_NOT_FOUND` · `ANNOTATION_NOT_FOUND` · `RELEASE_NOT_FOUND` · `TOKEN_NOT_FOUND` · `INFERENCE_CONNECTION_NOT_FOUND` · `ASSET_NOT_IN_JOB` · `ASSET_NOT_IN_DATASET` · `NO_SPLIT_RECIPE` · `EXPORT_FORMAT_NOT_FOUND` · `EXPORT_TARGET_NOT_FOUND` · `IMPORT_FORMAT_NOT_FOUND` · `THUMBNAIL_NOT_CACHED` · `PREPROCESSING_RECIPE_NOT_FOUND` · `NOT_FOUND` (no such route) |
+| **404** | `PROJECT_NOT_FOUND` · `SCHEMA_NOT_FOUND` · `SCHEMA_DRAFT_NOT_FOUND` · `BATCH_NOT_FOUND` · `JOB_NOT_FOUND` · `INGEST_JOB_NOT_FOUND` · `VIDEO_IMPORT_NOT_FOUND` · `BACKGROUND_JOB_NOT_FOUND` · `ASSET_NOT_FOUND` · `SOURCE_NOT_FOUND` · `DATASET_NOT_FOUND` · `ANNOTATION_NOT_FOUND` · `RELEASE_NOT_FOUND` · `TOKEN_NOT_FOUND` · `INFERENCE_CONNECTION_NOT_FOUND` · `ASSET_NOT_IN_JOB` · `ASSET_NOT_IN_DATASET` · `NO_SPLIT_RECIPE` · `EXPORT_FORMAT_NOT_FOUND` · `EXPORT_TARGET_NOT_FOUND` · `IMPORT_FORMAT_NOT_FOUND` · `THUMBNAIL_NOT_CACHED` · `PREPROCESSING_RECIPE_NOT_FOUND` · `TRACK_NOT_FOUND` · `FRAME_OCCURRENCE_NOT_FOUND` · `OBSERVATION_NOT_FOUND` · `NOT_FOUND` (no such route) |
 | **405** | `METHOD_NOT_ALLOWED` |
-| **409** | `PROJECT_NAME_TAKEN` · `RELEASE_TAG_TAKEN` · `TOKEN_NAME_TAKEN` · `INFERENCE_CONNECTION_NAME_TAKEN` · `PREPROCESSING_RECIPE_NAME_TAKEN` · `WORKSPACE_ALREADY_EXISTS` · `WORKSPACE_NOT_EMPTY` · `SCHEMA_VERSION_CONFLICT` · `INVALID_TRANSITION` · `STALE_WRITE` · `VIDEO_IMPORT_NOT_OPEN` · `VIDEO_IMPORT_INCOMPLETE` · `FRAME_CONTENT_CONFLICT` · `TOO_MANY_OPEN_VIDEO_IMPORTS` · `BATCH_NOT_EDITABLE` · `BATCH_IMMUTABLE` · `BATCH_NOT_IN_ANNOTATION` · `ASSET_NOT_WRITABLE` · `JOB_FINISHED` · `BATCH_NOT_COMPLETE` · `JOB_NOT_COMPLETE` · `EMPTY_BATCH` · `EMPTY_RELEASE` · `RELEASE_CONTENT_WOULD_VIOLATE_SCHEMA` · `CONFIRMATION_REQUIRED` · `DESTRUCTIVE_SCHEMA_CHANGE` · `SCHEMA_CHANGE_WOULD_ORPHAN` · `SCHEMA_HAS_NO_DETECTABLE_CLASS` · `UNSERIALIZABLE_MANIFEST` · `LOSSY_EXPORT_NOT_CONSENTED` · `IMPORT_NOT_CONSENTED` · `EXPORT_SOURCE_UNREADABLE` · `EXPORT_DESTINATION_NOT_EMPTY` · `INFERENCE_CONNECTION_NOT_DOWNLOADABLE` · `INFERENCE_CONNECTION_NOT_CHECKABLE` · `INFERENCE_CONNECTION_NOT_TESTABLE` · `INFERENCE_CONNECTION_MODEL_FIXED` · `WEIGHTS_DAMAGED` · `INFERENCE_CONNECTION_NOT_SET_UP` · `AUGMENTATION_REQUIRES_SPLIT` · `PREPROCESSING_STEP_UNSUPPORTED_GEOMETRY` · `CALIBRATION_IN_USE` · `CALIBRATION_MISSING` · `CALIBRATION_NOT_APPLICABLE` |
-| **422** | `VALIDATION_ERROR` · `EXPORT_DESTINATION_REFUSED` · `IMPORT_SOURCE_UNREADABLE` · `ASSET_NOT_IN_BATCH` · `FRAME_ORDINAL_OUT_OF_RANGE` · `FRAME_TIMESTAMP_OFF_GRID` · `VIDEO_IMPORT_TOO_LARGE` · `ANNOTATION_NOT_FROM_MODEL` · `INVALID_NAME` · `MODEL_NOT_FOUND` · `INFERENCE_CONNECTION_INVALID` · `INVALID_SCHEMA` · `UNSUPPORTED_GEOMETRY` · `INVALID_ANNOTATION` · `LABEL_CLASS_NOT_IN_SCHEMA` · `DISALLOWED_GEOMETRY` · `ANNOTATION_GEOMETRY_OUT_OF_BOUNDS` · `DUPLICATE_CLASSIFICATION_TAG` · `MISSING_REQUIRED_ATTRIBUTE` · `UNKNOWN_ATTRIBUTE` · `INVALID_ATTRIBUTE_VALUE` · `INVALID_PARTITION` · `UNKNOWN_JOB_TYPE` · `MEDIA_ERROR` · `UNSUPPORTED_MEDIA` · `CORRUPT_MEDIA` · `UNSUPPORTED_PROMPT` · `PROMPT_POINT_OUT_OF_BOUNDS` · `GEOMETRY_NOT_PRODUCED` · `CALIBRATION_RESOLUTION_MISMATCH` |
+| **409** | `PROJECT_NAME_TAKEN` · `RELEASE_TAG_TAKEN` · `TOKEN_NAME_TAKEN` · `INFERENCE_CONNECTION_NAME_TAKEN` · `PREPROCESSING_RECIPE_NAME_TAKEN` · `WORKSPACE_ALREADY_EXISTS` · `WORKSPACE_NOT_EMPTY` · `SCHEMA_VERSION_CONFLICT` · `INVALID_TRANSITION` · `STALE_WRITE` · `VIDEO_IMPORT_NOT_OPEN` · `VIDEO_IMPORT_INCOMPLETE` · `FRAME_CONTENT_CONFLICT` · `TOO_MANY_OPEN_VIDEO_IMPORTS` · `BATCH_NOT_EDITABLE` · `BATCH_IMMUTABLE` · `BATCH_NOT_IN_ANNOTATION` · `ASSET_NOT_WRITABLE` · `JOB_FINISHED` · `BATCH_NOT_COMPLETE` · `JOB_NOT_COMPLETE` · `EMPTY_BATCH` · `EMPTY_RELEASE` · `RELEASE_CONTENT_WOULD_VIOLATE_SCHEMA` · `CONFIRMATION_REQUIRED` · `DESTRUCTIVE_SCHEMA_CHANGE` · `SCHEMA_CHANGE_WOULD_ORPHAN` · `SCHEMA_HAS_NO_DETECTABLE_CLASS` · `UNSERIALIZABLE_MANIFEST` · `LOSSY_EXPORT_NOT_CONSENTED` · `IMPORT_NOT_CONSENTED` · `EXPORT_SOURCE_UNREADABLE` · `EXPORT_DESTINATION_NOT_EMPTY` · `INFERENCE_CONNECTION_NOT_DOWNLOADABLE` · `INFERENCE_CONNECTION_NOT_CHECKABLE` · `INFERENCE_CONNECTION_NOT_TESTABLE` · `INFERENCE_CONNECTION_MODEL_FIXED` · `WEIGHTS_DAMAGED` · `INFERENCE_CONNECTION_NOT_SET_UP` · `AUGMENTATION_REQUIRES_SPLIT` · `PREPROCESSING_STEP_UNSUPPORTED_GEOMETRY` · `AUGMENTATION_INCOMPATIBLE` · `CALIBRATION_IN_USE` · `CALIBRATION_MISSING` · `CALIBRATION_NOT_APPLICABLE` · `TRACK_EXTERNAL_ID_TAKEN` · `TRACK_CLASS_MISMATCH` · `TRACK_GEOMETRY_MISMATCH` · `OCCURRENCE_ALREADY_OBSERVED` · `ANNOTATION_ALREADY_OBSERVED` · `ASSET_NOT_JUDGED` · `TRACK_SPLIT_EMPTY` |
+| **422** | `VALIDATION_ERROR` · `EXPORT_DESTINATION_REFUSED` · `EXPORT_REPORT_UNREADABLE` · `EXPORT_REPORT_VERSION_UNSUPPORTED` · `IMPORT_SOURCE_UNREADABLE` · `ASSET_NOT_IN_BATCH` · `FRAME_ORDINAL_OUT_OF_RANGE` · `FRAME_TIMESTAMP_OFF_GRID` · `VIDEO_IMPORT_TOO_LARGE` · `ANNOTATION_NOT_FROM_MODEL` · `INVALID_NAME` · `MODEL_NOT_FOUND` · `INFERENCE_CONNECTION_INVALID` · `INVALID_SCHEMA` · `UNSUPPORTED_GEOMETRY` · `INVALID_ANNOTATION` · `LABEL_CLASS_NOT_IN_SCHEMA` · `DISALLOWED_GEOMETRY` · `KEYPOINT_COUNT_MISMATCH` · `ANNOTATION_GEOMETRY_OUT_OF_BOUNDS` · `DUPLICATE_CLASSIFICATION_TAG` · `MISSING_REQUIRED_ATTRIBUTE` · `UNKNOWN_ATTRIBUTE` · `INVALID_ATTRIBUTE_VALUE` · `INVALID_PARTITION` · `UNKNOWN_JOB_TYPE` · `MEDIA_ERROR` · `UNSUPPORTED_MEDIA` · `CORRUPT_MEDIA` · `UNSUPPORTED_PROMPT` · `PROMPT_POINT_OUT_OF_BOUNDS` · `GEOMETRY_NOT_PRODUCED` · `CALIBRATION_RESOLUTION_MISMATCH` · `SOURCE_NOT_SEQUENCE` · `TRACK_SOURCE_MISMATCH` · `ANNOTATION_NOT_AT_OCCURRENCE` · `TRACK_MERGE_WITH_ITSELF` |
 | **502** | `INFERENCE_ENDPOINT_UNAVAILABLE` |
 | **503** | `WORKSPACE_BUSY` |
-| **500** | `WORKSPACE_CORRUPT` · `NOT_A_WORKSPACE` · `WORKSPACE_FORMAT_TOO_NEW` · `WORKSPACE_SCHEMA_MISMATCH` · `ENTITY_NOT_FOUND` · `ENTITY_ALREADY_EXISTS` · `CONSTRAINT_VIOLATED` · `LOCAL_INFERENCE_UNAVAILABLE` · `INFERENCE_CONNECTION_NOT_RUNNABLE` · `INFERENCE_OUT_OF_MEMORY` · `EXPORT_TARGET_CONFLICT` · `INVALID_EXPORT_TARGET` · `PREPROCESSING_DRIVER_NOT_FOUND` · `INTERNAL_ERROR` |
+| **500** | `WORKSPACE_CORRUPT` · `NOT_A_WORKSPACE` · `WORKSPACE_FORMAT_TOO_NEW` · `WORKSPACE_SCHEMA_MISMATCH` · `ENTITY_NOT_FOUND` · `ENTITY_ALREADY_EXISTS` · `CONSTRAINT_VIOLATED` · `LOCAL_INFERENCE_UNAVAILABLE` · `TRACKING_UNAVAILABLE` · `INFERENCE_CONNECTION_NOT_RUNNABLE` · `INFERENCE_OUT_OF_MEMORY` · `EXPORT_TARGET_CONFLICT` · `INVALID_EXPORT_TARGET` · `PREPROCESSING_DRIVER_NOT_FOUND` · `INTERNAL_ERROR` |
 
 Every row but `VALIDATION_ERROR`, `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `UNAUTHORIZED` and
 `INTERNAL_ERROR` — the five the framework and the auth guard raise — comes from `ERROR_RULES`
@@ -703,6 +733,11 @@ mirror drifts: this one was nineteen codes behind before anybody noticed (#524).
 `CORRUPT_MEDIA` and `UNSUPPORTED_MEDIA` carry `detail.reason`. The file's *name* is deliberately
 absent from both the detail and the message: on the ingest path it is an absolute path inside a
 directory the operator, not the client, pointed at.
+
+`AUGMENTATION_INCOMPATIBLE` carries `detail.offenders`: every entry of the recipe's compatibility
+resolution that refuses it, each with `step`, `version`, `label_class`, `geometry`, `modality`,
+`verdict`, `reasons` (reason codes), `message` and `annotations`. The reason codes are listed in
+[Pre-processing](preprocessing.md#which-step-serves-which-label).
 
 ### The two narrowing refusals
 
@@ -943,10 +978,10 @@ each is a decision somebody will otherwise try to "fix":
 - **Unknown keys pass.** `additionalProperties: false` constrains what the API *accepts*,
   not what it may one day *send*. A client that refused an added field would turn every
   backward-compatible release into a broken page.
-- **An unknown member of an *open* vocabulary passes.** Eight vocabularies carry
+- **An unknown member of an *open* vocabulary passes.** Nine vocabularies carry
   `x-visionset-open` in the spec — the four `allowed_actions` sets, `capabilities`,
-  `SuggestionOut.parameters`, the reasons a class is left out of a pre-label prompt, and the
-  tasks an export target accepts — and
+  `SuggestionOut.parameters`, the reasons a class is left out of a pre-label prompt, the
+  tasks an export target accepts, and the reasons a recipe assessment gives a step — and
   the generated check for one accepts a member this client
   never compiled against, exactly as it accepts an added field. Every other enum still
   refuses, and refuses the whole response with it: a value the client must *switch* on has no

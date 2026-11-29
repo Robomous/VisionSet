@@ -20,7 +20,7 @@ from visionset.kernel.ports.image_processor import (
     THUMBNAIL_FORMAT,
     ImageProcessor,
 )
-from visionset.kernel.ports.importer import Importer
+from visionset.kernel.ports.importer import Importer, OpensPictures
 from visionset.kernel.ports.job_queue import JobQueue
 from visionset.kernel.ports.metadata_store import (
     UNINITIALIZED,
@@ -36,7 +36,13 @@ from visionset.kernel.ports.point_cloud_processor import (
     PointCloudReading,
 )
 from visionset.kernel.ports.point_segmenter import PointSegmenter
-from visionset.kernel.ports.preprocessing import PreprocessingDriver, driver_for
+from visionset.kernel.ports.preprocessing import (
+    PreprocessingDriver,
+    accepts_draw,
+    driver_for,
+    driver_name,
+    driver_version,
+)
 from visionset.kernel.ports.progress_reporter import ProgressReporter
 from visionset.kernel.ports.provider import Provider, Runner, WeightsSource
 
@@ -53,6 +59,7 @@ __all__ = [
     "Importer",
     "JobQueue",
     "MetadataStore",
+    "OpensPictures",
     "ModelProvider",
     "MAX_POINT_CLOUD_BYTES",
     "MAX_POINT_CLOUD_POINTS",
@@ -60,7 +67,10 @@ __all__ = [
     "PointCloudReading",
     "PointSegmenter",
     "PreprocessingDriver",
+    "accepts_draw",
     "driver_for",
+    "driver_name",
+    "driver_version",
     "ProgressReporter",
     "Provider",
     "Repository",

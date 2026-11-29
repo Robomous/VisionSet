@@ -1,12 +1,17 @@
 /**
  * The recipe's words and the class every pressable shares: what each choice
- * is called, the line that says what it does, and the three steps a recipe is
- * written in. Only what a person needs to decide.
+ * is called and the line that says what it does. Only what a person needs to
+ * decide.
  */
 
 import { exportTargetMeta } from "../../../patterns/exportTargets";
-import type { ExportTarget } from "../../queries";
+import type { components } from "../../../generated/api";
+import type { AugmentOperation, ExportTarget, StepCompatibility } from "../../queries";
 import type { AugmentOp, ResizeChoice } from "../../recipeDraft";
+
+type AugmentFamily = components["schemas"]["AugmentFamily"];
+type SemanticEffect = components["schemas"]["SemanticEffect"];
+type ReasonCode = components["schemas"]["ReasonCode"];
 import type { RecipeFlow } from "./flow";
 
 /** Press feedback: a slight scale while held, none under reduced motion. */
@@ -19,20 +24,130 @@ export const SIZES: readonly number[] = [320, 416, 640, 1024, 1280];
 
 export const FITS: readonly { readonly value: ResizeChoice; readonly label: string; readonly detail: string }[] = [
   { value: "letterbox", label: "Letterbox", detail: "Keeps the shape and pads the rest." },
-  { value: "stretch", label: "Stretch", detail: "Fills the frame and bends the shape." },
+  { value: "stretch", label: "Stretch", detail: "Fills the frame and bends the shape. An export refuses it over rotated boxes." },
+  { value: "fill", label: "Fill", detail: "Covers the frame and crops what spills over. Labels cut mostly away are dropped. An export refuses it over rotated boxes." },
+  { value: "center_crop", label: "Crop", detail: "Cuts the middle out at its own size. Labels cut mostly away are dropped. An export refuses it over rotated boxes." },
   { value: "none", label: "Original", detail: "Keeps each image at its own size." },
 ];
 
 /**
- * Labels short enough for the label column. What each one does is said once,
- * in its info card: `title` is the answer in a few words, `body` the rest —
- * so the row itself carries only the label and the switch.
+ * What each augmentation is called, and the answer in a few words. Only the
+ * words: which ops exist, their versions, family, effect on labels and
+ * parameters are the catalog's (`GET /augmentation-operations`), so an op this
+ * build has no words for still gets a row, under its own id.
  */
-export const OPS: readonly { readonly op: AugmentOp; readonly label: string; readonly title: string; readonly body: string }[] = [
-  { op: "hflip", label: "Flip", title: "Mirrors left to right", body: "Its labels are mirrored with it." },
-  { op: "brightness_contrast", label: "Brightness", title: "Darker or lighter", body: "Each variant shifts brightness and contrast, by up to its amount." },
-  { op: "rot90", label: "Rotate", title: "Quarter turns", body: "Its labels turn with it. An export refuses it over polylines." },
-];
+const OP_COPY: Partial<Record<AugmentOp, { readonly label: string; readonly title: string; readonly body?: string }>> = {
+  hflip: { label: "Flip", title: "Mirrors left to right" },
+  brightness_contrast: { label: "Brightness", title: "Darker or lighter", body: "Each variant shifts brightness and contrast, by up to its amount." },
+  rot90: { label: "Rotate", title: "Quarter turns" },
+  vflip: { label: "Upside down", title: "Mirrors top to bottom" },
+  rotate: {
+    label: "Tilt",
+    title: "Small turns",
+    body: "Each variant turns by up to its angle. Labels the frame's edge cuts are trimmed or dropped, so the export asks first.",
+  },
+};
+
+const FAMILY_WORDS: Record<AugmentFamily, string> = {
+  spatial: "Moves pixels",
+  photometric: "Changes pixel values only",
+};
+
+const SEMANTICS_WORDS: Record<SemanticEffect, string> = {
+  preserves: "Its labels stay where they are.",
+  mirrors: "Its labels are mirrored with it.",
+  reorients: "Its labels turn with it.",
+};
+
+export interface OpWords {
+  readonly label: string;
+  readonly title: string;
+  readonly body: string;
+  /** Whether this build has its own words and drawing for the op. */
+  readonly known: boolean;
+}
+
+/** The row's words: this build's copy where it has some, the catalog's declaration otherwise. */
+export function opWords(op: string, operation: AugmentOperation | undefined): OpWords {
+  const copy = OP_COPY[op as AugmentOp];
+  const effect = operation === undefined ? undefined : SEMANTICS_WORDS[operation.semantics];
+  const family = operation === undefined ? undefined : FAMILY_WORDS[operation.family];
+  return {
+    label: copy?.label ?? op,
+    title: copy?.title ?? family ?? op,
+    body: [effect, copy?.body].filter((one) => one !== undefined).join(" "),
+    known: copy !== undefined,
+  };
+}
+
+/** `Moves pixels · version 1`: what the catalog says the op is, under its words. */
+export function opFacts(operation: AugmentOperation | undefined): string | undefined {
+  if (operation === undefined) return undefined;
+  return `${FAMILY_WORDS[operation.family]} · version ${operation.version}`;
+}
+
+/** How many classes a reason names before the rest become `+N more`. */
+const CLASSES_SHOWN = 3;
+
+interface ReasonGroup {
+  readonly code: ReasonCode;
+  readonly geometry: string | null;
+  readonly modality: string | null;
+  readonly classes: string[];
+}
+
+/** `polyline labels`, or `these labels` when the entry is about the step as a whole. */
+function labels(group: ReasonGroup): string {
+  return group.geometry === null ? "these labels" : `${group.geometry.replaceAll("_", " ")} labels`;
+}
+
+/** ` (class 'lane')`, ` (classes 'lane', 'kerb' +2 more)`, or nothing. */
+function classList(group: ReasonGroup): string {
+  if (group.classes.length === 0) return "";
+  const named = group.classes.slice(0, CLASSES_SHOWN).map((one) => `'${one}'`).join(", ");
+  const more = group.classes.length > CLASSES_SHOWN ? ` +${group.classes.length - CLASSES_SHOWN} more` : "";
+  return ` (${group.classes.length === 1 ? "class" : "classes"} ${named}${more})`;
+}
+
+/**
+ * One plain sentence per reason code the resolver gives. Presentation only:
+ * which code applies is the resolver's answer, and a code this build has no
+ * sentence for is said in the resolver's own words.
+ */
+const REASON_WORDS: Partial<Record<string, (group: ReasonGroup) => string>> = {
+  geometry_unsupported: (group) => `Can't be used with ${labels(group)}${classList(group)}.`,
+  task_unsupported: (group) => `Doesn't serve what this model trains from ${labels(group)}${classList(group)}.`,
+  modality_unsupported: (group) => `Can't read ${group.modality === null ? "these" : group.modality.replaceAll("_", " ")} assets.`,
+  driver_unavailable: () => "No driver on this server applies it.",
+  semantics_unrepresentable: (group) => `This model's format can't express what it does to ${labels(group)}${classList(group)}.`,
+  loss_requires_consent: (group) => `Loses ${labels(group)}${classList(group)}; the export asks first.`,
+  requires_split: () => "Needs a release with a split: variants are written for the training split only.",
+  unknown_combination: (group) => `Not known to work with ${labels(group)}${classList(group)}.`,
+};
+
+/**
+ * The resolver's entries as sentences, each said once: entries with the same
+ * reason over the same geometry become one line naming their classes.
+ */
+export function reasonLines(entries: readonly StepCompatibility[]): readonly string[] {
+  const lines = new Map<string, ReasonGroup | string>();
+  for (const entry of entries) {
+    const known = entry.reasons.filter((code) => REASON_WORDS[code] !== undefined);
+    // A code this build has no words for: the resolver's own sentence, whole, so nothing it said is lost.
+    if (known.length < entry.reasons.length || entry.reasons.length === 0) {
+      lines.set(`raw:${entry.message}`, entry.message);
+      continue;
+    }
+    for (const code of known) {
+      const key = `${code}|${entry.geometry ?? ""}|${entry.modality ?? ""}`;
+      const group = lines.get(key);
+      const classes = typeof group === "object" ? group.classes : [];
+      if (entry.label_class !== null && !classes.includes(entry.label_class)) classes.push(entry.label_class);
+      if (typeof group !== "object") lines.set(key, { code, geometry: entry.geometry, modality: entry.modality, classes });
+    }
+  }
+  return [...lines.values()].map((line) => (typeof line === "string" ? line : (REASON_WORDS[line.code]?.(line) ?? "")));
+}
 
 /** `640`, or nothing while a size field holds no whole number. */
 export function wholePx(value: string): number | undefined {
@@ -40,13 +155,6 @@ export function wholePx(value: string): number | undefined {
 }
 
 export const SPLIT_NOTE = "Variants are written for the training split only, so the release needs a split.";
-
-/** The three steps a recipe is written in, in the order they are asked. */
-export const STEPS = [
-  { key: "basics", title: "Name and model" },
-  { key: "size", title: "Resize" },
-  { key: "augment", title: "Augmentation" },
-] as const;
 
 export function fitLabel(fit: ResizeChoice): string {
   return FITS.find((one) => one.value === fit)?.label ?? fit;
@@ -63,7 +171,7 @@ export function targetLine(target: ExportTarget | undefined): string {
 
 /**
  * `Letterboxes to 640 on its own.` — the model's own fit and size, on one
- * line: what the Resize step was filled in from.
+ * line: what the resize was filled in from.
  */
 export function hintLine(target: ExportTarget): string | undefined {
   const fit = target.hints.recommended_strategy as ResizeChoice | null | undefined;
@@ -71,7 +179,7 @@ export function hintLine(target: ExportTarget): string | undefined {
   const size = target.hints.recommended_size;
   const at = size == null ? "" : `${size[0] === size[1] ? size[0] : `${size[0]} × ${size[1]}`}`;
   if (target.hints.trainer_resizes) {
-    const verb = fit === "letterbox" ? "Letterboxes" : fit === "stretch" ? "Stretches" : "Resizes";
+    const verb = { letterbox: "Letterboxes", stretch: "Stretches", fill: "Fills", center_crop: "Crops", none: "Resizes" }[fit] ?? "Resizes";
     return `${verb}${at === "" ? "" : ` to ${at}`} on its own.`;
   }
   return `Trains with ${fitLabel(fit).toLowerCase()}${at === "" ? "" : ` at ${at}`}.`;
@@ -82,9 +190,7 @@ export function sizeProblem(flow: RecipeFlow): string | undefined {
   return flow.draft.strategy === "none" ? undefined : flow.problems.resize[0];
 }
 
-/** What holds Next on a step: that step's own problem, and only its own. */
-export function stepProblem(flow: RecipeFlow, step: number): string | undefined {
-  if (step === 0) return flow.problems.name ?? undefined;
-  if (step === 1) return sizeProblem(flow);
-  return flow.problems.augment[0];
+/** What holds the save: the first problem down the page. */
+export function pageProblem(flow: RecipeFlow): string | undefined {
+  return flow.problems.name ?? sizeProblem(flow) ?? flow.problems.augment[0];
 }

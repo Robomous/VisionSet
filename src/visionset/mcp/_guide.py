@@ -46,8 +46,9 @@ WORKFLOW: Final = """\
 
 1. **Project.** `list_projects`, `create_project`. A project owns a dataset.
 2. **Schema.** `create_schema_version` with the classes and the geometries each allows
-   (bbox, polygon, polyline, classification_tag). A version never changes; the next one is a
-   new version. `get_schema` shows the one in force.
+   (bbox, obb, polygon, polyline, keypoints, mask, classification_tag). A keypoints class may
+   carry a `keypoints` spec: point `names` in order and `skeleton` edges as index pairs. A
+   version never changes; the next one is a new version. `get_schema` shows the one in force.
 3. **Ingest.** `ingest` reads one directory of images, top level only, into a draft
    batch. Anything unreadable is reported in `failures`.
 4. **Open the work.** `approve_batch` freezes membership and pins the schema;
@@ -76,7 +77,7 @@ and a batch `delete` is listed only when the server was started with destructive
 
 - `visionset://pre-labeling`: what `get_pre_label_plan`, `pre_label_batch` and
   `pre_label_job` ask, touch, discard and refuse.
-- `visionset://export`: `check_export` and `export_release` statuses, destinations, lossy
-  gates and recipes.
+- `visionset://export`: `check_export`, `assess_recipe` and `export_release` statuses,
+  destinations, lossy gates and recipes.
 - `visionset://schema-changes`: additive versus destructive, and why `is_refused` ignores flags.
 """

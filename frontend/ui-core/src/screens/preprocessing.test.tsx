@@ -1,12 +1,12 @@
 /**
  * Recipes: a project resource chosen in a release's Export section and written
- * in a modal dialog over the page, one step at a time: Name and model, Resize,
- * Augmentation.
+ * in a modal dialog over the page, on one page: the name and the model, the
+ * controls (resize, augmentation), and what they make for the release.
  *
  * Three parts. `recipeDraft` is pure and holds the rules a form restates — the
  * hints preselecting only untouched fields, the body's bounds, the cross-field
  * constraints — so those are asserted without a DOM. The editor's own rules
- * (its steps, fields, drawings, info cards, saving and discarding) are driven
+ * (its fields, drawings, info cards, preview, counts, saving and discarding) are driven
  * through `RecipeDialog` in a minimal host. The entry points — where a recipe
  * is chosen, created, edited and deleted — are driven through the real
  * Dataset page and a release's Export section. Both go through a stubbed wire
@@ -20,15 +20,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DatasetScreen } from "./DatasetScreen";
 import { DiscardRecipeDialog, RecipeDialog, type OpenRecipe, type RecipeEditorHandle } from "./dataset/recipe/RecipeDialog";
-import { suggestName } from "./dataset/recipe/flow";
-import type { ExportTarget } from "./queries";
+import { probeSpec, verdictsByStep } from "./dataset/recipe/assessment";
+import { AugmentFields } from "./dataset/recipe/fields";
+import { suggestName, useRecipeFlow } from "./dataset/recipe/flow";
+import { opWords, reasonLines } from "./dataset/recipe/words";
+import type { AugmentOperation, AugmentParameter, ExportTarget, StepCompatibility } from "./queries";
 import {
   applyTargetHints,
+  canonicalSpec,
   describeRecipeSpec,
   draftFromSpec,
   draftToSpec,
   EMPTY_DRAFT,
   touch,
+  type AugmentOp,
+  type DraftAugment,
   type RecipeSpec,
 } from "./recipeDraft";
 import { renderWithData } from "../testing/dataHarness";
@@ -82,11 +88,52 @@ const LETTERBOX: RecipeSpec = {
   target: "yolo11",
   steps: [
     { kind: "resize", strategy: "letterbox", width: 640, height: 640, pad_value: 114 },
-    { kind: "augment", op: "hflip", amount: 0.2 },
-    { kind: "augment", op: "brightness_contrast", amount: 0.3 },
+    { kind: "augment", op: "hflip", amount: 0.2, version: 1, params: {} },
+    { kind: "augment", op: "brightness_contrast", amount: 0.3, version: 1, params: {} },
   ],
   variants_per_asset: 2,
 };
+
+// --- the augmentation catalog, as `GET /augmentation-operations` lists it -----------
+
+const AMOUNT: AugmentParameter = {
+  name: "amount",
+  kind: "float",
+  default: 0.2,
+  minimum: 0,
+  maximum: 0.5,
+  exclusive_minimum: true,
+  inert: false,
+  description: "Brightness and contrast factors are each drawn from [1 - amount, 1 + amount].",
+};
+const INERT_AMOUNT: AugmentParameter = { ...AMOUNT, inert: true, description: "Carried and validated; this operation reads nothing from it." };
+
+function operation(op: AugmentOp, rest: Partial<AugmentOperation> = {}): AugmentOperation {
+  return {
+    op,
+    version: 1,
+    family: op === "brightness_contrast" ? "photometric" : "spatial",
+    parameters: [op === "brightness_contrast" ? AMOUNT : INERT_AMOUNT],
+    modalities: ["image"],
+    geometries: ["bbox", "polygon"],
+    tasks: ["detect", "segment"],
+    semantics: op === "hflip" ? "mirrors" : op === "rot90" ? "reorients" : "preserves",
+    loss: "lossless",
+    drivers: ["pillow"],
+    preview: true,
+    ...rest,
+  };
+}
+
+const CATALOG: AugmentOperation[] = [operation("hflip"), operation("brightness_contrast"), operation("rot90")];
+
+/** A brightness version 2 declaring a parameter of each kind the catalog can: what a future registry adds. */
+const GAMMA: AugmentParameter = { name: "gamma", kind: "float", default: 1, minimum: 0.5, maximum: 2, exclusive_minimum: false, inert: false, description: "Gamma applied before the shift." };
+const PER_CHANNEL: AugmentParameter = { name: "per_channel", kind: "bool", default: false, minimum: null, maximum: null, exclusive_minimum: false, inert: false, description: "Draw each channel's factor apart." };
+const SEED_OFFSET: AugmentParameter = { name: "seed_offset", kind: "int", default: 0, minimum: 0, maximum: null, exclusive_minimum: false, inert: false, description: "Offsets the variant's draw." };
+const UNUSED: AugmentParameter = { name: "unused", kind: "float", default: 1, minimum: 0, maximum: 4, exclusive_minimum: false, inert: true, description: "Carried and validated; this operation reads nothing from it." };
+const BRIGHTNESS_V2 = operation("brightness_contrast", { version: 2, parameters: [AMOUNT, GAMMA, PER_CHANNEL, SEED_OFFSET, UNUSED] });
+const CATALOG_V2: AugmentOperation[] = [...CATALOG, BRIGHTNESS_V2];
 
 interface RecipeUsage {
   readonly export_count: number;
@@ -135,6 +182,9 @@ function assetRow(id: string) {
 
 // --- the pure half ---------------------------------------------------------------
 
+const flip: DraftAugment = { op: "hflip", version: 1, amount: "0.2", params: {} };
+const brightness: DraftAugment = { op: "brightness_contrast", version: 1, amount: "0.2", params: {} };
+
 describe("recipeDraft", () => {
   it("preselects the strategy and size from the target's hints", () => {
     const draft = applyTargetHints(EMPTY_DRAFT, YOLO11);
@@ -181,25 +231,92 @@ describe("recipeDraft", () => {
     expect(draftToSpec({ ...base, strategy: "stretch", padValue: "300" }).kind).toBe("spec");
   });
 
+  it("sends the pad value for the fits that pad, and the default for the ones that cover the frame", () => {
+    const base = { ...applyTargetHints(EMPTY_DRAFT, YOLO11), padValue: "0" };
+    const padOf = (strategy: "center_crop" | "fill"): number | undefined => {
+      const outcome = draftToSpec({ ...base, strategy });
+      const resize = outcome.kind === "spec" ? outcome.spec.steps[0] : undefined;
+      return resize?.kind === "resize" ? resize.pad_value : undefined;
+    };
+    expect(padOf("center_crop")).toBe(0);
+    expect(padOf("fill")).toBe(114);
+    expect(draftToSpec({ ...base, strategy: "center_crop", padValue: "300" }).kind).toBe("problems");
+    expect(draftToSpec({ ...base, strategy: "fill", padValue: "300" }).kind).toBe("spec");
+  });
+
+  it("round-trips a stored cropping spec and names it by its fit", () => {
+    const crop: RecipeSpec = {
+      target: null,
+      steps: [{ kind: "resize", strategy: "center_crop", width: 512, height: 512, pad_value: 0 }],
+      variants_per_asset: 0,
+    };
+    const draft = draftFromSpec("crop", crop);
+    const outcome = draftToSpec(draft);
+    expect(outcome.kind === "spec" && outcome.spec).toEqual(crop);
+    expect(suggestName({ ...draft, strategy: "fill" })).toBe("recipe-512-fill");
+    expect(describeRecipeSpec(crop)).toBe("center_crop 512×512");
+  });
+
   it("holds the cross-field rule in both directions", () => {
     const base = applyTargetHints(EMPTY_DRAFT, YOLO11);
-    const opsWithoutVariants = draftToSpec({ ...base, ops: ["hflip"], variants: "0" });
+    const opsWithoutVariants = draftToSpec({ ...base, augments: [flip], variants: "0" });
     expect(opsWithoutVariants.kind === "problems" && opsWithoutVariants.problems[0]?.text).toContain(
       "from 1 to 8",
     );
-    const variantsWithoutOps = draftToSpec({ ...base, ops: [], variants: "2" });
+    const variantsWithoutOps = draftToSpec({ ...base, augments: [], variants: "2" });
     expect(variantsWithoutOps.kind === "problems" && variantsWithoutOps.problems[0]?.text).toContain(
       "at least one augmentation",
     );
-    const amount = draftToSpec({ ...base, ops: ["brightness_contrast"], variants: "1", amount: "0.7" });
-    expect(amount.kind === "problems" && amount.problems[0]?.text).toContain("at most 0.5");
+    const amount = draftToSpec({ ...base, augments: [{ ...brightness, amount: "0.7" }], variants: "1" }, CATALOG);
+    expect(amount.kind === "problems" && amount.problems[0]?.text).toBe("Amount is above 0 and at most 0.5.");
+    // The open lower bound is the catalog's: zero is refused, a hair above it is not.
+    expect(draftToSpec({ ...base, augments: [{ ...brightness, amount: "0" }], variants: "1" }, CATALOG).kind).toBe("problems");
+    expect(draftToSpec({ ...base, augments: [{ ...brightness, amount: "0.01" }], variants: "1" }, CATALOG).kind).toBe("spec");
+  });
+
+  it("judges each parameter by the range its registered version declares, and leaves an inert one alone", () => {
+    const base = { ...applyTargetHints(EMPTY_DRAFT, YOLO11), variants: "1" };
+    const v2 = (params: DraftAugment["params"]): DraftAugment => ({ op: "brightness_contrast", version: 2, amount: "0.2", params });
+    const said = (params: DraftAugment["params"]): string | false | undefined => {
+      const outcome = draftToSpec({ ...base, augments: [v2(params)] }, CATALOG_V2);
+      return outcome.kind === "problems" && outcome.problems[0]?.text;
+    };
+    expect(said({ gamma: "2.5" })).toBe("Gamma is a number from 0.5 to 2.");
+    expect(said({ seed_offset: "-1" })).toBe("Seed offset is a whole number of at least 0.");
+    expect(said({ seed_offset: "1.5" })).toBe("Seed offset is a whole number of at least 0.");
+    // Inert: carried and never read, so no value of it is a problem here.
+    expect(draftToSpec({ ...base, augments: [v2({ unused: "9" })] }, CATALOG_V2).kind).toBe("spec");
+    // A version the catalog does not list is the server's to judge.
+    expect(draftToSpec({ ...base, augments: [{ ...v2({ gamma: "9" }), version: 7 }] }, CATALOG_V2).kind).toBe("spec");
+    const sent = draftToSpec({ ...base, augments: [v2({ gamma: "1.5", per_channel: true, seed_offset: "3" })] }, CATALOG_V2);
+    expect(sent.kind === "spec" && sent.spec.steps[1]).toEqual({ kind: "augment", op: "brightness_contrast", amount: 0.2, version: 2, params: { gamma: 1.5, per_channel: true, seed_offset: 3 } });
+  });
+
+  it("round-trips a step's version, params, inert amount and order, and the canonical spelling tells them apart", () => {
+    const stored: RecipeSpec = {
+      target: null,
+      steps: [
+        { kind: "augment", op: "rot90", amount: 0.35, version: 1, params: {} },
+        { kind: "augment", op: "brightness_contrast", amount: 0.1, version: 2, params: { per_channel: true, gamma: 1.25 } },
+      ],
+      variants_per_asset: 3,
+    };
+    const outcome = draftToSpec(draftFromSpec("v2", stored), CATALOG_V2);
+    expect(outcome.kind === "spec" && outcome.spec).toEqual(stored);
+    const at = (change: Partial<{ version: number; params: Record<string, number | boolean> }>): string =>
+      canonicalSpec({ ...stored, steps: [stored.steps[0]!, { ...(stored.steps[1] as Extract<RecipeSpec["steps"][number], { kind: "augment" }>), ...change }] });
+    expect(at({})).toBe(canonicalSpec(stored));
+    expect(at({ version: 1 })).not.toBe(canonicalSpec(stored));
+    expect(at({ params: { per_channel: true, gamma: 1.5 } })).not.toBe(canonicalSpec(stored));
+    // Key order is not a difference.
+    expect(at({ params: { gamma: 1.25, per_channel: true } })).toBe(canonicalSpec(stored));
   });
 
   it("suggests a name from the choices, until somebody types one", () => {
     expect(suggestName(EMPTY_DRAFT)).toBe("recipe");
     const sized = applyTargetHints(EMPTY_DRAFT, YOLO11);
     expect(suggestName(sized)).toBe("yolo11-640");
-    expect(suggestName({ ...sized, ops: ["hflip"], variants: "2" })).toBe("yolo11-640-aug2");
+    expect(suggestName({ ...sized, augments: [flip], variants: "2" })).toBe("yolo11-640-aug2");
     expect(suggestName({ ...applyTargetHints(EMPTY_DRAFT, WIDE) })).toBe("wide-1280x720-stretch");
   });
 
@@ -210,6 +327,79 @@ describe("recipeDraft", () => {
 });
 
 // --- the screen ------------------------------------------------------------------
+
+function entry(step: string, verdict: StepCompatibility["verdict"], message: string, rest: Partial<StepCompatibility> = {}): StepCompatibility {
+  return {
+    step,
+    version: 1,
+    label_class: "lane",
+    geometry: "polyline",
+    modality: "image",
+    verdict,
+    reasons: verdict === "supported" ? [] : ["geometry_unsupported"],
+    message,
+    annotations: 2,
+    ...rest,
+  };
+}
+
+describe("the resolver's verdicts, per operation", () => {
+  it("gathers a step's entries: refused when any is, conditions apart", () => {
+    const lane = entry("rot90", "refused", "rot90 over class 'lane' (polyline): cannot turn a polyline.");
+    const car = entry("rot90", "supported", "rot90 over class 'car' (bbox): supported.", { label_class: "car", geometry: "bbox", reasons: [] });
+    const kept = entry("hflip", "conditional", "hflip over class 'lane' (polyline): kept, mirrored.", { reasons: ["loss_requires_consent"] });
+    const verdicts = verdictsByStep([lane, car, kept, entry("brightness_contrast", "supported", "supported.", { reasons: [] })]);
+    expect(verdicts.get("rot90")).toEqual({ refused: true, reasons: [lane], notes: [] });
+    expect(verdicts.get("hflip")).toEqual({ refused: false, reasons: [], notes: [kept] });
+    expect(verdicts.get("brightness_contrast")?.refused).toBe(false);
+  });
+
+  const step = (reason: string, rest: Partial<StepCompatibility> = {}): StepCompatibility =>
+    entry("rot90", "refused", `rot90: raw words for ${reason}.`, { reasons: [reason], ...rest });
+  const whole = { label_class: null, geometry: null } as const;
+
+  it("says each reason the resolver gives in a plain sentence, naming the geometry and class it is about", () => {
+    expect(reasonLines([step("geometry_unsupported")])).toEqual(["Can't be used with polyline labels (class 'lane')."]);
+    expect(reasonLines([step("task_unsupported")])).toEqual(["Doesn't serve what this model trains from polyline labels (class 'lane')."]);
+    expect(reasonLines([step("modality_unsupported", { ...whole, modality: "point_cloud" })])).toEqual(["Can't read point cloud assets."]);
+    expect(reasonLines([step("driver_unavailable", whole)])).toEqual(["No driver on this server applies it."]);
+    expect(reasonLines([step("semantics_unrepresentable", { geometry: "classification_tag", label_class: "weather" })])).toEqual([
+      "This model's format can't express what it does to classification tag labels (class 'weather').",
+    ]);
+    expect(reasonLines([step("loss_requires_consent")])).toEqual(["Loses polyline labels (class 'lane'); the export asks first."]);
+    expect(reasonLines([step("requires_split", whole)])).toEqual(["Needs a release with a split: variants are written for the training split only."]);
+    expect(reasonLines([step("unknown_combination", whole)])).toEqual(["Not known to work with these labels."]);
+  });
+
+  it("collapses one reason over several classes into one line, naming three and counting the rest", () => {
+    const over = (label_class: string, geometry: StepCompatibility["geometry"] = "polyline"): StepCompatibility => step("geometry_unsupported", { label_class, geometry });
+    expect(reasonLines([over("lane"), over("kerb"), over("lane")])).toEqual(["Can't be used with polyline labels (classes 'lane', 'kerb')."]);
+    expect(reasonLines(["a", "b", "c", "d", "e"].map((one) => over(one)))).toEqual(["Can't be used with polyline labels (classes 'a', 'b', 'c' +2 more)."]);
+    // Another geometry is another line.
+    expect(reasonLines([over("lane"), over("box", "obb")])).toEqual(["Can't be used with polyline labels (class 'lane').", "Can't be used with obb labels (class 'box')."]);
+  });
+
+  it("says a reason this build has no words for in the resolver's own sentence, once", () => {
+    const newer = step("needs_calibration");
+    expect(reasonLines([newer, newer])).toEqual(["rot90: raw words for needs_calibration."]);
+    // A newer code beside a known one: the whole sentence, so nothing the server said is lost.
+    expect(reasonLines([entry("rot90", "refused", "rot90: both.", { reasons: ["geometry_unsupported", "needs_calibration"] })])).toEqual(["rot90: both."]);
+  });
+
+  it("probes every operation once, at its newest version and declared amount", () => {
+    expect(probeSpec(CATALOG_V2)).toEqual({
+      target: null,
+      steps: [
+        { kind: "augment", op: "hflip", amount: 0.2, version: 1, params: {} },
+        { kind: "augment", op: "brightness_contrast", amount: 0.2, version: 2, params: {} },
+        { kind: "augment", op: "rot90", amount: 0.2, version: 1, params: {} },
+      ],
+      variants_per_asset: 1,
+    });
+  });
+});
+
+// --- the modal, over a stubbed wire ---------------------------------------------
 
 type Answer = { status: number; body?: unknown };
 let handlers: ((request: Request) => Answer | undefined)[] = [];
@@ -279,6 +469,7 @@ const RELEASE_ROW = {
 function baseline(recipes: ReturnType<typeof recipeRow>[] = []): void {
   on("GET", /\/preprocessing-recipes$/, { status: 200, body: { items: recipes, total: recipes.length } });
   on("GET", /\/export-targets$/, { status: 200, body: { items: TARGETS, total: TARGETS.length } });
+  on("GET", /\/augmentation-operations$/, { status: 200, body: { items: CATALOG, total: CATALOG.length } });
   on("GET", /\/schema$/, {
     status: 200,
     body: {
@@ -354,7 +545,7 @@ function Host({ name, onSaved }: { readonly name: string | null; readonly onSave
   );
 }
 
-/** A new recipe's dialog, on its first step. */
+/** A new recipe's dialog. */
 async function openNew(): Promise<HTMLElement> {
   renderWithData(<Host name={null} />);
   const dialog = await screen.findByTestId("recipe-dialog");
@@ -362,7 +553,7 @@ async function openNew(): Promise<HTMLElement> {
   return dialog;
 }
 
-/** A stored recipe's dialog, on its first step. */
+/** A stored recipe's dialog. */
 async function openStored(name: string): Promise<HTMLElement> {
   renderWithData(<Host name={name} />);
   const dialog = await screen.findByTestId("recipe-dialog");
@@ -405,25 +596,13 @@ async function recipeAction(exported: HTMLElement, kind: "edit" | "delete"): Pro
   await userEvent.click(await screen.findByTestId(`recipe-${kind}`));
 }
 
-/** Press Next, which moves one step on. */
-const next = (dialog: HTMLElement): Promise<void> => userEvent.click(within(dialog).getByTestId("recipe-next"));
-/** Press Previous, which moves one step back. */
-const previous = (dialog: HTMLElement): Promise<void> => userEvent.click(within(dialog).getByTestId("recipe-previous"));
-/** The step the dialog is on, by its header. */
-const stepOf = (dialog: HTMLElement): string => `${within(dialog).getByTestId("recipe-step-title").textContent} ${within(dialog).getByTestId("recipe-step-count").textContent}`;
-
-/** Move on to the Resize step. */
-async function toResize(dialog: HTMLElement): Promise<void> {
-  await next(dialog);
-  await within(dialog).findByTestId("recipe-step-size");
+/** The variants chosen, by the radio that is checked; "none" while none is. */
+function variantsOf(dialog: HTMLElement): string {
+  const checked = within(within(dialog).getByTestId("augment-variants")).queryAllByRole("radio").find((one) => one.getAttribute("aria-checked") === "true");
+  return checked?.textContent ?? "none";
 }
 
-/** Move on to the Augmentation step. */
-async function toAugment(dialog: HTMLElement): Promise<void> {
-  await toResize(dialog);
-  await next(dialog);
-  await within(dialog).findByTestId("recipe-step-augment");
-}
+const chooseVariants = (dialog: HTMLElement, count: number): Promise<void> => userEvent.click(within(dialog).getByTestId(`augment-variants-${count}`));
 
 /**
  * The pointer moving off `from` onto `to`. Inside the modal user-event moves
@@ -451,43 +630,32 @@ async function infoNote(button: HTMLElement): Promise<string> {
 }
 
 describe("the editor", () => {
-  it("opens a stored recipe on its first step and fills each step from it", async () => {
+  it("opens a stored recipe on one page, every field filled from it", async () => {
     baseline([recipeRow("yolo-640", LETTERBOX)]);
     const dialog = await openStored("yolo-640");
 
-    expect(stepOf(dialog)).toBe("Name and model 1/3");
+    expect(within(dialog).getByTestId("recipe-title").textContent).toBe("Edit recipe");
     expect(within(dialog).getByTestId("recipe-editor").getAttribute("data-mode")).toBe("edit");
     expect(within(dialog).getByTestId("recipe-name")).toHaveProperty("value", "yolo-640");
     expect(within(dialog).getByTestId("recipe-target").textContent?.trim()).toBe("YOLO11");
-    // The next steps are not drawn until they are reached.
-    expect(within(dialog).queryByTestId("resize-width")).toBeNull();
-
-    await toResize(dialog);
     expect(within(dialog).getByTestId("resize-letterbox").getAttribute("data-state")).toBe("on");
     expect(within(dialog).getByTestId("resize-width")).toHaveProperty("value", "640");
-
-    await next(dialog);
     expect(within(dialog).getByTestId("augment-hflip").getAttribute("aria-checked")).toBe("true");
-    expect(within(dialog).getByTestId("augment-variants").textContent).toBe("2");
+    expect(variantsOf(dialog)).toBe("2");
     // Nothing has changed, so there is nothing to save.
     expect(within(dialog).getByTestId("recipe-save")).toHaveProperty("disabled", true);
   });
 
-  it("walks the steps: the header follows, Previous goes back, and a step's problem holds only its own Next", async () => {
+  it("holds the save on the first problem down the page, says it once beside the save, and points the field at it", async () => {
     baseline();
     const dialog = await openNew();
     await chooseTarget(/YOLO11/);
 
-    expect(stepOf(dialog)).toBe("Name and model 1/3");
-    // Nowhere to go back to from the first step: Previous keeps its place but is hidden.
-    expect(within(dialog).getByTestId("recipe-previous").className).toContain("invisible");
-    expect(within(dialog).getByTestId("recipe-next").textContent).toContain("Next");
+    expect(within(dialog).getByTestId("recipe-title").textContent).toBe("New recipe");
+    expect(within(dialog).getByTestId("recipe-save").textContent).toContain("Create recipe");
+    expect(within(dialog).getByTestId("recipe-save")).toHaveProperty("disabled", false);
 
-    await next(dialog);
-    expect(stepOf(dialog)).toBe("Resize 2/3");
-    expect(within(dialog).getByTestId("recipe-previous").className).not.toContain("invisible");
-
-    // A bad width holds this step's Next, says why, and points the field at the message.
+    // A bad width holds the save, says why, and points the field at the message.
     const width = within(dialog).getByTestId("resize-width");
     await userEvent.clear(width);
     await userEvent.type(width, "16");
@@ -495,30 +663,25 @@ describe("the editor", () => {
     expect(width.getAttribute("aria-invalid")).toBe("true");
     expect(width.getAttribute("aria-describedby")).toBe("recipe-status");
     expect(within(dialog).getByTestId("recipe-problem").id).toBe("recipe-status");
-    expect(within(dialog).getByTestId("recipe-next")).toHaveProperty("disabled", true);
+    expect(within(dialog).getByTestId("recipe-save")).toHaveProperty("disabled", true);
 
-    // Another step's Next is not held by it: Previous still goes back, and the first step moves on.
-    await previous(dialog);
-    expect(stepOf(dialog)).toBe("Name and model 1/3");
-    expect(within(dialog).queryByTestId("recipe-problem")).toBeNull();
-    expect(within(dialog).getByTestId("recipe-next")).toHaveProperty("disabled", false);
+    // The name sits above the size, so a missing name is the problem said first, and only it.
+    const name = within(dialog).getByTestId("recipe-name");
+    await userEvent.clear(name);
+    expect(within(dialog).getByTestId("recipe-problem").textContent).toContain("Enter a name");
+    expect(within(dialog).getAllByTestId("recipe-problem")).toHaveLength(1);
+    await userEvent.type(name, "plain");
+    expect(within(dialog).getByTestId("recipe-problem").textContent).toContain("32 to 8192");
 
-    // The bad width is still there to fix.
-    await next(dialog);
-    expect(within(dialog).getByTestId("resize-width")).toHaveProperty("value", "16");
-    expect(within(dialog).getByTestId("recipe-next")).toHaveProperty("disabled", true);
     await userEvent.clear(within(dialog).getByTestId("resize-width"));
     await userEvent.type(within(dialog).getByTestId("resize-width"), "320");
-    expect(within(dialog).getByTestId("recipe-next")).toHaveProperty("disabled", false);
-
-    await next(dialog);
-    expect(stepOf(dialog)).toBe("Augmentation 3/3");
-    expect(within(dialog).queryByTestId("recipe-next")).toBeNull();
-    expect(within(dialog).getByTestId("recipe-save").textContent).toContain("Create recipe");
+    expect(within(dialog).queryByTestId("recipe-problem")).toBeNull();
+    expect(within(dialog).getByTestId("recipe-save")).toHaveProperty("disabled", false);
   });
 
-  it("holds the first step on a missing name, and Enter in a field moves on like Next", async () => {
+  it("holds the save on a missing name, and Enter in a field saves like Create recipe", async () => {
     baseline();
+    on("POST", /\/preprocessing-recipes$/, { status: 201, body: recipeRow("plain", PLAIN) });
     const dialog = await openNew();
     const name = within(dialog).getByTestId("recipe-name");
 
@@ -526,13 +689,24 @@ describe("the editor", () => {
     expect(within(dialog).getByTestId("recipe-problem").textContent).toContain("Enter a name");
     expect(name.getAttribute("aria-invalid")).toBe("true");
     expect(name.getAttribute("aria-describedby")).toBe("recipe-status");
-    expect(within(dialog).getByTestId("recipe-next")).toHaveProperty("disabled", true);
+    expect(within(dialog).getByTestId("recipe-save")).toHaveProperty("disabled", true);
     await userEvent.type(name, "{Enter}");
-    expect(stepOf(dialog)).toBe("Name and model 1/3");
+    expect(sent.some((r) => r.method === "POST")).toBe(false);
 
     await userEvent.type(name, "plain{Enter}");
-    await within(dialog).findByTestId("recipe-step-size");
-    expect(stepOf(dialog)).toBe("Resize 2/3");
+    await within(dialog).findByTestId("recipe-saved");
+    expect(bodyOf(sent.find((r) => r.method === "POST") as Request)).toEqual({ name: "plain", spec: PLAIN });
+  });
+
+  it("asks before Cancel would throw unsaved work away, like any other close", async () => {
+    baseline();
+    const dialog = await openNew();
+    await userEvent.type(within(dialog).getByTestId("recipe-name"), "-x");
+
+    await userEvent.click(within(dialog).getByTestId("recipe-cancel"));
+    expect((await screen.findByTestId("recipe-discard-dialog")).textContent).toContain("Discard the new recipe?");
+    await userEvent.click(screen.getByTestId("recipe-discard-changes"));
+    await waitFor(() => expect(screen.queryByTestId("recipe-dialog")).toBeNull());
   });
 
   it("asks before a close would throw unsaved work away, and keeps it on Keep editing", async () => {
@@ -673,7 +847,6 @@ describe("the recipe in a release's Export section", () => {
     const dialog = await screen.findByTestId("recipe-dialog");
     await within(dialog).findByTestId("recipe-editor");
     expect(within(dialog).getByTestId("recipe-editor").getAttribute("data-mode")).toBe("create");
-    await toAugment(dialog);
     created = true;
     await userEvent.click(within(dialog).getByTestId("recipe-save"));
     const saved = await within(dialog).findByTestId("recipe-saved");
@@ -698,8 +871,7 @@ describe("the recipe in a release's Export section", () => {
     // The export's section is still on the page beneath it.
     expect(screen.getByTestId("section-export")).not.toBeNull();
 
-    await toAugment(dialog);
-    await userEvent.click(within(dialog).getByRole("button", { name: "More variants" }));
+    await chooseVariants(dialog, 3);
     await userEvent.click(within(dialog).getByTestId("recipe-save"));
     await within(dialog).findByTestId("recipe-saved");
     expect(sent.some((r) => r.method === "PUT")).toBe(true);
@@ -747,7 +919,7 @@ describe("writing a new recipe", () => {
     baseline();
     const dialog = await openNew();
 
-    expect(stepOf(dialog)).toBe("Name and model 1/3");
+    expect(within(dialog).getByTestId("recipe-title").textContent).toBe("New recipe");
     expect(within(dialog).getByTestId("recipe-editor").getAttribute("data-mode")).toBe("create");
     expect(within(dialog).getByTestId("recipe-target").textContent?.trim()).toBe("Any model");
     // The dialog takes focus itself, not its close button.
@@ -762,12 +934,15 @@ describe("writing a new recipe", () => {
     expect(within(dialog).getByTestId("recipe-name")).toHaveProperty("value", "yolo11-640");
     expect(within(dialog).getByTestId("recipe-name-suggested").textContent).toBe("Suggested");
 
-    // The steps after it start from what the model recommends.
-    await next(dialog);
+    // One Escape closes the model's card and leaves the dialog open.
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
+    expect(screen.getByTestId("recipe-dialog")).not.toBeNull();
+
+    // The controls under it start from what the model recommends.
     expect(within(dialog).getByTestId("resize-letterbox").getAttribute("data-state")).toBe("on");
     expect(within(dialog).getByTestId("resize-width")).toHaveProperty("value", "640");
     expect(within(dialog).getByTestId("resize-height")).toHaveProperty("value", "640");
-    await next(dialog);
     expect(await variantsNote(dialog)).toContain("Usual when training YOLO11");
     expect(within(dialog).getByTestId("recipe-save").textContent).toContain("Create recipe");
   });
@@ -809,25 +984,21 @@ describe("writing a new recipe", () => {
     baseline();
     const dialog = await openNew();
     await chooseTarget(/YOLO11/);
-    await toResize(dialog);
     await userEvent.clear(within(dialog).getByTestId("resize-width"));
     await userEvent.type(within(dialog).getByTestId("resize-width"), "800");
 
-    // Back on the first step, the model is changed under the typed width.
-    await previous(dialog);
+    // The model is changed under the typed width.
     await chooseTarget(/Wide/);
-    await next(dialog);
 
     expect(within(dialog).getByTestId("resize-width")).toHaveProperty("value", "800");
     expect(within(dialog).getByTestId("resize-height")).toHaveProperty("value", "720");
     expect(within(dialog).getByTestId("resize-stretch").getAttribute("data-state")).toBe("on");
   });
 
-  it("names the rule between Previous and Next, points the field at it, and holds the step until it is met", async () => {
+  it("names the rule beside the save, points the field at it, and Enter does not get past it", async () => {
     baseline();
     const dialog = await openNew();
     await chooseTarget(/YOLO11/);
-    await toResize(dialog);
     const width = within(dialog).getByTestId("resize-width");
     await userEvent.clear(width);
     await userEvent.type(width, "16");
@@ -835,23 +1006,30 @@ describe("writing a new recipe", () => {
     expect(within(dialog).getByTestId("recipe-problem").textContent).toContain("32 to 8192");
     expect(width.getAttribute("aria-invalid")).toBe("true");
     expect(width.getAttribute("aria-describedby")).toBe("recipe-status");
-    expect(within(dialog).getByTestId("recipe-next")).toHaveProperty("disabled", true);
-    // Enter in the field is Next, so it does not get past the problem either.
+    expect(within(dialog).getByTestId("recipe-save")).toHaveProperty("disabled", true);
+    // Enter in the field is the save, so it does not get past the problem either.
     await userEvent.type(width, "{Enter}");
-    expect(stepOf(dialog)).toBe("Resize 2/3");
+    expect(sent.some((r) => r.method === "POST")).toBe(false);
+    expect(within(dialog).queryByTestId("recipe-saved")).toBeNull();
 
     await userEvent.clear(within(dialog).getByTestId("resize-width"));
     await userEvent.type(within(dialog).getByTestId("resize-width"), "320");
     expect(within(dialog).queryByTestId("recipe-problem")).toBeNull();
     expect(within(dialog).getByTestId("recipe-status").textContent).toBe("");
-    expect(within(dialog).getByTestId("recipe-next")).toHaveProperty("disabled", false);
+    expect(within(dialog).getByTestId("recipe-save")).toHaveProperty("disabled", false);
   });
 
   it("draws what the fit does at the size, and the option pointed at before it is chosen", async () => {
     baseline();
     const dialog = await openNew();
     await chooseTarget(/YOLO11/);
-    await toResize(dialog);
+
+    // Every fit's card draws its own fit, as decoration: the card's label names it.
+    for (const fit of ["letterbox", "stretch", "fill", "center_crop", "none"]) {
+      const art = within(dialog).getByTestId(`resize-${fit}`).querySelector("svg");
+      expect(art?.getAttribute("data-fit")).toBe(fit);
+      expect(art?.getAttribute("aria-hidden")).toBe("true");
+    }
 
     const stage = within(dialog).getByTestId("recipe-stage");
     expect(stage.getAttribute("aria-hidden")).toBe("true");
@@ -868,15 +1046,69 @@ describe("writing a new recipe", () => {
     pointerLeaves(within(dialog).getByTestId("resize-stretch"), dialog);
     expect(drawn()).toBe("letterbox");
 
+    // The cropping fits are offered beside them, each drawn and captioned with its loss.
+    for (const fit of ["fill", "center_crop"]) {
+      await userEvent.hover(within(dialog).getByTestId(`resize-${fit}`));
+      expect(drawn()).toBe(fit);
+      expect(within(dialog).getByTestId("recipe-stage-caption").textContent).toContain("Labels cut mostly away are dropped.");
+      pointerLeaves(within(dialog).getByTestId(`resize-${fit}`), dialog);
+    }
+
     await userEvent.click(within(dialog).getByTestId("resize-none"));
     pointerLeaves(within(dialog).getByTestId("resize-none"), dialog);
     expect(within(dialog).getByTestId("recipe-stage-caption").textContent).toBe("Keeps each image at its own size.");
   });
 
+  it("keeps the fit a choice of one while it wraps: one radio per option, the chosen one checked, arrows walk them", async () => {
+    baseline();
+    const dialog = await openNew();
+    await chooseTarget(/YOLO11/);
+
+    const fit = within(dialog).getByTestId("resize-fit");
+    const options = within(fit).getAllByRole("radio");
+    expect(options.map((one) => one.getAttribute("data-testid"))).toEqual(["resize-letterbox", "resize-stretch", "resize-fill", "resize-center_crop", "resize-none"]);
+    expect(options.map((one) => one.getAttribute("aria-checked"))).toEqual(["true", "false", "false", "false", "false"]);
+    // Separate options, not a joined strip: a wrapped strip would draw its joins in mid-row.
+    expect(fit.getAttribute("data-spacing")).not.toBe("0");
+
+    options[0]?.focus();
+    await userEvent.keyboard("{ArrowRight}");
+    expect(document.activeElement).toBe(options[1]);
+    await userEvent.keyboard(" ");
+    expect(options[1]?.getAttribute("aria-checked")).toBe("true");
+    expect(options[0]?.getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("draws Crop's photograph clearly larger than Fill's, so the two fits read apart", async () => {
+    baseline();
+    const dialog = await openNew();
+    await chooseTarget(/YOLO11/);
+    const stage = within(dialog).getByTestId("recipe-stage");
+    const photoScale = (): number => {
+      const transform = stage.querySelectorAll<SVGGElement>("svg > g")[1]?.style.transform ?? "";
+      return Number(/scale\(([\d.]+)/.exec(transform)?.[1]);
+    };
+
+    await userEvent.click(within(dialog).getByTestId("resize-fill"));
+    const fill = photoScale();
+    await userEvent.click(within(dialog).getByTestId("resize-center_crop"));
+    const crop = photoScale();
+    expect(fill).toBeGreaterThan(0);
+    expect(crop / fill).toBeGreaterThanOrEqual(1.2);
+  });
+
+  it("draws the common sizes at the control's own size, not the small one", async () => {
+    baseline();
+    const dialog = await openNew();
+    await chooseTarget(/YOLO11/);
+    const presets = within(within(dialog).getByTestId("resize-presets")).getAllByRole("radio");
+    expect(presets.map((one) => one.textContent)).toEqual(["320 × 320", "416 × 416", "640 × 640", "1024 × 1024", "1280 × 1280"]);
+    for (const preset of presets) expect(preset.getAttribute("data-size")).not.toBe("sm");
+  });
+
   it("disables the size where it stands when the fit keeps each image's own size, so nothing can be typed into it", async () => {
     baseline();
     const dialog = await openNew();
-    await toResize(dialog);
     // The pad is not asked: a letterbox keeps the grey it has.
     expect(dialog.querySelector("#recipe-pad")).toBeNull();
     await userEvent.click(within(dialog).getByTestId("resize-none"));
@@ -894,17 +1126,23 @@ describe("writing a new recipe", () => {
     expect(within(dialog).getByTestId("resize-width")).toHaveProperty("disabled", false);
   });
 
-  it("opens brightness's amount under its switch only while the switch is on", async () => {
+  it("opens brightness's amount inside its row only while the switch is on, its value in a chip", async () => {
     baseline();
     const dialog = await openNew();
-    await toAugment(dialog);
     expect(within(dialog).queryByRole("slider")).toBeNull();
 
     await userEvent.click(within(dialog).getByTestId("augment-brightness_contrast"));
     const slider = await within(dialog).findByRole("slider");
-    // Drawn as Brightness's child: a branch from under its label, hidden from assistive technology.
-    expect(within(dialog).getByTestId("recipe-amount-branch").getAttribute("aria-hidden")).toBe("true");
-    // Its row follows the switch's and comes before Rotate's.
+    // Inside Brightness's own row, with the value it is at beside it.
+    expect(within(dialog).getByTestId("augment-row-brightness_contrast").contains(slider)).toBe(true);
+    expect(within(dialog).getByTestId("augment-brightness_contrast-amount-value").textContent).toBe("±20%");
+    // Its range is the catalog's, the open lower bound one step in.
+    expect(slider.getAttribute("aria-valuemin")).toBe("0.05");
+    expect(slider.getAttribute("aria-valuemax")).toBe("0.5");
+    // Flip's and Rotate's amount is inert: carried, never read, never drawn.
+    expect(within(dialog).queryByTestId("recipe-hflip-params")).toBeNull();
+    expect(within(dialog).queryByTestId("augment-hflip-amount")).toBeNull();
+    // It follows the switch and comes before Rotate's.
     const rotate = within(dialog).getByRole("switch", { name: "Rotate" });
     expect(slider.compareDocumentPosition(rotate) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(dialog).getByRole("switch", { name: "Brightness" }).compareDocumentPosition(slider) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -913,16 +1151,24 @@ describe("writing a new recipe", () => {
     await waitFor(() => expect(within(dialog).queryByRole("slider")).toBeNull());
   });
 
-  it("switches the first augmentation on with one variant, and clears the count with the last", async () => {
+  it("offers the variants only while an augmentation is on: the first one makes one, and the last one off clears them", async () => {
     baseline();
     const dialog = await openNew();
-    await toAugment(dialog);
+    const choices = (): HTMLElement[] => within(within(dialog).getByTestId("augment-variants")).getAllByRole("radio");
+    expect(choices().map((one) => one.textContent)).toEqual(["1", "2", "3", "4", "5", "6", "7", "8"]);
+    // Nothing on: none chosen, and none can be.
+    expect(variantsOf(dialog)).toBe("none");
+    for (const one of choices()) expect(one).toHaveProperty("disabled", true);
 
     await userEvent.click(within(dialog).getByTestId("augment-brightness_contrast"));
-    expect(within(dialog).getByTestId("augment-variants").textContent).toBe("1");
+    expect(variantsOf(dialog)).toBe("1");
+    for (const one of choices()) expect(one).toHaveProperty("disabled", false);
+    await chooseVariants(dialog, 4);
+    expect(variantsOf(dialog)).toBe("4");
+
     await userEvent.click(within(dialog).getByTestId("augment-brightness_contrast"));
-    expect(within(dialog).getByTestId("augment-variants").textContent).toBe("0");
-    expect(within(dialog).getByRole("button", { name: "More variants" })).toHaveProperty("disabled", true);
+    expect(variantsOf(dialog)).toBe("none");
+    for (const one of choices()) expect(one).toHaveProperty("disabled", true);
     // What variants are for is one press away, not a line under the row.
     expect(await variantsNote(dialog)).toContain("training split");
   });
@@ -930,7 +1176,6 @@ describe("writing a new recipe", () => {
   it("draws what each augmentation does in a card beside its label, and one Escape closes only the card", async () => {
     baseline();
     const dialog = await openNew();
-    await toAugment(dialog);
 
     const flip = within(dialog).getByTestId("augment-hflip-info");
     expect(flip.getAttribute("aria-label")).toBe("About flip");
@@ -948,7 +1193,7 @@ describe("writing a new recipe", () => {
     expect((await screen.findByRole("tooltip")).textContent).toContain("by up to its amount");
     pointerLeaves(within(dialog).getByTestId("augment-brightness_contrast-info"), dialog);
     within(dialog).getByTestId("augment-rot90-info").focus();
-    expect((await screen.findByRole("tooltip")).textContent).toContain("refuses it over polylines");
+    expect((await screen.findByRole("tooltip")).textContent).toContain("Its labels turn with it.");
 
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
@@ -958,19 +1203,18 @@ describe("writing a new recipe", () => {
   it("labels each augmentation switch by its row and says what it does", async () => {
     baseline();
     const dialog = await openNew();
-    await toAugment(dialog);
 
     const flip = within(dialog).getByRole("switch", { name: "Flip" });
     expect(flip.getAttribute("aria-describedby")).toBe("augment-hflip-detail");
     // Said once on screen, in the info card; the switch carries the same words for a screen reader only.
     const detail = dialog.querySelector("#augment-hflip-detail");
-    expect(detail?.textContent).toBe("Mirrors left to right. Its labels are mirrored with it.");
+    expect(detail?.textContent?.trim()).toBe("Mirrors left to right. Its labels are mirrored with it.");
     expect(detail?.classList.contains("sr-only")).toBe(true);
     expect(within(dialog).getByRole("switch", { name: "Brightness" })).not.toBeNull();
     expect(within(dialog).getByRole("switch", { name: "Rotate" })).not.toBeNull();
   });
 
-  it("creates the recipe the steps describe, and says it is ready", async () => {
+  it("creates the recipe the page describes, and says it is ready", async () => {
     baseline();
     on("POST", /\/preprocessing-recipes$/, { status: 201, body: recipeRow("yolo-640", LETTERBOX) });
     const dialog = await openNew();
@@ -979,14 +1223,13 @@ describe("writing a new recipe", () => {
     await userEvent.clear(name);
     await userEvent.type(name, "yolo-640");
     expect(within(dialog).queryByTestId("recipe-name-suggested")).toBeNull();
-    await toAugment(dialog);
     await userEvent.click(within(dialog).getByTestId("augment-hflip"));
     await userEvent.click(within(dialog).getByTestId("augment-brightness_contrast"));
     // The amount, from 0.20 to 0.30 in two of its 0.05 steps.
     const amount = within(dialog).getByRole("slider", { name: "Amount" });
     amount.focus();
     await userEvent.keyboard("{ArrowRight}{ArrowRight}");
-    await userEvent.click(within(dialog).getByRole("button", { name: "More variants" }));
+    await chooseVariants(dialog, 2);
 
     await userEvent.click(within(dialog).getByTestId("recipe-save"));
 
@@ -1002,14 +1245,13 @@ describe("writing a new recipe", () => {
     expect(screen.queryByTestId("recipe-discard-dialog")).toBeNull();
   });
 
-  it("renders a refused save as prose between Previous and Save, never as its code, until the draft changes", async () => {
+  it("renders a refused save as prose beside the save, never as its code, until the draft changes", async () => {
     baseline();
     on("POST", /\/preprocessing-recipes$/, {
       status: 409,
       body: { code: "PREPROCESSING_RECIPE_NAME_TAKEN", message: "project 1111 already has a recipe named 'yolo-640'" },
     });
     const dialog = await openNew();
-    await toAugment(dialog);
     await userEvent.click(within(dialog).getByTestId("recipe-save"));
 
     const said = (await within(dialog).findByTestId("recipe-save-error")).textContent ?? "";
@@ -1029,10 +1271,447 @@ describe("writing a new recipe", () => {
 
     expect(within(dialog).getByTestId("recipe-targets-error").textContent).toContain("Try again to choose a model");
     expect(within(dialog).queryByTestId("recipe-target")).toBeNull();
-    // The model is optional: the recipe can still be taken to the end and created without one.
-    expect(within(dialog).getByTestId("recipe-next")).toHaveProperty("disabled", false);
-    await toAugment(dialog);
+    // The model is optional: the recipe can still be created without one.
     expect(within(dialog).getByTestId("recipe-save")).toHaveProperty("disabled", false);
+  });
+});
+
+describe("what the recipe makes for the release it was opened from", () => {
+  const SPLIT_RELEASE = { ...RELEASE_ROW, split: { train: 0.5, val: 0.25, test: 0.25, seed: 0, group_by: null } };
+  const PICTURE = {
+    annotations: [],
+    asset_id: ASSET_B,
+    frame_index: null,
+    height: 48,
+    width: 64,
+    image_base64: "iVBORw0KGgo=",
+    media_type: "image/png",
+    original_height: 480,
+    original_width: 640,
+    source_name: null,
+    variant: 0,
+  };
+
+  /** The Dataset page with `v1` split three ways, and a new recipe opened from its export. */
+  async function openFromSplitRelease(): Promise<HTMLElement> {
+    on("GET", /\/releases$/, { status: 200, body: { items: [SPLIT_RELEASE], total: 1 } });
+    on("GET", new RegExp(`/releases/${RELEASE}/assignment$`), { status: 200, body: { train: [ASSET_B, ASSET_A], val: [ASSET_C], test: [ASSET_D] } });
+    baseline();
+    const exported = await openExport();
+    await userEvent.click(within(exported).getByTestId("recipe-new"));
+    const dialog = await screen.findByTestId("recipe-dialog");
+    await within(dialog).findByTestId("recipe-editor");
+    return dialog;
+  }
+
+  const count = (dialog: HTMLElement, row: string): string => within(dialog).getByTestId(`recipe-tally-${row}`).querySelector("dd")?.textContent ?? "";
+  const assessments = (): Request[] => sent.filter((r) => r.method === "POST" && pathOf(r).endsWith("/recipe-assessment"));
+
+  it("counts what the export writes from the server's assessment, for the model it names, and the variants on the training split only", async () => {
+    // The server's answer, as a function of what it was sent: two train, one val, one test, and the variants it was asked for.
+    handlers.push((request) => {
+      if (request.method !== "POST" || !pathOf(request).endsWith("/recipe-assessment")) return undefined;
+      return { status: 200, body: { release_id: RELEASE, target: "yolo11", format: "ultralytics", resolution: [], refusal: null, counts: { source_files: 4, augmented_files: 6, train_images: 8, val_images: 1, test_images: 1, dropped_labels: 0, clipped_labels: 0, augment_dropped_labels: 0, augment_clipped_labels: 0 } } };
+    });
+    const dialog = await openFromSplitRelease();
+    // No model, here or in the export: nothing to count against, and nothing asked.
+    expect((await within(dialog).findByTestId("recipe-tally-no-model")).textContent).toContain("Choose a model");
+    expect(assessments()).toHaveLength(0);
+
+    await chooseTarget(/YOLO11/);
+    await within(dialog).findByTestId("recipe-tally-written", {}, { timeout: 2000 });
+    expect(within(dialog).getByTestId("recipe-tally").textContent).toContain("For v1 · YOLO11");
+    expect(new URL(assessments()[0]!.url).searchParams.get("target")).toBe("yolo11");
+    expect(pathOf(assessments()[0]!)).toBe(`/releases/${RELEASE}/recipe-assessment`);
+    expect(count(dialog, "train")).toBe("2");
+    expect(count(dialog, "added")).toBe("+6");
+    expect(count(dialog, "val")).toBe("1· unchanged");
+    expect(count(dialog, "test")).toBe("1· unchanged");
+    expect(count(dialog, "written")).toBe("10");
+
+    // The draft's own spec is what is sent once it settles.
+    await userEvent.click(within(dialog).getByTestId("augment-hflip"));
+    await chooseVariants(dialog, 3);
+    await waitFor(() => expect(assessments().map(bodyOf).some((body) => body.variants_per_asset === 3 && JSON.stringify(body.steps).includes('"op":"hflip"'))).toBe(true), { timeout: 2000 });
+  });
+
+  it("says the refusal an export of the draft would answer with, in prose, never its code", async () => {
+    on("POST", /\/recipe-assessment$/, {
+      status: 200,
+      body: { release_id: RELEASE, target: "yolo11", format: "ultralytics", resolution: [], counts: null, refusal: { code: "AUGMENTATION_REQUIRES_SPLIT", message: "release v1 has no split" } },
+    });
+    baseline();
+    const exported = await openExport();
+    await userEvent.click(within(exported).getByTestId("recipe-new"));
+    const dialog = await screen.findByTestId("recipe-dialog");
+    await within(dialog).findByTestId("recipe-editor");
+    await chooseTarget(/YOLO11/);
+
+    const said = (await within(dialog).findByTestId("recipe-tally-refused", {}, { timeout: 2000 })).textContent ?? "";
+    expect(said).toContain("published without a split");
+    expect(said).not.toContain("AUGMENTATION_REQUIRES_SPLIT");
+    expect(within(dialog).queryByTestId("recipe-tally-written")).toBeNull();
+  });
+
+  it("previews the release's first training image through the draft, and each variant on its tab", async () => {
+    on("POST", /\/preprocessing-preview$/, { status: 200, body: PICTURE });
+    const dialog = await openFromSplitRelease();
+
+    const image = await within(dialog).findByTestId("recipe-preview-image", {}, { timeout: 2000 });
+    expect(image.querySelector("img")?.getAttribute("src")).toBe("data:image/png;base64,iVBORw0KGgo=");
+    expect(within(dialog).queryByTestId("recipe-stage")).toBeNull();
+    const previews = (): Record<string, unknown>[] => sent.filter((r) => r.method === "POST" && pathOf(r).endsWith("/preprocessing-preview")).map(bodyOf);
+    expect(previews()[0]).toMatchObject({ asset_id: ASSET_B, variant: 0, spec: { steps: [], variants_per_asset: 0 } });
+    // No variants, no tabs: the original is all there is to show.
+    expect(within(dialog).queryByTestId("recipe-preview-tabs")).toBeNull();
+
+    await userEvent.click(within(dialog).getByTestId("augment-hflip"));
+    await chooseVariants(dialog, 2);
+    const tabs = await within(dialog).findByTestId("recipe-preview-tabs", {}, { timeout: 2000 });
+    expect(within(tabs).getAllByRole("radio").map((one) => one.textContent)).toEqual(["Original", "Variant 1", "Variant 2"]);
+    await userEvent.click(within(tabs).getByRole("radio", { name: "Variant 2" }));
+    await waitFor(() => expect(previews().at(-1)).toMatchObject({ asset_id: ASSET_B, variant: 2, spec: { variants_per_asset: 2 } }));
+  });
+
+  it("draws the fit instead when the server refuses the picture, says why quietly, and the save is not held", async () => {
+    on("POST", /\/preprocessing-preview$/, {
+      status: 409,
+      body: { code: "EXPORT_SOURCE_UNREADABLE", message: "asset bytes are gone" },
+    });
+    const dialog = await openFromSplitRelease();
+
+    const said = await within(dialog).findByTestId("recipe-preview-error", {}, { timeout: 2000 });
+    expect(said.textContent).not.toContain("EXPORT_SOURCE_UNREADABLE");
+    expect(said.className).not.toContain("destructive");
+    expect(within(dialog).getByTestId("recipe-stage")).not.toBeNull();
+    expect(within(dialog).queryByTestId("recipe-preview-image")).toBeNull();
+    expect(within(dialog).getByTestId("recipe-save")).toHaveProperty("disabled", false);
+  });
+
+  it("says an unsplit release's count without folds, and asks for no folds", async () => {
+    on("POST", /\/recipe-assessment$/, {
+      status: 200,
+      body: { release_id: RELEASE, target: "yolo11", format: "ultralytics", resolution: [], refusal: null, counts: { source_files: 4, augmented_files: 0, train_images: null, val_images: null, test_images: null, dropped_labels: 1, clipped_labels: 0, augment_dropped_labels: 0, augment_clipped_labels: 0 } },
+    });
+    baseline();
+    const exported = await openExport();
+    await userEvent.click(within(exported).getByTestId("recipe-new"));
+    const dialog = await screen.findByTestId("recipe-dialog");
+    await within(dialog).findByTestId("recipe-editor");
+    await chooseTarget(/YOLO11/);
+
+    expect((await within(dialog).findByTestId("recipe-tally-written", {}, { timeout: 2000 })).querySelector("dd")?.textContent).toBe("4· no split");
+    expect(count(dialog, "dropped")).toBe("1· cut away");
+    expect(within(dialog).queryByTestId("recipe-tally-train")).toBeNull();
+    expect(sent.some((r) => pathOf(r).endsWith("/assignment"))).toBe(false);
+    // Nothing to preview without a training image: the fit is drawn.
+    expect(within(dialog).getByTestId("recipe-stage")).not.toBeNull();
+  });
+
+  it("counts nothing and asks for nothing when opened without a release", async () => {
+    baseline();
+    const dialog = await openNew();
+    await userEvent.click(within(dialog).getByTestId("augment-hflip"));
+
+    expect(within(dialog).queryByTestId("recipe-tally")).toBeNull();
+    expect(within(dialog).getByTestId("recipe-stage")).not.toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(sent.some((r) => pathOf(r).endsWith("/assignment") || pathOf(r).endsWith("/preprocessing-preview") || pathOf(r).endsWith("/recipe-assessment"))).toBe(false);
+  });
+});
+
+describe("the augment rows read the catalog", () => {
+  const ROT90_REFUSED = "rot90 over class 'lane' (polyline): a quarter turn cannot move a polyline.";
+
+  const HFLIP_HELD = "hflip over class 'lane' (polyline): kept, with the loss consented to.";
+
+  /** The resolver's answer for whatever spec is sent: rot90 refused over the lanes, hflip conditional, the rest supported. */
+  function verdictFor(op: string): StepCompatibility {
+    if (op === "rot90") return entry("rot90", "refused", ROT90_REFUSED);
+    if (op === "hflip") return entry("hflip", "conditional", HFLIP_HELD, { reasons: ["loss_requires_consent"] });
+    return entry(op, "supported", `${op}: supported.`, { reasons: [] });
+  }
+
+  function resolver(): void {
+    handlers.push((request) => {
+      if (request.method !== "POST" || !pathOf(request).endsWith("/recipe-assessment")) return undefined;
+      const steps = (JSON.parse(bodies.get(request) ?? "{}") as { steps: { kind: string; op?: string }[] }).steps;
+      const resolution = steps
+        .filter((step) => step.kind === "augment")
+        .map((step) => verdictFor(step.op ?? ""));
+      const refused = resolution.some((one) => one.verdict === "refused");
+      return {
+        status: 200,
+        body: {
+          release_id: RELEASE,
+          target: new URL(request.url).searchParams.get("target"),
+          format: "ultralytics",
+          resolution,
+          counts: refused ? null : { source_files: 4, augmented_files: 0, train_images: null, val_images: null, test_images: null, dropped_labels: 0, clipped_labels: 0, augment_dropped_labels: 0, augment_clipped_labels: 0 },
+          refusal: refused ? { code: "AUGMENTATION_INCOMPATIBLE", message: ROT90_REFUSED } : null,
+        },
+      };
+    });
+  }
+
+  async function openFromRelease(): Promise<HTMLElement> {
+    resolver();
+    baseline();
+    const exported = await openExport();
+    await userEvent.click(within(exported).getByTestId("recipe-new"));
+    const dialog = await screen.findByTestId("recipe-dialog");
+    await within(dialog).findByTestId("recipe-editor");
+    return dialog;
+  }
+
+  /** Dimmed unconditionally: the label primitive's own `peer-disabled:opacity-50` does not count. */
+  const dimmed = (node: HTMLElement): boolean => node.className.split(/\s+/).includes("opacity-50");
+
+  const rows = (dialog: HTMLElement): string[] => [...dialog.querySelectorAll("[data-testid^='augment-row-']")].map((one) => one.getAttribute("data-testid") ?? "");
+
+  it("draws one row per op the catalog lists, in its order, and nothing the catalog leaves out", async () => {
+    on("GET", /\/augmentation-operations$/, { status: 200, body: { items: [CATALOG[2], CATALOG[0]], total: 2 } });
+    baseline();
+    const dialog = await openNew();
+    expect(rows(dialog)).toEqual(["augment-row-rot90", "augment-row-hflip"]);
+    expect(within(dialog).queryByTestId("augment-brightness_contrast")).toBeNull();
+  });
+
+  it("keeps a refused operation on the page, dimmed, with the resolver's sentence, and it cannot be switched on", async () => {
+    const dialog = await openFromRelease();
+    await chooseTarget(/YOLO11/);
+
+    const rotate = within(dialog).getByTestId("augment-row-rot90");
+    await waitFor(() => expect(rotate.getAttribute("data-refused")).toBe("true"), { timeout: 2000 });
+    expect(within(rotate).getByTestId("augment-rot90-reason").textContent).toBe("Can't be used with polyline labels (class 'lane').");
+    expect(dimmed(within(rotate).getByText("Rotate"))).toBe(true);
+    const toggle = within(dialog).getByRole("switch", { name: "Rotate" });
+    expect(toggle).toHaveProperty("disabled", true);
+    // The reason is heard with the switch.
+    expect(document.getElementById(toggle.getAttribute("aria-describedby") ?? "")?.textContent).toContain("Can't be used with polyline labels (class 'lane').");
+    // The info button keeps its colour: what the op is for is still worth knowing.
+    expect(within(rotate).getByTestId("augment-rot90-info").closest(".opacity-50")).toBeNull();
+    // The others are untouched.
+    expect(within(dialog).getByTestId("augment-row-hflip").getAttribute("data-refused")).toBeNull();
+    expect(within(dialog).getByRole("switch", { name: "Flip" })).toHaveProperty("disabled", false);
+    // The verdicts are the probe's: every op asked about at once, for the model chosen.
+    const probe = sent.filter((r) => pathOf(r).endsWith("/recipe-assessment")).map(bodyOf).find((body) => body.variants_per_asset === 1);
+    expect(probe).toEqual(probeSpec(CATALOG));
+  });
+
+  it("draws each verdict the wire carries: refused dimmed with its reason, conditional with a warning, supported plain", async () => {
+    const dialog = await openFromRelease();
+    await chooseTarget(/YOLO11/);
+    const rotate = within(dialog).getByTestId("augment-row-rot90");
+    await waitFor(() => expect(rotate.getAttribute("data-refused")).toBe("true"), { timeout: 2000 });
+    expect(within(rotate).queryByTestId("augment-rot90-note")).toBeNull();
+
+    const flip = within(dialog).getByTestId("augment-row-hflip");
+    expect(flip.getAttribute("data-refused")).toBeNull();
+    expect(within(flip).queryByTestId("augment-hflip-reason")).toBeNull();
+    expect(dimmed(within(flip).getByText("Flip"))).toBe(false);
+    const note = within(flip).getByTestId("augment-hflip-note");
+    expect(warningSaid(note)).toContain("Loses polyline labels (class 'lane'); the export asks first.");
+    const flipSwitch = within(dialog).getByRole("switch", { name: "Flip" });
+    expect(flipSwitch).toHaveProperty("disabled", false);
+    expect(document.getElementById(flipSwitch.getAttribute("aria-describedby") ?? "")?.textContent).toContain("Loses polyline labels (class 'lane'); the export asks first.");
+
+    const brightness = within(dialog).getByTestId("augment-row-brightness_contrast");
+    expect(brightness.getAttribute("data-refused")).toBeNull();
+    expect(within(brightness).queryByTestId("augment-brightness_contrast-reason")).toBeNull();
+    expect(within(brightness).queryByTestId("augment-brightness_contrast-note")).toBeNull();
+    const brightnessSwitch = within(dialog).getByRole("switch", { name: "Brightness" });
+    expect(brightnessSwitch).toHaveProperty("disabled", false);
+    expect(document.getElementById(brightnessSwitch.getAttribute("aria-describedby") ?? "")?.textContent).not.toMatch(/Can't|Loses/);
+  });
+
+  it("keeps a refused operation that is already on switchable off, with its reason, and disables it once off", async () => {
+    const dialog = await openFromRelease();
+    await userEvent.click(within(dialog).getByRole("switch", { name: "Rotate" }));
+    await chooseTarget(/YOLO11/);
+
+    const rotate = within(dialog).getByTestId("augment-row-rot90");
+    await waitFor(() => expect(rotate.getAttribute("data-refused")).toBe("true"), { timeout: 2000 });
+    expect(within(rotate).getByTestId("augment-rot90-reason").textContent).toBe("Can't be used with polyline labels (class 'lane').");
+    const toggle = within(dialog).getByRole("switch", { name: "Rotate" });
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    expect(toggle).toHaveProperty("disabled", false);
+
+    await userEvent.click(toggle);
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    expect(toggle).toHaveProperty("disabled", true);
+    expect(rotate.getAttribute("data-refused")).toBe("true");
+  });
+
+  it("asks again when the model changes, and asks for nothing without one", async () => {
+    const dialog = await openFromRelease();
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(sent.some((r) => pathOf(r).endsWith("/recipe-assessment"))).toBe(false);
+    expect(within(dialog).getByTestId("augment-row-rot90").getAttribute("data-refused")).toBeNull();
+
+    await chooseTarget(/YOLO11/);
+    await waitFor(() => expect(within(dialog).getByTestId("augment-row-rot90").getAttribute("data-refused")).toBe("true"), { timeout: 2000 });
+    await chooseTarget(/Wide/);
+    const targets = (): (string | null)[] => sent.filter((r) => pathOf(r).endsWith("/recipe-assessment")).map((r) => new URL(r.url).searchParams.get("target"));
+    await waitFor(() => expect(targets()).toContain("wide"), { timeout: 2000 });
+    expect(targets()).toContain("yolo11");
+  });
+
+  it("judges the release for the export's model while the recipe names none", async () => {
+    resolver();
+    baseline();
+    const exported = await openExport();
+    await userEvent.click(within(exported).getByTestId("export-target"));
+    await userEvent.click(await screen.findByRole("option", { name: /Wide/ }));
+    await userEvent.click(within(exported).getByTestId("recipe-new"));
+    const dialog = await screen.findByTestId("recipe-dialog");
+    await within(dialog).findByTestId("recipe-editor");
+    expect(within(dialog).getByTestId("recipe-target").textContent?.trim()).toBe("Any model");
+
+    await waitFor(() => expect(within(dialog).getByTestId("recipe-tally").textContent).toContain("For v1 · Wide"), { timeout: 2000 });
+    expect(sent.filter((r) => pathOf(r).endsWith("/recipe-assessment")).every((r) => new URL(r.url).searchParams.get("target") === "wide")).toBe(true);
+  });
+
+  it("draws each parameter its version declares — a slider for a bounded number, a field for an open one, a switch for a flag — and hides an inert one", async () => {
+    on("GET", /\/augmentation-operations$/, { status: 200, body: { items: CATALOG_V2, total: CATALOG_V2.length } });
+    on("POST", /\/preprocessing-recipes$/, { status: 201, body: recipeRow("v2", PLAIN) });
+    baseline();
+    const dialog = await openNew();
+    await userEvent.click(within(dialog).getByTestId("augment-brightness_contrast"));
+
+    const params = await within(dialog).findByTestId("recipe-brightness_contrast-params");
+    const gamma = within(params).getByRole("slider", { name: "Gamma" });
+    expect(gamma.getAttribute("aria-valuemin")).toBe("0.5");
+    expect(gamma.getAttribute("aria-valuemax")).toBe("2");
+    expect(gamma.getAttribute("aria-valuenow")).toBe("1");
+    expect(within(params).getByRole("switch", { name: "Per channel" }).getAttribute("aria-checked")).toBe("false");
+    const offset = within(params).getByRole("textbox", { name: "Seed offset" });
+    expect(offset).toHaveProperty("value", "0");
+    expect(within(params).queryByText("Unused")).toBeNull();
+
+    // Out of the declared range holds the save, and says the rule.
+    await userEvent.clear(offset);
+    await userEvent.type(offset, "-1");
+    expect(within(dialog).getByTestId("recipe-problem").textContent).toBe("Seed offset is a whole number of at least 0.");
+    expect(offset.getAttribute("aria-invalid")).toBe("true");
+    expect(within(dialog).getByTestId("recipe-save")).toHaveProperty("disabled", true);
+    await userEvent.clear(offset);
+    await userEvent.type(offset, "2");
+    await userEvent.click(within(params).getByRole("switch", { name: "Per channel" }));
+    gamma.focus();
+    await userEvent.keyboard("{ArrowRight}");
+
+    const name = within(dialog).getByTestId("recipe-name");
+    await userEvent.clear(name);
+    await userEvent.type(name, "v2");
+    await userEvent.click(within(dialog).getByTestId("recipe-save"));
+    await within(dialog).findByTestId("recipe-saved");
+    const step = (bodyOf(sent.find((r) => r.method === "POST" && pathOf(r).endsWith("/preprocessing-recipes")) as Request).spec as RecipeSpec).steps.find((one) => one.kind === "augment");
+    expect(step).toEqual({ kind: "augment", op: "brightness_contrast", amount: 0.2, version: 2, params: { seed_offset: 2, per_channel: true, gamma: 1.1 } });
+  });
+
+  it("offers the spatial ops in their own words, and rotate's angle as a slider bounded by the catalog", async () => {
+    const MAX_DEGREES: AugmentParameter = { name: "max_degrees", kind: "float", default: 15, minimum: 0.01, maximum: 45, exclusive_minimum: false, inert: false, description: "Each variant turns by up to this angle." };
+    const spatial = [
+      ...CATALOG,
+      operation("vflip", { semantics: "mirrors" }),
+      operation("rotate", { semantics: "reorients", loss: "lossy", parameters: [INERT_AMOUNT, MAX_DEGREES] }),
+    ];
+    on("GET", /\/augmentation-operations$/, { status: 200, body: { items: spatial, total: spatial.length } });
+    on("POST", /\/preprocessing-recipes$/, { status: 201, body: recipeRow("tilted", PLAIN) });
+    baseline();
+    const dialog = await openNew();
+
+    expect(rows(dialog)).toEqual(["augment-row-hflip", "augment-row-brightness_contrast", "augment-row-rot90", "augment-row-vflip", "augment-row-rotate"]);
+    expect(dialog.querySelector("#augment-vflip-detail")?.textContent?.trim()).toBe("Mirrors top to bottom. Its labels are mirrored with it.");
+    expect(dialog.querySelector("#augment-rotate-detail")?.textContent).toContain("Labels the frame's edge cuts are trimmed or dropped");
+    await userEvent.click(within(dialog).getByRole("switch", { name: "Upside down" }));
+    await userEvent.click(within(dialog).getByRole("switch", { name: "Tilt" }));
+
+    const params = await within(dialog).findByTestId("recipe-rotate-params");
+    const angle = within(params).getByRole("slider");
+    expect(angle.getAttribute("aria-valuemax")).toBe("45");
+    expect(angle.getAttribute("aria-valuenow")).toBe("15");
+    angle.focus();
+    await userEvent.keyboard("{ArrowRight}");
+
+    const name = within(dialog).getByTestId("recipe-name");
+    await userEvent.clear(name);
+    await userEvent.type(name, "tilted");
+    await userEvent.click(within(dialog).getByTestId("recipe-save"));
+    await within(dialog).findByTestId("recipe-saved");
+    const steps = (bodyOf(sent.find((r) => r.method === "POST" && pathOf(r).endsWith("/preprocessing-recipes")) as Request).spec as RecipeSpec).steps.filter((one) => one.kind === "augment");
+    expect(steps.map((one) => (one.kind === "augment" ? one.op : null))).toEqual(["vflip", "rotate"]);
+    const rotate = steps.find((one) => one.kind === "augment" && one.op === "rotate");
+    expect(rotate?.kind === "augment" ? rotate.params?.max_degrees : undefined).toBeGreaterThan(15);
+  });
+
+  it("opens a stored recipe's version and params as they are, saves nothing unchanged, and sends them back with an edit", async () => {
+    const stored: RecipeSpec = {
+      target: "yolo11",
+      steps: [
+        { kind: "augment", op: "rot90", amount: 0.35, version: 1, params: {} },
+        { kind: "augment", op: "brightness_contrast", amount: 0.1, version: 2, params: { gamma: 1.5 } },
+      ],
+      variants_per_asset: 2,
+    };
+    on("GET", /\/augmentation-operations$/, { status: 200, body: { items: CATALOG_V2, total: CATALOG_V2.length } });
+    on("PUT", /\/preprocessing-recipes\/v2$/, { status: 200, body: recipeRow("v2", { ...stored, variants_per_asset: 3 }) });
+    baseline([recipeRow("v2", stored)]);
+    const dialog = await openStored("v2");
+
+    const gamma = within(within(dialog).getByTestId("recipe-brightness_contrast-params")).getByRole("slider", { name: "Gamma" });
+    expect(gamma.getAttribute("aria-valuenow")).toBe("1.5");
+    expect(within(dialog).getByTestId("augment-brightness_contrast-amount-value").textContent).toBe("±10%");
+    // Opened and untouched: nothing to save.
+    expect(within(dialog).getByTestId("recipe-save")).toHaveProperty("disabled", true);
+
+    await chooseVariants(dialog, 3);
+    await userEvent.click(within(dialog).getByTestId("recipe-save"));
+    await within(dialog).findByTestId("recipe-saved");
+    expect(bodyOf(sent.find((r) => r.method === "PUT") as Request)).toEqual({ name: "v2", spec: { ...stored, variants_per_asset: 3 } });
+  });
+
+  it("says why the augmentations cannot be listed, and a stored recipe keeps the ones it has", async () => {
+    on("GET", /\/augmentation-operations$/, { status: 503, body: { code: "WORKSPACE_BUSY", message: "Busy." } });
+    on("PUT", /\/preprocessing-recipes\/yolo-640$/, { status: 200, body: recipeRow("yolo-640", { ...LETTERBOX, variants_per_asset: 3 }) });
+    baseline([recipeRow("yolo-640", LETTERBOX)]);
+    const dialog = await openStored("yolo-640");
+
+    const said = within(dialog).getByTestId("recipe-operations-error").textContent ?? "";
+    expect(said).toContain("busy");
+    expect(said).not.toContain("WORKSPACE_BUSY");
+    await chooseVariants(dialog, 3);
+    await userEvent.click(within(dialog).getByTestId("recipe-save"));
+    await within(dialog).findByTestId("recipe-saved");
+    expect(bodyOf(sent.find((r) => r.method === "PUT") as Request)).toEqual({ name: "yolo-640", spec: { ...LETTERBOX, variants_per_asset: 3 } });
+  });
+});
+
+/** The augment rows over a catalog handed in directly: what an op this build has no words for looks like. */
+function Rows({ operations }: { readonly operations: readonly AugmentOperation[] }): JSX.Element {
+  const flow = useRecipeFlow([], operations, null, undefined);
+  return <AugmentFields flow={flow} verdicts={new Map()} />;
+}
+
+describe("an op this build has no words for", () => {
+  const ELASTIC = operation("elastic" as AugmentOp, { family: "spatial", semantics: "reorients", parameters: [INERT_AMOUNT] });
+
+  it("is named by its id and described by what the catalog declares", () => {
+    expect(opWords("elastic", ELASTIC)).toEqual({ label: "elastic", title: "Moves pixels", body: "Its labels turn with it.", known: false });
+    expect(opWords("hflip", CATALOG[0]).label).toBe("Flip");
+  });
+
+  it("still gets a row and a switch that works, without a drawing it does not have", async () => {
+    renderWithData(<Rows operations={[...CATALOG, ELASTIC]} />);
+    const row = await screen.findByTestId("augment-row-elastic");
+    expect(within(row).getByRole("switch", { name: "elastic" })).toHaveProperty("disabled", false);
+    await userEvent.hover(within(row).getByTestId("augment-elastic-info"));
+    const card = await screen.findByRole("tooltip");
+    expect(card.textContent).toContain("Its labels turn with it.");
+    expect(card.querySelector("svg[data-op]")).toBeNull();
+    await userEvent.click(within(row).getByRole("switch", { name: "elastic" }));
+    expect(within(row).getByRole("switch", { name: "elastic" }).getAttribute("aria-checked")).toBe("true");
   });
 });
 
@@ -1041,12 +1720,11 @@ describe("editing a stored recipe", () => {
     baseline([recipeRow("yolo-640", LETTERBOX)]);
     on("PUT", /\/preprocessing-recipes\/yolo-640$/, { status: 200, body: recipeRow("yolo-640", { ...LETTERBOX, variants_per_asset: 3 }) });
     const dialog = await openStored("yolo-640");
-    await toAugment(dialog);
 
     // Nothing changed yet, so Save changes has nothing to save.
     expect(within(dialog).getByTestId("recipe-save").textContent).toContain("Save changes");
     expect(within(dialog).getByTestId("recipe-save")).toHaveProperty("disabled", true);
-    await userEvent.click(within(dialog).getByRole("button", { name: "More variants" }));
+    await chooseVariants(dialog, 3);
     expect(within(dialog).getByTestId("recipe-save")).toHaveProperty("disabled", false);
     await userEvent.click(within(dialog).getByTestId("recipe-save"));
 
@@ -1064,7 +1742,6 @@ describe("editing a stored recipe", () => {
   it("asks before closing a changed recipe, and Discard closes without a request", async () => {
     baseline([recipeRow("yolo-640", LETTERBOX)]);
     const dialog = await openStored("yolo-640");
-    await toResize(dialog);
     const width = within(dialog).getByTestId("resize-width");
     await userEvent.clear(width);
     await userEvent.type(width, "320");

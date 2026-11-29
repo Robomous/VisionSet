@@ -185,7 +185,10 @@ export type {
   VisionSetBrowserInferenceRuntime,
 } from "./inference/browserPort.js";
 export {
+  useServerDetectionExecutor,
   useServerSuggestionExecutor,
+  type DetectionExecutor,
+  type DetectionRequest,
   type SuggestionExecutor,
   type SuggestionRequest,
 } from "./inference/suggestionExecutor.js";
@@ -224,6 +227,18 @@ export {
 } from "./screens/SchemaEditor.js";
 export { AddImagesDialog, type AddImagesDialogProps } from "./screens/addImages/AddImagesDialog.js";
 export { HomeScreen, type HomeScreenProps } from "./screens/HomeScreen";
+export { SettingsScreen, type SettingsScreenProps } from "./screens/SettingsScreen.js";
+export {
+  DEFAULT_SETTINGS_SECTION,
+  isProjectSettingsPage,
+  isSettingsSection,
+  SETTINGS_NAV_GROUPS,
+  SETTINGS_SECTIONS,
+  type ProjectSettingsPage,
+  type SettingsNavGroup,
+  type SettingsPage,
+  type SettingsSection,
+} from "./screens/settingsSections.js";
 export { ApproveDialog, BatchProgressBar } from "./screens/BatchLifecycle.js";
 export { PromoteButton, type PromoteButtonProps } from "./screens/PromoteButton.js";
 export { defaultCorrectionName, promotionSummary } from "./screens/batchWords.js";
@@ -376,6 +391,8 @@ export {
   inferenceKeys,
   isLive,
   usableConnection,
+  usableDetectConnection,
+  DETECT_CAPABILITY,
   useConnections,
   useCreateConnection,
   useDeleteConnection,
@@ -390,6 +407,8 @@ export {
   type ConnectionType,
   type DownloadSizeOut,
   type SuggestBlocker,
+  type DetectBlocker,
+  type DetectionOut,
   type SuggestInput,
   type SuggestionOut,
   type SuggestedRegion,
@@ -403,13 +422,14 @@ export {
   useOfferedGeometries,
   useProject,
   useProjects,
-  useRenameProject,
   useSchemaVersions,
+  useUpdateProject,
   type AttributeBody,
   type GeometryType,
   type LabelClassBody,
   type OfferedGeometries,
   type Project,
+  type ProjectChanges,
   type ProjectPage,
   type SchemaVersion,
   type SchemaVersionPage,
@@ -481,7 +501,6 @@ export {
   type RecipeEditorHandle,
 } from "./screens/dataset/recipe/RecipeDialog.js";
 export {
-  AUGMENT_OPS,
   applyTargetHints,
   canonicalSpec,
   describeRecipeSpec,
@@ -501,10 +520,16 @@ export {
   recipeKeys,
   useCreatePreprocessingRecipe,
   useDeletePreprocessingRecipe,
+  useAugmentationOperations,
   usePreprocessingPreview,
   usePreprocessingRecipes,
+  useRecipeAssessment,
   useReleaseAssignment,
   useUpdatePreprocessingRecipe,
+  type AugmentOperation,
+  type AugmentParameter,
+  type RecipeAssessment,
+  type StepCompatibility,
   type PreprocessingPreview,
   type PreprocessingRecipe,
   type PreprocessingRecipePage,

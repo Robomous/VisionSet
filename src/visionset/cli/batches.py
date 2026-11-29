@@ -58,6 +58,7 @@ from visionset.inference import (
     pre_label_recorded,
     shapes_prose,
 )
+from visionset.jobs.inline import Surface, pre_label_observer
 from visionset.kernel import VisionSetError
 from visionset.kernel.domain import (
     IMPLEMENTED_GEOMETRIES,
@@ -93,8 +94,7 @@ GeometryOption = Annotated[
         "--geometry",
         help="Write only this shape of what the model answers; repeat for several. Omit for "
         "every shape the model produces. A shape the model does not produce is refused. "
-        f"Only {', '.join(sorted(g.value for g in IMPLEMENTED_GEOMETRIES))} exist today; "
-        "the other values name planned shapes.",
+        f"Implemented: {', '.join(sorted(g.value for g in IMPLEMENTED_GEOMETRIES))}.",
     ),
 ]
 """Which of the model's shapes a pre-label run writes. Shared by both launches.
@@ -259,6 +259,7 @@ def batch_assets(
                         progress=one.progress,
                         batch_state=found.state,
                         summary=one.summary,
+                        observed=one.observed,
                     )
                     for one in placed
                 ],
@@ -406,6 +407,7 @@ def batch_pre_label(
         BatchService(service).require_pre_labelable(batch)
         geometries = geometry_selection(geometry)
         items: list[tuple[UUID, PreLabelOutcome]] = []
+        observer = pre_label_observer(Surface.CLI)
         for job in open_jobs_of(service, batch):
             note(f"Job {job.id}:")
             outcome = pre_label_recorded(
@@ -417,6 +419,7 @@ def batch_pre_label(
                 geometries=geometries,
                 on_plan=announce_plan if not items else None,
                 on_progress=lambda done, total: note(f"Pre-labeling {done}/{total} asset(s)."),
+                observer=observer,
             )
             items.append((job.id, outcome))
     if not items:
@@ -438,9 +441,14 @@ def batch_pre_label(
             if outcome.annotations_replaced
             else ""
         )
+        protected = (
+            f", passed over {outcome.assets_protected} frame(s) confirmed in another batch"
+            if outcome.assets_protected
+            else ""
+        )
         note(
             f"Pre-labeled {outcome.assets_labeled} asset(s), "
-            f"wrote {outcome.annotations_written} annotation(s){replaced}."
+            f"wrote {outcome.annotations_written} annotation(s){replaced}{protected}."
         )
     typer.echo(str(written))
 

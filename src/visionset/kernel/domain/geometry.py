@@ -11,9 +11,7 @@ Adding a geometry (keypoints, mask, the 3D variants) means defining a model whos
 ``type`` is the matching ``GeometryType`` member and appending it to the
 ``Geometry`` union. Nothing about the discriminator changes shape and no existing
 payload stops parsing, because geometry rides in the annotation's JSON column and
-needs no migration. ``GeometryType`` names eight geometries; six are implemented
-here — the rest are roadmap, and a payload naming one is rejected until its model
-exists.
+needs no migration. ``GeometryType`` names nine geometries, and every one is implemented here.
 """
 
 from __future__ import annotations
@@ -21,7 +19,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import IntEnum
-from math import isfinite, pi
+from math import atan2, cos, hypot, isfinite, pi, remainder, sin
 from typing import TYPE_CHECKING, Annotated, Any, Final, Literal, assert_never, get_args
 
 from pydantic import (
@@ -30,11 +28,21 @@ from pydantic import (
     ConfigDict,
     Field,
     ValidationError,
+    ValidationInfo,
     model_validator,
 )
 from pydantic.json_schema import JsonDict
 from pydantic_core import PydanticCustomError
 
+from visionset.kernel.domain.rle import (
+    MAX_MASK_COUNTS_LENGTH,
+    MAX_MASK_SIDE,
+    MaskEncodingError,
+    decode_counts,
+    encode_counts,
+    runs_area,
+    runs_bounds,
+)
 from visionset.kernel.domain.schema import GeometryType
 
 
@@ -109,8 +117,8 @@ def check_vertex_visibility(
 ) -> None:
     """Refuse a per-vertex visibility that does not name exactly one state per point.
 
-    Shared rather than inlined, so the next geometry with ordered vertices
-    (keypoints, a 3D polyline) holds the same rule instead of a second spelling of it.
+    Shared rather than inlined, so every geometry with ordered vertices (a
+    polyline, a 3D polyline, keypoints) holds the same rule.
     """
     if visibility is not None and len(visibility) != len(points):
         message = (
@@ -148,6 +156,161 @@ class BboxGeometry(BaseModel):
     y: float
     width: float = Field(gt=0.0)
     height: float = Field(gt=0.0)
+
+
+class ObbGeometry(BaseModel):
+    """A rotated rectangle in pixels: a centre, a size and an angle.
+
+    ``cx`` and ``cy`` are the rectangle's centre, ``width`` and ``height`` its
+    side lengths, every one in the asset's pixel frame (x right, y down), and
+    ``angle`` the direction of the width side in radians: the width side runs
+    along ``(cos angle, sin angle)`` and the height side along
+    ``(-sin angle, cos angle)``, so a positive angle turns clockwise on screen.
+    ``width`` and ``height`` must be strictly positive and every value finite.
+
+    One rectangle has many spellings — adding ``pi`` to the angle, or swapping
+    the sides and adding ``pi/2``, draws the same pixels — so every value is
+    stored in one canonical form, applied on construction:
+
+    1. when ``width < height`` the sides swap and ``angle`` gains ``pi/2``, so
+       ``width >= height`` always;
+    2. ``angle`` is reduced modulo ``pi`` into ``[-pi/2, pi/2)``;
+    3. a square (``width == height``) reduces it further, modulo ``pi/2``
+       into ``[-pi/4, pi/4)``;
+    4. a negative zero angle is stored as ``0.0``.
+
+    Equivalent spellings therefore serialize to the same bytes up to the
+    rounding of the reduction itself, and a canonical value is a fixed point.
+    :func:`obb_corners` gives the four corners, which are the rectangle exactly.
+
+    A sibling of :class:`BboxGeometry`, never a subclass: an axis-aligned box
+    is a different claim, and no ``case BboxGeometry()`` may reach this by
+    inheritance. Reducing one to an axis-aligned box always loses the angle.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
+
+    type: Literal[GeometryType.OBB] = GeometryType.OBB
+    cx: float
+    cy: float
+    width: float = Field(gt=0.0)
+    height: float = Field(gt=0.0)
+    angle: float
+
+    @model_validator(mode="after")
+    def _canonical(self) -> ObbGeometry:
+        width, height, angle = canonical_obb(self.width, self.height, self.angle)
+        corners = _corners_of(self.cx, self.cy, width, height, angle)
+        if not all(isfinite(value) for corner in corners for value in corner):
+            raise ValueError("the rectangle's corners are not finite; its size or centre overflows")
+        # Frozen, so the canonical values replace the sent ones in place.
+        object.__setattr__(self, "width", width)
+        object.__setattr__(self, "height", height)
+        object.__setattr__(self, "angle", angle)
+        return self
+
+
+def _reduced(angle: float, period: float) -> float:
+    # math.remainder is exact, so a value already in range is returned unchanged.
+    reduced = remainder(angle, period)
+    if reduced >= period / 2:
+        reduced -= period
+    return reduced + 0.0
+
+
+def canonical_obb(width: float, height: float, angle: float) -> tuple[float, float, float]:
+    """``(width, height, angle)`` in :class:`ObbGeometry`'s canonical form."""
+    if width < height:
+        width, height, angle = height, width, angle + pi / 2
+    angle = _reduced(angle, pi)
+    if width == height:
+        angle = _reduced(angle, pi / 2)
+    return width, height, angle
+
+
+def _corners_of(
+    cx: float, cy: float, width: float, height: float, angle: float
+) -> tuple[tuple[float, float], tuple[float, float], tuple[float, float], tuple[float, float]]:
+    ux, uy = cos(angle) * width / 2, sin(angle) * width / 2
+    vx, vy = -sin(angle) * height / 2, cos(angle) * height / 2
+    return (
+        (cx - ux - vx, cy - uy - vy),
+        (cx + ux - vx, cy + uy - vy),
+        (cx + ux + vx, cy + uy + vy),
+        (cx - ux + vx, cy - uy + vy),
+    )
+
+
+def obb_corners(
+    geometry: ObbGeometry,
+) -> tuple[tuple[float, float], tuple[float, float], tuple[float, float], tuple[float, float]]:
+    """The rectangle's four corners, the exact polygon it covers.
+
+    In order from ``centre - width/2 - height/2`` along the width side, then
+    the height side: at ``angle == 0`` that is top-left, top-right,
+    bottom-right, bottom-left — a bounding box's ring order.
+    """
+    return _corners_of(geometry.cx, geometry.cy, geometry.width, geometry.height, geometry.angle)
+
+
+def obb_polygon(geometry: ObbGeometry) -> PolygonGeometry:
+    """The rectangle as a four-vertex polygon: the same pixels, nothing lost."""
+    return PolygonGeometry(points=list(obb_corners(geometry)))
+
+
+def obb_enclosing_box(geometry: ObbGeometry) -> BboxGeometry:
+    """The smallest axis-aligned box holding the rectangle.
+
+    Lossy whenever the angle is not a multiple of ``pi/2``: the box covers
+    pixels the rectangle does not and says nothing about its orientation. Only
+    a writer declaring ``obb`` in ``degraded_geometries`` may call it.
+    """
+    xs = [x for x, _ in obb_corners(geometry)]
+    ys = [y for _, y in obb_corners(geometry)]
+    return BboxGeometry(x=min(xs), y=min(ys), width=max(xs) - min(xs), height=max(ys) - min(ys))
+
+
+OBB_CORNER_TOLERANCE: Final = 1e-6
+"""How far four corners may stray from a rectangle, relative to its longest side."""
+
+
+def obb_from_corners(
+    points: Sequence[tuple[float, float]], *, tolerance: float = OBB_CORNER_TOLERANCE
+) -> ObbGeometry:
+    """The rectangle four ordered corners describe, or a ``ValueError`` saying why not.
+
+    The corners go round the rectangle in either direction from any start.
+    Opposite sides must agree in length and adjacent sides meet at a right
+    angle, each within ``tolerance`` times the longest side; the width side
+    is the one from the first corner to the second, before normalization.
+    Fewer or more than four points, a nonfinite coordinate, a zero-area
+    rectangle and a quadrilateral that is not a rectangle are each refused.
+    """
+    if len(points) != 4:
+        raise ValueError(f"a rotated box has exactly 4 corners, not {len(points)}")
+    if not all(isfinite(value) for point in points for value in point):
+        raise ValueError("a rotated box's corners must be finite")
+    p0, p1, p2, p3 = points
+    sides = [
+        (p1[0] - p0[0], p1[1] - p0[1]),
+        (p2[0] - p1[0], p2[1] - p1[1]),
+        (p3[0] - p2[0], p3[1] - p2[1]),
+        (p0[0] - p3[0], p0[1] - p3[1]),
+    ]
+    lengths = [hypot(dx, dy) for dx, dy in sides]
+    scale = max(lengths)
+    if scale == 0.0 or min(lengths) <= tolerance * scale:
+        raise ValueError("a rotated box's corners must enclose a nonzero area")
+    allowance = tolerance * scale
+    for first, second in ((sides[0], sides[2]), (sides[1], sides[3])):
+        if hypot(first[0] + second[0], first[1] + second[1]) > allowance:
+            raise ValueError("the corners are not a rectangle: opposite sides differ")
+    (ax, ay), (bx, by) = sides[0], sides[1]
+    if abs(ax * bx + ay * by) / lengths[1] > allowance:
+        raise ValueError("the corners are not a rectangle: adjacent sides are not perpendicular")
+    cx = (p0[0] + p1[0] + p2[0] + p3[0]) / 4
+    cy = (p0[1] + p1[1] + p2[1] + p3[1]) / 4
+    return ObbGeometry(cx=cx, cy=cy, width=lengths[0], height=lengths[1], angle=atan2(ay, ax))
 
 
 class PolygonGeometry(BaseModel):
@@ -255,6 +418,38 @@ class Polyline3DGeometry(BaseModel):
         return self
 
 
+class KeypointsGeometry(BaseModel):
+    """An ordered set of at least one ``(x, y)`` keypoint in pixels.
+
+    **The position in the list is the keypoint's identity.** When the class
+    declares a :class:`~visionset.kernel.domain.schema.KeypointSpec`, point ``i``
+    is the keypoint the spec names at ``i`` and the count must equal the spec's;
+    that rule needs the schema, so the annotation writer checks it. Nothing ever
+    sorts, deduplicates or truncates the list: two keypoints may share a pixel.
+
+    Coordinates are finite. ``visibility`` is the polyline's optional
+    :class:`VertexVisibility` field under the same validator, one state per
+    point, so an unlabeled keypoint keeps its slot and says so with ``0``.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
+
+    type: Literal[GeometryType.KEYPOINTS] = GeometryType.KEYPOINTS
+    points: list[tuple[float, float]] = Field(min_length=1)
+    visibility: VertexVisibilities = optional_visibility_field()
+
+    @model_validator(mode="after")
+    def _aligned(self) -> KeypointsGeometry:
+        check_vertex_visibility(self.visibility, self.points)
+        return self
+
+    def through(self, points: list[tuple[float, float]]) -> KeypointsGeometry:
+        """The same keypoints moved onto ``points``, their visibility carried in order."""
+        if self.visibility is None:
+            return KeypointsGeometry(points=points)
+        return KeypointsGeometry(points=points, visibility=self.visibility)
+
+
 class Cuboid3DGeometry(BaseModel):
     """A box in its asset's sensor frame: a center, a size and a yaw, in metres.
 
@@ -289,6 +484,103 @@ class Cuboid3DGeometry(BaseModel):
     yaw: float = Field(ge=-pi, le=pi)
 
 
+class MaskGeometry(BaseModel):
+    """A binary pixel mask over the whole asset, run-length encoded inline.
+
+    ``size`` is ``(height, width)`` in pixels — COCO's order — and must equal
+    the asset's pixel dimensions, so a mask has no origin or scale of its own:
+    pixel ``(x, y)`` of the mask is pixel ``(x, y)`` of the asset. Each side is
+    between 1 and :data:`~visionset.kernel.domain.rle.MAX_MASK_SIDE` and the
+    area at most :data:`~visionset.kernel.domain.rle.MAX_MASK_PIXELS`.
+
+    ``counts`` is COCO's compressed RLE string, its canonical form at most
+    :data:`~visionset.kernel.domain.rle.MAX_MASK_COUNTS_LENGTH` characters,
+    over the pixels in column-major order, first run background, ``1`` foreground; see
+    :mod:`~visionset.kernel.domain.rle`. It is validated against ``size`` on
+    construction — the runs must sum to exactly ``height * width`` — and
+    re-encoded canonically, so equal masks always carry equal ``counts`` and a
+    read may spell a mask differently from a non-canonical write. An all
+    background mask is valid, and holes and disconnected regions are simply
+    pixels: nothing about a mask's topology is lost.
+
+    One mask is one annotation of one class. A semantic class-id map becomes
+    one mask per class present; see
+    :func:`~visionset.kernel.domain.raster_mask.split_class_map`.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    type: Literal[GeometryType.MASK] = GeometryType.MASK
+    size: tuple[
+        Annotated[int, Field(strict=True, ge=1, le=MAX_MASK_SIDE)],
+        Annotated[int, Field(strict=True, ge=1, le=MAX_MASK_SIDE)],
+    ]
+    counts: str = Field(min_length=1, max_length=MAX_MASK_COUNTS_LENGTH)
+
+    @model_validator(mode="after")
+    def _canonical(self, info: ValidationInfo) -> MaskGeometry:
+        # An after-validator reruns on an instance passed to another model's
+        # field, so a mask remembers the size and counts it already proved
+        # canonical. The key lives in ``__dict__`` outside the fields: equality,
+        # hashing and dumps never see it.
+        proved = self.__dict__.get(_PROVED_CANONICAL)
+        if proved is not None and proved[0] == self.size and proved[1] is self.counts:
+            return self
+        if not (info.context and info.context.get(STORED_CANONICAL)):
+            height, width = self.size
+            canonical = encode_counts(decode_counts(self.counts, height, width))
+            # Merging zero-length runs can lengthen the string; a stored mask must reload.
+            if len(canonical) > MAX_MASK_COUNTS_LENGTH:
+                raise MaskEncodingError(
+                    f"the canonical counts of this mask are {len(canonical)} characters, over "
+                    f"the {MAX_MASK_COUNTS_LENGTH}-character limit"
+                )
+            if canonical != self.counts:
+                object.__setattr__(self, "counts", canonical)
+        self.__dict__[_PROVED_CANONICAL] = (self.size, self.counts)
+        return self
+
+
+_PROVED_CANONICAL: Final = "__visionset_proved_canonical__"
+
+STORED_CANONICAL: Final = "visionset.stored_canonical"
+"""Validation-context key for geometry read back from the kernel's own store.
+
+Only the store adapter passes it: every mask it holds was canonicalised on the
+way in, so the read skips the decode and keeps the field checks.
+"""
+
+
+def mask_runs(geometry: MaskGeometry) -> tuple[int, ...]:
+    """The mask's canonical runs, column-major, first run background."""
+    height, width = geometry.size
+    return decode_counts(geometry.counts, height, width)
+
+
+def mask_area(geometry: MaskGeometry) -> int:
+    """How many foreground pixels the mask holds."""
+    return runs_area(mask_runs(geometry))
+
+
+def mask_enclosing_box(geometry: MaskGeometry) -> BboxGeometry | None:
+    """The smallest pixel-aligned box holding every foreground pixel; ``None`` when empty.
+
+    Lossy: the box says nothing about which pixels inside it are foreground.
+    """
+    bounds = runs_bounds(mask_runs(geometry), geometry.size[0])
+    if bounds is None:
+        return None
+    x0, y0, x1, y1 = bounds
+    return BboxGeometry(x=float(x0), y=float(y0), width=float(x1 - x0), height=float(y1 - y0))
+
+
+def mask_fits_asset(geometry: MaskGeometry, *, width: int | None, height: int | None) -> bool:
+    """Whether the mask's size is the asset's; an asset with no recorded size admits any."""
+    if width is None or height is None:
+        return True
+    return geometry.size == (height, width)
+
+
 class ClassificationGeometry(BaseModel):
     """A whole-asset tag: the annotation carries a class but no coordinates.
 
@@ -304,18 +596,22 @@ class ClassificationGeometry(BaseModel):
 
 Geometry = Annotated[
     BboxGeometry
+    | ObbGeometry
     | PolygonGeometry
     | PolylineGeometry
+    | KeypointsGeometry
     | Polyline3DGeometry
     | Cuboid3DGeometry
+    | MaskGeometry
     | ClassificationGeometry,
     Field(discriminator="type"),
 ]
 """Every geometry an Annotation can carry.
 
 Coordinates are ALWAYS floats in the asset's native reference frame — pixels for
-a 2D variant; metres for a 3D variant, in the camera's sensor frame on an image and
-in the source's declared frame on a point-cloud scan — and are NEVER normalized.
+a 2D variant, and a mask's pixel grid is the asset's own; metres for a 3D variant,
+in the camera's sensor frame on an image and in the source's declared frame on a
+point-cloud scan — and are NEVER normalized.
 Normalization to a [0, 1] range, or to any other convention a format demands, is the
 exporter's concern and happens at the boundary, never in the domain.
 """
@@ -340,16 +636,23 @@ class _Frame:
 
 
 def geometry_intersects_asset(geometry: Geometry, *, width: int | None, height: int | None) -> bool:
+    """Whether the geometry lands on the asset's frame; a mask's size must be the frame's."""
     if width is None or height is None or not _coordinates_are_finite(geometry):
         return True
     frame = _Frame(width=float(width), height=float(height))
     match geometry:
         case ClassificationGeometry() | Polyline3DGeometry() | Cuboid3DGeometry():
             return True
+        case MaskGeometry():
+            return mask_fits_asset(geometry, width=width, height=height)
         case BboxGeometry():
             return _bbox_intersects_frame(geometry, frame)
+        case ObbGeometry():
+            return _path_intersects_frame(list(obb_corners(geometry)), frame, closed=True)
         case PolylineGeometry():
             return _path_intersects_frame(geometry.points, frame, closed=False)
+        case KeypointsGeometry():
+            return any(_point_is_in_frame(point, frame) for point in geometry.points)
         case PolygonGeometry():
             return _path_intersects_frame(geometry.points, frame, closed=True)
         case _:
@@ -358,14 +661,25 @@ def geometry_intersects_asset(geometry: Geometry, *, width: int | None, height: 
 
 def _coordinates_are_finite(geometry: Geometry) -> bool:
     match geometry:
-        case ClassificationGeometry():
+        case ClassificationGeometry() | MaskGeometry():
             return True
         case BboxGeometry():
             return all(
                 isfinite(value)
                 for value in (geometry.x, geometry.y, geometry.width, geometry.height)
             )
-        case PolygonGeometry() | PolylineGeometry() | Polyline3DGeometry():
+        case ObbGeometry():
+            return all(
+                isfinite(value)
+                for value in (
+                    geometry.cx,
+                    geometry.cy,
+                    geometry.width,
+                    geometry.height,
+                    geometry.angle,
+                )
+            )
+        case PolygonGeometry() | PolylineGeometry() | KeypointsGeometry() | Polyline3DGeometry():
             return all(isfinite(value) for point in geometry.points for value in point)
         case Cuboid3DGeometry():
             return all(

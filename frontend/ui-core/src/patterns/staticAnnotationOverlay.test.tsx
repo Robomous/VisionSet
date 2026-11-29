@@ -69,6 +69,70 @@ describe("StaticAnnotationOverlay", () => {
     expect(screen.getByTestId("preview-image").getAttribute("alt")).toBe("frame 1");
   });
 
+  it("draws nothing for a raster mask, which the engine only carries", () => {
+    const mask = annotation("mask", "vehicle", { type: "mask", size: [4, 6], counts: "0>`0" });
+    render(<StaticAnnotationOverlay width={640} height={480} src="blob:picture" alt="frame 1" annotations={[BOX, mask]} />);
+
+    expect(screen.queryByTestId("preview-shape-mask")).toBeNull();
+    expect(screen.getByTestId("preview-overlay").querySelectorAll("[data-testid^='preview-shape-']")).toHaveLength(1);
+  });
+
+  describe("keypoints, drawn read-only", () => {
+    const FACE: LabelClass = {
+      name: "face",
+      geometries: ["keypoints"],
+      color: "#2f7fd1",
+      attributes: [],
+      keypoints: { names: ["left_eye", "right_eye", "nose", "chin"], skeleton: [[0, 1], [1, 2], [2, 3], [3, 0]] },
+    };
+    const pose = annotation("pose", "face", {
+      type: "keypoints",
+      points: [[10, 10], [30, 10], [20, 20], [20, 30]],
+      visibility: [2, 1, 2, 0],
+    });
+
+    function drawnKeypoints(): { dots: Element[]; edges: Element[] } {
+      render(<StaticAnnotationOverlay width={640} height={480} src="blob:picture" alt="frame 1" annotations={[pose]} classes={[FACE]} />);
+      const group = screen.getByTestId("keypoint-layer").querySelector("[data-keypoints-id='pose']");
+      if (group === null) throw new Error("the keypoints were not drawn");
+      return { dots: [...group.querySelectorAll("circle[data-keypoint]")], edges: [...group.querySelectorAll("line[data-keypoint-edge]")] };
+    }
+
+    it("fills a visible point, rings an occluded one and leaves an unlabeled one out", () => {
+      const { dots } = drawnKeypoints();
+
+      expect(dots.map((dot) => dot.getAttribute("data-keypoint"))).toEqual(["0", "1", "2"]);
+      expect(dots.map((dot) => dot.getAttribute("fill"))).toEqual(["#2f7fd1", "none", "#2f7fd1"]);
+      expect(dots.map((dot) => dot.getAttribute("data-occluded"))).toEqual([null, "true", null]);
+      expect(dots[1].getAttribute("stroke-dasharray")).not.toBeNull();
+    });
+
+    it("draws the spec's edges between drawn points, dashed where an end is occluded", () => {
+      const { edges } = drawnKeypoints();
+
+      // `nose`–`chin` and `chin`–`left_eye` reach the unlabeled chin, so two of four remain.
+      const ends = (edge: Element): string =>
+        ["x1", "y1", "x2", "y2"].map((name) => edge.getAttribute(name)).join(",");
+      expect(edges.map(ends)).toEqual(["10,10,30,10", "30,10,20,20"]);
+      expect(edges.every((edge) => edge.getAttribute("data-occluded") === "true")).toBe(true);
+    });
+
+    it("draws the points and no edges for a class with no spec", () => {
+      render(<StaticAnnotationOverlay width={640} height={480} src="blob:picture" alt="frame 1" annotations={[pose]} classes={[{ ...FACE, keypoints: null }]} />);
+
+      expect(screen.getByTestId("keypoint-layer").querySelectorAll("circle[data-keypoint]")).toHaveLength(3);
+      expect(screen.getByTestId("keypoint-layer").querySelectorAll("line")).toHaveLength(0);
+    });
+
+    it("skips malformed keypoints rather than failing the picture", () => {
+      const broken = annotation("broken", "face", { type: "keypoints", points: [[1, 2]], visibility: [7] });
+      render(<StaticAnnotationOverlay width={640} height={480} src="blob:picture" alt="frame 1" annotations={[BOX, broken]} classes={[FACE]} />);
+
+      expect(screen.queryByTestId("keypoint-layer")).toBeNull();
+      expect(screen.getByTestId("preview-overlay").querySelectorAll("[data-testid^='preview-shape-']")).toHaveLength(1);
+    });
+  });
+
   it("colours a shape by the class palette: the declared colour, else the engine's derived hue", () => {
     render(
       <StaticAnnotationOverlay
@@ -131,6 +195,22 @@ describe("StaticAnnotationOverlay", () => {
     const runs = screen.getByTestId("preview-shape-centerline").querySelectorAll("polyline");
     expect(runs).toHaveLength(1);
     expect(runs[0].hasAttribute("data-occluded")).toBe(false);
+  });
+
+  it("draws a rotated box as its four turned corners", () => {
+    const crate = annotation("crate", "crate", { type: "obb", cx: 100, cy: 50, width: 40, height: 20, angle: Math.PI / 2 });
+    render(<StaticAnnotationOverlay width={800} height={600} src="blob:picture" alt="crate" annotations={[crate]} />);
+    const shape = screen.getByTestId("preview-shape-crate");
+    expect(shape.getAttribute("data-geometry")).toBe("obb");
+    const corners = (shape.querySelector("polygon")?.getAttribute("points") ?? "")
+      .split(" ")
+      .map((pair) => pair.split(",").map((value) => Math.round(Number(value))));
+    expect(corners).toEqual([
+      [110, 30],
+      [110, 70],
+      [90, 70],
+      [90, 30],
+    ]);
   });
 });
 

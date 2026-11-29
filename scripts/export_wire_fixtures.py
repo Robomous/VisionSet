@@ -53,6 +53,7 @@ from tests.fixtures.samples import (  # noqa: E402
     ANNOTATION,
     ASSET,
     GEOMETRIES,
+    KEYPOINT_CLASS,
     POLYLINE_WITH_VISIBILITY,
     SCHEMA_VERSION,
 )
@@ -73,9 +74,11 @@ from visionset.kernel.domain import (  # noqa: E402
     SchemaProvenance,
     SensorExtrinsics,
     asset_actions,
+    asset_withheld,
     batch_actions,
     job_actions,
 )
+from visionset.kernel.error_codes import ERROR_CODES  # noqa: E402
 from visionset.server.models import (  # noqa: E402
     AnnotationOut,
     AssetOut,
@@ -143,6 +146,10 @@ def _schema() -> AnnotationSchema:
             # Carried and never edited: the annotator loads these and saves them untouched.
             LabelClass(name="lane_3d", geometries=(GeometryType.POLYLINE_3D,)),
             LabelClass(name="car_3d", geometries=(GeometryType.CUBOID_3D,)),
+            LabelClass(name="ship", geometries=(GeometryType.OBB,), color="#2f7fd1"),
+            LabelClass(name="road", geometries=(GeometryType.MASK,), color="#8c6bd1"),
+            # The one class carrying a keypoint spec; every other class's is null.
+            KEYPOINT_CLASS,
             # An attribute with every optional at its default: not required, no
             # options, no default. `select` is the only kind that may carry
             # options, so this is the other side of `populated`'s attribute.
@@ -169,7 +176,7 @@ _CALIBRATION = Calibration(
 def build_fixture() -> dict[str, Any]:
     """The payload, as a pure function of the models. Imported by the gate."""
     annotations = [
-        # One per implemented geometry: six components on the wire, and a
+        # One per implemented geometry: nine components on the wire, and a
         # mirror that dropped `points` would still round-trip through the bbox.
         Annotation(
             id=_annotation_id(geometry.type.value),
@@ -247,7 +254,9 @@ def build_capabilities() -> dict[str, dict[str, list[str]]]:
     The doubles table the settled projection — a batch with every asset settled,
     a job inside an `in_annotation` batch with every asset settled, an asset
     inside an open job — and apply the
-    other dimensions as code, so that is the projection exported. Keyed by the
+    other dimensions as code, so that is the projection exported.
+    `ASSET_WITHHELD` is `asset_withheld` in that same open job, keyed
+    `progress/CODE` and listing only what a writable asset withholds. Keyed by the
     names the rosters carry, so the gate matches roster to answer by name and a
     roster it cannot match is reported rather than skipped.
     """
@@ -274,6 +283,15 @@ def build_capabilities() -> dict[str, dict[str, list[str]]]:
                 )
             )
             for progress in AssetProgress
+        },
+        "ASSET_WITHHELD": {
+            f"{progress.value}/{ERROR_CODES[refusal]}": names(actions)
+            for progress in AssetProgress
+            for refusal, actions in asset_withheld(
+                progress,
+                batch_state=BatchState.IN_ANNOTATION,
+                job_state=AnnotationJobState.IN_PROGRESS,
+            ).items()
         },
     }
 

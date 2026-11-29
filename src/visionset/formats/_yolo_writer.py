@@ -18,20 +18,26 @@ from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Final, assert_never
 
+from visionset.formats._keypoints import labeled_extent, states
 from visionset.formats._layout import IMAGES_DIRNAME, dimensions_of, folds_of, write_image
 from visionset.kernel.domain import (
     BboxGeometry,
     ClassificationGeometry,
     Cuboid3DGeometry,
     Geometry,
+    KeypointsGeometry,
     Manifest,
     ManifestAnnotation,
     ManifestAsset,
+    MaskGeometry,
+    ObbGeometry,
     PolygonGeometry,
     Polyline3DGeometry,
     PolylineGeometry,
     SplitAssignment,
     Task,
+    VertexVisibility,
+    obb_enclosing_box,
 )
 from visionset.kernel.errors import ExportSourceUnreadable
 from visionset.kernel.ports import ContentReader
@@ -63,11 +69,12 @@ Rows = Callable[[ManifestAsset, Mapping[str, int]], Iterable[str]]
 def derive_task(manifest: Manifest, accepted: frozenset[Task]) -> Task:
     """The one task an export of this manifest is written for.
 
-    Derived, never chosen: ``segment`` when the accepting side takes it and any
-    polygon is present, ``classify`` when it takes that and the manifest holds
+    Derived, never chosen: ``pose`` when the accepting side takes it and any
+    keypoints label is present, ``segment`` when it takes that and any polygon
+    is present, ``classify`` when it takes that and the manifest holds
     classification tags and no box or polygon, otherwise ``detect``.
     """
-    has_polygon = has_box = has_tag = False
+    has_polygon = has_box = has_tag = has_keypoints = False
     for asset in manifest.assets:
         for annotation in asset.annotations:
             geometry: Geometry = annotation.geometry
@@ -78,10 +85,20 @@ def derive_task(manifest: Manifest, accepted: frozenset[Task]) -> Task:
                     has_box = True
                 case ClassificationGeometry():
                     has_tag = True
-                case PolylineGeometry() | Polyline3DGeometry() | Cuboid3DGeometry():
+                case KeypointsGeometry():
+                    has_keypoints = True
+                case (
+                    ObbGeometry()
+                    | PolylineGeometry()
+                    | Polyline3DGeometry()
+                    | Cuboid3DGeometry()
+                    | MaskGeometry()
+                ):
                     pass
                 case _:
                     assert_never(geometry)
+    if Task.POSE in accepted and has_keypoints:
+        return Task.POSE
     if Task.SEGMENT in accepted and has_polygon:
         return Task.SEGMENT
     if Task.CLASSIFY in accepted and has_tag and not (has_box or has_polygon):
@@ -133,12 +150,19 @@ def _write_labels(asset: ManifestAsset, target: Path, lines: Iterable[str]) -> N
     target.write_text("".join(f"{row}\n" for row in lines), encoding="utf-8")
 
 
-def detect_rows(asset: ManifestAsset, index_of: Mapping[str, int]) -> Iterable[str]:
-    """``class cx cy w h`` per box; a polygon contributes its axis-aligned bounds."""
+def detect_rows(
+    asset: ManifestAsset, index_of: Mapping[str, int], *, obb_as_box: bool = False
+) -> Iterable[str]:
+    """``class cx cy w h`` per box; a polygon contributes its axis-aligned bounds.
+
+    A rotated box contributes the axis-aligned box around it only with
+    ``obb_as_box``, which a dialect passes exactly when it declares ``obb`` in
+    ``degraded_geometries``; otherwise it is dropped, as declared.
+    """
     width, height = dimensions_of(asset)
     for annotation in asset.annotations:
         index = class_index(asset, annotation, index_of)
-        box = _as_box(annotation)
+        box = _as_box(annotation, obb_as_box=obb_as_box)
         if box is None:
             continue
         yield f"{index} {' '.join(_normalized_box(box, width, height))}"
@@ -153,6 +177,72 @@ def segment_rows(asset: ManifestAsset, index_of: Mapping[str, int]) -> Iterable[
         if points is None:
             continue
         yield f"{index} {' '.join(_normalized_points(points, width, height))}"
+
+
+def pose_keypoint_count(manifest: Manifest) -> int:
+    """The one keypoint count a pose export writes, or refuse a manifest that has none.
+
+    A pose label file has one row shape and ``kpt_shape`` one count, so every
+    row-writing label must be a keypoints label and all of them must agree on
+    their point count. A box or a polygon beside them has no pose row, and two
+    counts have no single ``kpt_shape``; either is refused, naming the classes,
+    rather than guessed. A tag, which no label file holds, is not a row.
+
+    Raises:
+        ExportSourceUnreadable: a box or polygon beside the keypoints, or two
+            keypoint counts.
+    """
+    counts: dict[int, set[str]] = {}
+    others: dict[str, set[str]] = {}
+    for asset in manifest.assets:
+        for annotation in asset.annotations:
+            geometry: Geometry = annotation.geometry
+            if isinstance(geometry, KeypointsGeometry):
+                counts.setdefault(len(geometry.points), set()).add(annotation.label_class)
+            elif isinstance(geometry, BboxGeometry | PolygonGeometry):
+                others.setdefault(annotation.label_class, set()).add(geometry.type.value)
+    if others:
+        shown = ", ".join(
+            f"{name!r} ({', '.join(sorted(kinds))})" for name, kinds in sorted(others.items())
+        )
+        raise ExportSourceUnreadable(
+            f"a pose export writes keypoints labels only, and the release also holds "
+            f"labels of {shown}; export to a target without pose, or to a format that "
+            f"writes both"
+        )
+    if len(counts) != 1:
+        shown = "; ".join(
+            f"{count} for {', '.join(repr(name) for name in sorted(names))}"
+            for count, names in sorted(counts.items())
+        )
+        raise ExportSourceUnreadable(
+            f"a pose export writes one keypoint count, and the release's keypoints labels "
+            f"have several: {shown}"
+        )
+    return next(iter(counts))
+
+
+def pose_rows(asset: ManifestAsset, index_of: Mapping[str, int]) -> Iterable[str]:
+    """``class cx cy w h x1 y1 v1 … xn yn vn`` per keypoints label.
+
+    The box is the labeled points' tight extent; an unlabeled point is written
+    ``0 0 0``, and a label recording no visibility has every point ``2``.
+    """
+    width, height = dimensions_of(asset)
+    for annotation in asset.annotations:
+        index = class_index(asset, annotation, index_of)
+        geometry: Geometry = annotation.geometry
+        if not isinstance(geometry, KeypointsGeometry):
+            continue
+        box = _normalized_extent(*labeled_extent(geometry, width, height), width, height)
+        values: list[str] = []
+        for point, state in zip(geometry.points, states(geometry), strict=True):
+            if state is VertexVisibility.UNLABELED:
+                values.extend((f"{0.0:.{PRECISION}f}", f"{0.0:.{PRECISION}f}", "0"))
+                continue
+            values.extend(_normalized_points([point], width, height))
+            values.append(str(int(state)))
+        yield f"{index} {' '.join(box)} {' '.join(values)}"
 
 
 def class_index(
@@ -173,7 +263,12 @@ def class_index(
     return index
 
 
-def _as_box(annotation: ManifestAnnotation) -> BboxGeometry | None:
+def degraded_detect_rows(asset: ManifestAsset, index_of: Mapping[str, int]) -> Iterable[str]:
+    """:func:`detect_rows` for a dialect declaring ``obb`` degraded."""
+    return detect_rows(asset, index_of, obb_as_box=True)
+
+
+def _as_box(annotation: ManifestAnnotation, *, obb_as_box: bool = False) -> BboxGeometry | None:
     """The box this annotation contributes, or ``None`` if it contributes none.
 
     A polygon becomes its axis-aligned bounding box, reachable only under
@@ -192,11 +287,15 @@ def _as_box(annotation: ManifestAnnotation) -> BboxGeometry | None:
             return BboxGeometry(
                 x=min(xs), y=min(ys), width=max(xs) - min(xs), height=max(ys) - min(ys)
             )
+        case ObbGeometry():
+            return obb_enclosing_box(geometry) if obb_as_box else None
         case (
             ClassificationGeometry()
             | PolylineGeometry()
+            | KeypointsGeometry()
             | Polyline3DGeometry()
             | Cuboid3DGeometry()
+            | MaskGeometry()
         ):
             return None
         case _:
@@ -213,10 +312,13 @@ def _as_ring(annotation: ManifestAnnotation) -> list[tuple[float, float]] | None
             right, bottom = geometry.x + geometry.width, geometry.y + geometry.height
             return [(left, top), (right, top), (right, bottom), (left, bottom)]
         case (
-            ClassificationGeometry()
+            ObbGeometry()
+            | ClassificationGeometry()
             | PolylineGeometry()
+            | KeypointsGeometry()
             | Polyline3DGeometry()
             | Cuboid3DGeometry()
+            | MaskGeometry()
         ):
             return None
         case _:
@@ -232,10 +334,16 @@ def _normalized_box(box: BboxGeometry, width: int, height: int) -> list[str]:
     that breaks it. The centre is clamped after the extent, so a box that hangs
     off an edge keeps as much of itself as fits rather than being moved.
     """
-    left = max(0.0, min(box.x, float(width)))
-    top = max(0.0, min(box.y, float(height)))
-    right = max(left, min(box.x + box.width, float(width)))
-    bottom = max(top, min(box.y + box.height, float(height)))
+    return _normalized_extent(box.x, box.y, box.width, box.height, width, height)
+
+
+def _normalized_extent(
+    x: float, y: float, box_width: float, box_height: float, width: int, height: int
+) -> list[str]:
+    left = max(0.0, min(x, float(width)))
+    top = max(0.0, min(y, float(height)))
+    right = max(left, min(x + box_width, float(width)))
+    bottom = max(top, min(y + box_height, float(height)))
     values = (
         ((left + right) / 2) / width,
         ((top + bottom) / 2) / height,
@@ -276,3 +384,40 @@ def fold_path(folds: set[str], wanted: str, fallback: str, *, prefix: str = "") 
     training images rather than at a path nobody created.
     """
     return f"{prefix}{IMAGES_DIRNAME}/{wanted}" if wanted in folds else fallback
+
+
+def write_data_yaml(
+    target: Path, names: list[str], folds: set[str], *, keypoints: int | None = None
+) -> None:
+    """The descriptor: ``path: .``, one key per fold present, ``names`` as a mapping.
+
+    ``names`` is a mapping from index rather than a list, because the index is
+    the thing that matters and a list makes it positional and invisible. No
+    ``nc``: the trainer counts the mapping, and a second number is one that can
+    disagree with it.
+
+    ``train`` and ``val`` are both required by the trainer, which raises naming
+    the missing key rather than defaulting — so a release published with no
+    recipe, one undivided set, still declares a ``val`` and points it at the
+    training images. That says "there is no held-out set", where omitting the
+    key says "this file is malformed". ``test`` is written only when it has
+    something in it.
+
+    ``keypoints`` is a pose export's point count, written as ``kpt_shape: [N, 3]``.
+    No ``flip_idx``: the domain records no left-right pairing of points.
+    """
+    present = sorted(folds)
+    train = fold_path(folds, "train", present[0])
+    lines = [
+        HEADER_COMMENT,
+        "path: .",
+        f"train: {train}",
+        f"val: {fold_path(folds, 'val', train)}",
+    ]
+    if "test" in folds:
+        lines.append(f"test: {IMAGES_DIRNAME}/test")
+    if keypoints is not None:
+        lines.append(f"kpt_shape: [{keypoints}, 3]")
+    lines.append("names:")
+    lines.extend(f"  {index}: {yaml_scalar(name)}" for index, name in enumerate(names))
+    target.write_text("\n".join(lines) + "\n", encoding="utf-8")

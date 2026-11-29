@@ -28,6 +28,7 @@ export {
 } from "./pending";
 export { AnnotationLayer, type AnnotationLayerProps } from "./AnnotationLayer";
 export { Overlay3DLayer, type Overlay3DLayerProps } from "./Overlay3DLayer";
+export { KeypointLayer, type KeypointLayerProps } from "./KeypointLayer";
 export { TransientLayer, type TransientLayerProps } from "./TransientLayer";
 export {
   AnnotationShape,
@@ -36,6 +37,7 @@ export {
   HANDLE_PX,
   LABEL_PX,
   OCCLUDED_DASH_PX,
+  ObbShape,
   PolygonShape,
   PolylineShape,
   SELECTED_STROKE_PX,
@@ -48,6 +50,9 @@ export {
 export {
   SUGGESTION_DASH,
   SUGGESTION_OPACITY,
+  UNCHOSEN_SUGGESTION_DASH,
+  UNCHOSEN_SUGGESTION_MARK,
+  UNCHOSEN_SUGGESTION_OPACITY,
   classColor,
   confidenceLabel,
   confidencePercent,

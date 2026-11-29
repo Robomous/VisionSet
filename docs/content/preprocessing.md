@@ -1,10 +1,8 @@
 # Pre-processing
 
-An optional stage between a release and the files a trainer reads: resize every exported image to
-one size, and write augmented variants of the training images beside their sources. It is
-declared as a **recipe** - a named project resource - and applied at export, by name, beside the
-target. Releases and manifests are untouched: a release is still the frozen inventory it always
-was, and a recipe is what one export chose to do with it.
+Use a pre-processing recipe to resize exported images or create augmented variants of
+training images. Save the recipe on the project, then select it by name when exporting
+a release. This applies the recipe to the export files and preserves the release manifest.
 
 ```python
 from visionset.kernel.domain import AugmentOp, AugmentStep, RecipeSpec, ResizeStep, ResizeStrategy
@@ -70,8 +68,9 @@ identifies it. Three consequences follow, and all three are by design:
 
 | Step | Fields | What it does |
 | --- | --- | --- |
-| `resize` | `strategy` (`letterbox` or `stretch`), `width`, `height` (32 to 8192), `pad_value` (0 to 255, default 114) | Every exported image, base and variant, lands at `width × height`. `stretch` scales each axis on its own; `letterbox` keeps the aspect, scales to fit, and pads the rest with `pad_value` - the grey YOLO trainers letterbox with themselves. |
-| `augment` | `op` (`hflip`, `brightness_contrast`, `rot90`), `amount` (above 0 and at most 0.5, default 0.2) | One augmentation applied when generating variants. `amount` bounds the brightness and contrast factors and means nothing to the other two. |
+| `resize` | `strategy` (`letterbox`, `stretch`, `fill` or `center_crop`), `width`, `height` (32 to 8192), `pad_value` (0 to 255, default 114) | Every exported image, base and variant, lands at `width × height`. `stretch` scales each axis on its own; `letterbox` keeps the aspect, scales to fit, and pads the rest with `pad_value` - the grey YOLO trainers letterbox with themselves. `fill` keeps the aspect, scales by `max(W'/W, H'/H)` so the image covers the canvas, and crops the overflow, centred. `center_crop` does not scale: it cuts a centred `width × height` window out of the source, and pads with `pad_value` along an axis where the source is smaller than the window. The two cropping strategies can cut labels down or away - see [Cropping](#cropping-what-survives-the-cut). |
+| `augment` | `op` (`hflip`, `brightness_contrast`, `rot90`, `vflip`, `rotate`), `amount` (above 0 and at most 0.5, default 0.2), `version` (default 1), `params` (default none) | One augmentation applied when generating variants. `amount` bounds the brightness and contrast factors and means nothing to the others. `version` names which [registered version](#the-augmentation-registry) of the op runs, and `params` holds the parameters that version declares beyond `amount` - `rotate`'s `max_degrees` (0.01 to 45, default 15) and none for every other op. A parameter left out takes its declared default, but is not written into the step, so a step
+that leaves it out and one that spells the default out hash as two recipes. The REST body, MCP's recipe tools and the CLI's `--spec FILE` accept and validate both, and every surface's read-back carries both, so a recipe written with them reads back as it was written. The CLI flag form writes version 1 with no params. |
 
 Cross-field rules, refused with the rule named: at most one `resize` step, and it comes first;
 each `op` at most once; an `augment` step needs `variants_per_asset` of at least 1; and
@@ -79,32 +78,224 @@ each `op` at most once; an `augment` step needs `variants_per_asset` of at least
 target's hints the recipe was written from and is informational - nothing resolves it, and a
 recipe applies to any export.
 
+A step's `version` must be one the registry holds for its `op`, and every key in `params` must be
+a parameter that version declares, of its declared type and inside its range; `amount` is the
+step's own field and never a member of `params`. Each is refused with the reason named. `version`
+and `params` are left out of a stored or hashed step while they hold their legacy values -
+version 1, no params - so a recipe written before they existed keeps its canonical bytes and its
+`recipe_hash`, and so does one that spells `"version": 1` out.
+
 The hints come from the target: `GET /export-targets`, `visionset target list` and
 `list_export_targets` carry `recommended_size`, `recommended_strategy`, `trainer_resizes` and
 `augmentation_common` for each, and a surface preselects from them. Every YOLO target resizes on
 its own, so pre-resizing is a choice about archive size and loading speed rather than a
 requirement.
 
+## The augmentation registry
+
+What an augmentation *is* is declared once, in `AUGMENT_OPERATIONS` (`augment_operations()` lists
+it in its stable order: by op, then version), and never inferred from the code that runs it. Each
+`AugmentOperation` is one `(op, version)` and declares:
+
+| Field | What it says |
+| --- | --- |
+| `parameters` | Every parameter the step carries, with its type (`float`, `int` or `bool`), default and range. `inert` marks one the step validates but the operation never reads. |
+| `family` | `spatial` (moves pixels, and so labels) or `photometric` (changes pixel values only). |
+| `modalities` | What the operation can run on. `image` only; a scan is refused. |
+| `geometries` | What it can transform - read from `AUGMENT_GEOMETRIES`, the table the geometry transform refuses by, never restated. |
+| `tasks` | The trainer tasks it can serve. A task not listed is unsupported, not assumed. |
+| `semantics` | What it does to a label's meaning: `preserves`, `mirrors` (a class named for a side now names the other) or `reorients` (a class tied to up or down may not survive). |
+| `loss` | `lossless` (never cuts a label it supports) or `lossy` (asks the same explicit consent a cropping resize does). |
+| `drivers` | The built-in drivers that apply it. |
+| `preview` | Whether a preview's `showcase` can show it at its declared strength. |
+
+| op | version | family | `amount` | semantics | loss | tasks |
+| --- | --- | --- | --- | --- | --- | --- |
+| `hflip` | 1 | spatial | inert | mirrors | lossless | detect, segment, classify, obb, semantic |
+| `brightness_contrast` | 1 | photometric | bounds both factors | preserves | lossless | detect, segment, classify, pose, obb, semantic |
+| `rot90` | 1 | spatial | inert | reorients | lossless | detect, segment, classify, obb, semantic |
+| `vflip` | 1 | spatial | inert | mirrors | lossless | detect, segment, classify, obb, semantic |
+| `rotate` | 1 | spatial | inert; `max_degrees` bounds the angle | reorients | lossy | detect, segment, classify, obb, semantic |
+
+All five run on images, are applied by the built-in Pillow driver and can be previewed. `pose` is
+absent from the spatial ops because no keypoint geometry yet says which point becomes which
+under a mirror or a turn, and `depth` from all of them because no label the system carries is a
+depth map. `rotate` is the one `lossy` op: its turned canvas no longer covers the source's
+corners, so a label near an edge can be cut down or away - see
+[Rotating: what survives the turn](#rotating-what-survives-the-turn). A registered version is never changed: a different default, draw or behaviour is a
+new version beside it, so a stored recipe keeps meaning what it meant. `modalities`, `geometries`,
+`tasks`, `loss` and `drivers` are what the [compatibility resolver](#which-step-serves-which-label)
+refuses an export by. See
+[An augmentation is a registered version](architecture/decisions/an-augmentation-is-a-registered-version.md)
+for the rule and why it holds.
+
+Every surface publishes the registry as the kernel serializes it, one row per `(op, version)` with
+each field above: `GET /augmentation-operations`, `visionset recipe operations` (`--json` for the
+document) and the MCP tool `list_augmentation_operations`. It is a property of the build, not of a
+project, and judges nothing; whether a recipe runs over one release's labels is the
+[recipe assessment](#which-step-serves-which-label)'s answer.
+
+## Which step serves which label
+
+Before an export transforms anything, `resolve_augmentation(recipe, carried, target_tasks=,
+installed_step_kinds=)` judges every step of the recipe against every `(class, geometry,
+modality)` the export would hand its plugin, and answers one `StepCompatibility` per pair:
+`supported`, `conditional` (it runs and loses labels the export report counts and consent must
+cover) or `refused`, with every reason that applies and a one-sentence message. Pre-flight
+(`check_export`, `require_export_consent`) and the export itself compute it the same way, from
+the same inputs, and `ReleaseService.recipe_compatibility` returns it to an SDK caller without
+refusing anything. Nothing stops at the first problem: a mixed release gets an entry for every
+class and geometry that fails, so a refusal names all of them.
+
+`ReleaseService.assess_recipe(release_id, exporter, recipe, target=, drivers=)` answers the
+same question for a draft, saved or not, and never raises for the recipe. Its
+`RecipeAssessment` holds the resolution, the target it is for, and exactly one of `counts` or
+`refusal`. `refusal` is the code and message an export of the recipe with `allow_lossy` would
+refuse it with, caught from the same transform pre-flight and export run and from the format
+itself. Consent is not part of it: without `allow_lossy`, a lossy format or a cropping resize is
+refused for the loss first, and the compatibility report says whether it will be. `counts` are
+what the export writes, counted the way the export counts them: the format is handed what the
+export would hand it and run into a scratch directory, reading a one-pixel stand-in for every
+image, and every image it reads is recorded. So `source_files` and `augmented_files` are the
+images the format reads - `classification-dir` leaves out an untagged picture, and `mot` and
+`cvat-video` write only the frames of a tracked sequence - and `train_images`, `val_images` and
+`test_images` are those files per fold (null without a split). `dropped_labels` and
+`clipped_labels` are what a cropping resize cuts away or down. A format that refuses the layout
+it is handed, such as a pose export beside boxes, is reported as the export would raise it. An
+unknown release or a damaged manifest still raises. The assessment transforms the whole manifest
+and runs the format over it; twenty thousand assets at eight variants took about 28 seconds on
+one desktop core when it was measured.
+
+What the export carries is `carried_by(manifest, folds)` over the manifest the export hands its
+plugin - after the format and the target have narrowed it, so a label the export drops is never
+judged. A resize meets every label; an augmentation meets the labels of the train fold only,
+because no other fold is augmented, and a release without a split is judged against every label
+and refused `requires_split` besides.
+
+**Fail closed.** A step is supported for a label only where the registry declares it: the op's
+`modalities`, `geometries` and `tasks` for an augmentation, `RESIZE_GEOMETRIES` for a resize.
+Anything else is refused, `unknown_combination` when nothing more specific names why. That is a
+property of the resolver rather than something an export meets today: a recipe cannot name an
+unregistered version, since the spec refuses one when it is written, and every label a release
+holds is of a geometry the registry rules on. It is what keeps a kind added later - the gated rows
+below - refused until somebody declares it.
+
+**The target is the export's, never the recipe's.** A recipe's `target` only records where its
+hints came from. The task set judged is that of the target the export is addressed to; an export
+addressed to a format, or to a target whose family has no trainer (its task set is empty), is
+judged on the format alone, with no task constraint. A label serves the tasks of its geometry
+that the target accepts - `bbox` feeds `detect`, `polygon` `segment` and `detect`, `mask`
+`segment` and `semantic`, `obb` `obb`, `keypoints` `pose`, `classification_tag` `classify` - and
+a label serving none of them is judged against every task of the target, since which one it
+feeds is not something the export can say. So `hflip` over a box is supported for a target that
+also trains pose, and refused over its keypoints.
+
+| Reason code | Verdict | When |
+| --- | --- | --- |
+| `modality_unsupported` | refused | The step reads images and the label, or an asset, is on a scan. |
+| `geometry_unsupported` | refused | The step cannot transform the geometry - the table in [Where the geometry moves](#where-the-geometry-moves-and-where-the-pixels-do). |
+| `task_unsupported` | refused | The target trains the label for a task the op does not declare. |
+| `semantics_unrepresentable` | refused | The op's semantic effect would change what the label means, and nothing in the data model can say how. |
+| `driver_unavailable` | refused | No installed driver applies the step's kind, or none is declared for the op. Judged only when the caller hands the installed drivers; the export always does. |
+| `loss_requires_consent` | conditional | The step can cut a label down or away: a `fill` or `center_crop` resize, or a `lossy` op such as `rotate`, over any geometry it supports but `classification_tag`. The loss is counted in the compatibility report and consented to with `allow_lossy`. |
+| `requires_split` | refused | The recipe augments and the release has no split. |
+| `unknown_combination` | refused | Nothing declares the combination supported. |
+
+The matrix for every registered op, judged over one label of each kind - generated from the
+resolver by `scripts/export_augmentation_matrix.py`, and held to it by a test. **Feeds** is the
+tasks a label of the kind can be trained for. A cell is the verdict without a target, then what a
+target's tasks add: "when trained for pose" refuses the cell when the target trains that label
+for pose, and "under a target training ..." is the fail-closed rule above - a label whose fed
+tasks the target trains none of is judged against every task it does train. A lane or a 3D label
+feeds nothing, so a target training pose or depth refuses a spatial op over it. `depth` is
+refused by every op, because no op declares it and no label feeds it.
+`text` and `panoptic` are gated: no geometry carries them yet, and every op refuses them until one
+does.
+
+<!-- augmentation-matrix:begin — generated by scripts/export_augmentation_matrix.py; do not edit -->
+| Label | Feeds | `hflip` v1 | `brightness_contrast` v1 | `rot90` v1 | `vflip` v1 | `rotate` v1 |
+| --- | --- | --- | --- | --- | --- | --- |
+| classification (`classification_tag` on image) | classify | supported; `task_unsupported` under a target training none of classify and training pose or depth | supported; `task_unsupported` under a target training none of classify and training depth | supported; `task_unsupported` under a target training none of classify and training pose or depth | supported; `task_unsupported` under a target training none of classify and training pose or depth | supported; `task_unsupported` under a target training none of classify and training pose or depth |
+| bbox (`bbox` on image) | detect | supported; `task_unsupported` under a target training none of detect and training pose or depth | supported; `task_unsupported` under a target training none of detect and training depth | supported; `task_unsupported` under a target training none of detect and training pose or depth | supported; `task_unsupported` under a target training none of detect and training pose or depth | conditional: `loss_requires_consent`; `task_unsupported` under a target training none of detect and training pose or depth |
+| obb (`obb` on image) | obb | supported; `task_unsupported` under a target training none of obb and training pose or depth | supported; `task_unsupported` under a target training none of obb and training depth | supported; `task_unsupported` under a target training none of obb and training pose or depth | supported; `task_unsupported` under a target training none of obb and training pose or depth | conditional: `loss_requires_consent`; `task_unsupported` under a target training none of obb and training pose or depth |
+| polygon (`polygon` on image) | detect, segment | supported; `task_unsupported` under a target training none of detect or segment and training pose or depth | supported; `task_unsupported` under a target training none of detect or segment and training depth | supported; `task_unsupported` under a target training none of detect or segment and training pose or depth | supported; `task_unsupported` under a target training none of detect or segment and training pose or depth | conditional: `loss_requires_consent`; `task_unsupported` under a target training none of detect or segment and training pose or depth |
+| mask (`mask` on image) | segment, semantic | supported; `task_unsupported` under a target training none of segment or semantic and training pose or depth | supported; `task_unsupported` under a target training none of segment or semantic and training depth | supported; `task_unsupported` under a target training none of segment or semantic and training pose or depth | supported; `task_unsupported` under a target training none of segment or semantic and training pose or depth | conditional: `loss_requires_consent`; `task_unsupported` under a target training none of segment or semantic and training pose or depth |
+| lane (`polyline` on image) | nothing | supported; `task_unsupported` under a target training pose or depth | supported; `task_unsupported` under a target training depth | refused: `geometry_unsupported`; `task_unsupported` under a target training pose or depth | supported; `task_unsupported` under a target training pose or depth | refused: `geometry_unsupported`; `task_unsupported` under a target training pose or depth |
+| keypoints (`keypoints` on image) | pose | supported; `task_unsupported` when trained for pose; `task_unsupported` under a target training none of pose and training depth | supported; `task_unsupported` under a target training none of pose and training depth | supported; `task_unsupported` when trained for pose; `task_unsupported` under a target training none of pose and training depth | supported; `task_unsupported` when trained for pose; `task_unsupported` under a target training none of pose and training depth | conditional: `loss_requires_consent`; `task_unsupported` when trained for pose; `task_unsupported` under a target training none of pose and training depth |
+| image_3d (`cuboid_3d` on image) | nothing | refused: `geometry_unsupported`; `task_unsupported` under a target training pose or depth | supported; `task_unsupported` under a target training depth | refused: `geometry_unsupported`; `task_unsupported` under a target training pose or depth | refused: `geometry_unsupported`; `task_unsupported` under a target training pose or depth | refused: `geometry_unsupported`; `task_unsupported` under a target training pose or depth |
+| scan (`cuboid_3d` on point_cloud) | nothing | refused: `modality_unsupported`, `geometry_unsupported`; `task_unsupported` under a target training pose or depth | refused: `modality_unsupported`; `task_unsupported` under a target training depth | refused: `modality_unsupported`, `geometry_unsupported`; `task_unsupported` under a target training pose or depth | refused: `modality_unsupported`, `geometry_unsupported`; `task_unsupported` under a target training pose or depth | refused: `modality_unsupported`, `geometry_unsupported`; `task_unsupported` under a target training pose or depth |
+| text (gated) | — | refused: `unknown_combination`, `semantics_unrepresentable` | refused: `unknown_combination` | refused: `unknown_combination`, `semantics_unrepresentable` | refused: `unknown_combination`, `semantics_unrepresentable` | refused: `unknown_combination`, `semantics_unrepresentable` |
+| panoptic (gated) | — | refused: `unknown_combination` | refused: `unknown_combination` | refused: `unknown_combination` | refused: `unknown_combination` | refused: `unknown_combination` |
+<!-- augmentation-matrix:end -->
+
+What the data model cannot say is not refused. Nothing marks a class as orientation-bound - a lane
+whose meaning is its driving side, a sign whose meaning is its reading direction, a label defined
+by a colour - so every op treats such a class like any other of its geometry. `hflip` over keypoints is supported when no target trains pose, as described below:
+no metadata says which points mirror each other.
+
+A refusal keeps the class it has always had, and the order an export always met them in. A scan
+is `ExportSourceUnreadable`; then a missing split is `AugmentationRequiresSplit`, a geometry a step
+cannot move `PreprocessingStepUnsupportedGeometry` and a source size the manifest never recorded
+`ExportSourceUnreadable`, each with its message and first offender; then a missing driver is
+`PreprocessingDriverNotFound`. Every other refusal is `AugmentationIncompatible`, which never
+names a missing driver and carries every refused entry as `offenders` (`detail.offenders` on
+REST, the CLI's `--json` refusal and the MCP envelope); its message names the first five and
+counts the rest. A `conditional` entry refuses nothing:
+its loss is in the compatibility report and the existing consent decides.
+
 ## Where the geometry moves, and where the pixels do
 
 The kernel owns every coordinate an export writes. `transform_manifest` moves the annotations -
-scale and offset for a resize, mirror for `hflip`, a quarter turn for `rot90`, nothing for
-`brightness_contrast` - and the pixel driver moves the bytes, and the two agree because both read
-the same arithmetic: `letterbox_fit` is the single spelling of where letterboxed content lands,
-and the per-variant draws come from one seed.
+scale and offset for a resize, a mirror for `hflip` and `vflip`, a quarter turn for `rot90`, a
+turn about the centre for `rotate`, nothing for `brightness_contrast` - and the pixel driver moves
+the bytes, and the two agree because both read the same arithmetic: `canvas_fit` is the single
+spelling of where `letterbox`, `fill` and `center_crop` content lands - the scale, the content
+size `round(W·scale) × round(H·scale)`, and each offset as the integer-floored half of
+`target - content`, negative where the content overflows and is cropped - and the per-variant
+draws come from one seed.
 
-| step | bbox | polygon | polyline | polyline_3d, cuboid_3d | classification_tag |
-| --- | --- | --- | --- | --- | --- |
-| stretch | scale x, y | scale | scale | **refused** | unchanged |
-| letterbox | scale then offset | same | same | **refused** | unchanged |
-| hflip | `x' = W - x - w` | mirror points | mirror points, order kept | **refused** | unchanged |
-| brightness_contrast | unchanged | unchanged | unchanged | unchanged, calibration kept | unchanged |
-| rot90 | rotate corners, rebuilt axis-aligned | rotate points | **refused** | **refused** | unchanged |
+A spatial op that is not a whole-pixel permutation is an affine map from
+`kernel/domain/affine.py`, read by both sides. Coordinates are **pixel-edge**: `(0, 0)` is the
+top-left corner of the top-left pixel, pixel `(i, j)` covers `[i, i+1) × [j, j+1)` with its centre
+at `(i + 0.5, j + 0.5)`, and a `W × H` image's centre is `(W / 2, H / 2)` whatever the parity. A
+positive angle turns counter-clockwise on screen, the sense `rot90` turns. The geometry transform
+moves labels through the map; the pixel driver hands the map's inverse to Pillow's affine
+transform, which samples output pixel centres in the same frame, and a mask is resampled
+nearest-neighbour through the same inverse in the kernel.
+
+| step | bbox | obb | polygon | polyline | mask | keypoints | polyline_3d, cuboid_3d | classification_tag |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| stretch | scale x, y | **refused** | scale | scale | **refused** | scale | **refused** | unchanged |
+| letterbox | scale then offset | centre and sides scaled, centre offset, angle kept | same | same | **refused** | same | **refused** | unchanged |
+| fill, center_crop | scale then offset, clipped to the canvas | **refused** | same, clipped; the largest piece kept | **refused** | **refused** | **refused** | **refused** | unchanged |
+| hflip | `x' = W - x - w` | `cx' = W - cx`, `angle' = -angle` | mirror points | mirror points, order kept | mirrored, exact | mirror points, order and visibility kept | **refused** | unchanged |
+| brightness_contrast | unchanged | unchanged | unchanged | unchanged | unchanged | unchanged | unchanged, calibration kept | unchanged |
+| rot90 | rotate corners, rebuilt axis-aligned | `(cx, cy)' = (cy, W - cx)`, `angle' = angle - pi/2` | rotate points | **refused** | turned, exact; `size` swaps | rotate points, order and visibility kept | **refused** | unchanged |
+| vflip | `y' = H - y - h` | `cy' = H - cy`, `angle' = -angle` | mirror points | mirror points, order kept | mirrored, exact | mirror points, order and visibility kept | **refused** | unchanged |
+| rotate | turn corners, refit axis-aligned, clipped to the canvas | centre turned, `angle' = angle - θ`; dropped if a corner leaves the canvas | turn points, clipped; the largest piece kept | **refused** | resampled nearest-neighbour, corners background | turn points; dropped if a labelled point leaves the canvas | **refused** | unchanged |
+
+`hflip` mirrors a keypoints label's coordinates and nothing else. It does not swap the points a
+class's spec names left and right, because no metadata says which pairs mirror each other yet, so a
+flipped `left_eye` is still point `1` and now sits on the right of the picture. A dataset whose
+keypoints are handed (left and right limbs) should not use `hflip` until that exists. An export to a
+target that trains pose, the Ultralytics YOLO targets among them, refuses every spatial op over
+keypoints for that reason.
 
 A step declares what it can transform, and a geometry it cannot is a **typed refusal, never a
 consent**: `PreprocessingStepUnsupportedGeometry` names the step, the geometry and the first asset
-carrying it. Today that is `rot90` over a polyline, whose point order carries meaning relative
-to the frame's axes, and every pixel-moving step over a 3D label: a resize changes the
+carrying it. Today that is `rot90` and `rotate` over a polyline, whose point order carries meaning
+relative to the frame's axes; a `fill` or `center_crop` resize over a polyline, which a crop can cut into
+pieces with no rule for which piece is the lane - a resize's reach depends on its strategy; a
+rotated box (`obb`) under `stretch`, which scales the axes apart and turns a rotated rectangle
+into a parallelogram, and under `fill` or `center_crop`, whose canvas edge cuts one into a shape
+that is no longer a rectangle - only `letterbox` carries it, exactly, since its one scale keeps
+every angle; every resize strategy - `stretch`, `letterbox`, `fill` and `center_crop` - over a
+`mask`, which is not resized (`hflip`, `vflip` and `rot90` move one exactly, and
+`rot90` swaps its `size`; `rotate` resamples one; `brightness_contrast` leaves it); a `fill` or `center_crop` resize over
+`keypoints` (#1158), because a keypoint cut away keeps its slot in the list and nothing in a crop
+can say whether it became occluded or unlabeled - so no step ever moves a point out of the frame and
+a keypoint's visibility is never rewritten; and every pixel-moving step over a
+3D label: a resize changes the
 intrinsics it is read through, and a mirror or a quarter turn changes the frame's handedness or
 axes, so each would need a new calibration per variant. Only `brightness_contrast` keeps one, and
 each variant carries its source's calibration. An export that does not write the 3D label - every
@@ -113,6 +304,83 @@ runs, counted and behind lossy consent, so it cannot make a step refuse; only th
 shows every label, and a format that writes 3D meet the refusal. `kitti`, the one format that
 writes 3D, writes scans, and a recipe is refused for an export that writes scans. The lossy-consent path is for a format that cannot *carry* a label; a label
 that cannot *follow its image* is not something to consent to.
+
+### Cropping: what survives the cut
+
+`fill` and `center_crop` are the only resize steps that lose labels; `rotate` is the one
+augmentation that does, below. Each label is placed on the canvas by the same arithmetic as the
+pixels and then cut to the canvas rectangle:
+
+- a **box** is clipped to the canvas;
+- a **polygon** is clipped to the canvas. When the cut leaves several separate pieces - a concave
+  shape whose middle falls off the edge - only the largest piece by area is written; the others
+  are not joined to it along the edge. A run of vertices along a canvas edge is reduced to its
+  two ends, so a source edge lying on the crop line leaves no zero-width spike to stretch a box
+  derived from the points, and no zero-area piece is ever written. Areas are unsigned, per piece.
+  A ring that crosses itself is outside what this promises: the schema does not refuse one, and
+  it may come back as one clipped ring rather than its separate pieces;
+- a label left with **less than half** its area on the canvas (`CROP_KEEP_FRACTION`, a fixed 0.5
+  measured against the label as scaled, before the cut; for a polygon, the piece kept) is
+  **dropped**, and so is one wholly off it. Exactly half is kept;
+- a `classification_tag` has no coordinates and always passes.
+
+A label cut down and kept is reported **degraded**; a label cut away is reported **dropped**. The
+resize runs before every augmentation, so each variant loses exactly the labels its base image
+does, and the counts are of the release's own labels. Both go into the export's compatibility
+report beside what the format loses - `excluded_annotations` and `degraded_annotations` - and
+in rows of their own: the labels the crop cut away leave their `(class, geometry)` row for a
+`dropped` row, and the ones it cut down for a `degraded` row, each with `cropped_by` naming the
+strategy and the crop's count in its `reason`, while the class's other row counts only what the
+crop left alone. Summed by status, the rows then agree with the totals, and a surface can say the
+recipe cut a label rather than blaming the format or the target. A drop asks for `allow_lossy`
+like any other loss. The geometry transform writes nothing, so it runs before consent is asked:
+pre-flight (`GET /releases/{id}/export-compatibility`, `export --check`, `check_export`) answers
+200 with the loss in the report, and an export without `allow_lossy` is refused with
+`LossyExportNotConsented` **before anything is written**, carrying the same report - the
+format's loss and the crop's together, so what a person consents to is what the export writes.
+A cut-away label is no company for a solitary geometry: if the crop takes every box, a format
+that writes tags only when they are alone is reported writing them.
+
+### Rotating: what survives the turn
+
+`rotate` turns each augmented variant about the image centre by an angle drawn from
+`[-max_degrees, max_degrees]`, never 0, and keeps the canvas size: the source's corners turn off
+the canvas and the uncovered corners are filled - black (opaque where the image has alpha) in the
+pixels, bilinear; background in a mask, nearest-neighbour. Every label is turned by the same map
+and then judged against the canvas with the crop's rules and its `CROP_KEEP_FRACTION`, measured
+against the turned label:
+
+- a **box** turns its four corners and is refitted to the axis-aligned box holding them. That box
+  is looser than the object whenever the angle is not a quarter turn - the operation's declared
+  cost, not counted as a cut. It is then clipped to the canvas: cut when it leaves the canvas,
+  dropped when less than half of it is left;
+- a **rotated box** turns exactly - its centre moves and the turn is subtracted from its `angle`
+  - and is kept only whole. One with any corner off the canvas is **dropped**, because a rotated
+  rectangle cut by the canvas edge is no longer a rectangle;
+- a **polygon** turns its vertices and is clipped as a crop clips one: of several pieces the
+  largest is kept, and it is dropped when that piece is less than half the turned polygon;
+- **keypoints** turn exactly and are kept only whole: a keypoint carried off the canvas keeps its
+  slot, and nothing in a turn can say whether it became occluded or unlabeled, so the annotation is
+  **dropped** rather than any visibility rewritten. A point marked `unlabeled` (visibility 0) has
+  no position to lose and never causes a drop;
+- a **mask** is resampled nearest-neighbour, but what the turn cut is judged by its foreground
+  pixels' own centres, never by the resampled area: it is cut when one is carried off the canvas
+  and dropped when fewer than half of them stay on it. Resampling alone never drops or cuts a
+  mask; one whose resample lights nothing although its centres stay on the canvas - a lone pixel
+  between two sample points - is written as the pixels under its carried centres;
+- a `classification_tag` always passes. A polyline and every 3D label are refused.
+
+Every coordinate written lies on the canvas, so no box, polygon or point is ever emitted off it or
+without area. Unlike a crop, a turn's losses differ per variant, so they are counted per **variant
+copy**: each variant file records what its turn cut, and the compatibility report gains rows of
+their own - `dropped` and `degraded`, with `augmented_by` naming the op - counting the copies
+cut, never the release's own labels, which the base image always writes. They count towards
+`excluded_annotations` and `degraded_annotations`, so a recipe holding `rotate` asks for
+`allow_lossy` whenever a turn cut anything, before anything is written. The export report's
+`preprocessing` carries `augment_dropped_annotations` and `augment_clipped_annotations`, and a
+recipe assessment's `counts` carry `augment_dropped_labels` and `augment_clipped_labels`. Base
+images and the val and test folds are never turned, so their bytes and labels are those of the
+same recipe without `rotate`.
 
 Drivers are plugins on the `PreprocessingDriver` port, discovered over the
 `visionset.preprocessing` entry-point group the way exporters are, and the kernel takes driver
@@ -124,7 +392,17 @@ other encoding a PNG. No metadata travels.
 
 Variant `k` of an asset is seeded by `sha256(f"{recipe_hash}:{content_hash}:{k}")`, and every
 draw - the brightness and contrast factors, how many quarter turns `rot90` makes - reads a fixed
-position of that digest. `hflip` draws nothing and always mirrors, for the reason `rot90` never
+position of that digest: brightness word 1, contrast word 2, `rot90` word 3. The draws are
+sampled once into a **plan**, `sample_plan(spec, content_hash=, variant=k)`: a frozen
+`VariantPlan` holding one draw per augmentation step in recipe order. It is a function of the
+recipe, the image and `k` alone, and both the geometry transform and the pixel driver read it, so
+neither draws for itself. An operation registered after these three reads its own
+`StepStream` instead - an index-addressed sequence of words derived from the variant seed and the
+step's `(op, version)` under a domain tag - so under one variant seed a step's draw never depends
+on which other steps the recipe holds: `rotate` v1 reads its magnitude from word 0 as
+`max_degrees · (w + 1) / 2^32` and its sign from the low bit of word 1, and `vflip` draws nothing.
+The seed digests the recipe hash, so changing the steps
+still changes every variant, as it always has. Nothing draws from a global random source. `hflip` draws nothing and always mirrors, for the reason `rot90` never
 draws zero turns: a variant that came out identical to its source would be the base image under a
 variant's name. The same recipe over the same bytes
 therefore draws the same variant on any machine, and the geometry arithmetic is exact
@@ -136,6 +414,22 @@ enhancement produces depend on the codec and resampling code that produced them,
 machines with different Pillow builds can write different bytes for the same variant. The report
 records `pillow_version` for exactly this reason, and a digest in the report's `mapping` is a
 fact about one run rather than a promise about the next.
+
+**A report can be replayed.** `replay_export_report(report, environment)` in the kernel re-derives
+every plan the report records with `sample_plan`, from the report's own spec, and compares it
+with the recorded one. A plan depends on the spec, the source hash and `k` alone, so a plan that
+differs is a `mismatch` wherever the replay runs, and so is a `recipe_hash` the spec does not
+produce or a variant outside `1..variants_per_asset`. The plans must also name every variant row
+of `mapping` exactly once: a plan missing, repeated, or naming a file the export did not write is
+a `mismatch`, listed in `missing_plans`, `duplicate_plans` or `unexpected_plans`. That includes an
+empty `plans` beside variant rows in a version-2 report, which contradicts itself rather than
+recording nothing; a recipe that wrote no variants replays as `match` with nothing checked. The codec and the drivers decide the bytes,
+never the plan: when every plan matches but `pillow_version` or a driver's name or version
+differs from the environment the replay runs in (`export_environment(drivers)`), the outcome is
+`environment_differs`, with each difference listed, not a mismatch. Otherwise it is `match`. A
+version-1 report, or one without a recipe, records no plans, and its outcome is `unrecorded`.
+A replay checks plans, not bytes: to compare the bytes, export again in the same environment and
+compare `mapping`.
 
 ## The train fold, and nothing else
 
@@ -149,8 +443,13 @@ so.
 
 The transform runs **after** the export is narrowed to its target. A geometry the target's task
 set does not accept is dropped first, consented through `allow_lossy` like every other drop, so
-a polyline a boxes-only target would never write cannot make `rot90` refuse. Consent itself is
-asked before any transform: a caller who has not accepted the loss is answered about the loss.
+a polyline a boxes-only target would never write cannot make `rot90` refuse. The transform
+runs before consent is asked, so the refusal's report includes what a cropping resize cuts away;
+a recipe the transform refuses outright (`AugmentationRequiresSplit`,
+`PreprocessingStepUnsupportedGeometry`, `AugmentationIncompatible`, `PreprocessingDriverNotFound`,
+`ExportSourceUnreadable`) still loses to an unconsented
+format loss, so a caller who has not accepted that loss is answered about it first. Either
+refusal comes before any output exists.
 
 ## Naming, counting, and the report
 
@@ -164,7 +463,10 @@ fold lookup keeps it with its source.
 and `augmented_file_count` count the images the plugin read and wrote, and the annotation pair
 counts the labels the same way; `file_count` stays the total of everything written, labels and
 descriptors included. `visionset-export-report.json` gains a `preprocessing` block - `null` for
-an export that applied no recipe:
+an export that applied no recipe. `dropped_annotations` and `clipped_annotations` count the
+release's labels a cropping resize cut away, and cut down and kept; both are 0 for any other
+recipe. `augment_dropped_annotations` and `augment_clipped_annotations` count the variant copies a
+lossy augmentation - `rotate` - cut away and cut down, over every variant written:
 
 ```json
 {
@@ -176,8 +478,26 @@ an export that applied no recipe:
     "mapping": [
       { "file": "images/train/<hash>.jpg", "source_content_hash": "<hash>", "exported_sha256": "…", "variant": 0 },
       { "file": "images/train/<hash>-aug1.jpg", "source_content_hash": "<hash>", "exported_sha256": "…", "variant": 1 }
+    ],
+    "dropped_annotations": 0,
+    "clipped_annotations": 0,
+    "augment_dropped_annotations": 0,
+    "augment_clipped_annotations": 0,
+    "plans": [
+      { "content_hash": "<hash>", "variant": 1, "draws": [ { "op": "hflip", "version": 1 } ] }
+    ],
+    "sources": [ { "content_hash": "<hash>", "asset_ids": [ "…" ] } ],
+    "drivers": [
+      { "step_kind": "augment", "name": "visionset.preprocessing.pillow.PillowAugmentDriver", "version": "…" },
+      { "step_kind": "resize", "name": "visionset.preprocessing.pillow.PillowResizeDriver", "version": "…" }
+    ],
+    "steps": [
+      { "index": 0, "kind": "resize", "name": "resize", "version": null, "applied": 2, "skipped": [] },
+      { "index": 1, "kind": "augment", "name": "hflip", "version": 1, "applied": 1,
+        "skipped": [ { "reason": "base_image", "images": 1 } ] }
     ]
-  }
+  },
+  "report_version": 2
 }
 ```
 
@@ -185,23 +505,51 @@ Every row of `mapping` traces a written image to the manifest asset it came from
 names its images after the key it read them under is matched by name, and one that names them
 its own way is matched by digest.
 
+The report carries `report_version`, at its root beside the compatibility document. A report
+without the key is version 1 and holds only the fields above. Version 2 adds four more lists to
+`preprocessing`, each recorded from what the export's own transform ran, not worked out again
+afterwards:
+
+| Field | What it records |
+| --- | --- |
+| `plans` | The plan each written variant was transformed by: its `content_hash`, `variant` and one draw per augmentation step, in recipe order. The recipe hash is the report's own `recipe_hash`, so a plan does not repeat it. Ordered by source hash, then numerically by variant. |
+| `sources` | Each source hash the written images were read from, with the `asset_ids` of the manifest assets that hold those bytes. Ids only: an asset's `uri` is never recorded. |
+| `drivers` | The driver that applied each step kind: its class qualified by module, and its `version` when the driver declares one. The built-in drivers declare the distribution's version. |
+| `steps` | Per recipe step, in order: `index`, `kind`, `name`, `version` (augmentations only), how many written images it was `applied` to, and how many it `skipped`, by `reason`. Today the one reason is `base_image`: an augmentation runs over variants `1..n` only. |
+
+`read_export_report` in the kernel reads a report of either version into one typed value, with
+the version-2 fields empty for a version-1 report. A report naming a `report_version` newer than
+the build reads is refused with `EXPORT_REPORT_VERSION_UNSUPPORTED`, carrying `report_version` and
+`supported_version` in its detail; a document that is not a report is refused with
+`EXPORT_REPORT_UNREADABLE`, whose message names how many problems were found and where the first
+is, never the offending value. No surface reads a report yet, so both are kernel refusals only.
+
+The CLI's `--json` and MCP's `export_release` result carry `sources`, `drivers` and `steps` as
+written, but in place of `plans` only `plan_count`: a plan per variant is the largest part of the
+report, and the full list is in the file the export wrote.
+
 ## Previewing a recipe
 
 `POST /projects/{id}/preprocessing-preview` takes a spec, an asset and a variant index and answers
 the image and its placed annotations, rendered on the export's own kernel path over a one-asset
 manifest with the asset in the train fold - so every variant a spec declares can be looked at
 whether or not a release exists. The image is capped to 512 pixels on its longer side, labels
-scaled to match, and the response is never cached: the spec is the request's own. `width` and
+scaled to match - a rotated box by the cap's one ratio on both axes, so it stays a rectangle and
+may sit under half a pixel off on the short axis, where the capped size was rounded, and a
+mask is resampled nearest-neighbour to the capped size, which is lossy and a preview-only
+resampling - and the
+response is never cached: the spec is the request's own. `width` and
 `height` are the rendered size; `original_width` and `original_height` are the size the asset
 recorded, and `frame_index` and `source_name` say where the sample came from - the frame of a
 clip, and the name of the source it was ingested from. Each is null when the asset recorded none.
 
 The body also takes `showcase`, false by default. With it true the variant's draws are fixed at
-each step's declared strength - `hflip` mirrors, `rot90` makes one quarter turn, brightness and
-contrast use the full `amount` - so the picture shows what a step *does* rather than one seeded
+each step's declared strength - `hflip` and `vflip` mirror, `rot90` makes one quarter turn,
+`rotate` turns `max_degrees` counter-clockwise, brightness and contrast use the full `amount` - so the picture shows what a step *does* rather than one seeded
 draw of it. That is a preview's concern only: an export always takes the seeded path above, and
-the kernel spells the fixed draws as one sentinel seed (`SHOWCASE_SEED`) that both draw functions
-recognise, so the pixel driver and the geometry transform still agree through the same code.
+the kernel spells the fixed draws as one sentinel seed (`SHOWCASE_SEED`) that every draw
+recognises, sampled into a plan with `showcase` set, so the pixel driver and the geometry
+transform still agree through the same code.
 
 ## Refusals
 
@@ -210,19 +558,21 @@ recognise, so the pixel driver and the geometry transform still agree through th
 | `PreprocessingRecipeNotFound` | The project has no recipe under that name. 404. |
 | `PreprocessingRecipeNameTaken` | Another recipe of the project carries that name, or a rename lands on one. Checked before writing and refused by a unique index, the `ReleaseTagTaken` shape. 409. |
 | `InvalidName` | The name is not a slug: lowercase letters, digits, dots, hyphens and underscores, starting with a letter or digit, at most 64 characters. 422. |
-| `VALIDATION_ERROR` | The spec breaks the grammar: two resize steps, a resize after an augmentation, an augmentation repeated, augmentation steps with `variants_per_asset` 0, or variants with no augmentation step. The rule that was broken is the message, in the words above. Refused by the spec model itself, so every surface says the same thing. 422. |
+| `VALIDATION_ERROR` | The spec breaks the grammar: two resize steps, a resize after an augmentation, an augmentation repeated, augmentation steps with `variants_per_asset` 0, variants with no augmentation step, an unknown `op`, a `version` the registry does not hold for it, or a `params` key the version does not declare or a value of the wrong type or out of its range. The rule that was broken is the message, in the words above. Refused by the spec model itself, so every surface says the same thing. 422. |
 | `AugmentationRequiresSplit` | The recipe augments and the release was published without a split recipe. Raised at pre-flight and at export. 409. |
-| `PreprocessingStepUnsupportedGeometry` | A step met a geometry outside the set it declares it can transform - every step declares `supported_geometries` the way an exporter does, and today the exclusions are `rot90` over a polyline and every step but `brightness_contrast` over a 3D label. Carries `step`, `geometry` and the first `asset_id`. 409. |
+| `AugmentationIncompatible` | The [compatibility resolver](#which-step-serves-which-label) refuses a step for a label the export carries, for a reason none of the refusals around it names. Today that is one cause: the export's target trains the label for a task the op does not serve - a spatial op over keypoints a target trains for pose, or any op under a target that trains depth. Carries every refused entry as `offenders`. Raised at pre-flight and at export. 409. |
+| `PreprocessingStepUnsupportedGeometry` | A step met a geometry outside the set it declares it can transform - every step declares `supported_geometries` the way an exporter does, and today the exclusions are those the table above marks refused: a `stretch` resize over a rotated box, every resize over a mask, a `fill` or `center_crop` resize over a rotated box, a polyline or keypoints, `rot90` or `rotate` over a polyline, and every step but `brightness_contrast` over a 3D label. Carries `step`, `geometry` and the first `asset_id`. 409. |
+| `LossyExportNotConsented` | A `fill` or `center_crop` resize cuts a label down or away, or a `rotate` cuts a variant's copy of one, and `allow_lossy` is false - the same refusal, and the same report, as a format that cannot carry a label. Raised by `POST /releases/{id}/export` (before the job is queued), the CLI's `export` and MCP's `export_release`, before anything is written; `GET /releases/{id}/export-compatibility` and `--check` answer 200 with the report instead. 409. |
 | `ExportSourceUnreadable` | A step needs the source's pixel size and the manifest never recorded one, or the asset's bytes are gone. 409. |
-| `PreprocessingDriverNotFound` | No installed driver applies a step kind the recipe holds. A fact about the installation, not the request. 500. |
+| `PreprocessingDriverNotFound` | No installed driver applies a step kind the recipe holds. Raised at pre-flight when the surface hands its drivers - REST, the CLI and MCP all do - and at export before anything is written. A fact about the installation, not the request. 500. |
 
 ## On every surface
 
 | | |
 | --- | --- |
-| UI | A release's **Export** section, in the Dataset's column: its **Recipe** list chooses one by name, *No recipe* by default, and its last row writes a new one; the chosen recipe's *Edit* and *Delete* sit at its row's end. A recipe opens in a modal over the page, written in three steps — *Name and model*, *Resize*, *Augmentation* — with Previous and Next, the last step's Next being *Create recipe* or *Save changes*; delete asks first. See [ui.md](ui.md#the-dataset-its-releases-and-getting-the-data-out). |
-| REST | `POST`/`GET /projects/{id}/preprocessing-recipes`, `GET`/`PUT`/`DELETE /projects/{id}/preprocessing-recipes/{name}`, `POST /projects/{id}/preprocessing-preview`; `recipe=` on `POST /releases/{id}/export` and `GET /releases/{id}/export-compatibility`. The job carries the recipe as a snapshot. |
-| CLI | `visionset recipe create NAME -p P --spec FILE` or `--resize letterbox:640x640 --augment hflip,brightness_contrast --variants 2 --target yolo11`; `recipe list`, `show`, `update`, `delete`; `export --recipe NAME`. See [cli.md](cli.md#visionset-release-and-visionset-export). |
-| MCP | `create_preprocessing_recipe`, `list_preprocessing_recipes`, `get_preprocessing_recipe`, `update_preprocessing_recipe`, `delete_preprocessing_recipe` (only with `--allow-destructive`); `recipe` on `export_release` and `check_export`. See [mcp.md](mcp.md#datasets-releases-and-export). |
+| UI | In a release's **Export** section, choose a saved recipe or create one from the **Recipe** list. The dialog shows the name, model, resize, and augmentation controls on one page. When a training image is available, the preview shows how the recipe transforms it and estimates the output counts for each fold. Select **Create recipe** or **Save changes** to keep the draft. Use **Edit** or **Delete** beside the selected recipe to manage it. See [exporting in the browser](ui.md#the-dataset-its-releases-and-getting-the-data-out). |
+| REST | `POST`/`GET /projects/{id}/preprocessing-recipes`, `GET`/`PUT`/`DELETE /projects/{id}/preprocessing-recipes/{name}`, `POST /projects/{id}/preprocessing-preview`; `recipe=` on `POST /releases/{id}/export` and `GET /releases/{id}/export-compatibility`; `POST /releases/{id}/recipe-assessment` judges a draft spec. The job carries the recipe as a snapshot. |
+| CLI | `visionset recipe create NAME -p P --spec FILE` or `--resize letterbox:640x640 --augment hflip,brightness_contrast --variants 2 --target yolo11`; `recipe list`, `show`, `update`, `delete`; `recipe assess`; `export --recipe NAME`. See [cli.md](cli.md#visionset-release-and-visionset-export). |
+| MCP | `create_preprocessing_recipe`, `list_preprocessing_recipes`, `get_preprocessing_recipe`, `update_preprocessing_recipe`, `delete_preprocessing_recipe` (only with `--allow-destructive`); `assess_recipe` for a draft; `recipe` on `export_release` and `check_export`. See [mcp.md](mcp.md#datasets-releases-and-export). |
 
 The export half is described with the rest of exporting in [releases.md](releases.md#exporting).

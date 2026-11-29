@@ -11,13 +11,14 @@ error envelope, and the three gate words.
 
 ## Always offered
 
-67 tools, in the order an agent meets them: make a project, give it a schema, put images in it, work through them, promote, publish, export.
+84 tools, in the order an agent meets them: make a project, give it a schema, put images in it, work through them, promote, publish, export.
 
 | Tool | Takes | What it does |
 | --- | --- | --- |
 | `create_project` | `name`, `description`? | Create a project, together with the empty dataset that is its trunk. |
 | `list_projects` | — | List every project in this workspace, in creation order. |
 | `get_project` | `project` | Read a project, its dataset id, and how far its annotation work has got. |
+| `update_project` | `project`, `description` | Change a project's description. Returns the updated project. |
 | `get_schema` | `project`, `version`? | Read a project's annotation schema — which classes exist and what each may carry. |
 | `compare_schema_versions` | `project`, `from_version`, `to_version` | Say what one schema version did to another. Writes nothing. |
 | `preview_schema_change` | `project`, `classes` | Say what applying these classes would change, without applying anything. |
@@ -56,6 +57,18 @@ error envelope, and the three gate words.
 | `add_annotations` | `job_id`, `annotations` | Write new annotations into a job. All succeed together or none are written. |
 | `update_annotations` | `job_id`, `annotations` | Replace existing annotations wholesale. All succeed together or none are written. |
 | `delete_annotations` | `job_id`, `annotation_ids` | Remove annotations from a job. All succeed together or none are removed. |
+| `list_frame_occurrences` | `source_id` | List a sequence source's frame occurrences, in position order. |
+| `list_asset_occurrences` | `asset_id` | List an asset's frame occurrences across every sequence source it sits in. |
+| `list_tracks` | `source_id` | List a sequence source's tracks, in creation order, each with its observations. |
+| `get_track_status` | `track_id`, `batch_id` | Count a track's observations by the progress their assets hold in one batch. |
+| `create_track` | `source_id`, `label_class`, `external_id`? | Start an empty track of one class on a video, image-sequence or point-cloud-sequence source. |
+| `start_track` | `job_id`, `occurrence_id`, `annotation_id` | Start a track of the annotation's class on the occurrence's source, observing it there. |
+| `observe_track` | `job_id`, `track_id`, `occurrence_id`, `annotation_id` | Record that the track is seen at an occurrence, as an annotation drawn there. |
+| `unobserve_track` | `job_id`, `track_id`, `occurrence_id` | Remove the track's observation at an occurrence. The annotation stays. |
+| `set_track_class` | `job_id`, `track_id`, `label_class` | Give a track and every annotation it observes a new class, in one transaction. |
+| `merge_tracks` | `job_id`, `track_id`, `absorbed_track_id` | Move every observation of `absorbed_track_id` onto `track_id`, and delete the absorbed one. |
+| `split_track` | `job_id`, `track_id`, `occurrence_id` | Cut a track at an occurrence: it and every later observation move to a new track. |
+| `delete_track` | `job_id`, `track_id`, `with_annotations`? | Delete a track and its observations; the annotations stay unless `with_annotations`. |
 | `set_asset_progress` | `job_id`, `asset_id`, `progress` | Record where one asset of a job has got to, without writing annotations. |
 | `complete_job` | `job_id` | Close a job, once every one of its assets has been settled. |
 | `complete_batch` | `batch_id`, `promote`? | Close a batch, once every one of its jobs is complete. |
@@ -68,8 +81,11 @@ error envelope, and the three gate words.
 | `verify_release` | `project`, `tag` | Re-read and re-hash everything a release names, and report what is wrong. |
 | `list_formats` | — | List the export formats installed in this VisionSet, and whether each is lossy. |
 | `list_export_targets` | — | List the models a release can be exported for, each with the format that writes for it. |
+| `format_matrix` | — | List every installed format once per direction, with the tests that back it. |
 | `check_export` | `project`, `tag`, `target`?, `format`?, `recipe`? | Say what a target or a format would drop from a release, without writing anything. |
+| `assess_recipe` | `project`, `tag`, `spec`, `target`?, `format`? | Say what a draft pre-processing recipe would do to a release, without saving or writing it. |
 | `export_release` | `project`, `tag`, `dest`, `target`?, `format`?, `allow_lossy`?, `allow_non_empty`?, `recipe`? | Write a release to a local directory, for a target or in one of the installed formats. |
+| `list_augmentation_operations` | — | List every augmentation a recipe step can name, once per registered version. |
 | `list_preprocessing_recipes` | `project` | List a project's pre-processing recipes, oldest first, each with its whole spec. |
 | `get_preprocessing_recipe` | `project`, `name` | Read one pre-processing recipe by name, with its whole spec. |
 | `create_preprocessing_recipe` | `project`, `name`, `spec` | Store a named pre-processing recipe on a project, for `export_release` to apply. |
@@ -82,6 +98,7 @@ error envelope, and the three gate words.
 | `check_connection_integrity` | `connection` | Re-read a local connection's weights and prove they are undamaged. |
 | `test_inference_connection` | `connection` | Ask an http connection's endpoint what it answers, and record the answer. |
 | `update_inference_connection` | `connection`, `name`?, `model_id`?, `model_revision`?, `device`?, `precision`?, `endpoint_url`?, `provider_id`?, `credential_env`? | Edit a connection. Parameters you omit are left alone; the type cannot change. |
+| `get_workspace_settings` | — | Read the version, MLflow tracking status and job executor values. No secrets. |
 
 ## Offered only with `--allow-destructive`
 

@@ -113,6 +113,7 @@ import {
   createClipboard,
   defaultRegistry,
   annotationsInDrawOrder,
+  classNamed,
   hasPending,
   isParked,
   isTagAnnotation,
@@ -127,6 +128,8 @@ import {
   suggestGeometriesFor,
   allowedGeometriesFor,
   suggestibleClassIn,
+  withChoice,
+  detecting,
   toolFor,
   withClass,
   withPoint,
@@ -170,25 +173,40 @@ import {
   JOB_ACTION,
   declares,
   withheldBecause,
+  withheldCode,
   type AssetAction,
   type BatchAction,
   type JobAction,
+  type Withholding,
 } from "../data/capabilities";
 import type { OpenMember } from "../generated/api.js";
 import { asApiError } from "../data/errors";
-import { refusalProse } from "../data/refusals";
+import { REFUSAL_PROSE, refusalProse } from "../data/refusals";
 import { Badge, Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, HoverCard, HoverCardContent, HoverCardTrigger, Kbd, Tooltip, TooltipContent, TooltipTrigger, cn } from "@robomous/ui-core";
 import { EmptyState, ErrorState, LoadingState } from "../patterns/AsyncStates";
 import { ErrorLink, ErrorPage } from "../patterns/ErrorPage";
 import { WayLink } from "../patterns/WayLink";
 import { isNotOnRecord, recordNoun } from "../patterns/error/recordNoun";
 import type { RoutedLink } from "../patterns/routed";
-import { AnnotatorPanel } from "./AnnotatorPanel";
+import { AnnotatorPanel, type TrackMark } from "./AnnotatorPanel";
+import { SCAN_UNTRACKABLE_REASON, TrackRegion, type TrackCandidate, type TrackFocus, type TrackOutcome } from "./TrackRegion";
+import {
+  observationOf,
+  observedLocalId,
+  sequenceTrackLabel,
+  sequencesOf,
+  useAssetOccurrences,
+  usePrefetchAssetOccurrences,
+  useSourceNames,
+  useSourcesTracks,
+  type TrackSequence,
+} from "./trackQueries";
 import { GeometryIcon } from "./GeometryIcon";
 import { keepCanvasFocus } from "./keepCanvasFocus";
 import { Withheld } from "./Withheld";
 import { classColor } from "../palette";
 import { CanvasReassign } from "./CanvasReassign";
+import type { ClassLock } from "./ReassignMenu";
 import { EditorNotice, EditorNotices } from "./EditorNotice";
 import { modKey } from "./modKey";
 import { ScanShortcutSheet, ShortcutSheet } from "./ShortcutSheet";
@@ -199,6 +217,7 @@ import { AssetImage } from "./AssetImage";
 import { PointCloudStage } from "./PointCloudStage";
 import { useScanWorkspace } from "./scanWorkspace";
 import { carries3DLabels, labels3D, overlay3DFor, overlay3DNotice, type Overlay3DWithheld } from "./overlay3d";
+import { NO_KEYPOINTS, keypointOverlayFor } from "./keypointOverlay";
 import type { AssetProgress, WireAnnotation } from "./jobQueries";
 import type { BatchAsset } from "../screens/queries";
 import { FrameSession } from "./frameSession";
@@ -223,10 +242,10 @@ import { AddClassDialog } from "./AddClassDialog";
 import { runAddClass } from "./addClassRules";
 import { FrameGallery } from "./FrameGallery";
 import { SuggestBar, type SuggestShapeChoice } from "./SuggestBar";
-import { useConnections, usableConnection } from "../data/inferenceQueries";
-import type { SuggestionOut } from "../data/inferenceQueries";
-import { useServerSuggestionExecutor } from "../inference/suggestionExecutor";
-import type { SuggestionExecutor } from "../inference/suggestionExecutor";
+import { useConnections, usableConnection, usableDetectConnection } from "../data/inferenceQueries";
+import type { DetectionOut, SuggestionOut } from "../data/inferenceQueries";
+import { useServerDetectionExecutor, useServerSuggestionExecutor } from "../inference/suggestionExecutor";
+import type { DetectionExecutor, SuggestionExecutor } from "../inference/suggestionExecutor";
 import { useBrowserInferenceRuntime } from "../inference/VisionSetBrowserInferenceProvider.js";
 import type {
   ActiveSuggestionTarget,
@@ -236,7 +255,7 @@ import type {
 import { computeSuggestBlocker } from "../inference/targetBlocker.js";
 import { REVIEW_ACTIONS } from "./reviewActions";
 import { readyBrowserTargets, staleStoredBrowserTarget, type StoredSuggestTarget } from "./suggestTargets";
-import { readPref, writePref } from "../data/prefs";
+import { PRECISE_DEVICE_HINT_PREF, readPref, writePref } from "../data/prefs";
 import { assetNoun, type Modality } from "../lib/assetNoun";
 
 /**
@@ -284,7 +303,7 @@ const subscribeToNothing = () => () => {};
  * "not seen" — a preference is not a contract, and the cost of misreading it is
  * one gesture, not an error.
  */
-const PRECISE_DEVICE_PREF = "annotator.precise-device";
+const PRECISE_DEVICE_PREF = PRECISE_DEVICE_HINT_PREF;
 
 /**
  * How long the document has to be still before it saves on its own.
@@ -294,6 +313,11 @@ const PRECISE_DEVICE_PREF = "annotator.precise-device";
  * bar before anybody thinks to ask.
  */
 export const AUTOSAVE_MS = 1200;
+
+/** A step or a badge press that should select the followed track's cuboid on the scan it lands on, once. */
+interface TrackArrival {
+  readonly assetId: string;
+}
 
 /** What an autosave is keyed on: the frame's image document, and its scan document on a scan. */
 interface EditedDocuments {
@@ -360,6 +384,29 @@ function readAnswer(answer: SuggestionOut): Answer {
     suggestions,
     parameters: answer.parameters,
   };
+}
+
+/**
+ * A detection as the engine's answer: each candidate keeps its own score, class
+ * and model, and none carries a contour, so no Detail applies to it.
+ */
+function readDetection(answer: DetectionOut): Answer {
+  const suggestions: Suggestion[] = [];
+  for (const candidate of answer.candidates) {
+    try {
+      suggestions.push({
+        geometry: parseGeometry(candidate.geometry),
+        confidence: candidate.confidence,
+        modelRef: answer.model_ref,
+        contour: [],
+        labelClass: candidate.label_class,
+        id: candidate.id,
+      });
+    } catch {
+      continue;
+    }
+  }
+  return { modelRef: answer.model_ref, confidence: null, suggestions, parameters: [] };
 }
 
 /**
@@ -631,6 +678,14 @@ function JobScreen({
    */
   const [tolerance, setTolerance] = useState<number>(DEFAULT_ADJUSTMENTS.tolerance);
   /**
+   * The track the Tracks region is following, held here for `activeClass`'s
+   * reason: stepping along a track moves to another frame, and the region
+   * that asked for the step is remounted with the workspace.
+   */
+  const [trackFocus, setTrackFocus] = useState<TrackFocus | null>(null);
+  const [trackOutcome, setTrackOutcome] = useState<TrackOutcome | null>(null);
+  const [trackArrival, setTrackArrival] = useState<TrackArrival | null>(null);
+  /**
    * Every route to a drawing class goes through here — the panel's list, the tool
    * strip, a digit hotkey and the canvas's own `activate-class`.
    *
@@ -735,6 +790,12 @@ function JobScreen({
       onActivateClass={activateClass}
       onActivateTool={setActiveTool}
       onNavigate={setChosen}
+      trackFocus={trackFocus}
+      onTrackFocus={setTrackFocus}
+      trackOutcome={trackOutcome}
+      onTrackOutcome={setTrackOutcome}
+      trackArrival={trackArrival}
+      onTrackArrival={setTrackArrival}
       {...(onConfigureInference === undefined ? {} : { onConfigureInference })}
       {...(onOpenGallery === undefined
         ? {}
@@ -790,6 +851,10 @@ interface WorkspaceProps {
      * must be one the labels can still move with.
      */
     readonly allowed_actions: readonly OpenMember<AssetAction>[];
+    /** Why the wire withholds an action this frame would otherwise allow — `observe` on unjudged model output. */
+    readonly withheld_actions: Withholding<AssetAction>["withheld_actions"];
+    /** Every annotation of this frame a track observes, from any source, and the class it keeps. */
+    readonly observed: BatchAsset["observed"];
   };
   readonly schema: unknown;
   /** The version the batch pinned at approval — what every write here is judged against. */
@@ -826,6 +891,13 @@ interface WorkspaceProps {
   readonly onActivateClass: (labelClass: string | null) => void;
   readonly onActivateTool: (tool: Tool | null) => void;
   readonly onNavigate: (index: number) => void;
+  /** `JobScreen`'s, so a step along a track survives the remount it causes. */
+  readonly trackFocus: TrackFocus | null;
+  readonly onTrackFocus: (focus: TrackFocus | null) => void;
+  readonly trackOutcome: TrackOutcome | null;
+  readonly onTrackOutcome: (outcome: TrackOutcome | null) => void;
+  readonly trackArrival: TrackArrival | null;
+  readonly onTrackArrival: (arrival: TrackArrival | null) => void;
   readonly onOpenGallery?: () => void;
   /** Where to set up a model connection, if the host has such a screen. */
   readonly onConfigureInference?: () => void;
@@ -879,6 +951,12 @@ function Workspace({
   onActivateClass: armClass,
   onActivateTool,
   onNavigate,
+  trackFocus,
+  onTrackFocus,
+  trackOutcome,
+  onTrackOutcome,
+  trackArrival,
+  onTrackArrival,
   onOpenGallery,
   onConfigureInference,
 }: WorkspaceProps): JSX.Element {
@@ -918,6 +996,11 @@ function Workspace({
   const overlay3dNotice = overlay3DNotice(carries3d, calibration, overlay3d);
 
   const snapshot = useAnnotatorSnapshot(store);
+  const schemaClasses = snapshot.document.schema.classes;
+  const keypoints = useMemo(
+    () => (isScan ? NO_KEYPOINTS : keypointOverlayFor(loaded, schemaClasses)),
+    [isScan, loaded, schemaClasses],
+  );
   const [hiddenIds, setHiddenIds] = useState<ReadonlySet<string>>(() => new Set());
   const [view, setView] = useState<Viewport | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -1070,6 +1153,12 @@ function Workspace({
     preferredConnection,
   );
   const serverExecutor = useServerSuggestionExecutor(connection?.id ?? null);
+  const detectClass = store.document.schema.classes.find((declared) => declared.name === session?.labelClass);
+  const { connection: detectConnection, blocker: detectBlocker } = usableDetectConnection(
+    connections.data?.items,
+    detectClass === undefined ? [] : allowedGeometriesFor(detectClass),
+  );
+  const serverDetectExecutor = useServerDetectionExecutor(detectConnection?.id ?? null);
 
   const [browserTargetsRefreshKey, setBrowserTargetsRefreshKey] = useState(0);
   const [browserTargets, setBrowserTargets] = useState<readonly BrowserSuggestionTarget[] | undefined>(undefined);
@@ -1150,6 +1239,9 @@ function Workspace({
         ? browserRuntime.executorFor(activeTarget.targetId)
         : null
       : serverExecutor;
+  // Server only: Local has no detector, and a detection is never sent to the
+  // server in its place.
+  const detectExecutor: DetectionExecutor | null = activeTarget.kind === "server" ? serverDetectExecutor : null;
 
   function chooseTarget(target: ActiveSuggestionTarget): void {
     if (target.kind === "browser") explicitlyChosenBrowser.current = true;
@@ -1240,13 +1332,21 @@ function Workspace({
    * by the time an answer lands the session has usually moved.
    */
   function suggestAt(point: Point, polarity: Polarity): void {
-    if (session === null || executor === null) return;
+    if (session === null) return;
+    ask(withPoint(session, point, polarity));
+  }
+
+  /**
+   * Send the ask `withPoint` has just stamped: the accumulated points, the held
+   * tool's kinds and the current setting.
+   */
+  function ask(next: SuggestionState): void {
+    if (executor === null) return;
     const declared = store.document.schema.classes.find(
-      (candidate) => candidate.name === session.labelClass,
+      (candidate) => candidate.name === next.labelClass,
     );
     if (declared === undefined) return;
 
-    const next = withPoint(session, point, polarity);
     setSession(next);
     const asked = next.serial;
     const prompt = promptOf(next);
@@ -1275,11 +1375,45 @@ function Workspace({
   }
 
   /**
-   * Accept: one ordinary annotation, one history entry, `provenance: model`.
+   * Detect all: every instance of the session's class, through the server.
    *
-   * Through `addAnnotationCommand` — the same command a finished draw produces —
-   * so the write path, the undo step and the save diff are all the ones that
-   * already exist. The frame enters at `annotated` through the normal settle,
+   * A new ask with no points, stamped by `detecting` so an answer to anything
+   * asked before is dropped. Offered only where `detectExecutor` exists — a
+   * ready text-detection connection on Server — and never on Local, which has no
+   * detector and is never routed to the server in its place.
+   */
+  function detectAll(): void {
+    if (session === null || readOnly || detectExecutor === null) return;
+    const declared = store.document.schema.classes.find((candidate) => candidate.name === session.labelClass);
+    if (declared === undefined) return;
+    const next = detecting(session);
+    if (next === session) return;
+    setSession(next);
+    const asked = next.serial;
+    void detectExecutor
+      .detect({
+        projectId,
+        assetId: asset.id,
+        labelClass: declared.name,
+        allowedGeometries: allowedGeometriesFor(declared),
+      })
+      .then(
+        (answer) => {
+          setSession((live) => (live === null ? live : answered(live, asked, readDetection(answer))));
+        },
+        (error: unknown) => {
+          setSession((live) => (live === null ? live : refused(live, asked, refusalProse(error))));
+        },
+      );
+  }
+
+  /**
+   * Accept: the chosen shapes as ordinary annotations, one history entry,
+   * `provenance: model`.
+   *
+   * Through `addAnnotationsCommand` — the plural of the command a finished draw
+   * produces — so the write path, the undo step and the save diff are all the
+   * ones that already exist. The frame enters at `annotated` through the normal settle,
    * which is the decision that matters here: an interactively accepted suggestion
    * is not a *silent* write. A person chose this shape, so they own it, and
    * `pre_labeled` — where unattended batch prediction lands, unowned — is not
@@ -1292,13 +1426,18 @@ function Workspace({
     if (session === null || readOnly) return;
     const drawn = acceptedAnnotations(store.document, session, randomUuid);
     if (drawn.length === 0) return;
-    // One command for however many shapes were proposed, so one undo takes back
-    // exactly what one acceptance created. Accepting some of a plural proposal is
-    // real and is deliberately not here — it needs a selection the preview does
-    // not have, and it is tracked as its own piece of work.
+    // One command for however many shapes were chosen, so one undo takes back
+    // exactly what one acceptance created. The shapes let go of go with the
+    // session and are never written.
     store.execute(addAnnotationsCommand(drawn));
     store.select(selectionOf(drawn.map((one) => one.id)));
     setSession(cleared(session));
+  }
+
+  /** One detection candidate chosen or let go, from the canvas or the bar. */
+  function toggleSuggestion(index: number): void {
+    if (session === null) return;
+    setSession((live) => (live === null ? live : withChoice(live, index, live.chosen[index] !== true)));
   }
 
   /** A tolerance applied here: no request, so a held key is free. */
@@ -1759,6 +1898,17 @@ function Workspace({
     goTo(Math.min(Math.max(assetIndex + delta, 0), assetCount - 1));
   }
 
+  /** `goTo` for a step along a track, which can land on this very frame when its bytes repeat. */
+  function openTrackStep(next: number, then: () => void): void {
+    if (next < 0 || next >= assetCount) return;
+    const arriving = assets[next];
+    attempt(() => {
+      then();
+      if (arriving !== undefined) onTrackArrival({ assetId: arriving.id });
+      if (next !== assetIndex) onNavigate(next);
+    });
+  }
+
   /**
    * A tile press: close, then switch.
    *
@@ -1805,8 +1955,9 @@ function Workspace({
     (annotation) => !isTagAnnotation(annotation),
   );
   const drawn = objects.length;
-  /** "All" for the rail's hide-all — the one there is: drawn objects only, never a tag. */
-  const allObjectsHidden = drawn > 0 && objects.every((one) => hiddenIds.has(one.id));
+  /** What the rail's hide-all hides: the drawn objects and the read-only keypoints, never a tag. */
+  const hideable = [...objects.map((one) => one.id), ...keypoints.map((one) => one.id)];
+  const allObjectsHidden = hideable.length > 0 && hideable.every((id) => hiddenIds.has(id));
   /** How many of the frame's labels a model wrote — what the status tag says beside a pre-label. */
   const fromModel = [...snapshot.document.annotations.values()].filter(
     (annotation) => annotation.provenance === "model",
@@ -1817,8 +1968,9 @@ function Workspace({
     () => (isScan && !scanEditor ? labels3D(loaded) : []),
     [isScan, loaded, scanEditor],
   );
-  // Every object on the frame: the drawn shapes, a scan's cuboids, and its 3D labels listed read-only.
-  const objectCount = drawn + (scan?.snapshot.document.annotations.size ?? 0) + scanLabels.length;
+  // Every object on the frame: the drawn shapes, a scan's cuboids, its 3D labels and the keypoints listed read-only.
+  const objectCount =
+    drawn + (scan?.snapshot.document.annotations.size ?? 0) + scanLabels.length + keypoints.length;
 
 
   /**
@@ -1842,6 +1994,207 @@ function Workspace({
    */
   const canAnnotate = declares(asset, ASSET_ACTION.annotate);
   const readOnly = !canAnnotate;
+  const observeWithheld = readOnly
+    ? "Viewing only"
+    : declares(asset, ASSET_ACTION.observe)
+      ? null
+      : (REFUSAL_PROSE[withheldCode(asset, ASSET_ACTION.observe) ?? ""] ?? "Adding to a track is not available on this frame.");
+
+  // One asset can sit in several sequences, and each keeps its own tracks.
+  const jobAssetIds = useMemo(() => assets.map((one) => one.id), [assets]);
+  const occurrences = useAssetOccurrences(projectId, asset.id);
+  const sequences = useMemo(() => sequencesOf(occurrences.data ?? []), [occurrences.data]);
+  const prefetchOccurrences = usePrefetchAssetOccurrences(projectId);
+  const previousAsset = assets[assetIndex - 1];
+  const nextAsset = assets[assetIndex + 1];
+  useEffect(() => {
+    if (sequences.length === 0) return;
+    prefetchOccurrences(
+      [previousAsset, nextAsset].flatMap((one) => (one === undefined ? [] : [one.id])),
+    );
+  }, [sequences.length, previousAsset, nextAsset, prefetchOccurrences]);
+  const sourceIds = useMemo(() => sequences.map((one) => one.sourceId), [sequences]);
+  const trackReads = useSourcesTracks(sourceIds);
+  const sourceNames = useSourceNames(sourceIds);
+  const { refetch: refetchTracksOf } = trackReads;
+  /**
+   * The sequences to show, once every source's tracks read has answered or
+   * failed. A source that failed is shown failed beside the ones that answered.
+   */
+  const trackSequences: readonly TrackSequence[] | undefined = useMemo(() => {
+    if (trackReads.bySource.some((one) => one.tracks === undefined && one.error === null)) return undefined;
+    const named = sequences.length > 1;
+    return sequences.map((sequence, index) => {
+      const read = trackReads.bySource[index];
+      const name = named ? (sourceNames.names[index] ?? null) : null;
+      return {
+        ...sequence,
+        name,
+        heading: named ? (name ?? (sourceNames.error === null ? "Reading the name…" : "Name not read")) : null,
+        tracks: read?.tracks ?? null,
+        failure: read?.error == null ? null : { error: read.error, retry: () => refetchTracksOf(index) },
+      };
+    });
+  }, [sequences, sourceNames.names, sourceNames.error, trackReads.bySource, refetchTracksOf]);
+  /** Every track read so far, of whichever sources have answered. */
+  const readTracks = useMemo(() => trackReads.bySource.flatMap((one) => one.tracks ?? []), [trackReads.bySource]);
+  const { refetch: refetchOccurrences } = occurrences;
+  const { refetchFailed: refetchNames } = sourceNames;
+  /** Nothing to show yet: the occurrences cannot be read, or no source's tracks could. */
+  const trackReadFailed =
+    occurrences.data === undefined
+      ? occurrences.error
+      : trackSequences !== undefined && trackSequences.length > 0 && trackSequences.every((one) => one.tracks === null)
+        ? (trackReads.bySource[0]?.error ?? null)
+        : null;
+  const retryTrackReads = useCallback(() => {
+    void refetchOccurrences();
+    trackReads.bySource.forEach((one, index) => {
+      if (one.error !== null) refetchTracksOf(index);
+    });
+  }, [refetchOccurrences, refetchTracksOf, trackReads.bySource]);
+  const regionFailure = occurrences.error ?? sourceNames.error;
+  const retryRegionReads = useCallback(() => {
+    void refetchOccurrences();
+    refetchNames();
+  }, [refetchOccurrences, refetchNames]);
+  const serverIdOf = useCallback(
+    (localId: string): string | null => {
+      const { server, minted } = frameSession.getSnapshot();
+      const id = minted.get(localId) ?? localId;
+      return server.some((one) => one.id === id) ? id : null;
+    },
+    [frameSession],
+  );
+  const scanDocument = scan?.snapshot.document ?? null;
+  const trackMarks = useMemo(() => {
+    const marks = new Map<string, TrackMark>();
+    if (trackSequences === undefined) return marks;
+    for (const annotation of [...snapshot.document.annotations.values(), ...(scanDocument?.annotations.values() ?? [])]) {
+      const on = observationOf(readTracks, frame.minted.get(annotation.id) ?? annotation.id);
+      if (on === null) continue;
+      marks.set(annotation.id, {
+        label: `${sequenceTrackLabel(on.track, trackSequences)} at frame ${on.observation.position}`,
+        onShow: () => {
+          onTrackFocus({ trackId: on.track.id, position: on.observation.position, passed: 0 });
+          onTrackArrival({ assetId: asset.id });
+        },
+      });
+    }
+    return marks;
+  }, [trackSequences, readTracks, snapshot.document, scanDocument, frame.minted, onTrackFocus, onTrackArrival, asset.id]);
+  /**
+   * The class a track keeps each drawn object to. The tracks read of each
+   * source the frame sits in are the fresher word on their own tracks — a
+   * Remove from track here unlocks at once — and the frame's declaration
+   * (`observed`) covers what they cannot: a source whose read is pending or has
+   * failed, so neither ever unlocks an object.
+   */
+  const classLocks = useMemo(() => {
+    const locks = new Map<string, ClassLock>();
+    const declared = new Map(asset.observed.map((one) => [one.annotation_id, one]));
+    for (const annotation of snapshot.document.annotations.values()) {
+      const serverId = frame.minted.get(annotation.id) ?? annotation.id;
+      const on = observationOf(readTracks, serverId);
+      if (on !== null) {
+        locks.set(annotation.id, {
+          labelClass: on.track.label_class,
+          track: trackSequences === undefined ? null : sequenceTrackLabel(on.track, trackSequences),
+        });
+        continue;
+      }
+      const one = declared.get(serverId);
+      if (one === undefined || readTracks.some((track) => track.id === one.track_id)) continue;
+      locks.set(annotation.id, { labelClass: one.label_class, track: null });
+    }
+    return locks;
+  }, [asset.observed, readTracks, trackSequences, snapshot.document, frame.minted]);
+  // Undo and redo are the other road to a class change: a step that would move a
+  // locked object to any class but its lock, from the one it holds, is refused.
+  // One guard per store, reading the locks through a ref; a change of locks asks
+  // it again rather than installing another.
+  const locksRef = useRef(classLocks);
+  useEffect(() => {
+    store.guardHistory((from, to) => {
+      for (const [id, lock] of locksRef.current) {
+        const after = to.annotations.get(id)?.label_class;
+        if (after !== undefined && after !== lock.labelClass && after !== from.annotations.get(id)?.label_class) {
+          return "would move an object off its track's class";
+        }
+      }
+      return null;
+    });
+    return () => store.guardHistory(null);
+  }, [store]);
+  const lockKeyRef = useRef("");
+  useEffect(() => {
+    locksRef.current = classLocks;
+    const key = [...classLocks].map(([id, lock]) => `${id}:${lock.labelClass}`).sort().join("|");
+    if (key === lockKeyRef.current) return;
+    lockKeyRef.current = key;
+    store.recheckHistory();
+  }, [store, classLocks]);
+  const scanSelection = scan?.snapshot.selection ?? null;
+  const trackSelectionCount = scanSelection?.size ?? snapshot.selection.size;
+  const trackCandidate: TrackCandidate | null = useMemo(() => {
+    if (scanSelection !== null) {
+      if (scanSelection.size !== 1 || scanDocument === null) return null;
+      const [id] = scanSelection;
+      const one = id === undefined ? undefined : scanDocument.annotations.get(id);
+      if (one === undefined) return null;
+      return {
+        localId: one.id,
+        labelClass: one.label_class,
+        geometry: one.geometry.type,
+        untrackable: one.geometry.type === "cuboid_3d" ? null : SCAN_UNTRACKABLE_REASON,
+      };
+    }
+    if (snapshot.selection.size !== 1) return null;
+    const [id] = snapshot.selection;
+    const one = id === undefined ? undefined : snapshot.document.annotations.get(id);
+    return one === undefined || isTagAnnotation(one)
+      ? null
+      : { localId: one.id, labelClass: one.label_class, geometry: one.geometry.type, untrackable: null };
+  }, [scanSelection, scanDocument, snapshot.selection, snapshot.document]);
+  /**
+   * The followed track's cuboid on this scan, at the position a step or a badge
+   * landed on: selected once on arrival, so stepping along a track lands on the
+   * same object. The arrival is spent by that selection, by a selection made
+   * first, or by landing anywhere else; plain navigation makes none.
+   */
+  const scanStore = scan?.store ?? null;
+  const followedCuboid = useMemo(
+    () =>
+      scanDocument === null || trackFocus === null || trackFocus.position === null
+        ? null
+        : observedLocalId(
+            readTracks,
+            { trackId: trackFocus.trackId, position: trackFocus.position, assetId: asset.id },
+            (id) => scanDocument.annotations.has(id),
+            frame.minted,
+          ),
+    [scanDocument, trackFocus, readTracks, asset.id, frame.minted],
+  );
+  const selectionKey = scanSelection === null ? "" : [...scanSelection].sort().join("|");
+  const arrivalSeen = useRef<{ readonly arrival: TrackArrival; readonly selection: string } | null>(null);
+  useEffect(() => {
+    if (trackArrival === null) return;
+    if (trackArrival.assetId !== asset.id || scanStore === null) {
+      onTrackArrival(null);
+      return;
+    }
+    if (arrivalSeen.current?.arrival !== trackArrival) {
+      arrivalSeen.current = { arrival: trackArrival, selection: selectionKey };
+    } else if (arrivalSeen.current.selection !== selectionKey) {
+      onTrackArrival(null);
+      return;
+    }
+    if (followedCuboid === null) return;
+    onTrackArrival(null);
+    scanStore.select(selectOnly(followedCuboid));
+  }, [trackArrival, asset.id, scanStore, selectionKey, followedCuboid, onTrackArrival]);
+  const detect =
+    activeTarget.kind === "server" && !readOnly ? { blocker: detectBlocker, onDetect: detectAll } : undefined;
 
   /**
    * The session, gated on the mode rather than torn down by an effect.
@@ -2395,9 +2748,8 @@ function Workspace({
           hand={{ active: handTool, onToggle: () => setHandTool((on) => !on) }}
           visibility={{
             allHidden: allObjectsHidden,
-            empty: objects.length === 0,
-            onToggle: () =>
-              setHiddenIds(allObjectsHidden ? new Set() : new Set(objects.map((one) => one.id))),
+            empty: hideable.length === 0,
+            onToggle: () => setHiddenIds(allObjectsHidden ? new Set() : new Set(hideable)),
           }}
           schema={store.document.schema}
           tool={toolFor(store.document, activeClass, activeTool)}
@@ -2471,6 +2823,8 @@ function Workspace({
                 onAccept={acceptSuggestion}
                 onDiscard={discardSuggestion}
                 onTolerance={applyTolerance}
+                {...(detect === undefined ? {} : { detect })}
+                onToggleSuggestion={toggleSuggestion}
                 // Off the same clock the canvas reads, so the bar and the canvas are
                 // one report of one wait. The phrase follows the session's status
                 // directly; only the cold-start sentence needs a threshold.
@@ -2604,6 +2958,7 @@ function Workspace({
                   onViewChange={setView}
                   hiddenIds={hiddenIds}
                   overlay3d={overlay3d.labels}
+                  keypoints={keypoints}
                   viewRef={viewRef}
                   // One per job, from `JobScreen` — the canvas would otherwise make
                   // its own and lose it on every navigation.
@@ -2659,6 +3014,7 @@ function Workspace({
                   onPreciseDevice={noteTrackpadSeen}
                   suggestion={diverting}
                   onSuggestPoint={suggestAt}
+                  onToggleSuggestion={toggleSuggestion}
                   // Autosave waits for a gesture to end — see `busy`.
                   onGestureChange={setGesturing}
                   // The halo and the busy cursor. Keyed to `diverting` for the same
@@ -2681,6 +3037,7 @@ function Workspace({
               readOnly={readOnly}
               openFor={reclassing}
               onOpenChange={setReclassing}
+              classLocks={classLocks}
             />
           )}
 
@@ -2870,8 +3227,8 @@ function Workspace({
               <>
                 {(
                   [
-                    { testId: "tool-undo", can: !readOnly && (scan === null ? snapshot.canUndo : scan.canUndo), label: scan === null || scan.undoLabel === null ? "Undo" : `Undo ${scan.undoLabel}`, empty: readOnly ? "Viewing only — nothing here can be undone" : "Nothing to undo", keys: `${modKey()}Z`, run: () => (scan === null ? store.undo() : scan.undo()), Icon: Undo2 },
-                    { testId: "tool-redo", can: !readOnly && (scan === null ? snapshot.canRedo : scan.canRedo), label: scan === null || scan.redoLabel === null ? "Redo" : `Redo ${scan.redoLabel}`, empty: readOnly ? "Viewing only — nothing here can be redone" : "Nothing to redo", keys: `⇧${modKey()}Z`, run: () => (scan === null ? store.redo() : scan.redo()), Icon: Redo2 },
+                    { testId: "tool-undo", can: !readOnly && (scan === null ? snapshot.canUndo : scan.canUndo), label: scan === null || scan.undoLabel === null ? "Undo" : `Undo ${scan.undoLabel}`, empty: readOnly ? "Viewing only — nothing here can be undone" : scan === null && snapshot.undoRefusal !== null ? `Undo ${snapshot.undoRefusal}` : "Nothing to undo", keys: `${modKey()}Z`, run: () => (scan === null ? store.undo() : scan.undo()), Icon: Undo2 },
+                    { testId: "tool-redo", can: !readOnly && (scan === null ? snapshot.canRedo : scan.canRedo), label: scan === null || scan.redoLabel === null ? "Redo" : `Redo ${scan.redoLabel}`, empty: readOnly ? "Viewing only — nothing here can be redone" : scan === null && snapshot.redoRefusal !== null ? `Redo ${snapshot.redoRefusal}` : "Nothing to redo", keys: `⇧${modKey()}Z`, run: () => (scan === null ? store.redo() : scan.redo()), Icon: Redo2 },
                   ] as const
                 ).map(({ testId, can, label, empty, keys, run, Icon }) => (
                   <Tooltip key={testId}>
@@ -3090,6 +3447,7 @@ function Workspace({
           store={store}
           readOnly={readOnly}
           labels3D={scanLabels}
+          keypoints={keypoints}
           scan={
             scan === null
               ? null
@@ -3112,6 +3470,46 @@ function Workspace({
             setNewClassName(name);
             setAddingClass(true);
           }}
+          trackMarks={trackMarks}
+          classLocks={classLocks}
+          {...(trackSequences === undefined || trackSequences.length === 0 || trackReadFailed !== null
+            ? trackReadFailed !== null
+              ? {
+                  tracks: (
+                    <p className="px-2 text-xs text-destructive" role="alert" data-testid="track-read-failed">
+                      {refusalProse(trackReadFailed)}{" "}
+                      <button type="button" className="underline underline-offset-2" onClick={retryTrackReads}>
+                        Try again
+                      </button>
+                    </p>
+                  ),
+                }
+              : {}
+            : {
+                tracks: (
+                  <TrackRegion
+                    jobId={jobId}
+                    batchId={batchId}
+                    projectId={projectId}
+                    assetId={asset.id}
+                    sequences={trackSequences}
+                    jobAssetIds={jobAssetIds}
+                    withheld={readOnly ? "Viewing only" : null}
+                    observeWithheld={observeWithheld}
+                    selectionCount={trackSelectionCount}
+                    candidate={trackCandidate}
+                    serverIdOf={serverIdOf}
+                    saveThen={attempt}
+                    openAsset={openTrackStep}
+                    focus={trackFocus}
+                    onFocus={onTrackFocus}
+                    colorOf={(labelClass) => classColor(classNamed(store.document, labelClass), labelClass)}
+                    outcome={trackOutcome}
+                    onOutcome={onTrackOutcome}
+                    readFailure={regionFailure === null ? null : { error: regionFailure, retry: retryRegionReads }}
+                  />
+                ),
+              })}
         />
 
       </aside>
@@ -3189,6 +3587,7 @@ function Workspace({
 const TOOL_WORD: Readonly<Record<Tool, string>> = {
   select: "Select",
   bbox: "Box",
+  obb: "Rotated box",
   polygon: "Polygon",
   polyline: "Polyline",
 };
@@ -3215,6 +3614,7 @@ function canvasHint({
   if (hand) return <>Drag to move the picture · <Kbd>H</Kbd> puts the hand down</>;
   if (suggesting) return <>Click an object to suggest its outline · <Kbd>S</Kbd> turns Suggest off</>;
   if (tool === "bbox") return "Drag to draw a box";
+  if (tool === "obb") return <>Drag to draw a box · <Kbd>V</Kbd>, then turn it by its handle</>;
   if (tool === "polygon") return <>Click to place points · <Kbd>↵</Kbd> closes the shape</>;
   if (tool === "polyline") return <>Click to place points · <Kbd>↵</Kbd> finishes the line</>;
   return selected ? (

@@ -6,7 +6,9 @@ See ``docs/content/architecture/decisions/an-import-is-a-labeled-batch.md``.
 from __future__ import annotations
 
 from collections.abc import Iterator
-from pathlib import Path
+from io import BytesIO
+from pathlib import Path, PurePosixPath
+from typing import BinaryIO
 from uuid import UUID, uuid4
 
 import pytest
@@ -23,12 +25,14 @@ from visionset.kernel import (
     ImportSourceUnreadable,
     InvalidAnnotation,
     InvalidSchema,
+    KeypointCountMismatch,
     LabelClassNotInSchema,
     StaleWrite,
 )
 from visionset.kernel.domain import (
     Annotation,
     AssetProgress,
+    Attribute,
     BatchApproved,
     BatchState,
     BboxGeometry,
@@ -37,13 +41,18 @@ from visionset.kernel.domain import (
     ImportConsent,
     ImportedClass,
     ImportedDataset,
+    ImportedFrame,
     ImportedImage,
     ImportedLabel,
+    ImportedSequence,
     ImportLoss,
     ImportLossKind,
+    KeypointsGeometry,
+    KeypointSpec,
     LabelClass,
     PolygonGeometry,
 )
+from visionset.kernel.ports import OpensPictures
 from visionset.kernel.services import (
     AnnotationService,
     BatchService,
@@ -295,6 +304,245 @@ def test_an_unused_class_the_schema_lacks_is_a_class_loss(world: World) -> None:
     assert [(loss.kind, loss.subject) for loss in plan.losses] == [(ImportLossKind.CLASS, "lane")]
 
 
+# --- attributes ---------------------------------------------------------------
+
+COLOR = Attribute(name="color", kind="select", options=("red", "blue"))
+SPEED = Attribute(name="speed", kind="number")
+
+
+def _attributed(**attributes: bool | float | str) -> ImportedLabel:
+    return ImportedLabel(class_name="car", geometry=BOX, attributes=attributes)
+
+
+def _attribute_losses(losses: tuple[ImportLoss, ...]) -> dict[tuple[str, str, str], int]:
+    return {(one.kind.value, one.subject, one.reason): one.count for one in losses}
+
+
+def _faces(spec: KeypointSpec) -> ImportedDataset:
+    face = ImportedClass(name="face", geometries=(GeometryType.KEYPOINTS,), keypoints=spec)
+    points = KeypointsGeometry(points=[(2.0, 2.0), (4.0, 4.0)])
+    return ImportedDataset(
+        classes=(face,),
+        images=(_image("a.png", ImportedLabel(class_name="face", geometry=points)),),
+    )
+
+
+def test_with_no_schema_the_source_keypoint_spec_is_published(world: World) -> None:
+    spec = KeypointSpec(names=("left", "right"), skeleton=((0, 1),))
+    world.imports.commit(world.project.id, FakeImporter(_faces(spec)), world.src)
+
+    (schema,) = world.schemas.list_versions(world.project.id)
+    (face,) = schema.classes
+    assert face.keypoints == spec
+
+
+def test_an_existing_spec_of_another_count_refuses_the_keypoints(world: World) -> None:
+    three = KeypointSpec(names=("a", "b", "c"))
+    world.schemas.create_version(
+        world.project.id,
+        [LabelClass(name="face", geometries=(GeometryType.KEYPOINTS,), keypoints=three)],
+    )
+    importer = FakeImporter(_faces(KeypointSpec(names=("left", "right"))))
+
+    assert world.imports.inspect(world.project.id, importer, world.src).conflicts
+    with pytest.raises(KeypointCountMismatch):
+        world.imports.commit(world.project.id, importer, world.src)
+
+
+def test_with_no_schema_the_source_definitions_are_published_and_judge_its_values(
+    world: World,
+) -> None:
+    dataset = ImportedDataset(
+        classes=(
+            ImportedClass(name="car", geometries=(GeometryType.BBOX,), attributes=(COLOR, SPEED)),
+        ),
+        images=(
+            _image("a.png", _attributed(color="blue", speed=2.5)),
+            _image("b.png", _attributed(color="green", weight=3.0), _attributed(speed="fast")),
+        ),
+    )
+    consent = ImportConsent(kinds=frozenset({ImportLossKind.ATTRIBUTE}))
+    run = world.imports.commit(world.project.id, FakeImporter(dataset), world.src, consent=consent)
+
+    (schema,) = world.schemas.list_versions(world.project.id)
+    (car,) = schema.classes
+    assert car.attributes == (COLOR, SPEED)
+    assert sorted((label.attributes for label in world.labels()), key=len) == sorted(
+        [{"color": "blue", "speed": 2.5}, {}, {}], key=len
+    )
+    rejects = "holds a value its {} definition rejects; the value is not imported"
+    assert _attribute_losses(run.losses) == {
+        ("attribute", "car", "attribute 'color' " + rejects.format("select")): 1,
+        (
+            "attribute",
+            "car",
+            "attribute 'weight' is not one its class declares; the value is not imported",
+        ): 1,
+        ("attribute", "car", "attribute 'speed' " + rejects.format("number")): 1,
+    }
+
+    again = world.imports.commit(
+        world.project.id, FakeImporter(dataset), world.src, consent=consent
+    )
+    assert (again.batch_id, again.annotations_written) == (None, 0)
+    assert again.losses == run.losses
+
+
+def test_an_active_schema_judges_each_value_and_drops_a_label_lacking_a_required_one(
+    world: World,
+) -> None:
+    required = COLOR.model_copy(update={"required": True})
+    world.schemas.create_version(
+        world.project.id,
+        [LabelClass(name="car", geometries=(GeometryType.BBOX,), attributes=(required, SPEED))],
+    )
+    elsewhere = BboxGeometry(x=4, y=4, width=6, height=6)
+    dataset = ImportedDataset(
+        classes=(
+            ImportedClass(
+                name="car",
+                geometries=(GeometryType.BBOX,),
+                attributes=(Attribute(name="color", kind="string"),),
+            ),
+        ),
+        images=(
+            _image("a.png", _attributed(color="red", speed=3.0)),
+            _image(
+                "b.png",
+                _attributed(color="green"),
+                ImportedLabel(class_name="car", geometry=elsewhere),
+                ImportedLabel(
+                    class_name="car",
+                    geometry=elsewhere,
+                    attributes={"color": "blue", "weight": "heavy"},
+                ),
+            ),
+        ),
+    )
+    importer = FakeImporter(dataset)
+    plan = world.imports.inspect(world.project.id, importer, world.src)
+
+    assert plan.conflicts == ()
+    assert not plan.creates_schema
+    assert plan.new_annotations == 2
+    lacking = (
+        "it has no value its class accepts for the required attribute 'color'; "
+        "the label is not imported"
+    )
+    assert _attribute_losses(plan.losses) == {
+        ("label", "car", lacking): 2,
+        (
+            "attribute",
+            "car",
+            "attribute 'weight' is not one its class declares; the value is not imported",
+        ): 1,
+    }
+
+    with pytest.raises(ImportNotConsented, match="attribute, label"):
+        world.imports.commit(world.project.id, importer, world.src)
+    assert not world.ingest.assets(world.project.id)
+
+    consent = ImportConsent(kinds=frozenset({ImportLossKind.ATTRIBUTE, ImportLossKind.LABEL}))
+    run = world.imports.commit(world.project.id, importer, world.src, consent=consent)
+    assert run.annotations_written == 2
+    assert sorted((label.attributes for label in world.labels()), key=len) == sorted(
+        [{"color": "red", "speed": 3.0}, {"color": "blue"}], key=len
+    )
+    assert [s.version for s in world.schemas.list_versions(world.project.id)] == [1]
+
+
+def test_a_label_dropped_for_a_required_attribute_does_not_claim_its_track(
+    world: World,
+) -> None:
+    world.schemas.create_version(
+        world.project.id,
+        [
+            LabelClass(
+                name="car",
+                geometries=(GeometryType.BBOX,),
+                attributes=(COLOR.model_copy(update={"required": True}),),
+            ),
+            LabelClass(name="lane", geometries=(GeometryType.BBOX,)),
+        ],
+    )
+    dataset = ImportedDataset(
+        classes=(
+            ImportedClass(name="car", geometries=(GeometryType.BBOX,)),
+            ImportedClass(name="lane", geometries=(GeometryType.BBOX,)),
+        ),
+        images=(
+            _image("a.png", ImportedLabel(class_name="car", geometry=BOX, track="1")),
+            _image("b.png", ImportedLabel(class_name="lane", geometry=BOX, track="1")),
+        ),
+        sequences=(
+            ImportedSequence(
+                name="drive",
+                frames=(
+                    ImportedFrame(path="images/a.png", timestamp=None),
+                    ImportedFrame(path="images/b.png", timestamp=None),
+                ),
+            ),
+        ),
+    )
+    plan = world.imports.inspect(world.project.id, FakeImporter(dataset), world.src)
+
+    assert [(one.kind, one.subject) for one in plan.losses] == [(ImportLossKind.LABEL, "car")]
+    assert (plan.new_annotations, plan.tracks) == (1, 1)
+    assert [label.track for image in plan.images for label in image.labels] == ["1"]
+
+
+STALE = "it is already on its asset with other attribute values; the values are not updated"
+
+
+def test_a_re_run_with_other_attribute_values_reports_them_not_updated(world: World) -> None:
+    def source(color: str) -> FakeImporter:
+        return FakeImporter(
+            ImportedDataset(
+                classes=(
+                    ImportedClass(name="car", geometries=(GeometryType.BBOX,), attributes=(COLOR,)),
+                ),
+                images=(_image("a.png", _attributed(color=color)),),
+            )
+        )
+
+    world.imports.commit(world.project.id, source("red"), world.src)
+    same = world.imports.inspect(world.project.id, source("red"), world.src)
+    assert (same.annotations_already_present, same.losses) == (1, ())
+
+    changed = world.imports.inspect(world.project.id, source("blue"), world.src)
+    assert changed.annotations_already_present == 1
+    assert _attribute_losses(changed.losses) == {("attribute", "car", STALE): 1}
+    assert [label.attributes for label in world.labels()] == [{"color": "red"}]
+
+
+def test_a_repeated_frame_with_other_attribute_values_reports_them_not_updated(
+    world: World,
+) -> None:
+    frames = ("a.png", "a2.png", "a3.png")
+    for name in frames:
+        write_image(world.src / "images" / name, size=SIZE, seed=0)
+    dataset = ImportedDataset(
+        classes=(ImportedClass(name="car", geometries=(GeometryType.BBOX,), attributes=(COLOR,)),),
+        images=(
+            _image("a.png", _attributed(color="red")),
+            _image("a2.png", _attributed(color="red")),
+            _image("a3.png", _attributed(color="blue")),
+        ),
+        sequences=(
+            ImportedSequence(
+                name="still",
+                frames=tuple(
+                    ImportedFrame(path=f"images/{name}", timestamp=None) for name in frames
+                ),
+            ),
+        ),
+    )
+    plan = world.imports.inspect(world.project.id, FakeImporter(dataset), world.src)
+
+    assert (plan.new_annotations, plan.annotations_already_present) == (1, 2)
+    assert _attribute_losses(plan.losses) == {("attribute", "car", STALE): 1}
+
+
 # --- idempotency and atomicity -------------------------------------------------
 
 
@@ -482,8 +730,9 @@ def test_a_link_swapped_out_of_the_source_after_planning_is_refused_when_stored(
     secret = write_image(tmp_path / "outside" / "a.png", size=SIZE, seed=0)
     real_probe = ImportService._probe
 
-    def probe_then_swap(self: ImportService, path: Path, image: ImportedImage) -> object:
-        probed = real_probe(self, path, image)
+    def probe_then_swap(self: ImportService, source: BinaryIO, image: ImportedImage) -> object:
+        probed = real_probe(self, source, image)
+        path = world.src / image.path
         path.unlink()
         path.symlink_to(secret)
         return probed
@@ -493,6 +742,129 @@ def test_a_link_swapped_out_of_the_source_after_planning_is_refused_when_stored(
 
     with pytest.raises(ImportSourceUnreadable, match="outside the source"):
         world.imports.commit(world.project.id, FakeImporter(dataset), world.src)
+    assert world.nothing_written()
+
+
+class EmbeddingImporter(FakeImporter):
+    """Serves pictures held inside its source's files, as a TFRecord importer does."""
+
+    def __init__(
+        self, dataset: ImportedDataset, pictures: dict[str, bytes], refusal: Exception | None = None
+    ) -> None:
+        super().__init__(dataset)
+        self.pictures = pictures
+        self.refusal = refusal
+        self.opened: list[tuple[Path, PurePosixPath]] = []
+
+    def open(self, src: Path, path: PurePosixPath) -> BinaryIO:
+        self.opened.append((src, path))
+        if self.refusal is not None:
+            raise self.refusal
+        if str(path) not in self.pictures:
+            raise FileNotFoundError(str(path))
+        return BytesIO(self.pictures[str(path)])
+
+
+def _tree(root: Path) -> list[tuple[str, bytes]]:
+    return sorted(
+        (path.relative_to(root).as_posix(), path.read_bytes())
+        for path in root.rglob("*")
+        if path.is_file()
+    )
+
+
+def _embedded(world: World, tmp_path: Path) -> tuple[EmbeddingImporter, bytes]:
+    picture = write_image(tmp_path / "elsewhere" / "inside.png", size=SIZE, seed=7).read_bytes()
+    (world.src / "train.tfrecord").write_bytes(b"records")
+    dataset = _dataset(
+        ImportedImage(
+            path=PurePosixPath("train.tfrecord/0-inside.png"),
+            labels=(ImportedLabel(class_name="car", geometry=BOX),),
+        ),
+        _image("a.png"),
+    )
+    return EmbeddingImporter(dataset, {"train.tfrecord/0-inside.png": picture}), picture
+
+
+def test_a_plain_importer_does_not_open_pictures() -> None:
+    assert not isinstance(FakeImporter(_labeled()), OpensPictures)
+    assert isinstance(EmbeddingImporter(_labeled(), {}), OpensPictures)
+
+
+def test_an_opened_picture_is_imported_byte_for_byte_and_nothing_is_written_to_the_source(
+    world: World, tmp_path: Path
+) -> None:
+    importer, picture = _embedded(world, tmp_path)
+    before = _tree(world.src)
+
+    plan = world.imports.inspect(world.project.id, importer, world.src)
+    assert plan.missing_images == ()
+    assert {str(image.path) for image in plan.images} == {
+        "train.tfrecord/0-inside.png",
+        "images/a.png",
+    }
+    run = world.imports.commit(world.project.id, importer, world.src)
+
+    assert _tree(world.src) == before
+    served = PurePosixPath("train.tfrecord/0-inside.png")
+    assert [path for _, path in importer.opened] == [served] * 3
+    assert {src for src, _ in importer.opened} == {world.src.resolve()}
+    assert run.annotations_written == 1
+    (asset,) = [
+        one for one in world.ingest.assets(world.project.id) if one.uri.endswith("0-inside.png")
+    ]
+    assert (asset.width, asset.height) == SIZE
+    with world.workspace.blob_store.get(asset.content_hash) as stored:
+        assert stored.read() == picture
+    (label,) = world.workspace_annotations(asset.id)
+    assert label.geometry == BOX
+
+
+def test_a_file_in_the_source_is_read_without_asking_the_importer(world: World) -> None:
+    importer = EmbeddingImporter(_dataset(_image("a.png")), {})
+    world.imports.commit(world.project.id, importer, world.src)
+    assert importer.opened == []
+    assert len(world.ingest.assets(world.project.id)) == 1
+
+
+def test_a_picture_the_importer_does_not_hold_is_an_image_loss_as_a_missing_file_is(
+    world: World,
+) -> None:
+    dataset = _dataset(_image("gone.png", ImportedLabel(class_name="car", geometry=BOX)))
+    for importer in (FakeImporter(dataset), EmbeddingImporter(dataset, {})):
+        plan = world.imports.inspect(world.project.id, importer, world.src)
+        assert [str(path) for path in plan.missing_images] == ["images/gone.png"]
+        assert [(loss.kind, loss.reason) for loss in plan.losses] == [
+            (ImportLossKind.IMAGE, "the source holds no such file; its 1 label(s) would be lost")
+        ]
+    assert world.nothing_written()
+
+
+def test_a_picture_the_importer_cannot_read_refuses_the_source(
+    world: World, tmp_path: Path
+) -> None:
+    importer, _ = _embedded(world, tmp_path)
+    importer.refusal = ImportSourceUnreadable("record 0 is corrupt")
+    with pytest.raises(ImportSourceUnreadable, match="record 0 is corrupt"):
+        world.imports.commit(world.project.id, importer, world.src)
+    assert world.nothing_written()
+
+
+def test_a_picture_gone_from_the_importer_after_planning_is_refused_when_stored(
+    world: World, tmp_path: Path
+) -> None:
+    importer, _ = _embedded(world, tmp_path)
+    real_probe = ImportService._probe
+
+    def probe_then_forget(self: ImportService, source: BinaryIO, image: ImportedImage) -> object:
+        probed = real_probe(self, source, image)
+        importer.pictures.clear()
+        return probed
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(ImportService, "_probe", probe_then_forget)
+        with pytest.raises(ImportSourceUnreadable, match="changed while it was being imported"):
+            world.imports.commit(world.project.id, importer, world.src)
     assert world.nothing_written()
 
 

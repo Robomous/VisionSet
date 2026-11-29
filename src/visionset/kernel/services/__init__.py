@@ -17,12 +17,17 @@ from visionset.kernel.services.ingest_service import IngestService
 from visionset.kernel.services.job_service import JobService
 from visionset.kernel.services.preprocessing_recipe_service import PreprocessingRecipeService
 from visionset.kernel.services.project_service import ProjectService
-from visionset.kernel.services.release_service import EXPORT_REPORT_FILENAME, ReleaseService
+from visionset.kernel.services.release_service import (
+    EXPORT_REPORT_FILENAME,
+    ReleaseService,
+    export_environment,
+)
 from visionset.kernel.services.schema_draft_service import SchemaDraftService
 from visionset.kernel.services.schema_service import SchemaService
 from visionset.kernel.services.source_service import SourceService
 from visionset.kernel.services.summary_service import SummaryService
 from visionset.kernel.services.token_service import TokenService
+from visionset.kernel.services.track_service import TrackService
 from visionset.kernel.services.video_import_service import VideoImportService
 from visionset.kernel.services.workspace_service import (
     BLOBS_DIRNAME,
@@ -56,7 +61,9 @@ __all__ = [
     "SourceService",
     "SummaryService",
     "TokenService",
+    "TrackService",
     "VideoImportService",
     "WorkspaceService",
+    "export_environment",
     "resolve_workspace_root",
 ]

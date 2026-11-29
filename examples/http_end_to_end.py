@@ -51,6 +51,7 @@ from uuid import uuid4
 
 from PIL import Image
 
+from visionset.kernel.domain import RecipeSpec
 from visionset.kernel.services import TokenService, WorkspaceService
 
 #: Where the example puts its workspace unless told otherwise. Under
@@ -437,6 +438,7 @@ def _walk(client: Client, base_url: str, downloads: Path) -> Summary:
     promoted = client.json("POST", f"/batches/{batch}/promote", 200)["total"]
     dataset = client.json("GET", f"/projects/{project}/dataset", 200)["id"]
     stats = client.json("GET", f"/datasets/{dataset}/stats", 200)
+    assert promoted == written == stats["annotation_count"] == FRAME_COUNT // 2, stats
     _say(f"{promoted} of {FRAME_COUNT} promoted; trunk holds {stats['annotation_count']} labels")
 
     # (8) Freeze it. The manifest is hash-pinned evidence, so what comes down the
@@ -463,6 +465,8 @@ def _walk(client: Client, base_url: str, downloads: Path) -> Summary:
     assert again["manifest_hash"] == release["manifest_hash"], "an unchanged trunk moved"
 
     verified = client.json("GET", f"/releases/{release['id']}/verify", 200)["ok"]
+    assert release["tag"] == "v1.0", release
+    assert verified is True
     _say(f"release {release['tag']} — {len(manifest)} manifest bytes hash true, verify {verified}")
 
     # (9) Export it. Which formats exist is a property of the deployment, so the
@@ -527,7 +531,9 @@ def _walk(client: Client, base_url: str, downloads: Path) -> Summary:
         names = opened.namelist()
     recipe_hash = report["preprocessing"]["recipe_hash"]
     assert recipe_hash == settled_recipe["result"]["recipe_hash"], report["preprocessing"]
-    assert report["preprocessing"]["spec"] == recipe["spec"], report["preprocessing"]
+    assert RecipeSpec.model_validate(report["preprocessing"]["spec"]) == RecipeSpec.model_validate(
+        recipe["spec"]
+    ), report["preprocessing"]
     augmented_label = next(
         name for name in names if name.startswith("labels/train/") and name.endswith("-aug1.txt")
     )
@@ -542,6 +548,7 @@ def _walk(client: Client, base_url: str, downloads: Path) -> Summary:
         "GET", f"/projects/{project}/assets/{asset['id']}/content", 200
     )
     content_matched = sha256(picture).hexdigest() == asset["content_hash"]
+    assert content_matched, "asset bytes changed in transit"
     assert picture_headers["Content-Type"] == "image/png", picture_headers
     assert "immutable" in picture_headers["Cache-Control"], picture_headers
 

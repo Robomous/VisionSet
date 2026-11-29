@@ -17,37 +17,59 @@ commit then stores the blobs outside any transaction, as ingest does, and
 writes every row — assets, schema version, batch, labels, approval — in one
 transaction, so a refusal anywhere leaves none of them.
 
+An image whose path names no file in the source is asked of the importer when
+it implements ``OpensPictures``, as a TFRecord importer does for the pictures
+its records hold; otherwise, or when the importer holds none, it is an
+``image`` loss. Either way nothing is written into the source.
+
 A dataset of scans takes the same path with three differences. Each headerless
 scan is stored as a binary PCD of its own bytes, so the point-cloud processor
 that decodes an ingested scan decodes it too. The commit's transaction also
 writes the point-cloud source at the import root that declares the dataset's
 frame, unless one already declares it there. And a label has no image to fall
-outside of, so none is dropped for its position.
+outside of, so none is dropped for its position. Its sequences become
+point-cloud-sequence sources, and a scan whose points repeat an earlier one is
+an occurrence of that scan's asset, its own labels lost.
+
+A dataset of images may order some of them into sequences. Each sequence
+holding an asset the run creates or labels becomes a new image-sequence source
+with one occurrence per position it holds, and the labels naming a ``track``
+become that source's tracks, written in the same transaction through
+``TrackService``. A frame whose bytes repeat an earlier image is an occurrence
+of that image's asset, and its labels land there: each tracked one as an
+annotation of its own, an untracked one only if the asset does not already
+carry it. See
+``docs/content/architecture/decisions/a-track-observes-frame-occurrences.md``.
 """
 
 from __future__ import annotations
 
+import functools
 from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from io import BytesIO
 from pathlib import Path, PurePosixPath
-from typing import BinaryIO
+from typing import BinaryIO, TypeVar
 from uuid import UUID
 
 from visionset.kernel.domain import (
     Annotation,
     AnnotationSchema,
     Asset,
+    Attribute,
+    AttributeValue,
     Batch,
     DecodedStill,
     ImageFormat,
     ImportConsent,
     ImportedDataset,
+    ImportedFrame,
     ImportedImage,
     ImportedLabel,
     ImportedScan,
+    ImportedSequence,
     ImportLoss,
     ImportLossKind,
     ImportPlan,
@@ -56,10 +78,14 @@ from visionset.kernel.domain import (
     PointCloudMetadata,
     Project,
     ScanFrame,
+    Source,
+    Track,
+    TrackObservation,
     geometry_needs_calibration,
     geometry_needs_scan_frame,
     require_calibration,
     sha256_hex,
+    track_geometry_kind,
 )
 from visionset.kernel.domain.geometry import geometry_intersects_asset
 from visionset.kernel.domain.names import derived_name
@@ -77,7 +103,7 @@ from visionset.kernel.errors import (
     ProjectNotFound,
     VisionSetError,
 )
-from visionset.kernel.ports import Importer, UnitOfWork
+from visionset.kernel.ports import Importer, OpensPictures, UnitOfWork
 from visionset.kernel.ports.point_cloud_processor import MAX_POINT_CLOUD_BYTES
 from visionset.kernel.services.annotation_service import AnnotationService
 from visionset.kernel.services.batch_service import BatchService
@@ -86,9 +112,16 @@ from visionset.kernel.services.ingest_service import store_assets
 from visionset.kernel.services.project_service import ProjectService
 from visionset.kernel.services.schema_service import SchemaService
 from visionset.kernel.services.source_service import SourceService
+from visionset.kernel.services.track_service import TrackService
 from visionset.kernel.services.workspace_service import WorkspaceService
 
+_Item = TypeVar("_Item", ImportedImage, ImportedScan)
+
 _OUTSIDE = "it lies wholly outside its image"
+_STALE = "it is already on its asset with other attribute values; the values are not updated"
+_OTHER_CLASS = "its track id names a track of another class; the label is kept untracked"
+_REPEATED = "its track id repeats within one frame; the label is kept untracked"
+_OTHER_GEOMETRY = "its track id names a track of another geometry type; the label is kept untracked"
 
 
 @dataclass(frozen=True)
@@ -114,6 +147,23 @@ class _Planned:
     active: AnnotationSchema | None
     root: Path
     scan_probes: dict[PurePosixPath, _ScanProbe] | None = None
+    duplicates: dict[PurePosixPath, PurePosixPath] | None = None
+    writes: frozenset[PurePosixPath] = frozenset()
+    repeats: dict[PurePosixPath, list[ImportedImage]] | None = None
+    opener: Callable[[PurePosixPath], BinaryIO] | None = None
+    opened: frozenset[PurePosixPath] = frozenset()
+
+    @property
+    def content_of(self) -> dict[PurePosixPath, str]:
+        """The content hash each held image or scan path stores as, a repeat's its original's."""
+        hashes = {path: probe.content_hash for path, probe in self.probes.items()}
+        hashes.update(
+            {path: probe.content_hash for path, probe in (self.scan_probes or {}).items()}
+        )
+        for path, original in (self.duplicates or {}).items():
+            if original in hashes:
+                hashes[path] = hashes[original]
+        return hashes
 
 
 class ImportService:
@@ -125,6 +175,7 @@ class ImportService:
         self._batches = BatchService(workspace)
         self._annotations = AnnotationService(workspace)
         self._sources = SourceService(workspace)
+        self._tracks = TrackService(workspace)
 
     def inspect(self, project_id: UUID, importer: Importer, src: Path) -> ImportPlan:
         """What committing this source would do, drop and refuse. Writes nothing.
@@ -220,9 +271,7 @@ class ImportService:
         if frame is None:
             items = list(plan.images)
             for image in plan.images:
-                candidates.append(
-                    self._store(project_id, planned.root, image, planned.probes[image.path])
-                )
+                candidates.append(self._store(project_id, planned, image))
                 if on_progress is not None:
                     on_progress(len(candidates), len(plan.images))
         else:
@@ -237,6 +286,7 @@ class ImportService:
 
         with self._workspace.unit_of_work() as uow:
             self._require_project(uow, project_id)
+            sequences: list[tuple[ImportedSequence, Source]] = []
             if frame is not None:
                 source = self._sources.register_point_clouds_in(
                     uow, project_id, planned.root, frame=frame
@@ -245,6 +295,29 @@ class ImportService:
                     candidate.model_copy(update={"source_id": source.id})
                     for candidate in candidates
                 ]
+                sequences = [
+                    (
+                        sequence,
+                        self._sources.add_point_cloud_sequence_in(uow, project_id, sequence.name),
+                    )
+                    for sequence in plan.dataset.sequences
+                    if any(one.path in planned.writes for one in sequence.frames)
+                ]
+            else:
+                sequences = [
+                    (sequence, self._sources.add_image_sequence_in(uow, project_id, sequence.name))
+                    for sequence in plan.dataset.sequences
+                    if any(one.path in planned.writes for one in sequence.frames)
+                ]
+                source_of = {
+                    one.path: source.id for sequence, source in sequences for one in sequence.frames
+                }
+                candidates = [
+                    candidate.model_copy(update={"source_id": source_of[item.path]})
+                    if item.path in source_of
+                    else candidate
+                    for item, candidate in zip(items, candidates, strict=True)
+                ]
             stored, created = store_assets(
                 uow, project_id, candidates, stamped_at=datetime.now(UTC)
             )
@@ -252,27 +325,35 @@ class ImportService:
             schema = self._schema_for(uow, project_id, plan.dataset)
 
             proposed: list[Annotation] = []
+            tracked: dict[PurePosixPath, list[tuple[str, Annotation]]] = {}
             already = 0
             labeled: list[UUID] = []
             for item, candidate in zip(items, candidates, strict=True):
                 asset = by_hash[candidate.content_hash]
-                present = _present(uow.annotations.list(asset.id))
-                new, repeated = _new_labels(present, item.labels)
+                writing, repeated, _ = _labels_to_write(
+                    _present(uow.annotations.list(asset.id)),
+                    _occurrences(item, planned.repeats or {}),
+                )
                 already += repeated
                 if frame is not None:
-                    _require_frame_still_declared(uow, asset, new, frame, item)
-                for label in new:
-                    proposed.append(
-                        Annotation(
+                    _require_frame_still_declared(
+                        uow, asset, [one for _, new in writing for one in new], frame, item
+                    )
+                for path, new in writing:
+                    for label in new:
+                        annotation = Annotation(
                             asset_id=asset.id,
                             label_class=label.class_name,
                             schema_version=schema.version,
                             geometry=label.geometry,
                             provenance="import",
                             confidence=label.confidence,
+                            attributes=dict(label.attributes),
                         )
-                    )
-                    labeled.append(asset.id)
+                        proposed.append(annotation)
+                        labeled.append(asset.id)
+                        if label.track is not None:
+                            tracked.setdefault(path, []).append((label.track, annotation))
 
             members = list(dict.fromkeys([*created, *labeled]))
             batch = uow.batches.add(
@@ -285,6 +366,18 @@ class ImportService:
                 )
             )
             written = self._annotations.add_imported_in(uow, batch.id, proposed)
+            content_of = planned.content_of
+            tracks = self._tracks.add_imported_in(
+                uow,
+                batch.id,
+                [
+                    track
+                    for sequence, source in sequences
+                    for track in self._sequence_tracks(
+                        uow, content_of, sequence, source, by_hash, tracked
+                    )
+                ],
+            )
             approved, announcement = self._batches.approve_in(uow, batch.id)
 
         self._workspace.event_bus.publish(announcement)
@@ -298,7 +391,48 @@ class ImportService:
             annotations_written=len(written),
             annotations_already_present=already,
             losses=plan.losses,
+            source_ids=tuple(source.id for _, source in sequences),
+            tracks_written=len(tracks),
         )
+
+    def _sequence_tracks(
+        self,
+        uow: UnitOfWork,
+        content_of: dict[PurePosixPath, str],
+        sequence: ImportedSequence,
+        source: Source,
+        by_hash: dict[str, Asset],
+        tracked: dict[PurePosixPath, list[tuple[str, Annotation]]],
+    ) -> list[tuple[Track, list[TrackObservation]]]:
+        """Write the sequence's occurrences; answer its tracks over the labels this run wrote."""
+        held: list[tuple[int, ImportedFrame, Asset]] = []
+        for position, one in sequence.positioned():
+            content = content_of.get(one.path)
+            if content is not None:
+                held.append((position, one, by_hash[content]))
+        occurrences = self._sources.add_occurrences_in(
+            uow, source, [(position, one.timestamp, asset.id) for position, one, asset in held]
+        )
+        tracks: dict[str, tuple[Track, list[TrackObservation]]] = {}
+        for (_, one, _), occurrence in zip(held, occurrences, strict=True):
+            for external_id, annotation in tracked.get(one.path, []):
+                track, observations = tracks.setdefault(
+                    external_id,
+                    (
+                        Track(
+                            source_id=source.id,
+                            label_class=annotation.label_class,
+                            external_id=external_id,
+                        ),
+                        [],
+                    ),
+                )
+                observations.append(
+                    TrackObservation(
+                        track_id=track.id, occurrence_id=occurrence.id, annotation_id=annotation.id
+                    )
+                )
+        return list(tracks.values())
 
     # --- planning ------------------------------------------------------------
 
@@ -314,25 +448,38 @@ class ImportService:
 
         missing: list[PurePosixPath] = []
         probes: dict[PurePosixPath, _Probe] = {}
+        opener = _opener(importer, root)
+        opened: set[PurePosixPath] = set()
         for image in dataset.images:
             path = _contained(root, image.path)
-            if not path.is_file():
+            if path.is_file():
+                probes[image.path] = self._probe(_open(path, str(image.path)), image)
+                continue
+            served = _served(opener, image.path)
+            if served is None:
                 missing.append(image.path)
                 losses.append(_image_loss(image, "the source holds no such file"))
                 continue
-            probes[image.path] = self._probe(path, image)
+            opened.add(image.path)
+            probes[image.path] = self._probe(served, image)
 
         kept: list[ImportedImage] = []
+        duplicates: dict[PurePosixPath, PurePosixPath] = {}
+        repeats: dict[PurePosixPath, list[ImportedImage]] = {}
         first_with: dict[str, PurePosixPath] = {}
+        order = _listing_order(dataset)
         for image in sorted(
-            (image for image in dataset.images if image.path in probes), key=lambda i: str(i.path)
+            (image for image in dataset.images if image.path in probes),
+            key=lambda i: order.get(i.path, (str(i.path), 0)),
         ):
             probe = probes[image.path]
             original = first_with.setdefault(probe.content_hash, image.path)
             if original != image.path:
                 del probes[image.path]
-                losses.append(_image_loss(image, f"its bytes are those of {str(original)!r}"))
-                continue
+                duplicates[image.path] = original
+                if image.path not in order:
+                    losses.append(_image_loss(image, f"its bytes are those of {str(original)!r}"))
+                    continue
             inside = []
             for label in image.labels:
                 if geometry_intersects_asset(
@@ -341,14 +488,32 @@ class ImportService:
                     inside.append(label)
                 else:
                     label_losses[(label.class_name, _OUTSIDE)] += 1
-            kept.append(image.model_copy(update={"labels": tuple(inside)}))
+            one = image.model_copy(update={"labels": tuple(inside)})
+            if original == image.path:
+                kept.append(one)
+            else:
+                repeats.setdefault(original, []).append(one)
         losses.extend(
             ImportLoss(kind=ImportLossKind.LABEL, subject=name, count=count, reason=reason)
             for (name, reason), count in label_losses.items()
         )
-
         with self._workspace.unit_of_work() as uow:
             active = self._schemas.active(uow, project_id)
+        folded = [one for group in repeats.values() for one in group]
+        judged, attribute_losses = _judged_attributes(
+            [*kept, *folded], _target_classes(dataset, active)
+        )
+        losses.extend(attribute_losses)
+        consistent, track_losses = _consistent_tracks(dataset, judged)
+        kept = consistent[: len(kept)]
+        fixed = {one.path: one for one in consistent[len(kept) :]}
+        repeats = {path: [fixed[one.path] for one in group] for path, group in repeats.items()}
+        folded = [one for group in repeats.values() for one in group]
+        losses.extend(track_losses)
+
+        writes: set[PurePosixPath] = set()
+        tracked: dict[PurePosixPath, set[str]] = {}
+        with self._workspace.unit_of_work() as uow:
             known = {asset.content_hash: asset for asset in uow.assets.list(project_id)}
             trunk = member_asset_ids_of(
                 uow, ProjectService(self._workspace).require_dataset(uow, project_id)
@@ -359,15 +524,26 @@ class ImportService:
             new_assets = 0
             new_annotations = 0
             already = 0
+            stale: Counter[str] = Counter()
             blocked: list[VisionSetError] = []
             for image in kept:
                 asset = known.get(probes[image.path].content_hash)
+                writing, repeated, differing = _labels_to_write(
+                    {} if asset is None else _present(uow.annotations.list(asset.id)),
+                    _occurrences(image, repeats),
+                )
+                already += repeated
+                stale.update(differing)
+                new = [label for _, labels in writing for label in labels]
+                new_annotations += len(new)
+                for at, labels in writing:
+                    if labels or (asset is None and at == image.path):
+                        writes.add(at)
+                        tracked[at] = {one.track for one in labels if one.track}
                 if asset is None:
                     new_assets += 1
-                    new_annotations += len(image.labels)
                     if any(
-                        geometry_needs_calibration(one.geometry, modality="image")
-                        for one in image.labels
+                        geometry_needs_calibration(one.geometry, modality="image") for one in new
                     ):
                         blocked.append(
                             CalibrationMissing(
@@ -377,9 +553,6 @@ class ImportService:
                             )
                         )
                     continue
-                new, repeated = _new_labels(_present(uow.annotations.list(asset.id)), image.labels)
-                already += repeated
-                new_annotations += len(new)
                 if any(
                     geometry_needs_calibration(one.geometry, modality=asset.modality) for one in new
                 ):
@@ -391,18 +564,22 @@ class ImportService:
                 if new and (asset.id in trunk or asset.id in held):
                     blocked.append(
                         AssetNotWritable(
-                            f"image {str(image.path)!r} is asset {asset.id}, which "
+                            f"image {str(next(at for at, one in writing if one))!r} is asset "
+                            f"{asset.id}, which "
                             f"{'is in the dataset' if asset.id in trunk else 'a batch holds'}, "
                             f"and the source has {len(new)} label(s) it does not carry; an "
                             f"import is one-shot and never writes into reviewed or held work"
                         )
                     )
 
+        touched = _touched(dataset, writes)
+        tracks = _track_count(touched, tracked)
+        losses.extend(_stale_losses(stale))
         members = bool(new_assets or new_annotations)
         refusals: list[VisionSetError] = []
         if active is not None:
             losses.extend(_undeclared_unused(dataset, active))
-            refusals.extend(_schema_refusals(kept, active))
+            refusals.extend(_schema_refusals([*kept, *folded], active))
         elif members:
             try:
                 SchemaService.require_coherent(_derived_classes(dataset))
@@ -415,6 +592,7 @@ class ImportService:
             format_name=importer.format_name,
             dataset=dataset,
             images=tuple(kept),
+            repeats=tuple(one for group in repeats.values() for one in group),
             losses=tuple(losses),
             missing_images=tuple(missing),
             conflicts=tuple(str(refusal) for refusal in refusals),
@@ -422,6 +600,8 @@ class ImportService:
             new_assets=new_assets,
             new_annotations=new_annotations,
             annotations_already_present=already,
+            sequences=len(touched),
+            tracks=tracks,
         )
         return _Planned(
             plan=plan,
@@ -430,6 +610,11 @@ class ImportService:
             members=members,
             active=active,
             root=root,
+            duplicates=duplicates,
+            writes=frozenset(writes),
+            repeats=repeats,
+            opener=opener,
+            opened=frozenset(opened),
         )
 
     def _planned_scans(
@@ -452,19 +637,29 @@ class ImportService:
             probes[scan.path] = self._probe_scan(path, scan)
 
         kept: list[ImportedScan] = []
+        duplicates: dict[PurePosixPath, PurePosixPath] = {}
         first_with: dict[str, PurePosixPath] = {}
+        order = _listing_order(dataset)
         for scan in sorted(
-            (scan for scan in dataset.scans if scan.path in probes), key=lambda s: str(s.path)
+            (scan for scan in dataset.scans if scan.path in probes),
+            key=lambda s: order.get(s.path, (str(s.path), 0)),
         ):
             original = first_with.setdefault(probes[scan.path].content_hash, scan.path)
             if original != scan.path:
                 del probes[scan.path]
+                duplicates[scan.path] = original
                 losses.append(_scan_loss(scan, f"its points are those of {str(original)!r}"))
                 continue
             kept.append(scan)
 
+        writes: set[PurePosixPath] = set()
+        tracked: dict[PurePosixPath, set[str]] = {}
         with self._workspace.unit_of_work() as uow:
             active = self._schemas.active(uow, project_id)
+            kept, attribute_losses = _judged_attributes(kept, _target_classes(dataset, active))
+            losses.extend(attribute_losses)
+            kept, track_losses = _consistent_tracks(dataset, kept)
+            losses.extend(track_losses)
             known = {asset.content_hash: asset for asset in uow.assets.list(project_id)}
             trunk = member_asset_ids_of(
                 uow, ProjectService(self._workspace).require_dataset(uow, project_id)
@@ -476,16 +671,25 @@ class ImportService:
             new_assets = 0
             new_annotations = 0
             already = 0
+            stale: Counter[str] = Counter()
             blocked: list[VisionSetError] = []
             for scan in kept:
                 asset = known.get(probes[scan.path].content_hash)
                 if asset is None:
                     new_assets += 1
                     new_annotations += len(scan.labels)
+                    writes.add(scan.path)
+                    tracked[scan.path] = {one.track for one in scan.labels if one.track}
                     continue
-                new, repeated = _new_labels(_present(uow.annotations.list(asset.id)), scan.labels)
+                new, repeated, differing = _new_labels(
+                    _present(uow.annotations.list(asset.id)), scan.labels
+                )
                 already += repeated
+                stale.update(differing)
                 new_annotations += len(new)
+                if new:
+                    writes.add(scan.path)
+                    tracked[scan.path] = {one.track for one in new if one.track}
                 if any(
                     geometry_needs_scan_frame(one.geometry, modality=asset.modality) for one in new
                 ):
@@ -509,6 +713,8 @@ class ImportService:
                         )
                     )
 
+        losses.extend(_stale_losses(stale))
+        touched = _touched(dataset, writes)
         members = bool(new_assets or new_annotations)
         refusals: list[VisionSetError] = []
         if members and registered is not None and registered.frame != frame:
@@ -545,6 +751,8 @@ class ImportService:
             annotations_already_present=already,
             scans=tuple(kept),
             missing_scans=tuple(missing),
+            sequences=len(touched),
+            tracks=_track_count(touched, tracked),
         )
         return _Planned(
             plan=plan,
@@ -554,6 +762,8 @@ class ImportService:
             active=active,
             root=root,
             scan_probes=probes,
+            duplicates=duplicates,
+            writes=frozenset(writes),
         )
 
     def _probe_scan(self, path: Path, scan: ImportedScan) -> _ScanProbe:
@@ -563,9 +773,9 @@ class ImportService:
         )
         return _ScanProbe(content_hash=sha256_hex(content), metadata=metadata)
 
-    def _probe(self, path: Path, image: ImportedImage) -> _Probe:
+    def _probe(self, source: BinaryIO, image: ImportedImage) -> _Probe:
         name = str(image.path)
-        with _open(path, name) as handle:
+        with source as handle:
             still = self._single_still(handle, name)
             if still.payload is None:
                 handle.seek(0)
@@ -596,10 +806,17 @@ class ImportService:
             uow, project_id, _derived_classes(dataset), description="imported dataset"
         ).published
 
-    def _store(self, project_id: UUID, root: Path, image: ImportedImage, probe: _Probe) -> Asset:
-        path = _contained(root, image.path)
+    def _store(self, project_id: UUID, planned: _Planned, image: ImportedImage) -> Asset:
+        probe = planned.probes[image.path]
+        path = _contained(planned.root, image.path)
         name = str(image.path)
-        with _open(path, name) as handle:
+        if image.path in planned.opened:
+            source = _served(planned.opener, image.path)
+            if source is None:
+                raise ImportSourceUnreadable(f"image {name!r} changed while it was being imported")
+        else:
+            source = _open(path, name)
+        with source as handle:
             still = self._single_still(handle, name)
             if still.payload is None:
                 handle.seek(0)
@@ -691,6 +908,24 @@ def _contained(root: Path, relative: PurePosixPath) -> Path:
     return resolved
 
 
+def _opener(importer: Importer, root: Path) -> Callable[[PurePosixPath], BinaryIO] | None:
+    if not isinstance(importer, OpensPictures):
+        return None
+    return functools.partial(importer.open, root)
+
+
+def _served(
+    opener: Callable[[PurePosixPath], BinaryIO] | None, relative: PurePosixPath
+) -> BinaryIO | None:
+    """The picture the importer reads out of its source, ``None`` when it holds none."""
+    if opener is None:
+        return None
+    try:
+        return opener(relative)
+    except OSError:
+        return None
+
+
 def _open(path: Path, name: str) -> BinaryIO:
     try:
         return path.open("rb")
@@ -741,11 +976,178 @@ def _image_loss(image: ImportedImage, why: str) -> ImportLoss:
     )
 
 
+def _listing_order(dataset: ImportedDataset) -> dict[PurePosixPath, tuple[str, int]]:
+    """Where a sequenced image or scan sorts: at its sequence's first path, then by position.
+
+    The first of two with equal bytes wins, so a sequence's frames are ranked
+    in its own order rather than by how their paths happen to sort.
+    """
+    return {
+        one.path: (str(sequence.frames[0].path), position)
+        for sequence in dataset.sequences
+        for position, one in sequence.positioned()
+    }
+
+
+def _touched(dataset: ImportedDataset, writes: set[PurePosixPath]) -> list[ImportedSequence]:
+    """The sequences holding an image or scan a commit creates or labels."""
+    return [
+        sequence
+        for sequence in dataset.sequences
+        if any(one.path in writes for one in sequence.frames)
+    ]
+
+
+def _track_count(
+    sequences: Sequence[ImportedSequence], tracked: dict[PurePosixPath, set[str]]
+) -> int:
+    return sum(
+        len(set().union(*(tracked.get(one.path, set()) for one in sequence.frames)))
+        for sequence in sequences
+    )
+
+
+def _consistent_tracks(
+    dataset: ImportedDataset, kept: list[_Item]
+) -> tuple[list[_Item], list[ImportLoss]]:
+    """The kept images or scans with every track id a track cannot hold taken off its label.
+
+    A track takes the class and geometry type of its first label in sequence
+    order. A later label of another class or geometry type, or a second label of
+    the same track in one frame, stays a label and loses its track id, counted
+    as an ``attribute`` loss. Answers the items and those losses.
+    """
+    by_path = {item.path: item for item in kept}
+    dropped: Counter[tuple[str, str]] = Counter()
+    for sequence in dataset.sequences:
+        owners: dict[str, tuple[str, str]] = {}
+        for one in sequence.frames:
+            image = by_path.get(one.path)
+            if image is None:
+                continue
+            here: set[str] = set()
+            labels: list[ImportedLabel] = []
+            for label in image.labels:
+                if label.track is not None:
+                    owner_class, owner_geometry = owners.setdefault(
+                        label.track,
+                        (label.class_name, track_geometry_kind(label.geometry.type).value),
+                    )
+                    reason = (
+                        _OTHER_CLASS
+                        if owner_class != label.class_name
+                        else _OTHER_GEOMETRY
+                        if owner_geometry != track_geometry_kind(label.geometry.type).value
+                        else _REPEATED
+                        if label.track in here
+                        else None
+                    )
+                    if reason is None:
+                        here.add(label.track)
+                    else:
+                        dropped[(label.class_name, reason)] += 1
+                        label = label.model_copy(update={"track": None})
+                labels.append(label)
+            by_path[one.path] = image.model_copy(update={"labels": tuple(labels)})
+    losses = [
+        ImportLoss(kind=ImportLossKind.ATTRIBUTE, subject=name, count=count, reason=reason)
+        for (name, reason), count in dropped.items()
+    ]
+    return [by_path[item.path] for item in kept], losses
+
+
 def _derived_classes(dataset: ImportedDataset) -> list[LabelClass]:
     return [
-        LabelClass(name=imported.name, geometries=imported.geometries)
+        LabelClass(
+            name=imported.name,
+            geometries=imported.geometries,
+            attributes=imported.attributes,
+            keypoints=imported.keypoints,
+        )
         for imported in dataset.classes
     ]
+
+
+def _target_classes(
+    dataset: ImportedDataset, active: AnnotationSchema | None
+) -> Sequence[LabelClass]:
+    """The classes the labels land under: the active schema's, else the ones a commit derives."""
+    return _derived_classes(dataset) if active is None else active.classes
+
+
+def _judged_attributes(
+    items: Sequence[_Item], classes: Sequence[LabelClass]
+) -> tuple[list[_Item], list[ImportLoss]]:
+    """The items with every attribute value ``classes`` would refuse taken off its label.
+
+    A value its class does not declare, or one its definition rejects, is an
+    ``attribute`` loss and the label is kept. A label then lacking a required
+    attribute is a ``label`` loss alone and is dropped. Each loss is counted per class
+    and attribute name. A label whose class or geometry ``classes`` do not hold
+    is left as it is, for the schema refusal to name.
+    """
+    declared = {label_class.name: label_class for label_class in classes}
+    definitions_of = {
+        label_class.name: {attribute.name: attribute for attribute in label_class.attributes}
+        for label_class in classes
+    }
+    dropped: Counter[tuple[ImportLossKind, str, str]] = Counter()
+    judged: list[_Item] = []
+    for item in items:
+        labels: list[ImportedLabel] = []
+        for label in item.labels:
+            owner = declared.get(label.class_name)
+            if owner is None or label.geometry.type not in owner.geometries:
+                labels.append(label)
+                continue
+            definitions = definitions_of[owner.name]
+            values: dict[str, AttributeValue] = {}
+            reasons: list[str] = []
+            for name, value in label.attributes.items():
+                definition = definitions.get(name)
+                if definition is None:
+                    reasons.append(_undeclared(name))
+                elif definition.rejects(value) is not None:
+                    reasons.append(_rejected(definition))
+                else:
+                    values[name] = value
+            missing = [
+                one.name for one in owner.attributes if one.required and one.name not in values
+            ]
+            if missing:
+                dropped[(ImportLossKind.LABEL, owner.name, _lacking(missing))] += 1
+                continue
+            dropped.update((ImportLossKind.ATTRIBUTE, owner.name, reason) for reason in reasons)
+            labels.append(
+                label
+                if values == label.attributes
+                else label.model_copy(update={"attributes": values})
+            )
+        judged.append(item.model_copy(update={"labels": tuple(labels)}))
+    losses = [
+        ImportLoss(kind=kind, subject=subject, count=count, reason=reason)
+        for (kind, subject, reason), count in dropped.items()
+    ]
+    return judged, losses
+
+
+def _undeclared(name: str) -> str:
+    return f"attribute {name[:40]!r} is not one its class declares; the value is not imported"
+
+
+def _rejected(definition: Attribute) -> str:
+    return (
+        f"attribute {definition.name!r} holds a value its {definition.kind} definition "
+        "rejects; the value is not imported"
+    )
+
+
+def _lacking(names: Sequence[str]) -> str:
+    listed = ", ".join(repr(name) for name in names)
+    return (
+        f"it has no value its class accepts for the required attribute {listed}; "
+        "the label is not imported"
+    )
 
 
 def _undeclared_unused(dataset: ImportedDataset, active: AnnotationSchema) -> list[ImportLoss]:
@@ -780,7 +1182,7 @@ def _schema_refusals(
                 validate_schema_annotation(
                     label_class=label.class_name,
                     geometry=label.geometry,
-                    attributes={},
+                    attributes=label.attributes,
                     schema=active,
                 )
             except InvalidAnnotation as refusal:
@@ -788,23 +1190,95 @@ def _schema_refusals(
     return refusals
 
 
-def _present(annotations: Iterable[Annotation]) -> Counter[tuple[str, str]]:
-    return Counter((a.label_class, a.geometry.model_dump_json()) for a in annotations)
+_Present = dict[tuple[str, str], list[dict[str, AttributeValue]]]
+
+
+def _present(annotations: Iterable[Annotation]) -> _Present:
+    """The asset's labels by class and geometry, each with its attribute values."""
+    present: _Present = {}
+    for annotation in annotations:
+        key = (annotation.label_class, annotation.geometry.model_dump_json())
+        present.setdefault(key, []).append(dict(annotation.attributes))
+    return present
+
+
+def _stale_losses(stale: Counter[str]) -> list[ImportLoss]:
+    return [
+        ImportLoss(kind=ImportLossKind.ATTRIBUTE, subject=name, count=count, reason=_STALE)
+        for name, count in stale.items()
+    ]
+
+
+def _occurrences(
+    item: ImportedImage | ImportedScan, repeats: dict[PurePosixPath, list[ImportedImage]]
+) -> list[tuple[PurePosixPath, Sequence[ImportedLabel]]]:
+    return [
+        (item.path, item.labels),
+        *((one.path, one.labels) for one in repeats.get(item.path, ())),
+    ]
+
+
+def _labels_to_write(
+    present: _Present,
+    occurrences: Sequence[tuple[PurePosixPath, Sequence[ImportedLabel]]],
+) -> tuple[list[tuple[PurePosixPath, list[ImportedLabel]]], int, Counter[str]]:
+    """Each occurrence's labels the asset does not already carry, how many it did,
+    and per class how many of those it carries with other attribute values.
+
+    The first occurrence is judged as a multiset against the asset. A later one
+    repeats its bytes: a tracked label there matches only an annotation no
+    earlier label claimed, since a track observes each occurrence through an
+    annotation of its own, and an untracked label matches anything the asset
+    carries, this run's writes included, so it never stacks. A match is by class
+    and geometry; one whose values no matching label carries is not updated.
+    """
+    unclaimed = Counter({key: len(values) for key, values in present.items()})
+    carried = unclaimed.copy()
+    values = {key: list(held) for key, held in present.items()}
+    answer: list[tuple[PurePosixPath, list[ImportedLabel]]] = []
+    already = 0
+    stale: Counter[str] = Counter()
+    for index, (path, labels) in enumerate(occurrences):
+        here = carried.copy()
+        new: list[ImportedLabel] = []
+        for label in labels:
+            key = _key(label)
+            pool = unclaimed if index == 0 or label.track is not None else here
+            if pool[key] > 0:
+                pool[key] -= 1
+                already += 1
+                if label.attributes not in values.get(key, []):
+                    stale[label.class_name] += 1
+            else:
+                new.append(label)
+        carried.update(_key(label) for label in new)
+        for label in new:
+            values.setdefault(_key(label), []).append(label.attributes)
+        answer.append((path, new))
+    return answer, already, stale
+
+
+def _key(label: ImportedLabel) -> tuple[str, str]:
+    return (label.class_name, label.geometry.model_dump_json())
 
 
 def _new_labels(
-    present: Counter[tuple[str, str]], labels: Sequence[ImportedLabel]
-) -> tuple[list[ImportedLabel], int]:
-    """The labels not already on the asset, as a multiset, and how many were."""
-    remaining = present.copy()
+    present: _Present, labels: Sequence[ImportedLabel]
+) -> tuple[list[ImportedLabel], int, Counter[str]]:
+    """The labels not already on the asset, as a multiset, how many were, and per
+    class how many of those it carries with other attribute values."""
+    remaining = Counter({key: len(values) for key, values in present.items()})
     new: list[ImportedLabel] = []
+    stale: Counter[str] = Counter()
     for label in labels:
-        key = (label.class_name, label.geometry.model_dump_json())
+        key = _key(label)
         if remaining[key] > 0:
             remaining[key] -= 1
+            if label.attributes not in present[key]:
+                stale[label.class_name] += 1
         else:
             new.append(label)
-    return new, len(labels) - len(new)
+    return new, len(labels) - len(new), stale
 
 
 def _require_frame_still_declared(

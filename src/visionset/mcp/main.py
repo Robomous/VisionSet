@@ -62,7 +62,9 @@ from visionset.mcp import (
     projects,
     releases,
     schemas,
+    settings,
     sources,
+    tracks,
 )
 from visionset.mcp._errors import guarded
 from visionset.mcp._guide import INSTRUCTIONS, WORKFLOW, WORKFLOW_URI
@@ -87,6 +89,7 @@ TOOLS: Final[tuple[tuple[Callable[..., Any], ToolAnnotations], ...]] = (
     (projects.create_project, WRITES),
     (projects.list_projects, READS),
     (projects.get_project, READS),
+    (projects.update_project, WRITES),
     (schemas.get_schema, READS),
     (schemas.compare_schema_versions, READS),
     (schemas.preview_schema_change, READS),
@@ -135,6 +138,21 @@ TOOLS: Final[tuple[tuple[Callable[..., Any], ToolAnnotations], ...]] = (
     (annotations.add_annotations, WRITES),
     (annotations.update_annotations, WRITES),
     (annotations.delete_annotations, WRITES),
+    # Beside the annotations they follow: a track observes annotations already drawn.
+    (tracks.list_frame_occurrences, READS),
+    (tracks.list_asset_occurrences, READS),
+    (tracks.list_tracks, READS),
+    (tracks.get_track_status, READS),
+    (tracks.create_track, WRITES),
+    (tracks.start_track, WRITES),
+    (tracks.observe_track, WRITES),
+    (tracks.unobserve_track, WRITES),
+    (tracks.set_track_class, WRITES),
+    (tracks.merge_tracks, WRITES),
+    (tracks.split_track, WRITES),
+    # WRITES, not DESTROYS, on `delete_annotations`' terms: no `confirm`, the
+    # job write gate is the guard.
+    (tracks.delete_track, WRITES),
     (jobs.set_asset_progress, WRITES),
     (jobs.complete_job, WRITES),
     (batches.complete_batch, WRITES),
@@ -147,8 +165,11 @@ TOOLS: Final[tuple[tuple[Callable[..., Any], ToolAnnotations], ...]] = (
     (releases.verify_release, READS),
     (formats.list_formats, READS),
     (formats.list_export_targets, READS),
+    (formats.format_matrix, READS),
     (releases.check_export, READS),
+    (releases.assess_recipe, READS),
     (releases.export_release, WRITES),
+    (preprocessing.list_augmentation_operations, READS),
     (preprocessing.list_preprocessing_recipes, READS),
     (preprocessing.get_preprocessing_recipe, READS),
     (preprocessing.create_preprocessing_recipe, WRITES),
@@ -168,13 +189,16 @@ TOOLS: Final[tuple[tuple[Callable[..., Any], ToolAnnotations], ...]] = (
     (inference.check_connection_integrity, WRITES),
     (inference.test_inference_connection, WRITES),
     (inference.update_inference_connection, WRITES),
+    (settings.get_workspace_settings, READS),
 )
 """Every tool this server always offers, with what it does to the workspace.
 
-``delete_annotations`` is ``WRITES`` rather than ``DESTROYS``, on purpose: it
-takes no ``confirm``, because removing a label is the annotator edit loop and the
-guard is the batch gate. In this surface ``destructiveHint`` and ``confirm`` mean
-the same thing, and the registration test holds them to it.
+``delete_annotations`` and ``delete_track`` are ``WRITES`` rather than
+``DESTROYS``, on purpose: they take no ``confirm``, because removing a label or a
+track is the annotator edit loop and the guard is the job write gate over every
+observed asset; a track with no observation is deletable by any open job of its
+project. In this surface ``destructiveHint`` and ``confirm`` mean the same thing,
+and the registration test holds them to it.
 
 Nothing here is destructive. See :data:`DESTRUCTIVE_TOOLS`.
 """

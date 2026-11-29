@@ -1,34 +1,16 @@
 # The browser client
 
-This page explains how `@visionset/ui-core` communicates with the API and the
-three decisions inherited by every screen: the API location, the active
-credential, and the response to an invalid credential.
+The browser app uses `@visionset/ui-core` for screens, API access, and shared controls.
+`@visionset/app` supplies routing, layout, and browser-specific configuration. This page explains
+how they apply to the workspace, from signing in through downloading a release.
 
-The **visual** contract is [`DESIGN.md`](../../DESIGN.md) at the repository root. This
-document is the data half.
+See [Navigation](ui/navigation.md) for the sitemap and [DESIGN.md](../../DESIGN.md) for the
+visual contract.
 
 ## What M5 shipped
-
-`@visionset/ui-core` went from a placeholder `tokens.css` and a generated client to
-the whole product: a design system, a data shell, six screens, the annotator's side
-panel and the annotation page. `@visionset/app` is a router, a rail and nothing else.
-
-| | before M5 | after it |
-| --- | --- | --- |
-| `ui-core` vitest | 0 | **107** |
-| Playwright (annotator) | 42 | **76** |
-| Playwright (browser cycle) | - | **1**, against a real server |
-| Python | 1923 | **1932** |
-
-The exit criterion - *"with `visionset server` running, a user completes the entire cycle
-in the browser"* - is not asserted, it is **driven**: `pnpm --filter @visionset/app
-cycle` walks token → project → schema → ingest → approve → annotate → finish →
-complete → promote → publish → verify → export → download against the built bundle
-and the real kernel, on every pull request.
-
-M5 moved neither the storage format nor `openapi.json`: the milestone's one deliberate
-Python touch - #58's SPA deep-link fallback - is an exception handler, and an exception
-handler is not an operation.
+The browser's end-to-end test builds the bundle and runs it against a VisionSet server. Run
+`pnpm --filter @visionset/app cycle` to exercise sign-in, project and schema setup, ingestion,
+annotation, promotion, publication, verification, and export.
 
 ## Routes
 
@@ -37,8 +19,11 @@ handler is not an operation.
 | route | what | behind the token gate |
 | --- | --- | --- |
 | `/` | redirects to `/projects`; there is no Home page | yes |
-| `/projects`, `/projects/:id/overview\|images\|batches\|schema\|dataset` (`?batch=<id>`, `?add=images`), `/projects/:id/ingest` (redirects to `…/overview?add=images`), `/projects/:id/batches/:id` | the product | yes |
+| `/projects`, `/projects/:id/overview\|images\|schema\|dataset` | Projects, Overview, Assets, Classes, and Dataset | yes |
+| `/projects/:id/batches`, `/projects/:id/batches/:batchId`, `/projects/:id/ingest` | Redirects to Overview, opening the batch panel or Add images dialog where applicable | yes |
 | `/models` | model connections, workspace-scoped; `/inference` redirects here | yes |
+| `/settings/appearance\|browser\|integrations\|server\|about`; `/settings` redirects to the first section | the workspace's Settings page; an unknown section is a 404 | yes |
+| `/settings/projects/:id` | an open project's settings: name, description, Delete project; an unknown project is a 404 | yes |
 | `/jobs/:jobId` (`?asset=<id>`) | the annotation page, outside the shell: the whole viewport, no main rail | yes |
 | `/demo` | the annotator showcase (`?scene=bench` for #49's benchmark) | **no** |
 | `/styleguide` | the rendered design system | **no** |
@@ -73,12 +58,13 @@ path no file backs; [`api.md`](api.md#where-the-ui-lives) describes the server-s
 fallback that answers it.
 
 The shell is the workbench: a collapsible rail (the logo, Projects, Models, the collapse
-toggle, sign out — 48px collapsed by default, 208px expanded), the open-project tabs across the top, the status bar along the bottom — the rules
+toggle, Settings, sign out — 48px collapsed by default, 208px expanded), the open-project tabs across the top, the status bar along the bottom — the rules
 are in [`ui/navigation.md`](ui/navigation.md#the-workbench-frame). Anything richer growing on the rail is what the thin-app audit exists to catch - a
 capability in `app/` is one the future enterprise UI cannot reuse. `Models` joined by
 the decision recorded on #421 (2026-08-08), as *Inference* until the page was renamed for
-the noun it lists: what earns an entry is a workspace-level object every project uses and
-that has nowhere else to live, never frequency of use.
+the noun it lists: what earns an entry is a workspace-level destination that has nowhere
+else to live, never frequency of use. Settings joined on #1287 under the same rule, amended
+to say so: it is not an object, but nothing on it belongs to a project.
 
 ### Panes, and which one a route gets
 
@@ -361,8 +347,11 @@ record, and fetches nothing.
 how many sources, or the chosen source's name and one-line description - and at its right carries
 its tools as quiet icons (`DESIGN.md`, *Band tools*). With several sources the first is **Filter by
 source**: Source is its one property, so it opens straight on the sources, each with its first
-image as a cover, its name, a short line of what it is and its count, grouped under *Videos* and
-*Folders* when a project has both, and searchable once there are more than six. With one source
+image as a cover, its name, a short line of what it is and its count, grouped under *Videos*,
+*Sequences* and *Folders* when a project has more than one kind, and searchable once there are
+more than six. A *sequence* is an `image_sequence` source an import wrote, such as one OpenLane
+segment: it carries its own icon and reads *Sequence · 40 images · …*, and its tiles are captioned
+*Image N* like a folder's, because an asset does not carry its position in a sequence. With one source
 the band is that source's name and description and there is nothing to filter. **View options**
 holds the tile size (three densities) and carries a dot while it is not the default. After a
 hairline, **Add images**, a `ghost` icon button named by its tooltip — the same quiet control that
@@ -673,40 +662,34 @@ it, and closing asks the modal whether its draft holds unsaved
 work (`RecipeEditorHandle`, asked at that moment, never mirrored into the page) and, when it
 does, asks *Discard changes to yolo-640?* first — *Keep editing* leaves everything as it was.
 
-**A recipe is written in three steps**: *Name and model*, *Resize*, *Augmentation*. The header
-names the step, counts it on the right (*2/3*, tabular) and draws one bar per step under them,
-each filling from its start edge as it is reached (250 ms, strong ease-out); a screen reader
-hears *New recipe, step 2 of 3* or *Editing yolo-640, step 2 of 3*. The bottom bar holds
-**Previous and Next, nothing else** — Previous keeps its place, hidden, on the first step, and
-on the last step Next is the save: *Create recipe*, or *Save changes*, shut until something
-changed. Enter in a field is Next. The modal **fits each step**, in both directions: it is as
-wide as the view needs — 22 rem for the steps, 24 rem for the saved view, with a 6 rem label
-column since every label is short and 36 px rows, so two controls stand 8 px apart — and its height follows the
-step that arrives (measured, so it is exact). Width and height move together (250 ms, strong
-ease-out) and the step settles in with a short blur-fade just behind them, so no step leaves
-empty room on either axis; the frame's size is the one layout the surface animates, because
-the frame is what changes. While it moves the
-frame clips rather than scrolls, so no scrollbar flashes, and it scrolls only when a step is
-taller than the window allows. Under reduced motion the size changes at once and the step fades. Focus moves to the step that arrived, so a screen
-reader says where it is and Tab starts there.
+**The recipe editor uses one page.** The header reads *New recipe* or *Edit recipe*, with
+*Name* and *Model* below it. The editable settings and preview sit side by side. Below a modal
+width of 40 rem, the preview moves under the settings and both scroll together. In the wider
+layout the settings pane scrolls independently, keeping the bottom bar visible. The modal is
+never wider than the window less 2 rem; nothing in it ends past its right edge, no option of a
+toggle group is narrower than its label, and the augmentation switches end on one edge. jsdom
+cannot measure that, so `frontend/app/e2e/dataset.spec.ts` does, in Chromium at 1440 and 390 px.
 
-**A step's own problem holds Next on it, and only its own.** It is said once, between Previous
-and Next — two lines at most, at the buttons' height, so a problem never moves the bar — in
-the destructive colour (*Width is a whole number from 32 to 8192.*); the field it is about is
-`aria-invalid` and points at it (`aria-describedby`). What the last save was refused for is
-said in the same place, until the draft changes. For a recipe an export ran, the first step
-has a *Used by* row — *The v0.5 YOLO11 export and 2 earlier* — read from its `used_by`, with
-the target's catalog label or, for an export that named a format, the format. The export form
-reads the recipes again when an export through one succeeds, so the row is current by the time
-the recipe is reopened. The match is by name, so the row follows the caveats
+The bottom bar offers *Cancel* and either *Create recipe* or *Save changes*. The save action
+becomes available when the draft changes and meets validation. Enter in a field submits the
+draft. Escape, the close button, *Cancel*, and a press outside the modal use the same close
+flow and ask before discarding unsaved edits.
+
+**The first problem down the page holds the save.** It is said once, beside the buttons — two
+lines at most, at the buttons' height, so a problem never moves the bar — in the destructive
+colour (*Width is a whole number from 32 to 8192.*); the field it is about is `aria-invalid`
+and points at it (`aria-describedby`). The name comes first, then the size, then the
+augmentation's bounds. What the last save was refused for is said in the same place, until the
+draft changes. For a recipe an export ran, the strip has a *Used by* line — *The v0.5 YOLO11
+export and 2 earlier* — read from its `used_by`, with the target's catalog label or, for an
+export that named a format, the format. The export form reads the recipes again when an export
+through one succeeds, so the line is current by the time the recipe is reopened. The match is
+by name, so the line follows the caveats
 [preprocessing.md](preprocessing.md#which-exports-ran-a-recipe) states.
 
-**The body is the inspector's grid.** Every row is `PropertyRow` — the label in a 7 rem column,
-the control at the value edge — so labels share one edge and controls another, and every
-control fills the value column at the app's control height (28 px), so their right edges line
-up too, on every step. Every control that does not apply — the size under *Original*, the
-variants with nothing switched on — stays where it is, dimmed and disabled on the control
-itself, so no browser takes a keystroke into it.
+**Every control that does not apply stays where it is**, dimmed and disabled on the control
+itself — the size under *Original*, the variants with nothing switched on — so no browser takes
+a keystroke into it.
 
 *Name* is a mono field that says *Suggested* inside it while the name is suggested from the
 choices (`yolo11-640-aug2`), until somebody types. *Model* is the Export section's grouped picker
@@ -719,42 +702,79 @@ is not a flicker of cards; a screen reader hears the tasks with the option, and 
 closes the list, card and all. What the chosen model takes and how it trains — *classify ·
 detect · segment*, then *Letterboxes to 640 on its own.* when `trainer_resizes` is set, else
 *Trains with letterbox at 640.*, or the format it writes — is behind an info button beside the
-*Model* label (outside the `<label>`, through `PropertyRow`'s `labelAction`); the card's title is
-the tasks, not the name, because the select already shows the name. The select keeps the value
-column's full width. A new recipe starts from the model the project last exported a recipe with, when there
+*Model* label; the card's title is the tasks, not the name, because the select already shows
+the name. A new recipe starts from the model the project last exported a recipe with, when there
 is one. Choosing a model preselects the size from its hints — `recommended_strategy` as the fit
 and `recommended_size` in the width and height. The hints are read off the wire; nothing in the
 browser computes a size. **Changing the model rewrites the suggestion only for fields nobody has
 typed in**, so a size chosen on purpose survives a change of model (`recipeDraft.ts`,
-`touched`). *Resize* opens on a drawing of what the fit does (`art.tsx`): a wide photograph meeting
-the frame of the size below — shrunk with the rest hatched as padding for Letterbox, bent to fill
-it for Stretch, unframed for Original — on a stage whose caption is what the drawn fit does (*Keeps the shape and pads the rest.*) — the
-fit and the size are the fields under it, so the caption does not repeat them. It
-draws the chosen fit, and the option under the pointer or focus before it is chosen. It is a
-diagram, never the person's images, and hidden from assistive technology. Under it, the fit as a three-way toggle group — Letterbox, Stretch, Original —
-(its line is the stage's caption, and the toggle group's description for a screen reader); the width and height as numeric fields in
-pixels, with the common sizes under them (320 to 1280) as a second toggle group. The pad is not
-asked: a letterbox keeps the grey the recipe has (114 for a new one). *Augmentation* is one row
-per step — *Flip*, *Brightness* (brightness and contrast), *Rotate* (quarter turns) — each a
-switch labelled by its row and nothing else beside it. What it does is said once, in the card of
-the info button beside its label (`ArtTip`): it draws it — original → result, brightness as one
-darker and one lighter result as far apart as its amount — titles it with the answer (*Mirrors
-left to right*) and says the rest in a line. A screen reader hears the same words as the switch's
-description. Brightness's amount (±5 to ±50 %) is a
-nested row under its switch, drawn as its child with a branch from under the switch's label, there only while the switch is on: it opens by its height (220 ms,
-strong ease-out) and shuts back into it, and the frame follows it. Last, the variants per
-training image as a stepper, with an info button beside its label whose card draws the three splits,
-the training one's stack growing by a card per variant, and says variants are written for
-the training split only, so an export with augmentation needs a release published with a split. Switching the first augmentation on
-sets one variant and switching the last off clears it, which are the spec's own two cross-field
-rules; every other bound of the request body is said between Previous and Next and holds its step.
-Those are the body's shape, not a kernel rule the client is mirroring: the server still answers
-422 to a body the form did not build. The modal draws no preview;
-`POST /projects/{id}/preprocessing-preview` remains the API's ([preprocessing.md](preprocessing.md)).
+`touched`).
+
+**The controls.** *Resize* (every image, every fold) is the fit as five cards that draw what
+they do (`FitArt`, `art.tsx`) — a wide photograph meeting the frame of the size below, shrunk
+with the rest hatched as padding for Letterbox, bent to fill it for Stretch, grown past the frame
+for Fill, drawn well past it on every side at its own size for Crop, unframed for Original. They
+are one toggle group — radios, arrow keys between them — five to a row, or three where the
+column is narrow. What the chosen fit does is behind the info button beside *Fit* and is the
+group's description for a screen reader; the two cropping fits' lines say that labels cut
+mostly away are dropped. Under it, the width and height as numeric fields in pixels and the
+common sizes (320 to 1280) as a second toggle group. The pad is not asked: a letterbox or a crop
+keeps the grey the recipe has (114 for a new one). *Augment* (training images only) is **one row
+per operation the server's catalog lists** (`GET /augmentation-operations`, read once a session),
+in its order — today *Flip*, *Brightness* (brightness and contrast) and *Rotate* (quarter turns) —
+each its lucide icon, its name, an info button and **its switch at the row's end**, so what is on
+reads down one edge. The client keeps only words per op (`recipe/words.ts`); what the op does to
+labels and its family are the catalog's, and an op the client has no words for still gets a
+row, under its own id, with an icon by its family and an info card without a drawing. What a step
+does is said once, in its info card (`ArtTip`): it draws it — original → result, brightness as
+one darker and one lighter result as far apart as its amount — titles it with the answer
+(*Mirrors left to right*), says the rest in a line and, under it, the family and the registered
+version; a screen reader hears the same words as the switch's description. A step's parameters
+are drawn from what its registered version declares and open inside its row while the switch is
+on (by height, 220 ms, strong ease-out, and shut back): a slider for a number bounded on both
+sides, its open lower bound one step in, with its value in a chip at the row's end (Brightness's
+amount reads ±5 to ±50 %); a numeric field for a number that is not; a switch for a flag. A
+parameter the operation never reads (`inert`, as Flip's and Rotate's amount are) is not drawn.
+A step keeps the version and params it was stored with, so a recipe opened and saved without an
+edit sends back what it was. **With a release and a model, an operation the resolver refuses
+there stays on the page, dimmed, with the resolver's reason under it** — one plain sentence per
+reason code, naming the geometry and the classes it is about (three, then *+N more*), and the
+resolver's own sentence for a code the client has no words for — and its switch disabled
+while off (one already on can still be switched off); a condition the resolver attaches is a
+warning glyph beside the name. The state is never colour alone: the reason is text in the row,
+and the switch's description carries it (or the condition), so a screen reader hears why with
+the switch. A disabled switch leaves the tab order, so the keyboard passes over it. The verdicts are the server's
+(`POST /releases/{id}/recipe-assessment`, one ask with every operation on for the rows that are off,
+and the draft's own for the rows that are on), asked again when the model changes; the client
+judges none. The model is the recipe's own, else the one the export has chosen. Last, the variants per training
+image, a choice of one to eight, with an info button whose card draws the three splits, the
+training one's stack growing by a card per variant, and says variants are written for the
+training split only. Switching the first augmentation on sets one variant and switching the
+last off clears it, which are the spec's own two cross-field rules; every other bound of the
+request body is said beside the save and holds it. Those are the body's shape, not a kernel rule
+the client is mirroring: the server still answers 422 to a body the form did not build.
+
+**What they make.** The right pane is a preview and, when the dialog was opened from a release's
+export, the counts for that release. The preview is the server's own render
+(`POST /projects/{id}/preprocessing-preview`) of the release's first training image through the
+draft, asked for once the draft has been still for 300 ms, with *Original* and *Variant 1…n* to
+choose between while variants are on. It is optional: with no release, a release without a
+split, a draft that cannot be sent yet, or a render the server refused, the pane draws the fit
+instead — the option under the pointer or focus before it is chosen — on a stage whose caption
+is what the drawn fit does, says a refusal quietly in muted prose, and the save is never held by
+it. The picture is one asset of the project through the recipe alone; the counts are the export,
+after its format narrows what it carries. The counts — *For v1.0 · YOLO11* — are the server's
+recipe assessment of the settled draft for that model (`POST /releases/{id}/recipe-assessment`):
+training images, the variants added, validation and test said to be unchanged, the images
+written, and the labels a cropping resize drops or clips when it does. A release without a split
+gives one count, said as such; a draft an export would refuse says that refusal in prose instead
+of counts. With no model, here or in the export, the pane asks for one rather than guess what a
+format writes. Opened without a release, the pane shows only the drawing. The recipe stays the
+project's either way.
 
 Saving is a create for a new recipe and a whole-replace `PUT` at the stored name for one that
 exists; `PREPROCESSING_RECIPE_NAME_TAKEN` and every other refusal render through the
-vocabulary between Previous and Next. Success is a view of its own — *yolo-640 is ready*, or *Changes to yolo-640 are saved*,
+vocabulary beside the save. Success is a view of its own — *yolo-640 is ready*, or *Changes to yolo-640 are saved*,
 with what the recipe does — with *Done* and *Keep editing*. Delete asks first — the recipe
 alone goes, and an export already run keeps its own copy; a refusal such as
 `PREPROCESSING_RECIPE_NOT_FOUND` is prose in the dialog. The export sends the chosen name as
@@ -817,8 +837,11 @@ is attempted; the dialog does not call it. Consent here is attempt-shaped: attem
 compatibility report as `detail.compatibility`, judged for the chosen target, and the
 consent banner reads it twice over: one sentence naming the target, what it accepts and
 how much of this release it would drop or degrade — *YOLOv10 accepts boxes only — 1,204
-polygons would be dropped.* — and beneath it the classes lost, each with its annotation
-and asset counts and the exporter's own reason. So the question names what is lost rather
+polygons would be dropped.* — followed by the assets left out whole, which no class row
+counts: one sentence per modality the format cannot write (`dropped_modalities`) and one
+for the untagged (`untagged_assets`) — *12 assets carry no tag and would be left out.* —
+and beneath it the classes lost, each with its annotation and asset counts and the
+exporter's own reason. So the question names what is lost rather
 than only that something is. `FormatOut.lossy`, read through the target's format, makes
 the question predictable in advance, because lossiness is declared by the **format** — a
 bbox-only format loses a polygon whether or not today's dataset holds one.
@@ -1079,18 +1102,19 @@ schema declares, built from `drawableGeometry`. A `classification_tag` gets no
 button and never will: there is nothing to draw, because the label is about the
 whole image, and the Labels tab is where it is toggled.
 
-**Three tools since #342**: box, polygon and polyline. `polyline` spent one release
+**Four tools**: box, rotated box (#1160), polygon and polyline. `polyline` spent one release
 as this section's worked example of declared-but-not-drawable - #223 shipped the
 geometry end to end and stopped short of the tool - and it is a live button now.
 
 The rule that example demonstrated is kept as a mechanism, and `PENDING_TOOLS` holds it
-with nothing in it: **a geometry listed there that a schema declares gets a disabled
+with `mask` and `keypoints` in it: **a geometry listed there that a schema declares gets a disabled
 button carrying the reason**, placed after every usable tool, never a gap. A missing
 control would say "this schema has no lanes", which is false, and it is exactly the
 ambiguity `ui-capabilities` forbids: absent and not-yet-available look identical and
-only one of them is true. While the record is empty, no geometry gets that button:
-`mask` and `keypoints` are refused when a schema version is written, so no schema
-declares one, and a class declaring `polyline_3d` or `cuboid_3d` gets **no** button on
+only one of them is true. A schema declaring `mask` gets that button, with the reason that
+masks cannot be drawn or edited here yet and stored masks are kept as they are. A schema
+declaring `keypoints` gets one too: there is no tool to place or move keypoints yet, and
+stored keypoints are drawn read-only and kept as they are. A class declaring `polyline_3d` or `cuboid_3d` gets **no** button on
 an image - those two are drawn on a scan, in its own
 [editor](ui/annotator.md#editing-cuboids-and-polylines-on-a-scan), and drawn read-only
 on an image (see [below](#3d-labels-are-drawn-not-edited)).
@@ -1243,9 +1267,37 @@ shape - and when it does, the bar says what happened and every control stays
 where it was, so the way back is the way you came. The preview never simply
 vanishes.
 
-**Accepting is one action and one undo.** Where an answer proposes more than one
-shape, `Accept` writes all of them and a single `mod+z` takes all of them back.
-Accepting some and not others is planned rather than present (#548).
+**A click proposes one shape.** A mask that comes back in several pieces is one
+object seen around an occlusion, not several objects, so a point answer never
+splits into several proposals.
+
+**Detect all proposes every instance, and you choose which to keep.** Beside the
+state, *Detect all* asks a text-detection model connection - one declaring
+`text_detect` - for every instance of the held class on this image, by the
+class's name (`POST /inference/detect`, `docs/content/inference.md`). It runs on
+Server only: there is no detector in the browser, so on Local the button is not
+there, and nothing asked on Local is ever sent to the server instead. Without a
+ready detection connection that draws a shape the class holds, the button is
+disabled and its description says which is missing. A box-only model answers
+boxes, even for a class that also takes polygons.
+
+Every candidate starts chosen, each with its own confidence, and the bar's state
+reads as one count, `N of M chosen`, a button that opens the list of candidates.
+Click a candidate on the picture, or untick it in that list, to leave it out; it
+stays on screen so it can be taken back, drawn as excluded - a dotted outline, a
+black-and-white hatch instead of its fill, muted vertices, and `left out` after
+its label. In a detection a click only chooses: a click on no candidate places no
+point. `Accept N` names how many it will write; with none chosen it is disabled and
+the count's place says why (`Choose a candidate to accept`, or `None chosen` where
+the bar is narrow), and `↵` writes nothing and does not move to the next frame -
+nor does `↵` while an answer is still out. `Esc` discards every candidate. A
+detection carries no outline to reduce, so Detail does not appear for it.
+
+**Accepting is one action and one undo.** `Accept` writes the chosen shapes and a
+single `mod+z` takes all of them back; `mod+shift+z` brings all of them back. The
+ones left out go with the proposal and are never written. Changing class or frame
+while candidates are up, or while the answer is out, discards them and writes
+nothing.
 
 **The tool stays armed while you change class.** Arming it is a decision about how
 to work, and picking the class to work on is the next thing you do - so a class
@@ -1290,6 +1342,9 @@ segment is clipped at a near plane 1 cm in front of the camera, and, under disto
 radius where the lens model starts to fold back, radially or tangentially; a label wholly behind
 the camera draws nothing.
 Under distortion a straight segment is sampled so it bends as the lens bends it.
+
+A raster `mask` annotation is carried the same way, minus the drawing: the annotator loads it,
+never draws, selects or edits it, and sends it back unchanged on save.
 
 A `cuboid_3d` is drawn as its twelve edges, each projected and clipped exactly as a two-point
 segment of a path is: an edge that crosses the near plane is cut at it rather than dropped, an
@@ -1596,13 +1651,16 @@ during a run too, with its fields and the tick disabled, and under a `done`, `st
 `failed` summary whenever the job has an untouched asset left, whether or not anything in it
 is pre-labeled. Where the job holds
 pre-labeled frames, under it sits **Replace the model labels on N pre-labeled frame(s)**,
-unticked, saying that frames anyone has edited, confirmed or skipped in this job are never
-touched and that this cannot be undone. Ticked, the count line adds that the run also replaces
+unticked, saying that frames anyone has edited, confirmed or skipped in this job, or that
+another batch confirmed, are never touched and that this cannot be undone. N is the job's
+`pre_labeled` count, so it includes frames another batch confirmed: it is an upper bound,
+because no cheaper declared count exists. Ticked, the count line adds that the run also replaces
 the model labels on those N frames, and the launch -
 `Start`, `Run again`, `Continue` or `Try again` - goes live. A job with nothing untouched left
 and the box unticked has no run to launch at all, so the press is disabled and the notice names
 the tick as what would give the run something to do. A settled run's summary reports how many
-earlier model regions it replaced.
+earlier model regions it replaced, and how many pre-labeled frames it left alone because
+another batch confirmed their labels (`assets_protected`).
 
 `POST /jobs/{id}/pre-label` answers `202` with a background job, on the export and
 weight-download routes' contract, and the dialog polls it exactly as `ExportDialog` polls an
@@ -1900,11 +1958,14 @@ once it is a whole six-digit colour - and **Use the name's colour** goes back to
 **Shortcut**, the class's place in the list, picked as a number, each naming the class whose place it
 takes; the first nine places are the annotator's hotkeys 1 to 9, and the row says which key picks
 the class or whose place it would take. A class's position is part of the published version, so
-moving it is an unsaved change like any other. **Drawn as**, a segmented row of the six shapes as
-the annotator draws them - box, polygon, polyline and tag for images, 3D box and 3D polyline for
-point-cloud scans - their names said under it; a class may accept several, image and scan shapes
-together (each label is checked against its own asset when it is written), and the last one
-that is on cannot be switched off, and says why. When editing, **In use** says what an edit costs. A
+moving it is an unsaved change like any other. **Drawn as**, a segmented row of the shapes the
+server offers, as the annotator draws them - box, rotated box, polygon, mask, keypoints, polyline and
+tag for images, 3D box and 3D polyline for point-cloud scans - their names said under it; a class may
+accept several, image and scan shapes together (each label is checked against its own asset when it
+is written), and the last one that is on cannot be switched off, and says why. A class with a
+keypoint spec shows it read-only under **Drawn as**: **Keypoints**, its point names in order, and
+**Skeleton**, each edge as a pair of names; a keypoints class without one says so. The spec is
+written over the API, and every edit here carries it through unchanged. When editing, **In use** says what an edit costs. A
 class that is not used yet changes freely (*Not used yet, so any change here is free.*). A class in
 use, counted as its labels on its frames, cannot be removed, and cannot lose a shape its labels are
 drawn as, until those labels are cleared.
@@ -2177,7 +2238,7 @@ whether a tool exists for it is the annotator's business to state, not this scre
 
 The shapes are offered as a set of **toggle buttons, one per shape**, each showing the shape as the
 annotator draws it and its name, and the toggles are **grouped by category** rather than listed flat
-(#375): `bbox`, `polygon` and `classification_tag` under *Basic Computer Vision*, `polyline` under
+(#375): `bbox`, `obb`, `polygon` and `classification_tag` under *Basic Computer Vision*, `polyline` under
 *Robotics and AD*. Each category is a labelled group, and a category with nothing offered under it
 renders no heading at all. The same grouping and toggles appear in the annotator's add-a-class
 dialog without a second call site, because both render `patterns/ClassFields.tsx`. A class keeps at
@@ -2298,8 +2359,10 @@ of to a blank page.
 
 Light and dark are one stylesheet: every token has a counterpart under `.dark` on
 `<html>`, and a screen follows that class through `useTheme` and never sets it. The
-standalone app sets it from a **System / Light / Dark** control on the rail, above
-account ([navigation.md](ui/navigation.md#the-rail)). System follows
+standalone app sets it from the **System / Light / Dark** tiles in Settings >
+Appearance (`/settings/appearance`; [navigation.md](ui/navigation.md#the-rail)), which
+replaced the rail's theme menu in #1285. Each tile draws a small preview of its theme
+in either page theme, System half light and half dark. System follows
 `prefers-color-scheme`, light when the system says nothing, and keeps following it
 live; Light and Dark pin it.
 
@@ -2312,9 +2375,77 @@ two browsers on one workspace each keep their own, and losing it costs one click
 The app's `index.html` reads the same key in an inline script and sets `.dark` before
 the first paint, because the module entry is deferred and a dark page would otherwise
 flash light; `startTheme` in `ui-core`'s `lib/theme.ts` takes over from it, and the
-app's `src/prePaint.test.ts` holds the two to the same answers. A host that mounts the
-screens brings its own control and calls `startTheme` and `setThemePreference`, or
-sets the class itself.
+app's `src/prePaint.test.ts` holds the two to the same answers. `SettingsScreen` sets
+nothing itself: it takes the current choice as `theme` and reports a new one through
+`onThemeChange`. The app passes `useThemePreference()` and `setThemePreference`; a host
+that mounts the screens passes its own state and calls `startTheme` and
+`setThemePreference`, or sets the class itself.
+
+### What this browser remembers, and the resets
+
+Settings > This browser holds two resets. Each clears only its own `visionset.prefs.*`
+keys, through `data/prefs.ts`, and says whether there was anything to clear:
+
+| Button | Clears | Written by |
+| --- | --- | --- |
+| **Reset layout** | `detail-width:*`, every resizable panel's and sheet's width | `DetailPane`, `SideSheet` (the model sheet), the Overview's batch sheet |
+| **Show again** | `autolabel.dismissed.*` and `annotator.precise-device` | the auto-label offer's "Not now", the annotator's precise-device hint |
+
+The key families are named once in `data/prefs.ts` (`PANEL_WIDTH_PREF_PREFIX`,
+`AUTO_LABEL_DISMISSAL_PREF_PREFIX`, `PRECISE_DEVICE_HINT_PREF`) and the writers use
+those names, so a reset cannot drift from what it resets. Neither touches the theme, the
+rail's state, the open-project tabs, or the annotator's per-project preferred connection
+and suggest target: those are choices made where they take effect, not leftovers.
+
+### What the workspace runs with: Integrations and Server
+
+The page's column puts Integrations, Server and About under a **Workspace** label, apart
+from the two sections kept in this browser. Integrations and Server read `GET /settings`
+(`useWorkspaceSettings`), the object `visionset settings --json` and the MCP tool publish
+too, and show it as facts: nothing on either section is an input, and each card's footer
+says that the values come from the environment the server started with, so a change takes
+a restart. A loading read draws skeleton rows and a failed one the error state, as every
+other read does.
+
+- **MLflow tracking** (Integrations) shows an *Enabled* or *Off* badge beside the scope,
+  then the tracking server as `scheme://host:port` (or the scheme and "local store" when
+  the URI names no host), the experiment, the authentication mode ("Token,
+  configured"), whether a CA bundle and a client certificate are configured, and whether
+  the client is installed. A `problem` is a warning above the facts, worded as the server
+  words it. With tracking off, only the client row is drawn, because nothing else is read.
+  The footer links to the tracking guide. What the status may carry, and why it never
+  carries a secret, is [tracking.md](tracking.md#reading-the-status).
+- **Models and connections** (Integrations) holds no copy of the connection form. It
+  counts the connections the Models page's own read returns, with how many are not set up
+  (`setup_state`), and links to `/models`; the host spells that URL as `modelsHref` and
+  navigates through `onOpenModels`.
+- **Job executor** (Server) lists each `VISIONSET_JOB_*` variable under a short label,
+  with its value here, its default, and the variable's name. When the server refuses a
+  value, the values are withheld and the refusal is shown instead.
+
+### A project's settings
+
+Below Workspace, a **Project** label lists each project open as a tab, by name and in tab
+order, at `/settings/projects/:id`. The app passes its open tabs as `openProjects`; the
+screen reads no tab state itself, and with no tab open the group is not drawn. A project
+the server answers `PROJECT_NOT_FOUND` for draws the host's not-found state (`notFound`).
+
+- **General** edits the name and description and saves them together with
+  `PATCH /projects/{id}` (`useUpdateProject`), sending only the fields that changed, so an
+  unchanged one is left alone; an emptied description clears it. Save is disabled until
+  something changed and while the name is blank; Cancel puts the saved values back. A
+  refusal, such as a name another project holds, renders as prose under the fields and
+  keeps what was typed, as the rename dialog does; a save says *Changes saved.*
+- **Delete project** opens the same confirmation as the project's overflow
+  (`DeleteProjectDialog`): it counts the assets and annotations the delete takes, says the
+  stored files stay, and here also asks for the project's name to be typed before the
+  button enables. The request is `DELETE /projects/{id}?confirm=true`, and the kernel's
+  refusal is shown in the dialog rather than predicted. Once it succeeds, the project's
+  cached reads are dropped, its tab closes (`onProjectDeleted`), and the app lands on
+  `/projects`.
+
+The overflow's Rename and Delete stay where they are; both surfaces use the same mutation
+and the same refusal text.
 
 ## The 401 is handled once
 

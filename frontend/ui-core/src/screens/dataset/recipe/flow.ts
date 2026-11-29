@@ -17,14 +17,18 @@ import {
   draftFromSpec,
   draftToSpec,
   EMPTY_DRAFT,
+  latestOperations,
+  newAugment,
   sameSpec,
   touch,
+  AMOUNT,
   type AugmentOp,
+  type DraftAugment,
   type RecipeDraft,
   type RecipeSpec,
   type ResizeChoice,
 } from "../../recipeDraft";
-import type { ExportTarget } from "../../queries";
+import type { AugmentOperation, ExportTarget } from "../../queries";
 
 /** The recipe as it is stored, for one that exists. */
 export interface Stored {
@@ -42,6 +46,8 @@ export interface RecipeFlow {
   readonly draft: RecipeDraft;
   readonly target: ExportTarget | undefined;
   readonly targets: readonly ExportTarget[];
+  /** The augmentation catalog: every registered version of every op. */
+  readonly operations: readonly AugmentOperation[];
   /** The draft as the wire takes it, or `null` while a step has a problem. */
   readonly spec: RecipeSpec | null;
   readonly problems: Problems;
@@ -58,7 +64,8 @@ export interface RecipeFlow {
   readonly setHeight: (value: string) => void;
   readonly setPad: (value: string) => void;
   readonly toggleOp: (op: AugmentOp, on: boolean) => void;
-  readonly setAmount: (value: string) => void;
+  /** One parameter of a step that is on; `amount` is the step's own field. */
+  readonly setParam: (op: AugmentOp, name: string, value: string | boolean) => void;
   readonly setVariants: (value: string) => void;
   readonly setName: (value: string) => void;
   /** Puts the stored recipe back — or, for a new one, the draft it started from. */
@@ -73,8 +80,8 @@ export function suggestName(draft: RecipeDraft): string {
   if (draft.strategy !== "none" && /^\d+$/.test(draft.width)) {
     parts.push(draft.width === draft.height || draft.height === "" ? draft.width : `${draft.width}x${draft.height}`);
   }
-  if (draft.strategy === "stretch") parts.push("stretch");
-  if (draft.ops.length > 0) parts.push(`aug${draft.variants}`);
+  if (draft.strategy !== "none" && draft.strategy !== "letterbox") parts.push(draft.strategy);
+  if (draft.augments.length > 0) parts.push(`aug${draft.variants}`);
   return parts.join("-");
 }
 
@@ -89,13 +96,13 @@ function startingDraft(stored: Stored | null, seed: ExportTarget | undefined): R
 }
 
 /** A new recipe is seeded from `seed` — the model the project last exported a recipe for, when there is one. */
-export function useRecipeFlow(targets: readonly ExportTarget[], opened: Stored | null, seed: ExportTarget | undefined): RecipeFlow {
+export function useRecipeFlow(targets: readonly ExportTarget[], operations: readonly AugmentOperation[], opened: Stored | null, seed: ExportTarget | undefined): RecipeFlow {
   const [stored, setStored] = useState(opened);
   const [start, setStart] = useState(() => startingDraft(opened, seed));
   const [draft, setDraft] = useState(start);
   const [typedName, setTypedName] = useState(opened !== null);
 
-  const outcome = draftToSpec(draft);
+  const outcome = draftToSpec(draft, operations);
   const spec = outcome.kind === "spec" ? outcome.spec : null;
   const name = typedName ? draft.name : suggestName(draft);
   const problems: Problems = {
@@ -116,6 +123,7 @@ export function useRecipeFlow(targets: readonly ExportTarget[], opened: Stored |
     draft,
     target: targets.find((one) => one.name === draft.target),
     targets,
+    operations,
     spec,
     problems,
     name,
@@ -130,14 +138,24 @@ export function useRecipeFlow(targets: readonly ExportTarget[], opened: Stored |
     setPad: (padValue) => edit((current) => ({ ...current, padValue })),
     toggleOp: (op, on) =>
       edit((current) => {
-        const ops = on ? [...current.ops.filter((one) => one !== op), op] : current.ops.filter((one) => one !== op);
+        const operation = latestOperations(operations).find((one) => one.op === op);
+        const others = current.augments.filter((one) => one.op !== op);
+        const augments = on && operation !== undefined ? [...others, newAugment(operation)] : others;
         // The spec's own pairing rule, moved with the switch so nobody meets the
         // refusal: the first augmentation needs a variant to make, and with the
         // last one off there is nothing left to make.
-        const variants = ops.length > 0 && current.ops.length === 0 && Number(current.variants) < 1 ? "1" : ops.length === 0 ? "0" : current.variants;
-        return { ...current, ops, variants };
+        const variants = augments.length > 0 && current.augments.length === 0 && Number(current.variants) < 1 ? "1" : augments.length === 0 ? "0" : current.variants;
+        return { ...current, augments, variants };
       }),
-    setAmount: (amount) => edit((current) => ({ ...current, amount })),
+    setParam: (op, name, value) =>
+      edit((current) => ({
+        ...current,
+        augments: current.augments.map((step): DraftAugment => {
+          if (step.op !== op) return step;
+          if (name === AMOUNT) return typeof value === "string" ? { ...step, amount: value } : step;
+          return { ...step, params: { ...step.params, [name]: value } };
+        }),
+      })),
     setVariants: (variants) => edit((current) => ({ ...current, variants })),
     setName: (value) => {
       setTypedName(true);

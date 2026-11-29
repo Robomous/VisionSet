@@ -32,15 +32,22 @@ from uuid import UUID
 import pytest
 from PIL import Image
 
-from visionset.formats.coco import ANNOTATIONS_DIRNAME, CocoExporter
+from visionset.formats.coco import ANNOTATIONS_DIRNAME, CocoExporter, CocoImporter
 from visionset.kernel.domain import (
     Annotation,
     BboxGeometry,
     GeometryType,
+    KeypointsGeometry,
+    KeypointSpec,
     LabelClass,
+    MaskGeometry,
     PolygonGeometry,
     SplitRecipe,
+    VertexVisibility,
+    mask_rows,
+    rasterize_rings,
 )
+from visionset.kernel.domain.geometry import mask_runs
 from visionset.kernel.services import (
     AnnotationService,
     BatchService,
@@ -257,3 +264,242 @@ def test_the_extra_keys_ride_along_without_disturbing_anything(exported: Path) -
         (exported / ANNOTATIONS_DIRNAME / "instances_train.json").read_text(encoding="utf-8")
     )
     assert document["info"]["visionset"]["manifest_hash"]
+
+
+# --- RLE masks ------------------------------------------------------------------
+
+ROAD = LabelClass(name="road", geometries=(GeometryType.MASK,))
+
+#: A ring with a hole beside a second region: two regions, one hole.
+HOLED_RINGS = (
+    ((4.0, 4.0), (24.0, 4.0), (24.0, 24.0), (4.0, 24.0)),
+    ((10.0, 10.0), (18.0, 10.0), (18.0, 18.0), (10.0, 18.0)),
+    ((40.0, 30.0), (60.0, 30.0), (60.0, 44.0), (40.0, 44.0)),
+)
+
+
+def _holed() -> MaskGeometry:
+    width, height = IMAGE_SIZE
+    return rasterize_rings([list(ring) for ring in HOLED_RINGS], height=height, width=width)
+
+
+def _export_masks(tmp_path: Path) -> Path:
+    """A two-image release, one carrying the holed mask and one carrying nothing."""
+    root = tmp_path / "ws"
+    workspace = WorkspaceService.init(root)
+    try:
+        projects = ProjectService(workspace)
+        project = projects.create("roads")
+        SchemaService(workspace).create_version(project.id, [ROAD])
+        incoming = tmp_path / "incoming"
+        incoming.mkdir()
+        for index in range(2):
+            Image.new("RGB", IMAGE_SIZE, (index * 40, 80, 160)).save(incoming / f"s-{index}.png")
+        source = SourceService(workspace).register_images(project.id, incoming)
+        run = IngestService(workspace).ingest(source.id, batch_name="first")
+        assert run.batch_id is not None
+        batches, jobs = BatchService(workspace), JobService(workspace)
+        batches.approve(run.batch_id)
+        (job,) = batches.jobs(run.batch_id)
+        batches.start(run.batch_id)
+        jobs.start(job.id)
+        first, second = batches.assets(run.batch_id)
+        AnnotationService(workspace).add(
+            job.id,
+            [
+                Annotation(
+                    asset_id=first.id,
+                    label_class="road",
+                    schema_version=1,
+                    geometry=_holed(),
+                    provenance="human",
+                )
+            ],
+        )
+        jobs.mark(job.id, second.id, "annotated")
+        jobs.complete(job.id)
+        batches.complete(run.batch_id)
+        DatasetService(workspace).promote(run.batch_id)
+        releases = ReleaseService(workspace)
+        release = releases.publish(projects.get_dataset(project.id).id, "v1")
+        out = tmp_path / "out"
+        releases.export(release.id, CocoExporter(), out)
+        return out
+    finally:
+        workspace.close()
+
+
+def test_pycocotools_decodes_an_exported_mask_pixel_for_pixel(tmp_path: Path) -> None:
+    """`annToMask` on our RLE is our bitmap exactly, and `area` and `bbox` agree with its own."""
+    import numpy as np
+    from pycocotools import mask as coco_mask
+
+    coco = _loaded(_export_masks(tmp_path))
+    (row,) = coco.loadAnns(coco.getAnnIds())
+    width, height = IMAGE_SIZE
+    expected = np.frombuffer(b"".join(mask_rows(_holed())), np.uint8).reshape(height, width)
+
+    assert row["iscrowd"] == 0
+    decoded = coco.annToMask(row)
+    assert decoded.shape == expected.shape
+    assert (decoded == expected).all()
+    assert row["area"] == float(coco_mask.area(row["segmentation"]))
+    assert row["bbox"] == [float(value) for value in coco_mask.toBbox(row["segmentation"])]
+    assert len(coco.getImgIds()) == 2
+
+
+def test_pycocotools_encodes_the_same_counts_and_both_spellings_import_alike(
+    tmp_path: Path,
+) -> None:
+    """Its `encode` writes our string, and its uncompressed crowd form reads as the same mask."""
+    import numpy as np
+    from pycocotools import mask as coco_mask
+
+    holed = _holed()
+    width, height = IMAGE_SIZE
+    rows = np.frombuffer(b"".join(mask_rows(holed)), np.uint8).reshape(height, width)
+    encoded = coco_mask.encode(np.asfortranarray(rows))
+    assert encoded["counts"].decode("ascii") == holed.counts
+
+    uncompressed = coco_mask.frPyObjects(
+        {"size": [height, width], "counts": list(mask_runs(holed))}, height, width
+    )
+    assert uncompressed["counts"].decode("ascii") == holed.counts
+
+    document = {
+        "images": [{"id": 1, "file_name": "a.png", "width": width, "height": height}],
+        "annotations": [
+            {
+                "id": 1,
+                "image_id": 1,
+                "category_id": 1,
+                "iscrowd": 1,
+                "segmentation": {"size": [height, width], "counts": list(mask_runs(holed))},
+            },
+            {
+                "id": 2,
+                "image_id": 1,
+                "category_id": 1,
+                "iscrowd": 0,
+                "segmentation": {"size": [height, width], "counts": holed.counts},
+            },
+        ],
+        "categories": [{"id": 1, "name": "road"}],
+    }
+    (tmp_path / "instances_train.json").write_text(json.dumps(document), encoding="utf-8")
+    (image,) = CocoImporter().read(tmp_path).images
+    assert [label.geometry for label in image.labels] == [holed, holed]
+
+
+# --- keypoints ------------------------------------------------------------------
+
+FACE = LabelClass(
+    name="face",
+    geometries=(GeometryType.KEYPOINTS,),
+    keypoints=KeypointSpec(names=("left_eye", "right_eye", "nose"), skeleton=((0, 1), (1, 2))),
+)
+
+FACES = (
+    KeypointsGeometry(
+        points=[(10.0, 8.0), (0.0, 0.0), (30.5, 20.25)],
+        visibility=(
+            VertexVisibility.VISIBLE,
+            VertexVisibility.UNLABELED,
+            VertexVisibility.OCCLUDED,
+        ),
+    ),
+    KeypointsGeometry(points=[(40.0, 10.0), (50.0, 12.0), (45.0, 30.0)]),
+)
+
+
+def _export_keypoints(tmp_path: Path) -> Path:
+    """A one-image release of a box beside two keypoints labels, written as COCO."""
+    root = tmp_path / "ws"
+    workspace = WorkspaceService.init(root)
+    try:
+        projects = ProjectService(workspace)
+        project = projects.create("faces")
+        SchemaService(workspace).create_version(project.id, [CLASSES[0], FACE])
+        incoming = tmp_path / "incoming"
+        incoming.mkdir()
+        Image.new("RGB", IMAGE_SIZE, (40, 80, 160)).save(incoming / "s-0.png")
+        source = SourceService(workspace).register_images(project.id, incoming)
+        run = IngestService(workspace).ingest(source.id, batch_name="first")
+        assert run.batch_id is not None
+        batches, jobs = BatchService(workspace), JobService(workspace)
+        batches.approve(run.batch_id)
+        (job,) = batches.jobs(run.batch_id)
+        batches.start(run.batch_id)
+        jobs.start(job.id)
+        (asset,) = batches.assets(run.batch_id)
+        faces = [
+            Annotation(
+                asset_id=asset.id,
+                label_class="face",
+                schema_version=1,
+                geometry=geometry,
+                provenance="human",
+            )
+            for geometry in FACES
+        ]
+        AnnotationService(workspace).add(job.id, [_box(asset.id), *faces])
+        jobs.complete(job.id)
+        batches.complete(run.batch_id)
+        DatasetService(workspace).promote(run.batch_id)
+        releases = ReleaseService(workspace)
+        release = releases.publish(projects.get_dataset(project.id).id, "v1")
+        out = tmp_path / "out"
+        releases.export(release.id, CocoExporter(), out)
+        return out
+    finally:
+        workspace.close()
+
+
+def test_pycocotools_reads_the_keypoint_category_and_rows(tmp_path: Path) -> None:
+    """Its index carries the names, the 1-based skeleton and one triplet per point."""
+    coco = _loaded(_export_keypoints(tmp_path))
+    (face,) = [one for one in coco.loadCats(coco.getCatIds()) if one["name"] == "face"]
+
+    assert face["keypoints"] == ["left_eye", "right_eye", "nose"]
+    assert face["skeleton"] == [[1, 2], [2, 3]]
+    rows = coco.loadAnns(coco.getAnnIds(catIds=[face["id"]]))
+    assert sorted(row["num_keypoints"] for row in rows) == [2, 3]
+    for row in rows:
+        assert len(row["keypoints"]) == 3 * len(face["keypoints"])
+        assert row["keypoints"][2::3] in ([2, 0, 1], [2, 2, 2])
+    (box,) = coco.loadAnns(coco.getAnnIds(catIds=[coco.getCatIds(catNms=["sign"])[0]]))
+    assert "keypoints" not in box
+
+
+def test_cocoeval_scores_the_keypoints_against_themselves_perfectly(tmp_path: Path) -> None:
+    """`COCOeval` over ``keypoints`` reads the triplets, the visibility and the area.
+
+    The ground truth evaluated as its own detections must score an AP of one: a
+    point out of order, a visibility the evaluator misreads or an area of zero for
+    a labeled object would each pull it below.
+    """
+    import numpy as np
+    from pycocotools.cocoeval import COCOeval
+
+    truth = _loaded(_export_keypoints(tmp_path))
+    face_id = truth.getCatIds(catNms=["face"])[0]
+    rows = truth.loadAnns(truth.getAnnIds(catIds=[face_id]))
+    detections = truth.loadRes(
+        [
+            {
+                "image_id": row["image_id"],
+                "category_id": face_id,
+                "keypoints": row["keypoints"],
+                "score": 1.0,
+            }
+            for row in rows
+        ]
+    )
+    evaluation = COCOeval(truth, detections, iouType="keypoints")
+    evaluation.params.catIds = [face_id]
+    evaluation.params.kpt_oks_sigmas = np.array([0.025, 0.025, 0.026])
+    evaluation.evaluate()
+    evaluation.accumulate()
+    evaluation.summarize()
+
+    assert evaluation.stats[0] == pytest.approx(1.0)

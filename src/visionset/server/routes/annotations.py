@@ -116,8 +116,12 @@ def add_annotations(
 
     On a point-cloud scan a 3D label is read against the frame its source
     declares and needs no calibration; a source declaring no frame is 409
-    `CALIBRATION_MISSING`. A scan has no pixels, so a `bbox`, `polygon` or
-    `polyline` on one is 422 `INVALID_ANNOTATION`.
+    `CALIBRATION_MISSING`. A scan has no pixels, so a `bbox`, `obb`, `polygon`,
+    `polyline`, `keypoints` or `mask` on one is 422 `INVALID_ANNOTATION`.
+
+    A `mask` whose `size` is not the asset's `[height, width]` is 422
+    `ANNOTATION_GEOMETRY_OUT_OF_BOUNDS`. A `keypoints` of a class whose keypoint
+    spec names another number of points is 422 `KEYPOINT_COUNT_MISMATCH`.
     """
     try:
         stored = AnnotationService(workspace).add(job_id, [a.to_domain() for a in body])
@@ -148,11 +152,15 @@ def update_annotations(
     An asset whose labeling is over is 409 `ASSET_NOT_WRITABLE`, as on the POST,
     and so are the two gates around it: a batch that is not open for annotation
     is 409 `BATCH_NOT_IN_ANNOTATION` and a job that was completed is 409
-    `JOB_FINISHED`. An edit is a write, and every gate that stops a new label
+    `JOB_FINISHED`. An annotation a track observes keeps the track's class: an
+    edit to any other class is 409 `TRACK_CLASS_MISMATCH`, so change the track's
+    class instead, and its geometry type: an edit to another is 409
+    `TRACK_GEOMETRY_MISMATCH`. An edit is a write, and every gate that stops a new label
     stops a replacement too — including 409 `CALIBRATION_MISSING` and 422
     `CALIBRATION_RESOLUTION_MISMATCH` for a 3D label, and on a scan 409
     `CALIBRATION_MISSING` for a source declaring no frame and 422
-    `INVALID_ANNOTATION` for a `bbox`, `polygon` or `polyline`.
+    `INVALID_ANNOTATION` for a `bbox`, `obb`, `polygon`, `polyline`, `keypoints`
+    or `mask`.
     """
     try:
         stored = AnnotationService(workspace).update(job_id, [a.to_domain() for a in body])

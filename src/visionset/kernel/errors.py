@@ -175,7 +175,7 @@ class ConfirmationRequired(VisionSetError):
     ``DestructiveSchemaChange`` instead, because the two have different
     remedies and should not be caught by one ``except``.
 
-    Two methods are deliberately exempt, and both are somebody's ordinary edit
+    These methods are deliberately exempt, and each is somebody's ordinary edit
     loop rather than the destruction of a lifecycle entity:
 
     - ``AnnotationService.delete`` — drawing a box, looking at it and taking it
@@ -185,8 +185,12 @@ class ConfirmationRequired(VisionSetError):
       the asset, its annotations and its blob all stay, and the append-only
       change log records the removal, so the state before it is still on record
       and re-promoting is an informed decision rather than an undo nobody kept.
+    - ``TrackService.delete`` and ``delete_with_annotations`` — a track is a
+      link between annotations, and both pass the same write gate as
+      ``AnnotationService.delete`` over every observation, which the second
+      calls for the annotations themselves.
 
-    An exemption is a decision written down here. Do not add a third without one.
+    An exemption is a decision written down here. Do not add another without one.
     """
 
 
@@ -682,8 +686,16 @@ class DisallowedGeometry(InvalidAnnotation):
     """
 
 
+class KeypointCountMismatch(InvalidAnnotation):
+    """A keypoints annotation does not carry one point per keypoint its class names.
+
+    The class's keypoint spec fixes the count and the order, so a missing or extra
+    point cannot be placed: nothing pads, truncates or reorders the points.
+    """
+
+
 class AnnotationGeometryOutOfBounds(InvalidAnnotation):
-    """A spatial annotation has no overlap with its measured asset."""
+    """A spatial annotation has no overlap with its measured asset, or a mask is not its size."""
 
 
 class DuplicateClassificationTag(InvalidAnnotation):
@@ -764,6 +776,107 @@ class AnnotationNotFound(VisionSetError):
     Like ``ProjectNotFound`` and ``JobNotFound``: an annotation belonging to
     another workspace reads as missing rather than as forbidden.
     """
+
+
+class TrackNotFound(VisionSetError):
+    """No track with that id lives in this workspace.
+
+    A track belonging to another workspace reads as missing rather than as
+    forbidden.
+    """
+
+
+class FrameOccurrenceNotFound(VisionSetError):
+    """No frame occurrence with that id lives in this workspace."""
+
+
+class ObservationNotFound(VisionSetError):
+    """The track observes no annotation at that occurrence."""
+
+
+class TrackExternalIdTaken(VisionSetError):
+    """Another track of the same source already carries that external id.
+
+    An imported identity names one object within one source. The remedy is a
+    different id, or none.
+    """
+
+
+class SourceNotSequence(VisionSetError):
+    """A track was asked of a source that is not a sequence.
+
+    A sequence is a video, image-sequence or point-cloud-sequence source and its
+    frame occurrences; an image directory or a point-cloud directory has none for
+    a track to observe.
+    """
+
+
+class TrackSourceMismatch(VisionSetError):
+    """A track was asked to reach an occurrence or a track of another source.
+
+    A track belongs to exactly one source and never spans two, so merging tracks
+    of two sources, or observing another source's occurrence, is refused.
+    """
+
+
+class AnnotationNotAtOccurrence(VisionSetError):
+    """The annotation sits on an asset other than the one the occurrence decoded to."""
+
+
+class TrackClassMismatch(VisionSetError):
+    """An annotation's class, or a merge partner's, is not the track's class.
+
+    Every observed annotation carries the track's class. The remedy is to change
+    the annotation's class, or the track's through its own class change.
+    """
+
+
+class TrackGeometryMismatch(VisionSetError):
+    """An annotation's geometry type, or a merge partner's, is not the track's.
+
+    Every observation of one track has the same geometry type, a rotated box
+    counting as a box, so a track never mixes boxes and polygons, or boxes and
+    cuboids. The remedy is to observe
+    the object with a label of the track's geometry, or start another track.
+    """
+
+
+class OccurrenceAlreadyObserved(VisionSetError):
+    """The track already observes that occurrence.
+
+    A track has at most one observation per occurrence, so observing it again,
+    or merging a track that observes it too, is refused. Unobserve it first.
+    """
+
+
+class AnnotationAlreadyObserved(VisionSetError):
+    """Another observation already names that annotation.
+
+    An annotation is observed at most once, so an asset that appears at two
+    occurrences needs one annotation per occurrence it is tracked at.
+    """
+
+
+class AssetNotJudged(VisionSetError):
+    """A track was asked to observe a label on an asset nobody has judged yet.
+
+    A ``pre_labeled`` asset holds a model's unattended output, and a replacing
+    pre-label run deletes it without asking, so an observation of it would go
+    with it. A person's edit or confirm moves the asset to ``annotated``, and
+    the identical observe then succeeds.
+    """
+
+
+class TrackSplitEmpty(VisionSetError):
+    """A split at that occurrence would leave one of the two tracks with no observation.
+
+    The cut occurrence starts the new track, so it must fall after the track's
+    first observation and at or before its last.
+    """
+
+
+class TrackMergeWithItself(VisionSetError):
+    """A track was asked to merge with itself."""
 
 
 class ReleaseNotFound(VisionSetError):
@@ -883,7 +996,9 @@ class ExportSourceUnreadable(VisionSetError):
     For a missing or corrupt blob the remedy is ``ReleaseService.verify``, which
     says which, and then restoring it. For a pre-processing recipe given to an
     export that writes scans, the remedy is to export without the recipe; for
-    a scan the format cannot decode, another format. A release is immutable, so the
+    a scan the format cannot decode, or a release the format has no layout for
+    (a pose export holding boxes too, or two keypoint counts), another format
+    or target. A release is immutable, so the
     export cannot route around the asset — and it must not: a training set that
     is quietly one image short is worse than one that refused to be written, and
     that exact silence is what a previous generation of this tool shipped, an
@@ -917,6 +1032,42 @@ class ExportDestinationNotEmpty(VisionSetError):
     overwrite stay beside it and are counted with it. Overridable with
     ``allow_non_empty``; clearing the directory is the caller's business.
     """
+
+
+class ExportReportUnreadable(VisionSetError):
+    """The document handed over is not an export report this build can read.
+
+    Not JSON, not an object, or missing what every report version carries. The
+    message names what failed; the remedy is the ``visionset-export-report.json``
+    the export wrote, unedited.
+    """
+
+
+class ExportReportVersionUnsupported(ExportReportUnreadable):
+    """The export report names a report version newer than this build reads.
+
+    ``WorkspaceFormatTooNew``'s rule for a report: a document written by a
+    later version is refused rather than read with its newer fields dropped.
+    """
+
+    report_version: int | None = None
+    """The version the report declared."""
+
+    supported_version: int | None = None
+    """The newest version this build reads."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        report_version: int | None = None,
+        supported_version: int | None = None,
+    ) -> None:
+        super().__init__(message)
+        if report_version is not None:
+            self.report_version = report_version
+        if supported_version is not None:
+            self.supported_version = supported_version
 
 
 class LossyExportNotConsented(VisionSetError):
@@ -1372,6 +1523,23 @@ class InferenceEndpointUnavailable(VisionSetError):
     """
 
 
+class TrackingUnavailable(VisionSetError):
+    """Experiment tracking is turned on, and this installation cannot carry it out.
+
+    Raised when tracking was asked for and cannot run: the enabling flag is set to
+    something that is neither blank nor a boolean, or tracking is enabled and the
+    experiment name, the tracking URI or the installed client is unusable. With
+    tracking off — the flag unset, blank or false — nothing else is read, so nothing
+    else can raise it. A fact about the installation, on ``LocalInferenceUnavailable``'s
+    terms, so the message is the remedy — the variable to set or the command to
+    install — and never echoes the configured URI, which may name a private host.
+
+    A tracking server that is down or slow is not this error. Delivery is
+    best-effort once tracking has started, so a network failure is a warning and
+    never a refusal.
+    """
+
+
 class SchemaHasNoDetectableClass(VisionSetError):
     """The pinned schema declares no class a detection could be written as.
 
@@ -1450,6 +1618,33 @@ class PreprocessingStepUnsupportedGeometry(VisionSetError):
             self.geometry = geometry
         if asset_id is not None:
             self.asset_id = asset_id
+
+
+class AugmentationIncompatible(VisionSetError):
+    """A recipe step cannot serve a label the export carries, for a reason beyond its geometry.
+
+    The compatibility resolver's refusal for whatever the older refusals do not
+    already name. Today that is one cause: the export's target trains a label
+    for a task the step does not declare, such as a flip over keypoints a
+    target trains for pose. A refusal, never a consent, for
+    ``PreprocessingStepUnsupportedGeometry``'s reason: the export would
+    otherwise ship labels that disagree with their images, or drop them
+    silently. The remedy is a recipe without the step, or
+    an export target that does not train the task.
+    """
+
+    offenders: object | None = None
+    """Every refused entry of the resolution, as ``StepCompatibility`` values.
+
+    A class attribute with a ``None`` default and **not** a constructor
+    parameter, as ``LossyExportNotConsented.compatibility`` is, so this error
+    stays constructible from one message. The service sets it as a keyword.
+    """
+
+    def __init__(self, message: str, *, offenders: object | None = None) -> None:
+        super().__init__(message)
+        if offenders is not None:
+            self.offenders = offenders
 
 
 class PreprocessingDriverNotFound(VisionSetError):

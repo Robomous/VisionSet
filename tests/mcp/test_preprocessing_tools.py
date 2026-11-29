@@ -63,7 +63,9 @@ def test_update_replaces_the_spec_whole_and_renames_on_request(named: str) -> No
     replaced = payload(call("update_preprocessing_recipe", project=named, name="lb", spec=FLIPS))
     assert replaced["id"] == created["id"]
     assert replaced["name"] == "lb"
-    assert replaced["spec"]["steps"] == [{"kind": "augment", "op": "hflip", "amount": 0.2}]
+    assert replaced["spec"]["steps"] == [
+        {"kind": "augment", "op": "hflip", "amount": 0.2, "version": 1, "params": {}}
+    ]
     assert replaced["spec"]["variants_per_asset"] == 1
 
     renamed = payload(
@@ -178,3 +180,75 @@ def test_an_export_with_a_recipe_reports_the_recipe(
     assert result["preprocessing"]["recipe_hash"]
     assert result["preprocessing"]["mapping"] == []
     assert (result["source_file_count"], result["augmented_file_count"]) == (0, 0)
+
+
+def test_a_draft_recipe_is_assessed_with_its_counts_and_nothing_is_saved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    named = promoted(monkeypatch, tmp_path)
+    payload(call("publish_release", project=named, tag="v1.0"))
+
+    assessed = payload(
+        call("assess_recipe", project=named, tag="v1.0", format="dummy", spec=LETTERBOX)
+    )
+
+    assert assessed["refusal"] is None
+    assert assessed["counts"]["augmented_files"] == 0
+    assert assessed["counts"]["train_images"] is None
+    assert {entry["step"] for entry in assessed["resolution"]} == {"resize"}
+    assert payload(call("list_preprocessing_recipes", project=named))["total"] == 0
+
+
+def test_a_draft_the_export_would_refuse_is_answered_with_that_refusal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    named = promoted(monkeypatch, tmp_path)
+    payload(call("publish_release", project=named, tag="v1.0"))
+    payload(call("create_preprocessing_recipe", project=named, name="flips", spec=FLIPS))
+
+    assessed = payload(call("assess_recipe", project=named, tag="v1.0", format="dummy", spec=FLIPS))
+    checked = error(call("check_export", project=named, tag="v1.0", format="dummy", recipe="flips"))
+
+    assert assessed["counts"] is None
+    assert assessed["refusal"] == {"code": checked["code"], "message": checked["message"]}
+
+
+def test_assessing_takes_exactly_one_address_and_refuses_an_unknown_target(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    named = promoted(monkeypatch, tmp_path)
+    payload(call("publish_release", project=named, tag="v1.0"))
+
+    neither = error(call("assess_recipe", project=named, tag="v1.0", spec=LETTERBOX))
+    unknown = error(call("assess_recipe", project=named, tag="v1.0", target="nope", spec=LETTERBOX))
+
+    assert "exactly one of target and format" in neither["message"]
+    assert unknown["code"] == "EXPORT_TARGET_NOT_FOUND"
+
+
+def test_an_assessment_by_target_answers_for_that_target(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    named = promoted(monkeypatch, tmp_path)
+    payload(call("publish_release", project=named, tag="v1.0"))
+
+    assessed = payload(
+        call("assess_recipe", project=named, tag="v1.0", target="dummy", spec=LETTERBOX)
+    )
+
+    assert assessed["target"] == "dummy"
+    assert assessed["refusal"] is None
+
+
+def test_an_assessment_judges_drivers_by_what_is_installed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    named = promoted(monkeypatch, tmp_path)
+    payload(call("publish_release", project=named, tag="v1.0"))
+    monkeypatch.setattr("visionset.mcp.releases.preprocessing_registry.drivers", dict)
+
+    assessed = payload(
+        call("assess_recipe", project=named, tag="v1.0", format="dummy", spec=LETTERBOX)
+    )
+
+    assert assessed["refusal"]["code"] == "PREPROCESSING_DRIVER_NOT_FOUND"

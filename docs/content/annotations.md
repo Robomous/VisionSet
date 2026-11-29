@@ -1,9 +1,9 @@
 # Annotations
 
-An annotation labels an asset with a class, a geometry, and the attribute values required by
-that class. A batch pins the schema version so the contract cannot change, while a job assigns
-the assets to be labeled. `AnnotationService` brings those constraints together and is the
-**only** way to create an `Annotation`.
+An annotation labels one asset. It records a class, geometry, attributes, and provenance.
+To create or edit labels, use an open annotation job. `AnnotationService` checks that the batch,
+job, and asset progress allow the write, then validates each label against the batch's pinned
+[schema](schemas.md).
 
 ```python
 from visionset.kernel.domain import Annotation, BboxGeometry
@@ -191,10 +191,155 @@ with the points. Nothing in an update's answer warns that it was dropped, so the
 front, as the REST `PolylineBody` schema does.
 
 Pre-processing keeps it aligned: a resize or a flip moves the points and carries the list
-unchanged, since neither reorders the vertices. A quarter turn never meets one - `rot90` refuses
-polylines outright (see [pre-processing](preprocessing.md)). Of the export formats only
+unchanged, since neither reorders the vertices. A turn never meets one - `rot90` and `rotate`
+refuse polylines outright (see [pre-processing](preprocessing.md)). Of the export formats only
 `openlane-2d` has a per-vertex slot, and its importer reads it back; see
 [releases](releases.md#the-lane-formats).
+
+## A rotated box is a centre, a size and an angle
+
+`obb` (#1160) is a rectangle turned in the image plane, in the asset's **pixels** (x right, y
+down) - its own variant, not a `bbox` with an angle, so no code reading an axis-aligned box can
+reach it. It carries five fields:
+
+| Field | Meaning |
+| --- | --- |
+| `cx`, `cy` | the rectangle's centre |
+| `width`, `height` | its side lengths, each finite and strictly above zero |
+| `angle` | radians: the width side runs along `(cos angle, sin angle)` and the height side along `(-sin angle, cos angle)`. With y down, a positive angle turns clockwise on screen |
+
+The four corners, in order, are `c - w/2·u - h/2·v`, `c + w/2·u - h/2·v`, `c + w/2·u + h/2·v`
+and `c - w/2·u + h/2·v`, with `u` and `v` the two directions above; at `angle` 0 that is
+top-left, top-right, bottom-right, bottom-left, a `bbox`'s ring order.
+
+**One rectangle, one spelling.** Adding `pi` to the angle, or swapping the sides and adding
+`pi/2`, draws the same pixels, so every box is stored canonical, and a read may spell a box
+differently from the write that made it:
+
+1. when `width < height` the sides swap and `angle` gains `pi/2`, so `width >= height` always;
+2. `angle` is reduced modulo `pi` into `[-pi/2, pi/2)` - `pi/2` itself is stored as `-pi/2`;
+3. a square (`width == height` exactly) reduces it further, modulo `pi/2`, into `[-pi/4, pi/4)`;
+4. `-0.0` is stored as `0.0`.
+
+The reduction is IEEE `remainder`, which is exact, so a canonical box is a fixed point and
+serializes to the same bytes however often it is read and written back. Two spellings of one box
+agree to the last bit when their angles differ by an exactly representable amount; otherwise the
+float rounding of the sent angle can leave them an ulp apart. A box with a zero or negative side,
+a NaN or infinite field, or corners that overflow a float is refused with the kernel's wording -
+a 422 over REST, an input error over MCP.
+
+**Converting it.** The four corners are the rectangle exactly, so `obb_polygon` turns one into a
+four-vertex `polygon` with nothing lost, and `obb_from_corners` reads four ordered corners back
+into a box - either way round, from any start - refusing anything that is not one rectangle
+within `OBB_CORNER_TOLERANCE` (a relative `1e-6`): the wrong number of points, a nonfinite
+coordinate, a zero area, a parallelogram or a trapezoid. `obb_enclosing_box`, the axis-aligned
+box around the corners, is **lossy** whenever the angle is not a multiple of `pi/2`, and only an
+exporter that declares `obb` in `degraded_geometries` writes it; see
+[releases](releases.md#dropped-is-not-degraded-and-one-word-for-both-was-a-lie). `yolo-obb` and
+`dota` write a rotated box as its four corners and read one back through `obb_from_corners`; see
+[the rotated-box formats](releases.md#the-rotated-box-formats). `cvat-images` and `cvat-video` write
+one as a CVAT `<box>` and its `rotation` and read it back the same way; see
+[the CVAT XML formats](releases.md#the-cvat-xml-formats). Nothing projects a rotated box onto an
+axis-aligned one silently.
+
+**Against the frame**, a rotated box is judged by the rectangle itself, not its enclosing box:
+it may hang past the edges, but one whose rectangle does not meet the frame at all is refused
+like any other label wholly off its asset, even when its enclosing box would reach in.
+
+## A mask is run-length encoded pixels over the whole asset
+
+`mask` (#1162) is a binary raster over the asset's full pixel grid, stored inline as
+[COCO](https://cocodataset.org/#format-data) compressed run-length encoding. It carries three
+fields:
+
+```json
+{ "type": "mask", "size": [height, width], "counts": "<string>" }
+```
+
+| Field | Meaning |
+| --- | --- |
+| `size` | `[height, width]` in pixels, COCO's order. It must equal the asset's pixel size; any other size is refused with `ANNOTATION_GEOMETRY_OUT_OF_BOUNDS` (422) |
+| `counts` | the compressed RLE string |
+
+**Bounds.** Each side is 1 to 32768, the area is at most 100,000,000 pixels, and `counts` is at
+most 1,048,576 characters. A mask outside them, or malformed, is refused - a 422
+`VALIDATION_ERROR` over REST, an input error over MCP.
+
+**The layout.** Pixels are read column-major: down the first column, then down the next, so pixel
+`(x, y)` is at index `x * height + y`. The string encodes alternating runs, the first counting
+background, then foreground (`1`), then background again; the first run is `0` when the mask
+starts with foreground. The runs must sum to exactly `height * width`. An all-background mask is
+valid.
+
+**Decoding is bounded by the declared size, not the string.** The string's length and each
+value's width are checked first, and a running total past `height * width` is refused the moment
+it passes it, so a short string claiming a huge area allocates nothing proportional to that area.
+
+**One mask, one spelling.** A mask is re-encoded when it is constructed, so equal masks always
+have equal `counts`, and a read may spell `counts` differently from the write that made it.
+Uncompressed run lists are never accepted on the wire; only an import adapter may read one, through
+the kernel's `canonical_runs`.
+
+**Holes and separate regions are just pixels** and survive exactly. The geometry stores runs only,
+never image bytes.
+
+**A mask is one instance of one class.** A semantic class-id map becomes one `mask` annotation per
+class present, and an index that is not a class - background, ignore, void - produces none.
+`split_class_map` does the split and `compose_class_map` the reverse; compose reports the pixels
+claimed by more than one class and keeps the lowest class id on them.
+
+**Converting it.** `rasterize_polygon` and `rasterize_rings` light the pixels whose centres fall
+inside the shape (even-odd), so sub-pixel detail is lost and a polygon wholly off the frame gives
+an empty mask. `trace_mask` goes the other way along pixel edges, on integer corners: it returns
+each 4-connected region's outer ring and its holes, and rasterizing the result gives the mask back
+exactly. A `polygon` has no holes, so keeping only the outer rings loses them.
+
+COCO RLE masks are imported and exported by `coco`, class-index PNG maps by `segmentation-png`
+and COCO panoptic segment maps by `coco-panoptic` (see [import](import.md#formats),
+[releases](releases.md#the-segmentation-png-format) and
+[releases](releases.md#the-coco-panoptic-format)); the
+annotator does not draw or edit masks yet. See [releases](releases.md#the-manifests-own-format-version) for the
+manifest and [pre-processing](preprocessing.md) for how a step treats one.
+
+## Keypoints are an ordered list of named positions
+
+`keypoints` (#1158) is a set of at least one `[x, y]` point in **asset pixels**, never normalized,
+and the **position in the list is each keypoint's identity**:
+
+```json
+{ "type": "keypoints", "points": [[412.0, 96.5], [430.0, 140.0], [398.5, 141.0]], "visibility": [2, 2, 1] }
+```
+
+| Field | Meaning |
+| --- | --- |
+| `points` | at least one `[x, y]`, each coordinate finite |
+| `visibility` | optional, one state per point, in point order; absent when unknown, never `null` |
+
+**Order is meaning.** Point `i` is the same landmark in every annotation of the class, so nothing
+ever sorts, deduplicates, pads or truncates the list, and two keypoints may share a pixel. Which
+landmark each position is comes from the class's keypoint spec, when it declares one; see
+[schemas](schemas.md#a-keypoints-class-may-name-its-points-and-join-them).
+
+**Visibility** is the polyline's field under the same validator: one `VertexVisibility` per point,
+`0` unlabeled, `1` occluded, `2` visible, only as strict JSON integers (see
+[above](#a-polyline-may-say-which-of-its-vertices-are-visible)). A keypoint nobody placed keeps its slot
+and says so with `0`; it is never left out of the list.
+
+**Count.** Without a spec any count of at least one is accepted. With one, the annotation must carry
+exactly as many points as the spec has names, in that order, or it is refused with
+`KEYPOINT_COUNT_MISMATCH` (422).
+
+**Against the frame**, a keypoints label must have at least one point inside the asset's frame, edges
+included, when the asset's size is known; otherwise it is refused with
+`ANNOTATION_GEOMETRY_OUT_OF_BOUNDS` (422). Any point counts, whatever its visibility: a label
+whose only point inside the frame is unlabeled (`0`) passes. Other points may lie outside, as a
+polyline's may. It is
+a 2D shape: a point-cloud scan refuses it like any other pixel shape.
+
+`coco` writes keypoints as keypoint rows and `ultralytics` as a pose dataset; every other export
+reports each one dropped (see [releases](releases.md#the-manifests-own-format-version)). `hflip` mirrors the coordinates only and
+does not swap left- and right-named keypoints, because no metadata says which pairs mirror each
+other; see [pre-processing](preprocessing.md).
 
 ## A 3D polyline is read against a calibration
 
@@ -259,7 +404,7 @@ the frame's forward axis, and `yaw` turns it right-handed about up - counter-clo
 above. On `lidar_flu` that is KITTI's lidar convention, heading `(cos yaw, sin yaw, 0)`; on `lidar_rfu`
 it is `(-sin yaw, cos yaw, 0)`.
 
-A scan has no pixels, so a `bbox`, `polygon` or `polyline` on one is refused with
+A scan has no pixels, so a `bbox`, `obb`, `polygon`, `polyline` or `mask` on one is refused with
 `INVALID_ANNOTATION` (422); a `classification_tag` is accepted.
 
 ## Provenance is the model's own rule, not the service's
@@ -279,9 +424,11 @@ label says, never who made it - which is what lets a later batch read an asset w
 all model-made as `pre_labeled`.
 
 The trade-off is deliberate: a model box a person corrected stays `model`, so when a later batch
-is cut over that asset it opens `pre_labeled` again, and a replacing pre-label run in that batch
-can delete the correction. Every "never touched" promise a replacing run makes is scoped to its
-own batch - see [batches.md](batches.md#corrections-open-on-the-labels-that-are-already-there).
+is cut over that asset it opens `pre_labeled` again. A replacing pre-label run in that batch still
+leaves the correction alone while the frame is confirmed in another batch - a person moved it to
+`annotated`, `review_pending` or `accepted` there, or that batch completed with it settled so - and
+the frame is outside the dataset only then; a correction nobody stands behind any more (its batch
+skipped the frame) can be replaced. See [pre-labeling](batches.md#pre-labeling) for the rule.
 
 An annotation accepted from the editor's suggest tool is written this way and no other: an
 ordinary `add` carrying `provenance="model"`, the `model_ref` the suggestion named, and its
@@ -360,6 +507,95 @@ or not the annotation is also wrong, and hearing about it only sometimes would h
 Reads are not gated: `get` and `for_asset` work long after the batch closed or the job
 finished, because a label outlives the work that produced it.
 
+## A track observes annotations; an annotation knows nothing of tracks
+
+A track follows one object through one sequence source - a video, or an image sequence or
+point-cloud sequence an [import](import.md) wrote - see
+[the decision](architecture/decisions/a-track-observes-frame-occurrences.md). It is
+`Track(id, source_id, label_class, external_id?)` and a set of observations, each
+`(track_id, occurrence_id, annotation_id)`: a [frame occurrence](ingest.md) of the track's source and
+an ordinary annotation on the asset that occurrence decoded to. `Annotation` has no track field, so
+everything above - schema validation, provenance, progress - is untouched by tracking, and
+`TrackService` is the one writer of tracks.
+
+- **One observation per occurrence, one per annotation.** A track observes an occurrence at most
+  once, and an annotation is observed at most once anywhere. Two occurrences that decoded to the
+  same bytes are one asset, so tracking an object at both needs two annotations on it
+  (`OCCURRENCE_ALREADY_OBSERVED`, `ANNOTATION_ALREADY_OBSERVED`).
+- **One asset, several sources.** Identical bytes imported into two sequences are one asset at
+  occurrences of both, and each source keeps its own tracks. `GET
+  /projects/{id}/assets/{id}/occurrences` (`track occurrences --asset`, `list_asset_occurrences`)
+  lists an asset's occurrences in every source, by source registration then position.
+- **One source, one class.** Observing another source's occurrence, or merging tracks of two
+  sources, is `TRACK_SOURCE_MISMATCH`; a track is created only on a video, image-sequence or
+  point-cloud-sequence source (`SOURCE_NOT_SEQUENCE`). An observed annotation carries the track's
+  class (`TRACK_CLASS_MISMATCH`) and sits on the occurrence's asset (`ANNOTATION_NOT_AT_OCCURRENCE`).
+- **One geometry type.** A track follows a 2D label on an image or a `cuboid_3d` on a scan; a
+  camera-calibrated 3D label on an image, or a `polyline_3d` on a scan, is `INVALID_ANNOTATION`.
+  Every observation of one track has the same geometry type, a rotated box counting as a box, so
+  observing, editing or merging into a mix of boxes and polygons, or of anything else, is
+  `TRACK_GEOMETRY_MISMATCH`; a track that mixed types before the rule is judged only on a write
+  that adds an observation or changes one's type. A track read says which kind it follows as
+  `geometry_kind` (`bbox` for boxes and rotated boxes alike), `null` while it observes nothing. A cuboid is
+  read in its scan's own frame, the one its point-cloud directory source declares, and no
+  observation carries a pose or calibration of its own. `external_id` is an imported
+  identity, unique per source (`TRACK_EXTERNAL_ID_TAKEN`), and neither it nor the class may be
+  blank (`INVALID_NAME`).
+- **A model's unjudged output carries no track.** Observing an annotation on a `pre_labeled` asset
+  is `ASSET_NOT_JUDGED`: a replacing pre-label run deletes those labels without asking, and the
+  observation would go with them. A person's edit or confirm moves the asset to `annotated`, after
+  which the same observe succeeds and no replacing run, in that batch or another, may touch the
+  asset. The asset
+  says so ahead of time: it does not declare `observe`, and its `withheld_actions` names the code
+  ([jobs](jobs.md#what-a-job-and-an-asset-say-they-allow)).
+- **Starting a track from an object is one write.** `TrackService.start` (`POST /jobs/{job_id}/tracks`)
+  creates a track of the annotation's class on the occurrence's source and observes the annotation
+  there in one transaction, judging the observation first in `observe`'s order and then the class
+  against the batch's pinned version - what the annotation was written against, as a class change
+  is - so any refusal leaves no track behind. REST, the CLI (`track start`) and MCP (`start_track`)
+  all offer it. Creating an empty track stays its own operation, judged against the active version.
+- **Changing a class rewrites every observed annotation, or nothing.** The rewrite is an ordinary
+  `update` against the batch's pinned version, in the same transaction as the track, so a class the
+  version does not declare, or one that declares another geometry, refuses the whole change. Being an
+  edit, it moves a `pre_labeled` asset to `annotated`, as any edit does. A track's class must be
+  declared - by the active version on creation, by the pinned one on a change - and an edit through
+  `update` cannot take an observed annotation off its track's class or geometry type.
+- **Merge and split are one transaction each.** Merge needs the same source, class and geometry
+  type (`TRACK_GEOMETRY_MISMATCH`) and disjoint
+  occurrences; the surviving track keeps its external id, or takes the absorbed track's when it has
+  none; when both carry one, the absorbed track's is dropped with it. A split cuts at an occurrence of the track's source: that position and every later one move
+  to a new track of the same class and no external id, and a cut that would leave either track empty is
+  `TRACK_SPLIT_EMPTY`. Gaps need nothing: a track ends where its observations end and reappears at
+  the next one.
+- **Deletion.** Deleting an annotation deletes its observation, and deleting a track deletes its
+  observations only. Deleting the annotations as well is its own operation,
+  `delete_with_annotations`, which removes them through `delete` and so moves progress the same way.
+  Deleting a source or an occurrence deletes what observes it. A replacing pre-label run deletes
+  only labels on a `pre_labeled` asset, so within one batch it never reaches an observed label. A
+  later batch cut over an asset whose labels are all a model's opens it `pre_labeled` again
+  ([batches.md](batches.md#corrections-open-on-the-labels-that-are-already-there)), but a
+  replacing run there leaves the asset alone while it is in the dataset or confirmed in another
+  batch ([pre-labeling](batches.md#pre-labeling)), so an observed label on a confirmed frame
+  survives with its observation. Only where no other batch stands behind the frame does a
+  replacing run delete an observed label and its observation, as it deletes any model label.
+- **A paste is never observed.** Copy and paste mints a fresh annotation id
+  ([below](#copy-and-paste-and-where-a-clipboard-lives)), so the pasted label belongs to no track.
+
+**Writes follow the annotation.** Every track write except creating an empty track names the job
+acting and passes the gates above: an open batch, an open job, and for every observation the
+operation touches an asset that job carries at a writable progress - the same `require_writable`
+check `add`, `update` and `delete` make, refusing with `ASSET_NOT_IN_JOB` or `ASSET_NOT_WRITABLE`.
+Merge, split, a class change and deletion touch every observation of every track they name, so a
+job holding some of a track's assets - a correction batch's, say - cannot restructure the rest; it
+can still observe or unobserve the frames it holds. A track with no observations touches no asset, so any
+open job of its project may change, merge or delete it. A completed batch is never reopened for it.
+
+**Status is derived, never stored.** `TrackService.status(track, batch)` counts the track's
+observations by the progress their assets hold in that batch's jobs, plus `outside` for those on
+assets the batch does not hold; `settled` is true when the batch holds every observation and each
+sits on an asset in `SETTLED_PROGRESS`.
+Settling one asset says nothing about another in the same track, and no progress state was added.
+
 ## Over HTTP
 
 The [API](api.md) is this service's four methods, under the job that owns the work.
@@ -416,14 +652,13 @@ job installs no Python and reads only what is committed. Regenerate with:
 uv run python scripts/export_wire_fixtures.py
 ```
 
-**Two vocabularies, one union - and the editor keeps both.** `GeometryType` names eight
+**Two vocabularies, one union - and the editor keeps both.** `GeometryType` names nine
 geometries because that is what a `LabelClass` declares (see [schemas](schemas.md)); `Geometry`
-has four variants because that is what an annotation can carry. So `parseGeometry` tells a
-`mask` apart from a typo: the first is a declared geometry with no model, refused in the
-kernel's own words (`UNSUPPORTED_GEOMETRY`), and the remedy is to wait for a variant rather than
-to fix the caller. `polyline` was the example here until #223 shipped its variant and #342 its
-tool - the remedy
-arriving, which is exactly what the split predicted would happen.
+has a variant for each the kernel implements, because that is what an annotation can carry. So
+`parseGeometry` tells a declared geometry apart from a typo: one the kernel declares but this
+build's editor has no model for is refused in the kernel's own words (`UNSUPPORTED_GEOMETRY`), and the
+remedy is to wait for a variant rather than to fix the caller. `polyline` was the example here until
+#223 shipped its variant and #342 its tool, and `mask` until #1162 shipped its variant - the remedy arriving, which is exactly what the split predicted would happen.
 
 The parser is strict about unknown keys as well as missing ones. That is not fussiness: the editor
 hands back what it was given, so a key it silently dropped would be a field the kernel wrote and
@@ -840,7 +1075,8 @@ than half of them describe things this build does not do.
 | `lane-export.spec.ts` | 206 | **Superseded rather than ported.** #223 landed the lane formats as `visionset.formats` plugins, and they are tested where the other exporters are: `tests/formats/test_lanes.py` ports v1's 53 unit tests, and `test_report_agreement.py` checks each one's report against the bytes it wrote. v1's spec drove per-item HTTP export endpoints that have no counterpart here |
 
 The demo's **sixth** class, `pose`, is that state made visible - it is declared `keypoints`,
-`toolFor` answers `select` for it, and a scenario asserts that activating it draws nothing.
+`toolFor` answers `select` for it, and a scenario asserts that activating it draws nothing. The kernel has
+since gained the geometry and the annotator draws it read-only; the demo class stays because no drawing tool exists.
 `centerline` held the role twice and lost it twice: #223 made it a carryable geometry with
 no drawing tool, and #342 gave it the tool. The role moved to a class genuinely still in
 that position rather than being deleted along with the case, because a schema really can be
@@ -1281,9 +1517,9 @@ and three of its decisions are worth knowing before changing it:
 - **The navigator is the batch's asset listing filtered to the job**, not
   `next_pending_assets` - that route hands out *pending* assets, so it shrinks as
   the work is done and cannot go back.
-- **There is no autosave.** A save is a diff followed by a refetch (the kernel mints
-  its own ids), so a timer would rebuild the document mid-gesture. Explicit Save,
-  save-on-navigate, and a `beforeunload` guard.
+- **Edits save automatically.** The timer waits for an idle frame, and navigation saves
+  pending edits before proceeding. Use <kbd>Ctrl/⌘ S</kbd> to save immediately. The toolbar
+  reports save status, and the browser warns before closing a page with unsaved edits.
 
 Zoom controls reach `AnnotatorCanvas`'s `viewRef` handle, whose `fit()` is the same
 implementation `mod+0` runs - one behaviour, two doors, which is why the chord is

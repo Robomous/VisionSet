@@ -157,6 +157,8 @@ function assetRow(id: string, hash: string): Record<string, unknown> {
     allowed_actions: assetActions("unannotated", { batchState: "in_annotation" }),
     annotation_count: 0,
     min_confidence: null,
+    withheld_actions: [],
+    observed: [],
   };
 }
 
@@ -347,6 +349,32 @@ describe("target selection routes a ready browser target around the server", () 
     await waitFor(() => expect(browserSuggest).toHaveBeenCalledTimes(1));
     expect(asks()).toHaveLength(0);
 
+    unmount();
+  });
+
+  it("offers no Detect all on Local, even with a ready detection connection on the server", async () => {
+    connections = [
+      {
+        ...connectionRow(),
+        id: "77777777-7777-4777-8777-777777777777",
+        capabilities: ["text_detect"],
+        produces: ["bbox"],
+      },
+    ];
+    writePref(`suggest.target.${PROJECT}`, "browser:efficient-sam-ti");
+    const runtime: VisionSetBrowserInferenceRuntime = {
+      listTargets: async () => [
+        { id: "efficient-sam-ti", label: "EfficientSAM-Ti", modelRef: "efficient-sam-ti@rev" },
+      ],
+      executorFor: () => ({ suggest: vi.fn() }),
+    };
+
+    const unmount = await open(runtime);
+    await arm();
+    await screen.findByTestId("suggest-idle");
+
+    expect(screen.queryByTestId("suggest-detect")).toBeNull();
+    expect(sent.some((row) => row.path === "/inference/detect")).toBe(false);
     unmount();
   });
 

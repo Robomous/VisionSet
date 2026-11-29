@@ -1,13 +1,9 @@
 # Navigation
 
-How a person moves through VisionSet, and how the interface says where they are. This page is
-the canonical sitemap and the UX rules the implementation must satisfy; the routing
-implementation is [`docs/content/ui.md`](../ui.md) and
-[`docs/content/architecture/frontend/app.md`](../architecture/frontend/app.md).
-
-VisionSet is an **application**, not a website. Somebody who walks into a sub-view has to
-be able to walk back out of it *from the screen*, without reaching for the browser and
-without knowing the URL scheme.
+This page defines the browser sitemap and the rules for moving between screens. Each sub-view
+provides a way back to its parent so that links and reloads lead to the same destination.
+See [The browser client](../ui.md) and [App architecture](../architecture/frontend/app.md) for
+the routing implementation.
 
 ## The sitemap
 
@@ -19,6 +15,21 @@ section or nav entry, or changes an entry point updates this block in the same p
 /                                  → /projects (no Home page; the list is the front door)
 /projects                          Projects list (rail destination)
 /models                            Models — model connections as cards (workspace-scoped)
+/settings                          → redirects to /settings/appearance, replacing the history entry
+/settings/<section>                Settings (rail destination) — what belongs to the workspace or
+                                   to this browser, then the projects open as tabs; sections as
+                                   path segments in a column beside the page's groups:
+    appearance                       Appearance — the theme: System, Light or Dark (this browser)
+    browser                          This browser — Reset layout and Show dismissed tips again
+                                     under the column's Workspace label:
+    integrations                     Integrations — MLflow tracking status (GET /settings) and a
+                                     link to Models, read-only
+    server                           Server — the job executor's variables and defaults, read-only
+    about                            About — the version the server reports (GET /health)
+/settings/projects/:id             Settings, under the column's Project label: one entry per project
+                                   open as a tab, named for it — name and description
+                                   (PATCH /projects/:id) and Delete project; no group when no tab
+                                   is open, and an unknown id is a 404
 /projects/:id                      → redirects to /projects/:id/overview
 /projects/:id/<section>            Project — sections as path segments, drawn as a section
                                    toolbar across the pane at ≥lg and a tab strip below, in
@@ -161,8 +172,8 @@ they answer different questions: Home asks *what is waiting on me, anywhere*, wh
 project can answer, and Overview asks *what does this project hold*. So Home carries nothing
 project-scoped — no class distribution, no samples, no schema state — and every row on it is a
 deep link into the screen that owns the thing. Home's resume target is **derived, never
-persisted**, and ranked by progress rather than recency because no timestamp exists on a batch,
-an annotation or an asset's progress.
+persisted**. The server ranks eligible work using `annotation_job_asset.touched_at` and falls
+back to progress for batches without a recorded touch.
 
 **Overview never duplicates a section's full function.** A number on it that has a section to
 answer it is a *door* into that section: the whole card is a real button, keyboard-reachable and
@@ -356,13 +367,27 @@ instead, so the Overview never loses its way to it.
   on it — that is what lets it name where it goes. A rail destination has no way out of
   its own, for the reason a section has none: the rail *is* it, and a second answer to
   "where am I" inside the pane would contradict it.
-- **What earns a rail entry**: a workspace-level object every project uses, which has
-  nowhere else to live. Model connections carry no project id, so a project tab would state
-  a scope the object does not have. A destination that belongs to one project does not
-  qualify, however often it is visited. The current entries: the mark, Projects, Models,
-  the collapse toggle in the mark's row, and theme and account at the bottom — nothing else. The entry is named for the noun
-  it lists — the models a workspace can run — rather than for one use of them, and its
+- **What earns a rail entry**: a workspace-level destination that has nowhere else to live —
+  an object every project uses, or the page that holds the workspace's and this browser's
+  settings. Model connections carry no project id, so a project tab would state a scope the
+  object does not have. Settings lists a project only once it is open as a tab, and only to
+  edit its name and description or delete it, which the project's own overflow also offers.
+  A destination that belongs to one project does not qualify, however often it is visited.
+  The current entries: the mark, Projects, Models, the collapse toggle in the mark's row, and
+  Settings and account at the bottom — nothing else. The theme left the rail for Settings
+  (#1285), so a preference never needs a rail control of its own. The Models entry is named for the
+  noun it lists — the models a workspace can run — rather than for one use of them, and its
   route is `/models`; `/inference`, the address it had before, redirects there.
+- **Settings is one entry with sections in the URL.** The rail links to `/settings`, which
+  redirects to the first section with `replace`, as a bare project URL does; the entry is
+  current (`aria-current="page"`) on `/settings` and every path under it. A section joins the
+  page's column only when it has content, so the page never links to an empty one; an
+  unknown section segment is a 404. The sections today are Appearance and This browser, then
+  Integrations, Server and About under a Workspace label, so a workspace fact is never read as a
+  preference this browser keeps, then one entry per open project tab under a Project label
+  (`/settings/projects/:id`), absent when no tab is open. The host hands the open tabs to
+  `SettingsScreen` (`openProjects`); a project the server does not know is a 404, and deleting
+  one from its page closes its tab and lands on `/projects`.
 - **The rail collapses and expands**: 48px collapsed (`--spacing-rail`, the default), 208px
   expanded (`--spacing-rail-expanded`), toggled with ⌘B / Ctrl+B or from the rail's top row,
   and remembered per browser (`app/src/shell/railState.ts`). Collapsed, the mark is the
@@ -371,14 +396,15 @@ instead, so the Overview never loses its way to it.
   whose label is its accessible name and its tooltip; expanded, the full logo and the labels
   show and the tooltips go. Every icon sits in the same 40px-wide slot in both states and the
   logo's mark at the same x, so expanding only adds labels.
-- **The theme is the rail's, and the screens only follow it.** The control above account
-  opens a menu of System, Light and Dark; its icon and accessible name say the current choice.
-  System follows `prefers-color-scheme`, light when the system says nothing, and keeps
+- **The theme is chosen in Settings, and the screens only follow it.** Settings > Appearance
+  offers System, Light and Dark as three radio tiles, each drawing a small preview of its
+  theme. System follows `prefers-color-scheme`, light when the system says nothing, and keeps
   following it live. The choice is kept per browser through `ui-core`'s `data/prefs.ts`, never
   on the server. `index.html` sets `.dark` on `<html>` before the first paint and `main.tsx`
   takes over from it (`startTheme` in `ui-core`'s `lib/theme.ts`), so a page never paints in
   the wrong theme first. A screen reads the theme only from `.dark` (`useTheme`) and never
-  sets it; a host that mounts the screens brings its own control.
+  sets it: `SettingsScreen` takes the current choice from its host (`theme`) and hands a new
+  one back (`onThemeChange`), so a host that mounts the screens keeps its own theme state.
 - **The change is instant.** A panel flipped many times a day is where motion costs more
   than it tells, and animating the width would re-lay out the Overview's panel and the
   tables beside it on every frame. The pages beside the rail reflow once, to the new width.

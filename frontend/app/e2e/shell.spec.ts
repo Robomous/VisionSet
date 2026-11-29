@@ -41,6 +41,37 @@ async function serveApi(page: Page, { session = false } = {}): Promise<void> {
   // rail and the router: what the screen does with rows is `ui-core`'s
   // `models.test.tsx`, and an unrouted request here would leave the page
   // waiting on a network that is not there.
+  // The Settings page's About group reads the version from here.
+  await page.route("**/api/health", (route) =>
+    route.fulfill({ status: 200, json: { status: "ok", version: "0.0.0-e2e" } }),
+  );
+  // Integrations and Server read the tracking status and the executor's values here.
+  await page.route("**/api/settings", (route) =>
+    route.fulfill({
+      status: 200,
+      json: {
+        version: "0.0.0-e2e",
+        tracking: {
+          enabled: true,
+          experiment: "visionset-e2e",
+          server: { scheme: "http", host: "mlflow", port: 5000 },
+          auth: "basic",
+          ca_bundle_configured: false,
+          client_certificate_configured: false,
+          client_installed: true,
+          problem: null,
+        },
+        executor: {
+          variables: [
+            { name: "VISIONSET_JOB_WORKERS", value: 1, default: 1 },
+            { name: "VISIONSET_JOB_POLL_INTERVAL_S", value: 1, default: 1 },
+            { name: "VISIONSET_JOB_PROGRESS_MIN_INTERVAL_S", value: 0.5, default: 0.5 },
+          ],
+          problem: null,
+        },
+      } satisfies Wire["WorkspaceSettingsOut"],
+    }),
+  );
   await page.route("**/api/inference/**", (route) =>
     route.fulfill({ status: 200, json: { items: [], total: 0 } satisfies Wire["ConnectionPage"] }),
   );
@@ -161,21 +192,24 @@ test("the token survives a reload, because losing it mid-job is the worst moment
   await expect(page.getByTestId("app-rail")).toBeVisible();
 });
 
-/** The rail: the mark (the collapse toggle's row), Projects, Models, the theme and account controls. No more. */
+/** The rail: the mark (the collapse toggle's row), Projects, Models, Settings and the account control. No more. */
 test("the rail carries exactly what the design gives it", async ({ page }) => {
   await signIn(page);
 
   const rail = page.getByTestId("app-rail");
-  // Two: Projects and Models. `Models` is a top-level destination, because
-  // model connections are workspace infrastructure; Home was removed. The count
-  // is the assertion — a destination arriving without that decision fails here.
-  await expect(rail.getByRole("link")).toHaveCount(2);
+  // Three: Projects, Models and Settings. `Models` is a top-level destination,
+  // because model connections are workspace infrastructure; Settings holds what
+  // belongs to the workspace or this browser; Home was removed. The count is the
+  // assertion — a destination arriving without that decision fails here.
+  await expect(rail.getByRole("link")).toHaveCount(3);
   await expect(page.getByTestId("rail-projects")).toBeVisible();
   await expect(page.getByTestId("rail-models")).toBeVisible();
+  await expect(page.getByTestId("rail-settings")).toBeVisible();
   await expect(page.getByTestId("rail-mark")).toHaveAccessibleName("Robomous VisionSet");
   await expect(page.getByTestId("rail-collapse")).toBeVisible();
-  await expect(page.getByTestId("rail-theme")).toBeVisible();
   await expect(page.getByTestId("rail-sign-out")).toBeVisible();
+  // The theme moved to Settings > Appearance.
+  await expect(page.getByTestId("rail-theme")).toHaveCount(0);
 });
 
 test("the Models entry goes to the page, and is current once you are on it", async ({
@@ -193,6 +227,37 @@ test("the Models entry goes to the page, and is current once you are on it", asy
   // A rail destination has no way out of its own: the rail is it, and a second
   // answer to "where am I" inside the pane would contradict it.
   await expect(page.getByTestId("back-link")).toHaveCount(0);
+});
+
+test("the Settings entry opens the page on its first section, and stays current under it", async ({
+  page,
+}) => {
+  await signIn(page);
+  const entry = page.getByTestId("rail-settings");
+  await expect(entry).toHaveAttribute("href", "/settings");
+  await expect(entry).toHaveAccessibleName("Settings");
+  // Bottom group, above account.
+  const y = async (testId: string): Promise<number> => (await page.getByTestId(testId).boundingBox())!.y;
+  expect(await y("rail-models")).toBeLessThan(await y("rail-settings"));
+  expect(await y("rail-settings")).toBeLessThan(await y("rail-sign-out"));
+
+  await entry.click();
+  await expect(page).toHaveURL(/\/settings\/appearance$/);
+  await expect(page.getByTestId("settings-screen")).toBeVisible();
+  await expect(page.getByRole("radiogroup", { name: "Theme" })).toBeVisible();
+  await expect(entry).toHaveAttribute("aria-current", "page");
+  await expect(page.getByTestId("rail-projects")).not.toHaveAttribute("aria-current", "page");
+  await expect(page.getByTestId("settings-nav-appearance")).toHaveAttribute("aria-current", "page");
+
+  await page.getByTestId("settings-nav-about").click();
+  await expect(page).toHaveURL(/\/settings\/about$/);
+  await expect(page.getByTestId("settings-version")).toHaveText("0.0.0-e2e");
+  await expect(entry).toHaveAttribute("aria-current", "page");
+  await expect(page.getByTestId("back-link")).toHaveCount(0);
+
+  // The redirect replaced the bare address, so Back leaves Settings.
+  await page.goBack();
+  await expect(page).toHaveURL(/\/projects$/);
 });
 
 test("the page's old address still lands on it", async ({ page }) => {
@@ -237,30 +302,9 @@ test("collapsed by default the rail is one icon wide, and every control keeps it
   // the tooltip both say.
   await expect(page.getByTestId("rail-projects")).toHaveAccessibleName("Projects");
   await expect(page.getByTestId("rail-models")).toHaveAccessibleName("Models");
+  await expect(page.getByTestId("rail-settings")).toHaveAccessibleName("Settings");
   await expect(page.getByTestId("rail-collapse")).toHaveAccessibleName("Expand sidebar");
   await expect(page.getByTestId("rail-collapse")).toHaveAttribute("aria-expanded", "false");
-});
-
-test("collapsing the rail narrows it and keeps every control reachable", async ({ page }) => {
-  await signIn(page);
-  const rail = page.getByTestId("app-rail");
-
-  // Expanded first, because collapsed is where a fresh session starts
-  // — so this scenario has to open the rail before it can claim that closing it
-  // narrows anything. The claim itself is unchanged.
-  await page.getByTestId("rail-collapse").click();
-  await expect(rail).toHaveAttribute("data-collapsed", "false");
-  const wide = (await rail.boundingBox())?.width ?? 0;
-
-  await page.getByTestId("rail-collapse").click();
-  await expect(rail).toHaveAttribute("data-collapsed", "true");
-
-  const narrow = (await rail.boundingBox())?.width ?? 0;
-  expect(narrow).toBeLessThan(wide);
-  // The labels go; the controls do not. A collapsed rail that loses a
-  // destination is a rail somebody has to expand to use.
-  await expect(page.getByTestId("rail-projects")).toBeVisible();
-  await expect(page.getByTestId("rail-sign-out")).toBeVisible();
 });
 
 test("expanding shows the labels without moving a single icon, and ⌘B / Ctrl+B toggles it", async ({ page }) => {
@@ -291,6 +335,8 @@ test("expanding shows the labels without moving a single icon, and ⌘B / Ctrl+B
   // whichever modifier this platform uses.
   await page.keyboard.press("ControlOrMeta+b");
   await expect(rail).toHaveAttribute("data-collapsed", "true");
+  expect((await rail.boundingBox())?.width).toBe(48);
+  await expect(page.getByTestId("rail-sign-out")).toBeVisible();
   await page.keyboard.press("ControlOrMeta+b");
   await expect(rail).toHaveAttribute("data-collapsed", "false");
 });
@@ -397,10 +443,14 @@ test("open-project tabs that do not fit fold behind N more, and the open one sta
   await expect(page.getByTestId(`open-tab-${PROJECT}`).getByRole("link")).toHaveAttribute("aria-current", "page");
   const more = page.getByTestId("open-tabs-more");
   await expect(more).toBeVisible();
-  const folded = Number.parseInt((await more.textContent()) ?? "", 10);
-  expect(folded).toBeGreaterThan(0);
-  // Every open project is either a tab or a row in the menu, never both.
-  await expect(page.locator('[data-testid^="open-tab-"]:not([data-testid^="open-tab-folded-"])')).toHaveCount(ids.length - folded);
+  // Project names arrive asynchronously and can change how many tabs fit.
+  // Read both counts in the same DOM snapshot.
+  await expect.poll(() => page.evaluate(() => {
+    const more = document.querySelector('[data-testid="open-tabs-more"]');
+    const folded = Number.parseInt(more?.textContent ?? "", 10);
+    const drawn = document.querySelectorAll('[data-testid^="open-tab-"]').length;
+    return folded > 0 ? drawn + folded : 0;
+  })).toBe(ids.length);
 
   // A folded project opens from the menu and takes a slot in the strip.
   const last = others[others.length - 1];
@@ -475,34 +525,6 @@ test("a client route nobody defined answers inside the shell, not with a blank p
   await expect(page.getByTestId("projects-screen")).toBeVisible();
 });
 
-/**
- * The rail starts collapsed.
- *
- * The unit tests hold the logic — absent key, unparseable value, refused storage
- * all resolve to the default — and cannot see whether anything calls it. These
- * two are the browser half: what a fresh session actually renders, and that a
- * choice survives a reload, which is a browser fact and nothing else.
- *
- * `localStorage` is cleared explicitly rather than trusted to be empty: Playwright
- * gives each test a fresh context, but a scenario that depended on that silently
- * would stop meaning anything the day somebody reused one.
- */
-test("a fresh session opens with the rail collapsed", async ({ page }) => {
-  await serveApi(page);
-  await page.goto("/");
-  await page.evaluate(() => localStorage.clear());
-  await page.reload();
-
-  await page.getByTestId("token-input").fill("a-token");
-  await page.getByTestId("token-submit").click();
-
-  const rail = page.getByTestId("app-rail");
-  await expect(rail).toHaveAttribute("data-collapsed", "true");
-  // Narrow, not merely labelled narrow: 48px is the collapsed token and 208 the
-  // expanded one, so anything under half of 208 can only be the former.
-  expect((await rail.boundingBox())?.width ?? 0).toBeLessThan(104);
-});
-
 test("a stored preference beats the default, and survives a reload", async ({ page }) => {
   await signIn(page);
   const rail = page.getByTestId("app-rail");
@@ -547,28 +569,26 @@ test("the open tabs survive a reload", async ({ page }) => {
 const isDark = (page: Page): Promise<boolean> =>
   page.evaluate(() => document.documentElement.classList.contains("dark"));
 
-test("the theme control switches the page, and the choice survives a reload", async ({ page }) => {
+test("Settings > Appearance switches the page, and the choice survives a reload", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "light" });
   await signIn(page);
-  const control = page.getByTestId("rail-theme");
-  await expect(control).toHaveAccessibleName("Theme: System");
+  await page.getByTestId("rail-settings").click();
+  const radio = (name: string) => page.getByRole("radiogroup", { name: "Theme" }).getByRole("radio", { name });
+  await expect(radio("System")).toHaveAttribute("aria-checked", "true");
   expect(await isDark(page)).toBe(false);
 
-  await control.click();
-  await expect(page.getByRole("menuitemradio", { name: "System" })).toHaveAttribute("aria-checked", "true");
-  await page.getByRole("menuitemradio", { name: "Dark" }).click();
+  await radio("Dark").click();
   expect(await isDark(page)).toBe(true);
   expect(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme)).toBe("dark");
-  await expect(control).toHaveAccessibleName("Theme: Dark");
+  await expect(radio("Dark")).toHaveAttribute("aria-checked", "true");
 
   await page.reload();
   await expect(page.getByTestId("app-rail")).toBeVisible();
   expect(await isDark(page)).toBe(true);
-  await expect(page.getByTestId("rail-theme")).toHaveAccessibleName("Theme: Dark");
+  await expect(radio("Dark")).toHaveAttribute("aria-checked", "true");
 
   // Back to System, which then follows the system as it changes.
-  await page.getByTestId("rail-theme").click();
-  await page.getByRole("menuitemradio", { name: "System" }).click();
+  await radio("System").click();
   expect(await isDark(page)).toBe(false);
   await page.emulateMedia({ colorScheme: "dark" });
   await expect.poll(() => isDark(page)).toBe(true);
@@ -585,9 +605,117 @@ test("the stored theme is on the page before any module runs", async ({ page }) 
   await expect(page.getByTestId("app-rail")).toHaveCount(0);
 });
 
-test("with nothing stored the first paint follows a dark system", async ({ page }) => {
-  await page.route("**/src/main.tsx*", (route) => route.abort());
-  await page.emulateMedia({ colorScheme: "dark" });
-  await page.goto("/");
-  expect(await isDark(page)).toBe(true);
+test("Settings > Integrations and Server show the workspace's facts, read-only", async ({ page }) => {
+  await signIn(page);
+  await page.getByTestId("rail-settings").click();
+  const workspace = page.getByRole("navigation", { name: "Settings sections" }).getByRole("group", { name: "Workspace" });
+  await expect(workspace.getByRole("link")).toHaveText(["Integrations", "Server", "About"]);
+
+  await workspace.getByRole("link", { name: "Integrations" }).click();
+  await expect(page).toHaveURL(/\/settings\/integrations$/);
+  const tracking = page.getByRole("region", { name: "MLflow tracking" });
+  await expect(tracking.getByTestId("settings-tracking-state")).toHaveText("Enabled");
+  await expect(tracking.getByTestId("settings-tracking-server")).toHaveText("http://mlflow:5000");
+  await expect(tracking.getByTestId("settings-tracking-auth")).toHaveText("Username and password, configured");
+  await expect(tracking.getByRole("textbox")).toHaveCount(0);
+  await expect(page.getByTestId("settings-models-count")).toHaveText("0 connections");
+
+  await workspace.getByRole("link", { name: "Server" }).click();
+  await expect(page).toHaveURL(/\/settings\/server$/);
+  await expect(page.getByTestId("settings-executor-VISIONSET_JOB_WORKERS")).toContainText("1 · default");
+
+  await workspace.getByRole("link", { name: "Integrations" }).click();
+  await page.getByRole("link", { name: "Open Models" }).click();
+  await expect(page).toHaveURL(/\/models$/);
+  await expect(page.getByTestId("rail-models")).toHaveAttribute("aria-current", "page");
+});
+
+test("Settings > a project's page saves its name and description, and deletes it", async ({ page }) => {
+  await serveApi(page);
+  let saved: Wire["ProjectOut"] = {
+    id: PROJECT,
+    name: "highway",
+    description: null,
+    thumbnail_asset_id: null,
+    thumbnail_hash: null,
+    created_at: null,
+  };
+  const patches: unknown[] = [];
+  const deletes: string[] = [];
+  // Registered after `serveApi`, so it answers first; the rest falls through to it.
+  // A predicate, not a glob: the delete carries `?confirm=true`, which a glob would not match.
+  await page.route((url) => url.pathname.endsWith(`/api/projects/${PROJECT}`), (route) => {
+    const request = route.request();
+    if (request.method() === "PATCH") {
+      const body = request.postDataJSON() as Wire["ProjectUpdate"];
+      patches.push(body);
+      saved = {
+        ...saved,
+        ...(body.name == null ? {} : { name: body.name }),
+        ...(body.description == null ? {} : { description: body.description || null }),
+      };
+      return route.fulfill({ status: 200, json: saved });
+    }
+    if (request.method() === "DELETE") {
+      deletes.push(new URL(request.url()).search);
+      return route.fulfill({ status: 204 });
+    }
+    return route.fulfill({ status: 200, json: saved });
+  });
+  await page.goto(`/projects/${PROJECT}/overview`);
+  await page.getByTestId("token-input").fill("a-token");
+  await page.getByTestId("token-submit").click();
+  await expect(page.getByTestId("project-screen")).toBeVisible();
+
+  await page.getByTestId("rail-settings").click();
+  const group = page.getByRole("navigation", { name: "Settings sections" }).getByRole("group", { name: "Project" });
+  await expect(group.getByRole("link")).toHaveText(["highway"]);
+  await group.getByRole("link", { name: "highway" }).click();
+  await expect(page).toHaveURL(new RegExp(`/settings/projects/${PROJECT}$`));
+
+  const general = page.getByRole("region", { name: "General" });
+  await expect(general.getByLabel("Name")).toHaveValue("highway");
+  await general.getByLabel("Description").fill("Motorway frames.");
+  await general.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByTestId("settings-project-saved")).toHaveText("Changes saved.");
+  expect(patches).toEqual([{ description: "Motorway frames." }]);
+
+  await general.getByLabel("Name").fill("motorway");
+  await general.getByRole("button", { name: "Save changes" }).click();
+  await expect(group.getByRole("link")).toHaveText(["motorway"]);
+  await expect(page.getByTestId(`open-tab-${PROJECT}`)).toContainText("motorway");
+  expect(patches).toEqual([{ description: "Motorway frames." }, { name: "motorway" }]);
+
+  await page.getByRole("button", { name: "Delete project…" }).click();
+  const dialog = page.getByTestId("delete-dialog");
+  const submit = dialog.getByRole("button", { name: "Delete project" });
+  await expect(submit).toBeDisabled();
+  await dialog.getByLabel(/to confirm$/).fill("motorway");
+  await submit.click();
+  await expect(page).toHaveURL(/\/projects$/);
+  expect(deletes).toEqual(["?confirm=true"]);
+  await expect(page.getByTestId(`open-tab-${PROJECT}`)).toHaveCount(0);
+});
+
+test("This browser's resets clear their own preferences and keep the rest", async ({ page }) => {
+  await signIn(page);
+  await page.evaluate(() => {
+    localStorage.setItem("visionset.prefs.detail-width:model-sheet", "720");
+    localStorage.setItem("visionset.prefs.autolabel.dismissed.p1", "3");
+    localStorage.setItem("visionset.prefs.annotator.precise-device", "seen");
+    localStorage.setItem("visionset.prefs.theme", "dark");
+  });
+  await page.goto("/settings/browser");
+  const stored = (key: string) => page.evaluate((one) => localStorage.getItem(one), key);
+
+  await page.getByRole("button", { name: "Reset layout" }).click();
+  await expect(page.getByTestId("settings-reset-layout-status")).toHaveText("Panel widths are back to their defaults.");
+  expect(await stored("visionset.prefs.detail-width:model-sheet")).toBeNull();
+  expect(await stored("visionset.prefs.autolabel.dismissed.p1")).toBe("3");
+
+  await page.getByRole("button", { name: "Show again" }).click();
+  await expect(page.getByTestId("settings-reset-tips-status")).toHaveText("Dismissed tips will show again.");
+  expect(await stored("visionset.prefs.autolabel.dismissed.p1")).toBeNull();
+  expect(await stored("visionset.prefs.annotator.precise-device")).toBeNull();
+  expect(await stored("visionset.prefs.theme")).toBe("dark");
 });

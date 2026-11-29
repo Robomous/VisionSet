@@ -123,6 +123,23 @@ export const REFUSAL_PROSE: Record<string, string> = {
   ASSET_NOT_WRITABLE: "This asset's labeling is settled — its labels cannot be changed here.",
   JOB_NOT_COMPLETE: "Some assets still need annotating or skipping.",
   ASSET_NOT_IN_JOB: "This asset is not part of this job.",
+
+  // Tracks. A track follows one object through one sequence source, and every
+  // write follows the annotation it observes (docs/content/annotations.md).
+  TRACK_NOT_FOUND: "That track is no longer on record.",
+  FRAME_OCCURRENCE_NOT_FOUND: "That frame is no longer a position of its source.",
+  OBSERVATION_NOT_FOUND: "The track no longer follows the object at that frame.",
+  SOURCE_NOT_SEQUENCE: "Only a video or an image sequence can hold a track.",
+  TRACK_SOURCE_MISMATCH: "That track belongs to another source — a track never spans two.",
+  TRACK_EXTERNAL_ID_TAKEN: "Another track of this source already carries that id.",
+  ANNOTATION_NOT_AT_OCCURRENCE: "That object is not drawn on the frame at that position.",
+  TRACK_CLASS_MISMATCH: "The object's class is not the track's — every object a track follows carries the track's class.",
+  TRACK_GEOMETRY_MISMATCH: "The object's shape is not the track's — a track follows one kind of shape, and a rotated box counts as a box.",
+  OCCURRENCE_ALREADY_OBSERVED: "The track already follows an object at that frame — remove it from the track first.",
+  ANNOTATION_ALREADY_OBSERVED: "That object is already on a track. A repeated frame needs one object per position it is tracked at.",
+  ASSET_NOT_JUDGED: "A model's labels on this frame have not been judged yet — confirm or edit them first, then add the object to the track.",
+  TRACK_SPLIT_EMPTY: "A split there would leave one of the two tracks empty.",
+  TRACK_MERGE_WITH_ITSELF: "A track cannot be merged with itself.",
   ASSET_NOT_IN_DATASET: "That asset is no longer in the dataset.",
   ASSET_NOT_IN_BATCH: "That asset is not in the batch this one corrects.",
   ASSET_NOT_FOUND: "Some of those assets are not in this project.",
@@ -191,7 +208,7 @@ export const REFUSAL_PROSE: Record<string, string> = {
   AUGMENTATION_REQUIRES_SPLIT:
     "This recipe augments, and the release was published without a split — publish one with folds, or export with a recipe that only resizes.",
   PREPROCESSING_STEP_UNSUPPORTED_GEOMETRY:
-    "A step in this recipe cannot move a shape this release holds — quarter turns cannot follow a polyline. Take the step out, or export without the recipe.",
+    "A step in this recipe cannot move a shape this release holds — turns, quarter or tilt, cannot follow a polyline, and only letterbox keeps a rotated box. Take the step out, or export without the recipe.",
 
   // Inference connections.
   INFERENCE_CONNECTION_NOT_FOUND: "That model connection is no longer on record.",
@@ -355,6 +372,63 @@ function isClassCompatibility(value: unknown): value is ClassCompatibility {
   return isClassCount(value) && typeof (value as Record<string, unknown>)["status"] === "string";
 }
 
+/** The assets of one modality a format cannot write, left out whole. */
+export type ModalityCompatibility = components["schemas"]["ModalityCompatibilityOut"];
+
+/** What a format leaves out whole rather than per class: assets with no tag, and modalities it cannot write. */
+export interface LostAssets {
+  readonly untagged: number;
+  readonly modalities: readonly ModalityCompatibility[];
+}
+
+/**
+ * The whole assets a `LOSSY_EXPORT_NOT_CONSENTED` refusal's report leaves out,
+ * which no row of `classes` counts. A report without the fields leaves out none.
+ */
+export function lostAssets(detail: Record<string, unknown> | null): LostAssets {
+  const compatibility = detail?.["compatibility"];
+  if (typeof compatibility !== "object" || compatibility === null) return { untagged: 0, modalities: [] };
+  const report = compatibility as Record<string, unknown>;
+  const untagged = report["untagged_assets"];
+  const modalities = report["dropped_modalities"];
+  return {
+    untagged: typeof untagged === "number" && untagged > 0 ? untagged : 0,
+    modalities: Array.isArray(modalities) ? modalities.filter(isModalityCompatibility) : [],
+  };
+}
+
+function isModalityCompatibility(value: unknown): value is ModalityCompatibility {
+  if (typeof value !== "object" || value === null) return false;
+  const candidate = value as Record<string, unknown>;
+  return typeof candidate["modality"] === "string" && typeof candidate["assets"] === "number" && candidate["assets"] > 0;
+}
+
+const MODALITY_NOUNS: Record<string, readonly [string, string]> = {
+  image: ["image", "images"],
+  point_cloud: ["point cloud", "point clouds"],
+};
+
+/** `["12 assets carry no tag and would be left out.", "3 point clouds would be left out, with their 40 annotations."]` */
+function describeLostAssets(lost: LostAssets): string[] {
+  const sentences = lost.modalities.map((one) => {
+    const [singular, plural] = MODALITY_NOUNS[one.modality] ?? [one.modality, one.modality];
+    const noun = one.assets === 1 ? singular : plural;
+    const labels =
+      one.annotations > 0
+        ? `, with ${one.assets === 1 ? "its" : "their"} ${formatCount(one.annotations)} ${one.annotations === 1 ? "annotation" : "annotations"}`
+        : "";
+    return `${formatCount(one.assets)} ${noun} would be left out${labels}.`;
+  });
+  if (lost.untagged > 0) {
+    sentences.push(
+      lost.untagged === 1
+        ? "1 asset carries no tag and would be left out."
+        : `${formatCount(lost.untagged)} assets carry no tag and would be left out.`,
+    );
+  }
+  return sentences;
+}
+
 /** `"boxes"`, or `"box"` for exactly one; a geometry the build has no word for stays raw. */
 function geometryNoun(geometry: string, count: number): string {
   const table: Record<string, string> = count === 1 ? GEOMETRY_LABELS : GEOMETRY_PLURALS;
@@ -375,8 +449,26 @@ function listed(words: readonly string[]): string {
  * the question the per-class list beneath it then itemises. A target that
  * accepts nothing the release holds still names what it does accept, so the
  * remedy — pick another target — is readable off the sentence.
+ *
+ * Rows a cropping resize split off (`cropped_by`) are the recipe's loss, not
+ * the target's, and get a sentence of their own: `"The recipe's fill resize
+ * would leave 5 boxes cut away."` — alone when the target refuses nothing.
+ * Rows a lossy augmentation split off (`augmented_by`) count variant copies
+ * and get one too: `"The recipe's rotate would leave 3 boxes cut down in its
+ * variants."`
+ *
+ * Assets left out whole (`lostAssets`) follow, one sentence per modality and
+ * one for the untagged.
  */
 export function describeTargetDrops(
+  target: { readonly label: string; readonly geometries: readonly string[] },
+  lost: readonly ClassCompatibility[],
+  whole: LostAssets = { untagged: 0, modalities: [] },
+): string {
+  return [classDrops(target, lost), ...describeLostAssets(whole)].join(" ");
+}
+
+function classDrops(
   target: { readonly label: string; readonly geometries: readonly string[] },
   lost: readonly ClassCompatibility[],
 ): string {
@@ -388,15 +480,35 @@ export function describeTargetDrops(
         ? `${target.label} accepts ${accepted[0]} only`
         : `${target.label} accepts ${listed(accepted)}`;
 
+  const refused = lost.filter((one) => one.cropped_by == null && one.augmented_by == null);
+  const cropped = lost.filter((one) => one.cropped_by != null);
+  const augmented = lost.filter((one) => one.augmented_by != null);
+  const clauses = summed(refused, (status) => (status === "degraded" ? "would be degraded" : "would be dropped"));
+  const sentence = clauses.length === 0 ? `${accepts}.` : `${accepts} — ${listed(clauses)}.`;
+  const recipe: string[] = [];
+  if (cropped.length > 0) {
+    const crops = listed([...new Set(cropped.map((one) => one.cropped_by))].map((one) => `${one}`));
+    const cut = listed(summed(cropped, (status) => (status === "degraded" ? "cut down" : "cut away")));
+    recipe.push(`The recipe's ${crops} resize would leave ${cut}.`);
+  }
+  if (augmented.length > 0) {
+    const ops = listed([...new Set(augmented.map((one) => one.augmented_by))].map((one) => `${one}`));
+    const cut = listed(summed(augmented, (status) => (status === "degraded" ? "cut down" : "cut away")));
+    recipe.push(`The recipe's ${ops} would leave ${cut} in its variants.`);
+  }
+  if (recipe.length === 0) return sentence;
+  return refused.length === 0 ? recipe.join(" ") : `${sentence} ${recipe.join(" ")}`;
+}
+
+/** `["5 boxes would be dropped"]`: the rows' counts summed per status and geometry. */
+function summed(rows: readonly ClassCompatibility[], verb: (status: string) => string): string[] {
   const totals = new Map<string, number>();
-  for (const one of lost) {
+  for (const one of rows) {
     const key = `${one.status}:${one.geometry}`;
     totals.set(key, (totals.get(key) ?? 0) + one.annotations);
   }
-  const clauses = [...totals].map(([key, count]) => {
+  return [...totals].map(([key, count]) => {
     const [status, geometry] = key.split(":") as [string, string];
-    const verb = status === "degraded" ? "would be degraded" : "would be dropped";
-    return `${formatCount(count)} ${geometryNoun(geometry, count)} ${verb}`;
+    return `${formatCount(count)} ${geometryNoun(geometry, count)} ${verb(status)}`;
   });
-  return clauses.length === 0 ? `${accepts}.` : `${accepts} — ${listed(clauses)}.`;
 }

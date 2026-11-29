@@ -108,12 +108,82 @@ describe("the tools a schema can reach", () => {
     expect(onActivateClass).toHaveBeenCalledWith("kerb");
   });
 
-  it("has nothing left that is declared and not drawable, and keeps the mechanism", () => {
-    // `PENDING_TOOLS` is empty now and the rule it encodes still holds: `mask` and
-    // `keypoints` are in the position `polyline` was, so this asserts the *absence
-    // of a pending entry for this schema* rather than the absence of the feature.
+  it("offers a rotated box as its own tool, after the box, and it activates its class", () => {
+    const schema = {
+      ...SCHEMA,
+      classes: [...SCHEMA.classes, { name: "crate", geometries: ["obb"], color: null, attributes: [] }],
+    } as unknown as Parameters<typeof toolChoices>[0];
+    expect(toolChoices(schema).map((choice) => choice.tool)).toEqual(["select", "bbox", "polygon", "polyline", "obb"]);
+    expect(toolChoices(schema, "crate").map((choice) => [choice.tool, choice.label])).toEqual([
+      ["select", "Select"],
+      ["obb", "Rotated box"],
+    ]);
+    const onActivateClass = vi.fn();
+    render(mount({ schema, onActivateClass }));
+    fireEvent.click(screen.getByTestId("tool-obb"));
+    expect(onActivateClass).toHaveBeenCalledWith("crate");
+  });
+
+  it("has no unavailable choice for a schema declaring nothing undrawable", () => {
     const choices = toolChoices(SCHEMA);
     expect(choices.filter((choice) => choice.unavailable !== null)).toEqual([]);
+  });
+
+  describe("a schema declaring a mask", () => {
+    const WITH_MASK = {
+      ...SCHEMA,
+      classes: [
+        ...SCHEMA.classes,
+        { name: "road", geometries: ["mask"], color: null, attributes: [] },
+      ],
+    } as typeof SCHEMA;
+    const REASON = "Masks can't be drawn or edited here yet; stored masks are kept as they are.";
+
+    it("gets exactly one disabled mask choice with its reason, after the usable tools", () => {
+      const choices = toolChoices(WITH_MASK);
+      const unavailable = choices.filter((choice) => choice.unavailable !== null);
+
+      expect(unavailable).toEqual([
+        { tool: "mask", label: "Mask", labelClass: null, hotkey: "—", unavailable: REASON },
+      ]);
+      expect(choices.at(-1)).toBe(unavailable[0]);
+      expect(choices.map((choice) => choice.tool)).toEqual(["select", "bbox", "polygon", "polyline", "mask"]);
+    });
+
+    it("renders it disabled and never activates a class when pressed", () => {
+      const onActivateClass = vi.fn();
+      const onActivateTool = vi.fn();
+      render(mount({ schema: WITH_MASK, onActivateClass, onActivateTool }));
+
+      const button = screen.getByTestId("tool-mask");
+      expect(button.getAttribute("aria-disabled")).toBe("true");
+      fireEvent.click(button);
+      expect(onActivateClass).not.toHaveBeenCalled();
+      expect(onActivateTool).not.toHaveBeenCalled();
+    });
+  });
+
+  it("gives a schema declaring keypoints a disabled keypoints choice with its reason", () => {
+    const withPose = {
+      ...SCHEMA,
+      classes: [...SCHEMA.classes, { name: "face", geometries: ["keypoints"], color: null, attributes: [] }],
+    } as typeof SCHEMA;
+    const onActivateClass = vi.fn();
+    render(mount({ schema: withPose, onActivateClass }));
+
+    expect(toolChoices(withPose).filter((choice) => choice.unavailable !== null)).toEqual([
+      {
+        tool: "keypoints",
+        label: "Keypoints",
+        labelClass: null,
+        hotkey: "—",
+        unavailable: "Keypoints can't be drawn or edited here yet; stored keypoints are shown as they are.",
+      },
+    ]);
+    const button = screen.getByTestId("tool-keypoints");
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(button);
+    expect(onActivateClass).not.toHaveBeenCalled();
   });
 
   it("names each geometry's first declaring class, in authored order", () => {

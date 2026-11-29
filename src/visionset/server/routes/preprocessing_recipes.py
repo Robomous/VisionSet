@@ -5,6 +5,8 @@ Two routers, the ``sources.py`` split: the recipes hang off the project and are
 addressed by name, and the preview is a project operation that takes a spec
 rather than a stored recipe — a person tuning a recipe wants to see it before
 saving it, and a preview of a saved one is the same call with the saved spec.
+A third, the augmentation catalog, is not nested under anything: the registry
+is a property of this build, the same for every project.
 
 Nothing here is state-gated. A recipe has no lifecycle and nothing depends on
 the stored value — an export keeps its own copy — so there is no
@@ -20,11 +22,13 @@ from uuid import UUID
 
 from fastapi import Path, Response, status
 
-from visionset.kernel.domain import PreprocessingRecipe
+from visionset.kernel.domain import PreprocessingRecipe, augment_operations
 from visionset.kernel.services import PreprocessingRecipeService
 from visionset.server.dependencies import DriversDep, WorkspaceDep, protected_router
 from visionset.server.errors import documented
 from visionset.server.models import (
+    AugmentOperationOut,
+    AugmentOperationPage,
     PreprocessingPreviewBody,
     PreprocessingPreviewOut,
     PreprocessingRecipeCreate,
@@ -37,6 +41,7 @@ router = protected_router(
     prefix="/projects/{project_id}/preprocessing-recipes", tags=["preprocessing"]
 )
 preview_router = protected_router(prefix="/projects/{project_id}", tags=["preprocessing"])
+operations_router = protected_router(prefix="/augmentation-operations", tags=["preprocessing"])
 
 NamePath = Annotated[str, Path(description="The recipe's name, unique within the project.")]
 
@@ -170,3 +175,17 @@ def _out(
     return PreprocessingRecipeOut.of(
         recipe, used_by=recipes.usage(recipe.project_id).get(recipe.name)
     )
+
+
+@operations_router.get("")
+def list_augmentation_operations() -> AugmentOperationPage:
+    """Every augmentation a recipe step can name, once per registered version.
+
+    `op` and `version` are what an `augment` step takes, and `parameters` are
+    what its `amount` and `params` accept. A registered version never changes,
+    so a stored recipe keeps meaning what it meant. Whether an operation can
+    run over one release's labels is `POST /releases/{release_id}/recipe-assessment`'s
+    answer, judged by the same registry.
+    """
+    rows = [AugmentOperationOut.of(one) for one in augment_operations()]
+    return AugmentOperationPage(items=rows, total=len(rows))

@@ -472,6 +472,7 @@ test("the forms this gate is about are all still there, and none nests", () => {
       "frontend/ui-core/src/screens/ProjectsScreen.tsx",
       "frontend/ui-core/src/screens/SchemaCommitBar.tsx",
       "frontend/ui-core/src/screens/SchemaEditor.tsx",
+      "frontend/ui-core/src/screens/SettingsScreen.tsx",
       "frontend/ui-core/src/screens/dataset/dialogs.tsx",
       "frontend/ui-core/src/screens/dataset/recipe/RecipeDialog.tsx",
     ],

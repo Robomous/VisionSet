@@ -40,6 +40,7 @@ from visionset.kernel import (
     WorkspaceCorrupt,
 )
 from visionset.kernel.domain import (
+    REPORT_VERSION,
     Annotation,
     AnnotationJob,
     Asset,
@@ -63,6 +64,7 @@ from visionset.kernel.domain import (
     TargetFamily,
     Task,
     canonical_bytes,
+    read_export_report,
     sha256_hex,
 )
 from visionset.kernel.ports import ContentReader
@@ -77,6 +79,7 @@ from visionset.kernel.services import (
     ReleaseService,
     SchemaService,
     WorkspaceService,
+    release_service,
 )
 from visionset.kernel.services.release_service import _compatibility
 
@@ -1286,11 +1289,16 @@ def test_the_report_is_written_into_the_export_directory(tmp_path: Path) -> None
     assert written["compatible"] is False
     assert written["excluded_annotations"] == 2
     # Key-for-key what `visionset.wire` hands the CLI and MCP, and what
-    # `ExportCompatibilityOut` puts on the API's refusal, plus the one key the
-    # file carries on its own: which recipe ran, `null` when none did. One
-    # document, four places — the report format is stable across all three,
-    # and it is the reason `format_name` carries a serialization alias.
-    assert written == {**wire.export_compatibility(result.compatibility), "preprocessing": None}
+    # `ExportCompatibilityOut` puts on the API's refusal, plus the two keys the
+    # file carries on its own: which recipe ran, `null` when none did, and the
+    # report's version. One document, four places — the report format is stable
+    # across all three, and it is the reason `format_name` carries a
+    # serialization alias.
+    assert written == {
+        **wire.export_compatibility(result.compatibility),
+        "preprocessing": None,
+        "report_version": REPORT_VERSION,
+    }
     fixture.close()
 
 
@@ -1302,9 +1310,9 @@ def test_the_report_parses_back_into_the_model_that_wrote_it(tmp_path: Path) -> 
 
     result = fixture.releases.export(release.id, _BoxesOnly(), dest, allow_lossy=True)
 
-    written = json.loads((dest / EXPORT_REPORT_FILENAME).read_text(encoding="utf-8"))
-    written.pop("preprocessing")
-    assert ExportCompatibility.model_validate(written) == result.compatibility
+    report = read_export_report((dest / EXPORT_REPORT_FILENAME).read_bytes())
+    assert report.compatibility == result.compatibility
+    assert (report.report_version, report.preprocessing) == (REPORT_VERSION, None)
     fixture.close()
 
 
@@ -1435,8 +1443,16 @@ def test_a_target_carrying_everything_the_format_writes_changes_nothing(tmp_path
     fixture.close()
 
 
-def test_a_declared_geometry_no_annotation_can_carry_is_never_a_row(tmp_path: Path) -> None:
+def test_a_declared_geometry_no_annotation_can_carry_is_never_a_row(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A schema naming a roadmap geometry describes a trainer, not a loss."""
+    # Every GeometryType is implemented today; narrow the set to keep the rule tested.
+    monkeypatch.setattr(
+        release_service,
+        "IMPLEMENTED_GEOMETRIES",
+        frozenset(GeometryType) - {GeometryType.KEYPOINTS},
+    )
     fixture = Fixture(tmp_path)
     release, manifest = _mixed_manifest(fixture)
     widened = manifest.model_copy(

@@ -40,6 +40,7 @@ from visionset.kernel.domain import BackgroundJobSpec, ExportTarget, RecipeSpec
 from visionset.kernel.ports import Exporter, resolve_target
 from visionset.kernel.services import PreprocessingRecipeService, ReleaseService, WorkspaceService
 from visionset.server.dependencies import (
+    DriversDep,
     ExportersDep,
     RunnerDep,
     WorkspaceDep,
@@ -49,6 +50,8 @@ from visionset.server.errors import documented
 from visionset.server.models import (
     BackgroundJobOut,
     ExportCompatibilityOut,
+    RecipeAssessmentOut,
+    RecipeSpecBody,
     ReleaseCreate,
     ReleaseOut,
     ReleasePage,
@@ -178,6 +181,17 @@ def publish_release(workspace: WorkspaceDep, dataset_id: UUID, body: ReleaseCrea
     409 `CALIBRATION_MISSING`, and with one measured at another size than the
     asset it is 422 `CALIBRATION_RESOLUTION_MISMATCH`. A release with no 3D
     label embeds no calibration and is written as manifest version 3.
+
+    A track observing an annotation the release copies is listed with those
+    observations only, in source position order, and makes the release a
+    manifest version 7. A release no track observes omits `tracks`.
+
+    A release holding an asset of an image-sequence source lists that source
+    with every occurrence whose asset it holds, as `sources`, and is a manifest
+    version 9; so is one whose observed timing is unknown (`null`, not `0`).
+    A point-cloud sequence is listed the same way with `kind`
+    `point_cloud_sequence`, and makes the release a manifest version 11, as a
+    track on a scan does. A release holding no sequenced asset omits `sources`.
     """
     release = ReleaseService(workspace).publish(
         dataset_id, body.tag, split=None if body.split is None else body.split.to_domain()
@@ -279,6 +293,7 @@ def get_release_assignment(workspace: WorkspaceDep, release_id: UUID) -> SplitAs
 def check_export(
     workspace: WorkspaceDep,
     exporters: ExportersDep,
+    drivers: DriversDep,
     release_id: UUID,
     address: AddressQuery,
     recipe: RecipeQuery = None,
@@ -294,12 +309,17 @@ def check_export(
     answer then includes whether that recipe can run over this release: a
     recipe that augments against a release published without a split is 409
     `AUGMENTATION_REQUIRES_SPLIT`, a step that cannot move a geometry the
-    export would carry is 409 `PREPROCESSING_STEP_UNSUPPORTED_GEOMETRY`, and a
-    step needing a source size the manifest never recorded, or any recipe on
-    an export that writes scans, is 409 `EXPORT_SOURCE_UNREADABLE`. An unknown
-    recipe is 404
-    `PREPROCESSING_RECIPE_NOT_FOUND`. The report itself does not change: what
-    a format drops is decided before any transform.
+    export would carry is 409 `PREPROCESSING_STEP_UNSUPPORTED_GEOMETRY`, a step
+    the target's task or the registry cannot vouch for over a label the export
+    would carry is 409 `AUGMENTATION_INCOMPATIBLE` with every offending step,
+    class and geometry in `detail.offenders`, and a step needing a source size
+    the manifest never recorded, or any recipe on an export that writes scans,
+    is 409 `EXPORT_SOURCE_UNREADABLE`. An unknown recipe is 404
+    `PREPROCESSING_RECIPE_NOT_FOUND`, and a step kind no installed driver
+    applies is 500 `PREPROCESSING_DRIVER_NOT_FOUND`. A `fill` or `center_crop` resize is the
+    one step that loses labels, and the report counts it: a label it cuts away
+    is dropped and one it cuts down is degraded, and either needs
+    `allow_lossy`.
 
     Exactly one of `target` and `format`. A target narrows its format to the
     geometries its trainer has a task for, so a report for `target=yolov10`
@@ -323,7 +343,57 @@ def check_export(
     exporter, target = _addressed(exporters, address)
     spec = _recipe_spec(workspace, release_id, recipe)
     return ExportCompatibilityOut.of(
-        ReleaseService(workspace).check_export(release_id, exporter, target=target, recipe=spec)
+        ReleaseService(workspace).check_export(
+            release_id, exporter, target=target, recipe=spec, drivers=drivers
+        )
+    )
+
+
+@router.post("/{release_id}/recipe-assessment", responses=documented(404))
+def assess_recipe(
+    workspace: WorkspaceDep,
+    exporters: ExportersDep,
+    drivers: DriversDep,
+    release_id: UUID,
+    address: AddressQuery,
+    body: RecipeSpecBody,
+) -> RecipeAssessmentOut:
+    """Say what a draft recipe would do to this release, for one target or format.
+
+    The body is the spec itself, saved or not, in the shape a recipe is stored
+    with. The answer is every verdict the recipe receives over what the export
+    would carry — per step, class, geometry and modality, with reasons — and
+    then either the files an export of it would write (the images the format
+    reads, augmented variants, each fold's images, and the labels a `fill` or
+    `center_crop` resize cuts away or down) or the refusal that export would
+    answer with instead, as its error `code` and `message`. The format is run
+    over what the export would hand it, into a scratch directory removed
+    afterwards, so a format that leaves an image out is counted without it,
+    and a layout the format refuses is reported as the export job would fail.
+
+    A recipe problem is never an error status here. `refusal` is set exactly
+    when an export of the same spec, with `allow_lossy=true`, would refuse it,
+    and carries that refusal's code and message. Consent is not judged: an
+    export without `allow_lossy` of a lossy format, or through a cropping
+    resize, is refused for the loss before the recipe, and
+    `GET /releases/{release_id}/export-compatibility` is that answer.
+
+    Exactly one of `target` and `format`, as for export; both or neither is a
+    422 `VALIDATION_ERROR`, and so is a spec that breaks the recipe grammar.
+    An unknown release is 404 `RELEASE_NOT_FOUND`, an unknown target 404
+    `EXPORT_TARGET_NOT_FOUND` and an unknown format 404
+    `EXPORT_FORMAT_NOT_FOUND`. A target two installed formats both declare is
+    500 `EXPORT_TARGET_CONFLICT`, and a release whose manifest blob is gone
+    is 500 `WORKSPACE_CORRUPT`.
+
+    A POST because a draft is a body and not a stored name; it writes nothing
+    and answers the same thing every time for the same spec.
+    """
+    exporter, target = _addressed(exporters, address)
+    return RecipeAssessmentOut.of(
+        ReleaseService(workspace).assess_recipe(
+            release_id, exporter, body.to_domain(), target=target, drivers=drivers
+        )
     )
 
 
@@ -370,6 +440,7 @@ def _addressed(
 def export_release(
     workspace: WorkspaceDep,
     exporters: ExportersDep,
+    drivers: DriversDep,
     runner: RunnerDep,
     response: Response,
     release_id: UUID,
@@ -413,9 +484,13 @@ def export_release(
     `AUGMENTATION_REQUIRES_SPLIT` for an augmenting recipe over a release
     published without a split, 409 `PREPROCESSING_STEP_UNSUPPORTED_GEOMETRY`
     for a step that cannot move a geometry the export would carry, 409
+    `AUGMENTATION_INCOMPATIBLE` for a step the target's task or the registry
+    cannot vouch for over a label the export would carry, 409
     `EXPORT_SOURCE_UNREADABLE` for a step needing a source size the manifest
-    never recorded or for any recipe on an export that writes scans, and 404
-    `PREPROCESSING_RECIPE_NOT_FOUND` for a name the project does not have. The
+    never recorded or for any recipe on an export that writes scans, 404
+    `PREPROCESSING_RECIPE_NOT_FOUND` for a name the project does not have, and
+    500 `PREPROCESSING_DRIVER_NOT_FOUND` for a step kind no installed driver
+    applies. The
     report written into the output records the recipe, its hash, and which
     written file came from which asset.
 
@@ -430,7 +505,12 @@ def export_release(
     # worker would put a 409 on a row somebody has to go and read. The worker
     # checks again; that one is the guarantee, this one is the answer.
     ReleaseService(workspace).require_export_consent(
-        release_id, exporter, allow_lossy=allow_lossy, target=target, recipe=spec
+        release_id,
+        exporter,
+        allow_lossy=allow_lossy,
+        target=target,
+        recipe=spec,
+        drivers=None if spec is None else drivers,
     )
     job = workspace.job_queue.enqueue(
         BackgroundJobSpec(

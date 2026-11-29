@@ -1,21 +1,13 @@
 # Sources
 
-A **source** records raw data offered to a project: a directory of still images this process can
-open, a directory of point-cloud scans it can open, or a declared video. A source is not annotatable and stores no pixels. Ingest
-*materializes* assets from the source, which retains their origin.
-
-A `VIDEO` source no longer means "a video file exists at a path the server can read." This
-server does not decode video at all, so it means: *this set of image assets was materialized by a
-client from this declared clip, under this extraction policy.* What used to be a probe of a file
-on disk is now a client's own report of what its decoder read, taken as a declaration and stored
-as provenance - and the frames that report describes arrive afterwards, through their own session.
-See [ingest.md](ingest.md) for that session and [media.md](media.md) for why nothing here decodes
-a clip.
+A source records where a project's assets came from. Register an image or point-cloud
+directory before [ingesting](ingest.md) its files. A browser video import records the clip
+metadata and extraction settings reported by the client, then uploads the decoded frames.
+[Labeled dataset imports](import.md) can also record ordered sequences for tracks.
 
 ## Two doors, one per kind
 
-`SourceService` is the one door to an `IMAGE_DIRECTORY` source, and the only door that reads
-either kind back:
+Use `SourceService.register_images` to register an `IMAGE_DIRECTORY` source.
 
 ```python
 sources = SourceService(workspace)
@@ -23,16 +15,25 @@ sources = SourceService(workspace)
 stills = sources.register_images(project.id, Path("~/captures/2026-07").expanduser())
 ```
 
-There is no `register_video` any more, and no `register(kind=...)` either. A `VIDEO` source is
-made by `VideoImportService.start`, the same call that opens the session its frames stage into -
-see [ingest.md](ingest.md) - because there is nothing left for a second, dedicated registration
-step to do: the server never receives the clip, so there is no file to check and nothing to
-probe. `SourceService.get`, `.list` and `require_source` still answer for both kinds; they read a
-row and do not care which service wrote it.
+`VideoImportService.start` creates a `VIDEO` source and opens the session for uploading its
+frames. Use `SourceService.get`, `.list`, and `require_source` to read any source kind. See
+[video import sessions](ingest.md#a-video-import-is-a-session-not-a-run).
 
 `register_point_clouds(project.id, directory, frame=ScanFrame.LIDAR_FLU)` is the door to a
 `POINT_CLOUD_DIRECTORY` source - see
 [Point-cloud directories and their frame](#point-cloud-directories-and-their-frame).
+
+An `IMAGE_SEQUENCE` source has no registration at all. An [import](import.md) whose dataset
+orders stills, such as an OpenLane segment, a MOTChallenge sequence or a CVAT video task, writes one per sequence inside its own transaction
+through `SourceService.add_image_sequence_in`, with the sequence's frame occurrences, so tracks
+can observe them. Like a video import, every run writes a new one, under a fresh
+`image-sequence-import:<uuid4>` locator that names no path, and nothing ingests from it.
+
+A `POINT_CLOUD_SEQUENCE` source is the same for scans: an import whose dataset orders its scans,
+such as a nuScenes scene, writes one per sequence through `SourceService.add_point_cloud_sequence_in`,
+under a `point-cloud-sequence-import:<uuid4>` locator. It declares no `frame` and takes no
+calibration (`CALIBRATION_NOT_APPLICABLE`): each scan stays an asset of the point-cloud directory
+at the import root, whose declared frame its labels are read in.
 
 `register_images` checks that the directory exists and is a directory, and stops there. What is
 *in* it is read at ingest, because a count taken at registration would be stale by the time
@@ -42,13 +43,13 @@ anything used it.
 
 | Field | Meaning |
 | --- | --- |
-| `kind` | `image_directory`, `point_cloud_directory` or `video` - a `SourceKind` |
+| `kind` | `image_directory`, `point_cloud_directory`, `video`, `image_sequence` or `point_cloud_sequence` - a `SourceKind` |
 | `locator` | identifies the origin; only the two directory kinds promise it is a path this process can open |
 | `display_name` | what somebody asked this source to be *called*, or `None` for nobody said |
 | `registered_at` | timezone-aware UTC, the **first** registration |
 | `capture_params` | opaque operator-supplied provenance; nothing branches on it |
 | `video` | a `VideoProvenance`, present exactly when `kind` is `video` |
-| `calibration` | the camera behind its frames, or `None` - see [Camera calibration](#camera-calibration). Never on a point-cloud directory |
+| `calibration` | the camera behind its frames, or `None` - see [Camera calibration](#camera-calibration). Never on a point-cloud directory or sequence |
 | `frame` | the axis convention a point-cloud directory's scans are written in, present exactly when `kind` is `point_cloud_directory` |
 
 `locator` is the domain's name for what used to be unconditionally `path`, and the rename is the
@@ -314,6 +315,6 @@ screen uses the same route for `.pcd` and `.ply` files - see [ingest.md](ingest.
   `adapters/_tables.py` for why, and what it costs).
 - **No event.** Registering a source announces nothing. `IngestCompleted` is the event this area
   emits, and [the ingest pipeline](ingest.md) owns it.
-- **No remote kinds.** `SourceKind` has three members and grows by a deliberate kernel change with
+- **No remote kinds.** `SourceKind` has four members and grows by a deliberate kernel change with
   a service method behind it - see the enum's own docstring for why it is an enum where
   `DatasetChange.operation` is a plain `str`.

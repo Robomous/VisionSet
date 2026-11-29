@@ -83,8 +83,11 @@ still `pre_labeled` and supersedes the model's labels with this call's answer, o
 frame per transaction. A frame the model now finds nothing on returns to
 `unannotated`; `annotations_replaced` says how many labels went. A frame anyone
 edited, confirmed or skipped in the batch is never touched either way, and neither
-is a frame already in the dataset. This cannot be undone: read `progress.pre_labeled`
-on `get_batch` or `get_job` first.
+is a frame another batch, open or completed, holds `annotated`, `review_pending` or
+`accepted`, or one already in the dataset; `assets_protected` says how many were passed
+over. The model's own labels from an earlier run in this job stay replaceable unless
+another batch confirmed them after this job wrote them. This cannot be undone: read
+`progress.pre_labeled` on `get_batch` or `get_job` first.
 
 An asset somebody starts working while the call is running is passed over rather
 than failing the call; `assets_skipped` says how many.
@@ -139,7 +142,7 @@ words, a schema with nothing askable, and a deployment without the local runtime
 EXPORT: Final = """\
 # Exporting a release
 
-Applies to `check_export` and `export_release`.
+Applies to `check_export`, `assess_recipe` and `export_release`.
 
 ## Target or format
 
@@ -159,6 +162,8 @@ what the format declares it can write, so the numbers are exact. Each class has 
 - `supported`: written as it stands.
 - `dropped`: not in the output at all. `excluded_annotations` counts those labels and
   `excluded_assets` the assets that arrive with at least one missing.
+  `untagged_assets` counts the assets a single-tag format (`classification-dir`)
+  leaves out whole because they carry no classification tag.
 - `degraded`: in the output, reduced (a polygon written as its axis-aligned bounding
   box, as `yolov5-yaml` and `voc` do), counted by `degraded_annotations` and
   `degraded_assets`. `reason` says which.
@@ -214,8 +219,27 @@ train fold, named `<hash>-aug<k>` beside their source. The result separates
 `source_file_count` from `augmented_file_count`, and `preprocessing` carries the recipe
 as it ran, its hash, the Pillow version and a file-to-source mapping; the report on
 disk carries the same. An augmenting recipe refuses a release published without a
-split, and a step refuses a geometry it cannot move. `check_export` with the same
+split, a step refuses a geometry it cannot move, and `AUGMENTATION_INCOMPATIBLE` names
+every step the export's target or the registry cannot vouch for, such as a flip over
+keypoints a target trains for pose. `check_export` with the same
 `recipe` refuses what the export would, and its report is otherwise unchanged by it.
+`list_augmentation_operations` lists every `op` and `version` an `augment` step can
+name, the parameters it takes and the geometries and tasks it serves.
+
+## Assessing a draft recipe
+
+`assess_recipe` takes a spec rather than a recipe name, so a recipe can be judged
+before it is saved. It never refuses for the recipe: what `export_release` with
+`allow_lossy=true` would refuse it with comes back as `refusal` (`code` and
+`message`), beside `resolution`, every step's verdict and reasons per class and
+geometry. When nothing refuses, `counts` says what the export would write:
+`source_files` (the images the format reads), `augmented_files`, the files in each
+fold (null without a split) and the labels a cropping resize cuts away
+(`dropped_labels`) or down (`clipped_labels`), and the variant copies a lossy
+augmentation such as `rotate` cuts away (`augment_dropped_labels`) or down
+(`augment_clipped_labels`). Consent is not judged: without `allow_lossy`, a lossy
+format, a cropping resize or a lossy augmentation is refused for the loss first,
+and `check_export` says whether it will be.
 """
 
 SCHEMA_CHANGES: Final = """\
@@ -232,6 +256,11 @@ names them, and applying it needs `allow_destructive=true`. Adding classes, opti
 attributes or another geometry to a class is additive and needs no flag. Matching
 against the current version is by exact class name, so a rename reads as one removal
 plus one addition.
+
+A keypoint spec counts too. Adding one to a class that already accepts keypoints, or
+renaming, adding, removing or reordering its `names`, is destructive for that class's
+keypoints annotations, and refused outright while any exist. Removing the spec, or
+changing only its `skeleton`, is additive.
 
 ## `is_refused` is the answer no flag changes
 
@@ -264,6 +293,11 @@ Applies to `add_annotations` and `update_annotations`. Every 2D coordinate is in
 asset's own pixels, never normalized. `type` selects the shape:
 
 - `bbox`: `x`, `y` (top-left corner), `width`, `height`.
+- `obb`: a rotated rectangle: `cx`, `cy` (its centre), `width`, `height` (both above
+  zero) and `angle` in radians. The width side runs along `(cos angle, sin angle)` with
+  y down, so a positive angle turns clockwise on screen. Stored canonical: `width >=
+  height` and `angle` in `[-pi/2, pi/2)` (a square's in `[-pi/4, pi/4)`), so a read may
+  spell a box differently from the write and still draw the same pixels.
 - `polygon`: `points`, at least three `[x, y]` pairs; the ends join.
 - `polyline`: `points`, at least two `[x, y]` pairs in order; the ends do not join.
 - `polyline_3d`: `points`, at least two `[x, y, z]` triples in order, never pixels.
@@ -271,6 +305,18 @@ asset's own pixels, never normalized. `type` selects the shape:
   and `yaw` in radians. Every size is above zero: `length` runs along the heading,
   `width` across it. `yaw` lies within `[-pi, pi]` and is refused outside it rather
   than wrapped. No `visibility`.
+- `mask`: a binary pixel mask over the whole asset. `size` is `[height, width]` and must
+  equal the asset's pixel size (else `ANNOTATION_GEOMETRY_OUT_OF_BOUNDS`); `counts` is
+  the COCO compressed RLE string over the pixels in column-major order, first run
+  background. The runs must sum to `height * width`; uncompressed run lists are not
+  accepted. Stored canonical, so a read may spell `counts` differently from the write.
+  One mask is one annotation of one class: a class-id map becomes one mask per class.
+- `keypoints`: `points`, at least one `[x, y]` pair in order. The position is the
+  point's identity: points are never reordered, deduplicated, padded or truncated, and
+  two may share a pixel. When the class declares a keypoint spec (`get_schema`), send
+  exactly one point per name in the spec's order, or the write is refused with
+  `KEYPOINT_COUNT_MISMATCH`; without a spec, any count of at least one is accepted.
+  Optional `visibility` as for a polyline, below. The skeleton constrains no point.
 - `classification_tag`: no coordinates.
 
 The 3D frame depends on the asset's modality; see the next two sections.
@@ -297,12 +343,14 @@ heading is `(-sin yaw, 0, cos yaw)`: +z at `0`, not the +x an image uses on the 
 
 A scan needs no calibration, and `set_calibration` on one is refused with
 `CALIBRATION_NOT_APPLICABLE`. A 3D label on a scan whose source declares no frame is
-`CALIBRATION_MISSING`. A scan has no pixels: `bbox`, `polygon` and `polyline` on one
-are refused with `INVALID_ANNOTATION`; `classification_tag` is accepted.
+`CALIBRATION_MISSING`. A scan has no pixels: `bbox`, `obb`, `polygon`, `polyline`,
+`keypoints` and `mask` on one are refused with `INVALID_ANNOTATION`;
+`classification_tag` is accepted.
 
-## Polyline vertex visibility
+## Vertex visibility
 
-A polyline or a `polyline_3d` may carry `visibility`, one state per point and in the same order:
+A polyline, a `polyline_3d` or a `keypoints` may carry `visibility`, one state per point and
+in the same order:
 `0` unlabeled (nobody judged the vertex), `1` occluded (judged, and hidden), `2`
 visible (judged, and seen). Only those integers are accepted; `true`, `"2"` and
 `2.0` are refused, and so is `null`.

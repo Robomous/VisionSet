@@ -69,6 +69,7 @@ import {
   checkListBlockingAssets,
   checkListDatasetAssetAnnotations,
   checkListDatasetAssets,
+  checkListAugmentationOperations,
   checkListExportTargets,
   checkListFormats,
   checkListGeometries,
@@ -78,6 +79,7 @@ import {
   checkListSchemaVersions,
   checkListSources,
   checkCreateCorrectionBatch,
+  checkAssessRecipe,
   checkCreatePreprocessingRecipe,
   checkDeletePreprocessingRecipe,
   checkGetReleaseAssignment,
@@ -94,7 +96,7 @@ import {
   checkRegisterImageSource,
   checkRegisterPointCloudSource,
   checkRemoveDatasetAsset,
-  checkRenameProject,
+  checkUpdateProject,
   checkResumeIngest,
   checkRemoveBatchAssets,
   checkSaveSchemaDraft,
@@ -392,19 +394,25 @@ export function useCreateProject() {
   });
 }
 
-export function useRenameProject(projectId: string) {
+/** A project edit. A field left out is not sent, which the API reads as unchanged; a blank description clears it. */
+export type ProjectChanges = components["schemas"]["ProjectUpdate"];
+
+export function useUpdateProject(projectId: string) {
   const client = useApiClient();
   const queries = useQueryClient();
   return useMutation({
-    mutationFn: async (name: string) =>
+    mutationFn: async (changes: ProjectChanges) =>
       unwrap(
         await client.PATCH("/projects/{project_id}", {
           params: { path: { project_id: projectId } },
-          body: { name },
+          body: changes,
         }),
-        checkRenameProject,
+        checkUpdateProject,
       ),
-    onSuccess: () => queries.invalidateQueries({ queryKey: queryKeys.projects() }),
+    onSuccess: (updated) => {
+      queries.setQueryData(queryKeys.project(projectId), updated);
+      return queries.invalidateQueries({ queryKey: queryKeys.projects() });
+    },
   });
 }
 
@@ -427,7 +435,12 @@ export function useDeleteProject() {
         }),
         checkDeleteProject,
       ),
-    onSuccess: () => queries.invalidateQueries({ queryKey: queryKeys.projects() }),
+    onSuccess: (_, projectId) => {
+      // Dropped rather than invalidated: a refetch would be a retried 404 that the
+      // caller's navigation away waits on.
+      queries.removeQueries({ queryKey: queryKeys.project(projectId) });
+      return queries.invalidateQueries({ queryKey: queryKeys.projects() });
+    },
   });
 }
 
@@ -1171,6 +1184,8 @@ export interface AssetView {
 export const batchKeys = {
   batch: (batchId: string) => ["batches", batchId] as const,
   assets: (batchId: string) => ["batches", batchId, "assets"] as const,
+  /** One job's frames, as the annotation page reads them: each frame's declarations ride on it. */
+  jobAssets: (batchId: string, jobId: string) => ["batches", batchId, "assets", "job", jobId] as const,
   /** One window's identity: the segment, the job and the order are part of what was asked. */
   assetsView: (batchId: string, view: AssetView) =>
     ["batches", batchId, "assets", view.job ?? "any", view.progress ?? "all", view.sort] as const,
@@ -2435,6 +2450,10 @@ export type PreprocessingRecipePage = components["schemas"]["PreprocessingRecipe
 export type PreprocessingPreview = components["schemas"]["PreprocessingPreviewOut"];
 export type PreviewAnnotation = components["schemas"]["PreviewAnnotationOut"];
 export type SplitAssignment = components["schemas"]["SplitAssignmentOut"];
+export type AugmentOperation = components["schemas"]["AugmentOperationOut"];
+export type AugmentParameter = components["schemas"]["AugmentParameterOut"];
+export type RecipeAssessment = components["schemas"]["RecipeAssessmentOut"];
+export type StepCompatibility = components["schemas"]["StepCompatibilityOut"];
 type RecipeSpecBody = components["schemas"]["RecipeSpecBody"];
 
 export const recipeKeys = {
@@ -2444,6 +2463,8 @@ export const recipeKeys = {
   preview: (projectId: string, assetId: string, variant: number, spec: string, showcase: boolean) =>
     ["projects", projectId, "preprocessing-preview", assetId, variant, spec, showcase] as const,
   assignment: (releaseId: string) => ["releases", releaseId, "assignment"] as const,
+  operations: () => ["augmentation-operations"] as const,
+  assessment: (releaseId: string, target: string, spec: string) => ["releases", releaseId, "recipe-assessment", target, spec] as const,
 };
 
 /**
@@ -2554,6 +2575,49 @@ export function usePreprocessingPreview(
           },
         }),
         checkPreviewPreprocessing,
+      ),
+  });
+}
+
+/**
+ * Every registered augmentation, once per version, with its parameters. The
+ * registry is the installation's code, so it changes only when the server is
+ * upgraded: read once per session.
+ */
+export function useAugmentationOperations(): UseQueryResult<AugmentOperation[], Error> {
+  const client = useApiClient();
+  return useQuery({
+    queryKey: recipeKeys.operations(),
+    staleTime: Infinity,
+    queryFn: async () => unwrap(await client.GET("/augmentation-operations", {}), checkListAugmentationOperations).items,
+  });
+}
+
+/**
+ * What a draft recipe would do to one release for one target: the resolver's
+ * verdicts per step and the files an export writes, or the refusal it would
+ * answer with. A `POST` read as a query, keyed by the spec as `specKey` spells
+ * it; a spec that cannot be sent yet (`null`) leaves it idle.
+ */
+export function useRecipeAssessment(
+  releaseId: string | undefined,
+  target: string | undefined,
+  spec: RecipeSpecBody | null,
+  specKey: string,
+): UseQueryResult<RecipeAssessment, Error> {
+  const client = useApiClient();
+  return useQuery({
+    queryKey: recipeKeys.assessment(releaseId ?? "none", target ?? "none", specKey),
+    enabled: releaseId !== undefined && target !== undefined && spec !== null,
+    placeholderData: keepPreviousData,
+    staleTime: 60_000,
+    queryFn: async () =>
+      unwrap(
+        await client.POST("/releases/{release_id}/recipe-assessment", {
+          params: { path: { release_id: releaseId ?? "" }, query: { target: target ?? "" } },
+          body: spec ?? { steps: [], variants_per_asset: 0 },
+        }),
+        checkAssessRecipe,
       ),
   });
 }

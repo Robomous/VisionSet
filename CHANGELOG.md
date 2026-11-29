@@ -13,6 +13,550 @@ nothing was being distributed. This is the first version that is.
 
 ### Added
 
+- **The export report records how each variant was made, and can be read back and replayed.**
+  `visionset-export-report.json` gains `report_version` (2; a report without it is version 1) and four lists in
+  `preprocessing`: `plans`, the plan of draws each written variant was transformed by; `sources`, the manifest asset
+  ids behind each source hash; `drivers`, the class and version of the driver that applied each step kind; and
+  `steps`, how many written images each recipe step was applied to and skipped, by reason. Every existing field is
+  written as before. The kernel's `read_export_report` reads both versions into one typed value and refuses a newer
+  one with `EXPORT_REPORT_VERSION_UNSUPPORTED` (anything else unreadable is `EXPORT_REPORT_UNREADABLE`), and
+  `replay_export_report` re-derives each recorded plan and answers `match`, `mismatch`, `environment_differs` (same
+  plans, another Pillow or driver version) or `unrecorded`; plans missing, repeated or naming an unwritten file are
+  a mismatch. The CLI's and MCP's export result carry `sources`, `drivers`, `steps` and a `plan_count`, with the
+  plans themselves only in the report file. The built-in drivers declare a `version` (#1247).
+- **Settings edits and deletes an open project.** Settings gains a Project group in its column with one entry per
+  project open as a tab (`/settings/projects/:id`). **General** saves the name and description together with
+  `PATCH /projects/{id}`, sending only what changed, with Cancel and the rename dialog's refusal text. **Delete
+  project** opens the overflow's confirmation, with its counts, and asks for the project's name to be typed first;
+  the kernel's refusal is shown as it comes back, and a delete closes the project's tab and returns to Projects. The
+  toolbar's Rename and Delete are unchanged. `useRenameProject` is replaced by `useUpdateProject`, which takes the
+  fields to change, and `SettingsScreen` takes `openProjects`, `onProjectDeleted` and `notFound` from its host
+  (#1296).
+- **Two spatial augmentations: `vflip` and `rotate`.** `vflip` mirrors each variant top to bottom, losslessly, over
+  every 2D geometry. `rotate` turns each variant about the image centre by an angle drawn from `[-max_degrees,
+  max_degrees]` (its one parameter, 0.01 to 45, default 15), never 0, on a canvas of the same size whose
+  uncovered corners are black. Boxes are refitted around their turned corners and clipped to the canvas, polygons
+  are clipped keeping the largest piece, masks are resampled nearest-neighbour, and a rotated box or keypoints label
+  that leaves the canvas is dropped whole; polylines and 3D labels are refused. `rotate` is the first lossy
+  augmentation: the variant copies it cuts are counted in new compatibility-report rows marked `augmented_by`, in
+  the export report's `augment_dropped_annotations` / `augment_clipped_annotations` and in a recipe assessment's
+  `augment_dropped_labels` / `augment_clipped_labels`, and an export asks for `allow_lossy` when a turn cut
+  anything. Labels and pixels share one affine helper, `kernel/domain/affine.py`, in a pixel-edge coordinate frame.
+  Every existing recipe keeps its canonical bytes, hash and draws (#1241).
+- **Settings shows the workspace's integrations and job executor, read-only.** Settings gains a Workspace group in
+  its column: **Integrations** (`/settings/integrations`) draws the MLflow tracking status from `GET /settings`
+  (enabled, tracking server as scheme, host and port, experiment, authentication mode, whether a CA bundle and client
+  certificate are configured, whether the client is installed, and the refusal a run would meet), with a note that a
+  change takes a restart and a link to the tracking guide, plus a card that counts model connections and links to
+  Models. **Server** (`/settings/server`) lists the job executor's variables beside their defaults. Neither section
+  accepts a value or shows a secret. `SettingsScreen` now takes `onOpenModels` (and optionally `modelsHref`) from
+  its host (#1286).
+- **The theme moved into Settings, beside two browser resets.** Settings > Appearance (`/settings/appearance`, now
+  the page's first section) offers System, Light and Dark as radio tiles with a small preview of each, and the rail's
+  theme menu is gone. The stored choice (`visionset.prefs.theme`), `startTheme`, `setThemePreference` and the
+  pre-paint script are unchanged, so no choice is lost. Settings > This browser adds **Reset layout**, which returns
+  every panel and sheet to its default width, and **Show again**, which brings back dismissed auto-label offers and
+  the annotator's seen-once hint. Each clears only its own `visionset.prefs.*` keys and says whether there was
+  anything to clear. `SettingsScreen` now takes `theme` and `onThemeChange` from its host (#1285).
+- **The recipe editor reads the augmentation catalog.** The Augment section draws one row per operation `GET
+  /augmentation-operations` lists, and each step's parameters from what its registered version declares (a slider, a
+  field or a switch; an inert parameter is not drawn). With a release and a model, an operation the resolver refuses
+  there stays visible, dimmed, with the resolver's sentence, which a screen reader hears with the row's switch, and the
+  counts beside the draft are the server's recipe assessment for that model rather than fold arithmetic. A step's
+  `version` and `params` survive an edit (#1240, #1277).
+- **The augmentation registry on every surface, and a step's `version` and `params`.** `GET /augmentation-operations`,
+  `visionset recipe operations` and the MCP tool `list_augmentation_operations` publish every registered `(op,
+  version)` with its family, parameters (kind, default, range, inert), modalities, geometries, tasks, semantics, loss,
+  drivers and preview flag, each projected from the kernel registry. The REST recipe body now takes `version` and
+  `params` on an `augment` step, and every surface's recipe read-back carries both, so `recipe show --json` feeds back
+  into `--spec` unchanged. An unregistered version or an undeclared or out-of-range parameter is a 422
+  `VALIDATION_ERROR`. A recipe written before either existed keeps its canonical bytes and `recipe_hash` (#1240).
+- **Assess a draft pre-processing recipe against a release.** `ReleaseService.assess_recipe` answers what a recipe,
+  saved or not, would do to one release for one target or format: the compatibility resolver's verdict for every step
+  over each class, geometry and modality the export would carry, then either the files the export would write
+  (`source_files`, `augmented_files`, each fold's images, and the labels a `fill` or `center_crop` resize cuts away or
+  down) or the refusal an export with `allow_lossy` would raise, as its error code and message. It never raises for
+  the recipe: the refusal is caught from the same transform `check_export` and `export` run, and from the format run
+  into a scratch directory, which is also how the counts equal the export's - both count the images the format reads.
+  Served as `POST /releases/{release_id}/recipe-assessment` (the spec as the body, exactly one of `target` and
+  `format`), the `assess_recipe` MCP tool and `visionset recipe assess`. The resolver's reason codes are published as
+  an open vocabulary, `ReasonCode`. Over twenty thousand assets at eight variants an assessment took about 28 seconds
+  on one desktop core when measured, and a performance test guards against a regression.
+- **Workspace settings, read-only, on every surface.** `GET /settings`, `visionset settings --json` and the MCP tool
+  `get_workspace_settings` publish one object built below the surfaces: the VisionSet version, the MLflow tracking
+  status (enabled, experiment, the tracking server's scheme, host and port, which authentication mode is configured,
+  whether a CA bundle or client certificate is set, whether the client extra is installed, and the refusal a run would
+  meet) and the job executor's values beside their defaults. It never carries a username, password, token, certificate
+  path, or the tracking URI's userinfo, path or query, and with tracking off no `MLFLOW_*` variable is read. The
+  executor's settings object moved from `visionset.server.settings` to `visionset.jobs.settings` so the CLI and MCP can
+  report it (#1280).
+- **A project's description can be edited.** `ProjectService.update` changes the name, the description or both in one
+  unit of work; a blank description clears it. `PATCH /projects/{project_id}` now takes `description` beside `name`
+  (both optional; null leaves a field alone), and `visionset project update PROJECT --description TEXT` and the MCP
+  tool `update_project` change the description (#1280).
+- **The agent plugin starts VisionSet.** `agent-plugins/packages/visionset/runtime/launch.py`, run by both clients as
+  `python3 -I runtime/launch.py`, finds a compatible `visionset` (or builds one), probes it again and checks it is the
+  same file, and runs `visionset mcp` in its own process group, forwarding `SIGINT`, `SIGTERM` and `SIGHUP` to the
+  group and killing the group two seconds later and again once the server exits, so a server that stops on those
+  signals leaves no process behind even when the client signals only the launcher. It never writes to stdout, passes
+  no `--workspace` or `--allow-destructive`, drops interpreter-steering variables and states
+  `VISIONSET_MCP_ALLOW_DESTRUCTIVE=0` and `PYTHONSAFEPATH=1`, so no module planted in the project directory is
+  imported by the server. The server starts in the project directory (`CLAUDE_PROJECT_DIR` or the
+  working directory), never in the plugin's own; under Codex, which names no project, a missing `VISIONSET_WORKSPACE`
+  is reported on stderr. No project is trusted, and `VISIONSET_PLUGIN_EXECUTABLE` is refused unless it is absolute,
+  outside the checkout of both the named project and the starting directory, and a regular executable file. It, every
+  directory above it and every link on the way must be owned by the user or root and carry no POSIX access list; none
+  may be writable by every user or by a group any other account belongs to, except that a directory with the sticky
+  bit (`/tmp`) may be writable by others while its owner is still checked. Refusals are redacted. Windows and Python
+  older than 3.11 are refused. `--prepare`
+  builds the runtime without starting a server. The Codex declaration forwards the variables the plugin reads through
+  `env_vars`. A start waits at most 300 s for another start's build (`LOCK_TIMEOUT`) and gives up, stopping its pip,
+  at a deadline derived from the runtime's own bounds (2010 s); Codex is told to wait 2100 s, derived from the same
+  deadline. `launch.py` is a prelude that parses on any Python 3, so Python 3.4 to 3.10 is refused in one line (3.0 to
+  3.3 stop earlier, at the declarations' `-I` flag), and it finds its siblings through a symbolic link. Claude Code 2.1.332 and Codex CLI 0.172.0 each launched it and
+  listed its tools on Linux (#1259).
+- **The agent plugin can build its own runtime.** When discovery finds no compatible `visionset`,
+  `agent-plugins/packages/visionset/runtime/bootstrap.py` creates a private virtual environment under the plugin's
+  data directory (`VISIONSET_PLUGIN_DATA`, else `CLAUDE_PLUGIN_DATA`, else the user's data directory). It uses a local
+  Python 3.11 or newer and installs the pinned `visionset==VERSION` with that environment's own pip: no `--user`, no
+  upgrade, no extras, no elevation. Only an allow-list of `PIP_*` variables passes through, and a `pip.conf` that
+  would install elsewhere is refused. A cross-process lock is inherited by pip, so an orphaned install keeps it. A
+  double-checked `ready.json` is published only after the console script passes discovery's probes, so simultaneous
+  starts install once. A reused runtime is probed again, and a broken one is superseded by a new generation beside it
+  rather than rebuilt under a running server, up to five per version. A runtime whose data folder moved counts as
+  broken, and one holding a readiness file is never removed. Interrupted setups are recovered only from directories the plugin owns.
+  Failures carry stable codes, a message with index and proxy credentials redacted and a manual `pipx install`
+  command, with one retry for an unreachable index. A Ctrl-C stops the setup's child processes before cleaning up. Stdout is never written, and `VISIONSET_PLUGIN_NO_BOOTSTRAP` turns all of it off. The launcher
+  calls it when discovery finds nothing.
+- **Agent-plugin discovery finds an installed `visionset`.** `agent-plugins/packages/visionset/runtime/discover.py`
+  resolves the `VISIONSET_PLUGIN_EXECUTABLE` override, then user installs (`PATH` outside the project, pipx, uv tool,
+  `pip --user`), then project installs (an active virtual or conda environment, `UV_PROJECT_ENVIRONMENT`, `.venv` and
+  `venv` up to the checkout root), then plugin-cached runtimes. The tier comes from where a candidate was found, so a
+  user install wins even with a project environment first on `PATH`. A candidate must report a version inside the
+  bundle's range and answer `mcp --help`, under bounded argument-list probes; a binary inside a checkout the host has
+  not trusted is never run, an invalid override fails without falling back, and skip reasons are redacted. The
+  launcher calls it.
+- **The agent-plugin tree.** `agent-plugins/packages/visionset/` is one plugin root for Claude Code and Codex. The
+  client manifests, the per-client server declarations and `runtime/bundle.json` are generated from
+  `agent-plugins/metadata.json` and `VERSION` by `agent-plugins/tools/render_manifests.py`, committed, and
+  drift-checked. Manifests carry the frontend packages' semver spelling (`0.0.1-beta.4`), and the compatibility range
+  is exactly the current version. Hand-written schemas under `agent-plugins/schemas/` validate the generated files.
+  No marketplace lists the plugin yet. `bash scripts/check.sh agent-plugins` and the `agent plugins` CI job run the contract tests on a bare Python
+  3.11. The sdist now leaves `agent-plugins/` out, and the wheel never carried it. [An agent plugin wraps the
+  installed CLI](docs/content/architecture/decisions/an-agent-plugin-wraps-the-installed-cli.md) records what an
+  install check of both clients settled.
+- **COCO keypoints and Ultralytics YOLO pose, both directions.** `coco` writes a keypoints class's spec on its
+  category (`keypoints` names, `skeleton` as 1-based pairs; `kp1` to `kpN` for a class without a spec, refused when
+  its labels disagree about the count) and each keypoints label as a row of `x, y, v` triplets with `num_keypoints`,
+  a `bbox` that is the tight extent of the labeled points clamped to the image, and that box's `area`; an unlabeled
+  point is written `0, 0, 0` and a label without visibility writes `2` for every point. Keypoints classes mix freely
+  with the others in one instances file, and the format stays lossless. `ultralytics` derives a `pose` task when the
+  release holds a keypoints label: rows `class cx cy w h` then `x y v` per point, `kpt_shape: [N, 3]` and no
+  `flip_idx`; a box or polygon beside the keypoints, or two keypoint counts, refuses the export with
+  `EXPORT_SOURCE_UNREADABLE` naming the classes. `yolo26`, `yolo12`, `yolo11` and `yolov8` carry keypoints; every
+  other target drops them. On import, a COCO category's keypoints and skeleton become the class's keypoint spec and
+  a row carrying `keypoints` becomes one keypoints label (a `person_keypoints_*` file is read when no instances file
+  is present), and an `ultralytics` dataset with `kpt_shape` reads every row as a keypoints label named `kp1` to
+  `kpN`. Each row's box (and COCO segmentation) is a `geometry` loss and `flip_idx` an `attribute` loss; a
+  malformed or wrong-length row is a `label` loss; a malformed COCO spec, or a `kpt_shape` most rows disagree with,
+  refuses the source. `ImportedClass` gains an optional `keypoints` spec, which a schema the import derives carries
+  (#1159).
+- **2D keypoints: the `keypoints` geometry and the class keypoint spec.** A class may declare `keypoints`, an ordered
+  list of at least one finite `[x, y]` point in asset pixels, with the polyline's optional per-point `visibility`
+  (`0` unlabeled, `1` occluded, `2` visible, strict integers, absent when unknown). Position is the keypoint's
+  identity: nothing sorts, deduplicates, pads or truncates, and two keypoints may share a pixel. A label needs at
+  least one point inside the asset's frame (`ANNOTATION_GEOMETRY_OUT_OF_BOUNDS` otherwise) and is refused on a
+  point-cloud scan. A class declaring `keypoints` may carry a spec, `{names, skeleton}`: ordered, stripped,
+  case-insensitively unique names and undirected skeleton edges as index pairs, validated at publish and pinned
+  with the schema version. With a spec an annotation must carry exactly `len(names)` points, else 422
+  `KEYPOINT_COUNT_MISMATCH`; without one any count of at least one is accepted. Adding a spec or changing the names
+  is destructive for the class's keypoints annotations; removing it or changing only the skeleton is additive.
+  `stretch`, `letterbox`, `hflip` and `rot90` move keypoints and the preview's size cap scales them, keeping order
+  and visibility; `fill` and `center_crop` refuse them. `hflip` mirrors coordinates only and does not swap
+  left- and right-named keypoints. An exporter that does not write keypoints reports them dropped. The SDK, REST
+  and MCP carry them; the annotator draws them read-only and has no tool to place them yet. A release holding a
+  keypoints label or a class with a spec is a version-12 manifest; every other release keeps its version, bytes
+  and hash (#1158).
+- **A versioned augmentation registry and one sampled plan per variant.** `AUGMENT_OPERATIONS` declares, per
+  `(op, version)`, an augmentation's typed parameters with ranges and defaults, the modalities, geometries (read from
+  `AUGMENT_GEOMETRIES`) and trainer tasks it serves, its semantic effect, its loss policy, the built-in drivers that apply
+  it and whether a preview can show it; `hflip`, `brightness_contrast` and `rot90` are registered as version 1.
+  `AugmentStep` gains `version` and `params`, refused when the version is not registered or a parameter is undeclared,
+  mistyped or out of range, and left out of the serialized step at their legacy values, so every stored recipe keeps its
+  canonical bytes, its `recipe_hash` and its variants. `sample_plan` samples a variant's draws once into a frozen
+  `VariantPlan` that the geometry transform and the Pillow driver both read; the legacy operations keep their seed
+  words, and later operations draw from an independent `StepStream` per step. The `PreprocessingDriver` port's `apply`
+  takes an optional `draw`, and a driver without it is still called. Goldens captured before the change hold the hashes,
+  draws, geometry and pixels of 32 legacy recipes byte-identical (#1238).
+- **One augmentation compatibility resolver, shared by pre-flight and export.** `resolve_augmentation` judges every
+  recipe step against every class, geometry and modality the export would carry after the format and target narrow
+  it - train-fold labels for an augmentation, every label for a resize - and answers `supported`, `conditional` or
+  `refused` with closed reason codes (`modality_unsupported`, `geometry_unsupported`, `task_unsupported`,
+  `semantics_unrepresentable`, `driver_unavailable`, `loss_requires_consent`, `requires_split`,
+  `unknown_combination`), collecting every offender. It reads the registry and fails closed: anything not declared
+  supported is refused, text and panoptic labels are gated rows refused for every op, and the target judged is the
+  export's, never the recipe's hint; without a target, or for one with no trainer, the format alone is judged as
+  before. A label is judged by the tasks its geometry feeds, so `hflip` and `rot90` are refused over keypoints a
+  target trains for pose - which now includes the Ultralytics YOLO targets over a release with keypoints, where
+  `hflip` and `rot90` ran before - and every op under a depth-only target. `check_export`, `require_export_consent` and
+  `export` refuse by the same resolution: a missing split, an unmovable geometry, a scan and a missing driver keep
+  their refusals, messages and first offender, and every other reason is the new 409 `AUGMENTATION_INCOMPATIBLE`
+  carrying every refused entry in `detail.offenders`. A cropping resize is `conditional` and still flows through the
+  compatibility report and `allow_lossy`. Pre-flight now takes the installed drivers on every surface, so a missing
+  driver is refused before anything is written. `ReleaseService.recipe_compatibility` returns the resolution, and
+  the matrix in the pre-processing docs is generated from it (#1239).
+- **TensorFlow Object Detection TFRecord import and export as `tfrecord`.** The Object Detection API's `tf.train.Example`
+  dataset schema, not an arbitrary TFRecord, read and written without TensorFlow or protobuf: the record framing with
+  its masked CRC32C and the protobuf wire format are implemented in the format package. The exporter writes a
+  `label_map.pbtxt` with ids `1` upward in class-name order and one uncompressed `<split>.tfrecord` per split, each record
+  a picture's bytes, size, filename, normalized float32 boxes clamped into the picture, class text and id, and the
+  `difficult`, `truncated` and `is_crowd` flags from boolean attributes of those names. The importer also reads
+  GZIP-compressed and sharded record files, resolves each class by its text checked against its id through the label
+  map, and reads a box back exactly when its corners carry at most three decimals of a pixel on a picture up to 16,384
+  pixels. An example with no picture is an `image` loss; masks, keypoints, `area` and other features are reported lost;
+  a wrong feature type, a malformed label map, a class text and id that disagree, an invalid coordinate and corrupt
+  framing refuse the source. Masks and keypoints are deliberately not written. An importer may now also implement the
+  optional `OpensPictures` port, which `ImportService` asks for a picture the source holds inside its files rather than
+  as one, so nothing is unpacked into the source (#1168).
+- **Open Images box CSV import and export as `open-images`.** Only the box annotations of Open Images V4 to V7:
+  `<split>-annotations-bbox.csv` rows of `ImageID`, `LabelName`, normalized `XMin`/`XMax`/`YMin`/`YMax`,
+  `Confidence` and the `IsOccluded`, `IsTruncated`, `IsGroupOf`, `IsDepiction` and `IsInside` flags, beside a
+  `class-descriptions-boxable.csv` and the pictures under `<split>/`. The exporter writes the class name as both
+  `LabelName` and `DisplayName`, the far corner rounded to ten decimals of a pixel before it is normalized, so a stored
+  box reads back exactly, the flags from boolean attributes of those names (`-1` without one), and `val` as
+  `validation`. The importer measures each picture, names each class by its `DisplayName` and reports a MID other than
+  it, a `Source`, extreme-click points and unknown columns as losses, and an `ImageID` with no picture as an `image`
+  loss; a malformed row, an undescribed or doubly-described `LabelName`, two used MIDs sharing a `DisplayName`, an
+  `ImageID` in two splits or matching two pictures, and an unreadable picture refuse it. Masks, relationships and
+  image-level labels are not read (#1169).
+- **Class-directory image classification import and export as `classification-dir`.** A single-label dialect,
+  independent of the multi-label `classification` CSV, whose behaviour is unchanged. The exporter writes
+  `<fold>/<class>/<content-hash>.<ext>`: every tag-capable class is a directory under every fold written, an
+  empty one kept empty, and each picture is written once, its bytes as stored. A picture with several tags is
+  filed under the first by class name and the others are reported dropped; a picture with no tag is left out and
+  counted in the new `untagged_assets` field of the export compatibility report. The format is lossy, so neither
+  happens without consent. Class names that are not one portable directory name (not NFC-normalized, a control
+  character, `/`, `\`, a leading dot, surrounding whitespace) or that collide ignoring case refuse the export.
+  The importer reads `<split>/<class>/<picture>` with splits `train`, `val` (or `valid`, `validation`) and
+  `test`, or a flat `<class>/<picture>` source; the split is not imported. Every class directory is a class,
+  sorted by name, an empty one included. Nested directories, split directories beside others, two directories
+  naming one split, non-NFC or case-colliding class names, the same picture under two classes and links to a
+  directory or out of the source refuse the import; stray pictures and non-pictures in class directories are
+  `image` losses; dot-entries are skipped, a skipped picture or split-level directory being an `image` loss
+  too (#1165).
+- **`single_tag` exporter declaration and `untagged_assets` on the export compatibility report.** A format that
+  writes one classification tag per asset declares `single_tag`; the report then counts each tag beside the one
+  kept as dropped, and each asset with no tag in `untagged_assets`, which also makes the report incompatible and is named in the refusal. The
+  field is carried by the REST, CLI and MCP surfaces and the report written into every export (#1165).
+- **nuScenes instance tokens land as 3D tracks over point-cloud sequences.** A track may now follow a
+  `cuboid_3d` through the scans of a new `point_cloud_sequence` source, which only an import writes, as it
+  writes an image sequence. The `nuscenes` importer turns each scene into one, ordered by its chain of samples
+  (`first_sample_token`, then `sample.next`), with each keyframe at its sample's index in the chain and timed
+  from the chain's first sample, so a sample with no LIDAR_TOP keyframe or no scan on disk is a gap; each box's
+  `instance_token` becomes a track with the token as its `external_id`, and is no longer reported lost. A broken
+  chain is reported and ordered by timestamp instead; a scene with neither keeps its boxes untracked and says so.
+  A repeated scan in a sequence is an occurrence of the first. A release holding a point-cloud sequence lists it in
+  `sources` with `kind` `point_cloud_sequence` at manifest version 11; every other release keeps its version,
+  bytes and hash. `mot` and `cvat-video` report the scans dropped by modality (#1189).
+- **A track keeps one geometry type.** Observing, editing or merging into a mix of geometry types, such as boxes
+  and polygons, is 409 `TRACK_GEOMETRY_MISMATCH`, and an import keeps such a label untracked with an `attribute`
+  loss. A rotated box counts as a box, so a track may still mix the two, and a track that mixed other types before
+  is judged only on a write that adds an observation or changes one's type. A camera-calibrated 3D label on an image and a `polyline_3d` on a scan stay `INVALID_ANNOTATION` (#1189).
+- **Tracks on a scan in the annotation workspace.** A scan of a point-cloud sequence shows its sequence's tracks in the
+  Tracks region, named by source when it sits in more than one, and a selected cuboid can be added to a track, start
+  one, or be removed from one, with the same refusals and reasons as an image's shape. A cuboid row carries the track
+  badge, a step along a track or a press of that badge selects the cuboid it follows once, keeping a selection made
+  first, and a selected polyline is withheld from both writes with the reason. A track write refused
+  `INVALID_ANNOTATION` is said as the track's rule (#1233).
+
+- **Apple Create ML object-detection JSON import and export as `createml`.** Only the object-detection annotation
+  schema: an array of `{"image", "annotations": [{"label", "coordinates": {"x", "y", "width", "height"}}]}` with
+  `x` and `y` the box's centre in pixels. The exporter writes the pictures and one `annotations.json` per folder, under
+  `<fold>/` when the release has a split, converting each top-left box to its centre rounded to ten decimals, so a
+  stored box reads back exactly; everything but boxes, and every attribute, is dropped and reported. The importer
+  reads every such array under the source, measures each picture it names because the file records no size, and
+  refuses an `image` that is absolute, leaves the source or is not there, an unreadable picture, malformed or
+  non-finite coordinates and a width or height that is not positive. An annotation with no label or wholly outside
+  its picture is a `label` loss, unknown keys `attribute` losses and unknown `coordinates` keys `geometry` losses
+  (#1167).
+- **COCO panoptic import and export as `coco-panoptic`.** Independent of the `coco` instances format, and its PNGs
+  are never read as class-index masks. The importer reads `panoptic_<split>.json` under `annotations/` or at the
+  source's top, its RGB segment PNGs (id = R + 256 × G + 65536 × B, `0` void) from the directory named after the
+  JSON, and the pictures from `images/<split>/`, `images/`, `<split>/` or the top, so COCO's own
+  `annotations/panoptic_val2017.json` + `val2017/` layout reads. Each segment becomes one mask of its category,
+  holes kept. A missing, unreadable or non-RGB PNG, an id in `segments_info` the PNG lacks or one in the PNG
+  `segments_info` does not list, a repeated segment, image or category id, and an annotation naming an unlisted
+  image refuse the import by file and id. Void pixels, a PNG not the size of its picture and a segment of an
+  undeclared category are `label` losses; `iscrowd` 1, `isthing` 0, `supercategory`, `color` and other fields
+  with no place in the schema are `attribute` losses. The exporter writes `annotations/panoptic_<fold>.json`, a PNG
+  per picture and the pictures: every class declaring a mask or polygon is a category with `isthing` 1, each mask
+  or polygon (rasterized, declared degraded) is one segment numbered 1 upward per picture with `bbox` and `area`
+  read off its pixels and `iscrowd` 0. Two masks claiming one pixel refuse the export, naming the asset and both
+  annotations (#1164).
+
+- **LabelMe JSON import and export as `labelme`.** The importer reads every JSON object holding `shapes` as one
+  picture's document: a `rectangle` (two opposite corners, either order) as a box and a `polygon` as a polygon, in
+  pixels as written, never rounded or normalized; shape `flags` as boolean attributes and a non-empty `description`
+  as a string attribute. Every other shape type is a `label` loss, never converted, as are degenerate shapes;
+  `group_id`, picture flags and unknown keys are `attribute` losses. `imagePath` is resolved against the document's
+  directory and refused when absolute or leaving the source, including through a link; embedded `imageData` is
+  size-bounded, strictly decoded and checked against `imageWidth` and `imageHeight`, and a picture held only
+  embedded is an `image` loss. Malformed JSON refuses the source by file. The exporter writes each picture with its
+  document beside it, under `<fold>/` when the release has a split, with `version`, `flags`, `imageData` `null` and
+  the picture's size; it opens in LabelMe 7.9.1's own reader (#1166).
+
+- **A format verification matrix.** `src/visionset/formats/verification.json`, a versioned
+  descriptor shipped in the wheel, records for every built-in format and direction its task and
+  dialects, the capability it claims, and the tests that back it, each with its kind (fixture,
+  round trip, or independent reader such as `pycocotools`, `ultralytics` or a test-local parser)
+  and the CI gate it runs under. `visionset format matrix` (text and `--json`, no workspace),
+  `GET /formats/matrix` and the `format_matrix` MCP tool list every installed importer and
+  exporter once per direction with its geometries (supported, degraded, unsupported), lossiness
+  and status: `validated`, `implemented`, or `no_recorded_evidence` for a plugin the descriptor
+  does not cover, such as a third-party one. A generated table in
+  `docs/content/architecture/backend/formats.md` defines the terms. Tests fail when an installed
+  built-in has no entry, an entry names nothing installed, a claim disagrees with the plugin, or a
+  citation names a test that does not exist. `format list`, the export target catalog and the
+  lossy-consent gate are unchanged (#1157).
+- **COCO RLE masks, and semantic segmentation masks as `segmentation-png`, import and export.** The `coco` importer
+  reads an RLE `segmentation` object, compressed string or uncompressed list `counts` with `size` `[height, width]`,
+  as a mask, which must be the image entry's size; a malformed or wrongly sized one is a `label` loss. A polygon of
+  several rings is rasterized part by part at pixel centres and the parts are unioned into one mask, a `geometry`
+  loss; boxes and single-ring polygons read as before. VisionSet has no crowd flag, so a row with `iscrowd` `1` keeps
+  its shape and the flag is an `attribute` loss. The `coco` exporter writes a mask as compressed RLE with its `bbox`
+  and `area` read off its pixels and `iscrowd` `0`, so `coco` now supports `mask` and an export reads back pixel for
+  pixel; `pycocotools` decodes it to the same pixels. `segmentation-png` is a new format of pictures and
+  name-matched class-index PNG masks, read only as a `segmentation.json` descriptor at the top states: `index`
+  encoding (an `L` or `I;16` greyscale PNG whose grey level is the id) or `palette` encoding (a `P` or `RGB` PNG with
+  an explicit colour-to-id map), the class each id names (gaps allowed), background and ignore ids, and the layout,
+  `images/` + `masks/` with optional split directories or Pascal VOC's `JPEGImages/` + `SegmentationClass/`. A source
+  without a descriptor, a PNG mode its encoding does not read, an undeclared id or a colour outside the palette is
+  refused; each class present becomes one mask, ignored pixels and a mask with no picture or of another size are
+  `label` losses, and a picture with no mask is an `image` loss. The exporter writes an `L` PNG per picture (`I;16`
+  past 255 ids), ids `1` upward in schema order with `0` background, and the descriptor: masks are written pixel for
+  pixel, polygons rasterized and reported degraded, boxes dropped; overlapping classes keep the lower id and are
+  listed in the descriptor. COCO panoptic layouts and colour-encoded masks without an explicit palette are not
+  supported (#1163).
+- **Rotated boxes through CVAT XML.** `cvat-images` and `cvat-video` import a `<box>` whose `rotation`, reduced
+  modulo 360 degrees, is not zero as an `obb`: CVAT turns the box before rotation clockwise on screen about its
+  centre, the sense of an `obb`'s angle, so the centre and size come from `xtl`, `ytl`, `xbr` and `ybr` and the angle
+  is `rotation` in radians. A `rotation` that is not a finite number is a `label` loss; a rotated box is no longer
+  one. Both exporters write an `obb` as the box before rotation and its angle as `rotation` in `[0, 360)` degrees,
+  none at angle 0, and declare `obb` supported, so it is no longer reported dropped; a track may mix boxes and
+  rotated boxes. A rotated box reads back within float rounding (`1e-9`). The convention is taken from CVAT's
+  source, not checked against a running CVAT's export (#1209).
+- **The Tracks region shows every sequence a frame sits in.** Identical bytes imported into two sequences are one
+  asset at occurrences of both, and each source keeps its own tracks; the region read only the asset's first source,
+  so the second sequence's tracks never appeared. `GET /projects/{id}/assets/{id}/occurrences`,
+  `visionset track occurrences --asset` and the `list_asset_occurrences` MCP tool list an asset's occurrences in every
+  source, by source registration then position. The annotator lists each source's tracks, under the source's name
+  when there is more than one; starting a track asks which position of which source, adding names a position of the
+  followed track's own source, and the class lock holds across sources (#1193).
+- **Raster masks: the `mask` geometry.** A class may declare `mask`, a binary raster over the whole asset stored
+  inline as COCO compressed run-length encoding: `size` is `[height, width]` and must equal the asset's pixel size,
+  and `counts` is the string over the pixels read column-major, first run background. Each side is 1 to 32768, the
+  area at most 100,000,000 pixels and `counts` at most 1,048,576 characters; malformed or oversized input is
+  refused, and decoding is bounded by the declared size, never by the string. A mask is re-encoded canonically on
+  construction, so equal masks have equal `counts` and a read may spell them differently from the write; an
+  uncompressed run list is not accepted on the wire. One mask is one instance of one class, and the kernel's
+  `split_class_map` and `compose_class_map` convert a class-id map to and from one mask per class present.
+  `rasterize_polygon`, `rasterize_rings` and `trace_mask` convert between polygons and masks. The SDK, REST and MCP
+  carry it; the annotator carries it untouched and does not draw or edit it yet. `hflip` and `rot90` move it
+  exactly; every resize strategy refuses it, and the preview's size cap resamples it nearest-neighbour. No exporter
+  writes a mask: every export reports it dropped. A release holding one is a version-10 manifest; every other
+  release keeps its version, bytes and hash (#1162).
+- **DOTA's `difficult` flag imports as a boolean attribute.** `dota` import carries a row's `0` or `1` as the boolean
+  `difficult` attribute the exporter writes it from, so a DOTA dataset round-trips its flags with no `attribute` loss;
+  a class with a flagged box defines the attribute, a row with no flag carries no value, and any other flag is still
+  an `attribute` loss with the box kept (#1207).
+- **Rotated-box formats: `yolo-obb` and `dota`, import and export.** `yolo-obb` is the Ultralytics OBB layout - the
+  `ultralytics` detection layout and `data.yaml` with rows of a class index and four normalized corners - and `dota`
+  is the DOTA benchmark's `<fold>/images` and `<fold>/labelTxt`, rows of four pixel corners, a category and
+  `difficult`. Both write rotated boxes only: every other geometry is reported dropped, and a rectangular polygon is
+  not converted. Corners are written unclamped and precise enough that a round trip returns every corner within
+  `1e-6` of the box's longest side. On import, any start corner in either direction is the same canonical box. Four
+  corners near a rectangle - every corner within a sixth of the fitted rectangle's shorter side of it, or within one
+  unit of the row's last decimal for a box too small to judge, which takes in DOTA's hand-drawn whole-pixel
+  quadrilaterals (at most 0.131 of the shorter side on Ultralytics' DOTA8) - import as the nearest rectangle and a
+  `geometry` loss; a trapezoid, a skewed parallelogram, a kite, a bow-tie, or corners enclosing no area are a
+  `label` loss. `difficult` is written from a boolean
+  `difficult` attribute. A DOTA row cannot quote
+  a category, so each whitespace run in a class name is written as one hyphen, DOTA's own spelling
+  (`baseball diamond` as `baseball-diamond`), and a re-import names the class with the hyphen; two classes that would
+  share a category refuse the export naming both. `yolo-obb` keeps names unchanged in `data.yaml`. The `ultralytics`
+  formats and targets are unchanged (#1161).
+- **Commands and MCP tools are tracked like the background jobs they mirror.** With tracking on, pre-labeling
+  (`job`, `batch` and `project pre-label`; `pre_label_job`, `pre_label_batch`, `pre_label_project`), `export`
+  (`export_release`), `ingest` and `inference download` (`download_connection_weights`) open the same runs, with the
+  same allowlisted tags, parameters, metrics and release lineage, as the job of the same type, and
+  `visionset.execution_source` is `cli` or `mcp`. Pre-labeling opens one run per job row it writes and carries that
+  row's id; nothing a background job runs opens a second run. A command waits up to 10 seconds at exit for its
+  deliveries and never changes its output or exit code; nothing reaches standard output, the MCP protocol channel,
+  and `MLFLOW_SUPPRESS_PRINTING_URL_TO_STDOUT` is always forced to `true` so MLflow's run links cannot reach it either.
+  With tracking off, nothing is imported or started. See [tracking](docs/content/tracking.md#command-line-and-mcp)
+  (#1177).
+- **A local MLflow server for development, and the adapter tested against a real one.** An optional `mlflow`
+  Compose profile runs a pinned MLflow server on loopback port 5050 (`VISIONSET_MLFLOW_PORT` moves it) with its own
+  `mlflow-data` volume; plain `docker compose up` never starts it and no service depends on it.
+  `docker/compose.mlflow.yaml` installs the `mlflow` extra into the api image and points it at `http://mlflow:5000`.
+  The tracking page now covers turning tracking off, standalone and Compose servers, host, container and remote
+  URIs, and basic, bearer and client-certificate authentication over TLS, and states what leaves VisionSet: no
+  artifacts, ever. A new test runs the adapter and background jobs against that server, directly and behind an
+  authenticating HTTPS proxy with a certificate authority generated per run; CI's `tracking-smoke` job runs it on one
+  Python. See [tracking](docs/content/tracking.md#a-tracking-server-for-development) (#1177).
+- **Export, ingest and weight-download runs carry their own facts, and releases their lineage.** When tracking is
+  on, an export run records its format, target, lossy consent, whether a recipe ran and the recipe's content hash,
+  the files and bytes it wrote and the source and augmented image counts; a succeeded export also records the
+  release it read as an MLflow dataset input, named by release id with the manifest hash as its digest and the label
+  schema version, asset and annotation counts as its profile. An ingest run records its ingest run's own processed,
+  total and failure counters, the assets it put in its batch and how many were new, and the source and batch ids. A
+  weight download records the model id, commit, serving driver and declared family, and its progress as
+  `bytes_done`/`bytes_total` rather than as counts. Each operation's exact allowlist is documented; nothing is
+  uploaded, and no archive, weights, manifest, image, label, path, address, batch name, release tag or connection
+  name is sent. `Tracker` gains `log_inputs`. See
+  [tracking](docs/content/tracking.md#export) (#1176).
+- **A frame says whether its objects can join a track, and why not.** A batch asset declares `observe` wherever it
+  declares `annotate`, except on a `pre_labeled` frame, and `BatchAssetOut.withheld_actions` lists each refusal code
+  with the actions a writable frame withholds - `ASSET_NOT_JUDGED` for `observe` there. The annotator disables *Add
+  selected object* and the new-track `+` on such a frame with that reason instead of waiting for the refusal, which
+  still stands behind it; removing an object from a track needs only `annotate`. Starting a track from an object is
+  one write - `POST /jobs/{job_id}/tracks`, `visionset track start`, the `start_track` tool - judged as an observe
+  is and then against the batch's pinned version, so a refusal leaves no empty track behind (#1194).
+- **An observed object keeps its track's class in the editor.** A batch asset's `observed` names every annotation a
+  track observes, from any source, with the track's class. The reassignment menu, from the row and from the canvas,
+  disables every other class for such an object, naming the track, and their hotkeys do nothing; undo and redo
+  refuse a step off that class, saying why, and because the history is linear a refused step holds back the steps
+  behind it. This source's tracks, once read, are trusted over the declaration for their own tracks. The save refusal (`TRACK_CLASS_MISMATCH`) stays behind a declaration gone stale, and
+  changing a whole track's class stays a track operation (#1195).
+- **Imports carry attribute values and definitions.** An importer may define attributes on a class and give each
+  label values. With no schema, the version an import creates declares the source's definitions; every value is
+  judged against the class it lands under, so a value the class does not declare or does not accept is an
+  `attribute` loss counted per class and attribute name, the label kept, and a label lacking a required attribute is
+  a `label` loss rather than refusing the whole import. A label already on its asset with other values is not
+  updated and is an `attribute` loss. `cvat-images` and `cvat-video` read `<meta>` attribute definitions and
+  per-shape values, so a CVAT export reads back with the same values, options and non-empty defaults (`required` and
+  an empty-string default have no place in CVAT); `coco` reads the values its exporter writes (or the row's own
+  `attributes`), defining each by its first value's type; `openlane-2d` carries a lane's `attribute` 1 to 4 as
+  `position_role`, ignoring only the exporter's own echo of the category. `inspect_import` and
+  `import --dry-run --json` list each class's attribute definitions (#1198).
+- **Background jobs are tracked in MLflow when tracking is on.** Each execution attempt of a background job opens
+  one run, named after the job type and correlated by `visionset.job_id`, `visionset.attempt` and a per-attempt
+  `visionset.execution_id`, so a retry or a re-queued orphan is a run of its own. A succeeded, failed or cancelled job
+  ends its run `FINISHED`, `FAILED` or `KILLED`; a failure records the exception's class and error code, never its
+  message. Every run carries `duration_seconds` (execution only, monotonic) and the job's final counts when it
+  reported them; pre-labeling adds its confidence, replace flag, requested shapes, the answering model's id and
+  revision when it is named as `<id>@<commit>`, and its written, replaced, skipped, discarded and out-of-bounds counts.
+  Values come from an allowlist and are omitted, never zeroed, when unknown. Delivery runs on a thread beside the job,
+  so a tracking server that is slow or down never delays or changes a job; a run left open by a dead worker or a
+  stopped server is failed late on a best-effort basis. `Tracker` gains `running_runs`. See
+  [tracking](docs/content/tracking.md#background-jobs) (#1175).
+- **Manifest version 9: sources' frames, and timing that may be unknown.** A release holding an asset of an
+  image-sequence source lists that source under `sources` with every occurrence whose asset it holds -
+  `position`, `timestamp`, `asset_id`, in position order - so `cvat-video` and `mot` write every held frame of a
+  tracked source, observed or not, and only a position the release holds nothing for is a gap; a CVAT task
+  released whole no longer shifts its frame numbers. A frame occurrence's `timestamp` is now nullable end to end
+  (`ImportedFrame`, `FrameOccurrence` through migration 26, manifest observations, REST, CLI and MCP): the
+  `cvat-video` importer writes `null` where CVAT records no timing instead of `0`, and a `mot` export refuses
+  unknown timing with its own message, apart from timing that is all `0`. Migration 26 keeps every stored value,
+  so a sequence imported from CVAT earlier keeps its `0`. `sources` is omitted when no released asset belongs to an
+  image sequence, so such a release keeps its version and hash (#1199).
+- **Rotated boxes: the `obb` geometry.** A class may declare `obb`, a rectangle turned in the image plane: centre
+  `cx`, `cy`, sides `width`, `height` and the width side's `angle` in radians, y down. Every box is stored in one
+  canonical spelling - `width >= height`, `angle` in `[-pi/2, pi/2)`, a square's in `[-pi/4, pi/4)` - and a zero or
+  negative side or a nonfinite value is refused. The SDK, REST and MCP write it, the annotator draws, moves,
+  resizes and rotates it, and a frame check uses the rectangle itself. `voc`, `darknet` and `yolov5-yaml`
+  write it as its enclosing axis-aligned box, reported degraded; every other format drops it, reported dropped.
+  `letterbox`, `hflip`, `rot90` and `brightness_contrast` move it exactly; `stretch`, `fill` and `center_crop`
+  refuse it. A release holding one is a version-8 manifest; every other release keeps its version and hash
+  (#1160).
+- **Optional MLflow tracking adapter.** `visionset.tracking` adds a neutral `Tracker`, a no-op default and an MLflow
+  implementation that addresses runs by explicit id through `MlflowClient`, installed with
+  `pip install "visionset[mlflow]"` (`mlflow-skinny`). Off unless `VISIONSET_MLFLOW_ENABLED` is true - a
+  `MLFLOW_TRACKING_URI` alone never turns it on - and, when off, the client is not imported and nothing is sent.
+  Enabled with no URI, a URI carrying credentials or a query string, or no client installed is refused as `TRACKING_UNAVAILABLE`; a
+  server that is down is a sanitized warning with bounded timeouts, never a failure. Only the settings cross into a
+  worker. See [tracking](docs/content/tracking.md) (#1174).
+- **Tracks in the annotation workspace.** On a frame of a video or image-sequence source, the side panel gains a
+  Tracks region: the source's tracks with their class and frame count, the followed track's standing in this batch,
+  and `‹` / `›` to its previous and next frame in the job, through the save-first path, passing over - and saying
+  so - frames another job carries. *Add selected object* observes the selected object at this frame, *Remove from
+  track* takes the observation away and keeps the object, and `+` starts a track of the object's class from it. A
+  frame whose bytes repeat at several positions asks which one a write names. Writes save first, are gated on the
+  frame's `annotate` declaration and render the kernel's refusals as prose; an observed object's row carries a
+  track badge, and a pasted copy is on no track. Merging, splitting, a class change and deleting a track stay off
+  the editor (#1180).
+- **Image sequences read as sequences.** An `image_sequence` source has its own icon and reads *Sequence* on its
+  heading and in the Images view's source menu, which groups *Videos*, *Sequences* and *Folders* when a project
+  holds more than one kind (#1188).
+- **Detect all: every instance of a class on one image, and you keep the ones you want.** `POST /inference/detect`
+  asks a `text_detect` connection for one class on one asset - by the class's name unless a `phrase` is sent - and
+  writes nothing. Each candidate carries its own `confidence`, the class it maps to, the model's label and its
+  geometry, highest confidence first, at most 100; regions whose label names no phrase asked, whose shape the class
+  does not admit or the model does not draw, that miss the asset or score under `minimum_confidence` are dropped and
+  counted in `discarded`, never relabeled or redrawn. The editor's suggest bar gains *Detect all*, on Server only;
+  every candidate starts chosen, a click on one or a tick in the `N of M chosen` list leaves it out (drawn dotted
+  and hatched, labelled `left out`), `Accept N` writes only the chosen ones with their own scores in one undo step,
+  and with none chosen Accept is disabled and `↵` writes nothing. A point suggestion still proposes at most one
+  shape (#548).
+- **CVAT XML 1.1, in and out, as two named dialects.** `cvat-images` reads and writes CVAT for images 1.1
+  (`annotations.xml` with `<image>` elements and pictures under `images/`): boxes, polygons, polylines and
+  image-level tags, with label attribute definitions and values written on export. `cvat-video` reads and writes
+  CVAT for video 1.1: each task becomes an image-sequence source over `images/frame_<frame:06d><ext>` and each
+  `<track id>` a track with that id, frames numbered from the task's `start_frame` every `frame_filter` step;
+  `outside="1"` is a gap, interpolation is not expanded (the frames CVAT would draw and the `keyframe="0"` mark are
+  declared losses), and the exporter closes every run of observations with an `outside="1"` keyframe and declares
+  `tracked_only`. Project exports read each subset from `images/<subset>/`, and an empty label is a `label` loss. Points, ellipses, cuboids, masks, skeletons and rotated boxes
+  are `label` losses; attribute values, `occluded`, `z_order`, `group_id` and a non-default `subset` are
+  `attribute` losses. Documents are parsed with the standard library, a `DOCTYPE` or entity declaration is refused,
+  and malformed input is refused by file and line (#1171).
+- **MOTChallenge sequences, in and out.** A `mot` importer reads MOT16/17/20 sequences - every directory with a
+  `seqinfo.ini`, its frames `<imDir>/<frame:06d><imExt>`, `gt/gt.txt` boxes and an optional `gt/labels.txt`
+  class table - as image sequences whose positive ids become tracks scoped to their sequence. A missing frame stays
+  a gap, `conf` `0` rows and box visibility are declared losses, a non-positive id keeps its box untracked, a
+  fractional `conf` becomes the box's confidence, and a malformed row or `seqinfo.ini` refuses the source by file
+  and line. A `mot` exporter writes each source a released track observes as `<source-id>/seqinfo.ini`, `img1/`
+  and `gt/`, frame numbers from positions and ids from the imported ones, and reports every box no track observes
+  dropped through a new optional `tracked_only` exporter declaration. MOTS is not supported until raster masks
+  exist (#1170).
+- **OpenLane track ids import as tracks.** An import may order its images into sequences; each one holding an
+  asset the run creates or labels becomes a new `image_sequence` source with its frame occurrences, and each track
+  id in it a track of that source with the id as `external_id`, written in the import's transaction. The
+  `openlane-2d` importer reads every `segment-*` directory of numbered documents as a sequence ordered by frame
+  timestamp and each lane's `track_id` as its track, so a track id is no longer an `attribute` loss there; one
+  outside a sequence, or that a track cannot hold, still is. The same id in two segments or two imports is two
+  tracks. A track observes 2D labels only, so nuScenes' `instance_token` stays a declared loss. The plan reports
+  `sequences` and `tracks`, the run `source_ids` and `tracks_written` (#1182).
+- **Release manifests carry tracks.** `MANIFEST_VERSION` is 7: a release lists every track observing an
+  annotation it copies - `id`, `source_id`, `label_class`, `external_id` - with only the observations whose
+  asset and annotation it holds, each as `position`, `timestamp`, `asset_id` and `annotation_id`, ordered by
+  position and never by when it was recorded; tracks sort by source, first position and id, so publishing twice
+  still agrees byte for byte. `tracks` is omitted when nothing in the release is observed, so an untracked
+  release keeps the version and the hash it had, and every published manifest reads unchanged (#1181).
+- **Tracks.** A `Track(id, source_id, label_class, external_id?)` follows one object through a video
+  source as a set of observations, each naming a frame occurrence and an existing annotation on that
+  occurrence's asset; `Annotation` gains no field. `TrackService` creates, observes, unobserves,
+  changes a class (rewriting every observed annotation atomically, or refusing), merges, splits and
+  deletes - with or without the annotations - and derives a track's status in a batch from its observed
+  assets' progress, storing none. Every write but creation acts through a job and is refused unless that
+  job may write every observation it touches, so a job holding part of a track cannot restructure the
+  rest. Twelve new error codes; REST routes under `/sources/{id}/tracks`, `/tracks/{id}` and
+  `/jobs/{id}/tracks/{track_id}`, `GET /sources/{id}/occurrences`, a `visionset track` command group and
+  ten MCP tools. Migration 25 creates `track` and `track_observation` (#1179).
+- **Frame occurrences.** A video import's commit writes one `FrameOccurrence` - `(source_id, position,
+  timestamp, asset_id)`, unique on `(source_id, position)` - per committed frame, so two grid positions whose
+  bytes deduplicate to one asset are two occurrences of it, and a second import of one clip keeps its own.
+  Assets, deduplication and batch membership are unchanged. Migration 24 creates the table and backfills each
+  video frame's first-seen position; positions an earlier import deduplicated away were never recorded and are
+  not invented (#1178).
+- **`fill` and `center_crop` resize strategies.** `fill` scales a recipe's images to cover the size and crops the
+  overflow, centred; `center_crop` cuts a centred window at the source's own scale and pads an axis the source is
+  too small to fill. A box or polygon is clipped to the canvas - a polygon cut into pieces keeps its largest -
+  and a label left with under half its area is dropped. Cut-down labels are reported degraded and cut-away ones
+  dropped, in the compatibility report - in rows of their own, marked by the new `cropped_by` field on a class
+  row - and in the export report's `preprocessing` block (`dropped_annotations`, `clipped_annotations`); either
+  needs `allow_lossy`, and the refusal carries the format's and the crop's loss in one report, before anything
+  is written. Both strategies refuse a polyline with `PreprocessingStepUnsupportedGeometry`; `canvas_fit` is the
+  shared arithmetic the geometry transform and the Pillow driver read (#786).
 - **A split recipe can keep a group in one fold.** `SplitRecipe.group_by="group_label"` (REST `split.group_by`,
   CLI `release publish --group-by group_label`, MCP `publish_release`) cuts by the group label an importer wrote on
   each asset instead of by asset, so a group never straddles train, val and test. The fractions then count groups,
@@ -109,6 +653,28 @@ nothing was being distributed. This is the first version that is.
 
 ### Changed
 
+- **A recipe is written on one page, beside what it makes.** The recipe dialog's three steps (*Name and model*,
+  *Resize*, *Augmentation*) with Previous and Next are now one 47.5 rem page: the name and model in a strip, the
+  controls on the left — the fit as cards that draw what they do, the size, one row per augmentation with its switch
+  at the row's end and brightness's amount inside its row, and the variants as a choice of one to eight — and on the
+  right a preview of the release's first training image through the draft (`POST /preprocessing-preview`) with a tab
+  per variant, and the images the recipe writes for that release: every asset once and each training asset once
+  more per variant, read from its folds (`GET /releases/{id}/assignment`). With no release, no split or no picture,
+  the pane draws the fit and says only what is true. Narrower than 40 rem the right pane drops under the controls.
+  The bar is *Cancel* and the save, and Enter in a field saves. The counts are a stopgap until the server assesses
+  a recipe (#1279). No wire change (#1277).
+- **The browser's lossy-export consent counts the assets left out whole.** The sentence above the "Export anyway"
+  tick box was built from the report's `classes` only, so a release whose loss was untagged pictures or a modality
+  the format cannot write named no count. It now adds one sentence per dropped modality, naming it with its asset
+  and annotation counts, and one for `untagged_assets` - *12 assets carry no tag and would be left out.* (#1229).
+- **A repeated frame in an image sequence keeps its labels.** A sequence frame whose bytes repeat an earlier image
+  was already an occurrence of that image's asset, but its labels were dropped as an `image` loss, so a track over
+  static or duplicated frames lost those positions. Its labels now land on the shared asset: each tracked label as
+  an annotation of its own, so the track observes every occurrence, and an untracked one only when the asset does
+  not already carry an equal label. A fully static clip is one asset with one annotation per tracked label per
+  frame. A repeat outside any sequence is still an `image` loss, and re-running the same source still writes
+  nothing. A source imported before this change, whose repeated frames' labels were a consented `image` loss, now
+  has labels its held assets do not carry, so re-running it is refused with `ASSET_NOT_WRITABLE` (#1197).
 - **The annotator returns focus to its view through a handle, not a DOM lookup.** `AnnotatorView` gains `focus()`,
   and `PointCloudCanvas` takes a `viewRef` whose `PointCloudView.focus()` does the same for a scan view; each leaves
   focus alone when it is already inside the view. The object panel, the frame gallery and the suggest bar call an
@@ -185,6 +751,44 @@ nothing was being distributed. This is the first version that is.
 
 ### Fixed
 
+- **`dota` keeps small hand-drawn boxes on whole pixels.** A row spelling `76.0` was read as precise to a tenth, so a
+  box too small to judge by shape could stray 0.1 pixels from its nearest rectangle, and 5.90% of DOTA v1.5's train
+  and val rows were refused, most of them vehicles under 8 pixels. `dota` now reads the precision from significant
+  digits, and both `dota` and `yolo-obb` keep a small box whose corners lie within two units of that precision per
+  axis, up from one; on DOTA v1.5 that refuses 0.44%. Every kept fit is still a `geometry` loss, and the sixth-of-the-
+  shorter-side test is unchanged (#1208).
+- **The recipe dialog fits its controls at every width.** The steps were a fixed 22 rem, so on a phone the
+  *Fit* options *Letterbox* and *Original* were clipped, the common sizes were squeezed into 42 px cells at the
+  small type size, and the *Resize* drawing's card ran 8 px past the dialog's edge. The dialog is never wider than
+  the window less 2 rem, no option is narrower than its label, and nothing runs past the dialog's edge; Crop is
+  drawn clearly larger than Fill, so the two fits read apart. A Chromium check in `frontend/app/e2e/dataset.spec.ts`
+  now holds this at 1440 and 390 px, with every augmentation on: no element past the dialog's right edge, no toggle
+  option whose label overflows it, and every augmentation switch on one right edge (#1277).
+- **A mask is decoded once per write and not again on read.** Writing a `mask` annotation decoded its counts about
+  six times, plus once more for every mask already on the asset; reading one back decoded it twice. A write now
+  decodes the new mask once, and a mask read back from the workspace store is trusted as the canonical form the
+  write stored. What is accepted and refused, and the wire form, are unchanged (#1214).
+- **A YOLO-family export of a release holding only point-cloud scans no longer stops with an `IndexError`.**
+  With every asset dropped by modality, `darknet`, `ultralytics`, `yolo-obb` and `yolov5-yaml` read the first of no
+  folds while naming the `train` split. They now write nothing and the export report carries the dropped-modality row,
+  as `mot` and `cvat-video` do (#1232).
+- **A replacing pre-label run no longer deletes labels another open batch confirmed.** A frame may sit in several
+  open batches at once, and a run with `replace_model_labels` in one of them deleted the labels a person had just
+  confirmed in another, which then completed and promoted labels nobody judged. The run now passes over, and
+  `enter_unreviewed` refuses, a frame a person moved to `annotated`, `review_pending` or `accepted` in any other
+  batch, open or completed; a state seeded at approval counts only once its batch completes. The job's own earlier
+  model labels stay replaceable only when they were written after every such confirmation, so labels another batch
+  confirmed after this job wrote them are protected too. Reading the confirmations is now one query over the
+  superseded frames instead of a walk through every batch holding them (#1212).
+- **A replacing pre-label run no longer deletes labels a completed batch confirmed.** A frame settled `annotated`
+  or `accepted` in a completed batch, promoted or not, reopens `pre_labeled` in a later batch because its labels
+  are all a model's; a run with `replace_model_labels` now passes it over and `enter_unreviewed` refuses it, as both
+  already did for a frame in the dataset, so those labels and the track observations on them survive; the entry
+  above extends this to batches still open and narrows when the same job's own earlier labels stay replaceable.
+  The run outcome, `pre_label_run`, the CLI summary, the MCP outcome and the MLflow metrics carry a new
+  `assets_protected` count, and the Pre-label dialog reports it (#1211).
+- **A suggestion answer that arrives after Escape or a class change no longer repaints the discarded preview**,
+  and `↵` pressed while a suggestion is still being asked no longer moves to the next frame.
 - **A scan's annotation page carries no 2D chrome and says "scan" throughout.** The 2D tool bar, the empty tool
   rail and the 2D canvas hint are gone on a scan, and Keyboard shortcuts (and `?` from the scan view) open a list
   read from the scan editor's own key table instead of the 2D sheet. The island, the job's progress, the review

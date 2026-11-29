@@ -44,14 +44,18 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
 from visionset.kernel import (
+    AnnotationAlreadyObserved,
     AnnotationGeometryOutOfBounds,
+    AnnotationNotAtOccurrence,
     AnnotationNotFound,
     AnnotationNotFromModel,
     AssetNotFound,
     AssetNotInBatch,
     AssetNotInDataset,
     AssetNotInJob,
+    AssetNotJudged,
     AssetNotWritable,
+    AugmentationIncompatible,
     AugmentationRequiresSplit,
     BackgroundJobNotFound,
     BatchImmutable,
@@ -77,10 +81,13 @@ from visionset.kernel import (
     ExportDestinationNotEmpty,
     ExportDestinationRefused,
     ExportFormatNotFound,
+    ExportReportUnreadable,
+    ExportReportVersionUnsupported,
     ExportSourceUnreadable,
     ExportTargetConflict,
     ExportTargetNotFound,
     FrameContentConflict,
+    FrameOccurrenceNotFound,
     FrameOrdinalOutOfRange,
     FrameTimestampOffGrid,
     GeometryNotProduced,
@@ -109,6 +116,7 @@ from visionset.kernel import (
     JobFinished,
     JobNotComplete,
     JobNotFound,
+    KeypointCountMismatch,
     LabelClassNotInSchema,
     LocalInferenceUnavailable,
     LossyExportNotConsented,
@@ -117,6 +125,8 @@ from visionset.kernel import (
     ModelNotFound,
     NoSplitRecipe,
     NotAWorkspace,
+    ObservationNotFound,
+    OccurrenceAlreadyObserved,
     PreprocessingDriverNotFound,
     PreprocessingRecipeNameTaken,
     PreprocessingRecipeNotFound,
@@ -133,11 +143,20 @@ from visionset.kernel import (
     SchemaNotFound,
     SchemaVersionConflict,
     SourceNotFound,
+    SourceNotSequence,
     StaleWrite,
     ThumbnailNotCached,
     TokenNameTaken,
     TokenNotFound,
     TooManyOpenVideoImports,
+    TrackClassMismatch,
+    TrackExternalIdTaken,
+    TrackGeometryMismatch,
+    TrackingUnavailable,
+    TrackMergeWithItself,
+    TrackNotFound,
+    TrackSourceMismatch,
+    TrackSplitEmpty,
     UnknownAttribute,
     UnknownJobType,
     UnserializableManifest,
@@ -245,6 +264,9 @@ _HTTP: Final[dict[type[VisionSetError], _Http]] = {
     BackgroundJobNotFound: _Http(404),
     AssetNotFound: _Http(404),
     SourceNotFound: _Http(404),
+    TrackNotFound: _Http(404),
+    FrameOccurrenceNotFound: _Http(404),
+    ObservationNotFound: _Http(404),
     DatasetNotFound: _Http(404),
     AnnotationNotFound: _Http(404),
     ReleaseNotFound: _Http(404),
@@ -374,6 +396,9 @@ _HTTP: Final[dict[type[VisionSetError], _Http]] = {
     # the point: it names the asset, and the remedy is `GET /releases/{id}/verify`
     # followed by restoring the blob.
     ExportSourceUnreadable: _Http(409),
+    # No route reads a report today; a caller-supplied document is the request.
+    ExportReportUnreadable: _Http(422),
+    ExportReportVersionUnsupported: _Http(422),
     # A route never names the directory; the export job writes under the
     # workspace's own `exports/`, so these reach a client only as a failed job.
     ExportDestinationNotEmpty: _Http(409),
@@ -421,9 +446,22 @@ _HTTP: Final[dict[type[VisionSetError], _Http]] = {
     # by the release's content — without the consent flag, because a label that
     # cannot follow its image is never something to consent to.
     PreprocessingStepUnsupportedGeometry: _Http(409),
+    # The compatibility resolver's refusal beside it, for a step the target's
+    # task cannot use. The same reading: a well-formed request
+    # refused by what the release carries, and no consent makes it run.
+    AugmentationIncompatible: _Http(409),
     # Change-the-state-and-resubmit: delete the 3D labels, or give their assets
     # a calibration of their own, and the identical clear succeeds.
     CalibrationInUse: _Http(409),
+    # A track's observations are its state: unobserve, split or edit the
+    # annotation's class, and the identical request succeeds.
+    TrackExternalIdTaken: _Http(409),
+    TrackClassMismatch: _Http(409),
+    TrackGeometryMismatch: _Http(409),
+    OccurrenceAlreadyObserved: _Http(409),
+    AnnotationAlreadyObserved: _Http(409),
+    AssetNotJudged: _Http(409),
+    TrackSplitEmpty: _Http(409),
     # AUGMENTATION_REQUIRES_SPLIT's reading: set a calibration on the asset or
     # its source and the identical write or publish succeeds.
     CalibrationMissing: _Http(409),
@@ -436,6 +474,7 @@ _HTTP: Final[dict[type[VisionSetError], _Http]] = {
     InvalidAnnotation: _Http(422),
     LabelClassNotInSchema: _Http(422),
     DisallowedGeometry: _Http(422),
+    KeypointCountMismatch: _Http(422),
     AnnotationGeometryOutOfBounds: _Http(422),
     # 422 like its five siblings, not 409, and the split is the one this table is
     # built on. A 409 says "the resource's state refuses this; change the state
@@ -482,6 +521,12 @@ _HTTP: Final[dict[type[VisionSetError], _Http]] = {
     # The resolution is a field of the payload, and the asset's size is fixed by
     # its bytes, so no state change makes the same calibration fit.
     CalibrationResolutionMismatch: _Http(422),
+    # A source's kind and an occurrence's asset are fixed, so no state change
+    # makes the same track request fit.
+    SourceNotSequence: _Http(422),
+    TrackSourceMismatch: _Http(422),
+    AnnotationNotAtOccurrence: _Http(422),
+    TrackMergeWithItself: _Http(422),
     # --- 502: the other end did not answer the contract ---------------------
     # The first 502 in this table, and the only honest status for it: the
     # request was fine and this program is fine; the upstream an `http`
@@ -521,6 +566,10 @@ _HTTP: Final[dict[type[VisionSetError], _Http]] = {
     # exact `pip install`, which *is* the remedy — nobody can reconstruct it
     # from "unavailable".
     LocalInferenceUnavailable: _Http(500, expose_message=True),
+    # Tracking enabled on an installation that cannot carry it out. Exposed on
+    # LOCAL_INFERENCE_UNAVAILABLE's licence: the message names the variable to set
+    # or the extra to install, and it never carries the configured URI.
+    TrackingUnavailable: _Http(500, expose_message=True),
     # The reference is wrong, not the machine: a mistyped id, a revision that does
     # not resolve, or a private repository. A 422 because the model named in the
     # request (or the connection) is what is invalid. A 4xx publishes its message,

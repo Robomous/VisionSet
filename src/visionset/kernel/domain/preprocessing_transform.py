@@ -4,8 +4,9 @@
 The kernel owns every coordinate an export writes: the pixel driver moves
 bytes, this module moves annotations, and the two agree because both read the
 same arithmetic — :func:`letterbox_fit` is the single spelling of where
-letterboxed content lands, and the per-variant draws come from
-:mod:`visionset.kernel.domain.preprocessing`. :func:`transform_manifest`
+letterboxed content lands, and each variant's draws are one
+:class:`~visionset.kernel.domain.preprocessing_plan.VariantPlan`, the value
+the pixel driver reads too. :func:`transform_manifest`
 produces a :class:`TransformedView`: one entry per file the export will write,
 with the transformed size, the transformed labels, and where the bytes come
 from. It is a view over the manifest, never a manifest — the manifest's shape
@@ -15,11 +16,13 @@ is a hash-pinned contract and this document is derived and transient.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Final, Literal, assert_never
+from math import pi, radians
+from typing import Final, Literal, NamedTuple, assert_never
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from visionset.kernel.domain.affine import Affine, rotation_about_centre
 from visionset.kernel.domain.annotation import Provenance
 from visionset.kernel.domain.calibration import geometry_needs_calibration
 from visionset.kernel.domain.export_target import ResizeStrategy
@@ -28,26 +31,48 @@ from visionset.kernel.domain.geometry import (
     ClassificationGeometry,
     Cuboid3DGeometry,
     Geometry,
+    KeypointsGeometry,
+    MaskGeometry,
+    ObbGeometry,
     PolygonGeometry,
     Polyline3DGeometry,
     PolylineGeometry,
+    VertexVisibility,
+    mask_area,
+    obb_corners,
 )
 from visionset.kernel.domain.preprocessing import (
-    SHOWCASE_SEED,
+    CROPPING_STRATEGIES,
     THREE_D,
     AugmentOp,
     AugmentStep,
     RecipeSpec,
     ResizeStep,
     recipe_hash,
-    rot90_quarter_turns,
-    variant_seed,
+)
+from visionset.kernel.domain.preprocessing_plan import (
+    BrightnessContrastDraw,
+    HflipDraw,
+    Rot90Draw,
+    RotateDraw,
+    VariantPlan,
+    VflipDraw,
+    sample_plan,
+)
+from visionset.kernel.domain.raster_mask import (
+    mask_centres_carried,
+    mask_flipped_vertically,
+    mask_mirrored,
+    mask_resampled,
+    mask_rotated_once,
+    mask_transformed,
 )
 from visionset.kernel.domain.release import (
     Manifest,
     ManifestAnnotation,
     ManifestAsset,
     SplitAssignment,
+    manifest_within,
 )
 from visionset.kernel.domain.schema import AttributeValue, GeometryType
 from visionset.kernel.errors import (
@@ -70,14 +95,34 @@ VARIANT_MARKER: Final = "-aug"
 VARIANT_ID_NAMESPACE: Final = uuid5(NAMESPACE_URL, "visionset:preprocessing:variant")
 
 
-class LetterboxFit(BaseModel):
-    """Where letterboxed content lands on the padded canvas.
+#: The share of a label's area a crop must leave for the label to be kept.
+#: Measured against the label as scaled onto the canvas, before the crop;
+#: below it the label is dropped rather than written as a sliver. A ``rotate``
+#: keeps a label by the same share, measured against the turned label.
+CROP_KEEP_FRACTION: Final = 0.5
 
-    The reference arithmetic for both sides of the export seam: the geometry
-    transform reads it to place annotations and the pixel driver reads the
-    same values to place pixels, so neither can be half a pixel off the other.
-    ``scale`` is ``min(W'/W, H'/H)``; the content is ``round(W·scale)`` by
-    ``round(H·scale)``; each offset is the integer-floored half of the margin.
+# Below this many square pixels a clipped polygon piece is a line or a point.
+_DEGENERATE_AREA: Final = 1e-9
+
+# A coordinate this close to a crop edge is on it, so float noise from the
+# scale never marks an untouched label as clipped.
+_EDGE_TOLERANCE: Final = 1e-9
+
+Point = tuple[float, float]
+
+
+class CanvasFit(BaseModel):
+    """Where uniformly scaled content lands on a fixed-size canvas.
+
+    The reference arithmetic for both sides of the export seam, for every
+    strategy that keeps the aspect ratio: the geometry transform reads it to
+    place annotations and the pixel driver reads the same values to place
+    pixels, so neither can be half a pixel off the other. ``scale`` is
+    ``min(W'/W, H'/H)`` for ``letterbox``, ``max(W'/W, H'/H)`` for ``fill`` and
+    ``1`` for ``center_crop``; the content is ``round(W·scale)`` by
+    ``round(H·scale)``; each offset is the integer-floored half of
+    ``target − content``. An offset is negative where the content overflows
+    the canvas, and what lies outside the canvas is cropped away.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -85,23 +130,58 @@ class LetterboxFit(BaseModel):
     scale: float = Field(gt=0.0)
     content_width: int = Field(ge=0)
     content_height: int = Field(ge=0)
-    offset_x: int = Field(ge=0)
-    offset_y: int = Field(ge=0)
+    offset_x: int
+    offset_y: int
 
 
-def letterbox_fit(
-    width: int, height: int, *, target_width: int, target_height: int
-) -> LetterboxFit:
-    """Fit ``width × height`` content onto a ``target`` canvas, aspect kept."""
-    scale = min(target_width / width, target_height / height)
+LetterboxFit = CanvasFit
+"""The name :func:`letterbox_fit` answered with before ``fill`` and ``center_crop``."""
+
+
+def canvas_fit(
+    width: int,
+    height: int,
+    *,
+    strategy: ResizeStrategy,
+    target_width: int,
+    target_height: int,
+) -> CanvasFit:
+    """Place ``width × height`` content on a ``target`` canvas by one strategy.
+
+    Raises:
+        ValueError: ``stretch``, which scales each axis on its own and so has
+            no single fit.
+    """
+    match strategy:
+        case ResizeStrategy.LETTERBOX:
+            scale = min(target_width / width, target_height / height)
+        case ResizeStrategy.FILL:
+            scale = max(target_width / width, target_height / height)
+        case ResizeStrategy.CENTER_CROP:
+            scale = 1.0
+        case ResizeStrategy.STRETCH:
+            raise ValueError("stretch scales each axis on its own and has no canvas fit")
+        case _:
+            assert_never(strategy)
     content_width = round(width * scale)
     content_height = round(height * scale)
-    return LetterboxFit(
+    return CanvasFit(
         scale=scale,
         content_width=content_width,
         content_height=content_height,
         offset_x=(target_width - content_width) // 2,
         offset_y=(target_height - content_height) // 2,
+    )
+
+
+def letterbox_fit(width: int, height: int, *, target_width: int, target_height: int) -> CanvasFit:
+    """Fit ``width × height`` content onto a ``target`` canvas, aspect kept."""
+    return canvas_fit(
+        width,
+        height,
+        strategy=ResizeStrategy.LETTERBOX,
+        target_width=target_width,
+        target_height=target_height,
     )
 
 
@@ -127,6 +207,25 @@ class TransformedAnnotation(BaseModel):
     confidence: float | None = Field(default=None, ge=0.0, le=1.0)
 
 
+class AugmentLoss(BaseModel):
+    """One label a lossy augmentation cut away (``dropped``) or cut down and kept, on one variant.
+
+    ``annotation_id`` is the manifest annotation the variant's copy came from
+    and ``op`` the step that cut it. A copy cut down by one step and cut away by
+    a later one is recorded once, as dropped by the later step.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    annotation_id: UUID
+    op: AugmentOp
+    dropped: bool
+
+
+def _empty(value: tuple[AugmentLoss, ...]) -> bool:
+    return not value
+
+
 class TransformedFile(BaseModel):
     """One image an export will write, and everything to write on and about it.
 
@@ -135,6 +234,14 @@ class TransformedFile(BaseModel):
     from. ``variant`` 0 is the base image; augmented variants count from 1.
     ``width`` and ``height`` are the transformed size — ``None`` only where
     the manifest never recorded a size and no resize step decides one.
+
+    ``dropped`` names the manifest annotations a cropping resize cut away —
+    nothing, or less than :data:`CROP_KEEP_FRACTION` of the label, was left on
+    the canvas — and ``clipped`` the ones it cut down and kept; a dropped
+    label is absent from ``annotations``. Every variant of an image repeats
+    its base image's two. ``augment_losses`` is what a lossy augmentation cut
+    from this variant alone, beyond the resize; it is left out of the
+    serialized file while empty.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -146,6 +253,9 @@ class TransformedFile(BaseModel):
     width: int | None
     height: int | None
     annotations: tuple[TransformedAnnotation, ...] = ()
+    dropped: tuple[UUID, ...] = ()
+    clipped: tuple[UUID, ...] = ()
+    augment_losses: tuple[AugmentLoss, ...] = Field(default=(), exclude_if=_empty)
 
 
 class TransformedView(BaseModel):
@@ -169,6 +279,26 @@ class TransformedView(BaseModel):
     def augmented_file_count(self) -> int:
         """How many augmented variants the export writes, across all assets."""
         return sum(1 for file in self.files if file.variant > 0)
+
+    @property
+    def dropped_count(self) -> int:
+        """How many of the release's own labels a cropping resize cut away."""
+        return sum(len(file.dropped) for file in self.files if file.variant == 0)
+
+    @property
+    def clipped_count(self) -> int:
+        """How many of the release's own labels a cropping resize cut down and kept."""
+        return sum(len(file.clipped) for file in self.files if file.variant == 0)
+
+    @property
+    def augment_dropped_count(self) -> int:
+        """How many variant copies of labels a lossy augmentation cut away, across all variants."""
+        return sum(loss.dropped for file in self.files for loss in file.augment_losses)
+
+    @property
+    def augment_clipped_count(self) -> int:
+        """How many variant copies of labels a lossy augmentation cut down and kept."""
+        return sum(not loss.dropped for file in self.files for loss in file.augment_losses)
 
 
 class PreprocessingPreview(BaseModel):
@@ -214,7 +344,8 @@ def transform_manifest(
     that augments requires ``folds``. Base images are emitted for every asset
     whatever its fold, resized when the spec says so.
 
-    ``showcase`` replaces every variant's seed with :data:`SHOWCASE_SEED`, so
+    Each variant's draws are its :func:`sample_plan`, the same value the pixel
+    driver reads. ``showcase`` samples every plan from :data:`SHOWCASE_SEED`, so
     each augmentation lands at its declared strength rather than one draw of
     it — a preview's way of showing what a step does. An export never sets it.
 
@@ -246,8 +377,14 @@ def transform_manifest(
         if fold != "train":
             continue
         for k in range(1, spec.variants_per_asset + 1):
-            seed = SHOWCASE_SEED if showcase else variant_seed(spec_hash, asset.content_hash, k)
-            files.append(_variant_file(asset, resize, augments, variant=k, seed=seed))
+            plan = sample_plan(
+                spec,
+                content_hash=asset.content_hash,
+                variant=k,
+                showcase=showcase,
+                spec_hash=spec_hash,
+            )
+            files.append(_variant_file(asset, resize, augments, plan))
     return TransformedView(files=tuple(files))
 
 
@@ -264,24 +401,38 @@ def _fold_of(folds: SplitAssignment | None) -> dict[UUID, Fold]:
     return by_asset
 
 
+class _Placed(NamedTuple):
+    labels: list[tuple[ManifestAnnotation, Geometry]]
+    width: int | None
+    height: int | None
+    dropped: tuple[UUID, ...] = ()
+    clipped: tuple[UUID, ...] = ()
+
+
+def _placed(asset: ManifestAsset, resize: ResizeStep | None) -> _Placed:
+    labels = [(annotation, annotation.geometry) for annotation in asset.annotations]
+    if resize is None:
+        return _Placed(labels, asset.width, asset.height)
+    return _resized(asset, resize, labels)
+
+
 def _base_file(
     asset: ManifestAsset, resize: ResizeStep | None, fold: Fold | None
 ) -> TransformedFile:
-    geometries = [annotation.geometry for annotation in asset.annotations]
-    width, height = asset.width, asset.height
-    if resize is not None:
-        geometries, width, height = _resized(asset, resize, geometries)
+    placed = _placed(asset, resize)
     return TransformedFile(
         asset_id=asset.asset_id,
         content_hash=asset.content_hash,
         variant=0,
         fold=fold,
-        width=width,
-        height=height,
+        width=placed.width,
+        height=placed.height,
         annotations=tuple(
             _copied(annotation, geometry, str(annotation.id))
-            for annotation, geometry in zip(asset.annotations, geometries, strict=True)
+            for annotation, geometry in placed.labels
         ),
+        dropped=placed.dropped,
+        clipped=placed.clipped,
     )
 
 
@@ -289,26 +440,45 @@ def _variant_file(
     asset: ManifestAsset,
     resize: ResizeStep | None,
     augments: tuple[AugmentStep, ...],
-    *,
-    variant: int,
-    seed: bytes,
+    plan: VariantPlan,
 ) -> TransformedFile:
-    geometries = [annotation.geometry for annotation in asset.annotations]
-    width, height = asset.width, asset.height
-    if resize is not None:
-        geometries, width, height = _resized(asset, resize, geometries)
+    variant = plan.variant
+    placed = _placed(asset, resize)
+    labels = list(placed.labels)
+    width, height = placed.width, placed.height
+    losses: dict[UUID, AugmentLoss] = {}
     for step in augments:
+        geometries = [geometry for _, geometry in labels]
         _refuse_unsupported(asset, step, geometries)
-        if step.op is AugmentOp.HFLIP:
-            if _any_coordinates(geometries):
-                mirror_width = float(_known_width(width, asset, step.name))
-                geometries = [_mirrored(geometry, mirror_width) for geometry in geometries]
-        elif step.op is AugmentOp.ROT90:
-            for _ in range(rot90_quarter_turns(seed)):
-                if _any_coordinates(geometries):
-                    turn_width = float(_known_width(width, asset, step.name))
-                    geometries = [_rotated_once(geometry, turn_width) for geometry in geometries]
-                width, height = height, width
+        moves = _any_coordinates(geometries)
+        match plan.draw_for(step):
+            case HflipDraw():
+                if moves:
+                    mirror_width = float(_known_width(width, asset, step.name))
+                    labels = [(one, _mirrored(geometry, mirror_width)) for one, geometry in labels]
+            case VflipDraw():
+                if moves:
+                    flip_height = float(_known_size(width, height, asset, step.name)[1])
+                    labels = [
+                        (one, _flipped_vertically(geometry, flip_height))
+                        for one, geometry in labels
+                    ]
+            case Rot90Draw(quarter_turns=turns):
+                for _ in range(turns):
+                    if moves:
+                        turn_width = float(_known_width(width, asset, step.name))
+                        labels = [
+                            (one, _rotated_once(geometry, turn_width)) for one, geometry in labels
+                        ]
+                    width, height = height, width
+            case RotateDraw(degrees=degrees):
+                if moves:
+                    width, height = _known_size(width, height, asset, step.name)
+                    labels = _turned_labels(labels, step.op, degrees, width, height, losses=losses)
+            case BrightnessContrastDraw():
+                pass
+            case unreachable:
+                assert_never(unreachable)
     return TransformedFile(
         asset_id=asset.asset_id,
         content_hash=asset.content_hash,
@@ -318,34 +488,75 @@ def _variant_file(
         height=height,
         annotations=tuple(
             _copied(annotation, geometry, f"{annotation.id}-aug{variant}")
-            for annotation, geometry in zip(asset.annotations, geometries, strict=True)
+            for annotation, geometry in labels
         ),
+        dropped=placed.dropped,
+        clipped=placed.clipped,
+        augment_losses=tuple(losses.values()),
     )
 
 
+def _turned_labels(
+    labels: list[tuple[ManifestAnnotation, Geometry]],
+    op: AugmentOp,
+    degrees: float,
+    width: int,
+    height: int,
+    *,
+    losses: dict[UUID, AugmentLoss],
+) -> list[tuple[ManifestAnnotation, Geometry]]:
+    turn = rotation_about_centre(width, height, degrees)
+    kept: list[tuple[ManifestAnnotation, Geometry]] = []
+    for annotation, geometry in labels:
+        turned, cut = _turned(geometry, turn, degrees, float(width), float(height))
+        if turned is None:
+            losses[annotation.id] = AugmentLoss(annotation_id=annotation.id, op=op, dropped=True)
+            continue
+        if cut and annotation.id not in losses:
+            losses[annotation.id] = AugmentLoss(annotation_id=annotation.id, op=op, dropped=False)
+        kept.append((annotation, turned))
+    return kept
+
+
 def _resized(
-    asset: ManifestAsset, step: ResizeStep, geometries: list[Geometry]
-) -> tuple[list[Geometry], int, int]:
-    _refuse_unsupported(asset, step, geometries)
-    if _any_coordinates(geometries):
-        source_width, source_height = _dimensions(asset, step.kind)
-        if step.strategy is ResizeStrategy.STRETCH:
-            scale_x = step.width / source_width
-            scale_y = step.height / source_height
-            offset_x = offset_y = 0.0
-        else:
-            fit = letterbox_fit(
-                source_width,
-                source_height,
-                target_width=step.width,
-                target_height=step.height,
-            )
-            scale_x = scale_y = fit.scale
-            offset_x, offset_y = float(fit.offset_x), float(fit.offset_y)
-        geometries = [
-            _scaled(geometry, scale_x, scale_y, offset_x, offset_y) for geometry in geometries
-        ]
-    return geometries, step.width, step.height
+    asset: ManifestAsset, step: ResizeStep, labels: list[tuple[ManifestAnnotation, Geometry]]
+) -> _Placed:
+    _refuse_unsupported(asset, step, [geometry for _, geometry in labels])
+    if not _any_coordinates([geometry for _, geometry in labels]):
+        return _Placed(labels, step.width, step.height)
+    source_width, source_height = _dimensions(asset, step.kind)
+    if step.strategy is ResizeStrategy.STRETCH:
+        scale_x = step.width / source_width
+        scale_y = step.height / source_height
+        offset_x = offset_y = 0.0
+    else:
+        fit = canvas_fit(
+            source_width,
+            source_height,
+            strategy=step.strategy,
+            target_width=step.width,
+            target_height=step.height,
+        )
+        scale_x = scale_y = fit.scale
+        offset_x, offset_y = float(fit.offset_x), float(fit.offset_y)
+    moved = [
+        (annotation, _scaled(geometry, scale_x, scale_y, offset_x, offset_y))
+        for annotation, geometry in labels
+    ]
+    if step.strategy not in CROPPING_STRATEGIES:
+        return _Placed(moved, step.width, step.height)
+    kept: list[tuple[ManifestAnnotation, Geometry]] = []
+    dropped: list[UUID] = []
+    clipped: list[UUID] = []
+    for annotation, geometry in moved:
+        cut, was_clipped = _cropped(geometry, float(step.width), float(step.height))
+        if cut is None:
+            dropped.append(annotation.id)
+            continue
+        if was_clipped:
+            clipped.append(annotation.id)
+        kept.append((annotation, cut))
+    return _Placed(kept, step.width, step.height, tuple(dropped), tuple(clipped))
 
 
 def _copied(
@@ -394,6 +605,14 @@ def _known_width(width: int | None, asset: ManifestAsset, step: str) -> int:
     return width
 
 
+def _known_size(
+    width: int | None, height: int | None, asset: ManifestAsset, step: str
+) -> tuple[int, int]:
+    if width is None or height is None:
+        return _dimensions(asset, step)
+    return width, height
+
+
 def _any_coordinates(geometries: Sequence[Geometry]) -> bool:
     return any(not isinstance(geometry, ClassificationGeometry) for geometry in geometries)
 
@@ -411,20 +630,242 @@ def _scaled(
                 width=geometry.width * scale_x,
                 height=geometry.height * scale_y,
             )
+        case ObbGeometry():
+            if scale_x != scale_y:
+                raise AssertionError("no step scales a rotated box's axes apart")
+            return ObbGeometry(
+                cx=geometry.cx * scale_x + offset_x,
+                cy=geometry.cy * scale_y + offset_y,
+                width=geometry.width * scale_x,
+                height=geometry.height * scale_x,
+                angle=geometry.angle,
+            )
         case PolygonGeometry():
             return PolygonGeometry(
                 points=[
                     (x * scale_x + offset_x, y * scale_y + offset_y) for x, y in geometry.points
                 ]
             )
-        case PolylineGeometry():
+        case PolylineGeometry() | KeypointsGeometry():
             return geometry.through(
                 [(x * scale_x + offset_x, y * scale_y + offset_y) for x, y in geometry.points]
             )
         case Polyline3DGeometry() | Cuboid3DGeometry():
             raise _unreachable_3d(geometry)
+        case MaskGeometry():
+            raise AssertionError("no resize step transforms a mask")
         case _:
             assert_never(geometry)
+
+
+def _cropped(geometry: Geometry, width: float, height: float) -> tuple[Geometry | None, bool]:
+    """The label as the ``width × height`` canvas keeps it, and whether it was cut.
+
+    A box is clipped to the canvas. A polygon is clipped to it too, and when
+    the cut leaves several separate pieces only the largest by area is kept.
+    Either is dropped — ``None`` — when nothing is left on the canvas or what
+    is left is less than :data:`CROP_KEEP_FRACTION` of its area before the cut.
+    A label wholly on the canvas comes back as it was, uncut. Classification
+    has no coordinates and always passes; every other geometry is refused by
+    the cropping strategies' ``supported_geometries`` before it gets here.
+    """
+    match geometry:
+        case ClassificationGeometry():
+            return geometry, False
+        case BboxGeometry():
+            return _cropped_box(geometry, width, height)
+        case PolygonGeometry():
+            return _cropped_polygon(geometry, width, height)
+        case (
+            ObbGeometry()
+            | PolylineGeometry()
+            | KeypointsGeometry()
+            | Polyline3DGeometry()
+            | Cuboid3DGeometry()
+            | MaskGeometry()
+        ):
+            raise AssertionError(f"no cropping resize transforms a {geometry.type.value}")
+        case _:
+            assert_never(geometry)
+
+
+def _on_canvas(x: float, y: float, width: float, height: float) -> bool:
+    return (
+        -_EDGE_TOLERANCE <= x <= width + _EDGE_TOLERANCE
+        and -_EDGE_TOLERANCE <= y <= height + _EDGE_TOLERANCE
+    )
+
+
+def _cropped_box(
+    box: BboxGeometry, width: float, height: float
+) -> tuple[BboxGeometry | None, bool]:
+    right, bottom = box.x + box.width, box.y + box.height
+    if _on_canvas(box.x, box.y, width, height) and _on_canvas(right, bottom, width, height):
+        return box, False
+    left, top = max(box.x, 0.0), max(box.y, 0.0)
+    right, bottom = min(right, width), min(bottom, height)
+    if right <= left or bottom <= top:
+        return None, True
+    if (right - left) * (bottom - top) < CROP_KEEP_FRACTION * box.width * box.height:
+        return None, True
+    return BboxGeometry(x=left, y=top, width=right - left, height=bottom - top), True
+
+
+def _cropped_polygon(
+    polygon: PolygonGeometry, width: float, height: float
+) -> tuple[PolygonGeometry | None, bool]:
+    if all(_on_canvas(x, y, width, height) for x, y in polygon.points):
+        return polygon, False
+    pieces = [
+        piece
+        for piece in _clip_ring(list(polygon.points), width, height)
+        if abs(_ring_area(piece)) > _DEGENERATE_AREA
+    ]
+    if not pieces:
+        return None, True
+    largest = max(pieces, key=lambda piece: abs(_ring_area(piece)))
+    if abs(_ring_area(largest)) < CROP_KEEP_FRACTION * abs(_ring_area(polygon.points)):
+        return None, True
+    return PolygonGeometry(points=largest), True
+
+
+def _ring_area(points: Sequence[Point]) -> float:
+    """The signed shoelace area of a ring: positive when counter-clockwise in y-up axes."""
+    return 0.5 * sum(
+        x0 * y1 - x1 * y0
+        for (x0, y0), (x1, y1) in zip(points, [*points[1:], points[0]], strict=True)
+    )
+
+
+def _clip_ring(points: list[Point], width: float, height: float) -> list[list[Point]]:
+    """The separate pieces of a ring that lie on the ``width × height`` canvas.
+
+    The ring is split against each canvas edge in turn. Each split pairs the
+    places the ring crosses that edge in order along it, which is what keeps
+    two pieces of a concave ring apart rather than joining them along the
+    edge the way a single Sutherland–Hodgman pass does. A run of vertices
+    along a canvas edge is reduced to its two ends, which removes the zero-area
+    spike a source edge lying on the canvas edge would leave. Pieces without
+    three distinct points are left out.
+    """
+    rings = [points]
+    edges = ((0, 0.0, True), (0, width, False), (1, 0.0, True), (1, height, False))
+    for axis, bound, keep_above in edges:
+        rings = [piece for ring in rings for piece in _split(ring, axis, bound, keep_above)]
+    pieces = (_edge_runs_ended(_distinct(ring), edges) for ring in rings)
+    return [ring for ring in pieces if len(ring) >= 3]
+
+
+def _edge_runs_ended(ring: list[Point], edges: Sequence[tuple[int, float, bool]]) -> list[Point]:
+    """The ring without any vertex whose neighbours lie on the same canvas edge with it."""
+    ring = list(ring)
+    removed = True
+    while removed and len(ring) >= 3:
+        removed = False
+        for index, point in enumerate(ring):
+            before, after = ring[index - 1], ring[(index + 1) % len(ring)]
+            if any(before[axis] == point[axis] == after[axis] == bound for axis, bound, _ in edges):
+                del ring[index]
+                removed = True
+                break
+    return _distinct(ring)
+
+
+def _split(ring: list[Point], axis: int, bound: float, keep_above: bool) -> list[list[Point]]:
+    def inside(point: Point) -> float:
+        distance = point[axis] - bound
+        return distance if keep_above else -distance
+
+    values = [inside(point) for point in ring]
+    if all(value >= 0 for value in values):
+        return [ring]
+    if all(value <= 0 for value in values):
+        return []
+    start = next(index for index, value in enumerate(values) if value < 0)
+    ring = ring[start:] + ring[:start]
+    values = values[start:] + values[:start]
+
+    def crossing(p: Point, q: Point, vp: float, vq: float) -> Point:
+        if vp == 0:
+            return p
+        if vq == 0:
+            return q
+        t = vp / (vp - vq)
+        along = p[1 - axis] + t * (q[1 - axis] - p[1 - axis])
+        return (bound, along) if axis == 0 else (along, bound)
+
+    chains: list[list[Point]] = []
+    current: list[Point] = []
+    for index, (p, vp) in enumerate(zip(ring, values, strict=True)):
+        q, vq = ring[(index + 1) % len(ring)], values[(index + 1) % len(ring)]
+        if vp < 0:
+            if vq >= 0:
+                current = [crossing(p, q, vp, vq)]
+            continue
+        current.append(p)
+        if vq < 0:
+            current.append(crossing(p, q, vp, vq))
+            chains.append(current)
+    # A chain that only touches the edge encloses nothing on this side of it.
+    chains = [chain for chain in chains if any(inside(point) > 0 for point in chain)]
+    if not chains:
+        return []
+    return _joined(chains, axis) or [[point for chain in chains for point in chain]]
+
+
+def _joined(chains: list[list[Point]], axis: int) -> list[list[Point]] | None:
+    """Close each chain onto the next along the edge, or ``None`` if they do not pair.
+
+    Along the edge, the ring's entries and exits alternate in a fixed order
+    for a simple ring, and each consecutive (entry, exit) pair bounds one
+    stretch of the edge inside the ring; a chain's exit joins the entry it is
+    paired with. A ring that touches itself on the edge, or crosses itself,
+    can break that order, and the caller then falls back to one ring.
+    """
+    events = sorted(
+        [(chain[0][1 - axis], 0, index) for index, chain in enumerate(chains)]
+        + [(chain[-1][1 - axis], 1, index) for index, chain in enumerate(chains)],
+        key=lambda event: event[0],
+    )
+    ordered: list[tuple[float, int, int]] = []
+    expected = events[0][1]
+    while events:
+        tied = [event for event in events if event[0] == events[0][0]]
+        chosen = next((event for event in tied if event[1] == expected), tied[0])
+        events.remove(chosen)
+        ordered.append(chosen)
+        expected = 1 - chosen[1]
+    following: dict[int, int] = {}
+    for opening, closing in zip(ordered[::2], ordered[1::2], strict=True):
+        if opening[1] == closing[1]:
+            return None
+        exit_event, entry_event = (opening, closing) if opening[1] == 1 else (closing, opening)
+        following[exit_event[2]] = entry_event[2]
+    rings: list[list[Point]] = []
+    seen: set[int] = set()
+    for first in range(len(chains)):
+        if first in seen:
+            continue
+        ring: list[Point] = []
+        index = first
+        while index not in seen:
+            seen.add(index)
+            ring.extend(chains[index])
+            index = following[index]
+        if index != first:
+            return None
+        rings.append(ring)
+    return rings
+
+
+def _distinct(ring: list[Point]) -> list[Point]:
+    kept: list[Point] = []
+    for point in ring:
+        if not kept or point != kept[-1]:
+            kept.append(point)
+    while len(kept) > 1 and kept[0] == kept[-1]:
+        kept.pop()
+    return kept
 
 
 def _mirrored(geometry: Geometry, width: float) -> Geometry:
@@ -438,10 +879,20 @@ def _mirrored(geometry: Geometry, width: float) -> Geometry:
                 width=geometry.width,
                 height=geometry.height,
             )
+        case ObbGeometry():
+            return ObbGeometry(
+                cx=width - geometry.cx,
+                cy=geometry.cy,
+                width=geometry.width,
+                height=geometry.height,
+                angle=-geometry.angle,
+            )
         case PolygonGeometry():
             return PolygonGeometry(points=[(width - x, y) for x, y in geometry.points])
-        case PolylineGeometry():
+        case PolylineGeometry() | KeypointsGeometry():
             return geometry.through([(width - x, y) for x, y in geometry.points])
+        case MaskGeometry():
+            return mask_mirrored(geometry)
         case Polyline3DGeometry() | Cuboid3DGeometry():
             raise _unreachable_3d(geometry)
         case _:
@@ -453,7 +904,10 @@ def _rotated_once(geometry: Geometry, width: float) -> Geometry:
 
     Counter-clockwise because that is what the pixel side's ``ROTATE_90``
     means, and the two must turn the same way. A box's corners rotate and the
-    result is rebuilt axis-aligned, which is exact at a quarter turn.
+    result is rebuilt axis-aligned, which is exact at a quarter turn. A rotated
+    box's centre moves the same way and its width side turns from ``angle`` to
+    ``angle - pi/2``. A mask's pixels turn the same way, exactly, and its size
+    swaps.
     """
     match geometry:
         case ClassificationGeometry():
@@ -465,14 +919,178 @@ def _rotated_once(geometry: Geometry, width: float) -> Geometry:
                 width=geometry.height,
                 height=geometry.width,
             )
+        case ObbGeometry():
+            return ObbGeometry(
+                cx=geometry.cy,
+                cy=width - geometry.cx,
+                width=geometry.width,
+                height=geometry.height,
+                angle=geometry.angle - pi / 2,
+            )
         case PolygonGeometry():
             return PolygonGeometry(points=[(y, width - x) for x, y in geometry.points])
-        case PolylineGeometry():
+        case PolylineGeometry() | KeypointsGeometry():
             return geometry.through([(y, width - x) for x, y in geometry.points])
+        case MaskGeometry():
+            return mask_rotated_once(geometry)
         case Polyline3DGeometry() | Cuboid3DGeometry():
             raise _unreachable_3d(geometry)
         case _:
             assert_never(geometry)
+
+
+def _flipped_vertically(geometry: Geometry, height: float) -> Geometry:
+    """The mirror top to bottom: ``(x, y)`` lands at ``(x, H - y)``, exactly.
+
+    A rotated box's centre moves the same way and its width side's direction
+    ``(cos a, sin a)`` becomes ``(cos a, -sin a)``, so ``angle`` becomes
+    ``-angle``. A mask's rows reverse, exactly.
+    """
+    match geometry:
+        case ClassificationGeometry():
+            return geometry
+        case BboxGeometry():
+            return BboxGeometry(
+                x=geometry.x,
+                y=height - geometry.y - geometry.height,
+                width=geometry.width,
+                height=geometry.height,
+            )
+        case ObbGeometry():
+            return ObbGeometry(
+                cx=geometry.cx,
+                cy=height - geometry.cy,
+                width=geometry.width,
+                height=geometry.height,
+                angle=-geometry.angle,
+            )
+        case PolygonGeometry():
+            return PolygonGeometry(points=[(x, height - y) for x, y in geometry.points])
+        case PolylineGeometry() | KeypointsGeometry():
+            return geometry.through([(x, height - y) for x, y in geometry.points])
+        case MaskGeometry():
+            return mask_flipped_vertically(geometry)
+        case Polyline3DGeometry() | Cuboid3DGeometry():
+            raise _unreachable_3d(geometry)
+        case _:
+            assert_never(geometry)
+
+
+def _turned(
+    geometry: Geometry, turn: Affine, degrees: float, width: float, height: float
+) -> tuple[Geometry | None, bool]:
+    """One label through an arbitrary turn of the canvas, and whether the turn cut it.
+
+    ``None`` means the turn cut the label away. The rules, per geometry:
+
+    - a **box** turns its four corners and is refitted to the axis-aligned box
+      holding them — looser than the object whenever the angle is not a
+      quarter turn, which is the operation's declared cost and not counted as a
+      cut — then clipped to the canvas like a cropping resize clips one: cut
+      when the refitted box leaves the canvas, dropped when less than
+      :data:`CROP_KEEP_FRACTION` of it is left;
+    - a **rotated box** turns exactly — centre moved, ``angle`` minus the turn —
+      and is kept only whole: a rotated rectangle cut by the canvas edge is no
+      longer a rectangle, so one with a corner off the canvas is dropped;
+    - a **polygon** turns its vertices and is clipped to the canvas as a crop
+      clips one: of several pieces the largest is kept, and it is dropped when
+      that piece is less than :data:`CROP_KEEP_FRACTION` of the turned polygon;
+    - **keypoints** turn exactly and are kept only whole: a keypoint carried off
+      the canvas keeps its slot, and nothing in the turn can say whether it
+      became occluded or unlabeled, so the annotation is dropped. A keypoint
+      marked ``unlabeled`` has no position to lose and never drops one;
+    - a **mask** is resampled nearest-neighbour, its uncovered pixels
+      background. What the turn cuts is judged by the foreground pixels' own
+      centres, never by the resampled area: it is cut when one is carried off
+      the canvas and dropped when fewer than :data:`CROP_KEEP_FRACTION` of them
+      stay on it. A mask whose resample lights nothing although its centres
+      stay on the canvas — a lone pixel between two sample points — is written
+      as the pixels under its carried centres instead.
+
+    Every coordinate kept lies on the canvas: float noise within
+    :data:`_EDGE_TOLERANCE` of an edge is clamped onto it.
+    """
+    match geometry:
+        case ClassificationGeometry():
+            return geometry, False
+        case BboxGeometry():
+            return _turned_box(geometry, turn, width, height)
+        case ObbGeometry():
+            cx, cy = turn((geometry.cx, geometry.cy))
+            turned = ObbGeometry(
+                cx=cx,
+                cy=cy,
+                width=geometry.width,
+                height=geometry.height,
+                angle=geometry.angle - radians(degrees),
+            )
+            if all(_on_canvas(x, y, width, height) for x, y in obb_corners(turned)):
+                return turned, False
+            return None, True
+        case PolygonGeometry():
+            moved = PolygonGeometry(points=[turn(point) for point in geometry.points])
+            cut_polygon, was_cut = _cropped_polygon(moved, width, height)
+            if cut_polygon is None:
+                return None, True
+            return PolygonGeometry(points=_clamped(cut_polygon.points, width, height)), was_cut
+        case KeypointsGeometry():
+            points = [turn(point) for point in geometry.points]
+            judged = (
+                points
+                if geometry.visibility is None
+                else [
+                    point
+                    for point, seen in zip(points, geometry.visibility, strict=True)
+                    if seen is not VertexVisibility.UNLABELED
+                ]
+            )
+            if not all(_on_canvas(x, y, width, height) for x, y in judged):
+                return None, True
+            return geometry.through(_clamped(points, width, height)), False
+        case MaskGeometry():
+            before = mask_area(geometry)
+            carried, off = mask_centres_carried(geometry, turn)
+            if before - off < CROP_KEEP_FRACTION * before:
+                return None, True
+            turned_mask = mask_transformed(geometry, turn)
+            if mask_area(turned_mask) == 0 and before > off:
+                turned_mask = carried
+            return turned_mask, off > 0
+        case PolylineGeometry():
+            raise AssertionError("no arbitrary turn transforms a polyline")
+        case Polyline3DGeometry() | Cuboid3DGeometry():
+            raise _unreachable_3d(geometry)
+        case _:
+            assert_never(geometry)
+
+
+def _turned_box(
+    box: BboxGeometry, turn: Affine, width: float, height: float
+) -> tuple[BboxGeometry | None, bool]:
+    corners = [
+        turn(corner)
+        for corner in (
+            (box.x, box.y),
+            (box.x + box.width, box.y),
+            (box.x + box.width, box.y + box.height),
+            (box.x, box.y + box.height),
+        )
+    ]
+    left, right = min(x for x, _ in corners), max(x for x, _ in corners)
+    top, bottom = min(y for _, y in corners), max(y for _, y in corners)
+    cut = not (_on_canvas(left, top, width, height) and _on_canvas(right, bottom, width, height))
+    full = (right - left) * (bottom - top)
+    left, top = max(left, 0.0), max(top, 0.0)
+    right, bottom = min(right, width), min(bottom, height)
+    if right <= left or bottom <= top:
+        return None, True
+    if cut and (right - left) * (bottom - top) < CROP_KEEP_FRACTION * full:
+        return None, True
+    return BboxGeometry(x=left, y=top, width=right - left, height=bottom - top), cut
+
+
+def _clamped(points: Sequence[Point], width: float, height: float) -> list[Point]:
+    return [(min(max(x, 0.0), width), min(max(y, 0.0), height)) for x, y in points]
 
 
 def _unreachable_3d(geometry: Polyline3DGeometry | Cuboid3DGeometry) -> AssertionError:
@@ -511,38 +1129,34 @@ def plugin_manifest(manifest: Manifest, view: TransformedView) -> Manifest:
     reads each file on its own. ``uri`` and ``group_label`` are copied from the
     source; ``width`` and ``height`` are the transformed size. Classes stay the manifest's. A file
     still carrying a 3D label carries its source's calibration, which only a
-    step that leaves the pixels where they are lets through.
+    step that leaves the pixels where they are lets through. Tracks keep only
+    the observations whose annotation a variant-0 file still carries, and sources
+    the occurrences of the assets it still holds.
     """
     sources = {asset.asset_id: asset for asset in manifest.assets}
-    return manifest.model_copy(
-        update={
-            "assets": tuple(
-                ManifestAsset(
-                    asset_id=file.asset_id,
-                    content_hash=variant_content_hash(file.content_hash, file.variant),
-                    uri=sources[file.asset_id].uri,
-                    width=file.width,
-                    height=file.height,
-                    annotations=tuple(
-                        _manifest_annotation(annotation, file.variant)
-                        for annotation in file.annotations
-                    ),
-                    calibration=(
-                        sources[file.asset_id].calibration
-                        if any(
-                            geometry_needs_calibration(
-                                a.geometry, modality=sources[file.asset_id].modality
-                            )
-                            for a in file.annotations
-                        )
-                        else None
-                    ),
-                    group_label=sources[file.asset_id].group_label,
+    assets = tuple(
+        ManifestAsset(
+            asset_id=file.asset_id,
+            content_hash=variant_content_hash(file.content_hash, file.variant),
+            uri=sources[file.asset_id].uri,
+            width=file.width,
+            height=file.height,
+            annotations=tuple(
+                _manifest_annotation(annotation, file.variant) for annotation in file.annotations
+            ),
+            calibration=(
+                sources[file.asset_id].calibration
+                if any(
+                    geometry_needs_calibration(a.geometry, modality=sources[file.asset_id].modality)
+                    for a in file.annotations
                 )
-                for file in view.files
-            )
-        }
+                else None
+            ),
+            group_label=sources[file.asset_id].group_label,
+        )
+        for file in view.files
     )
+    return manifest_within(manifest, assets)
 
 
 def _manifest_annotation(annotation: TransformedAnnotation, variant: int) -> ManifestAnnotation:
@@ -565,7 +1179,11 @@ def fit_within(file: TransformedFile, max_edge: int) -> TransformedFile:
     the annotations land where a resize driver asked for the same size would
     put the pixels. A file already within the cap, or one with no recorded
     size, is returned as it is. A 3D label is in metres, not pixels, so the
-    cap leaves it as it is too.
+    cap leaves it as it is too. A rotated box is scaled by the cap's one
+    ratio on both axes, so it stays a rectangle; the rounding of the capped
+    size can leave it under half a pixel from the pixels on the short axis. A
+    mask is resampled to the capped size nearest-neighbour, which is lossy and
+    is why no export resize carries one.
     """
     if file.width is None or file.height is None or max(file.width, file.height) <= max_edge:
         return file
@@ -580,7 +1198,11 @@ def fit_within(file: TransformedFile, max_edge: int) -> TransformedFile:
                 if GeometryType(annotation.geometry.type) in THREE_D
                 else annotation.model_copy(
                     update={
-                        "geometry": _scaled(
+                        "geometry": mask_resampled(annotation.geometry, height=height, width=width)
+                        if isinstance(annotation.geometry, MaskGeometry)
+                        else _scaled(annotation.geometry, scale, scale, 0.0, 0.0)
+                        if isinstance(annotation.geometry, ObbGeometry)
+                        else _scaled(
                             annotation.geometry, width / file.width, height / file.height, 0.0, 0.0
                         )
                     }

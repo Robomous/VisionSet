@@ -1,12 +1,8 @@
 # Releases
 
-A Release is the only VisionSet artifact that never changes. A [dataset](datasets.md) gains and
-loses assets, a [schema](schemas.md) gains versions, and a [batch](batches.md) moves through its
-states. A Release captures the trunk at one moment and permanently answers: *which bytes and
-labels did we train on?*
-
-There is no operation that edits one. An error in a release is fixed by publishing another
-release.
+A release is an immutable snapshot of the project's [dataset](datasets.md). Its manifest
+records the exact media and labels at publication, the schema used to validate them, and an
+optional split recipe. Publish a new release to capture later edits or membership changes.
 
 ```python
 from visionset.kernel.domain import SplitRecipe
@@ -72,8 +68,12 @@ images ingested on another machine produce a different manifest.
 `manifest_version` names the shape of the document itself, independent of the workspace
 database's format and of the package version. A build writes the **lowest version that can
 express the release**: **3** for a release of images with no 3D label, **4** for one that holds
-any, **5** for one that holds a point-cloud asset, and **6** for one that holds an asset with a
-group label.
+any, **5** for one that holds a point-cloud asset, **6** for one that holds an asset with a
+group label, **7** for one that holds an annotation a track observes, **8** for one that
+holds a rotated box (`obb`), **9** for one that holds an asset of an image-sequence source or
+an observation whose timing is unknown, **10** for one that holds a `mask`, **11** for one
+that holds an asset of a point-cloud sequence or a track observing a scan, and **12** for one
+that holds a `keypoints` label or whose classes carry a keypoint spec.
 
 | Version | Since | What changed |
 | --- | --- | --- |
@@ -83,6 +83,12 @@ group label.
 | 4 | #1038, #1045 | the `polyline_3d` and `cuboid_3d` geometries, and a `calibration` on each asset that carries one |
 | 5 | #1046 | an asset's `modality`, and on a point-cloud asset its `point_cloud` metadata and the scan `frame` |
 | 6 | #1147 | an asset's `group_label`, the group its importer placed it in |
+| 7 | #1181 | `tracks`, each with the observations of it the release holds |
+| 8 | #1160 | the `obb` geometry, a rotated pixel rectangle |
+| 9 | #1199 | `sources`, each image-sequence source with the occurrences the release holds; a `timestamp` may be `null` |
+| 10 | #1162 | the `mask` geometry, a run-length encoded raster |
+| 11 | #1189 | a source's `kind`, `point_cloud_sequence` for a point-cloud sequence, and tracks over its scans |
+| 12 | #1158 | the `keypoints` geometry and the class keypoint spec |
 
 An older document keeps the version it was written with, so its bytes and its hash never move and
 `verify` still passes. Version 3 changes no existing bytes: a polyline with unknown visibility
@@ -117,6 +123,65 @@ so a release of unlabelled assets keeps the version and the hash it had. The lab
 whatever the release's split recipe says: the document is a function of content, and a recipe is
 not content, so a grouped and an ungrouped release of one dataset still share one manifest. A
 manifest carrying a group label under a version below 6 does not load.
+
+Version 7 changes no existing bytes either. `tracks` is **omitted** when no track observes an
+annotation the release copies, so an untracked release keeps the version and the hash it had. A
+track is listed as its `id`, `source_id`, `label_class` and `external_id`, with only the
+observations whose asset **and** annotation the release holds - a frame the release does not
+contain is simply absent, and a track left with none is not listed. Each observation is the
+occurrence's `position` and `timestamp`, its `asset_id` and its `annotation_id`. Observations sort
+by position, never by when they were recorded, and tracks by source, then the position each is
+first observed at, then id, so two publishes of an unchanged dataset still agree byte for byte. An
+asset that occurs at two positions appears under both, once per annotation. A manifest carrying
+tracks under a version below 7, or an observation naming an annotation the document does not hold,
+does not load. An export hands its format the tracks cut to the annotations it carries.
+
+Version 8 changes no existing bytes either. It adds a geometry and no key anywhere else, so a
+release with no rotated box keeps the version and the hash it had; a manifest holding an `obb`
+under a version below 8 does not load. The box is copied in its canonical spelling (see
+[annotations](annotations.md#a-rotated-box-is-a-centre-a-size-and-an-angle)), so two publishes of
+an unchanged dataset still agree byte for byte.
+
+Version 9 changes no existing bytes either. `sources` is **omitted** when the release holds no
+asset of an `image_sequence` source, so such a release keeps the version and the hash it had. A
+source is listed as its `source_id` with every occurrence whose asset the release holds, observed
+or not, each as `position`, `timestamp` and `asset_id`, in position order; sources sort by id. A
+position the release holds no asset for is absent, so an exporter writes every held frame and
+leaves only those positions as gaps. A video source is not listed: its frames are its own clip's.
+A `timestamp`, here or on an observation, is `null` where the source recorded no timing, as a CVAT
+task does - which is not the same document as `0`. A manifest carrying `sources` or a `null`
+timestamp under a version below 9, an occurrence naming an asset it does not hold, or an
+observation that disagrees with the occurrence its source lists at that position, does not load.
+An export cuts `sources` to the assets it hands its format, as it cuts tracks.
+
+Version 10 changes no existing bytes either. It adds a geometry and no key anywhere else, so a
+release holding no `mask` keeps the version and the hash it had; a manifest holding a `mask` under
+a version below 10 does not load, and a build that predates the geometry refuses a version-10
+manifest, since it does not know the `mask` type. The mask is copied in its canonical spelling (see
+[annotations](annotations.md#a-mask-is-run-length-encoded-pixels-over-the-whole-asset)), so two
+publishes of an unchanged dataset still agree byte for byte. Three exporters write a mask whole,
+[`coco`](#the-coco-format) as RLE, [`segmentation-png`](#the-segmentation-png-format) as a
+class-index PNG and [`coco-panoptic`](#the-coco-panoptic-format) as one segment of an RGB segment
+map; every other export reports each one **dropped**, never degraded.
+
+Version 11 changes no existing bytes either. A source in `sources` gains a `kind`, **omitted** for an
+image sequence, so a release holding no point-cloud sequence keeps the version and the hash it had.
+A point-cloud sequence, such as an imported nuScenes scene, is listed like an image sequence with
+`kind` set to `point_cloud_sequence`, and its tracks observe `cuboid_3d` labels on its scans. A
+manifest listing a point-cloud sequence, or a track observing a scan, under a version below 11 does
+not load, and neither does a source listing an asset of the other modality. The formats that write
+tracks, [`mot`](#the-motchallenge-format) and [`cvat-video`](#the-cvat-xml-formats), open images
+only: they report the scans **dropped** by modality and write nothing for them.
+
+Version 12 changes no existing bytes either. A release holding no `keypoints` label, and none of
+whose classes carries a keypoint spec, keeps the version, bytes and hash it had; a manifest using
+either under a version below 12 does not load, and a build that predates them refuses a version-12
+manifest. The spec is part of each class in the manifest, omitted when unset, and the release gate
+re-checks every keypoints label's count against the active schema (see
+[schemas](schemas.md#a-keypoints-class-may-name-its-points-and-join-them)). Two exporters write
+keypoints whole: [`coco`](#the-coco-format) as keypoint rows and [`ultralytics`](#ultralytics) as a
+pose dataset. Every other export reports each such class **dropped**, never degraded, and needs
+lossy consent for it.
 
 Publishing content that needs a newer version than an older build wrote still produces a
 different manifest hash, because the version number is part of the document.
@@ -323,14 +388,17 @@ against one format's declaration and returns an `ExportCompatibility`:
   "classes": [
     {"label_class": "lane", "geometry": "polygon", "status": "degraded",
      "annotations": 1204, "assets": 310,
-     "reason": "yolov5-yaml writes a polygon as its bounding box; the shape is lost"},
+     "reason": "yolov5-yaml writes a polygon as its bounding box; the shape is lost",
+     "cropped_by": null},
     {"label_class": "sign", "geometry": "bbox", "status": "supported",
-     "annotations": 8800, "assets": 2400, "reason": null},
+     "annotations": 8800, "assets": 2400, "reason": null, "cropped_by": null},
     {"label_class": "weather", "geometry": "classification_tag", "status": "dropped",
      "annotations": 40, "assets": 40,
-     "reason": "yolov5-yaml cannot place a classification_tag and drops it"}
+     "reason": "yolov5-yaml cannot place a classification_tag and drops it",
+     "cropped_by": null}
   ],
-  "dropped_modalities": []
+  "dropped_modalities": [],
+  "untagged_assets": 0
 }
 ```
 
@@ -340,6 +408,12 @@ labelled both as boxes and as outlines is, to YOLO, one half written whole and o
 written reduced. It contributes two rows. A single row could carry only one of those verdicts
 and would describe half its own output wrongly whichever it picked - the same defect
 `compatible: bool` had before three statuses replaced it, one level down.
+
+The one exception is a recipe whose resize crops (`fill` or `center_crop`): the labels it cuts
+away or cuts down move to `dropped` and `degraded` rows of their own with `cropped_by` naming
+the strategy, so a class can have up to three rows for one geometry and each row's count is
+the labels that meet its status. `cropped_by` is null on every other row. See
+[preprocessing.md](preprocessing.md#cropping-what-survives-the-cut).
 
 A class the schema declares and nobody used still gets a row per geometry, at zero. Zero
 excludes nothing, so it never makes a report incompatible however unsupported its shape is.
@@ -365,8 +439,15 @@ the report promised.
 The fix is vocabulary rather than capability. `Exporter` declares two geometry sets:
 
 - **`supported_geometries`** - written as they stand.
-- **`degraded_geometries`** - written, having lost something the kernel could represent. `{polygon}`
-  for `yolov5-yaml` and `voc`; and empty for `coco`, which writes a polygon as a polygon. The two sets are disjoint, and `supported` wins if a plugin
+- **`degraded_geometries`** - written, having lost something the kernel could represent. `{obb,
+  polygon}` for `yolov5-yaml`, `darknet` and `voc`, each written as its axis-aligned bounding box;
+  `{polygon}` for `segmentation-png` and `coco-panoptic`, which rasterize a polygon into their pixel
+  maps; and empty
+  for `coco`, which writes a polygon as a polygon and a mask as RLE and drops a rotated box,
+  for `yolo-obb` and `dota`, which write a rotated box as itself and drop everything else, for
+  `labelme`, which writes boxes and polygons as themselves and drops everything else, for
+  `createml`, `open-images` and `tfrecord`, which write boxes as themselves and drop everything else, and for
+  `cvat-images` and `cvat-video`, which write a rotated box as a CVAT box and its `rotation`. The two sets are disjoint, and `supported` wins if a plugin
   says both, because resolving a contradiction towards the weaker claim would report a loss that
   does not happen.
 
@@ -412,6 +493,25 @@ writes images: it is still discovered, and a release's scans are reported droppe
 than breaking the export. `kitti` is the one installed format that writes a point cloud, and it
 writes nothing else, so it reports a release's images dropped by count and every other format
 reports its scans dropped.
+A release holding nothing a format can carry still exports, as the report and no error: the
+`ultralytics`, `yolo-obb`, `yolov5-yaml` and `darknet` dialects then write no descriptor, because
+no fold exists for its `train` key to name.
+
+**A tracked-only format drops what no track observes.** A format may declare `tracked_only`, as
+[`mot`](#the-motchallenge-format) and [`cvat-video`](#the-cvat-xml-formats) do, because a MOT row or a
+CVAT track shape is one observation of one track. A label
+that format would otherwise write and no track in the release observes leaves its row for a
+`dropped` row of its own, with its own counts and a reason saying no track observes it, so an
+untracked box is counted in `excluded_annotations` and asks for consent like any other loss.
+
+**A single-tag format keeps one tag per asset.** A format may declare `single_tag`, as
+[`classification-dir`](#the-classification-dir-format) does, because a class directory gives a
+picture one class. Of an asset's tags, the first by class name in code-point order is kept; each
+other tag leaves its row for a `dropped` row of its own, counted in `excluded_annotations`. An
+asset with no tag to keep is not written at all and is counted in `untagged_assets`; it is
+counted in `excluded_assets` too only when it also carries a label the format drops. A non-zero
+`untagged_assets` makes the report incompatible and is named in the refusal, so either loss asks
+for consent.
 
 ### Consent is required if *either* says so
 
@@ -438,17 +538,34 @@ zero" true, and keeps exporting twice into one directory agreeing with itself.
 `ReleaseService.export(..., recipe=, recipe_name=, drivers=)` applies a [pre-processing
 recipe](preprocessing.md): every image is resized as the recipe says, and augmented variants of
 the train-fold images are written beside their sources as `<hash>-aug<k>`. The recipe is a
-value the export snapshots - the report carries the spec it ran with, its hash and the Pillow
-version - so editing or deleting the stored recipe afterwards changes nothing here. The narrowing
+value the export snapshots - the report carries the spec it ran with, its hash, the Pillow
+version, the drivers and every variant's plan (see
+[the report](preprocessing.md#naming-counting-and-the-report)) - so editing or deleting the
+stored recipe afterwards changes nothing here. The narrowing
 above runs first and the recipe runs over what is left, so a geometry the target drops can never
 make a step refuse; consent is asked before any transform. `check_export(..., recipe=)` refuses
 now what the export would refuse: `AugmentationRequiresSplit` for an augmenting recipe over a
-release published without a split, and `PreprocessingStepUnsupportedGeometry` for a step that
-cannot move a geometry the export would carry. A recipe reads and writes images, so an export that
+release published without a split, `PreprocessingStepUnsupportedGeometry` for a step that
+cannot move a geometry the export would carry, and `AugmentationIncompatible` for any other step the
+[compatibility resolver](preprocessing.md#which-step-serves-which-label) refuses - the target
+training a label for a task the op does not serve, among others. A recipe reads and writes images, so an export that
 would hand the format a scan refuses one, at the check and at the export, with
 `ExportSourceUnreadable`. `ExportResult` separates `source_file_count` from
 `augmented_file_count`, and `preprocessing` on the report maps every written image to the asset
 it came from.
+
+`ReleaseService.assess_recipe(release_id, exporter, recipe, target=, drivers=)` asks the same
+question of a draft recipe and answers instead of raising: the resolver's verdicts, then either
+the files the export would write or the refusal it would raise with `allow_lossy`, as its error
+code and message. It runs the transform `check_export` runs, then the format itself into a
+scratch directory, and catches only the recipe refusals listed above, so the two cannot
+disagree. `source_files` and `augmented_files` equal the export's `source_file_count` and
+`augmented_file_count`, because both count the images the format reads. Consent is not judged:
+the loss a lossy format or a cropping resize asks `allow_lossy` for is `check_export`'s answer.
+An unknown release or a damaged manifest still raises. Over REST it is
+`POST /releases/{id}/recipe-assessment`, with the spec as the body and the export's `target` or
+`format`; the CLI's `recipe assess` and MCP's `assess_recipe` answer from the same call. See
+[preprocessing.md](preprocessing.md#which-step-serves-which-label).
 
 ### Export targets
 
@@ -471,23 +588,35 @@ The catalog this build ships, generated from the declarations by
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `bdd100k-lane` | bdd100k-lane | `other` | `bdd100k-lane` | — | polyline | — | — |
 | `classification` | classification | `other` | `classification` | — | classification_tag | — | — |
-| `coco` | coco | `other` | `coco` | — | bbox, polygon | — | — |
+| `classification-dir` | classification-dir | `other` | `classification-dir` | — | classification_tag | — | — |
+| `coco` | coco | `other` | `coco` | — | bbox, keypoints, mask, polygon | — | — |
+| `coco-panoptic` | coco-panoptic | `other` | `coco-panoptic` | — | mask, polygon | — | — |
+| `createml` | createml | `other` | `createml` | — | bbox | — | — |
 | `culane` | culane | `other` | `culane` | — | polyline | — | — |
 | `curvelanes` | curvelanes | `other` | `curvelanes` | — | polyline | — | — |
+| `cvat-images` | cvat-images | `other` | `cvat-images` | — | bbox, classification_tag, obb, polygon, polyline | — | — |
+| `cvat-video` | cvat-video | `other` | `cvat-video` | — | bbox, obb, polygon, polyline | — | — |
+| `dota` | dota | `other` | `dota` | — | obb | — | — |
 | `kitti` | kitti | `other` | `kitti` | — | cuboid_3d | — | — |
+| `labelme` | labelme | `other` | `labelme` | — | bbox, polygon | — | — |
+| `mot` | mot | `other` | `mot` | — | bbox | — | — |
+| `open-images` | open-images | `other` | `open-images` | — | bbox | — | — |
 | `openlane-2d` | openlane-2d | `other` | `openlane-2d` | — | polyline | — | — |
+| `segmentation-png` | segmentation-png | `other` | `segmentation-png` | — | mask, polygon | — | — |
+| `tfrecord` | tfrecord | `other` | `tfrecord` | — | bbox | — | — |
 | `tusimple` | tusimple | `other` | `tusimple` | — | polyline | — | — |
 | `voc` | voc | `other` | `voc` | — | bbox | — | — |
-| `yolo11` | YOLO11 | `ultralytics-yolo` | `ultralytics` | classify, detect, obb, pose, segment | bbox, classification_tag, polygon | 640×640 | letterbox |
-| `yolo12` | YOLO12 | `ultralytics-yolo` | `ultralytics` | classify, detect, obb, pose, segment | bbox, classification_tag, polygon | 640×640 | letterbox |
-| `yolo26` | YOLO26 | `ultralytics-yolo` | `ultralytics` | classify, depth, detect, obb, pose, segment, semantic | bbox, classification_tag, polygon | 640×640 | letterbox |
+| `yolo-obb` | yolo-obb | `other` | `yolo-obb` | — | obb | — | — |
+| `yolo11` | YOLO11 | `ultralytics-yolo` | `ultralytics` | classify, detect, obb, pose, segment | bbox, classification_tag, keypoints, polygon | 640×640 | letterbox |
+| `yolo12` | YOLO12 | `ultralytics-yolo` | `ultralytics` | classify, detect, obb, pose, segment | bbox, classification_tag, keypoints, polygon | 640×640 | letterbox |
+| `yolo26` | YOLO26 | `ultralytics-yolo` | `ultralytics` | classify, depth, detect, obb, pose, segment, semantic | bbox, classification_tag, keypoints, polygon | 640×640 | letterbox |
 | `yolov10` | YOLOv10 | `ultralytics-yolo` | `ultralytics` | detect | bbox | 640×640 | letterbox |
 | `yolov3` | YOLOv3 | `ultralytics-yolo` | `ultralytics` | detect | bbox | 640×640 | letterbox |
 | `yolov4` | YOLOv4 | `community-yolo` | `darknet` | detect | bbox | 416×416 | stretch |
 | `yolov5` | YOLOv5 | `ultralytics-yolo` | `ultralytics` | classify, detect, segment | bbox, classification_tag, polygon | 640×640 | letterbox |
 | `yolov6` | YOLOv6 | `ultralytics-yolo` | `ultralytics` | detect | bbox | 640×640 | letterbox |
 | `yolov7` | YOLOv7 | `community-yolo` | `yolov5-yaml` | detect | bbox | 640×640 | letterbox |
-| `yolov8` | YOLOv8 | `ultralytics-yolo` | `ultralytics` | classify, detect, obb, pose, segment | bbox, classification_tag, polygon | 640×640 | letterbox |
+| `yolov8` | YOLOv8 | `ultralytics-yolo` | `ultralytics` | classify, detect, obb, pose, segment | bbox, classification_tag, keypoints, polygon | 640×640 | letterbox |
 | `yolov9` | YOLOv9 | `ultralytics-yolo` | `ultralytics` | detect, segment | bbox, polygon | 640×640 | letterbox |
 <!-- export-targets:end -->
 
@@ -516,7 +645,8 @@ a `detect` layout of its boxes, and the report says the polygons were dropped.
 
 ### The YOLO dialects
 
-Three formats write a YOLO dataset, and they differ only in the descriptor grammar. Each is a
+Three formats write a YOLO detection dataset, and they differ only in the descriptor grammar; the
+fourth YOLO layout, Ultralytics OBB, is written by [`yolo-obb`](#the-rotated-box-formats). Each is a
 *dialect*: the wire identifier `format_name` names the descriptor grammar, and the model a person
 will train - the *target* - resolves to exactly one dialect. `ultralytics` is what every trainer
 from YOLOv3 to YOLO26 in the Ultralytics line reads; `yolov5-yaml` is the older grammar YOLOv7
@@ -587,6 +717,7 @@ resolved image path, not a configured location, so those two directory names are
 **The task is derived from the release, never chosen.** One export is written for one of the
 trainer's tasks:
 
+- `pose` when the release holds any keypoints label - see [below](#a-pose-export);
 - `segment` when the release holds any polygon - every polygon is written as its vertices and
   every box as its four corners, so nothing located is reduced;
 - `classify` when the release holds classification tags and no box or polygon - the export is
@@ -595,13 +726,52 @@ trainer's tasks:
   no `data.yaml`;
 - `detect` otherwise - `class cx cy w h` per box, clamped into the image.
 
-`supported_geometries` is `{bbox, polygon, classification_tag}` and `degraded_geometries` is
-empty. A tag beside a located label has no layout to land in and is not written, so the format
+`supported_geometries` is `{bbox, polygon, classification_tag, keypoints}` and `degraded_geometries` is
+empty, so a rotated box is dropped: the oriented-box layout ultralytics reads is
+[`yolo-obb`](#yolo-obb), a format of its own. A tag beside a located label has no layout to land in and is not written, so the format
 also declares `solitary_geometries = {classification_tag}`: whenever a box or polygon reaches the
 output, the report lists every tag row as **dropped** and counts it in `excluded_annotations`,
 which is what the label files hold. `lossy = True`, so consent is always asked. An asset with nothing on it gets an **empty** label file rather than
 none: ultralytics reads a missing file as "nobody looked" and an empty one as "somebody looked and
 there is nothing here", and a detector needs the second.
+
+##### A pose export
+
+When the release holds a keypoints label, every label row is
+`class cx cy w h x1 y1 v1 ... xN yN vN`, normalized and clamped into the image, and the
+descriptor adds `kpt_shape: [N, 3]`:
+
+```yaml
+path: .
+train: images/train
+val: images/val
+kpt_shape: [17, 3]
+names:
+  0: "person"
+```
+
+- **The box is derived.** The domain keeps a keypoints label as its points alone, so the box is
+  the tight extent of the labeled points (visibility `1` or `2`), clamped to the image; a label
+  with no labeled point has an empty box at the origin. On import the row's box is a `geometry`
+  loss, never a second label.
+- **Visibility is COCO's.** `v` is the stored `0`, `1` or `2`; a label recording no visibility
+  writes `2` for every point, and an unlabeled point is written `0 0 0`.
+- **No point names, no skeleton, no `flip_idx`.** The format has a slot for none of the first
+  two, and the domain records no left-right pairing for the third, so a trainer's flip
+  augmentation needs a `flip_idx` added by hand. That is part of why `lossy = True`.
+- **Keypoints only, one count.** `kpt_shape` is one count for the whole file and a pose row has
+  one shape, so the export is refused with `409 EXPORT_SOURCE_UNREADABLE`, before anything is
+  written, when a box or polygon is beside the keypoints or two keypoint counts are present; the
+  message names the classes. A tag beside them is dropped and reported, as beside a box. To write
+  the boxes of such a release instead, address the export to a target without pose
+  (`yolov5`, `yolov9`, ...), which drops the keypoints and derives `detect` or `segment`.
+- **Which targets carry it.** `yolo26`, `yolo12`, `yolo11` and `yolov8`, the ones whose trainer
+  has a pose task, list `keypoints` in their geometries; every other target drops it.
+
+Read back by the `ultralytics` importer, a pose export keeps the class index, the point order,
+the visibility and the coordinates to the writer's six decimals of a normalized side (within
+half a millionth of the image's width or height); the point names come back as `kp1` to `kpN`
+and the skeleton is lost.
 
 #### `yolov5-yaml`
 
@@ -617,7 +787,7 @@ names: ["sign", "lane"]
 ```
 
 Detection only, always. `supported_geometries` is `{bbox}` and `degraded_geometries` is
-`{polygon}`: a polygon is written as its axis-aligned bounding box, and the report counts it as
+`{obb, polygon}`: a polygon or a rotated box is written as its axis-aligned bounding box, and the report counts it as
 written in a reduced form and says which classes and how many. A classification tag has no
 location and is dropped rather than given an invented box.
 
@@ -640,9 +810,79 @@ the other dialects already write. `valid.txt` is always written: a release with 
 points it at the training list, as `yolov5-yaml` points `val` at the training images. Darknet has
 no test key, so test images are written under `images/test` and listed in neither file.
 
-Detection only, always, with the same capabilities as `yolov5-yaml`: a polygon is written as its
-axis-aligned bounding box and reported as reduced, and a classification tag is dropped. The one
+Detection only, always, with the same capabilities as `yolov5-yaml`: a polygon or a rotated box is
+written as its axis-aligned bounding box and reported as reduced, and a classification tag is dropped. The one
 target is `yolov4`; `yolov3` stays with `ultralytics`.
+
+### The rotated-box formats
+
+Two formats write rotated boxes (`obb`), and only rotated boxes: `yolo-obb` for the oriented-box
+models in the Ultralytics line (`yolo11n-obb` and its siblings) and `dota` for the DOTA benchmark
+and the toolkits that read it. The [CVAT XML formats](#the-cvat-xml-formats) also write a rotated
+box as itself, beside their other geometries. **Ordinary YOLO detection is a different format**: a `class cx cy w
+h` row has no angle, so `ultralytics`, `yolov5-yaml` and `darknet` either drop a rotated box or
+write its enclosing axis-aligned box and report it degraded. Here the rotated box is native -
+`supported_geometries` is `{obb}` and `degraded_geometries` is empty - and every other geometry is
+**dropped and reported dropped**. Nothing is converted on the way out: a four-point polygon that
+happens to be a rectangle is a polygon, and is dropped like any other. Both declare `lossy = True`
+and one target each, named after the format, in family `other`; neither changes the `ultralytics`
+targets.
+
+A box is written as the four corners `obb_corners` gives, in order round the rectangle, and read
+back through `obb_from_corners`, which takes any start corner in either direction and returns the
+canonical box (see [annotations](annotations.md#a-rotated-box-is-a-centre-a-size-and-an-angle)).
+Corners are **not clamped** into the picture: clamping one corner of a box that crosses the edge
+bends it into a quadrilateral that is no longer a rectangle, and Ultralytics' own DOTA converter
+does not clamp either. They are written with enough digits - twelve decimals of a fraction for
+`yolo-obb`, nine of a pixel for `dota`, trailing zeros dropped - that **a round trip returns every
+corner within `1e-6` of the box's longest side**, and the angle equal modulo the canonical form;
+a box whose canonical angle sits at `-pi/2` may come back a hair inside `pi/2`, which is the same
+rectangle. That is the importer's exact case, so an export reads back with no loss. A file written
+elsewhere, with fewer decimals or hand-drawn whole pixels, is fitted instead: corners each within a
+sixth of the shorter side of the nearest rectangle (or within one unit of their last decimal, for a
+box too small to judge) import as that rectangle and a `geometry` loss, and anything farther is a
+lost label (see [import](import.md#formats)). Each picture gets a label file, empty when it holds no rotated box.
+
+#### `yolo-obb`
+
+The `ultralytics` detection layout - `images/<fold>/<content-hash>.<ext>`,
+`labels/<fold>/<content-hash>.txt` and the same `data.yaml`, `path: .`, a key per fold present and
+`names` by index in the release's frozen schema order - with one row per rotated box:
+
+```text
+0 0.34375 0.416666666667 0.65625 0.416666666667 0.65625 0.583333333333 0.34375 0.583333333333
+```
+
+a class index and four `x y` corners, each a fraction of the picture's width or height - here a
+20 by 8 pixel box at angle 0 on a 64 by 48 picture. A release
+with no recipe points `val` at the training images, as `ultralytics` does.
+
+#### `dota`
+
+The benchmark's own layout, fold first, with no class list:
+
+```
+train/images/<content-hash>.png     train/labelTxt/<content-hash>.txt
+val/…                               val/…
+test/…                              test/…
+```
+
+One row per rotated box, the corners in pixels, then the class name as the category token, then
+`difficult`:
+
+```text
+24 18 56 10 62 34 30 42 large-vehicle 0
+```
+
+No `imagesource:` or `gsd:` header is written. A category is one whitespace-free token and a row
+cannot quote one, so each run of whitespace in a class name is written as a single hyphen, DOTA's
+own spelling: `baseball diamond` is written `baseball-diamond`. The export report does not list the
+rename, and an import of the output names the class `baseball-diamond`, because nothing in the file
+records the original spelling. Two written classes that would share a category, such as
+`small vehicle` and `small-vehicle`, refuse the export with `ExportSourceUnreadable` naming both,
+rather than merging them. `yolo-obb` keeps names as they are, since they live in `data.yaml`.
+`difficult` is `1` for a box carrying a boolean attribute named `difficult` set to true and `0`
+otherwise, and an import reads it back into that attribute (see [import.md](import.md#formats)).
 
 ### The COCO format
 
@@ -661,8 +901,31 @@ shape by more. That number is not decoration: `pycocotools` buckets detections i
 small/medium/large by it, so every evaluation against such a file reports the wrong breakdown and
 nothing says so.
 
+**A mask is written as compressed RLE**, `{"size": [height, width], "counts": "..."}` - the stored
+counts, byte for byte the string `pycocotools` encodes - with `bbox` the smallest pixel-aligned box
+around its pixels and `area` its pixel count, the two numbers `pycocotools` computes from the same
+RLE. An export reads back pixel for pixel. A mask not the size of its picture refuses the export by
+asset rather than being written against the wrong frame.
+
+**Keypoints are COCO keypoint rows, in the same file as everything else.** A keypoints class's
+category carries `keypoints`, its spec's point names in order, and `skeleton`, its spec's edges as
+**1-based** pairs (the spec's are 0-based); a keypoints class without a spec gets the names `kp1` to
+`kpN` and an empty skeleton, and is refused with `409 EXPORT_SOURCE_UNREADABLE` when its labels
+disagree about `N`, because a category names one list. A row carries `keypoints` as one
+`x, y, v` triplet per point, `num_keypoints` (the points whose `v` is `1` or `2`), `bbox` (the tight
+extent of those points, clamped to the image: the domain keeps no box beside the points),
+`area` (that box's), an empty `segmentation` and `iscrowd` `0`. `v` is the stored visibility; a
+label recording none writes `2` for every point, and an unlabeled point is written `0, 0, 0`, so
+its stored position is not kept - nobody judged it. A release may mix classes freely: a box class
+and a keypoints class land in the same `instances_<fold>.json`.
+
+Read back, a keypoints row is one keypoints label - class, point order, coordinates to four
+decimals, visibility and spec all as written - and its box and any segmentation are a `geometry`
+loss on import rather than a second label. A label recording no visibility reads back with every
+point `2`, and a class without a spec reads back with the `kp1` to `kpN` one.
+
 **This format is not lossy, and that is the point of having a second one.**
-`supported_geometries` is `{bbox, polygon}`, and everything COCO has no field for - attributes,
+`supported_geometries` is `{bbox, polygon, mask, keypoints}`, and everything COCO has no field for - attributes,
 confidence, provenance, the annotation's own id - rides in a `"visionset"` object on each
 annotation. COCO is JSON and every reader tolerates keys it does not know; one nested object
 cannot collide with a future COCO field the way four top-level keys could. So a release of boxes
@@ -680,13 +943,88 @@ Smaller decisions, each of which a reader can see:
 - **A box gets an empty `segmentation`**, not its own rectangle. A box says where something is,
   not what shape it is, and writing the rectangle would claim the object fills it - which a mask
   consumer takes literally.
-- **`iscrowd` is always 0.** A `1` means an RLE region covering many instances, which the domain
-  cannot represent.
+- **`iscrowd` is always 0**, a mask's included. A `1` marks a region covering many instances,
+  which `COCOeval` ignores rather than matches; VisionSet has no crowd flag, a mask is one object,
+  and `pycocotools` decodes an RLE `segmentation` whatever `iscrowd` says. A crowd region imported
+  from COCO therefore exports as an ordinary mask, the flag already reported lost on import.
 - **`info` carries the release**: tag, publication moment, and the manifest hash - so an export
   traces back to a release that can be re-verified. Nothing reads the clock, which is why two
   exports of one release are byte-identical.
 - **`licenses` has one entry named `unspecified`.** VisionSet records no licensing information
   about an asset anywhere, so inventing one would be a claim nobody made.
+
+### The segmentation-png format
+
+`segmentation-png` writes semantic segmentation as class-index PNGs: `images/<fold>/<hash>.<ext>`
+beside `masks/<fold>/<hash>.png`, one mask per picture, and `segmentation.json` at the top - the
+descriptor the [`segmentation-png` importer](import.md#formats) requires, so an export reads back
+with nothing guessed. Every class whose declared geometries include `mask` or `polygon` gets an id,
+`1` upward in the frozen schema's order, as COCO's categories do; a class that can never reach a
+mask, a box-only or tag-only one, gets none, as `classification` lists only tag-capable classes.
+`0` is background and no id is ignore. A mask is an 8-bit greyscale (`L`) PNG whose grey level is
+the id, or 16-bit (`I;16`) when there are more than 255 ids. An unlabelled picture's mask is all
+background, so a picture with nothing in it reads back as one.
+
+```json
+{
+  "format": "segmentation-png",
+  "version": 1,
+  "encoding": "index",
+  "classes": {"1": "road", "2": "car"},
+  "background": [0],
+  "ignore": [],
+  "images": "images",
+  "masks": "masks",
+  "splits": ["train", "val"],
+  "visionset": {"release_id": "...", "release_tag": "v1", "manifest_hash": "...", "overlaps": []}
+}
+```
+
+`supported_geometries` is `{mask}`: a mask's pixels are written exactly. `degraded_geometries` is
+`{polygon}`: a polygon is rasterized at the picture's size, lighting each pixel whose centre it
+holds, so what is finer than a pixel is lost. A box is dropped - a box says where something is, not
+which pixels it covers - as are a tag and every other geometry. A class map holds one class per
+pixel, so what it cannot say is content, not geometry: several masks of one class on one picture are
+written as their union, one region on re-import, and a pixel two classes claim keeps the **lower**
+id. Each picture where classes contested pixels is listed under `visionset.overlaps` with the
+contested pixel count and the classes involved, the one that kept them included. Attributes, confidence and provenance have nowhere to go, so `lossy` is
+true. COCO panoptic segment maps are [`coco-panoptic`](#the-coco-panoptic-format)'s, and RGB
+colour-encoded masks are not written.
+
+### The coco-panoptic format
+
+`coco-panoptic` writes COCO panoptic segmentation, independent of `coco`'s instance files:
+`annotations/panoptic_<fold>.json`, one RGB PNG per picture under `annotations/panoptic_<fold>/`
+named `<hash>.png`, and the pictures under `images/<fold>/`. The
+[`coco-panoptic` importer](import.md#formats) reads it back, as it reads COCO's own release.
+
+The JSON carries `info` (the release's tag, date and hashes, as `coco` writes it), one `unspecified`
+license, `images` (ids `1` upward per fold, in manifest order, with `file_name`, `width` and
+`height`), `categories` and `annotations`, one per picture with its `image_id`, its PNG's
+`file_name` and `segments_info`. Every class whose declared geometries include `mask` or `polygon`
+is a category, ids `1` upward in the frozen schema's order, as `segmentation-png` numbers them;
+`supercategory` is the class's own name, since VisionSet has no class hierarchy, and `isthing` is
+`1`, since VisionSet has no thing/stuff flag and a mask is one object. No `color` is written.
+
+Each mask or polygon on a picture is one segment, its id `1` upward in the manifest's order of the
+picture's annotations, so two exports of one release agree byte for byte. The PNG holds each
+pixel's segment id as `R + 256 × G + 65536 × B`, and `0` (void) wherever no segment is, so an
+unlabelled picture's PNG is all void. Each `segments_info` entry is `id`, `category_id`, `area`
+(the segment's pixel count), `bbox` (`[x, y, width, height]`, the smallest pixel-aligned box
+holding it) and `iscrowd` `0`.
+
+`supported_geometries` is `{mask}`: a mask's pixels are written exactly. `degraded_geometries` is
+`{polygon}`: a polygon is rasterized at the picture's size, lighting each pixel whose centre it
+holds. A box, a tag and every other geometry are dropped. A panoptic map gives each pixel one
+segment and, unlike a class map, keeps segments of one class apart, so nothing is merged: an asset
+where two masks or polygons claim one pixel **refuses the export**, naming the asset and both
+annotations, and so does one that covers no pixel - a panoptic segment holds at least one - and a
+mask not the size of its picture. Resolve the overlap, or export to `coco`, which keeps
+overlapping masks. Attributes, confidence and provenance have nowhere to go, so `lossy` is true.
+
+What has been checked is in the
+[verification matrix](architecture/backend/formats.md#verification-matrix): fixtures and round
+trips built in the tests. No panopticapi or other external reader is run.
 
 ### The Pascal VOC format
 
@@ -713,7 +1051,8 @@ They are clamped into the image for the reason YOLO's are, and a box whose exten
 still gets `xmax >= xmin`, because an inverted box gives a reader a negative area rather than an
 error.
 
-`lossy = True` and `supported_geometries` is `{bbox}`. The reason is not YOLO's: a VOC `<object>`
+`lossy = True` and `supported_geometries` is `{bbox}`; `degraded_geometries` is `{obb, polygon}`,
+each written as its axis-aligned bounding box. The reason is not YOLO's: a VOC `<object>`
 has a fixed set of children its consumers index by tag name, so there is nowhere to put an
 attribute, a confidence or a provenance - where COCO can carry all three precisely because JSON
 readers ignore keys they do not know.
@@ -727,6 +1066,145 @@ truth and the false positives, so writing one anywhere would silently change wha
 There is **no reference-reader smoke test** for this format, unlike the other two. VOC's devkit is
 MATLAB and every Python consumer parses the XML itself, so there is no loader worth pinning a CI
 job to: the document is the contract, and the golden-file tests assert it as text.
+
+### The LabelMe format
+
+`labelme` writes one LabelMe JSON document beside each picture: `<hash>.<ext>` and `<hash>.json`
+at the top of the export for a release without a split recipe, and under `<fold>/` for one with.
+The [`labelme` importer](import.md#formats) reads either layout back.
+
+Each document holds every key LabelMe's own loader reads, and nothing more: `version` (`5.5.0`,
+the schema written rather than a tool that wrote it), `flags` (`{}`), `shapes`, `imagePath` (the
+picture's file name, relative to the document), `imageData` (`null`: the picture is linked, never
+embedded), `imageHeight` and `imageWidth`. A box is a `rectangle` of its top-left and bottom-right
+corners, `[[x, y], [x + width, y + height]]`, and a polygon a `polygon` of its vertices; every
+coordinate is written as stored, in pixels, unrounded. A shape's `flags` are its boolean attribute
+values and its `description` its string attribute `description` (empty without one); `group_id`
+and `mask` are `null`.
+
+`lossy = True` and `supported_geometries` is `{bbox, polygon}`, with nothing degraded: rotated
+boxes, polylines, masks, tags and 3D geometry are dropped and reported, and confidence,
+provenance and every attribute value other than a boolean and `description` have nowhere to go.
+An export opens in LabelMe 7.9.1's own reader without repair; other LabelMe versions were not
+tried.
+
+### The Create ML format
+
+`createml` writes Apple Create ML's **object-detection** annotation JSON, and only that: Create ML's
+other tasks (classification folders, hand pose, activity, and so on) are not written. Each folder
+of the export is one Create ML data source - its pictures as `<hash>.<ext>` beside one
+`annotations.json` - at the top of the export for a release without a split recipe, and under
+`<fold>/` for one with. The [`createml` importer](import.md#formats) reads either layout back.
+
+The file is a JSON array with one entry per picture, labelled or not:
+
+```json
+[
+  {
+    "image": "<hash>.png",
+    "annotations": [
+      {"label": "sign", "coordinates": {"x": 12.35, "y": 3.65, "width": 4.1, "height": 1.9}}
+    ]
+  }
+]
+```
+
+`x` and `y` are the box's **centre**, in pixels of the picture as stored, `y` growing downward;
+`width` and `height` are its extent, written as stored. VisionSet stores a box by its top-left
+corner, so the centre is `x + width / 2` and `y + height / 2`, rounded to ten decimal places so
+the file holds no float noise such as `12.350000000000001`; the importer subtracts half the extent
+and rounds the same way, so a box stored with at most ten decimals reads back exactly. A box that
+crosses the picture's border is written as it stands, centre and all, never clamped.
+
+`lossy = True` and `supported_geometries` is `{bbox}`, with nothing degraded: polygons, rotated
+boxes, polylines, masks, tags and 3D geometry are dropped and reported, and attributes,
+confidence and provenance have nowhere to go. The file records no picture size, which a reader
+takes from the picture itself. The output was checked against the documented schema, not opened
+in Create ML itself, which runs only on macOS.
+
+### The Open Images format
+
+`open-images` writes the **box annotations** of Open Images, as V4 to V7 publish them, and nothing
+else of that dataset: no image-level labels, segmentation masks or visual relationships. The
+export holds `class-descriptions-boxable.csv`, one `<split>-annotations-bbox.csv` per split that
+holds pictures, and the pictures as `<split>/<hash>.<ext>`, the content hash being the `ImageID`.
+A release without a split recipe is all `train`; with one, `val` is written `validation`, as Open
+Images names it. The [`open-images` importer](import.md#formats) reads it back.
+
+```text
+LabelName,DisplayName
+sign,sign
+```
+
+```text
+ImageID,Source,LabelName,Confidence,XMin,XMax,YMin,YMax,IsOccluded,IsTruncated,IsGroupOf,IsDepiction,IsInside
+<hash>,,sign,1,0.25,0.75,0.25,0.75,1,-1,0,-1,-1
+```
+
+VisionSet holds no Open Images MID, so `LabelName` and `DisplayName` are both the class's name.
+`XMin` and `XMax` are the box's left and right edges divided by the picture's recorded width, `YMin`
+and `YMax` its top and bottom divided by its height, `y` growing downward; the far edge is first
+rounded to ten decimal places of a pixel and each fraction written as the shortest decimal that
+reads back as the same float, so the importer, rounding again to ten decimals of a pixel, recovers
+a box stored with at most ten decimals exactly. A box that crosses its picture's border is written
+as it stands, with fractions below `0` or above `1`, never clamped.
+
+`Source` is blank, because it names how Google drew a box. `Confidence` is the label's confidence,
+or `1` - ground truth - when it has none. `IsOccluded`, `IsTruncated`, `IsGroupOf`, `IsDepiction`
+and `IsInside` are `1` or `0` from a boolean attribute of exactly that name, which the importer
+also creates, and `-1`, Open Images' unknown, otherwise.
+
+`lossy = True` and `supported_geometries` is `{bbox}`, with nothing degraded: polygons, rotated
+boxes, polylines, masks, tags and 3D geometry are dropped and reported, and every other attribute
+and the provenance have nowhere to go. A test reads the export with Python's `csv` module and
+Pillow alone, by the published column spec; no Open Images tool was run against it.
+
+### The TensorFlow Object Detection format
+
+`tfrecord` writes the **TensorFlow Object Detection API's `tf.train.Example` dataset schema** - not
+an arbitrary TFRecord, which is only a container - without TensorFlow or protobuf: the record
+framing (length, masked CRC32C of the length, data, masked CRC32C of the data) and the protobuf
+wire format are written by hand. The export holds `label_map.pbtxt` and one uncompressed
+`<split>.tfrecord` per split that holds pictures, `train` for a release without a split recipe,
+`train`, `val` and `test` with one. Every picture is one record, written whether or not it carries
+a box. The [`tfrecord` importer](import.md#formats) reads it back, and also reads GZIP-compressed
+and sharded record files.
+
+```text
+item {
+  id: 1
+  name: "sign"
+}
+```
+
+The label map's ids are `1` upward in class-name order, so the same classes always get the same
+ids; `0` is the background the API reserves. Each record's features are:
+
+| Feature | Type | Value |
+| --- | --- | --- |
+| `image/encoded` | bytes | the picture's own bytes, JPEG or PNG |
+| `image/format` | bytes | `jpeg` or `png` |
+| `image/filename` | bytes | `<hash>.<ext>` |
+| `image/source_id` | bytes | the content hash |
+| `image/height`, `image/width` | int64 | the recorded size |
+| `image/object/bbox/xmin`, `xmax`, `ymin`, `ymax` | float | per box, its edges divided by the width or height |
+| `image/object/class/text` | bytes | per box, the class name |
+| `image/object/class/label` | int64 | per box, the class's label-map id |
+| `image/object/difficult`, `truncated`, `is_crowd` | int64 | per box, `1` or `0`, only when a box of the picture carries a boolean attribute of that name |
+
+A box is clamped into its picture, as the API expects fractions in `[0, 1]`; its far edge is first
+rounded to three decimal places of a pixel. The fractions are float32, so the importer rounds each
+corner back to three decimals of a pixel: a box whose corners carry at most three decimals reads
+back exactly on a picture up to 16,384 pixels a side, and any other within half a thousandth of a
+pixel plus the size over 2^25. A box with a flag attribute absent is written `0` beside one that
+has it, and reads back `false`.
+
+`lossy = True` and `supported_geometries` is `{bbox}`, with nothing degraded: polygons, rotated
+boxes, polylines, masks, tags and 3D geometry are dropped and reported, and confidence, every other
+attribute and the provenance have nowhere to go. Instance masks and keypoints are deliberately not
+written in this version. A WebP picture refuses the export, because the API decodes JPEG and PNG.
+A test decodes the export with its own TFRecord and protobuf parser, by the published feature names;
+no TensorFlow was run against it.
 
 ### The classification format
 
@@ -742,7 +1220,9 @@ duplicates included, rather than deduplicating a label space this format does no
 alternative - a folder per class, which is what most single-label tooling reads - cannot express any
 of this: a multi-tagged image would have to be copied into every class directory, doubling the bytes
 and making one picture look like several examples. It would also disagree with the pre-export
-report, which counts annotations rather than images.
+report, which counts annotations rather than images. That single-label layout is a separate format,
+[`classification-dir`](#the-classification-dir-format), which writes one tag per picture and reports
+the rest.
 
 `image` is relative to the export root, so the directory is movable to a training machine and still
 resolves. `fold` is derivable from that path and is written anyway, so a consumer reading one split
@@ -772,6 +1252,33 @@ names them by class with a count before anything is written.
 
 An asset with no tags gets its bytes and no row. There is no per-image file to leave empty here, so
 absence from `labels.csv` is the only available spelling and it is the honest one.
+
+### The classification-dir format
+
+`classification-dir` writes the conventional single-label class-directory layout,
+`<fold>/<class>/<content-hash>.<ext>`, with the folds `train`, `val` and `test` the release's split
+assigns (everything in `train` without a recipe). It is independent of
+[`classification`](#the-classification-format), whose multi-label CSV it neither reads nor changes,
+and the [`classification-dir` importer](import.md#formats) reads it back.
+
+Every class declaring a classification tag gets a directory under every fold a picture is written
+to, whether or
+not anything was tagged with it, so a loader that numbers classes by sorted directory name - as
+`torchvision.datasets.ImageFolder` does - numbers them the same in every fold, and an empty class is
+kept as an empty directory. `ImageFolder` refuses a class directory holding no picture unless it is
+given `allow_empty=True`. A class that cannot carry a tag gets no directory.
+
+Each picture is written once, as its stored bytes, never copied into a second class directory. The
+format declares `single_tag`: a picture with several tags is written under the first of them by
+class name, and the [report](#what-a-format-can-carry-and-what-this-release-actually-holds) counts
+the others dropped; a picture with no tag is not written and is counted in `untagged_assets`.
+`lossy = True`, so neither happens without `allow_lossy`, and boxes, every other geometry,
+attributes, confidence and provenance are dropped as well.
+
+A class name must be one portable directory name: the export is refused for a name that is not
+NFC-normalized, holds a control character, a `/` or a `\`, starts with a dot or has surrounding
+whitespace, and for two names equal ignoring case, which a case-insensitive filesystem would hold
+as one directory.
 
 ### The lane formats
 
@@ -861,6 +1368,88 @@ that would become one token refuse the export, and so does a class written `Dont
 readers treat as a region to ignore and the importer drops. A pre-processing recipe is refused for this format,
 because it transforms images.
 
+### The MOTChallenge format
+
+`mot` writes a release's tracked boxes as MOTChallenge (MOT16/17/20) sequences, one per source a
+released track observes: `<source-id>/seqinfo.ini`, every frame the release holds of that source,
+observed or not, as `<source-id>/img1/<frame:06d><ext>`, and `<source-id>/gt/gt.txt` with
+`<source-id>/gt/labels.txt`, the layout the [`mot` importer](import.md#formats) reads back. Frame
+`n` is the occurrence at position `n - 1`, so only a position the release holds no frame for is a
+gap in `img1/`, and the frames after it keep their numbers; `seqLength` runs to the last held
+position. A video source is not listed in the manifest, and a release published before version 9
+lists no source at all, so for a clip, or any sequence of such a release, only the observed frames
+are written. A row is
+`frame,id,bb_left,bb_top,bb_width,bb_height,conf,class,visibility`: the box in pixels as stored,
+`conf` `1` for a label with no confidence and its confidence otherwise, `class` the class's 1-based
+position in the release's schema, which `labels.txt` lists in that order, and visibility `-1`
+(unknown). A track whose imported id is a positive integer written without leading zeros keeps it;
+every other track is numbered after the largest such id in its sequence, in manifest order, so no
+two tracks of a sequence share an id and ids never cross sequences.
+
+The manifest carries no sequence name and no frame rate, so a sequence is named by its source id
+and `frameRate` is the last written position over its timestamp, rounded to six decimals: an
+imported MOT sequence or a clip gives its own rate back, and timing that was not uniform keeps its
+frame numbers and loses its spacing. A sequence whose timing is unknown (`null`, as a CVAT task's
+is) is refused with `ExportSourceUnreadable` naming the first such frame, and so, with another
+message, is one whose frames after the first are all at timestamp `0`, or whose frames differ in
+pixel size or image type, because `seqinfo.ini` has one of each. It declares `supported_geometries` `{bbox}` and `tracked_only`, so a
+box no track observes is reported dropped (see
+[dropped is not degraded](#dropped-is-not-degraded-and-one-word-for-both-was-a-lie)); a frame whose
+labels are all untracked is still written when its source is listed, without them.
+`lossy = True`: attributes, provenance, the source's name and a confidence of exactly `0` or `1`
+have nowhere to go (`0` reads back as an ignored entry, `1` as ground truth). The release's split
+recipe is not applied, because a sequence is not cut across folds, and augmented variants observe no
+track and are not written. MOTS, whose rows are instance masks, is not written.
+
+### The CVAT XML formats
+
+Two formats write CVAT's XML 1.1, one per dialect, and the [`cvat-images` and `cvat-video`
+importers](import.md#formats) read each back. Neither is a generic "CVAT XML": each writes only its
+own dialect. Both write coordinates in pixels as stored, at full precision rather than CVAT's two
+decimals, a box as `xtl = x`, `xbr = x + width`, and polygon and polyline `points` as
+`x,y;x,y;...`. `<meta><task>` names the release's classes in schema order, each label's `<type>` the
+CVAT name of its one geometry (`rectangle`, `polygon`, `polyline`, `tag`) or `any` when it declares
+several, and its attribute definitions: a `string` attribute as `text`, `number` as `number` with no
+range, `boolean` as `checkbox` and `select` as `select` with its options. A shape's attribute values
+are written as `<attribute name>` children, a boolean as `true` or `false`. Provenance survives only
+as CVAT's `source`: `human` as `manual`, `model` as `auto` and `import` as `file`. Every shape is
+`occluded="0"` and `z_order="0"`. A rotated box (`obb`) is a `<box>` of its width and height
+about its centre, `xtl = cx - width / 2` and `ybr = cy + height / 2`, and a `rotation` of its angle
+in degrees in `[0, 360)`, clockwise on screen as CVAT turns a box (see
+[import](import.md#formats)); a rotated box at angle 0 writes no `rotation`, as CVAT does, so it
+reads back as an axis-aligned box. Read back by the importer, a rotated box keeps its centre and
+size to float rounding and its angle within `1e-9` radians, because it is written at full
+precision; CVAT itself rounds `rotation` and coordinates to two decimals, so a box re-saved by
+CVAT moves by up to `0.005` degrees and `0.005` pixels. A name or value holding a control character XML 1.0 cannot carry
+refuses the export with `ExportSourceUnreadable` before anything is written. Both declare `lossy = True`: confidence, a polyline's per-vertex
+visibility and the model behind a label have nowhere to go.
+
+`cvat-images` writes `annotations.xml` and the pictures under `images/`, named by content hash, as
+CVAT for images 1.1: one `<image>` per asset with its `id` in manifest order, its `name`, `width`
+and `height`, and a `subset` that is its fold under the release's split recipe or `default` without
+one. It writes boxes, rotated boxes, polygons, polylines and classification tags (`<tag>`) whole,
+so its `supported_geometries` are those five and nothing is degraded.
+
+`cvat-video` writes CVAT for video 1.1, one task per source a released track observes:
+`<source-id>/annotations.xml` and every frame the release holds of that source, observed or not, as
+`<source-id>/images/frame_<position:06d><ext>`. `<size>` runs to the last held position, and
+`<original_size>` is the frames' one size; frames of two sizes or two image types refuse the
+export, checked for every task before any is written. Only a position the release holds no frame
+for is missing - one the source never held, or whose asset the dataset does not contain. The
+importer, which keys frames by name, reads such a task back, but CVAT, which numbers a task's
+pictures in sorted order, would shift every frame after that gap; a source released whole has
+none. A video source is not listed in the manifest, and a release published before version 9 lists
+no source at all, so for a clip, or any sequence of such a release, only the observed frames are
+written. Attribute definitions are written
+`mutable="True"`, because a value may change from frame to frame. A track whose imported id is a non-negative integer written without leading zeros keeps
+it, and every other is numbered after the largest such id in its task. Each observation is a shape
+at `keyframe="1" outside="0"`; where a track does not continue to the next frame, an
+`outside="1"` keyframe follows, because CVAT otherwise carries a track across a gap and to the
+task's end. A CVAT track holds one shape element, so a track observing two refuses the export; a
+box and a rotated box are both a `<box>` and may share a track. It
+declares `{bbox, obb, polygon, polyline}` and `tracked_only`, so a label no track observes, and every tag,
+is reported dropped. The split recipe is not applied, and augmented variants observe no track.
+
 ### The destination is the caller's
 
 `ReleaseService.export` checks `dest` before anything is written, so every surface refuses the
@@ -934,7 +1523,8 @@ For `export`, the CLI resolves the name through the plugin registry and hands th
 format with `pick` and a target with `resolve_target`, never a dict lookup: a `KeyError` is outside
 the `VisionSetError` tree and a typo would answer with a traceback instead of the list of installed
 names. `visionset format list` and `visionset target list` print those lists without opening a
-workspace at all.
+workspace at all, and `visionset format matrix` adds the importers and the tests recorded for each
+format (see the [verification matrix](architecture/backend/formats.md#verification-matrix)).
 
 **`--target` and `--format` are one choice.** A target is the model the release will train and
 resolves to the format that writes for it; a format addresses no trainer. Giving both, or neither,
@@ -1089,7 +1679,7 @@ carries the identical body under `detail.compatibility`.
 | `CalibrationMissing` | An asset carrying a 3D label has no calibration, neither its own nor its source's. 409. |
 | `CalibrationResolutionMismatch` | An asset carrying a 3D label has a calibration measured at another size than the asset. 422. |
 | `WorkspaceCorrupt` | The manifest blob is gone, or is not a readable manifest, or the trunk holds an asset that is not stored. All are guarantees failing rather than entities missing. |
-| `ExportSourceUnreadable` | The release names bytes an export cannot use - the blob is gone, no longer matches its content hash, is not an image the format can write, or is a scan `kitti` cannot decode; also a recipe given for an export that writes scans. **409, not 500**: the request is fine and the stored state is not, so the message names the asset and reaches the caller. For a missing or altered blob the remedy is `verify` and then restoring it; for the recipe, exporting without it. A previous generation of this tool swallowed this and shipped a training set one image short. |
+| `ExportSourceUnreadable` | The release names bytes an export cannot use - the blob is gone, no longer matches its content hash, is not an image the format can write, or is a scan `kitti` cannot decode; also a recipe given for an export that writes scans, and a release the format has no layout for, such as an `ultralytics` pose export holding boxes too or two keypoint counts, or a `coco` keypoints class without a spec whose labels disagree about the count. **409, not 500**: the request is fine and the stored state is not, so the message names the asset and reaches the caller. For a missing or altered blob the remedy is `verify` and then restoring it; for the recipe, exporting without it. A previous generation of this tool swallowed this and shipped a training set one image short. |
 | `ExportDestinationRefused` | The export directory is relative, inside or containing the workspace, a file, or cannot be created or read. Not overridable; the remedy is another path. |
 | `ExportDestinationNotEmpty` | The export directory already holds files and the caller has not passed `allow_non_empty`. Overridable; the files are then kept and counted. |
 | `ExportFormatNotFound` | Nothing is installed under that format name. Raised by the registry in `visionset.formats`, not by this service - the kernel never sees a name. |
@@ -1099,7 +1689,8 @@ carries the identical body under `detail.compatibility`.
 | `LossyExportNotConsented` | The chosen format cannot carry everything the release holds, and the caller has not passed `allow_lossy`. Raised when the format declares itself lossy **or** when this release's own report is not clean, and it carries that report. Retryable with the flag, which is why a client must branch on the code and never on the 409. |
 | `PreprocessingRecipeNotFound` | The release's project has no recipe under the name the export was given. Resolved through the project the release's dataset hangs off. |
 | `AugmentationRequiresSplit` | The recipe asks for augmented variants and the release was published without a split recipe, so there is no train fold to augment. Raised at pre-flight and again at export. |
-| `PreprocessingStepUnsupportedGeometry` | A recipe step cannot transform a geometry the export would carry - `rot90` over a polyline, or a resize, flip or quarter turn over a 3D label. A refusal, never a consent: a label that cannot follow its image is not something to consent to. Carries the step, the geometry and the first asset. |
+| `PreprocessingStepUnsupportedGeometry` | A recipe step cannot transform a geometry the export would carry - `rot90` or `rotate` over a polyline, a `fill` or `center_crop` resize over a polyline, a rotated box or keypoints, or a resize, flip or turn over a 3D label. A refusal, never a consent: a label that cannot follow its image is not something to consent to. Carries the step, the geometry and the first asset. |
+| `AugmentationIncompatible` | The [compatibility resolver](preprocessing.md#which-step-serves-which-label) refuses a recipe step for a label the export would carry, for a reason other than a missing split, a geometry the step cannot move, a scan or a missing driver - today, the export's target training the label for a task the op does not serve. Carries every refused entry, never just the first. Raised at pre-flight and again at export. |
 | `PreprocessingDriverNotFound` | No installed driver applies a step kind the recipe holds. A fact about the installation rather than the request, 500 over HTTP; the message lists the kinds that are installed. |
 
 

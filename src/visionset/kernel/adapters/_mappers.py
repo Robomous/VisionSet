@@ -55,6 +55,7 @@ from visionset.kernel.domain import (
     Dataset,
     DatasetChange,
     DatasetMember,
+    FrameOccurrence,
     Geometry,
     ImageFormat,
     InferenceConnection,
@@ -75,11 +76,14 @@ from visionset.kernel.domain import (
     StagedFrame,
     TaskGroup,
     Token,
+    Track,
+    TrackObservation,
     VideoImport,
     VideoImportState,
     VideoProvenance,
     Workspace,
 )
+from visionset.kernel.domain.geometry import STORED_CANONICAL
 
 _geometry_adapter: TypeAdapter[Geometry] = TypeAdapter(Geometry)
 
@@ -329,7 +333,7 @@ def _annotation_to_domain(_: Session, row: Any) -> Annotation:
         asset_id=row.asset_id,
         label_class=row.label_class,
         schema_version=row.schema_version,
-        geometry=_geometry_adapter.validate_python(row.geometry),
+        geometry=_geometry_adapter.validate_python(row.geometry, context={STORED_CANONICAL: True}),
         attributes=row.attributes,
         provenance=row.provenance,
         model_ref=row.model_ref,
@@ -836,6 +840,13 @@ VIDEO_IMPORTS: EntityMapping[VideoImport] = EntityMapping(
 #: ``Repository`` has.
 VIDEO_IMPORT_FRAMES: EntityMapping[StagedFrame] = _flat_mapping(
     StagedFrame, t.VideoImportFrameRow, "import_id"
+)
+FRAME_OCCURRENCES: EntityMapping[FrameOccurrence] = _flat_mapping(
+    FrameOccurrence, t.FrameOccurrenceRow, "source_id"
+)
+TRACKS: EntityMapping[Track] = _flat_mapping(Track, t.TrackRow, "source_id")
+TRACK_OBSERVATIONS: EntityMapping[TrackObservation] = _flat_mapping(
+    TrackObservation, t.TrackObservationRow, "track_id"
 )
 SOURCES: EntityMapping[Source] = EntityMapping(
     row=t.SourceRow,

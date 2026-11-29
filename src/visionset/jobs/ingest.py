@@ -35,10 +35,12 @@ from pydantic import JsonValue
 
 from visionset.jobs.context import workspace_for
 from visionset.jobs.registry import HandlerRef, register
+from visionset.kernel.domain import IngestResult
 from visionset.kernel.ports import ProgressReporter
 from visionset.kernel.services import IngestService
 
 JOB_TYPE = "ingest.resume"
+INGEST_JOB_KEY = "ingest_job_id"
 
 HANDLER = register(HandlerRef(type=JOB_TYPE, func=f"{__name__}:run", idempotent=True))
 
@@ -51,7 +53,7 @@ def payload_for(ingest_job_id: UUID) -> dict[str, JsonValue]:
     ``{"ingest_job_id": ...}`` by hand would be free to spell it differently, and
     the mismatch would surface as a ``KeyError`` inside a worker.
     """
-    return {"ingest_job_id": str(ingest_job_id)}
+    return {INGEST_JOB_KEY: str(ingest_job_id)}
 
 
 def run(
@@ -71,13 +73,17 @@ def run(
     """
     if reporter.is_cancelled():
         return {}
-    ingest_job_id = UUID(str(payload["ingest_job_id"]))
+    ingest_job_id = UUID(str(payload[INGEST_JOB_KEY]))
     # Never a ``with``: the handle belongs to the worker and outlives this task.
     # See ``jobs/context.py``.
     workspace = workspace_for(workspace_root)
-    result = IngestService(workspace).resume(ingest_job_id)
+    return outcome_of(IngestService(workspace).resume(ingest_job_id))
+
+
+def outcome_of(result: IngestResult) -> dict[str, JsonValue]:
+    """What an ingest came to, as this handler's ``result`` records it."""
     return {
-        "ingest_job_id": str(result.job_id),
+        INGEST_JOB_KEY: str(result.job_id),
         "batch_id": None if result.batch_id is None else str(result.batch_id),
         "asset_count": len(result.assets),
         "created": result.created,

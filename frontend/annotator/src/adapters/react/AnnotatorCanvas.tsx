@@ -156,6 +156,7 @@ import { topmostAnnotationAt } from "../../core/geometry/hitTest";
 import { withinBounds } from "../../core/geometry/primitives";
 import { assetTolerances } from "../../core/geometry/tolerance";
 import type { Projected3DLabel } from "../../core/geometry/projection";
+import type { KeypointLabel } from "../../core/geometry/keypoints";
 import { affordanceAt, viewerAffordanceAt } from "../../core/interaction/affordance";
 import { transition } from "../../core/interaction/machine";
 import { runEffects } from "../../core/interaction/runEffects";
@@ -180,7 +181,7 @@ import {
   runAction,
 } from "../../core/input";
 import type { Action, Binding, InputHost } from "../../core/input";
-import { hasPending, isAcceptable } from "../../core/interaction/suggestion";
+import { choiceAt, hasPending, isDetection, isProposed } from "../../core/interaction/suggestion";
 import type { Polarity, SuggestionState } from "../../core/interaction/suggestion";
 import { createClipboard } from "../../core/interaction/clipboard";
 import type { Clipboard } from "../../core/interaction/clipboard";
@@ -209,21 +210,24 @@ import {
 import type { Viewport } from "../viewport";
 import { AnnotationLayer } from "./AnnotationLayer";
 import { Overlay3DLayer } from "./Overlay3DLayer";
+import { KeypointLayer } from "./KeypointLayer";
 import { createDecodedAssetImage, type DecodedAssetImage } from "./decodedAssetImage";
 import { useAnnotatorSnapshot } from "./hooks";
 import { digitFromCode, isComposing, isTextEntry } from "./keyboard";
 import { classColor, editedId, paintAnnotation, paintHighlightedVertex, paintSuggestions } from "./paint";
 import type { PaintedSuggestion } from "./paint";
 import { stageScreenSizes } from "./Shapes";
-import { withoutHidden } from "./visibility";
+import { keypointsWithoutHidden, withoutHidden } from "./visibility";
 import { TransientLayer } from "./TransientLayer";
 
 /** The states a press must hold the pointer for. `drawing-polygon` is not one. */
 const DRAG_STATES: ReadonlySet<InteractionStateType> = new Set([
   "pressing-empty",
   "drawing-bbox",
+  "drawing-obb",
   "moving",
   "resizing",
+  "rotating",
   "moving-vertex",
 ]);
 
@@ -334,6 +338,12 @@ export interface AnnotatorCanvasProps {
    * layer's `memo`.
    */
   readonly overlay3d?: readonly Projected3DLabel[];
+  /**
+   * Keypoints annotations (`keypointLabels`), drawn read-only beneath the
+   * annotations and outside the document, like `overlay3d`. One whose id is in
+   * `hiddenIds` is not drawn. Memoize it.
+   */
+  readonly keypoints?: readonly KeypointLabel[];
   /**
    * Anything core cannot do and this adapter does not own — a help sheet, a
    * "next asset". `reset-zoom` never arrives: the zoom is the adapter's.
@@ -468,6 +478,14 @@ export interface AnnotatorCanvasProps {
    */
   readonly onSuggestPoint?: (point: Point, polarity: Polarity) => void;
   /**
+   * A plain press on a detection candidate: choose it or let it go.
+   *
+   * Which press that is, is `choiceAt`'s rule — a detection session only, so a
+   * click on a point answer still refines it. In a detection session a press on
+   * no candidate places no point either: a detection is not refined by clicking.
+   */
+  readonly onToggleSuggestion?: (index: number) => void;
+  /**
    * The hand: while it is on, a **primary** drag pans instead of drawing.
    *
    * The host holds it for the reason it holds `suggestion` — the palette lights
@@ -540,6 +558,7 @@ export function AnnotatorCanvas({
   onViewChange,
   hiddenIds,
   overlay3d,
+  keypoints,
   onHostAction,
   onAnnotationMenu,
   bindings,
@@ -550,6 +569,7 @@ export function AnnotatorCanvas({
   readOnly = false,
   suggestion = null,
   onSuggestPoint,
+  onToggleSuggestion,
   panTool = false,
   preciseDeviceSeen = false,
   onPreciseDevice,
@@ -1044,7 +1064,10 @@ export function AnnotatorCanvas({
     const action: Action =
       suggestion !== null && escaping && hasPending(suggestion)
         ? { kind: "host", name: DISCARD_SUGGESTION }
-        : suggestion !== null && finishing && isAcceptable(suggestion)
+        : // A proposal with nothing chosen, or an answer still in flight, owns ↵:
+          // the host's accept writes nothing, where falling through would advance
+          // the frame and lose it.
+          suggestion !== null && finishing && (isProposed(suggestion) || suggestion.status === "asking")
           ? { kind: "host", name: ACCEPT_SUGGESTION }
           : finishing && interactionNow.current.type === "idle"
             ? { kind: "host", name: SAVE_AND_NEXT }
@@ -1229,6 +1252,12 @@ export function AnnotatorCanvas({
       // already accounted for by `imagePoint` and there is no second transform
       // to keep in step with the first.
       if (!withinBounds(point, asset)) return;
+      // After an empty or refused detection a click is a point again.
+      if (isDetection(suggestion) && suggestion.status !== "none" && suggestion.status !== "refused") {
+        const choice = event.altKey ? null : choiceAt(suggestion, point, assetTolerances(viewNow.current.zoom).shape);
+        if (choice !== null) onToggleSuggestion?.(choice);
+        return;
+      }
       onSuggestPoint?.(point, event.altKey ? "negative" : "positive");
       return;
     }
@@ -1400,6 +1429,10 @@ export function AnnotatorCanvas({
   const visibleRendered = useMemo(
     () => withoutHidden(snapshot.rendered, hiddenIds),
     [snapshot.rendered, hiddenIds],
+  );
+  const visibleKeypoints = useMemo(
+    () => (keypoints === undefined ? undefined : keypointsWithoutHidden(keypoints, hiddenIds)),
+    [keypoints, hiddenIds],
   );
 
   /**
@@ -1617,6 +1650,9 @@ export function AnnotatorCanvas({
           >
             {overlay3d !== undefined && (
               <Overlay3DLayer labels={overlay3d} schema={snapshot.document.schema} />
+            )}
+            {visibleKeypoints !== undefined && (
+              <KeypointLayer labels={visibleKeypoints} classes={snapshot.document.schema.classes} zoom={view.zoom} />
             )}
             <AnnotationLayer
               committed={visibleCommitted}

@@ -1,13 +1,8 @@
 # Annotation schemas
 
-A schema is a project's ontology. It defines the classes being labeled, the geometries each
-class may be drawn as, and the additional information carried by a label. The previous system called this the
-"task type," but a task type remained fixed for the life of a project. A schema is
-**versioned**, and every version is immutable.
-
-`SchemaService` owns that lifecycle and is the **only** way to create a version.
-`ProjectService` deliberately does not seed one, so a project starts without an ontology and
-receives version 1 when somebody defines what it labels.
+A project's annotation schema defines the classes you can label, the geometries each class
+allows, and the attributes a label can carry. A project starts without a schema. Use
+`SchemaService` to publish version 1 and any later versions. Each published version is immutable.
 
 ```python
 from visionset.kernel.domain import Attribute, GeometryType, LabelClass
@@ -206,15 +201,13 @@ straight into the document it hashes, so a set whose order depended on how a cal
 would make two identical schemas produce two different release hashes. Class *order* is
 authored and preserved; geometry order carries no meaning and nobody can read one into it.
 
-`GeometryType` names eight geometries; six have a model in the `Geometry` union today -
-`bbox`, `polygon`, `polyline`, `polyline_3d`, `cuboid_3d` and `classification_tag`.
+`GeometryType` names nine geometries, and every one has a model in the `Geometry` union -
+`bbox`, `obb`, `polygon`, `polyline`, `mask`, `keypoints`, `polyline_3d`, `cuboid_3d` and
+`classification_tag`.
 `IMPLEMENTED_GEOMETRIES` is read *off* the union, so shipping a variant widens it with no
-second edit, and `create_version` refuses a class naming anything outside it:
-
-```python
-LabelClass(name="road", geometries=(GeometryType.MASK,))  # constructs fine
-schemas.create_version(project.id, [that])  # UnsupportedGeometry
-```
+second edit, and `create_version` refuses a class naming anything outside it with
+`UnsupportedGeometry`. Today that set is all of `GeometryType`, so no class can reach the
+refusal; it stays for the next member added to the enum before its model joins the union.
 
 `GET /geometries` publishes the same set, so a client offering shapes reads it rather than
 keeping a copy: the schema editor's picker has no list of its own.
@@ -229,8 +222,64 @@ silently reinterpreted.
 Declaring a class whose geometry has no implementation would create a class nobody could
 ever label. Refusing at the schema is better than discovering it at the first annotation.
 
-**`polyline_3d` (#1038) and `cuboid_3d` (#1045) are the newest, and the browser draws them on
-scans only.** Each is a class like any other to the SDK, REST, MCP and the CLI. On a point-cloud
+### A keypoints class may name its points and join them
+
+**`keypoints` (#1158) is an ordered set of pixel points, optionally described by a spec.** A class
+accepting it may carry `keypoints`, an optional spec of two fields:
+
+```json
+{ "name": "person", "geometries": ["keypoints"],
+  "keypoints": { "names": ["nose", "left_eye", "right_eye"], "skeleton": [[0, 1], [0, 2]] } }
+```
+
+| Field | Rule |
+| --- | --- |
+| `names` | the points in order; at least one; each stripped and non-blank; unique ignoring case |
+| `skeleton` | undirected edges as `[i, j]` index pairs into `names`; strict integers in range, no self-loop, no pair twice in either order. It says how the points are drawn and constrains no coordinate |
+
+A spec on a class whose geometries do not include `keypoints` is refused, and an invalid spec is a
+422 `VALIDATION_ERROR`. A schema draft carries the spec loosely and validates it when it is
+published. It is stored in the schema version, so it is pinned with it, and it is omitted when
+unset, so a schema or manifest written before it keeps its bytes and hash.
+
+**The count rule.** With a spec, a keypoints annotation must carry exactly `len(names)` points,
+point `i` being `names[i]`, or it is refused with `KEYPOINT_COUNT_MISMATCH` (422); the release gate
+re-checks the count against the active schema. Without a spec any count of at least one is accepted.
+See [annotations](annotations.md#keypoints-are-an-ordered-list-of-named-positions).
+
+**Evolution.** Position is identity, so changing what a position means is destructive for the
+class's keypoints annotations and is guarded by the same orphan check as removing a geometry:
+
+| Change to a class that accepted `keypoints` | Kind |
+| --- | --- |
+| a spec added | destructive |
+| `names` changed - renamed, added, removed or reordered | destructive |
+| only `skeleton` changed | additive |
+| the spec removed | additive |
+| the `keypoints` geometry added together with a spec | additive |
+
+The guard is the class and the geometry, not the point count: it does not ask whether an existing
+label already carries as many points as the new spec names. So adding a spec to a class, or
+renaming, adding, removing or reordering its `names`, is refused with `SCHEMA_CHANGE_WOULD_ORPHAN`
+while **any** `keypoints` label of that class exists, even one whose count would fit, and
+`allow_destructive` does not lift it. Once no such label remains, the change is an ordinary
+narrowing that needs `allow_destructive` and nothing more. Delete or re-draw those labels first;
+a project with none changes the spec freely.
+
+**`mask` (#1162): a run-length encoded raster over the whole asset.** A class may
+declare it, and `GET /geometries`, the CLI and MCP list it, since each reads the union. One `mask`
+annotation is one instance of one class; see
+[annotations](annotations.md#a-mask-is-run-length-encoded-pixels-over-the-whole-asset). It is a 2D
+shape: a scan refuses it, and the annotator does not draw or edit masks yet.
+
+**`obb` (#1160) is a rotated box in pixels**, a centre, two side lengths and an
+angle, stored in one canonical spelling (see
+[annotations](annotations.md#a-rotated-box-is-a-centre-a-size-and-an-angle)). It is a 2D shape
+like `bbox`, never a 3D one: the browser draws, moves, resizes and rotates it on an image, and a
+scan refuses it. It is not an axis-aligned `bbox` with an extra field: a class declaring `bbox`
+does not accept an `obb`, and no surface turns one into the other without saying so.
+
+**`polyline_3d` (#1038) and `cuboid_3d` (#1045) are drawn on scans only.** Each is a class like any other to the SDK, REST, MCP and the CLI. On a point-cloud
 scan the browser draws, edits and saves both (see
 [the scan editor](ui/annotator.md#editing-cuboids-and-polylines-on-a-scan)); on an image it has
 no tool for either, and loads a job holding one and saves it untouched. The `kitti` and
@@ -259,14 +308,14 @@ annotation, with `classes.txt` naming the tag-capable slice of the schema.
 
 ### The categories a picker groups them by
 
-The eight fall into two families, and the grouping is **presentation only** - the kernel has
+The nine fall into two families, and the grouping is **presentation only** - the kernel has
 no category concept and takes none (#375). "Basic Computer Vision" holds the geometries an
-ordinary image task produces: `bbox`, `polygon`, `mask`, `keypoints` and
+ordinary image task produces: `bbox`, `obb`, `polygon`, `mask`, `keypoints` and
 `classification_tag`. "Robotics and AD" holds the ones that describe a scene the camera
 alone does not give you - `polyline` for lanes, `polyline_3d` (#1038) and `cuboid_3d` (#1045).
 
 The map lives in `frontend/ui-core/src/data/geometryCategory.ts`, declared total over the
-generated `GeometryType` union so a ninth member fails the frontend build until somebody
+generated `GeometryType` union so a tenth member fails the frontend build until somebody
 categorises it. Nothing on the wire carries a category, and an exporter's capability
 declaration never names one: `supported_geometries` is per geometry, because a lane exporter
 supports `polyline` and has said nothing at all about `cuboid_3d`.

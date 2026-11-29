@@ -85,6 +85,7 @@ jobs:
       frontend: ${{ steps.filter.outputs.frontend }}
       docker: ${{ steps.filter.outputs.docker }}
       docs: ${{ steps.filter.outputs.docs }}
+      agent-plugins: ${{ steps.filter.outputs['agent-plugins'] }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -166,10 +167,11 @@ jobs:
         if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
         run: uv run python scripts/export_target_catalog.py --check
 
-      # `-n auto` resolves to the runner's core count. The suite has no expensive
-      # test to remove — ~63 ms mean, no fat tail — so parallelism is the only
-      # thing that makes this step faster, and it is ~90% of the run's critical
-      # path when serial.
+      - name: Augmentation matrix drift gate
+        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
+        run: uv run python scripts/export_augmentation_matrix.py --check
+
+      # `-n auto` resolves to the runner's core count.
       - name: Pytest
         if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
         run: uv run pytest -n auto
@@ -186,16 +188,44 @@ jobs:
         if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
         run: uv run python examples/ingest_end_to_end.py
 
+  # The agent-plugin bundle under `agent-plugins/`. Its own job rather than steps in
+  # `python`, because the bundle's contract is that it needs nothing the distribution
+  # installs: the tests run on a bare Python 3.11 with no site packages (`-I -S`), the
+  # floor the runtime declares. Ruff and mypy come from the locked environment.
+  agent-plugins:
+    name: agent plugins
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: changes
+    if: always()
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        if: needs.changes.result != 'success' || needs.changes.outputs['agent-plugins'] == 'true'
+        uses: astral-sh/setup-uv@v7
+        with:
+          version: "0.12.3"
+          enable-cache: true
+
+      - name: Sync environment
+        if: needs.changes.result != 'success' || needs.changes.outputs['agent-plugins'] == 'true'
+        run: uv sync --locked
+
+      - name: Agent-plugin gates
+        if: needs.changes.result != 'success' || needs.changes.outputs['agent-plugins'] == 'true'
+        run: bash scripts/check.sh agent-plugins
+
   # M3's exit criterion: the same cycle — ingest, annotate, release — driven three
   # ways from outside the process. One job per surface rather than three steps in
   # one, so a red X names the surface that broke; `fail-fast: false` is what keeps
   # one broken leg from cancelling the other two and reporting on a third of the
   # criterion. Stills only in all three.
   #
-  # Each Python leg also runs inside `uv run pytest` above, as a smoke test
-  # asserting on the frozen Summary it returns. This is the other half of that
-  # pair: the only thing that proves the *installed console script* works from a
-  # clean checkout, which an in-process runner cannot.
+  # The examples assert the outcomes directly while exercising the installed
+  # console script over an HTTP socket, from a shell, and over MCP stdio.
   e2e:
     name: e2e (${{ matrix.surface }})
     runs-on: ubuntu-latest
@@ -262,9 +292,8 @@ jobs:
         if: needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true'
         run: pnpm version:check
 
-      # The spec this reads is kept fresh by the `openapi` job and by the pytest gate in the
-      # `python` job, so this one needs no Python. Two independent links: spec matches the app,
-      # client matches the spec.
+      # The OpenAPI job checks the spec against the app. This job checks the
+      # generated client against that spec and needs no Python.
       - name: Generated client drift gate
         if: needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true'
         run: |
@@ -920,6 +949,71 @@ jobs:
             tests/cli/test_inference_commands.py \
             tests/jobs/test_weights_job.py \
             -rs
+
+  # The `mlflow` extra (#1174), installed from the lockfile, with the client
+  # present. Every other job runs a base install, where the tracking tests that
+  # need the client skip and the base-install guarantees run instead; this is the
+  # only place the adapter meets the real client. Most tests run a recording stub
+  # of their own on loopback. The tracked-job tests (#1175) run here too,
+  # because their spawned-worker half needs the client in the workers.
+  #
+  # One leg also runs the adapter against a real tracking server: the pinned image
+  # in docker/compose.yaml's `mlflow` profile, behind an authenticating TLS proxy
+  # the test builds. The image is Dependabot's, under its cool-down, which is why
+  # the server is a container rather than the full `mlflow` package; and why a
+  # `docker` change runs this job too. VISIONSET_REQUIRE_MLFLOW_SERVER turns its
+  # skip into a failure.
+  #
+  # The oldest and newest Python the extra installs on. Not 3.15: `pyyaml`, which
+  # the client requires, publishes no 3.15 wheel yet and its source build needs
+  # Cython, so the extra cannot install there; the base wheel is unaffected.
+  tracking-smoke:
+    name: tracking smoke (mlflow client, ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.14"]
+    env:
+      VISIONSET_REQUIRE_MLFLOW: "1"
+      UV_PYTHON: ${{ matrix.python-version }}
+    needs: changes
+    if: always()
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.docker == 'true'
+        uses: astral-sh/setup-uv@v7
+        with:
+          version: "0.12.3"
+          enable-cache: true
+
+      - name: Sync environment with the mlflow extra
+        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.docker == 'true'
+        run: uv sync --locked --extra mlflow --python ${{ matrix.python-version }}
+
+      - name: The tracking adapter, with the client present
+        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.docker == 'true'
+        run: |
+          uv run pytest \
+            tests/tracking \
+            tests/jobs/test_job_tracking.py \
+            tests/jobs/test_job_tracking_spawn.py \
+            tests/architecture/test_optional_runtime.py \
+            tests/architecture/test_kernel_purity.py \
+            -rs
+
+      - name: The adapter against a real tracking server
+        if: >-
+          matrix.python-version == '3.14' &&
+          (needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.docker == 'true')
+        env:
+          VISIONSET_REQUIRE_MLFLOW_SERVER: "1"
+        run: uv run pytest tests/tracking/test_tracking_real_server.py -rs
 
   # #62's and #63's second acceptance criteria: the tools the exporters exist to
   # feed actually load what they wrote. Its own job because `ultralytics` brings

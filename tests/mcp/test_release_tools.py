@@ -10,8 +10,10 @@ from typing import Any
 import pytest
 from tests.mcp._flow import BBOX, SCHEMA_CLASSES, call, error, open_batch, payload
 
+from visionset import wire
 from visionset.formats._targets import self_target
-from visionset.kernel.domain import GeometryType
+from visionset.formats.matrix import format_matrix
+from visionset.kernel.domain import REPORT_VERSION, GeometryType
 from visionset.kernel.ports import ContentReader, Exporter
 from visionset.kernel.services import EXPORT_REPORT_FILENAME
 
@@ -237,14 +239,38 @@ def test_the_installed_exporters_declare_what_they_can_carry() -> None:
                 "targets": ["classification"],
             },
             {
+                "name": "classification-dir",
+                "lossy": True,
+                "geometries": ["classification_tag"],
+                "degraded_geometries": [],
+                "modalities": ["image"],
+                "targets": ["classification-dir"],
+            },
+            {
                 # Lossless: boxes and polygons are native, and everything
                 # COCO has no field for rides in a `visionset` object.
                 "name": "coco",
                 "lossy": False,
-                "geometries": ["bbox", "polygon"],
+                "geometries": ["bbox", "keypoints", "mask", "polygon"],
                 "degraded_geometries": [],
                 "modalities": ["image"],
                 "targets": ["coco"],
+            },
+            {
+                "name": "coco-panoptic",
+                "lossy": True,
+                "geometries": ["mask"],
+                "degraded_geometries": ["polygon"],
+                "modalities": ["image"],
+                "targets": ["coco-panoptic"],
+            },
+            {
+                "name": "createml",
+                "lossy": True,
+                "geometries": ["bbox"],
+                "degraded_geometries": [],
+                "modalities": ["image"],
+                "targets": ["createml"],
             },
             {
                 "name": "culane",
@@ -263,12 +289,36 @@ def test_the_installed_exporters_declare_what_they_can_carry() -> None:
                 "targets": ["curvelanes"],
             },
             {
+                "name": "cvat-images",
+                "lossy": True,
+                "geometries": ["bbox", "classification_tag", "obb", "polygon", "polyline"],
+                "degraded_geometries": [],
+                "modalities": ["image"],
+                "targets": ["cvat-images"],
+            },
+            {
+                "name": "cvat-video",
+                "lossy": True,
+                "geometries": ["bbox", "obb", "polygon", "polyline"],
+                "degraded_geometries": [],
+                "modalities": ["image"],
+                "targets": ["cvat-video"],
+            },
+            {
                 "name": "darknet",
                 "lossy": True,
                 "geometries": ["bbox"],
-                "degraded_geometries": ["polygon"],
+                "degraded_geometries": ["obb", "polygon"],
                 "modalities": ["image"],
                 "targets": ["yolov4"],
+            },
+            {
+                "name": "dota",
+                "lossy": True,
+                "geometries": ["obb"],
+                "degraded_geometries": [],
+                "modalities": ["image"],
+                "targets": ["dota"],
             },
             {
                 "name": "dummy",
@@ -290,12 +340,52 @@ def test_the_installed_exporters_declare_what_they_can_carry() -> None:
                 "targets": ["kitti"],
             },
             {
+                "name": "labelme",
+                "lossy": True,
+                "geometries": ["bbox", "polygon"],
+                "degraded_geometries": [],
+                "modalities": ["image"],
+                "targets": ["labelme"],
+            },
+            {
+                "name": "mot",
+                "lossy": True,
+                "geometries": ["bbox"],
+                "degraded_geometries": [],
+                "modalities": ["image"],
+                "targets": ["mot"],
+            },
+            {
+                "name": "open-images",
+                "lossy": True,
+                "geometries": ["bbox"],
+                "degraded_geometries": [],
+                "modalities": ["image"],
+                "targets": ["open-images"],
+            },
+            {
                 "name": "openlane-2d",
                 "lossy": True,
                 "geometries": ["polyline"],
                 "degraded_geometries": [],
                 "modalities": ["image"],
                 "targets": ["openlane-2d"],
+            },
+            {
+                "name": "segmentation-png",
+                "lossy": True,
+                "geometries": ["mask"],
+                "degraded_geometries": ["polygon"],
+                "modalities": ["image"],
+                "targets": ["segmentation-png"],
+            },
+            {
+                "name": "tfrecord",
+                "lossy": True,
+                "geometries": ["bbox"],
+                "degraded_geometries": [],
+                "modalities": ["image"],
+                "targets": ["tfrecord"],
             },
             {
                 # The one lane format that does not write the vertices it
@@ -314,7 +404,7 @@ def test_the_installed_exporters_declare_what_they_can_carry() -> None:
                 # so attributes, confidence and provenance never survive.
                 "name": "ultralytics",
                 "lossy": True,
-                "geometries": ["bbox", "classification_tag", "polygon"],
+                "geometries": ["bbox", "classification_tag", "keypoints", "polygon"],
                 "degraded_geometries": [],
                 "modalities": ["image"],
                 "targets": [
@@ -333,21 +423,29 @@ def test_the_installed_exporters_declare_what_they_can_carry() -> None:
                 "name": "voc",
                 "lossy": True,
                 "geometries": ["bbox"],
-                "degraded_geometries": ["polygon"],
+                "degraded_geometries": ["obb", "polygon"],
                 "modalities": ["image"],
                 "targets": ["voc"],
+            },
+            {
+                "name": "yolo-obb",
+                "lossy": True,
+                "geometries": ["obb"],
+                "degraded_geometries": [],
+                "modalities": ["image"],
+                "targets": ["yolo-obb"],
             },
             {
                 # Detection only, so a polygon is reduced to its box.
                 "name": "yolov5-yaml",
                 "lossy": True,
                 "geometries": ["bbox"],
-                "degraded_geometries": ["polygon"],
+                "degraded_geometries": ["obb", "polygon"],
                 "modalities": ["image"],
                 "targets": ["yolov7"],
             },
         ],
-        "total": 13,
+        "total": 25,
     }
 
 
@@ -479,6 +577,13 @@ def test_check_export_by_target_names_the_target_on_the_report(
     assert (report["format"], report["target"]) == ("dummy", "dummy")
 
 
+def test_the_format_matrix_is_the_one_the_other_surfaces_publish() -> None:
+    document = payload(call("format_matrix"))
+
+    assert document == wire.format_matrix(format_matrix())
+    assert document["total"] == len(document["items"]) > 0
+
+
 def test_the_catalog_is_the_one_the_other_surfaces_publish() -> None:
     document = payload(call("list_export_targets"))
 
@@ -490,7 +595,7 @@ def test_the_catalog_is_the_one_the_other_surfaces_publish() -> None:
         "family": "ultralytics-yolo",
         "format": "ultralytics",
         "tasks": ["classify", "detect", "obb", "pose", "segment"],
-        "geometries": ["bbox", "classification_tag", "polygon"],
+        "geometries": ["bbox", "classification_tag", "keypoints", "polygon"],
         "hints": {
             "recommended_size": [640, 640],
             "recommended_strategy": "letterbox",
@@ -787,4 +892,8 @@ def test_an_export_carries_the_report_it_was_consented_to(
     # …and the same document is on disk, which is what makes the answer readable
     # by whatever picks the directory up later.
     written = json.loads((dest / EXPORT_REPORT_FILENAME).read_text(encoding="utf-8"))
-    assert written == {**result["compatibility"], "preprocessing": result["preprocessing"]}
+    assert written == {
+        **result["compatibility"],
+        "preprocessing": result["preprocessing"],
+        "report_version": REPORT_VERSION,
+    }

@@ -1,16 +1,16 @@
 # Examples
 
-Every other document here explains one thing the kernel does. This one is about the runnable
-files that do several of them at once. There are six:
+Run these examples from the repository root. They cover workspace creation, ingest,
+annotation, release verification, and export across the SDK, REST API, CLI, and MCP.
 
-| Example | What it drives | Milestone |
-| --- | --- | --- |
-| [`sdk_end_to_end.py`](../../examples/sdk_end_to_end.py) | an empty directory to a release whose every byte can be re-hashed and checked | M1 |
-| [`ingest_end_to_end.py`](../../examples/ingest_end_to_end.py) | two folders of stills - one a rerun, one overlapping - to an approved, partitioned batch | M2 |
-| [`http_end_to_end.py`](../../examples/http_end_to_end.py) | the same cycle over HTTP, against a real server on a real port, with a bearer token | M3 |
-| [`cli_end_to_end.sh`](../../examples/cli_end_to_end.sh) | the same cycle from a shell, using nothing but the `visionset` command | M3 |
-| [`mcp_end_to_end.py`](../../examples/mcp_end_to_end.py) | the same cycle over MCP stdio, spawning `visionset mcp` and talking down its pipe | M3 |
-| [`thirty_minute_flow.py`](../../examples/thirty_minute_flow.py) | photographs to a YOLO dataset a trainer loads, every stage timed against a wall-clock ceiling | M6 |
+| Example | What it demonstrates |
+| --- | --- |
+| [`sdk_end_to_end.py`](../../examples/sdk_end_to_end.py) | Create a workspace, label images, and verify a release through the Python SDK. |
+| [`ingest_end_to_end.py`](../../examples/ingest_end_to_end.py) | Ingest overlapping image directories, inspect deduplication, and approve a partitioned batch. |
+| [`http_end_to_end.py`](../../examples/http_end_to_end.py) | Run the workflow against a local HTTP server with a bearer token. |
+| [`cli_end_to_end.sh`](../../examples/cli_end_to_end.sh) | Create a release from a shell and check CLI output and exit codes. |
+| [`mcp_end_to_end.py`](../../examples/mcp_end_to_end.py) | Start `visionset mcp` and run the workflow over stdio. |
+| [`thirty_minute_flow.py`](../../examples/thirty_minute_flow.py) | Time the workflow from photographs to a YOLO export and load the output with a trainer. |
 
 ```bash
 uv run python examples/sdk_end_to_end.py
@@ -32,14 +32,11 @@ actually lives.
 deliverable rather than an exception to it. The three run as a matrix in CI, one job each, so
 a failure names the surface that broke.
 
-Each example runs in CI **twice**: once as a pytest smoke test
-([M1](../../tests/examples/test_sdk_end_to_end.py), [M2](../../tests/examples/test_ingest_end_to_end.py),
-[HTTP](../../tests/examples/test_http_end_to_end.py), [CLI](../../tests/examples/test_cli_end_to_end.py),
-[MCP](../../tests/examples/test_mcp_end_to_end.py),
-[M6](../../tests/examples/test_thirty_minute_flow.py)) that asserts on outcomes, and once as a plain
-script, which is the only way to prove it still works from a clean checkout. The last one runs its
-second pass from the **installed wheel** rather than from the source tree, which is the whole
-point of it — see [The thirty-minute flow](#the-thirty-minute-flow).
+The HTTP, CLI and MCP examples assert their outcomes in the CI `e2e` matrix. The
+[SDK](../../tests/examples/test_sdk_end_to_end.py) and
+[ingest](../../tests/examples/test_ingest_end_to_end.py) examples also run as pytest smoke tests.
+CI runs [the thirty-minute flow](#the-thirty-minute-flow) from the **installed wheel**, in
+addition to its [source-level smoke test](../../tests/examples/test_thirty_minute_flow.py).
 
 They overlap by design and none subsumes another. The SDK example walks the whole cycle
 and treats ingest as one stage of thirteen; the ingest example stops at an approved batch and

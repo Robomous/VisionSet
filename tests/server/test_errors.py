@@ -99,6 +99,8 @@ EXPECTED: dict[str, tuple[int, str]] = {
     # `UnserializableManifest`'s reason — the request is fine, the stored state is
     # not — so the message naming the asset reaches the caller.
     "ExportSourceUnreadable": (409, "EXPORT_SOURCE_UNREADABLE"),
+    "ExportReportUnreadable": (422, "EXPORT_REPORT_UNREADABLE"),
+    "ExportReportVersionUnsupported": (422, "EXPORT_REPORT_VERSION_UNSUPPORTED"),
     "ExportDestinationNotEmpty": (409, "EXPORT_DESTINATION_NOT_EMPTY"),
     "ExportDestinationRefused": (422, "EXPORT_DESTINATION_REFUSED"),
     "InferenceConnectionNotDownloadable": (409, "INFERENCE_CONNECTION_NOT_DOWNLOADABLE"),
@@ -138,7 +140,22 @@ EXPECTED: dict[str, tuple[int, str]] = {
     "LossyExportNotConsented": (409, "LOSSY_EXPORT_NOT_CONSENTED"),
     "AugmentationRequiresSplit": (409, "AUGMENTATION_REQUIRES_SPLIT"),
     "PreprocessingStepUnsupportedGeometry": (409, "PREPROCESSING_STEP_UNSUPPORTED_GEOMETRY"),
+    "AugmentationIncompatible": (409, "AUGMENTATION_INCOMPATIBLE"),
     "CalibrationInUse": (409, "CALIBRATION_IN_USE"),
+    "TrackNotFound": (404, "TRACK_NOT_FOUND"),
+    "FrameOccurrenceNotFound": (404, "FRAME_OCCURRENCE_NOT_FOUND"),
+    "ObservationNotFound": (404, "OBSERVATION_NOT_FOUND"),
+    "TrackExternalIdTaken": (409, "TRACK_EXTERNAL_ID_TAKEN"),
+    "TrackClassMismatch": (409, "TRACK_CLASS_MISMATCH"),
+    "TrackGeometryMismatch": (409, "TRACK_GEOMETRY_MISMATCH"),
+    "OccurrenceAlreadyObserved": (409, "OCCURRENCE_ALREADY_OBSERVED"),
+    "AnnotationAlreadyObserved": (409, "ANNOTATION_ALREADY_OBSERVED"),
+    "AssetNotJudged": (409, "ASSET_NOT_JUDGED"),
+    "TrackSplitEmpty": (409, "TRACK_SPLIT_EMPTY"),
+    "SourceNotSequence": (422, "SOURCE_NOT_SEQUENCE"),
+    "TrackSourceMismatch": (422, "TRACK_SOURCE_MISMATCH"),
+    "AnnotationNotAtOccurrence": (422, "ANNOTATION_NOT_AT_OCCURRENCE"),
+    "TrackMergeWithItself": (422, "TRACK_MERGE_WITH_ITSELF"),
     "CalibrationMissing": (409, "CALIBRATION_MISSING"),
     "CalibrationNotApplicable": (409, "CALIBRATION_NOT_APPLICABLE"),
     "CalibrationResolutionMismatch": (422, "CALIBRATION_RESOLUTION_MISMATCH"),
@@ -151,6 +168,7 @@ EXPECTED: dict[str, tuple[int, str]] = {
     "InvalidAnnotation": (422, "INVALID_ANNOTATION"),
     "LabelClassNotInSchema": (422, "LABEL_CLASS_NOT_IN_SCHEMA"),
     "DisallowedGeometry": (422, "DISALLOWED_GEOMETRY"),
+    "KeypointCountMismatch": (422, "KEYPOINT_COUNT_MISMATCH"),
     "AnnotationGeometryOutOfBounds": (422, "ANNOTATION_GEOMETRY_OUT_OF_BOUNDS"),
     "DuplicateClassificationTag": (422, "DUPLICATE_CLASSIFICATION_TAG"),
     "MissingRequiredAttribute": (422, "MISSING_REQUIRED_ATTRIBUTE"),
@@ -176,6 +194,7 @@ EXPECTED: dict[str, tuple[int, str]] = {
     "EntityAlreadyExists": (500, "ENTITY_ALREADY_EXISTS"),
     "ConstraintViolated": (500, "CONSTRAINT_VIOLATED"),
     "LocalInferenceUnavailable": (500, "LOCAL_INFERENCE_UNAVAILABLE"),
+    "TrackingUnavailable": (500, "TRACKING_UNAVAILABLE"),
     "InferenceOutOfMemory": (500, "INFERENCE_OUT_OF_MEMORY"),
     "InferenceConnectionNotRunnable": (500, "INFERENCE_CONNECTION_NOT_RUNNABLE"),
     "ExportTargetConflict": (500, "EXPORT_TARGET_CONFLICT"),
@@ -263,6 +282,9 @@ def test_message_exposure_is_opt_in_and_only_for_5xx() -> None:
         # no adapter for in the other, which is the only licence this list takes.
         "LocalInferenceUnavailable",
         "InferenceConnectionNotRunnable",
+        # Tracking turned on where it cannot run: the message names the variable
+        # to set or the extra to install, never the configured URI.
+        "TrackingUnavailable",
         # The third condition of the machine rather than of the request. Its
         # message names the device that filled up and the ways off it, which is
         # a remedy nobody can reconstruct from a generic 500.

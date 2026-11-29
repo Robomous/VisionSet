@@ -56,7 +56,7 @@ export interface SideSheetProps {
   readonly id: string;
   /** Its name for assistive technology: "Model", "Batch". */
   readonly label: string;
-  /** The key its width is remembered under. */
+  /** The key its width is remembered under; starts with `PANEL_WIDTH_PREF_PREFIX` so Reset layout reaches it. */
   readonly widthKey: string;
   readonly defaultWidth: number;
   readonly minWidth: number;

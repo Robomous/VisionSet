@@ -18,9 +18,10 @@ mapping layer is the thing to extend.
 
 ## The repository contract
 
-Every persisted entity has a UUID primary key and **at most one parent** - a Project
-belongs to a Workspace, an Annotation to an Asset. That regularity is why a single
-generic repository serves all eighteen entity types:
+Repositories expose domain records through a shared interface. Each repository with a parent
+uses one identifier to scope its listing, such as a project's workspace or an annotation's
+asset. This scope is independent of the underlying foreign keys. A track observation, for
+example, references its track, occurrence, and annotation.
 
 ```python
 with store.unit_of_work() as uow:
@@ -53,8 +54,9 @@ But a rule with no backstop is a wish, so the store carries the constraint too:
 `uq_project_workspace_name` on `project (workspace_id, name COLLATE NOCASE)`, alongside
 `uq_schema_project_version`, `uq_schema_draft_project_kind`, `uq_member_dataset_asset`,
 `uq_release_dataset_tag`, `uq_asset_project_content_hash`, `uq_source_project_kind_path_fps_ranges_scale`,
-`uq_annotation_asset_classification`, `uq_token_workspace_name` and
-`uq_inference_connection_name`. The invariant then survives
+`uq_annotation_asset_classification`, `uq_token_workspace_name`,
+`uq_inference_connection_name`, `uq_frame_occurrence_source_position`, `uq_track_source_external_id`
+and `uq_track_observation_occurrence` (plus the unique `track_observation.annotation_id`). The invariant then survives
 a service bug, a forgotten code path, and a second process.
 
 `uq_source_project_kind_path_fps_ranges_scale` is one of the two whose terms are not all
@@ -106,9 +108,9 @@ a third:
 | An immutable value too large for a row | The **blob store**, with the row keeping its hash - `release.manifest_hash`, `asset.thumbnail_hash` | A release manifest lists every asset and every label; megabytes of it in a column would have to be read just to list a dataset's releases. Content-addressed, so it is verifiable and two identical releases share one document. See [releases.md](releases.md). A thumbnail is the same storage decision for a different reason: it is a *cache*, so the row keeps a pointer that may be NULL and losing the bytes costs only the time to render them again. |
 | Timestamps | TEXT holding ISO-8601 **with offset** | SQLite's `DATETIME` storage drops the timezone. Domain timestamps are timezone-aware UTC and a naive value is rejected at construction. |
 
-Foreign keys are declared `ON DELETE CASCADE` - and the store issues
-`PRAGMA foreign_keys = ON` for every connection, because SQLite ships with foreign keys
-**off**. Without that pragma every constraint here would be decorative.
+The store enables `PRAGMA foreign_keys = ON` on every connection. Most foreign keys cascade
+on deletion. Ingest jobs and video import sessions use `ON DELETE SET NULL` for their batch
+reference so that the record survives batch deletion.
 
 ## Connection posture
 
@@ -193,11 +195,14 @@ MIGRATIONS: list[Migration] = [
     Migration(version=21, name="calibration", upgrade=_add_calibration),
     Migration(version=22, name="point_clouds", upgrade=_add_point_clouds),
     Migration(version=23, name="group_labels", upgrade=_add_group_labels),
+    Migration(version=24, name="frame_occurrences", upgrade=_add_frame_occurrences),
+    Migration(version=25, name="tracks", upgrade=_add_tracks),
+    Migration(version=26, name="unknown_frame_timing", upgrade=_allow_unknown_frame_timing),
 ]
-FORMAT_VERSION: int = MIGRATIONS[-1].version  # 23
+FORMAT_VERSION: int = MIGRATIONS[-1].version  # 26
 ```
 
-**Generation 1 is the baseline, and the twenty-two entries after it are ordinary migrations.** A long
+**Generation 1 is the baseline, and the twenty-five entries after it are ordinary migrations.** A long
 chain of generations got this schema to its present shape while VisionSet was unreleased.
 Every database they could have upgraded was disposable test data inside this repository, so
 what they actually bought was an idempotency argument and an undo line per generation, plus
@@ -246,6 +251,23 @@ Migration 23 appends a nullable `group_label` column to `asset` and backfills no
 import wrote a group before it, and the label is provenance written at first arrival, so an
 asset imported earlier keeps NULL even when the same bytes are imported again - see
 [releases.md](releases.md#the-split-recipe).
+Migration 24 creates the `frame_occurrence` table and backfills one occurrence per asset whose
+recorded origin is a position in a `video` source, from `source_id` and `frame_index`. That is the
+first-seen origin only: a position whose bytes deduplicated onto an earlier asset was never
+recorded, so a clip imported before it may hold fewer occurrences than frames it extracted, and the
+migration does not invent the missing ones. Decomposed animations in an image directory are not a
+sequence and get none - see [ingest.md](ingest.md#identity-is-content-origin-is-provenance).
+Migration 25 creates `track` and `track_observation` whole and backfills nothing: no track existed
+before it. Every key of an observation cascades - from its track, its occurrence and its annotation -
+so `annotation` and `frame_occurrence` join `asset` as tables a later migration may not rebuild
+without counting those rows first - see [annotations.md](annotations.md#a-track-observes-annotations-an-annotation-knows-nothing-of-tracks).
+Migration 26 lets `frame_occurrence.timestamp` be NULL, timing a source never recorded. SQLite
+cannot relax `NOT NULL` in place, so it copies every `frame_occurrence` and `track_observation` row
+into temporary tables, drops and recreates both tables from `_tables.py`, and copies the rows back,
+so the rebuild cascades nothing. Pending migrations run inside an explicit `BEGIN`, because pysqlite
+opens a transaction only before DML: without it a failure after the drops would have left the file
+without its tables, and now it rolls the whole generation back. It rewrites no value: a `0` an earlier CVAT import gave a frame cannot be told
+from a recorded one, so it stays `0`.
 
 **There are no downgrade paths, deliberately.** Nothing walks a file backwards and the
 tests no longer do either. A downgrade is a compatibility promise and a promise is owed
@@ -335,7 +357,8 @@ key inline on the column; `create_all` spells one as a table constraint; the two
 differ. Such a column needs a table rebuild - and under `PRAGMA foreign_keys = ON`, which
 this store sets on every connection, `DROP TABLE` runs an implicit `DELETE` that cascades
 to children **silently, without raising**. So a rebuild has to count the children first,
-and a table that holds real rows cannot be rebuilt at all. `asset` is the standing example
+and a rebuild of a populated table must preserve its rows and all dependent rows. Migration 26
+illustrates how to copy and restore both a table and its dependent rows in one transaction. `asset` is the standing example
 of the second case: four `ON DELETE CASCADE` children and data nobody may lose, which is
 why `asset.source_id` is the one reference in this schema that is not a foreign key.
 

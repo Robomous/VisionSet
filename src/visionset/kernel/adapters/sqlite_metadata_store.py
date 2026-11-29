@@ -16,7 +16,7 @@ place rather than a habit spread across several.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
@@ -58,8 +58,12 @@ from visionset.kernel.domain import (
     BackgroundJob,
     BackgroundJobState,
     BatchState,
+    FrameOccurrence,
     Modality,
+    ObservedLabel,
     OrphanGuard,
+    ProgressHeld,
+    TrackObservation,
     VideoImportState,
 )
 from visionset.kernel.errors import (
@@ -399,6 +403,9 @@ class SqlUnitOfWork:
         self.video_imports = SqlRepository(session, m.VIDEO_IMPORTS)
         self.video_import_frames = SqlRepository(session, m.VIDEO_IMPORT_FRAMES)
         self.ingest_jobs = SqlRepository(session, m.INGEST_JOBS)
+        self.frame_occurrences = SqlRepository(session, m.FRAME_OCCURRENCES)
+        self.tracks = SqlRepository(session, m.TRACKS)
+        self.track_observations = SqlRepository(session, m.TRACK_OBSERVATIONS)
         self.assets = SqlRepository(session, m.ASSETS)
         self.batches = SqlRepository(session, m.BATCHES)
         self.task_groups = SqlRepository(session, m.TASK_GROUPS)
@@ -628,6 +635,42 @@ class SqlUnitOfWork:
         )
         return None if stamped is None else datetime.fromisoformat(stamped)
 
+    def asset_touched(self, job_id: UUID, asset_id: UUID) -> datetime | None:
+        stamped = self._session.scalar(
+            select(t.AnnotationJobAssetRow.touched_at)
+            .where(t.AnnotationJobAssetRow.job_id == job_id)
+            .where(t.AnnotationJobAssetRow.asset_id == asset_id)
+        )
+        return None if stamped is None else datetime.fromisoformat(stamped)
+
+    def progress_held(
+        self,
+        asset_ids: Collection[UUID],
+        *,
+        progress: Collection[AssetProgress],
+        outside_batch: UUID,
+    ) -> list[ProgressHeld]:
+        held = t.AnnotationJobAssetRow
+        rows = self._session.execute(
+            select(held.asset_id, held.job_id, held.progress, t.BatchRow.state, held.touched_at)
+            .join(t.AnnotationJobRow, t.AnnotationJobRow.id == held.job_id)
+            .join(t.TaskGroupRow, t.TaskGroupRow.id == t.AnnotationJobRow.task_group_id)
+            .join(t.BatchRow, t.BatchRow.id == t.TaskGroupRow.batch_id)
+            .where(held.asset_id.in_(list(asset_ids)))
+            .where(held.progress.in_([state.value for state in progress]))
+            .where(t.TaskGroupRow.batch_id != outside_batch)
+        ).all()
+        return [
+            ProgressHeld(
+                asset_id=asset_id,
+                job_id=job_id,
+                progress=AssetProgress(state),
+                batch_state=BatchState(batch_state),
+                touched_at=None if stamped is None else datetime.fromisoformat(stamped),
+            )
+            for asset_id, job_id, state, batch_state, stamped in rows
+        ]
+
     def add_batch_assets(self, batch_id: UUID, asset_ids: Sequence[UUID]) -> list[UUID]:
         """One ``INSERT ... SELECT`` per asset — see the port's docstring for why.
 
@@ -740,7 +783,7 @@ class SqlUnitOfWork:
         )
 
     def batches_holding(self, asset_id: UUID) -> list[UUID]:
-        """The port's one non-repository read — see its docstring for why.
+        """A non-repository read on the port — see its docstring for why.
 
         Ordered by ``position`` within a batch and then by nothing else, which
         for this question means *the order the memberships were written*: an
@@ -756,6 +799,28 @@ class SqlUnitOfWork:
                 .order_by(t.BatchAssetRow.position)
             ).all()
         )
+
+    def occurrences_of(self, asset_id: UUID) -> list[FrameOccurrence]:
+        """Ordered in the statement, through the source's ``rowid``.
+
+        ``rowid`` is the order ``sources.list`` answers in, so this is source
+        registration order without reading a project's every source to rank a few.
+        """
+        rows = self._session.scalars(
+            select(t.FrameOccurrenceRow)
+            .join(t.SourceRow, t.SourceRow.id == t.FrameOccurrenceRow.source_id)
+            .where(t.FrameOccurrenceRow.asset_id == asset_id)
+            .order_by(text("source.rowid"), t.FrameOccurrenceRow.position)
+        ).all()
+        return [m.FRAME_OCCURRENCES.to_domain(self._session, row) for row in rows]
+
+    def observation_of(self, annotation_id: UUID) -> TrackObservation | None:
+        row = self._session.scalars(
+            select(t.TrackObservationRow).where(
+                t.TrackObservationRow.annotation_id == annotation_id
+            )
+        ).one_or_none()
+        return None if row is None else m.TRACK_OBSERVATIONS.to_domain(self._session, row)
 
     def add_schema_version_unless_annotated(
         self, schema: AnnotationSchema, guards: frozenset[OrphanGuard]
@@ -865,6 +930,35 @@ class SqlUnitOfWork:
             for asset_id, count, lowest in rows
         }
 
+    def observed_labels(
+        self, asset_ids: Sequence[UUID]
+    ) -> Mapping[UUID, tuple[ObservedLabel, ...]]:
+        rows = [
+            row
+            for at in range(0, len(asset_ids), _IN_CLAUSE_LIMIT)
+            for row in self._session.execute(
+                select(
+                    t.AnnotationRow.asset_id,
+                    t.TrackObservationRow.annotation_id,
+                    t.TrackRow.id,
+                    t.TrackRow.label_class,
+                )
+                .select_from(t.TrackObservationRow)
+                .join(t.TrackRow, t.TrackRow.id == t.TrackObservationRow.track_id)
+                .join(t.AnnotationRow, t.AnnotationRow.id == t.TrackObservationRow.annotation_id)
+                .where(t.AnnotationRow.asset_id.in_(asset_ids[at : at + _IN_CLAUSE_LIMIT]))
+                .order_by(t.TrackObservationRow.annotation_id)
+            ).all()
+        ]
+        found: dict[UUID, list[ObservedLabel]] = {}
+        for asset_id, annotation_id, track_id, label_class in rows:
+            found.setdefault(asset_id, []).append(
+                ObservedLabel(
+                    annotation_id=annotation_id, track_id=track_id, label_class=label_class
+                )
+            )
+        return {asset_id: tuple(labels) for asset_id, labels in found.items()}
+
     def batch_modalities(self, project_id: UUID) -> Mapping[UUID, tuple[Modality, ...]]:
         rows = self._session.execute(
             select(t.BatchAssetRow.batch_id, t.AssetRow.modality)
@@ -952,6 +1046,10 @@ class SqliteMetadataStore:
                     f"generations were numbered differently, which no build will open"
                 )
             pending = [mig for mig in MIGRATIONS if stored is None or mig.version > stored]
+            if pending:
+                # pysqlite opens a transaction only before DML, so DDL would run in
+                # autocommit and a failed migration could not roll its schema back.
+                connection.exec_driver_sql("BEGIN")
             for migration in pending:
                 migration.upgrade(connection)
             if pending:

@@ -53,11 +53,18 @@ class Attribute(TypedDict):
 
 
 @closed
+class KeypointSpec(TypedDict):
+    names: list[str]
+    skeleton: list[list[int]]
+
+
+@closed
 class LabelClass(TypedDict):
     name: str
     geometries: list[str]
     color: str | None
     attributes: list[Attribute]
+    keypoints: KeypointSpec | None
 
 
 @closed
@@ -85,6 +92,7 @@ class DraftLabelClass(TypedDict):
     geometries: list[str]
     color: str | None
     attributes: list[DraftAttribute]
+    keypoints: KeypointSpec | None
 
 
 @closed
@@ -271,10 +279,25 @@ class IngestJob(TypedDict):
 
 
 @closed
+class ObservedLabel(TypedDict):
+    annotation_id: str
+    track_id: str
+    label_class: str
+
+
+@closed
+class WithheldActions(TypedDict):
+    code: str
+    actions: list[str]
+
+
+@closed
 class BatchAsset(Asset):
     job_id: str | None
     progress: str | None
     allowed_actions: list[str]
+    withheld_actions: list[WithheldActions]
+    observed: list[ObservedLabel]
     annotation_count: int
     min_confidence: float | None
 
@@ -313,6 +336,7 @@ class PreLabelRun(TypedDict):
     regions_discarded: int | None
     regions_out_of_bounds: int | None
     annotations_replaced: int | None
+    assets_protected: int | None
 
 
 @closed
@@ -372,6 +396,16 @@ class BboxGeometry(TypedDict):
 
 
 @closed
+class ObbGeometry(TypedDict):
+    type: Literal["obb"]
+    cx: float
+    cy: float
+    width: float
+    height: float
+    angle: float
+
+
+@closed
 class PolygonGeometry(TypedDict):
     type: Literal["polygon"]
     points: list[list[float]]
@@ -380,6 +414,13 @@ class PolygonGeometry(TypedDict):
 @closed
 class PolylineGeometry(TypedDict):
     type: Literal["polyline"]
+    points: list[list[float]]
+    visibility: NotRequired[list[Literal[0, 1, 2]]]
+
+
+@closed
+class KeypointsGeometry(TypedDict):
+    type: Literal["keypoints"]
     points: list[list[float]]
     visibility: NotRequired[list[Literal[0, 1, 2]]]
 
@@ -400,16 +441,26 @@ class Cuboid3DGeometry(TypedDict):
 
 
 @closed
+class MaskGeometry(TypedDict):
+    type: Literal["mask"]
+    size: list[int]
+    counts: str
+
+
+@closed
 class ClassificationGeometry(TypedDict):
     type: Literal["classification_tag"]
 
 
 Geometry = (
     BboxGeometry
+    | ObbGeometry
     | PolygonGeometry
     | PolylineGeometry
+    | KeypointsGeometry
     | Polyline3DGeometry
     | Cuboid3DGeometry
+    | MaskGeometry
     | ClassificationGeometry
 )
 
@@ -426,6 +477,55 @@ class Annotation(TypedDict):
     model_ref: str | None
     confidence: float | None
     job_id: str | None
+
+
+@closed
+class FrameOccurrence(TypedDict):
+    id: str
+    source_id: str
+    position: int
+    timestamp: float | None
+    asset_id: str
+
+
+@closed
+class TrackObservation(TypedDict):
+    occurrence_id: str
+    position: int
+    timestamp: float | None
+    asset_id: str
+    annotation_id: str
+
+
+@closed
+class Track(TypedDict):
+    id: str
+    source_id: str
+    label_class: str
+    external_id: str | None
+    observations: list[TrackObservation]
+    geometry_kind: str | None
+
+
+@closed
+class TrackStatus(TypedDict):
+    track_id: str
+    batch_id: str
+    progress: ProgressCounts
+    outside: int
+    settled: bool
+
+
+@closed
+class TrackSplit(TypedDict):
+    kept: Track
+    created: Track
+
+
+@closed
+class TrackDeletion(TypedDict):
+    track_id: str
+    annotations_deleted: int
 
 
 @closed
@@ -490,6 +590,42 @@ class ExportFormat(TypedDict):
 
 
 @closed
+class FormatEvidence(TypedDict):
+    kind: str
+    test: str
+    gate: str
+    reader: str | None
+    external: bool | None
+    requires: str | None
+
+
+@closed
+class FormatMatrixRow(TypedDict):
+    format: str
+    direction: str
+    availability: str
+    aliases: list[str]
+    task: str | None
+    dialects: list[str]
+    geometries: list[str]
+    degraded_geometries: list[str]
+    unsupported_geometries: list[str]
+    modalities: list[str]
+    targets: list[str]
+    lossy: bool | None
+    status: str
+    evidence: list[FormatEvidence]
+    notes: str | None
+
+
+@closed
+class FormatMatrix(TypedDict):
+    descriptor_version: int
+    items: list[FormatMatrixRow]
+    total: int
+
+
+@closed
 class CuratedModel(TypedDict):
     provider_id: str
     model_id: str
@@ -535,6 +671,8 @@ class ClassCompatibility(TypedDict):
     annotations: int
     assets: int
     reason: str | None
+    cropped_by: str | None
+    augmented_by: str | None
 
 
 @closed
@@ -558,6 +696,7 @@ class ExportCompatibility(TypedDict):
     degraded_assets: int
     classes: list[ClassCompatibility]
     dropped_modalities: list[ModalityCompatibility]
+    untagged_assets: int
 
 
 @closed
@@ -574,6 +713,8 @@ class AugmentStep(TypedDict):
     kind: Literal["augment"]
     op: str
     amount: float
+    version: int
+    params: dict[str, bool | int | float]
 
 
 RecipeStep = ResizeStep | AugmentStep
@@ -584,6 +725,75 @@ class RecipeSpec(TypedDict):
     target: str | None
     steps: list[RecipeStep]
     variants_per_asset: int
+
+
+@closed
+class AugmentParameter(TypedDict):
+    name: str
+    kind: str
+    default: bool | int | float
+    minimum: int | float | None
+    maximum: int | float | None
+    exclusive_minimum: bool
+    inert: bool
+    description: str
+
+
+@closed
+class AugmentOperation(TypedDict):
+    op: str
+    version: int
+    family: str
+    parameters: list[AugmentParameter]
+    modalities: list[str]
+    geometries: list[str]
+    tasks: list[str]
+    semantics: str
+    loss: str
+    drivers: list[str]
+    preview: bool
+
+
+@closed
+class StepCompatibility(TypedDict):
+    step: str
+    version: int | None
+    label_class: str | None
+    geometry: str | None
+    modality: str | None
+    verdict: str
+    reasons: list[str]
+    message: str
+    annotations: int
+
+
+@closed
+class RecipeCounts(TypedDict):
+    source_files: int
+    augmented_files: int
+    train_images: int | None
+    val_images: int | None
+    test_images: int | None
+    dropped_labels: int
+    clipped_labels: int
+    augment_dropped_labels: int
+    augment_clipped_labels: int
+
+
+@closed
+class RecipeRefusal(TypedDict):
+    code: str
+    message: str
+
+
+@closed
+class RecipeAssessment(TypedDict):
+    release_id: str
+    format: str
+    target: str | None
+    resolution: list[StepCompatibility]
+    counts: RecipeCounts | None
+    refusal: RecipeRefusal | None
 
 
 @closed
@@ -642,12 +852,49 @@ class ExportFileMapping(TypedDict):
 
 
 @closed
+class ExportSource(TypedDict):
+    content_hash: str
+    asset_ids: list[str]
+
+
+@closed
+class ExportDriver(TypedDict):
+    step_kind: str
+    name: str
+    version: str | None
+
+
+@closed
+class ExportStepSkip(TypedDict):
+    reason: str
+    images: int
+
+
+@closed
+class ExportStepOutcome(TypedDict):
+    index: int
+    kind: str
+    name: str
+    version: int | None
+    applied: int
+    skipped: list[ExportStepSkip]
+
+
+@closed
 class ExportPreprocessing(TypedDict):
     recipe_name: str | None
     spec: RecipeSpec
     recipe_hash: str
     pillow_version: str
     mapping: list[ExportFileMapping]
+    dropped_annotations: int
+    clipped_annotations: int
+    augment_dropped_annotations: int
+    augment_clipped_annotations: int
+    plan_count: int
+    sources: list[ExportSource]
+    drivers: list[ExportDriver]
+    steps: list[ExportStepOutcome]
 
 
 @closed
@@ -678,6 +925,7 @@ class ImportLoss(TypedDict):
 class ImportedClass(TypedDict):
     name: str
     geometries: list[str]
+    attributes: list[Attribute]
 
 
 @closed
@@ -700,6 +948,8 @@ class ImportPlan(TypedDict):
     new_assets: int
     new_annotations: int
     annotations_already_present: int
+    sequences: int
+    tracks: int
 
 
 @closed
@@ -713,6 +963,8 @@ class ImportRun(TypedDict):
     annotations_written: int
     annotations_already_present: int
     losses: list[ImportLoss]
+    source_ids: list[str]
+    tracks_written: int
 
 
 @closed
@@ -764,3 +1016,42 @@ class DownloadSize(TypedDict):
     model_revision: str
     total_bytes: int | None
     file_count: int
+
+
+@closed
+class TrackingServer(TypedDict):
+    scheme: str
+    host: str | None
+    port: int | None
+
+
+@closed
+class TrackingStatus(TypedDict):
+    enabled: bool
+    experiment: str | None
+    server: TrackingServer | None
+    auth: str | None
+    ca_bundle_configured: bool
+    client_certificate_configured: bool
+    client_installed: bool
+    problem: str | None
+
+
+@closed
+class ExecutorVariable(TypedDict):
+    name: str
+    value: int | float | None
+    default: int | float
+
+
+@closed
+class ExecutorStatus(TypedDict):
+    variables: list[ExecutorVariable]
+    problem: str | None
+
+
+@closed
+class WorkspaceSettings(TypedDict):
+    version: str
+    tracking: TrackingStatus
+    executor: ExecutorStatus

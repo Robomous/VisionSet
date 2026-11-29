@@ -8,17 +8,22 @@ import pytest
 from pydantic import ValidationError
 
 from visionset.kernel.domain import (
+    Attribute,
     BboxGeometry,
     Cuboid3DGeometry,
     GeometryType,
     ImportConsent,
     ImportedClass,
     ImportedDataset,
+    ImportedFrame,
     ImportedImage,
     ImportedLabel,
     ImportedScan,
+    ImportedSequence,
     ImportLoss,
     ImportLossKind,
+    KeypointsGeometry,
+    KeypointSpec,
     PolygonGeometry,
     ScanFrame,
     ScanLayout,
@@ -102,6 +107,29 @@ def test_a_label_must_name_a_declared_class_with_its_geometry() -> None:
         )
 
 
+def test_a_keypoint_spec_needs_the_keypoints_geometry() -> None:
+    spec = KeypointSpec(names=("a", "b"))
+    with pytest.raises(ValidationError, match="does not accept the keypoints geometry"):
+        ImportedClass(name="face", geometries=(GeometryType.BBOX,), keypoints=spec)
+    assert ImportedClass(name="face", geometries=(GeometryType.KEYPOINTS,), keypoints=spec)
+
+
+def test_a_keypoints_label_carries_one_point_per_name_of_its_class_spec() -> None:
+    face = ImportedClass(
+        name="face", geometries=(GeometryType.KEYPOINTS,), keypoints=KeypointSpec(names=("a", "b"))
+    )
+
+    def dataset(points: list[tuple[float, float]]) -> ImportedDataset:
+        label = ImportedLabel(class_name="face", geometry=KeypointsGeometry(points=points))
+        return ImportedDataset(
+            classes=(face,), images=(ImportedImage(path="a.png", labels=(label,)),)
+        )
+
+    assert dataset([(1, 1), (2, 2)])
+    with pytest.raises(ValidationError, match="names 2 keypoints"):
+        dataset([(1, 1), (2, 2), (3, 3)])
+
+
 def test_an_image_and_a_class_are_each_listed_once() -> None:
     car = ImportedClass(name="car", geometries=(GeometryType.BBOX,))
     with pytest.raises(ValidationError, match="listed twice"):
@@ -178,3 +206,98 @@ def test_a_layout_with_a_skipped_field_is_a_pcd_with_a_padding_field() -> None:
 
     assert "FIELDS x y z intensity _\n" in header
     assert "POINTS 2\nDATA binary\n" in header
+
+
+# --- sequences and track ids ----------------------------------------------------
+
+
+def _tracked(
+    *paths: str,
+    sequences: tuple[ImportedSequence, ...],
+    geometry: BboxGeometry | Cuboid3DGeometry = BOX,
+) -> ImportedDataset:
+    return ImportedDataset(
+        classes=(ImportedClass(name="car", geometries=BOTH),),
+        images=tuple(
+            ImportedImage(
+                path=path,
+                labels=(ImportedLabel(class_name="car", geometry=geometry, track="7"),),
+            )
+            for path in paths
+        ),
+        sequences=sequences,
+    )
+
+
+def _sequence(*paths: str, times: tuple[float, ...] | None = None) -> ImportedSequence:
+    stamps = times if times is not None else tuple(float(i) for i in range(len(paths)))
+    return ImportedSequence(
+        name="segment-1",
+        frames=tuple(
+            ImportedFrame(path=p, timestamp=t) for p, t in zip(paths, stamps, strict=True)
+        ),
+    )
+
+
+def test_a_tracked_label_on_a_sequenced_image_is_accepted() -> None:
+    dataset = _tracked("a.png", "b.png", sequences=(_sequence("a.png", "b.png"),))
+    assert [frame.timestamp for frame in dataset.sequences[0].frames] == [0.0, 1.0]
+
+
+@pytest.mark.parametrize(
+    ("sequences", "message"),
+    [
+        ((), "in no sequence"),
+        ((_sequence("a.png", "b.png"), _sequence("b.png")), "in two sequences"),
+        ((_sequence("a.png", "b.png", "c.png"),), "not a listed image"),
+    ],
+)
+def test_a_track_id_needs_exactly_one_sequence_of_listed_images(
+    sequences: tuple[ImportedSequence, ...], message: str
+) -> None:
+    with pytest.raises(ValidationError, match=message):
+        _tracked("a.png", "b.png", sequences=sequences)
+
+
+def test_a_track_id_on_a_3d_label_is_refused() -> None:
+    with pytest.raises(ValidationError, match="an image.s 2D labels only"):
+        _tracked("a.png", sequences=(_sequence("a.png"),), geometry=CUBOID)
+
+
+@pytest.mark.parametrize(
+    ("paths", "times"),
+    [(("a.png", "a.png"), (0.0, 1.0)), (("a.png", "b.png"), (1.0, 0.0)), (("a.png",), (-1.0,))],
+)
+def test_a_sequence_lists_each_frame_once_in_time_order(
+    paths: tuple[str, ...], times: tuple[float, ...]
+) -> None:
+    with pytest.raises(ValidationError):
+        _sequence(*paths, times=times)
+
+
+@pytest.mark.parametrize("track", ["", "  "])
+def test_a_blank_track_id_is_refused(track: str) -> None:
+    with pytest.raises(ValidationError):
+        ImportedLabel(class_name="car", geometry=BOX, track=track)
+
+
+def test_a_class_defines_each_attribute_once_whatever_its_case() -> None:
+    with pytest.raises(ValidationError, match="two attributes with the same name"):
+        ImportedClass(
+            name="car",
+            geometries=(GeometryType.BBOX,),
+            attributes=(
+                Attribute(name="color", kind="string"),
+                Attribute(name="Color", kind="string"),
+            ),
+        )
+
+
+def test_a_label_names_its_attribute_values_as_a_definition_would() -> None:
+    box = BboxGeometry(x=0, y=0, width=1, height=1)
+    label = ImportedLabel(class_name="car", geometry=box, attributes={" color ": "red"})
+    assert label.attributes == {"color": "red"}
+    with pytest.raises(ValidationError, match="non-blank"):
+        ImportedLabel(class_name="car", geometry=box, attributes={" ": "red"})
+    with pytest.raises(ValidationError, match="same attribute"):
+        ImportedLabel(class_name="car", geometry=box, attributes={"color": "red", "color ": "b"})

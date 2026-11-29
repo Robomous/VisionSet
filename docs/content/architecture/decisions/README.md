@@ -47,3 +47,21 @@ browser runs. They were written together, and they are easiest to read in this o
 | Page | The rule |
 | --- | --- |
 | [Three-dimensional labels are calibrated image labels](three-dimensional-labels-are-calibrated-image-labels.md) | A 3D label belongs to an image asset, in its sensor frame, with calibration stored per source. Point clouds are a separate modality, not admitted by adding a geometry, and their labels are read in the frame their source declares. |
+
+## Tracking across frames
+
+| Page | The rule |
+| --- | --- |
+| [A track observes frame occurrences](a-track-observes-frame-occurrences.md) | An asset is bytes, an occurrence is a position in a source, and a track is a set of observations over existing annotations. |
+
+## Augmenting an export
+
+| Page | The rule |
+| --- | --- |
+| [An augmentation is a registered version](an-augmentation-is-a-registered-version.md) | A recipe step names one registered `(op, version)`, which never changes once registered; fields added later are invisible at their legacy values, so stored hashes hold; a variant's draws are one plan both the geometry and the pixels read. |
+
+## Agent integration
+
+| Page | The rule |
+| --- | --- |
+| [An agent plugin wraps the installed CLI](an-agent-plugin-wraps-the-installed-cli.md) | A plugin is a generated adapter around one bundle that finds or provisions a compatible `visionset` and runs `visionset mcp`; it adds no logic, never mutates an environment it did not create, and claims a client only with evidence. |

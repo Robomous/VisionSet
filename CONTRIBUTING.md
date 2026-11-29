@@ -26,6 +26,7 @@ root, so nothing they write into the checkout ends up owned by somebody you have
 | After changing a `package.json`, a tsconfig, `vite.config.ts` or `index.html` | `build` — these are baked into the app image, beside the install they configure |
 | After changing a Dockerfile or an entry script | `build` for the first, `restart api` / `restart app` for the second — an entry script is read once, at container start |
 | After changing `VISIONSET_UID` or `VISIONSET_GID` | `build` — the identity is baked into the image as well as selected at run time |
+| MLflow tracking (optional) | `docker compose -f docker/compose.yaml -f docker/compose.mlflow.yaml --profile mlflow up --build` adds a tracking server on **http://127.0.0.1:5050** (`VISIONSET_MLFLOW_PORT` in `docker/.env` moves it) with its own `mlflow-data` volume, and turns tracking on in the api. Plain `up` never starts it. See [tracking.md](docs/content/tracking.md#a-tracking-server-for-development) |
 
 Every dependency is installed at **image build** (`docker/api.Dockerfile`,
 `docker/app.Dockerfile`), both honouring their lockfiles, so starting a container downloads
@@ -164,7 +165,7 @@ run for the moments you deliberately want the whole thing on your own machine: r
 a CI failure, debugging an integration problem, validating a high-risk change before
 pushing it. It collects *every* failure rather than stopping at the first, carries
 `set -euo pipefail`, and prints a per-step timing table. Take a group with
-`bash scripts/check.sh python`, `frontend`, `generated` or `browser`; it is not a required
+`bash scripts/check.sh python`, `agent-plugins`, `frontend`, `generated` or `browser`; it is not a required
 step before a commit, push, or pull request.
 
 **A high-risk change escalates to the relevant suites, not to everything.** The real-server
@@ -246,6 +247,7 @@ a deliberate manual run, because each costs minutes or needs its own install.
 | Import contracts | `uv run lint-imports` | `python` |
 | Kernel type-safety (strict) | `uv run mypy src/visionset/kernel` — the kernel and nothing else; the script runs `uv run mypy src/visionset`, well over twice as many files | `python` |
 | Lint/format | `uv run ruff check .` / `uv run ruff format .` | `python` |
+| Agent-plugin bundle | `bash scripts/check.sh agent-plugins` — the contract tests under `agent-plugins/tests/` on a bare Python 3.11 (`-I -S`, so a non-stdlib import in the runtime fails), the manifest drift and schema checks, and ruff and strict mypy over the tree. The rules they hold are in [An agent plugin wraps the installed CLI](docs/content/architecture/decisions/an-agent-plugin-wraps-the-installed-cli.md); CI runs it as `agent plugins` | `agent-plugins` |
 | Frontend build + tests | `pnpm -r build && pnpm test` — **no browser at all**; anything only chromium can see passes here | `frontend` |
 | Frontend lint | `pnpm -r lint` — **after** a build: `frontend/app` resolves the four libraries through their `dist/`, so its typecheck has no declarations until they are built | `frontend` |
 | Annotator headless boundary | `pnpm --filter @visionset/annotator lint` | part of `frontend` (`pnpm -r lint`) |
@@ -259,6 +261,8 @@ a deliberate manual run, because each costs minutes or needs its own install.
 | Docs links | part of `pnpm test` — `tests/scripts/docs_links.test.mjs` resolves every internal link and every `#anchor` in every tracked Markdown file, naming the file, line and dead fragment. It reads `git ls-files`, so the set grows with the repository and no list is maintained by hand. External URLs are ignored on purpose: a gate that fails for somebody else's rate limit is one people re-run rather than read. Renaming a heading breaks inbound anchors *silently* — the link just lands at the top of the page — which was a near miss during the `visionset ui` → `visionset server` rename (#329) | part of `frontend` |
 | Format smoke (ultralytics, pycocotools) | `uv sync --group yolo --group coco && uv run pytest tests/formats/test_ultralytics_roundtrip.py tests/formats/test_coco_smoke.py` — their own groups because ultralytics brings torch **and its wheel ships a top-level `tests` package that shadows this repo's**, so run only those files and `uv sync` again afterwards; skips without them, and CI sets `VISIONSET_REQUIRE_ULTRALYTICS=1` / `VISIONSET_REQUIRE_PYCOCOTOOLS=1` so a broken install goes red | — CI |
 | Inference smoke (local-inference extra) | `uv sync --extra local-inference` then `VISIONSET_REQUIRE_LOCAL_INFERENCE=1 uv run pytest tests/inference tests/architecture/test_optional_runtime.py tests/server/test_inference.py tests/server/test_suggest.py tests/cli/test_inference_commands.py tests/jobs/test_weights_job.py -rs`, and `uv sync` again afterwards. The **with-runtime** half of the matrix — see [the two halves](#the-two-halves-of-the-inference-matrix) below. Roughly two gigabytes of CUDA wheels, which is why it is opt-in locally; CI's `inference-smoke` job runs it | — CI |
+| Tracking smoke (mlflow extra) | `uv sync --extra mlflow` then `VISIONSET_REQUIRE_MLFLOW=1 uv run pytest tests/tracking tests/jobs/test_job_tracking.py tests/jobs/test_job_tracking_spawn.py tests/architecture/test_optional_runtime.py tests/architecture/test_kernel_purity.py -rs`, and `uv sync` again afterwards. The tests that need the MLflow client skip on a base install; this runs them against a loopback server of their own. See [tracking.md](docs/content/tracking.md) | — CI |
+| Tracking against a real server | `uv sync --extra mlflow` then `VISIONSET_REQUIRE_MLFLOW_SERVER=1 uv run pytest tests/tracking/test_tracking_real_server.py -rs`. Needs Docker: it starts the `mlflow` profile of `docker/compose.yaml` under a throwaway project name, on a free loopback port, and removes it and its volume afterwards. Covers run status, metrics and tags read back through MLflow's own client, and basic, bearer and client-certificate authentication over TLS through a proxy with a certificate generated for the run. Skips without the variable; with it, a missing Docker or client fails | — CI (`tracking-smoke`, one Python) |
 | Wheel (build, install, serve) | `bash scripts/build_dist.sh && VISIONSET_REQUIRE_WHEEL=1 uv run pytest tests/packaging` — builds the UI into `_static/`, builds the wheel, installs it in a fresh venv and serves `/app/` from it. Opt-in locally (it costs about a minute); CI's `wheel` job runs it and uploads the artifact | — CI |
 | The 30-minute flow | `uv run python examples/thirty_minute_flow.py` — the vision document's success metric end to end. CI's `30-minute flow (wheel, end to end)` job runs it from the **installed wheel** in an empty venv, with `ultralytics` required there | — CI |
 | Version sync | `pnpm version:check` | `generated` |
@@ -268,6 +272,7 @@ a deliberate manual run, because each costs minutes or needs its own install.
 | MCP tool reference | `uv run python scripts/export_mcp_tools.py` (commit the diff) — `docs/content/mcp-tools.md` is generated from the server's own tool listing, because a tool description *is* the interface an agent reads | `generated` |
 | Error code reference | `uv run python scripts/export_error_codes.py` (commit the diff) — `docs/content/error-codes.md` is generated from `ERROR_CODES`, the server's status rules, each error's own docstring and the surfaces' hint tables | `generated` |
 | Export target catalog | `uv run python scripts/export_target_catalog.py` (commit the diff) — the target table in `docs/content/releases.md` is generated from what the installed formats declare, the same catalog `GET /export-targets` serves | `generated` |
+| Format verification matrix | `uv run python scripts/export_format_matrix.py` (commit the diff) — the table in `docs/content/architecture/backend/formats.md` is generated from the installed plugins and `src/visionset/formats/verification.json`, the same matrix `GET /formats/matrix` serves. A new built-in format needs a descriptor entry citing its tests | `generated` |
 
 **`scripts/check.sh` runs pytest under `pytest-xdist` with `-n auto`.** The suite is
 roughly 3200 tests averaging 63 ms, with only eight over a second — there is no expensive
@@ -284,13 +289,15 @@ which resolves to its runner's own core count for the same reason.
 ## The two machine-enforced boundaries
 
 1. **Kernel purity** — `visionset.kernel` never imports `visionset.server`, `visionset.cli`,
-   `visionset.mcp`, `visionset.formats`, `visionset.wire`, `visionset.jobs` or
-   `visionset.inference`, nor `fastapi`/`typer`/`mcp`/`uvicorn`. Enforced by
+   `visionset.mcp`, `visionset.formats`, `visionset.wire`, `visionset.jobs`,
+   `visionset.inference`, `visionset.preprocessing` or `visionset.tracking`, nor
+   `fastapi`/`typer`/`mcp`/`uvicorn`/`mlflow`. Enforced by
    `import-linter` (contracts in `pyproject.toml`) and a fresh-process pytest in
-   `tests/architecture/`. The four packages that are not frameworks are on the list for
+   `tests/architecture/`. The six packages that are not frameworks are on the list for
    one shared reason: each is where a decision about the outside world is taken — which
-   plugin exists, what gets published, what runs in a worker, which model is loaded — and
-   a kernel that could reach one could reach the thing behind it.
+   plugin exists, what gets published, what runs in a worker, which model is loaded, which
+   pixel driver applies a recipe, whether a run is reported to a tracking server — and a
+   kernel that could reach one could reach the thing behind it.
 2. **Headless annotator** — `frontend/annotator/src/core/` never imports React and never reaches
    the DOM. Enforced by three gates, all run by `pnpm --filter @visionset/annotator lint`:
    an ESLint `no-restricted-imports` rule and an ESLint `no-restricted-globals` rule, both scoped
@@ -369,6 +376,9 @@ else derives from it, in lockstep across the monorepo — the Python distributio
 - **npm**: `pnpm version:sync` rewrites the `version` field of every `frontend/*`
   package.json, translating PEP 440 to npm semver. `pnpm version:check` is the CI drift
   gate — it fails if a package.json has fallen out of step with `VERSION`.
+- **Agent plugin**: `python3 agent-plugins/tools/render_manifests.py` writes the same semver
+  spelling into the generated plugin manifests, and the exact version into the plugin's
+  compatibility range. `bash scripts/check.sh agent-plugins` is its drift gate.
 
 | PEP 440 (`VERSION`, PyPI) | npm semver | Used for |
 | --- | --- | --- |
@@ -378,7 +388,8 @@ else derives from it, in lockstep across the monorepo — the Python distributio
 | `0.0.1b2` | `0.0.1-beta.2` | The beta corrected — defects found by testing the wheel |
 | `0.0.1` | `0.0.1` | First stable release |
 
-Never hand-edit a version anywhere else — change `VERSION`, then run `pnpm version:sync`.
+Never hand-edit a version anywhere else — change `VERSION`, then run `pnpm version:sync` and
+`python3 agent-plugins/tools/render_manifests.py`.
 
 ### Building the distribution
 
@@ -439,28 +450,13 @@ The [merge rule](#merging) holds regardless of what the ruleset enforces.
 
 ### Tags and publishing
 
-The road to the beta is cut into six internal milestones. The first five each end with a
-**git tag only**, and the sixth is the beta itself:
+The alpha tags mark development milestones. Published releases use a Git tag in npm semver
+and a Python distribution version in PEP 440. See the [version mapping](#versioning).
 
-```
-v0.0.1-alpha.1 … v0.0.1-alpha.5     git tags, never published to PyPI or npm
-```
-
-These mark milestone completion so the tree can be checked out and bisected. `VERSION`
-stays at `0.0.1.dev0` throughout — the alpha tags do not bump it, because nothing is
-being distributed.
-
-The first artifact anyone installs is the beta: bump `VERSION` to `0.0.1b1`, run
-`pnpm version:sync`, tag `v0.0.1-beta.1`, and publish the wheel to PyPI as `0.0.1b1`.
-`0.0.1-beta` is *lower* than `0.1.0` in both version orderings, which is why `VERSION`
-sits at `0.0.1.dev0` rather than the `0.1.0.dev0` the repo was bootstrapped with.
-
-**The beta ships to PyPI as one wheel, and two of the three frontend packages ship to npm**
-— `@visionset/annotator` and `@visionset/ui-core`, at the same version, in that order;
-`@visionset/app` is `private: true` and its bundle ships inside the wheel. The reasoning and
-the whole runbook are in [docs/content/releasing.md](docs/content/releasing.md). The short
-version: pip is the vehicle the product is designed around, and a pre-release is invisible to
-a plain `pip install`, so publishing one is safe rather than premature.
+The Python wheel and sdist go to PyPI. The npm workflow publishes `@visionset/annotator`,
+`@visionset/media`, and `@visionset/ui-core` in dependency order. The browser app ships in
+the wheel. Follow the [release runbook](docs/content/releasing.md) to build, publish, and
+verify the artifacts.
 
 ## Commits
 

@@ -14,7 +14,7 @@ import { useEffect, useRef, useState, type JSX, type ReactNode } from "react";
 
 import { asApiError } from "../../data/errors";
 import { Alert, AlertDescription, AlertTitle, FieldError } from "@robomous/ui-core";
-import { describeClassCount, describeTargetDrops, jobFailureProse, lostClasses, refusalProse } from "../../data/refusals";
+import { describeClassCount, describeTargetDrops, jobFailureProse, lostAssets, lostClasses, refusalProse } from "../../data/refusals";
 import { EmptyState, ErrorState } from "../../patterns/AsyncStates";
 import { ExportTargetSelect } from "../../patterns/ExportTargetSelect";
 import { saveBlob } from "../download";
@@ -44,6 +44,8 @@ export interface ExportWarning {
 export interface ExportParts {
   /** The model picker, names only — or why there is nothing to pick. */
   readonly target: ReactNode;
+  /** The chosen model's name; `""` while none is chosen. */
+  readonly targetName: string;
   readonly recipe: string;
   readonly onRecipe: (name: string) => void;
   /** The consent gate: shut while nothing is chosen, while running, and while the API is asking. */
@@ -201,6 +203,7 @@ function exportParts(input: {
   const lost = failure !== null && needsConsent ? lostClasses(failure.detail) : null;
   return {
     target: <TargetPicker targets={targets} target={target} onTarget={setTarget} />,
+    targetName: target,
     recipe,
     onRecipe: setRecipe,
     disabled: target === "" || running || (needsConsent && !consented),
@@ -296,11 +299,11 @@ function Consent({
       <AlertDescription>
         {/* The sentence names the target and the counts when the 409
             carried its report; without one, the vocabulary's own line. */}
-        <p>{chosen !== undefined && lost !== null ? describeTargetDrops(chosen, lost) : refusalProse(failure)}</p>
+        <p>{chosen !== undefined && lost !== null ? describeTargetDrops(chosen, lost, lostAssets(failure?.detail ?? null)) : refusalProse(failure)}</p>
         {lost !== null && lost.length > 0 && (
           <ul className="mt-2 list-disc pl-5 text-sm" data-testid="lossy-classes">
             {lost.map((one) => (
-              <li key={one.label_class}>
+              <li key={`${one.label_class}:${one.geometry}:${one.status}`}>
                 {describeClassCount(one)}
                 {one.reason != null && <span className="text-muted-foreground"> {one.reason}.</span>}
               </li>

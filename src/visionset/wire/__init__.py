@@ -37,8 +37,9 @@ names — and there are still **two** spellings to keep in step, not three.
 
 Some things here have no wire partner, because no route publishes them: an
 export report (the API returns the archive itself, not a description of it), a
-thumbnail backfill, a schema diff, and an import's plan and run (an import reads
-a directory on this machine, which REST has no way to name). They are gated only
+thumbnail backfill, a schema diff, an import's plan and run (an import reads
+a directory on this machine, which REST has no way to name), and a track
+deletion's count (REST answers 204). They are gated only
 for encoding, at the bottom of the parity test.
 
 Leaf encoding is explicit everywhere: UUIDs as strings, enums as ``.value``,
@@ -57,7 +58,7 @@ from datetime import UTC, datetime
 from typing import Any, Literal, TypeVar, assert_never
 from uuid import UUID
 
-# The one import here that is not the kernel's, and it is the same direction as
+# The first import here that is not the kernel's, and it is the same direction as
 # everything else in this package: `visionset.inference` is a sibling below the
 # surfaces, it imports nothing from here, and what it owns is the fact this
 # module has no way to know — which model families this build can serve. The
@@ -65,6 +66,9 @@ from uuid import UUID
 # rule in this file exists to prevent. ``PreLabelPlan`` arrives the same way:
 # the narrowing of a pinned schema to the classes a served model's shapes can
 # be written as is derived there, and every surface publishes it.
+# ``FormatMatrix`` is the second, for the same reason: `visionset.formats` is the
+# sibling that owns the verification descriptor, and imports nothing from here.
+from visionset.formats.matrix import Evidence, FormatMatrix, MatrixRow
 from visionset.inference import PreLabelPlan, capabilities_of, produces_of
 from visionset.kernel.domain import (
     Annotation,
@@ -76,6 +80,8 @@ from visionset.kernel.domain import (
     AssetCalibration,
     AssetProgress,
     Attribute,
+    AugmentOperation,
+    AugmentParameter,
     Batch,
     BatchState,
     BboxGeometry,
@@ -89,12 +95,14 @@ from visionset.kernel.domain import (
     DatasetStats,
     DownloadSize,
     DraftAttribute,
+    DraftKeypointSpec,
     DraftLabelClass,
     ExportCompatibility,
     ExportFileMapping,
     ExportPreprocessing,
     ExportResult,
     ExportTarget,
+    FrameOccurrence,
     Geometry,
     ImportedClass,
     ImportLoss,
@@ -104,7 +112,13 @@ from visionset.kernel.domain import (
     IngestFailure,
     IngestJob,
     IntegrityCheck,
+    KeypointsGeometry,
+    KeypointSpec,
     LabelClass,
+    MaskGeometry,
+    ObbGeometry,
+    ObservedFrame,
+    ObservedLabel,
     PointCloudMetadata,
     PolygonGeometry,
     Polyline3DGeometry,
@@ -115,6 +129,8 @@ from visionset.kernel.domain import (
     PreprocessingRecipe,
     Project,
     ProjectPreview,
+    RecipeAssessment,
+    RecipeCounts,
     RecipeSpec,
     RecipeUsage,
     Release,
@@ -128,17 +144,23 @@ from visionset.kernel.domain import (
     Source,
     SplitRecipe,
     Step,
+    StepCompatibility,
     ThumbnailBackfill,
+    TrackDetail,
+    TrackStatus,
     TransformedAnnotation,
     VertexVisibility,
     VideoProvenance,
     WeightDownload,
+    WorkspaceSettings,
     asset_actions,
+    asset_withheld,
     batch_actions,
     connection_actions,
     job_actions,
     loss_kinds,
 )
+from visionset.kernel.error_codes import ERROR_CODES
 from visionset.kernel.ports import Exporter, Provider, supported_modalities_of
 from visionset.wire import shapes
 
@@ -198,6 +220,14 @@ def attribute(value: Attribute) -> shapes.Attribute:
     }
 
 
+def keypoint_spec(value: KeypointSpec | DraftKeypointSpec) -> shapes.KeypointSpec:
+    """A keypoints class's point names in order, and its skeleton as index pairs."""
+    return {
+        "names": list(value.names),
+        "skeleton": [list(edge) for edge in value.skeleton],
+    }
+
+
 def label_class(value: LabelClass) -> shapes.LabelClass:
     """One class of a schema version. Also the *input* shape ``schema apply`` reads."""
     return {
@@ -207,6 +237,7 @@ def label_class(value: LabelClass) -> shapes.LabelClass:
         "geometries": [geometry.value for geometry in value.geometries],
         "color": value.color,
         "attributes": [attribute(a) for a in value.attributes],
+        "keypoints": None if value.keypoints is None else keypoint_spec(value.keypoints),
     }
 
 
@@ -244,6 +275,7 @@ def draft_label_class(value: DraftLabelClass) -> shapes.DraftLabelClass:
         "geometries": [geometry.value for geometry in value.geometries],
         "color": value.color,
         "attributes": [draft_attribute(a) for a in value.attributes],
+        "keypoints": None if value.keypoints is None else keypoint_spec(value.keypoints),
     }
 
 
@@ -496,6 +528,7 @@ def batch_asset(
     progress: AssetProgress | None,
     batch_state: BatchState,
     summary: AnnotationSummary,
+    observed: Sequence[ObservedLabel],
 ) -> shapes.BatchAsset:
     """One asset seen from inside a batch: the asset, plus where the work stands.
 
@@ -517,6 +550,20 @@ def batch_asset(
         "progress": None if progress is None else progress.value,
         "allowed_actions": [
             a.value for a in asset_actions(progress, batch_state=batch_state, job_state=job_state)
+        ],
+        "withheld_actions": [
+            {"code": ERROR_CODES[refusal], "actions": [a.value for a in actions]}
+            for refusal, actions in asset_withheld(
+                progress, batch_state=batch_state, job_state=job_state
+            ).items()
+        ],
+        "observed": [
+            {
+                "annotation_id": str(one.annotation_id),
+                "track_id": str(one.track_id),
+                "label_class": one.label_class,
+            }
+            for one in observed
         ],
         "annotation_count": summary.count,
         "min_confidence": summary.min_model_confidence,
@@ -555,9 +602,10 @@ def pre_label_run(value: PreLabelRun) -> shapes.PreLabelRun:
 
     Assets, on ``weight_download``'s and ``integrity_check``'s terms: the
     handler's own unit, named where its job type is known. ``stopped_early``,
-    ``assets_labeled``, ``regions_discarded``, ``regions_out_of_bounds`` and
-    ``annotations_replaced`` are null until the job settles with a result — a
-    cancelled run still carries them, a failed one never does.
+    ``assets_labeled``, ``regions_discarded``, ``regions_out_of_bounds``,
+    ``annotations_replaced`` and ``assets_protected`` are null until the job
+    settles with a result — a cancelled run still carries them, a failed one
+    never does.
     """
     return {
         "annotation_job_id": str(value.annotation_job_id),
@@ -572,6 +620,7 @@ def pre_label_run(value: PreLabelRun) -> shapes.PreLabelRun:
         "regions_discarded": value.regions_discarded,
         "regions_out_of_bounds": value.regions_out_of_bounds,
         "annotations_replaced": value.annotations_replaced,
+        "assets_protected": value.assets_protected,
     }
 
 
@@ -695,6 +744,15 @@ def geometry(value: Geometry) -> shapes.Geometry:
                 "width": value.width,
                 "height": value.height,
             }
+        case ObbGeometry():
+            return {
+                "type": "obb",
+                "cx": value.cx,
+                "cy": value.cy,
+                "width": value.width,
+                "height": value.height,
+                "angle": value.angle,
+            }
         case PolygonGeometry():
             return {"type": "polygon", "points": [list(p) for p in value.points]}
         case PolylineGeometry():
@@ -705,6 +763,14 @@ def geometry(value: Geometry) -> shapes.Geometry:
             if value.visibility is not None:
                 polyline["visibility"] = [_vertex_visibility(v) for v in value.visibility]
             return polyline
+        case KeypointsGeometry():
+            keypoints: shapes.KeypointsGeometry = {
+                "type": "keypoints",
+                "points": [list(p) for p in value.points],
+            }
+            if value.visibility is not None:
+                keypoints["visibility"] = [_vertex_visibility(v) for v in value.visibility]
+            return keypoints
         case Polyline3DGeometry():
             path: shapes.Polyline3DGeometry = {
                 "type": "polyline_3d",
@@ -720,6 +786,8 @@ def geometry(value: Geometry) -> shapes.Geometry:
                 "size": list(value.size),
                 "yaw": value.yaw,
             }
+        case MaskGeometry():
+            return {"type": "mask", "size": list(value.size), "counts": value.counts}
         case ClassificationGeometry():
             return {"type": "classification_tag"}
         case _:
@@ -758,6 +826,61 @@ def annotation(value: Annotation) -> shapes.Annotation:
 
 
 # --- datasets ----------------------------------------------------------------
+
+
+def frame_occurrence(value: FrameOccurrence) -> shapes.FrameOccurrence:
+    """One position of a sequence source, and the asset that position decoded to."""
+    return {
+        "id": str(value.id),
+        "source_id": str(value.source_id),
+        "position": value.position,
+        "timestamp": value.timestamp,
+        "asset_id": str(value.asset_id),
+    }
+
+
+def track_observation(value: ObservedFrame) -> shapes.TrackObservation:
+    """One occurrence a track observes, and the annotation drawn there."""
+    return {
+        "occurrence_id": str(value.occurrence_id),
+        "position": value.position,
+        "timestamp": value.timestamp,
+        "asset_id": str(value.asset_id),
+        "annotation_id": str(value.annotation_id),
+    }
+
+
+def track(value: TrackDetail) -> shapes.Track:
+    """A track and its observations, in position order."""
+    return {
+        "id": str(value.track.id),
+        "source_id": str(value.track.source_id),
+        "label_class": value.track.label_class,
+        "external_id": value.track.external_id,
+        "observations": [track_observation(frame) for frame in value.observations],
+        "geometry_kind": None if value.geometry_kind is None else value.geometry_kind.value,
+    }
+
+
+def track_status(value: TrackStatus) -> shapes.TrackStatus:
+    """How far one batch's work on a track's observed assets has got. Derived per read."""
+    return {
+        "track_id": str(value.track_id),
+        "batch_id": str(value.batch_id),
+        "progress": progress_counts(value.progress),
+        "outside": value.outside,
+        "settled": value.settled,
+    }
+
+
+def track_split(kept: TrackDetail, created: TrackDetail) -> shapes.TrackSplit:
+    """The shortened track, and the new one holding the cut-off observations."""
+    return {"kept": track(kept), "created": track(created)}
+
+
+def track_deletion(track_id: UUID, annotations_deleted: int) -> shapes.TrackDeletion:
+    """What deleting a track removed. **Surface-defined**: REST answers 204."""
+    return {"track_id": str(track_id), "annotations_deleted": annotations_deleted}
 
 
 def class_count(value: ClassCount) -> shapes.ClassCount:
@@ -859,6 +982,48 @@ def export_format(value: Exporter) -> shapes.ExportFormat:
     }
 
 
+def format_evidence(value: Evidence) -> shapes.FormatEvidence:
+    """One recorded test behind a format's verification status."""
+    return {
+        "kind": value.kind,
+        "test": value.test,
+        "gate": value.gate,
+        "reader": value.reader,
+        "external": value.external,
+        "requires": value.requires,
+    }
+
+
+def format_matrix_row(value: MatrixRow) -> shapes.FormatMatrixRow:
+    """One installed plugin in one direction: what it carries and what proves it."""
+    return {
+        "format": value.format,
+        "direction": value.direction,
+        "availability": value.availability,
+        "aliases": list(value.aliases),
+        "task": value.task,
+        "dialects": list(value.dialects),
+        "geometries": list(value.geometries),
+        "degraded_geometries": list(value.degraded_geometries),
+        "unsupported_geometries": list(value.unsupported_geometries),
+        "modalities": list(value.modalities),
+        "targets": list(value.targets),
+        "lossy": value.lossy,
+        "status": value.status,
+        "evidence": [format_evidence(one) for one in value.evidence],
+        "notes": value.notes,
+    }
+
+
+def format_matrix(value: FormatMatrix) -> shapes.FormatMatrix:
+    """Every installed plugin, once per direction, with its verification status."""
+    return {
+        "descriptor_version": value.descriptor_version,
+        "items": [format_matrix_row(row) for row in value.rows],
+        "total": len(value.rows),
+    }
+
+
 def provider(value: Provider) -> shapes.Provider:
     """One installed inference driver: its families, and the checkpoints it offers by name."""
     return {
@@ -940,6 +1105,8 @@ def class_compatibility(value: ClassCompatibility) -> shapes.ClassCompatibility:
         "annotations": value.annotations,
         "assets": value.assets,
         "reason": value.reason,
+        "cropped_by": None if value.cropped_by is None else value.cropped_by.value,
+        "augmented_by": value.augmented_by,
     }
 
 
@@ -967,6 +1134,7 @@ def export_compatibility(value: ExportCompatibility) -> shapes.ExportCompatibili
             }
             for one in value.dropped_modalities
         ],
+        "untagged_assets": value.untagged_assets,
     }
 
 
@@ -980,7 +1148,13 @@ def recipe_step(value: Step) -> shapes.RecipeStep:
             "height": value.height,
             "pad_value": value.pad_value,
         }
-    return {"kind": "augment", "op": value.op.value, "amount": value.amount}
+    return {
+        "kind": "augment",
+        "op": value.op.value,
+        "amount": value.amount,
+        "version": value.version,
+        "params": dict(value.params),
+    }
 
 
 def recipe_spec(value: RecipeSpec) -> shapes.RecipeSpec:
@@ -989,6 +1163,81 @@ def recipe_spec(value: RecipeSpec) -> shapes.RecipeSpec:
         "target": value.target,
         "steps": [recipe_step(step) for step in value.steps],
         "variants_per_asset": value.variants_per_asset,
+    }
+
+
+def augment_parameter(value: AugmentParameter) -> shapes.AugmentParameter:
+    """One parameter an augmentation declares, with its type, default and range."""
+    return {
+        "name": value.name,
+        "kind": value.kind.value,
+        "default": value.default,
+        "minimum": value.minimum,
+        "maximum": value.maximum,
+        "exclusive_minimum": value.exclusive_minimum,
+        "inert": value.inert,
+        "description": value.description,
+    }
+
+
+def augment_operation(value: AugmentOperation) -> shapes.AugmentOperation:
+    """One registered version of one augmentation, as the registry declares it."""
+    return {
+        "op": value.op.value,
+        "version": value.version,
+        "family": value.family.value,
+        "parameters": [augment_parameter(one) for one in value.parameters],
+        "modalities": list(value.modalities),
+        "geometries": [one.value for one in value.geometries],
+        "tasks": [one.value for one in value.tasks],
+        "semantics": value.semantics.value,
+        "loss": value.loss.value,
+        "drivers": list(value.drivers),
+        "preview": value.preview,
+    }
+
+
+def step_compatibility(value: StepCompatibility) -> shapes.StepCompatibility:
+    """One step's verdict over one kind of label an export carries, or over the step itself."""
+    return {
+        "step": value.step,
+        "version": value.version,
+        "label_class": value.label_class,
+        "geometry": None if value.geometry is None else value.geometry.value,
+        "modality": value.modality,
+        "verdict": value.verdict.value,
+        "reasons": [reason.value for reason in value.reasons],
+        "message": value.message,
+        "annotations": value.annotations,
+    }
+
+
+def recipe_counts(value: RecipeCounts) -> shapes.RecipeCounts:
+    """The files an export of a recipe writes, and the labels a cropping resize costs."""
+    return {
+        "source_files": value.source_files,
+        "augmented_files": value.augmented_files,
+        "train_images": value.train_images,
+        "val_images": value.val_images,
+        "test_images": value.test_images,
+        "dropped_labels": value.dropped_labels,
+        "clipped_labels": value.clipped_labels,
+        "augment_dropped_labels": value.augment_dropped_labels,
+        "augment_clipped_labels": value.augment_clipped_labels,
+    }
+
+
+def recipe_assessment(value: RecipeAssessment) -> shapes.RecipeAssessment:
+    """What a recipe would do to one release: its verdicts, and its counts or its refusal."""
+    return {
+        "release_id": str(value.release_id),
+        "format": value.format_name,
+        "target": value.target,
+        "resolution": [step_compatibility(one) for one in value.resolution.entries],
+        "counts": None if value.counts is None else recipe_counts(value.counts),
+        "refusal": None
+        if value.refusal is None
+        else {"code": value.refusal.code, "message": value.refusal.message},
     }
 
 
@@ -1072,6 +1321,35 @@ def export_preprocessing(value: ExportPreprocessing) -> shapes.ExportPreprocessi
         "recipe_hash": value.recipe_hash,
         "pillow_version": value.pillow_version,
         "mapping": [export_file_mapping(row) for row in value.mapping],
+        "dropped_annotations": value.dropped_annotations,
+        "clipped_annotations": value.clipped_annotations,
+        "augment_dropped_annotations": value.augment_dropped_annotations,
+        "augment_clipped_annotations": value.augment_clipped_annotations,
+        "plan_count": len(value.plans),
+        "sources": [
+            {
+                "content_hash": one.content_hash,
+                "asset_ids": [str(asset_id) for asset_id in one.asset_ids],
+            }
+            for one in value.sources
+        ],
+        "drivers": [
+            {"step_kind": one.step_kind, "name": one.name, "version": one.version}
+            for one in value.drivers
+        ],
+        "steps": [
+            {
+                "index": one.index,
+                "kind": one.kind,
+                "name": one.name,
+                "version": one.version,
+                "applied": one.applied,
+                "skipped": [
+                    {"reason": skip.reason.value, "images": skip.images} for skip in one.skipped
+                ],
+            }
+            for one in value.steps
+        ],
     }
 
 
@@ -1114,7 +1392,11 @@ def import_loss(value: ImportLoss) -> shapes.ImportLoss:
 
 
 def imported_class(value: ImportedClass) -> shapes.ImportedClass:
-    return {"name": value.name, "geometries": [g.value for g in value.geometries]}
+    return {
+        "name": value.name,
+        "geometries": [g.value for g in value.geometries],
+        "attributes": [attribute(one) for one in value.attributes],
+    }
 
 
 def import_plan(value: ImportPlan) -> shapes.ImportPlan:
@@ -1133,7 +1415,7 @@ def import_plan(value: ImportPlan) -> shapes.ImportPlan:
         "source_scans": len(value.dataset.scans),
         "scans": len(value.scans),
         "frame": None if value.dataset.frame is None else value.dataset.frame.value,
-        "labels": sum(len(image.labels) for image in value.images)
+        "labels": sum(len(image.labels) for image in (*value.images, *value.repeats))
         + sum(len(scan.labels) for scan in value.scans),
         "missing_images": [str(path) for path in value.missing_images],
         "missing_scans": [str(path) for path in value.missing_scans],
@@ -1144,6 +1426,8 @@ def import_plan(value: ImportPlan) -> shapes.ImportPlan:
         "new_assets": value.new_assets,
         "new_annotations": value.new_annotations,
         "annotations_already_present": value.annotations_already_present,
+        "sequences": value.sequences,
+        "tracks": value.tracks,
     }
 
 
@@ -1159,6 +1443,8 @@ def import_run(value: ImportRun) -> shapes.ImportRun:
         "annotations_written": value.annotations_written,
         "annotations_already_present": value.annotations_already_present,
         "losses": [import_loss(one) for one in value.losses],
+        "source_ids": [str(one) for one in value.source_ids],
+        "tracks_written": value.tracks_written,
     }
 
 
@@ -1264,4 +1550,36 @@ def download_size(value: DownloadSize) -> shapes.DownloadSize:
         "model_revision": value.model_revision,
         "total_bytes": value.total_bytes,
         "file_count": value.file_count,
+    }
+
+
+def workspace_settings(value: WorkspaceSettings) -> shapes.WorkspaceSettings:
+    """The read-only settings of this process: version, tracking status, executor values.
+
+    Built once by ``visionset.jobs.settings.workspace_settings``; nothing here can
+    add a secret, because the object holds none.
+    """
+    tracking = value.tracking
+    server = tracking.server
+    return {
+        "version": value.version,
+        "tracking": {
+            "enabled": tracking.enabled,
+            "experiment": tracking.experiment,
+            "server": None
+            if server is None
+            else {"scheme": server.scheme, "host": server.host, "port": server.port},
+            "auth": None if tracking.auth is None else tracking.auth.value,
+            "ca_bundle_configured": tracking.ca_bundle_configured,
+            "client_certificate_configured": tracking.client_certificate_configured,
+            "client_installed": tracking.client_installed,
+            "problem": tracking.problem,
+        },
+        "executor": {
+            "variables": [
+                {"name": variable.name, "value": variable.value, "default": variable.default}
+                for variable in value.executor.variables
+            ],
+            "problem": value.executor.problem,
+        },
     }

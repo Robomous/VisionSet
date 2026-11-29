@@ -45,11 +45,20 @@ export const checkClassificationBody: Check<Schemas["ClassificationBody"]> =
 export const checkCuboid3DBody: Check<Schemas["Cuboid3DBody"]> =
   /*#__PURE__*/ object({ "center": [true, tuple([isNumber, isNumber, isNumber] as const)], "size": [true, tuple([isNumber, isNumber, isNumber] as const)], "type": [true, lit("cuboid_3d")], "yaw": [true, isNumber] } as const);
 
-export const checkPolygonBody: Check<Schemas["PolygonBody"]> =
-  /*#__PURE__*/ object({ "points": [true, arrayOf(tuple([isNumber, isNumber] as const))], "type": [true, lit("polygon")] } as const);
-
 export const checkVertexVisibility: Check<Schemas["VertexVisibility"]> =
   /*#__PURE__*/ oneOf([0, 1, 2] as const);
+
+export const checkKeypointsBody: Check<Schemas["KeypointsBody"]> =
+  /*#__PURE__*/ object({ "points": [true, arrayOf(tuple([isNumber, isNumber] as const))], "type": [true, lit("keypoints")], "visibility": [false, arrayOf(checkVertexVisibility)] } as const);
+
+export const checkMaskBody: Check<Schemas["MaskBody"]> =
+  /*#__PURE__*/ object({ "counts": [true, isString], "size": [true, tuple([isInteger, isInteger] as const)], "type": [true, lit("mask")] } as const);
+
+export const checkObbBody: Check<Schemas["ObbBody"]> =
+  /*#__PURE__*/ object({ "angle": [true, isNumber], "cx": [true, isNumber], "cy": [true, isNumber], "height": [true, isNumber], "type": [true, lit("obb")], "width": [true, isNumber] } as const);
+
+export const checkPolygonBody: Check<Schemas["PolygonBody"]> =
+  /*#__PURE__*/ object({ "points": [true, arrayOf(tuple([isNumber, isNumber] as const))], "type": [true, lit("polygon")] } as const);
 
 export const checkPolyline3DBody: Check<Schemas["Polyline3DBody"]> =
   /*#__PURE__*/ object({ "points": [true, arrayOf(tuple([isNumber, isNumber, isNumber] as const))], "type": [true, lit("polyline_3d")], "visibility": [false, arrayOf(checkVertexVisibility)] } as const);
@@ -58,7 +67,7 @@ export const checkPolylineBody: Check<Schemas["PolylineBody"]> =
   /*#__PURE__*/ object({ "points": [true, arrayOf(tuple([isNumber, isNumber] as const))], "type": [true, lit("polyline")], "visibility": [false, arrayOf(checkVertexVisibility)] } as const);
 
 export const checkAnnotationOut: Check<Schemas["AnnotationOut"]> =
-  /*#__PURE__*/ object({ "asset_id": [true, isString], "attributes": [true, mapOf(either([isBoolean, isNumber, isString] as const))], "confidence": [true, either([isNumber, isNull] as const)], "geometry": [true, tagged("type", { "bbox": checkBboxBody, "classification_tag": checkClassificationBody, "cuboid_3d": checkCuboid3DBody, "polygon": checkPolygonBody, "polyline": checkPolylineBody, "polyline_3d": checkPolyline3DBody })], "id": [true, isString], "job_id": [true, either([isString, isNull] as const)], "label_class": [true, isString], "model_ref": [true, either([isString, isNull] as const)], "provenance": [true, oneOf(["human", "model", "import"] as const)], "schema_version": [true, isInteger] } as const);
+  /*#__PURE__*/ object({ "asset_id": [true, isString], "attributes": [true, mapOf(either([isBoolean, isNumber, isString] as const))], "confidence": [true, either([isNumber, isNull] as const)], "geometry": [true, tagged("type", { "bbox": checkBboxBody, "classification_tag": checkClassificationBody, "cuboid_3d": checkCuboid3DBody, "keypoints": checkKeypointsBody, "mask": checkMaskBody, "obb": checkObbBody, "polygon": checkPolygonBody, "polyline": checkPolylineBody, "polyline_3d": checkPolyline3DBody })], "id": [true, isString], "job_id": [true, either([isString, isNull] as const)], "label_class": [true, isString], "model_ref": [true, either([isString, isNull] as const)], "provenance": [true, oneOf(["human", "model", "import"] as const)], "schema_version": [true, isInteger] } as const);
 
 export const checkAnnotationPage: Check<Schemas["AnnotationPage"]> =
   /*#__PURE__*/ object({ "items": [true, arrayOf(checkAnnotationOut)], "total": [true, isInteger] } as const);
@@ -102,6 +111,36 @@ export const checkAssetProgress: Check<Schemas["AssetProgress"]> =
 export const checkAssetProgressOut: Check<Schemas["AssetProgressOut"]> =
   /*#__PURE__*/ object({ "asset_id": [true, isString], "progress": [true, checkAssetProgress] } as const);
 
+export const checkAugmentFamily: Check<Schemas["AugmentFamily"]> =
+  /*#__PURE__*/ oneOf(["spatial", "photometric"] as const);
+
+export const checkAugmentOp: Check<Schemas["AugmentOp"]> =
+  /*#__PURE__*/ oneOf(["hflip", "brightness_contrast", "rot90", "vflip", "rotate"] as const);
+
+export const checkParameterKind: Check<Schemas["ParameterKind"]> =
+  /*#__PURE__*/ oneOf(["float", "int", "bool"] as const);
+
+export const checkAugmentParameterOut: Check<Schemas["AugmentParameterOut"]> =
+  /*#__PURE__*/ object({ "default": [true, either([isBoolean, isInteger, isNumber] as const)], "description": [true, isString], "exclusive_minimum": [true, isBoolean], "inert": [true, isBoolean], "kind": [true, checkParameterKind], "maximum": [true, either([isInteger, isNumber, isNull] as const)], "minimum": [true, either([isInteger, isNumber, isNull] as const)], "name": [true, isString] } as const);
+
+export const checkGeometryType: Check<Schemas["GeometryType"]> =
+  /*#__PURE__*/ oneOf(["bbox", "obb", "polygon", "mask", "polyline", "keypoints", "cuboid_3d", "polyline_3d", "classification_tag"] as const);
+
+export const checkLossPolicy: Check<Schemas["LossPolicy"]> =
+  /*#__PURE__*/ oneOf(["lossless", "lossy"] as const);
+
+export const checkSemanticEffect: Check<Schemas["SemanticEffect"]> =
+  /*#__PURE__*/ oneOf(["preserves", "mirrors", "reorients"] as const);
+
+export const checkTask: Check<Schemas["Task"]> =
+  /*#__PURE__*/ openOneOf(["detect", "segment", "classify", "pose", "obb", "semantic", "depth"] as const);
+
+export const checkAugmentOperationOut: Check<Schemas["AugmentOperationOut"]> =
+  /*#__PURE__*/ object({ "drivers": [true, arrayOf(isString)], "family": [true, checkAugmentFamily], "geometries": [true, arrayOf(checkGeometryType)], "loss": [true, checkLossPolicy], "modalities": [true, arrayOf(oneOf(["image", "point_cloud"] as const))], "op": [true, checkAugmentOp], "parameters": [true, arrayOf(checkAugmentParameterOut)], "preview": [true, isBoolean], "semantics": [true, checkSemanticEffect], "tasks": [true, arrayOf(checkTask)], "version": [true, isInteger] } as const);
+
+export const checkAugmentOperationPage: Check<Schemas["AugmentOperationPage"]> =
+  /*#__PURE__*/ object({ "items": [true, arrayOf(checkAugmentOperationOut)], "total": [true, isInteger] } as const);
+
 export const checkBackgroundJobState: Check<Schemas["BackgroundJobState"]> =
   /*#__PURE__*/ oneOf(["queued", "running", "succeeded", "failed", "cancelled"] as const);
 
@@ -118,10 +157,16 @@ export const checkBackgroundJobPage: Check<Schemas["BackgroundJobPage"]> =
   /*#__PURE__*/ object({ "items": [true, arrayOf(checkBackgroundJobOut)], "total": [true, isInteger] } as const);
 
 export const checkAssetAction: Check<Schemas["AssetAction"]> =
-  /*#__PURE__*/ openOneOf(["annotate", "skip", "restore", "confirm", "submit_for_review", "accept", "return_to_annotator"] as const);
+  /*#__PURE__*/ openOneOf(["annotate", "observe", "skip", "restore", "confirm", "submit_for_review", "accept", "return_to_annotator"] as const);
+
+export const checkObservedLabelOut: Check<Schemas["ObservedLabelOut"]> =
+  /*#__PURE__*/ object({ "annotation_id": [true, isString], "label_class": [true, isString], "track_id": [true, isString] } as const);
+
+export const checkWithheldActionsOut: Check<Schemas["WithheldActionsOut"]> =
+  /*#__PURE__*/ object({ "actions": [true, arrayOf(checkAssetAction)], "code": [true, isString] } as const);
 
 export const checkBatchAssetOut: Check<Schemas["BatchAssetOut"]> =
-  /*#__PURE__*/ object({ "allowed_actions": [true, arrayOf(checkAssetAction)], "annotation_count": [true, isInteger], "content_hash": [true, isString], "format": [true, either([checkImageFormat, isNull] as const)], "frame_index": [true, either([isInteger, isNull] as const)], "frame_timestamp": [true, either([isNumber, isNull] as const)], "height": [true, either([isInteger, isNull] as const)], "id": [true, isString], "ingested_at": [true, either([isString, isNull] as const)], "job_id": [true, either([isString, isNull] as const)], "min_confidence": [true, either([isNumber, isNull] as const)], "modality": [true, oneOf(["image", "point_cloud"] as const)], "point_cloud": [true, either([checkPointCloudMetadataOut, isNull] as const)], "progress": [true, either([checkAssetProgress, isNull] as const)], "project_id": [true, isString], "source_id": [true, either([isString, isNull] as const)], "thumbnail_hash": [true, either([isString, isNull] as const)], "width": [true, either([isInteger, isNull] as const)] } as const);
+  /*#__PURE__*/ object({ "allowed_actions": [true, arrayOf(checkAssetAction)], "annotation_count": [true, isInteger], "content_hash": [true, isString], "format": [true, either([checkImageFormat, isNull] as const)], "frame_index": [true, either([isInteger, isNull] as const)], "frame_timestamp": [true, either([isNumber, isNull] as const)], "height": [true, either([isInteger, isNull] as const)], "id": [true, isString], "ingested_at": [true, either([isString, isNull] as const)], "job_id": [true, either([isString, isNull] as const)], "min_confidence": [true, either([isNumber, isNull] as const)], "modality": [true, oneOf(["image", "point_cloud"] as const)], "observed": [true, arrayOf(checkObservedLabelOut)], "point_cloud": [true, either([checkPointCloudMetadataOut, isNull] as const)], "progress": [true, either([checkAssetProgress, isNull] as const)], "project_id": [true, isString], "source_id": [true, either([isString, isNull] as const)], "thumbnail_hash": [true, either([isString, isNull] as const)], "width": [true, either([isInteger, isNull] as const)], "withheld_actions": [true, arrayOf(checkWithheldActionsOut)] } as const);
 
 export const checkBatchAssetPage: Check<Schemas["BatchAssetPage"]> =
   /*#__PURE__*/ object({ "items": [true, arrayOf(checkBatchAssetOut)], "total": [true, isInteger] } as const);
@@ -133,7 +178,7 @@ export const checkBatchState: Check<Schemas["BatchState"]> =
   /*#__PURE__*/ oneOf(["draft", "approved", "in_annotation", "completed"] as const);
 
 export const checkPreLabelRunOut: Check<Schemas["PreLabelRunOut"]> =
-  /*#__PURE__*/ object({ "annotation_job_id": [true, isString], "annotations_replaced": [true, either([isInteger, isNull] as const)], "assets_labeled": [true, either([isInteger, isNull] as const)], "assets_processed": [true, isInteger], "assets_total": [true, either([isInteger, isNull] as const)], "error": [true, either([isString, isNull] as const)], "error_code": [true, either([isString, isNull] as const)], "job_id": [true, isString], "regions_discarded": [true, either([isInteger, isNull] as const)], "regions_out_of_bounds": [true, either([isInteger, isNull] as const)], "state": [true, checkBackgroundJobState], "stopped_early": [true, either([isBoolean, isNull] as const)] } as const);
+  /*#__PURE__*/ object({ "annotation_job_id": [true, isString], "annotations_replaced": [true, either([isInteger, isNull] as const)], "assets_labeled": [true, either([isInteger, isNull] as const)], "assets_processed": [true, isInteger], "assets_protected": [true, either([isInteger, isNull] as const)], "assets_total": [true, either([isInteger, isNull] as const)], "error": [true, either([isString, isNull] as const)], "error_code": [true, either([isString, isNull] as const)], "job_id": [true, isString], "regions_discarded": [true, either([isInteger, isNull] as const)], "regions_out_of_bounds": [true, either([isInteger, isNull] as const)], "state": [true, checkBackgroundJobState], "stopped_early": [true, either([isBoolean, isNull] as const)] } as const);
 
 export const checkProgressCounts: Check<Schemas["ProgressCounts"]> =
   /*#__PURE__*/ object({ "accepted": [true, isInteger], "annotated": [true, isInteger], "pre_labeled": [true, isInteger], "review_pending": [true, isInteger], "skipped": [true, isInteger], "total": [true, isInteger], "unannotated": [true, isInteger] } as const);
@@ -164,9 +209,6 @@ export const checkConnectionSetupState: Check<Schemas["ConnectionSetupState"]> =
 
 export const checkConnectionType: Check<Schemas["ConnectionType"]> =
   /*#__PURE__*/ oneOf(["local", "http"] as const);
-
-export const checkGeometryType: Check<Schemas["GeometryType"]> =
-  /*#__PURE__*/ oneOf(["bbox", "polygon", "mask", "polyline", "keypoints", "cuboid_3d", "polyline_3d", "classification_tag"] as const);
 
 export const checkIntegrityCheckOut: Check<Schemas["IntegrityCheckOut"]> =
   /*#__PURE__*/ object({ "error": [true, either([isString, isNull] as const)], "error_code": [true, either([isString, isNull] as const)], "files_read": [true, isInteger], "files_total": [true, either([isInteger, isNull] as const)], "job_id": [true, isString], "state": [true, checkBackgroundJobState] } as const);
@@ -213,26 +255,62 @@ export const checkClassCountOut: Check<Schemas["ClassCountOut"]> =
 export const checkDatasetStatsOut: Check<Schemas["DatasetStatsOut"]> =
   /*#__PURE__*/ object({ "annotated_asset_count": [true, isInteger], "annotation_count": [true, isInteger], "asset_count": [true, isInteger], "classes": [true, arrayOf(checkClassCountOut)], "dataset_id": [true, isString] } as const);
 
+export const checkBboxGeometry: Check<Schemas["BboxGeometry"]> =
+  /*#__PURE__*/ object({ "height": [true, isNumber], "type": [true, lit("bbox")], "width": [true, isNumber], "x": [true, isNumber], "y": [true, isNumber] } as const);
+
+export const checkClassificationGeometry: Check<Schemas["ClassificationGeometry"]> =
+  /*#__PURE__*/ object({ "type": [true, lit("classification_tag")] } as const);
+
+export const checkCuboid3DGeometry: Check<Schemas["Cuboid3DGeometry"]> =
+  /*#__PURE__*/ object({ "center": [true, tuple([isNumber, isNumber, isNumber] as const)], "size": [true, tuple([isNumber, isNumber, isNumber] as const)], "type": [true, lit("cuboid_3d")], "yaw": [true, isNumber] } as const);
+
+export const checkKeypointsGeometry: Check<Schemas["KeypointsGeometry"]> =
+  /*#__PURE__*/ object({ "points": [true, arrayOf(tuple([isNumber, isNumber] as const))], "type": [true, lit("keypoints")], "visibility": [false, arrayOf(checkVertexVisibility)] } as const);
+
+export const checkMaskGeometry: Check<Schemas["MaskGeometry"]> =
+  /*#__PURE__*/ object({ "counts": [true, isString], "size": [true, tuple([isInteger, isInteger] as const)], "type": [true, lit("mask")] } as const);
+
+export const checkObbGeometry: Check<Schemas["ObbGeometry"]> =
+  /*#__PURE__*/ object({ "angle": [true, isNumber], "cx": [true, isNumber], "cy": [true, isNumber], "height": [true, isNumber], "type": [true, lit("obb")], "width": [true, isNumber] } as const);
+
+export const checkPolygonGeometry: Check<Schemas["PolygonGeometry"]> =
+  /*#__PURE__*/ object({ "points": [true, arrayOf(tuple([isNumber, isNumber] as const))], "type": [true, lit("polygon")] } as const);
+
+export const checkPolyline3DGeometry: Check<Schemas["Polyline3DGeometry"]> =
+  /*#__PURE__*/ object({ "points": [true, arrayOf(tuple([isNumber, isNumber, isNumber] as const))], "type": [true, lit("polyline_3d")], "visibility": [false, arrayOf(checkVertexVisibility)] } as const);
+
+export const checkPolylineGeometry: Check<Schemas["PolylineGeometry"]> =
+  /*#__PURE__*/ object({ "points": [true, arrayOf(tuple([isNumber, isNumber] as const))], "type": [true, lit("polyline")], "visibility": [false, arrayOf(checkVertexVisibility)] } as const);
+
+export const checkDetectedCandidate: Check<Schemas["DetectedCandidate"]> =
+  /*#__PURE__*/ object({ "confidence": [true, isNumber], "geometry": [true, tagged("type", { "bbox": checkBboxGeometry, "classification_tag": checkClassificationGeometry, "cuboid_3d": checkCuboid3DGeometry, "keypoints": checkKeypointsGeometry, "mask": checkMaskGeometry, "obb": checkObbGeometry, "polygon": checkPolygonGeometry, "polyline": checkPolylineGeometry, "polyline_3d": checkPolyline3DGeometry })], "id": [true, isString], "label": [true, isString], "label_class": [true, isString] } as const);
+
+export const checkDetectionDiscardsOut: Check<Schemas["DetectionDiscardsOut"]> =
+  /*#__PURE__*/ object({ "below_minimum_confidence": [true, isInteger], "incompatible_geometry": [true, isInteger], "out_of_bounds": [true, isInteger], "over_limit": [true, isInteger], "unmapped_label": [true, isInteger] } as const);
+
+export const checkDetectionOut: Check<Schemas["DetectionOut"]> =
+  /*#__PURE__*/ object({ "candidates": [true, arrayOf(checkDetectedCandidate)], "discarded": [true, checkDetectionDiscardsOut], "limit": [true, isInteger], "model_ref": [true, isString], "phrase": [true, isString] } as const);
+
 export const checkDownloadSizeOut: Check<Schemas["DownloadSizeOut"]> =
   /*#__PURE__*/ object({ "file_count": [true, isInteger], "model_id": [true, isString], "model_revision": [true, isString], "total_bytes": [true, isInteger] } as const);
 
 export const checkClassExportStatus: Check<Schemas["ClassExportStatus"]> =
   /*#__PURE__*/ oneOf(["supported", "degraded", "dropped"] as const);
 
+export const checkResizeStrategy: Check<Schemas["ResizeStrategy"]> =
+  /*#__PURE__*/ oneOf(["stretch", "letterbox", "fill", "center_crop"] as const);
+
 export const checkClassCompatibilityOut: Check<Schemas["ClassCompatibilityOut"]> =
-  /*#__PURE__*/ object({ "annotations": [true, isInteger], "assets": [true, isInteger], "geometry": [true, checkGeometryType], "label_class": [true, isString], "reason": [false, either([isString, isNull] as const)], "status": [true, checkClassExportStatus] } as const);
+  /*#__PURE__*/ object({ "annotations": [true, isInteger], "assets": [true, isInteger], "augmented_by": [false, either([checkAugmentOp, isNull] as const)], "cropped_by": [false, either([checkResizeStrategy, isNull] as const)], "geometry": [true, checkGeometryType], "label_class": [true, isString], "reason": [false, either([isString, isNull] as const)], "status": [true, checkClassExportStatus] } as const);
 
 export const checkModalityCompatibilityOut: Check<Schemas["ModalityCompatibilityOut"]> =
   /*#__PURE__*/ object({ "annotations": [true, isInteger], "assets": [true, isInteger], "modality": [true, oneOf(["image", "point_cloud"] as const)], "reason": [true, isString] } as const);
 
 export const checkExportCompatibilityOut: Check<Schemas["ExportCompatibilityOut"]> =
-  /*#__PURE__*/ object({ "classes": [true, arrayOf(checkClassCompatibilityOut)], "compatible": [true, isBoolean], "degraded_annotations": [true, isInteger], "degraded_assets": [true, isInteger], "dropped_modalities": [true, arrayOf(checkModalityCompatibilityOut)], "excluded_annotations": [true, isInteger], "excluded_assets": [true, isInteger], "format": [true, isString], "format_is_lossy": [true, isBoolean], "release_id": [true, isString], "target": [false, either([isString, isNull] as const)] } as const);
+  /*#__PURE__*/ object({ "classes": [true, arrayOf(checkClassCompatibilityOut)], "compatible": [true, isBoolean], "degraded_annotations": [true, isInteger], "degraded_assets": [true, isInteger], "dropped_modalities": [true, arrayOf(checkModalityCompatibilityOut)], "excluded_annotations": [true, isInteger], "excluded_assets": [true, isInteger], "format": [true, isString], "format_is_lossy": [true, isBoolean], "release_id": [true, isString], "target": [false, either([isString, isNull] as const)], "untagged_assets": [true, isInteger] } as const);
 
 export const checkPreprocessingHintsOut: Check<Schemas["PreprocessingHintsOut"]> =
   /*#__PURE__*/ object({ "augmentation_common": [true, isBoolean], "recommended_size": [false, either([tuple([isInteger, isInteger] as const), isNull] as const)], "recommended_strategy": [false, either([isString, isNull] as const)], "trainer_resizes": [true, isBoolean] } as const);
-
-export const checkTask: Check<Schemas["Task"]> =
-  /*#__PURE__*/ openOneOf(["detect", "segment", "classify", "pose", "obb", "semantic", "depth"] as const);
 
 export const checkExportTargetOut: Check<Schemas["ExportTargetOut"]> =
   /*#__PURE__*/ object({ "family": [true, isString], "format": [true, isString], "geometries": [true, arrayOf(isString)], "hints": [true, checkPreprocessingHintsOut], "label": [true, isString], "name": [true, isString], "tasks": [true, arrayOf(checkTask)] } as const);
@@ -240,11 +318,26 @@ export const checkExportTargetOut: Check<Schemas["ExportTargetOut"]> =
 export const checkExportTargetPage: Check<Schemas["ExportTargetPage"]> =
   /*#__PURE__*/ object({ "items": [true, arrayOf(checkExportTargetOut)], "total": [true, isInteger] } as const);
 
+export const checkFormatEvidenceOut: Check<Schemas["FormatEvidenceOut"]> =
+  /*#__PURE__*/ object({ "external": [true, either([isBoolean, isNull] as const)], "gate": [true, isString], "kind": [true, isString], "reader": [true, either([isString, isNull] as const)], "requires": [true, either([isString, isNull] as const)], "test": [true, isString] } as const);
+
+export const checkFormatMatrixRowOut: Check<Schemas["FormatMatrixRowOut"]> =
+  /*#__PURE__*/ object({ "aliases": [true, arrayOf(isString)], "availability": [true, isString], "degraded_geometries": [true, arrayOf(isString)], "dialects": [true, arrayOf(isString)], "direction": [true, isString], "evidence": [true, arrayOf(checkFormatEvidenceOut)], "format": [true, isString], "geometries": [true, arrayOf(isString)], "lossy": [true, either([isBoolean, isNull] as const)], "modalities": [true, arrayOf(isString)], "notes": [true, either([isString, isNull] as const)], "status": [true, isString], "targets": [true, arrayOf(isString)], "task": [true, either([isString, isNull] as const)], "unsupported_geometries": [true, arrayOf(isString)] } as const);
+
+export const checkFormatMatrixOut: Check<Schemas["FormatMatrixOut"]> =
+  /*#__PURE__*/ object({ "descriptor_version": [true, isInteger], "items": [true, arrayOf(checkFormatMatrixRowOut)], "total": [true, isInteger] } as const);
+
 export const checkFormatOut: Check<Schemas["FormatOut"]> =
   /*#__PURE__*/ object({ "degraded_geometries": [true, arrayOf(isString)], "geometries": [true, arrayOf(isString)], "lossy": [true, isBoolean], "modalities": [true, arrayOf(isString)], "name": [true, isString], "targets": [true, arrayOf(isString)] } as const);
 
 export const checkFormatPage: Check<Schemas["FormatPage"]> =
   /*#__PURE__*/ object({ "items": [true, arrayOf(checkFormatOut)], "total": [true, isInteger] } as const);
+
+export const checkFrameOccurrenceOut: Check<Schemas["FrameOccurrenceOut"]> =
+  /*#__PURE__*/ object({ "asset_id": [true, isString], "id": [true, isString], "position": [true, isInteger], "source_id": [true, isString], "timestamp": [true, either([isNumber, isNull] as const)] } as const);
+
+export const checkFrameOccurrencePage: Check<Schemas["FrameOccurrencePage"]> =
+  /*#__PURE__*/ object({ "items": [true, arrayOf(checkFrameOccurrenceOut)], "total": [true, isInteger] } as const);
 
 export const checkGeometryOut: Check<Schemas["GeometryOut"]> =
   /*#__PURE__*/ object({ "name": [true, checkGeometryType] } as const);
@@ -322,19 +415,13 @@ export const checkPreLabelPlanOut: Check<Schemas["PreLabelPlanOut"]> =
   /*#__PURE__*/ object({ "asked_classes": [true, arrayOf(isString)], "excluded_classes": [true, arrayOf(checkPreLabelExclusionOut)], "produces": [true, arrayOf(checkGeometryType)], "schema_version": [true, isInteger] } as const);
 
 export const checkPreviewAnnotationOut: Check<Schemas["PreviewAnnotationOut"]> =
-  /*#__PURE__*/ object({ "attributes": [true, mapOf(either([isBoolean, isNumber, isString] as const))], "confidence": [true, either([isNumber, isNull] as const)], "geometry": [true, tagged("type", { "bbox": checkBboxBody, "classification_tag": checkClassificationBody, "cuboid_3d": checkCuboid3DBody, "polygon": checkPolygonBody, "polyline": checkPolylineBody, "polyline_3d": checkPolyline3DBody })], "id": [true, isString], "label_class": [true, isString], "model_ref": [true, either([isString, isNull] as const)], "provenance": [true, oneOf(["human", "model", "import"] as const)], "schema_version": [true, isInteger] } as const);
+  /*#__PURE__*/ object({ "attributes": [true, mapOf(either([isBoolean, isNumber, isString] as const))], "confidence": [true, either([isNumber, isNull] as const)], "geometry": [true, tagged("type", { "bbox": checkBboxBody, "classification_tag": checkClassificationBody, "cuboid_3d": checkCuboid3DBody, "keypoints": checkKeypointsBody, "mask": checkMaskBody, "obb": checkObbBody, "polygon": checkPolygonBody, "polyline": checkPolylineBody, "polyline_3d": checkPolyline3DBody })], "id": [true, isString], "label_class": [true, isString], "model_ref": [true, either([isString, isNull] as const)], "provenance": [true, oneOf(["human", "model", "import"] as const)], "schema_version": [true, isInteger] } as const);
 
 export const checkPreprocessingPreviewOut: Check<Schemas["PreprocessingPreviewOut"]> =
   /*#__PURE__*/ object({ "annotations": [true, arrayOf(checkPreviewAnnotationOut)], "asset_id": [true, isString], "frame_index": [true, either([isInteger, isNull] as const)], "height": [true, either([isInteger, isNull] as const)], "image_base64": [true, isString], "media_type": [true, isString], "original_height": [true, either([isInteger, isNull] as const)], "original_width": [true, either([isInteger, isNull] as const)], "source_name": [true, either([isString, isNull] as const)], "variant": [true, isInteger], "width": [true, either([isInteger, isNull] as const)] } as const);
 
-export const checkAugmentOp: Check<Schemas["AugmentOp"]> =
-  /*#__PURE__*/ oneOf(["hflip", "brightness_contrast", "rot90"] as const);
-
 export const checkAugmentStepBody: Check<Schemas["AugmentStepBody"]> =
-  /*#__PURE__*/ object({ "amount": [true, isNumber], "kind": [true, lit("augment")], "op": [true, checkAugmentOp] } as const);
-
-export const checkResizeStrategy: Check<Schemas["ResizeStrategy"]> =
-  /*#__PURE__*/ oneOf(["stretch", "letterbox"] as const);
+  /*#__PURE__*/ object({ "amount": [true, isNumber], "kind": [true, lit("augment")], "op": [true, checkAugmentOp], "params": [true, mapOf(either([isBoolean, isInteger, isNumber] as const))], "version": [true, isInteger] } as const);
 
 export const checkResizeStepBody: Check<Schemas["ResizeStepBody"]> =
   /*#__PURE__*/ object({ "height": [true, isInteger], "kind": [true, lit("resize")], "pad_value": [true, isInteger], "strategy": [true, checkResizeStrategy], "width": [true, isInteger] } as const);
@@ -381,6 +468,24 @@ export const checkProviderOut: Check<Schemas["ProviderOut"]> =
 export const checkProviderPage: Check<Schemas["ProviderPage"]> =
   /*#__PURE__*/ object({ "items": [true, arrayOf(checkProviderOut)], "total": [true, isInteger] } as const);
 
+export const checkRecipeCountsOut: Check<Schemas["RecipeCountsOut"]> =
+  /*#__PURE__*/ object({ "augment_clipped_labels": [true, isInteger], "augment_dropped_labels": [true, isInteger], "augmented_files": [true, isInteger], "clipped_labels": [true, isInteger], "dropped_labels": [true, isInteger], "source_files": [true, isInteger], "test_images": [true, either([isInteger, isNull] as const)], "train_images": [true, either([isInteger, isNull] as const)], "val_images": [true, either([isInteger, isNull] as const)] } as const);
+
+export const checkRecipeRefusalOut: Check<Schemas["RecipeRefusalOut"]> =
+  /*#__PURE__*/ object({ "code": [true, isString], "message": [true, isString] } as const);
+
+export const checkReasonCode: Check<Schemas["ReasonCode"]> =
+  /*#__PURE__*/ openOneOf(["modality_unsupported", "geometry_unsupported", "task_unsupported", "semantics_unrepresentable", "driver_unavailable", "loss_requires_consent", "requires_split", "unknown_combination"] as const);
+
+export const checkVerdict: Check<Schemas["Verdict"]> =
+  /*#__PURE__*/ oneOf(["supported", "conditional", "refused"] as const);
+
+export const checkStepCompatibilityOut: Check<Schemas["StepCompatibilityOut"]> =
+  /*#__PURE__*/ object({ "annotations": [true, isInteger], "geometry": [true, either([checkGeometryType, isNull] as const)], "label_class": [true, either([isString, isNull] as const)], "message": [true, isString], "modality": [true, either([oneOf(["image", "point_cloud"] as const), isNull] as const)], "reasons": [true, arrayOf(checkReasonCode)], "step": [true, isString], "verdict": [true, checkVerdict], "version": [true, either([isInteger, isNull] as const)] } as const);
+
+export const checkRecipeAssessmentOut: Check<Schemas["RecipeAssessmentOut"]> =
+  /*#__PURE__*/ object({ "counts": [true, either([checkRecipeCountsOut, isNull] as const)], "format": [true, isString], "refusal": [true, either([checkRecipeRefusalOut, isNull] as const)], "release_id": [true, isString], "resolution": [true, arrayOf(checkStepCompatibilityOut)], "target": [true, either([isString, isNull] as const)] } as const);
+
 export const checkSplitGrouping: Check<Schemas["SplitGrouping"]> =
   /*#__PURE__*/ oneOf(["group_label"] as const);
 
@@ -411,8 +516,11 @@ export const checkSchemaChangePreviewOut: Check<Schemas["SchemaChangePreviewOut"
 export const checkDraftAttributeBody: Check<Schemas["DraftAttributeBody"]> =
   /*#__PURE__*/ object({ "default": [false, either([isBoolean, isNumber, isString, isNull] as const)], "kind": [false, either([oneOf(["string", "number", "boolean", "select"] as const), isNull] as const)], "name": [true, isString], "options": [false, either([arrayOf(isString), isNull] as const)], "required": [true, isBoolean] } as const);
 
+export const checkDraftKeypointSpecBody: Check<Schemas["DraftKeypointSpecBody"]> =
+  /*#__PURE__*/ object({ "names": [true, arrayOf(isString)], "skeleton": [true, arrayOf(tuple([isInteger, isInteger] as const))] } as const);
+
 export const checkDraftLabelClassBody: Check<Schemas["DraftLabelClassBody"]> =
-  /*#__PURE__*/ object({ "attributes": [true, arrayOf(checkDraftAttributeBody)], "color": [false, either([isString, isNull] as const)], "geometries": [true, arrayOf(checkGeometryType)], "name": [true, isString] } as const);
+  /*#__PURE__*/ object({ "attributes": [true, arrayOf(checkDraftAttributeBody)], "color": [false, either([isString, isNull] as const)], "geometries": [true, arrayOf(checkGeometryType)], "keypoints": [false, either([checkDraftKeypointSpecBody, isNull] as const)], "name": [true, isString] } as const);
 
 export const checkSchemaProvenance: Check<Schemas["SchemaProvenance"]> =
   /*#__PURE__*/ oneOf(["curated", "annotation"] as const);
@@ -423,8 +531,11 @@ export const checkSchemaDraftOut: Check<Schemas["SchemaDraftOut"]> =
 export const checkAttributeBody: Check<Schemas["AttributeBody"]> =
   /*#__PURE__*/ object({ "default": [false, either([isBoolean, isNumber, isString, isNull] as const)], "kind": [true, oneOf(["string", "number", "boolean", "select"] as const)], "name": [true, isString], "options": [false, either([arrayOf(isString), isNull] as const)], "required": [true, isBoolean] } as const);
 
+export const checkKeypointSpecBody: Check<Schemas["KeypointSpecBody"]> =
+  /*#__PURE__*/ object({ "names": [true, arrayOf(isString)], "skeleton": [true, arrayOf(tuple([isInteger, isInteger] as const))] } as const);
+
 export const checkLabelClassBody: Check<Schemas["LabelClassBody"]> =
-  /*#__PURE__*/ object({ "attributes": [true, arrayOf(checkAttributeBody)], "color": [false, either([isString, isNull] as const)], "geometries": [true, arrayOf(checkGeometryType)], "name": [true, isString] } as const);
+  /*#__PURE__*/ object({ "attributes": [true, arrayOf(checkAttributeBody)], "color": [false, either([isString, isNull] as const)], "geometries": [true, arrayOf(checkGeometryType)], "keypoints": [false, either([checkKeypointSpecBody, isNull] as const)], "name": [true, isString] } as const);
 
 export const checkSchemaVersionOut: Check<Schemas["SchemaVersionOut"]> =
   /*#__PURE__*/ object({ "classes": [true, arrayOf(checkLabelClassBody)], "created_at": [false, either([isString, isNull] as const)], "description": [false, either([isString, isNull] as const)], "project_id": [true, isString], "provenance": [false, either([checkSchemaProvenance, isNull] as const)], "version": [true, isInteger] } as const);
@@ -442,7 +553,7 @@ export const checkScanFrame: Check<Schemas["ScanFrame"]> =
   /*#__PURE__*/ oneOf(["lidar_flu", "camera_rdf", "lidar_rfu"] as const);
 
 export const checkSourceKind: Check<Schemas["SourceKind"]> =
-  /*#__PURE__*/ oneOf(["image_directory", "video", "point_cloud_directory"] as const);
+  /*#__PURE__*/ oneOf(["image_directory", "video", "point_cloud_directory", "image_sequence", "point_cloud_sequence"] as const);
 
 export const checkClipRange: Check<Schemas["ClipRange"]> =
   /*#__PURE__*/ object({ "end_seconds": [true, isNumber], "start_seconds": [true, isNumber] } as const);
@@ -465,35 +576,50 @@ export const checkAppliedParameters: Check<Schemas["AppliedParameters"]> =
 export const checkSuggestParameter: Check<Schemas["SuggestParameter"]> =
   /*#__PURE__*/ openOneOf(["tolerance"] as const);
 
-export const checkBboxGeometry: Check<Schemas["BboxGeometry"]> =
-  /*#__PURE__*/ object({ "height": [true, isNumber], "type": [true, lit("bbox")], "width": [true, isNumber], "x": [true, isNumber], "y": [true, isNumber] } as const);
-
-export const checkClassificationGeometry: Check<Schemas["ClassificationGeometry"]> =
-  /*#__PURE__*/ object({ "type": [true, lit("classification_tag")] } as const);
-
-export const checkCuboid3DGeometry: Check<Schemas["Cuboid3DGeometry"]> =
-  /*#__PURE__*/ object({ "center": [true, tuple([isNumber, isNumber, isNumber] as const)], "size": [true, tuple([isNumber, isNumber, isNumber] as const)], "type": [true, lit("cuboid_3d")], "yaw": [true, isNumber] } as const);
-
-export const checkPolygonGeometry: Check<Schemas["PolygonGeometry"]> =
-  /*#__PURE__*/ object({ "points": [true, arrayOf(tuple([isNumber, isNumber] as const))], "type": [true, lit("polygon")] } as const);
-
-export const checkPolyline3DGeometry: Check<Schemas["Polyline3DGeometry"]> =
-  /*#__PURE__*/ object({ "points": [true, arrayOf(tuple([isNumber, isNumber, isNumber] as const))], "type": [true, lit("polyline_3d")], "visibility": [false, arrayOf(checkVertexVisibility)] } as const);
-
-export const checkPolylineGeometry: Check<Schemas["PolylineGeometry"]> =
-  /*#__PURE__*/ object({ "points": [true, arrayOf(tuple([isNumber, isNumber] as const))], "type": [true, lit("polyline")], "visibility": [false, arrayOf(checkVertexVisibility)] } as const);
-
 export const checkSuggestedRegion: Check<Schemas["SuggestedRegion"]> =
-  /*#__PURE__*/ object({ "contour": [true, arrayOf(tuple([isNumber, isNumber] as const))], "geometry": [true, tagged("type", { "bbox": checkBboxGeometry, "classification_tag": checkClassificationGeometry, "cuboid_3d": checkCuboid3DGeometry, "polygon": checkPolygonGeometry, "polyline": checkPolylineGeometry, "polyline_3d": checkPolyline3DGeometry })] } as const);
+  /*#__PURE__*/ object({ "contour": [true, arrayOf(tuple([isNumber, isNumber] as const))], "geometry": [true, tagged("type", { "bbox": checkBboxGeometry, "classification_tag": checkClassificationGeometry, "cuboid_3d": checkCuboid3DGeometry, "keypoints": checkKeypointsGeometry, "mask": checkMaskGeometry, "obb": checkObbGeometry, "polygon": checkPolygonGeometry, "polyline": checkPolylineGeometry, "polyline_3d": checkPolyline3DGeometry })] } as const);
 
 export const checkSuggestionOut: Check<Schemas["SuggestionOut"]> =
   /*#__PURE__*/ object({ "applied": [true, checkAppliedParameters], "confidence": [true, isNumber], "model_ref": [true, isString], "parameters": [true, arrayOf(checkSuggestParameter)], "regions": [true, arrayOf(checkSuggestedRegion)] } as const);
+
+export const checkTrackObservationOut: Check<Schemas["TrackObservationOut"]> =
+  /*#__PURE__*/ object({ "annotation_id": [true, isString], "asset_id": [true, isString], "occurrence_id": [true, isString], "position": [true, isInteger], "timestamp": [true, either([isNumber, isNull] as const)] } as const);
+
+export const checkTrackOut: Check<Schemas["TrackOut"]> =
+  /*#__PURE__*/ object({ "external_id": [true, either([isString, isNull] as const)], "geometry_kind": [false, either([checkGeometryType, isNull] as const)], "id": [true, isString], "label_class": [true, isString], "observations": [true, arrayOf(checkTrackObservationOut)], "source_id": [true, isString] } as const);
+
+export const checkTrackPage: Check<Schemas["TrackPage"]> =
+  /*#__PURE__*/ object({ "items": [true, arrayOf(checkTrackOut)], "total": [true, isInteger] } as const);
+
+export const checkTrackSplitOut: Check<Schemas["TrackSplitOut"]> =
+  /*#__PURE__*/ object({ "created": [true, checkTrackOut], "kept": [true, checkTrackOut] } as const);
+
+export const checkTrackStatusOut: Check<Schemas["TrackStatusOut"]> =
+  /*#__PURE__*/ object({ "batch_id": [true, isString], "outside": [true, isInteger], "progress": [true, checkProgressCounts], "settled": [true, isBoolean], "track_id": [true, isString] } as const);
 
 export const checkVideoImportState: Check<Schemas["VideoImportState"]> =
   /*#__PURE__*/ oneOf(["open", "committed", "aborted"] as const);
 
 export const checkVideoImportOut: Check<Schemas["VideoImportOut"]> =
   /*#__PURE__*/ object({ "batch_id": [true, either([isString, isNull] as const)], "expected_frame_count": [true, isInteger], "id": [true, isString], "project_id": [true, isString], "received_frame_count": [true, isInteger], "source_id": [true, isString], "started_at": [true, isString], "state": [true, checkVideoImportState], "updated_at": [true, isString] } as const);
+
+export const checkExecutorVariableOut: Check<Schemas["ExecutorVariableOut"]> =
+  /*#__PURE__*/ object({ "default": [true, either([isInteger, isNumber] as const)], "name": [true, isString], "value": [true, either([isInteger, isNumber, isNull] as const)] } as const);
+
+export const checkExecutorStatusOut: Check<Schemas["ExecutorStatusOut"]> =
+  /*#__PURE__*/ object({ "problem": [true, either([isString, isNull] as const)], "variables": [true, arrayOf(checkExecutorVariableOut)] } as const);
+
+export const checkTrackingAuth: Check<Schemas["TrackingAuth"]> =
+  /*#__PURE__*/ oneOf(["none", "basic", "token", "client_certificate"] as const);
+
+export const checkTrackingServerOut: Check<Schemas["TrackingServerOut"]> =
+  /*#__PURE__*/ object({ "host": [true, either([isString, isNull] as const)], "port": [true, either([isInteger, isNull] as const)], "scheme": [true, isString] } as const);
+
+export const checkTrackingStatusOut: Check<Schemas["TrackingStatusOut"]> =
+  /*#__PURE__*/ object({ "auth": [true, either([checkTrackingAuth, isNull] as const)], "ca_bundle_configured": [true, isBoolean], "client_certificate_configured": [true, isBoolean], "client_installed": [true, isBoolean], "enabled": [true, isBoolean], "experiment": [true, either([isString, isNull] as const)], "problem": [true, either([isString, isNull] as const)], "server": [true, either([checkTrackingServerOut, isNull] as const)] } as const);
+
+export const checkWorkspaceSettingsOut: Check<Schemas["WorkspaceSettingsOut"]> =
+  /*#__PURE__*/ object({ "executor": [true, checkExecutorStatusOut], "tracking": [true, checkTrackingStatusOut], "version": [true, isString] } as const);
 
 // One alias per operation. `unwrap` takes these, never a schema check directly, so that
 // `tests/scripts/checks_wiring.test.mjs` can pair every call with its own operationId.
@@ -503,6 +629,7 @@ export const checkAddAnnotations = checkAnnotationPage;
 export const checkAddBatchAssets = checkBatchMembershipOut;
 export const checkAppendVideoImportFrames = checkVideoImportOut;
 export const checkApproveBatch = checkBatchOut;
+export const checkAssessRecipe = checkRecipeAssessmentOut;
 export const checkAssignJob = checkJobOut;
 export const checkCancelBackgroundJob = checkBackgroundJobOut;
 export const checkCheckConnectionIntegrity = checkBackgroundJobOut;
@@ -519,16 +646,20 @@ export const checkCreateInferenceConnection = checkConnectionOut;
 export const checkCreatePreprocessingRecipe = checkPreprocessingRecipeOut;
 export const checkCreateProject = checkProjectOut;
 export const checkCreateSchemaVersion = checkSchemaPublicationOut;
+export const checkCreateTrack = checkTrackOut;
 export const checkDatasetStats = checkDatasetStatsOut;
 export const checkDeleteAnnotations = checkNoContent;
 export const checkDeleteBatch = checkNoContent;
 export const checkDeleteInferenceConnection = checkNoContent;
 export const checkDeletePreprocessingRecipe = checkNoContent;
 export const checkDeleteProject = checkNoContent;
+export const checkDeleteTrack = checkNoContent;
+export const checkDetectInstances = checkDetectionOut;
 export const checkDiscardSchemaDraft = checkNoContent;
 export const checkDownloadConnectionWeights = checkBackgroundJobOut;
 export const checkExportRelease = checkBackgroundJobOut;
 export const checkFinishBatch = checkBatchFinishedOut;
+export const checkFormatMatrix = checkFormatMatrixOut;
 export const checkGetActiveSchema = checkSchemaVersionOut;
 export const checkGetAsset = checkAssetOut;
 export const checkGetAssetCalibration = checkAssetCalibrationOut;
@@ -556,13 +687,18 @@ export const checkGetSchemaDraft = checkSchemaDraftOut;
 export const checkGetSchemaVersion = checkSchemaVersionOut;
 export const checkGetSource = checkSourceOut;
 export const checkGetSourceCalibration = checkSourceCalibrationOut;
+export const checkGetTrack = checkTrackOut;
+export const checkGetTrackStatus = checkTrackStatusOut;
 export const checkGetVideoImport = checkVideoImportOut;
+export const checkGetWorkspaceSettings = checkWorkspaceSettingsOut;
 export const checkHealth: Check<operations["health"]["responses"][200]["content"]["application/json"]> =
   /*#__PURE__*/ mapOf(isString);
 export const checkInferenceDownloadSize = checkDownloadSizeOut;
 export const checkLaunchThumbnailBackfill = checkBackgroundJobOut;
 export const checkListAssetAnnotations = checkAnnotationPage;
 export const checkListAssetBatches = checkBatchPage;
+export const checkListAssetOccurrences = checkFrameOccurrencePage;
+export const checkListAugmentationOperations = checkAugmentOperationPage;
 export const checkListBackgroundJobs = checkBackgroundJobPage;
 export const checkListBatchAssets = checkBatchAssetPage;
 export const checkListBatchJobs = checkJobPage;
@@ -573,6 +709,7 @@ export const checkListDatasetAssets = checkDatasetAssetPage;
 export const checkListDatasetChanges = checkDatasetChangePage;
 export const checkListExportTargets = checkExportTargetPage;
 export const checkListFormats = checkFormatPage;
+export const checkListFrameOccurrences = checkFrameOccurrencePage;
 export const checkListGeometries = checkGeometryPage;
 export const checkListInferenceConnections = checkConnectionPage;
 export const checkListIngestJobs = checkIngestJobPage;
@@ -583,7 +720,10 @@ export const checkListProviders = checkProviderPage;
 export const checkListReleases = checkReleasePage;
 export const checkListSchemaVersions = checkSchemaVersionPage;
 export const checkListSources = checkSourcePage;
+export const checkListTracks = checkTrackPage;
+export const checkMergeTracks = checkTrackOut;
 export const checkNextPendingAssets = checkAssetPage;
+export const checkObserveTrack = checkTrackOut;
 export const checkPreLabelBatch = checkPreLabelFanOutOut;
 export const checkPreLabelJob = checkBackgroundJobOut;
 export const checkPreLabelPlan = checkPreLabelPlanOut;
@@ -597,20 +737,24 @@ export const checkRegisterImageSource = checkSourceOut;
 export const checkRegisterPointCloudSource = checkSourceOut;
 export const checkRemoveBatchAssets = checkBatchMembershipOut;
 export const checkRemoveDatasetAsset = checkNoContent;
-export const checkRenameProject = checkProjectOut;
 export const checkRepinBatch = checkBatchOut;
 export const checkResumeIngest = checkIngestJobOut;
 export const checkSaveSchemaDraft = checkSchemaDraftOut;
 export const checkSetAssetCalibration = checkAssetCalibrationOut;
 export const checkSetAssetProgress = checkAssetProgressOut;
 export const checkSetSourceCalibration = checkSourceCalibrationOut;
+export const checkSetTrackClass = checkTrackOut;
+export const checkSplitTrack = checkTrackSplitOut;
 export const checkStartBatch = checkBatchOut;
 export const checkStartIngest = checkIngestJobOut;
 export const checkStartJob = checkJobOut;
+export const checkStartTrack = checkTrackOut;
 export const checkStartVideoImport = checkVideoImportOut;
 export const checkSuggestRegion = checkSuggestionOut;
 export const checkTestConnectionEndpoint = checkConnectionOut;
+export const checkUnobserveTrack = checkNoContent;
 export const checkUpdateAnnotations = checkAnnotationPage;
 export const checkUpdateInferenceConnection = checkConnectionOut;
 export const checkUpdatePreprocessingRecipe = checkPreprocessingRecipeOut;
+export const checkUpdateProject = checkProjectOut;
 export const checkVerifyRelease = checkReleaseVerificationOut;

@@ -23,7 +23,7 @@ recoverable nowhere else, because nothing landed for the caller to count from.
 ``delete_annotations`` has **no ``confirm``**, and that is deliberate rather than
 an oversight. Deleting a box is the annotator edit loop, not a destructive
 operation; the guard is the batch gate, which refuses every write once a batch is
-no longer open. It is one of exactly two methods in the whole kernel exempted
+no longer open. It is one of the few methods in the kernel exempted
 from ``confirm``, and the exemption is written down in the error's own docstring.
 """
 
@@ -64,7 +64,13 @@ class AnnotationInput(BaseModel):
             "takes only polyline_3d, cuboid_3d and classification_tag. "
             "Its 'type' field is required and selects the variant. A polyline's "
             "optional 'visibility' is one integer per point (0 unlabeled, 1 occluded, "
-            "2 visible); omit it when unknown."
+            "2 visible); omit it when unknown. An obb is 'cx', 'cy' (its centre), "
+            "'width', 'height' and 'angle' in radians, and is stored canonical. "
+            "A mask is 'size' [height, width], equal to the asset's, and 'counts', "
+            "the COCO compressed RLE string (column-major), stored canonical. "
+            "Keypoints are 'points' in order with the polyline's optional "
+            "'visibility'; when the class declares a keypoint spec, send exactly one "
+            "point per name, in the spec's order."
         )
     )
     attributes: dict[str, AttributeValue] = Field(
@@ -229,6 +235,11 @@ def update_annotations(
 
     The geometry is replaced whole too: a polyline sent without `visibility`
     loses the stored one, so resend it — one state per point — to keep it.
+
+    An annotation a track observes keeps the track's class: changing it is
+    refused as `TRACK_CLASS_MISMATCH`; use `set_track_class` to rename the
+    track and every annotation it observes together. It keeps the track's
+    geometry type too: changing it is refused as `TRACK_GEOMETRY_MISMATCH`.
 
     Same validation and the same all-or-nothing rule as `add_annotations`, and
     the same `job_started` in the answer.

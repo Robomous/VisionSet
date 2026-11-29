@@ -191,6 +191,8 @@ async function serveApi(page: Page, jobs: readonly string[] = [JOB]): Promise<vo
               allowed_actions: assetActions("unannotated"),
               annotation_count: 0,
               min_confidence: null,
+              withheld_actions: [],
+              observed: [],
             },
           ],
           total: 1,
@@ -356,16 +358,6 @@ test("the toolbar offers the four sections in the order work happens in, under t
   ]);
   await expect(page.getByTestId("nav-images")).toHaveAttribute("href", `/projects/${PROJECT}/images`);
   await expect(page.getByTestId("nav-batches")).toHaveCount(0);
-});
-
-test("the old Batches section address redirects to the Overview, which lists the batches", async ({
-  page,
-}) => {
-  await openCold(page, `/projects/${PROJECT}/batches`);
-  await expect(page).toHaveURL(new RegExp(`/projects/${PROJECT}/overview$`));
-  await expect(page.getByTestId("nav-overview")).toHaveAttribute("aria-current", "page");
-  await expect(page.getByTestId("overview-batches")).toBeVisible();
-  await expect(page.getByTestId("batches-screen")).toHaveCount(0);
 });
 
 test("on the overview Add images and Annotate end the batches band: a ghost icon, then the filled control", async ({

@@ -1,0 +1,183 @@
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from typing import Any
+
+import _support
+from bootstrap import (
+    DATA_ENV,
+    INSTALL_TIMEOUT,
+    LOCK_TIMEOUT,
+    NO_BOOTSTRAP_ENV,
+    PIP_ENV_KEEP,
+    PROXY_ENV,
+    VALIDATION_TIMEOUT,
+)
+from bundle import (
+    CLAUDE_MCP,
+    CODEX_MANIFEST,
+    CODEX_MCP,
+    GENERATED,
+    PLUGIN_ROOT,
+    load_metadata,
+    read_version,
+    render,
+    stale,
+)
+from discover import OVERRIDE_ENV, PROBE_TIMEOUT
+from launcher import (
+    ALLOW_DESTRUCTIVE_ENV,
+    LOCK_WAIT,
+    SERVER_START,
+    WORKSPACE_ENV,
+    start_deadline,
+)
+
+EXPECTED = (
+    "agent-plugins/README.md",
+    "agent-plugins/metadata.json",
+    "agent-plugins/packages/visionset/.claude-plugin/plugin.json",
+    "agent-plugins/packages/visionset/.codex-plugin/plugin.json",
+    "agent-plugins/packages/visionset/.mcp.json",
+    "agent-plugins/packages/visionset/codex.mcp.json",
+    "agent-plugins/packages/visionset/runtime/bundle.json",
+    "agent-plugins/packages/visionset/runtime/discover.py",
+    "agent-plugins/packages/visionset/runtime/bootstrap.py",
+    "agent-plugins/packages/visionset/runtime/launch.py",
+    "agent-plugins/packages/visionset/runtime/launcher.py",
+    "agent-plugins/packages/visionset/skills",
+    "agent-plugins/schemas/claude-plugin.schema.json",
+    "agent-plugins/schemas/codex-plugin.schema.json",
+    "agent-plugins/schemas/claude-mcp.schema.json",
+    "agent-plugins/schemas/codex-mcp.schema.json",
+    "agent-plugins/schemas/runtime-bundle.schema.json",
+    "agent-plugins/tools/bundle.py",
+    "agent-plugins/tools/render_manifests.py",
+    "agent-plugins/tools/validate_manifests.py",
+)
+
+
+def current() -> dict[str, str]:
+    return render(load_metadata(), read_version())
+
+
+def render_check(root: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [
+            sys.executable,
+            str(_support.TOOLS / "render_manifests.py"),
+            "--check",
+            "--root",
+            str(root),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+class TreeTest(unittest.TestCase):
+    def test_expected_paths_exist(self) -> None:
+        missing = [path for path in EXPECTED if not (_support.REPO / path).exists()]
+        self.assertEqual(missing, [])
+
+    def test_committed_files_are_what_the_generator_writes(self) -> None:
+        files = current()
+        self.assertEqual(sorted(files), sorted(GENERATED))
+        self.assertEqual(stale(PLUGIN_ROOT, files), [])
+
+    def test_a_version_change_is_drift(self) -> None:
+        drift = stale(PLUGIN_ROOT, render(load_metadata(), "9.9.9"))
+        for relative in (".claude-plugin/plugin.json", CODEX_MANIFEST, "runtime/bundle.json"):
+            self.assertIn(relative, drift)
+
+    def test_a_hand_edit_is_drift(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            copy = Path(scratch) / "visionset"
+            shutil.copytree(PLUGIN_ROOT, copy)
+            manifest = copy / ".mcp.json"
+            manifest.write_text(manifest.read_text(encoding="utf-8").replace("python3", "python"))
+            self.assertEqual(stale(copy, current()), [".mcp.json"])
+
+    def test_a_file_the_generator_no_longer_writes_is_drift(self) -> None:
+        files = {key: value for key, value in current().items() if key != CODEX_MCP}
+        self.assertEqual(stale(PLUGIN_ROOT, files), [CODEX_MCP])
+
+    def test_check_mode_passes_on_the_committed_tree(self) -> None:
+        result = render_check(PLUGIN_ROOT)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_check_mode_fails_on_drift_and_names_the_file(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            copy = Path(scratch) / "visionset"
+            shutil.copytree(PLUGIN_ROOT, copy)
+            (copy / CODEX_MANIFEST).write_text("{}\n", encoding="utf-8")
+            result = render_check(copy)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn(CODEX_MANIFEST, result.stderr)
+            self.assertEqual((copy / CODEX_MANIFEST).read_text(encoding="utf-8"), "{}\n")
+
+    def test_no_generated_declaration_allows_destructive_tools(self) -> None:
+        for relative, text in current().items():
+            with self.subTest(file=relative):
+                self.assertNotIn("allow-destructive", text)
+                committed = (PLUGIN_ROOT / relative).read_text(encoding="utf-8")
+                self.assertNotIn("allow-destructive", committed)
+
+
+class DeclarationTest(unittest.TestCase):
+    """What each client is told to run, and what Codex is told to pass through."""
+
+    def server(self, relative: str) -> dict[str, Any]:
+        document: dict[str, Any] = json.loads(current()[relative])
+        server: dict[str, Any] = document["mcpServers"]["visionset"]
+        return server
+
+    def test_both_clients_run_the_launcher_isolated(self) -> None:
+        for relative in (CLAUDE_MCP, CODEX_MCP):
+            with self.subTest(file=relative):
+                server = self.server(relative)
+                self.assertEqual(server["command"], "python3")
+                self.assertEqual(server["args"][0], "-I")
+                self.assertTrue(server["args"][1].endswith("runtime/launch.py"))
+
+    def test_codex_passes_every_variable_the_runtime_reads(self) -> None:
+        forwarded = set(self.server(CODEX_MCP)["env_vars"])
+        needed = {WORKSPACE_ENV, OVERRIDE_ENV, DATA_ENV, NO_BOOTSTRAP_ENV, *PIP_ENV_KEEP}
+        needed |= set(PROXY_ENV) | {"NO_PROXY", "no_proxy"}
+        self.assertEqual(sorted(needed - forwarded), [])
+        self.assertNotIn(ALLOW_DESTRUCTIVE_ENV, forwarded)
+        self.assertNotIn("PYTHONPATH", forwarded)
+
+    def test_codex_waits_longer_than_the_launcher_ever_takes_to_give_up(self) -> None:
+        # Four candidates probed twice; seven interpreters (the running one, python3.14 down to
+        # python3.11, python3, python); one runtime re-validated (two checks, two tries) before
+        # and after the lock; pip --version and config (2); validation (2); launcher checks (4).
+        phases = (
+            4 * 2 * PROBE_TIMEOUT
+            + 7 * PROBE_TIMEOUT
+            + 2 * (2 * 2 * VALIDATION_TIMEOUT)
+            + LOCK_WAIT
+            + INSTALL_TIMEOUT
+            + 2 * PROBE_TIMEOUT
+            + 2 * VALIDATION_TIMEOUT
+            + 4 * PROBE_TIMEOUT
+        )
+        deadline = start_deadline()
+        self.assertGreaterEqual(deadline, phases)
+        timeout = self.server(CODEX_MCP)["startup_timeout_sec"]
+        self.assertGreater(timeout, deadline + SERVER_START)
+        self.assertLess(LOCK_WAIT, LOCK_TIMEOUT)
+
+    def test_claude_code_declares_no_timeout_key(self) -> None:
+        self.assertEqual(sorted(self.server(CLAUDE_MCP)), ["args", "command"])
+
+
+if __name__ == "__main__":
+    unittest.main()

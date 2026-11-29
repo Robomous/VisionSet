@@ -1,12 +1,9 @@
 # Jobs
 
-A job assigns an annotator a segment of an approved batch and records progress for each asset.
-`BatchService.approve` creates jobs, and `JobService` moves them through their lifecycle.
-
-The progress record is deliberately **not** the annotations. An asset can be *skipped*, a
-decision with no labels, or *annotated and sent back for rework*, which has labels but is not
-done. Neither state can be expressed through `Annotation` rows alone, so VisionSet tracks the
-work separately from its result.
+A job covers a subset of the assets in an approved batch and tracks each asset's progress.
+`BatchService.approve` creates the jobs. Use `JobService` to start a job, record progress, or
+complete it. The same labels can appear on an asset in multiple jobs. Each job keeps its own
+progress for that asset.
 
 ```python
 from visionset.kernel.domain import AssetProgress
@@ -46,7 +43,7 @@ Underneath it, each asset moves through `ASSET_PROGRESS_TRANSITIONS`:
 | `annotated` | `unannotated`, `skipped`, `review_pending` | Its last annotation was deleted; it was decided against after all; it was submitted. |
 | `skipped` | `unannotated` | The decision was reversed while the job is open. |
 | `review_pending` | `annotated`, `accepted` | A reviewer sent it back, or took it. |
-| `accepted` | *nothing* | Reversing it needs a reviewer, and there is no review surface yet. |
+| `accepted` | *nothing* | Acceptance ends the asset’s workflow in this job. |
 
 Anything outside the table raises `InvalidTransition`, naming what the asset *can* become.
 
@@ -154,7 +151,7 @@ reads is inside a transaction at all.
 Two things close it, and they are different halves:
 
 - **Progress is written one asset at a time**, through `UnitOfWork.set_asset_progress` - the
-  port's one write that is not a repository, for the reason `batches_holding` is its one read
+  port's one write that is not a repository, for the reason `batches_holding` is a read
   that is not. Two moves over different assets are two rows and cannot conflict at all.
 - **The write is guarded on the value the move was decided against**, in the same statement that
   writes it. There is no version column: the contended datum *is* the progress, so a version
@@ -215,9 +212,9 @@ nowhere to be shown.
 
 | Progress | Declares |
 | --- | --- |
-| `unannotated` | `annotate`, `skip` |
+| `unannotated` | `annotate`, `observe`, `skip` |
 | `pre_labeled` | `annotate`, `skip`, `confirm` |
-| `annotated` | `annotate`, `skip`, `submit_for_review` |
+| `annotated` | `annotate`, `observe`, `skip`, `submit_for_review` |
 | `skipped` | `restore` |
 | `review_pending` | `accept`, `return_to_annotator` |
 | `accepted` | *nothing* |
@@ -244,6 +241,20 @@ model's labels as the frame's own without editing them - labels exist either way
 records judgment. Offering any of the other four as a control would mean changing a marker while
 the labels stay put.
 
+`observe` is not a progress move either: it is the right to add one of the asset's labels to a
+[track](annotations.md#a-track-observes-annotations-an-annotation-knows-nothing-of-tracks), which is
+`annotate` less the progress states `ASSET_WITHHOLDINGS` names for it. Today that is `pre_labeled`,
+whose model output a replacing pre-label run deletes without asking. **A writable asset says why it
+withholds an action**: `BatchAssetOut.withheld_actions` lists each refusal code with the actions it
+withholds, so a `pre_labeled` asset carries
+`[{"code": "ASSET_NOT_JUDGED", "actions": ["observe"]}]` and an observe sent anyway is refused with
+that code, read from the same table. The list is empty wherever `annotate` is not declared: there
+the asset is read-only, and the batch, the job and the progress already say why.
+
+`observe` is a right the batch, the job and the progress grant, **not a promise that the asset is a
+position of a sequence**: a still of an image directory or a point-cloud scan declares it too, and an
+observe there is refused for what the asset is, as the track rules say.
+
 ## Settled, not terminal
 
 ```python
@@ -258,9 +269,10 @@ which would be a lie: an `annotated` asset still has three moves left. What it d
 outstanding work. `unannotated` blocks because the labeling has not happened; `review_pending`
 blocks because the review has not.
 
-Review is **optional**, so the set is generous on purpose. Making it
-`{accepted, skipped}` would mean no job could ever finish without a reviewer, and there is no
-review surface yet.
+Review is optional. An `annotated` asset counts toward job completion. If you submit it for
+review, it must move back to `annotated` or forward to `accepted` before the job can complete.
+In the browser, the annotation page offers **Submit for review** or **Accept** when the asset
+allows the action.
 
 ## Completing a job does not complete its batch
 

@@ -1,6 +1,7 @@
 /**
  * The annotation page's right-hand panel: **Classes, Tags, Annotations** — three
- * stacked regions.
+ * stacked regions — and, on a frame of a sequence source, the page's Tracks
+ * region under them.
  *
  * ## Why it is here and not in `@visionset/annotator`
  *
@@ -71,7 +72,6 @@
 import {
   annotationsInDrawOrder,
   classNamed,
-  drawableGeometries,
   hotkeyForClass,
   isTagAnnotation,
   isTaggableClass,
@@ -86,14 +86,15 @@ import {
   type AnnotationSchema,
   type AnnotatorStore,
   type AttributeValue,
+  type KeypointLabel,
   type LabelClass,
   type ScanAnnotation,
   type ScanDocument,
   type Tool,
 } from "@visionset/annotator";
 import { useAnnotatorSnapshot } from "@visionset/annotator/react";
-import { Check, ChevronDown, Eye, EyeOff, Sparkles, Trash2 } from "lucide-react";
-import { useEffect, useRef, useState, type JSX, type RefObject } from "react";
+import { Check, ChevronDown, Eye, EyeOff, Route, Sparkles, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState, type JSX, type ReactNode, type RefObject } from "react";
 
 import { geometryLabel } from "../data/geometryCategory";
 import { classColor } from "../palette";
@@ -102,7 +103,8 @@ import { AttributeControls, NeedsValueDot } from "./AttributeControls";
 import { missingRequired, rowSummary, withAttribute } from "./attributes";
 import { ClassRegion } from "./ClassRegion";
 import { keepCanvasFocus } from "./keepCanvasFocus";
-import { ReassignMenu } from "./ReassignMenu";
+import { ReassignMenu, type ClassLock } from "./ReassignMenu";
+import { KEYPOINTS_READ_ONLY, listedInPanel } from "./toolChoices";
 import { VertexRegion } from "./VertexRegion";
 import type { WireAnnotation } from "./jobQueries";
 
@@ -155,6 +157,11 @@ export interface AnnotatorPanelProps {
    */
   readonly labels3D?: readonly WireAnnotation[];
   /**
+   * The frame's keypoints, which the document does not hold: listed, counted and
+   * hidden through `hiddenIds`, never selected or edited.
+   */
+  readonly keypoints?: readonly KeypointLabel[];
+  /**
    * A scan's cuboids and polylines, from the scan editor's store: a row selects its label, and
    * deletes it through the same command log as the keyboard, unless `readOnly`
    * or the scan cannot be edited.
@@ -168,7 +175,27 @@ export interface AnnotatorPanelProps {
    * the selection. The page owns the view, so it owns the way to focus it.
    */
   readonly onReturnFocus?: () => void;
+  /**
+   * The Tracks region, composed by the page: it reads tracks off the wire,
+   * which this panel never does. Absent for a frame that is not part of a
+   * sequence source.
+   */
+  readonly tracks?: ReactNode;
+  /** For each drawn object a track observes, by its id in the document: what to call the track, and how to show it. */
+  readonly trackMarks?: ReadonlyMap<string, TrackMark>;
+  /** For each drawn object a track observes, by its id in the document: the class it keeps. */
+  readonly classLocks?: ReadonlyMap<string, ClassLock>;
 }
+
+/** That an object is on a track — the track's name and where, and the way to open it in the Tracks region. */
+export interface TrackMark {
+  readonly label: string;
+  readonly onShow: () => void;
+}
+
+const NO_TRACK_MARKS: ReadonlyMap<string, TrackMark> = new Map();
+const NO_CLASS_LOCKS: ReadonlyMap<string, ClassLock> = new Map();
+const NO_KEYPOINTS: readonly KeypointLabel[] = [];
 
 export function AnnotatorPanel({
   store,
@@ -182,9 +209,13 @@ export function AnnotatorPanel({
   classFilterRef,
   onAddClass,
   labels3D = [],
+  keypoints = NO_KEYPOINTS,
   scan = null,
   layout = "card",
   onReturnFocus,
+  tracks,
+  trackMarks = NO_TRACK_MARKS,
+  classLocks = NO_CLASS_LOCKS,
 }: AnnotatorPanelProps): JSX.Element {
   const snapshot = useAnnotatorSnapshot(store);
   const scanSnapshot = useAnnotatorSnapshot(scan?.store ?? null);
@@ -206,7 +237,7 @@ export function AnnotatorPanel({
   const drawableClasses =
     snapshot.document.asset.modality === "point_cloud"
       ? []
-      : schema.classes.filter((declared) => drawableGeometries(declared).length > 0);
+      : schema.classes.filter(listedInPanel);
 
   const query = filter.trim().toLowerCase();
   // Numbered by **draw order**, never by position in the filtered list: the number
@@ -223,7 +254,10 @@ export function AnnotatorPanel({
   const rows3D = labels3D
     .map((label, index) => ({ label, index: drawn.length + cuboids.length + index }))
     .filter((row) => row.label.label_class.toLowerCase().includes(query));
-  const total = drawn.length + cuboids.length + labels3D.length;
+  const keypointRows = keypoints
+    .map((label, index) => ({ label, index: drawn.length + cuboids.length + labels3D.length + index }))
+    .filter((row) => row.label.labelClass.toLowerCase().includes(query));
+  const total = drawn.length + cuboids.length + labels3D.length + keypoints.length;
 
   const lane =
     snapshot.selection.size === 1
@@ -361,7 +395,7 @@ export function AnnotatorPanel({
       />
 
       <div className="vs-scroll-fade-y min-h-0 flex-1 overflow-y-auto" data-testid="objects-scroller">
-        {rows.length + cuboidRows.length + rows3D.length === 0 ? (
+        {rows.length + cuboidRows.length + rows3D.length + keypointRows.length === 0 ? (
           <p
             className="px-1 py-4 text-center text-xs text-muted-foreground"
             data-testid="objects-empty"
@@ -379,6 +413,8 @@ export function AnnotatorPanel({
                 schema={schema}
                 selected={snapshot.selection.has(annotation.id)}
                 hidden={hiddenIds.has(annotation.id)}
+                trackMark={trackMarks.get(annotation.id)}
+                classLock={classLocks.get(annotation.id)}
                 onSelect={() => {
                   store.select(selectOnly(annotation.id));
                   onReturnFocus?.();
@@ -401,6 +437,7 @@ export function AnnotatorPanel({
                 index={index}
                 color={classColor(classNamed(snapshot.document, annotation.label_class), annotation.label_class)}
                 selected={scanSnapshot?.selection.has(annotation.id) === true}
+                trackMark={trackMarks.get(annotation.id)}
                 onSelect={() => {
                   scan?.store.select(selectOnly(annotation.id));
                   onReturnFocus?.();
@@ -425,6 +462,16 @@ export function AnnotatorPanel({
                 </span>
               </li>
             ))}
+            {keypointRows.map(({ label, index }) => (
+              <KeypointRow
+                key={label.id}
+                label={label}
+                index={index}
+                color={classColor(classNamed(snapshot.document, label.labelClass), label.labelClass)}
+                hidden={hiddenIds.has(label.id)}
+                onToggleVisible={() => toggleHidden(label.id)}
+              />
+            ))}
           </ul>
         )}
       </div>
@@ -439,6 +486,13 @@ export function AnnotatorPanel({
         />
       )}
       </div>
+
+      {tracks !== undefined && (
+        <>
+          <div className="h-px shrink-0 bg-border" aria-hidden="true" data-testid="panel-split-tracks" />
+          {tracks}
+        </>
+      )}
     </section>
   );
 }
@@ -607,6 +661,27 @@ function ModelMark({
   );
 }
 
+/** That a track follows this object: its name on hover, and a press opens it in the Tracks region. */
+function TrackBadge({ mark, index }: { readonly mark: TrackMark | undefined; readonly index: number }): JSX.Element | null {
+  if (mark === undefined) return null;
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          data-testid={`object-track-${index}`}
+          aria-label={`On track ${mark.label}`}
+          onMouseDown={keepCanvasFocus}
+          onClick={mark.onShow}
+          className="relative inline-flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30"
+        >
+          <Route className="size-3" aria-hidden="true" />
+        </button>
+      </TooltipTrigger>
+      <TooltipContent side="left">On track {mark.label}</TooltipContent>
+    </Tooltip>
+  );
+}
 
 interface ObjectRowProps {
   readonly annotation: Annotation;
@@ -616,6 +691,8 @@ interface ObjectRowProps {
   readonly schema: AnnotationSchema;
   readonly selected: boolean;
   readonly hidden: boolean;
+  readonly trackMark: TrackMark | undefined;
+  readonly classLock: ClassLock | undefined;
   readonly onSelect: () => void;
   readonly onToggleVisible: () => void;
   /** Absent in read-only: there is no delete to offer, so no button is drawn. */
@@ -643,6 +720,8 @@ function ObjectRow({
   schema,
   selected,
   hidden,
+  trackMark,
+  classLock,
   onSelect,
   onToggleVisible,
   onRemove,
@@ -707,6 +786,7 @@ function ObjectRow({
             annotation={annotation}
             schema={schema}
             swatch={swatch}
+            lock={classLock}
             onReassign={onReassign}
           />
         )}
@@ -724,6 +804,7 @@ function ObjectRow({
         {/* A mark, not a target: it sits above the row so its tooltip can open, and
             nothing about it selects. */}
         <ModelMark annotation={annotation} index={index} />
+        <TrackBadge mark={trackMark} index={index} />
         <span className="pointer-events-none relative ml-auto shrink-0 pr-1 text-xs text-muted-foreground tabular-nums">
           #{number}
         </span>
@@ -767,12 +848,15 @@ function RowActions({
   hidden,
   onToggleVisible,
   onRemove,
+  deletable = true,
 }: {
   readonly index: number;
   readonly selected: boolean;
   readonly hidden: boolean;
   readonly onToggleVisible: () => void;
   readonly onRemove?: () => void;
+  /** `false` for a label nothing here can delete, which then has no delete button at all. */
+  readonly deletable?: boolean;
 }): JSX.Element {
   const number = index + 1;
   const reveal = cn(
@@ -792,17 +876,19 @@ function RowActions({
       >
         {hidden ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
       </Button>
-      <Button
-        variant="ghost"
-        size="icon-xs"
-        aria-label={`Delete object ${number}`}
-        className={cn("relative", reveal)}
-        data-testid={`object-delete-${index}`}
-        onClick={onRemove}
-        disabled={onRemove === undefined}
-      >
-        <Trash2 className="size-3.5" />
-      </Button>
+      {deletable && (
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          aria-label={`Delete object ${number}`}
+          className={cn("relative", reveal)}
+          data-testid={`object-delete-${index}`}
+          onClick={onRemove}
+          disabled={onRemove === undefined}
+        >
+          <Trash2 className="size-3.5" />
+        </Button>
+      )}
     </>
   );
 }
@@ -813,6 +899,7 @@ function CuboidRow({
   index,
   color,
   selected,
+  trackMark,
   onSelect,
   onRemove,
 }: {
@@ -820,6 +907,7 @@ function CuboidRow({
   readonly index: number;
   readonly color: string;
   readonly selected: boolean;
+  readonly trackMark: TrackMark | undefined;
   readonly onSelect: () => void;
   readonly onRemove: (() => void) | null;
 }): JSX.Element {
@@ -850,6 +938,7 @@ function CuboidRow({
           <span className="text-muted-foreground">· {geometryLabel3D(annotation.geometry)}</span>
         </span>
       </button>
+      <TrackBadge mark={trackMark} index={index} />
       <Button
         variant="ghost"
         size="icon-xs"
@@ -860,6 +949,51 @@ function CuboidRow({
       >
         <Trash2 className="size-3.5" />
       </Button>
+    </li>
+  );
+}
+
+/** One keypoints label: listed and hideable, never selected or edited, with the tool strip's reason on hover. */
+function KeypointRow({
+  label,
+  index,
+  color,
+  hidden,
+  onToggleVisible,
+}: {
+  readonly label: KeypointLabel;
+  readonly index: number;
+  readonly color: string;
+  readonly hidden: boolean;
+  readonly onToggleVisible: () => void;
+}): JSX.Element {
+  const number = index + 1;
+  return (
+    <li
+      data-testid={`object-row-${index}`}
+      data-hidden={hidden ? "true" : "false"}
+      data-read-only="true"
+      className={cn(
+        "group flex h-8 items-center gap-1 rounded-md border border-transparent pr-1 pl-px hover:bg-muted",
+        hidden && "opacity-50",
+      )}
+    >
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span
+            data-testid={`object-read-only-${index}`}
+            className="flex h-6 min-w-0 items-center gap-1.5 px-1.5 text-sm"
+          >
+            <span aria-hidden="true" className="size-2.5 shrink-0 rounded-sm" style={{ background: color }} />
+            <span className="truncate">{label.labelClass}</span>
+            <span className="truncate text-xs text-muted-foreground">{geometryLabel("keypoints")}</span>
+            <span className="sr-only">{KEYPOINTS_READ_ONLY}</span>
+          </span>
+        </TooltipTrigger>
+        <TooltipContent side="left">{KEYPOINTS_READ_ONLY}</TooltipContent>
+      </Tooltip>
+      <span className="ml-auto shrink-0 pr-1 text-xs text-muted-foreground tabular-nums">#{number}</span>
+      <RowActions index={index} selected={false} hidden={hidden} onToggleVisible={onToggleVisible} deletable={false} />
     </li>
   );
 }
@@ -881,12 +1015,14 @@ function RowReassign({
   annotation,
   schema,
   swatch,
+  lock,
   onReassign,
 }: {
   readonly index: number;
   readonly annotation: Annotation;
   readonly schema: AnnotationSchema;
   readonly swatch: string;
+  readonly lock: ClassLock | undefined;
   readonly onReassign: (labelClass: string) => void;
 }): JSX.Element {
   const [open, setOpen] = useState(false);
@@ -922,6 +1058,7 @@ function RowReassign({
         onReassign={onReassign}
         onClose={() => setOpen(false)}
         align="start"
+        lock={lock}
       />
     </DropdownMenu>
   );

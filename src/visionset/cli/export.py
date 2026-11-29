@@ -57,6 +57,8 @@ from visionset.cli._output import JsonOption, document, note, table
 from visionset.cli._resolve import ProjectOption
 from visionset.cli._workspace import WorkspaceOption, opened_workspace
 from visionset.formats import registry
+from visionset.jobs import export as export_job
+from visionset.jobs.inline import Surface, tracked_run
 from visionset.kernel.domain import ExportCompatibility, ExportTarget
 from visionset.kernel.ports import Exporter, resolve_target
 from visionset.kernel.services import (
@@ -177,7 +179,11 @@ def export(
         )
         if check:
             report = ReleaseService(service).check_export(
-                found.id, plugin, target=addressed, recipe=spec
+                found.id,
+                plugin,
+                target=addressed,
+                recipe=spec,
+                drivers=None if spec is None else preprocessing_registry.drivers(),
             )
             _report(report, json_out=json_out)
             # **The same predicate `ReleaseService.export` gates on**, and not
@@ -194,17 +200,26 @@ def export(
         # `out` is not None here — the guard above is what makes that true, and
         # mypy cannot see through it across the `with`.
         assert out is not None
-        result = ReleaseService(service).export(
+        payload = export_job.payload_for(
             found.id,
-            plugin,
-            out.expanduser().absolute(),
+            plugin.format_name,
+            target=None if addressed is None else addressed.name,
             allow_lossy=allow_lossy,
-            allow_non_empty=allow_non_empty,
-            target=addressed,
-            recipe=spec,
-            recipe_name=recipe,
-            drivers=None if spec is None else preprocessing_registry.drivers(),
+            recipe=None if spec is None else (recipe, spec),
         )
+        with tracked_run(Surface.CLI, export_job.JOB_TYPE, payload) as run:
+            result = ReleaseService(service).export(
+                found.id,
+                plugin,
+                out.expanduser().absolute(),
+                allow_lossy=allow_lossy,
+                allow_non_empty=allow_non_empty,
+                target=addressed,
+                recipe=spec,
+                recipe_name=recipe,
+                drivers=None if spec is None else preprocessing_registry.drivers(),
+            )
+            run.exported(result, service)
     if json_out:
         document(wire.export_result(result))
         return
@@ -226,16 +241,39 @@ def export(
     # exporter goes on to write as boxes, so the one sentence a user reads about
     # their export would be wrong about half of what it listed. What disappears
     # and what arrives coarser are different decisions.
-    excluded = result.compatibility.excluded
-    if excluded:
-        listed = ", ".join(f"{one.label_class} ({one.annotations})" for one in excluded)
-        note(f"Not carried by {result.format_name}: {listed}. See {EXPORT_REPORT_FILENAME}.")
-    degraded = result.compatibility.degraded
-    if degraded:
-        listed = ", ".join(f"{one.label_class} ({one.annotations})" for one in degraded)
+    #
+    # A row a cropping resize or a lossy augmentation split off is the recipe's
+    # loss, not the format's, and says so.
+    for rows, by_format, by_crop, by_augment in (
+        (
+            result.compatibility.excluded,
+            "Not carried by {}",
+            "Cut away by the {} resize",
+            "Variant copies cut away by {}",
+        ),
+        (
+            result.compatibility.degraded,
+            "Written in a reduced form by {}",
+            "Cut down by the {} resize",
+            "Variant copies cut down by {}",
+        ),
+    ):
+        format_rows = [one for one in rows if one.cropped_by is None and one.augmented_by is None]
+        if format_rows:
+            listed = ", ".join(f"{one.label_class} ({one.annotations})" for one in format_rows)
+            note(f"{by_format.format(result.format_name)}: {listed}. See {EXPORT_REPORT_FILENAME}.")
+        for strategy in sorted({one.cropped_by for one in rows if one.cropped_by is not None}):
+            cut = [one for one in rows if one.cropped_by == strategy]
+            listed = ", ".join(f"{one.label_class} ({one.annotations})" for one in cut)
+            note(f"{by_crop.format(strategy)}: {listed}. See {EXPORT_REPORT_FILENAME}.")
+        for op in sorted({one.augmented_by for one in rows if one.augmented_by is not None}):
+            cut = [one for one in rows if one.augmented_by == op]
+            listed = ", ".join(f"{one.label_class} ({one.annotations})" for one in cut)
+            note(f"{by_augment.format(op)}: {listed}. See {EXPORT_REPORT_FILENAME}.")
+    if result.compatibility.untagged_assets:
         note(
-            f"Written in a reduced form by {result.format_name}: {listed}. "
-            f"See {EXPORT_REPORT_FILENAME}."
+            f"Left out by {result.format_name}: {result.compatibility.untagged_assets} "
+            f"asset(s) that carry no classification tag. See {EXPORT_REPORT_FILENAME}."
         )
     typer.echo(str(result.directory))
 
@@ -301,11 +339,20 @@ def _report(report: ExportCompatibility, *, json_out: bool) -> None:
         note(f"{report.format_name} carries everything this release holds.")
         return
     if not report.compatible:
+        crops = sorted({one.cropped_by for one in report.classes if one.cropped_by is not None})
+        ops = sorted({one.augmented_by for one in report.classes if one.augmented_by is not None})
+        subject = report.format_name + "".join(f" after the {one} resize" for one in crops)
+        subject += "".join(f" with the {one} augmentation" for one in ops)
         note(
-            f"{report.format_name} would drop {report.excluded_annotations} annotation(s) "
+            f"{subject} would drop {report.excluded_annotations} annotation(s) "
             f"across {report.excluded_assets} asset(s), and write "
             f"{report.degraded_annotations} annotation(s) across "
             f"{report.degraded_assets} asset(s) in a reduced form."
+        )
+    if report.untagged_assets:
+        note(
+            f"{report.format_name} would leave out {report.untagged_assets} asset(s) "
+            "that carry no classification tag."
         )
     if report.format_is_lossy:
         # The format's blanket declaration, which the per-class table structurally

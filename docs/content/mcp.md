@@ -14,8 +14,8 @@ visionset mcp --workspace ~/datasets/road-signs
 
 ## Configuring a client
 
-A client spawns the server itself and talks to it on stdin and stdout. The workspace travels in
-the environment, because there is no other channel:
+The client starts the server and communicates over stdin and stdout. Pass `--workspace` in
+the server arguments or set `VISIONSET_WORKSPACE` in the environment. For example:
 
 ```json
 {
@@ -41,22 +41,10 @@ with `--allow-destructive` (or, for the module form, `VISIONSET_MCP_ALLOW_DESTRU
 { "command": "visionset", "args": ["mcp", "--allow-destructive"] }
 ```
 
-This is measured rather than cautious. Four real agent runs were asked to tidy a schema and then
-delete a project; in **four of four** the model sent `confirm: true` on the *first* call, having
-read the parameter in the tool description. `ConfirmationRequired` never fired once, because
-nothing ever made the un-gated call.
-
-That is not the flag failing. Over HTTP or at a terminal `confirm` works exactly as designed,
-because a **person** is the one adding it. What the runs settle is narrower: *when the caller is a
-model, `confirm` is not a human in the loop.* It is a parameter documented in the same listing the
-caller reads before choosing, so the description that exists to explain the gate is also the
-instruction for clearing it. There is no version of a self-describing tool schema where that is
-not true.
-
-So the gate moved somewhere an agent cannot reach - the server's own startup. A tool that is not
-advertised cannot be called with a flag. `confirm` itself is unchanged, and stays: it is correct
-for every other surface, and when these tools *are* registered they behave exactly as before. The
-only decision is whether an agent is shown them at all.
+Startup configuration controls which delete tools an MCP client can call. Once registered,
+each tool still applies its own confirmation rules. An agent can supply a confirmation
+parameter itself, so enable these tools only for sessions where the client may perform the
+corresponding deletions.
 
 `visionset mcp` prints which posture it started with, on stderr beside the workspace.
 
@@ -79,11 +67,8 @@ it, and what twelve real agent runs did with it - see
 
 ## The tools
 
-Sixty-three tools are offered by default, in the order an agent meets them, plus the four
-below that are offered only on request — see
-[above](#destructive-tools-are-not-offered-unless-you-ask).
-[mcp-tools.md](mcp-tools.md) is the complete listing, generated from the server itself; this
-page groups them by what they are for.
+The tools below are grouped by workflow. The [generated tool reference](mcp-tools.md) lists
+the exact tool names, parameters, and descriptions served to clients.
 
 ### Projects and schema
 
@@ -92,6 +77,7 @@ page groups them by what they are for.
 | `create_project` | Make a project and the empty dataset that is its trunk. |
 | `list_projects` | Everything in this workspace. |
 | `get_project` | The project, its dataset id, and how far its work has got. |
+| `update_project` | Change the description. An empty string clears it. |
 | `get_schema` | The classes, the active version, and every version that exists. |
 | `compare_schema_versions` | What one version did to another. Writes nothing. |
 | `preview_schema_change` | What a proposed change would do. Writes nothing. |
@@ -209,6 +195,32 @@ start it - writing was gated on the *batch* and not on the job, so nothing in th
 call until the end. #439 has since added a job gate, but it changes none of this: `pending` is an
 *open* state, so the first write still starts the job it walks into.
 
+### Tracks
+
+A track follows one object through the frame occurrences of a video, image-sequence or point-cloud-sequence source, observing an
+annotation already drawn at each (see
+[annotations.md](annotations.md#a-track-observes-annotations-an-annotation-knows-nothing-of-tracks)).
+
+| | |
+| --- | --- |
+| `list_frame_occurrences` | A sequence source's positions and the asset each decoded to, in position order. |
+| `list_asset_occurrences` | An asset's occurrences in every sequence source it sits in, by source registration then position: which sources' tracks may observe it. |
+| `list_tracks` | A source's tracks, each with its observations. Where a track id comes from. |
+| `get_track_status` | A track's observations counted by the progress their assets hold in one batch; `settled` only when the batch holds every observation of a non-empty track and each is settled. |
+| `create_track` | An empty track of a class the active schema declares, on a video, image-sequence or point-cloud-sequence source. |
+| `start_track` | Create a track of an annotation's class and observe the annotation with it, in one write: a refusal leaves no empty track. The class is judged against the batch's pinned version. |
+| `observe_track` | Attach an annotation drawn at an occurrence's asset, through the job carrying it. A `pre_labeled` asset is refused: a person edits or confirms it first. |
+| `unobserve_track` | Detach one observation; the annotation stays. |
+| `set_track_class` | Rename a track and every annotation it observes, in one transaction. |
+| `merge_tracks` | Absorb one track into another of the same source, class and geometry type. |
+| `split_track` | Cut a track at an occurrence; answers `{kept, created}`. |
+| `delete_track` | Delete a track, and its annotations with `with_annotations`. No confirmation. |
+
+Every write but `create_track` names the job acting, and the job must carry every observed asset
+the operation touches at a writable progress - a job holding some of a track's assets cannot
+restructure the rest. None of them starts a job: an observation needs an annotation, and the
+annotation write already did. There is no `get_track`; every write answers the whole track.
+
 ### Datasets, releases and export
 
 | | |
@@ -219,8 +231,11 @@ call until the end. #439 has since added a job gate, but it changes none of this
 | `verify_release` | Re-hash every blob a release names. |
 | `list_formats` | Installed exporters, which are lossy, what each can write, and the targets it writes for. |
 | `list_export_targets` | The models a release can be exported for, each with the format it resolves to and its hints. |
-| `check_export` | What a target or a format would drop from a release, before writing anything. Exactly one of `target` and `format`; `recipe` also checks that the recipe can run. |
+| `format_matrix` | Every installed importer and exporter once per direction, with its geometries, lossiness and the tests recorded for it ([verification matrix](architecture/backend/formats.md#verification-matrix)). |
+| `check_export` | What a target or a format would drop from a release, before writing anything. Exactly one of `target` and `format`; `recipe` also checks that the recipe can run, and counts what a cropping resize cuts away. |
+| `assess_recipe` | What a draft pre-processing recipe would do to a release, before it is saved: every step's verdict per class and geometry, then the images the export would write or the refusal it would answer with given `allow_lossy`. Never refuses for the recipe itself; consent is `check_export`'s answer. |
 | `export_release` | Write a release to a local directory, for a target or in a format. `dest` is absolute, outside the workspace, and empty unless `allow_non_empty`; every image is hash-checked first. `allow_lossy` where needed; `recipe` applies a pre-processing recipe by name. |
+| `list_augmentation_operations` | Every augmentation a recipe step can name, once per registered `(op, version)`: its parameters with kind, default and range, and the modalities, geometries and tasks it serves ([the registry](preprocessing.md#the-augmentation-registry)). |
 | `create_preprocessing_recipe` | Store a named [pre-processing recipe](preprocessing.md) on a project: a resize step, augmentation steps, and how many variants each train image gets. |
 | `list_preprocessing_recipes` | A project's recipes, each with its whole spec. `name` is what `export_release` takes as `recipe`. |
 | `get_preprocessing_recipe` | One recipe by name, with its whole spec. |
@@ -248,6 +263,15 @@ came back — the capability the endpoint declared becomes the connection's `cap
 driver that asked becomes its `provider_id`; see [Asking an endpoint what it
 answers](inference.md#asking-an-endpoint-what-it-answers). A local connection has no endpoint to
 ask and is refused with `INFERENCE_CONNECTION_NOT_TESTABLE`.
+
+### Settings
+
+| | |
+| --- | --- |
+| `get_workspace_settings` | The version, the MLflow tracking status and the job executor's values. Read-only, no secrets. |
+
+The same document as `GET /settings` and `visionset settings --json`, describing the MCP server's
+own process. See [experiment tracking](tracking.md#reading-the-status).
 
 ### Offered only with `--allow-destructive`
 
@@ -423,7 +447,8 @@ still untouched - plus, where `replace_model_labels` is set, the frames still `p
 
 `pre_label_job` reports unmappable model labels as `regions_discarded`, mapped regions
 without overlap with a measured asset as `regions_out_of_bounds`, the model labels a replacing
-run superseded as `annotations_replaced`, and the prompt it ran under as `plan` —
+run superseded as `annotations_replaced`, the `pre_labeled` frames it passed over because
+another batch confirmed their labels or they are in the dataset as `assets_protected`, and the prompt it ran under as `plan` —
 `asked_classes` beside `excluded_classes` and `produces`, so a run that labeled nothing says
 which classes it never asked about, and what shapes it was answering in, rather than leaving
 that to a second call. **The job is the unit, so the fan-outs report per job**: `pre_label_batch`
@@ -448,43 +473,26 @@ re-run creates no asset it created before, and a run that finds nothing new crea
 The API's upload staging exists because HTTP has bytes where the kernel has paths; an agent runs
 beside the workspace and has the filesystem.
 
-**One workspace per server.** No tool takes a workspace parameter — threading one through
-sixty-three tools would put a path an agent has no way to know into every call. The workspace is
-opened and closed per tool call rather than held, so the file is never kept from `visionset server`
-or a second agent between calls.
+**One workspace per server.** Select the workspace at startup. The server opens and closes it
+for each tool call, so neither the workspace root nor API credentials belong in tool arguments.
 
 **A discriminated union's `type` is required.** It is read out of the object to pick the variant
 (`{"type": "bbox", …}`), and the published input schema marks it required on every variant, the
 geometry and the pre-processing steps alike. The domain models give the tag a default, so the
 server corrects the schema it derives from them rather than publishing it as optional.
 
-**Only the geometries a class can use are offered.** `GeometryType` also names `mask` and
-`keypoints`, reserved for geometries with no implementation yet. Every input schema here lists
-only `bbox`, `polygon`, `polyline`, `polyline_3d`, `cuboid_3d` and `classification_tag`,
-and a
+**Only the geometries a class can use are offered.** Every input schema here lists
+`bbox`, `obb`, `polygon`, `polyline`, `mask`, `keypoints`, `polyline_3d`, `cuboid_3d` and
+`classification_tag`, and a
 reserved value that is sent anyway is refused by the kernel exactly as before
 (`UNSUPPORTED_GEOMETRY` when a version is published). The REST API keeps the full enum, because
 the browser groups and disables the reserved members rather than hiding them.
 
 ## What is not here, and why
 
-Fifty candidate tools were recorded across the four REST tasks; thirty of them shipped and
-twenty did not. Tools have been added since, every one of them because a surface grew a
-capability an agent had no way to reach. The larger groups say what that looks like: the four
-batch-composition tools above; the seven inference-connection tools, closing the Models page's
-SDK-first parity; the four schema-draft tools above, because composing a schema across several
-calls needs somewhere to hold a class before it is finished; the four deletions, which are
-advertised only on request; the pre-labeling trio, `pre_label_job` beside the two fan-outs,
-closing the last capability declared with no consumer; `check_export`, the plan-before-apply
-half of an export on the `preview_schema_change` precedent; `list_export_targets`, because
-`export_release` takes a target name and an agent has to be able to read the catalog it comes
-from; and the five recipe tools, because `export_release` takes a recipe by name and an agent
-has to be able to write one, read it back and edit it on the same terms as REST and the CLI; and
-`list_project_assets`, because `list_batch_assets` cannot show an asset no batch holds; and
-`inspect_import` and `import_dataset`, the plan and the commit of an [import](import.md), on the
-`check_export` precedent. That is sixty-three offered by default and sixty-seven in all. The parity rule means
-*evaluated*, not *implemented* — tool-selection accuracy degrades with count, so a tool ships
-only when an agent has a reason to reach for it that no neighbour covers.
+The tool listing covers the dataset workflow from creating a project through exporting a
+release. Several API operations are grouped into one tool. Others remain available through
+the surfaces listed below.
 
 **Folded into a parent**, because the parent already reads it and a second tool is a second round
 trip: `get_project_dataset`, `get_dataset`, `list_schema_versions`, `get_source`,
@@ -529,6 +537,7 @@ worse than no refusal. `backfill_thumbnails` is `POST /projects/{id}/thumbnail-b
 | `GET /datasets/{id}/assets/{asset_id}/annotations` | An asset's annotations on the dataset trunk. `list_asset_annotations` reads them through a job. |
 | `POST /projects/{id}/preprocessing-preview` | Renders one asset through a recipe spec. The CLI has no equivalent either. |
 | `POST /inference/suggest` | Model-suggested bounds for the annotator. Not offered. |
+| `POST /inference/detect` | Every instance of one class, proposed for the annotator to choose from. Not offered. |
 | `POST /jobs/{job_id}/start` | Takes a pending job; see [below](#actions-with-no-matching-tool). |
 | `GET /background-jobs`, `/background-jobs/{id}`, `/background-jobs/{id}/artifact`, `POST /background-jobs/{id}/cancel` | Long-running work the browser follows. Not offered. |
 | `POST /projects/{id}/video-imports`, `/video-imports/{id}/frames`, `/video-imports/{id}/commit`, `GET` and `DELETE /video-imports/{id}` | Browser-side video import; see the dropped `register_video_source` above. |

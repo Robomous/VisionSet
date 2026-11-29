@@ -43,11 +43,12 @@ from __future__ import annotations
 import inspect
 import json
 import os
+import tempfile
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
-from typing import BinaryIO, Final
+from typing import BinaryIO, Final, Literal
 from uuid import UUID
 
 from PIL import __version__ as PILLOW_VERSION
@@ -55,53 +56,87 @@ from pydantic import ValidationError
 
 from visionset import __version__
 from visionset.kernel.domain import (
+    CROPPING_STRATEGIES,
     IMPLEMENTED_GEOMETRIES,
+    REPORT_VERSION,
     SHOWCASE_SEED,
     THREE_D,
     Annotation,
     AnnotationSchema,
     Asset,
+    AugmentationResolution,
+    AugmentLoss,
     AugmentStep,
     ClassCompatibility,
     ClassCount,
     ClassExportStatus,
     Dataset,
     ExportCompatibility,
+    ExportDriver,
+    ExportEnvironment,
     ExportFileMapping,
+    ExportPlan,
     ExportPreprocessing,
+    ExportReport,
     ExportResult,
+    ExportSource,
+    ExportStepOutcome,
+    ExportStepSkip,
     ExportTarget,
     GeometryType,
     Manifest,
     ManifestAnnotation,
     ManifestAsset,
+    ManifestObservation,
+    ManifestOccurrence,
+    ManifestSource,
+    ManifestTrack,
     ModalityCompatibility,
+    ReasonCode,
+    RecipeAssessment,
+    RecipeCounts,
+    RecipeRefusal,
     RecipeSpec,
     Release,
     ReleasePublished,
     ReleaseVerification,
     ResizeStep,
+    ResizeStrategy,
+    SourceKind,
     SplitAssignment,
     SplitRecipe,
+    StepSkipReason,
+    Track,
     TransformedView,
+    VariantPlan,
     assign_split,
     canonical_bytes,
+    carried_by,
     geometry_needs_calibration,
     geometry_needs_scan_frame,
+    incompatible,
     manifest_version_for,
+    manifest_within,
     normalize_release_tag,
     plugin_manifest,
     recipe_hash,
     require_calibration,
     require_scan_frame,
+    resolve_augmentation,
+    sample_plan,
     sha256_hex,
     sha256_hex_of_stream,
+    single_tag,
     source_of_content_hash,
     transform_manifest,
     validate_schema_annotation,
+    variant_content_hash,
     variant_seed,
 )
+from visionset.kernel.error_codes import error_code
 from visionset.kernel.errors import (
+    AugmentationIncompatible,
+    AugmentationRequiresSplit,
     ConstraintViolated,
     EmptyRelease,
     ExportDestinationNotEmpty,
@@ -110,6 +145,8 @@ from visionset.kernel.errors import (
     InvalidAnnotation,
     LossyExportNotConsented,
     NoSplitRecipe,
+    PreprocessingDriverNotFound,
+    PreprocessingStepUnsupportedGeometry,
     ReleaseContentWouldViolateSchema,
     ReleaseNotFound,
     ReleaseTagTaken,
@@ -121,7 +158,10 @@ from visionset.kernel.ports import (
     Exporter,
     PreprocessingDriver,
     UnitOfWork,
+    accepts_draw,
     driver_for,
+    driver_name,
+    driver_version,
     supported_modalities_of,
 )
 from visionset.kernel.services.dataset_service import DatasetService, assets_of
@@ -223,11 +263,17 @@ class ReleaseService:
                         blockers=blockers,
                     )
 
+                manifest_tracks = _manifest_tracks(uow, manifest_assets)
+                manifest_sources = _manifest_sources(uow, dataset.project_id, manifest_assets)
                 manifest = Manifest(
-                    manifest_version=manifest_version_for(manifest_assets),
+                    manifest_version=manifest_version_for(
+                        manifest_assets, manifest_tracks, manifest_sources, active.classes
+                    ),
                     schema_version=active.version,
                     classes=active.classes,
                     assets=manifest_assets,
+                    tracks=manifest_tracks,
+                    sources=manifest_sources,
                 )
                 project_id = dataset.project_id
                 published = uow.releases.add(
@@ -411,6 +457,7 @@ class ReleaseService:
         *,
         target: ExportTarget | None = None,
         recipe: RecipeSpec | None = None,
+        drivers: Mapping[str, PreprocessingDriver] | None = None,
     ) -> ExportCompatibility:
         """What this format would drop from this release, before anything is written.
 
@@ -423,8 +470,14 @@ class ReleaseService:
         geometry transform runs over what the export would hand the plugin, so
         a step that cannot move a label this release carries, or augmentation
         against a release with no split, refuses now rather than in a worker.
-        The report itself says nothing about the recipe — what a format drops
-        is decided before any transform.
+        A resize that crops — ``fill`` or ``center_crop`` — is the one step
+        that loses labels, and its losses are in the report beside the
+        format's: a label cut away is dropped, a label cut down is degraded,
+        and either asks for consent the way a format's loss does. Whether
+        each step can serve what the export carries is
+        :meth:`recipe_compatibility`'s resolution, the one :meth:`export`
+        refuses by; ``drivers``, when given, adds whether one is installed for
+        every step.
 
         Computed from the **frozen manifest**, never from live membership: an
         export describes a release, and a release is a snapshot. Two runs against
@@ -452,6 +505,10 @@ class ReleaseService:
                 published without a split recipe.
             PreprocessingStepUnsupportedGeometry: a recipe step cannot
                 transform a geometry the export would carry.
+            AugmentationIncompatible: ``target`` trains a label the export
+                would carry for a task a recipe step does not serve.
+            PreprocessingDriverNotFound: ``drivers`` was given and none of
+                them applies a step the recipe holds.
             ExportSourceUnreadable: a recipe step needs a source size the
                 manifest never recorded, or a recipe was given for an export
                 that writes scans.
@@ -461,8 +518,75 @@ class ReleaseService:
         manifest = self._read_manifest(release)
         compatibility = _compatibility(release, manifest, exporter, target)
         if recipe is not None:
-            _transformed(manifest, exporter, target, recipe, _split_of(release, manifest))
+            view = _transformed(
+                manifest, exporter, target, recipe, _split_of(release, manifest), drivers
+            )
+            compatibility = _compatibility(
+                release, manifest, exporter, target, cropping=_cropping_of(recipe, view)
+            )
         return compatibility
+
+    def recipe_compatibility(
+        self,
+        release_id: UUID,
+        exporter: Exporter,
+        recipe: RecipeSpec,
+        *,
+        target: ExportTarget | None = None,
+        drivers: Mapping[str, PreprocessingDriver] | None = None,
+    ) -> AugmentationResolution:
+        """Whether each step of ``recipe`` can serve each label this export would carry.
+
+        The resolution :meth:`check_export` and :meth:`export` refuse by,
+        computed the same way: over the frozen manifest narrowed to what the
+        format and ``target`` carry, the release's own folds, the task set of
+        ``target`` (none without one), and the step kinds ``drivers`` apply
+        (unjudged without them). It refuses nothing itself; a ``conditional``
+        entry is a loss the compatibility report counts and consent covers.
+
+        Raises:
+            ReleaseNotFound: no such release in this workspace.
+            WorkspaceCorrupt: the manifest blob is gone, or is not a manifest.
+        """
+        release = self.get(release_id)
+        manifest = self._read_manifest(release)
+        return _resolved(
+            _handed(manifest, exporter, target),
+            recipe,
+            _split_of(release, manifest),
+            target,
+            drivers,
+        )
+
+    def assess_recipe(
+        self,
+        release_id: UUID,
+        exporter: Exporter,
+        recipe: RecipeSpec,
+        *,
+        target: ExportTarget | None = None,
+        drivers: Mapping[str, PreprocessingDriver] | None = None,
+    ) -> RecipeAssessment:
+        """What ``recipe`` would do to this release for this export, without raising for it.
+
+        :meth:`recipe_compatibility`'s resolution beside either the files an
+        export of the recipe writes or the refusal it would raise instead. The
+        refusal comes from running the transform :meth:`check_export` and
+        :meth:`export` run, and catching what it raises, so the assessment
+        refuses exactly when export does, with the same code and sentence.
+        Consent is not asked: whether the format or a cropping resize loses
+        labels is :meth:`check_export`'s report, and the crop's losses are
+        counted here and listed as ``conditional`` entries.
+
+        ``drivers`` has :meth:`check_export`'s meaning: ``None`` leaves driver
+        availability unjudged. Nothing is written and the recipe is not saved.
+
+        Raises:
+            ReleaseNotFound: no such release in this workspace.
+            WorkspaceCorrupt: the manifest blob is gone, or is not a manifest.
+        """
+        release = self.get(release_id)
+        return _assessed(release, self._read_manifest(release), exporter, recipe, target, drivers)
 
     def require_export_consent(
         self,
@@ -472,6 +596,7 @@ class ReleaseService:
         allow_lossy: bool,
         target: ExportTarget | None = None,
         recipe: RecipeSpec | None = None,
+        drivers: Mapping[str, PreprocessingDriver] | None = None,
     ) -> ExportCompatibility:
         """The compatibility report, or refuse because the caller has not consented.
 
@@ -491,18 +616,25 @@ class ReleaseService:
         and a format declaring itself lossless still cannot silently drop a
         geometry it never claimed to write.
 
-        Consent comes first and the recipe is checked after it: a caller who
-        has not accepted the loss is answered about the loss, and only a
-        consented export goes on to ask whether its recipe can run.
+        The transform is pure and writes nothing, so it runs before consent is
+        asked, and what a cropping resize cuts away is in the one report the
+        refusal carries, beside the format's loss. A recipe the transform
+        refuses outright still loses to an unconsented format loss: a caller
+        who has not accepted the loss is answered about the loss first.
 
         Raises:
             ReleaseNotFound: no such release in this workspace.
-            LossyExportNotConsented: the format drops information and the caller
-                has not said that is acceptable.
+            LossyExportNotConsented: the format, or a cropping resize in the
+                recipe, drops information and the caller has not said that is
+                acceptable.
             AugmentationRequiresSplit: the recipe augments and the release was
                 published without a split recipe.
             PreprocessingStepUnsupportedGeometry: a recipe step cannot
                 transform a geometry the export would carry.
+            AugmentationIncompatible: ``target`` trains a label the export
+                would carry for a task a recipe step does not serve.
+            PreprocessingDriverNotFound: ``drivers`` was given and none of
+                them applies a step the recipe holds.
             ExportSourceUnreadable: a recipe step needs a source size the
                 manifest never recorded, or a recipe was given for an export
                 that writes scans.
@@ -510,17 +642,7 @@ class ReleaseService:
         """
         release = self.get(release_id)
         manifest = self._read_manifest(release)
-        compatibility = _compatibility(release, manifest, exporter, target)
-        if (exporter.lossy or not compatibility.compatible) and not allow_lossy:
-            raise LossyExportNotConsented(
-                f"format {exporter.format_name!r} cannot carry everything release "
-                f"{release.tag!r} holds ({_loss_reason(compatibility)}); "
-                "re-run with allow_lossy to accept the loss",
-                compatibility=compatibility,
-            )
-        if recipe is not None:
-            _transformed(manifest, exporter, target, recipe, _split_of(release, manifest))
-        return compatibility
+        return _consented(release, manifest, exporter, allow_lossy, target, recipe, drivers)[0]
 
     def export(
         self,
@@ -605,18 +727,22 @@ class ReleaseService:
 
         Raises:
             ReleaseNotFound: no such release in this workspace.
-            LossyExportNotConsented: the format drops information and the caller
-                has not said that is acceptable.
+            LossyExportNotConsented: the format, or a cropping resize in the
+                recipe, drops information and the caller has not said that is
+                acceptable.
             AugmentationRequiresSplit: the recipe augments and the release was
                 published without a split recipe.
             PreprocessingStepUnsupportedGeometry: a recipe step cannot
                 transform a geometry the export would carry.
+            AugmentationIncompatible: ``target`` trains a label the export
+                would carry for a task a recipe step does not serve.
             PreprocessingDriverNotFound: no driver in ``drivers`` applies a
                 step the recipe holds.
             ExportSourceUnreadable: a recipe step needs a source size the
                 manifest never recorded, a recipe was given for an export that
-                writes scans, or a blob the release names is missing or does
-                not match its hash.
+                writes scans, a blob the release names is missing or does
+                not match its hash, or the format cannot lay out what the
+                release holds (a pose export beside boxes, say).
             ExportDestinationRefused: ``dest`` is relative, inside or
                 containing the workspace (outside its ``exports/`` when
                 ``owned_by_workspace``), a file, or cannot be created or read.
@@ -626,16 +752,21 @@ class ReleaseService:
         """
         release = self.get(release_id)
         manifest = self._read_manifest(release)
-        compatibility = self.require_export_consent(
-            release_id, exporter, allow_lossy=allow_lossy, target=target
+        compatibility, view = _consented(
+            release,
+            manifest,
+            exporter,
+            allow_lossy,
+            target,
+            recipe,
+            {} if drivers is None else drivers,
         )
         addressed = _handed(manifest, exporter, target)
         assignment = _split_of(release, manifest)
         reader = _RecordingReader(manifest, self._workspace.blob_store)
-        if recipe is None:
-            handed, view = addressed, None
+        if recipe is None or view is None:
+            handed = addressed
         else:
-            view = _transformed(manifest, exporter, target, recipe, assignment)
             handed = plugin_manifest(addressed, view)
             reader.transform(recipe, drivers or {})
         self._require_destination(
@@ -660,17 +791,25 @@ class ReleaseService:
             for path in dest.rglob("*")
             if path.is_file() and path.name != EXPORT_REPORT_FILENAME
         ]
-        preprocessing = (
-            None
-            if recipe is None
-            else ExportPreprocessing(
+        preprocessing = None
+        if recipe is not None:
+            mapping = reader.mapping(dest, written)
+            keys = [variant_content_hash(row.source_content_hash, row.variant) for row in mapping]
+            preprocessing = ExportPreprocessing(
                 recipe_name=recipe_name,
                 spec=recipe,
                 recipe_hash=recipe_hash(recipe),
                 pillow_version=PILLOW_VERSION,
-                mapping=reader.mapping(dest, written),
+                mapping=mapping,
+                dropped_annotations=0 if view is None else view.dropped_count,
+                clipped_annotations=0 if view is None else view.clipped_count,
+                augment_dropped_annotations=0 if view is None else view.augment_dropped_count,
+                augment_clipped_annotations=0 if view is None else view.augment_clipped_count,
+                plans=reader.plans(keys),
+                sources=reader.sources(keys),
+                drivers=reader.drivers(keys),
+                steps=reader.steps(recipe, keys),
             )
-        )
         _write_report(dest, compatibility, preprocessing)
         source_annotations, augmented_annotations = _annotation_counts(handed, view)
         return ExportResult(
@@ -962,6 +1101,89 @@ def _manifest_assets(uow: UnitOfWork, assets: list[Asset]) -> tuple[ManifestAsse
     return tuple(built)
 
 
+def _manifest_tracks(
+    uow: UnitOfWork, assets: tuple[ManifestAsset, ...]
+) -> tuple[ManifestTrack, ...]:
+    """Every track observing an annotation the release copies, cut to those observations.
+
+    Walked from the annotations, so an observation is listed only where the
+    release holds both its asset and its annotation, and a track from any
+    source an asset occurs in is found, not only the asset's first-seen one.
+
+    Raises:
+        WorkspaceCorrupt: an observation names a missing track, or an occurrence that
+            is missing, decoded to another asset than its annotation's, or sits in
+            another source than its track.
+    """
+    tracks: dict[UUID, Track] = {}
+    observed: dict[UUID, list[ManifestObservation]] = {}
+    for asset in assets:
+        for annotation in asset.annotations:
+            observation = uow.observation_of(annotation.id)
+            if observation is None:
+                continue
+            occurrence = uow.frame_occurrences.get(observation.occurrence_id)
+            track = tracks.get(observation.track_id) or uow.tracks.get(observation.track_id)
+            if (
+                occurrence is None
+                or track is None
+                or occurrence.asset_id != asset.asset_id
+                or occurrence.source_id != track.source_id
+            ):
+                raise WorkspaceCorrupt(
+                    f"annotation {annotation.id} on asset {asset.asset_id} is observed at "
+                    f"occurrence {observation.occurrence_id} by track {observation.track_id}, "
+                    f"which do not both exist, on that asset and in one source"
+                )
+            tracks[track.id] = track
+            observed.setdefault(track.id, []).append(
+                ManifestObservation(
+                    position=occurrence.position,
+                    timestamp=occurrence.timestamp,
+                    asset_id=occurrence.asset_id,
+                    annotation_id=annotation.id,
+                )
+            )
+    return tuple(
+        ManifestTrack(
+            id=track.id,
+            source_id=track.source_id,
+            label_class=track.label_class,
+            external_id=track.external_id,
+            observations=tuple(observed[track.id]),
+        )
+        for track in tracks.values()
+    )
+
+
+def _manifest_sources(
+    uow: UnitOfWork, project_id: UUID, assets: tuple[ManifestAsset, ...]
+) -> tuple[ManifestSource, ...]:
+    """Each imported sequence of the project, with the occurrences of released assets.
+
+    A source none of whose occurrences the release holds is not listed.
+    """
+    held = {asset.asset_id for asset in assets}
+    listed = []
+    for source in uow.sources.list(project_id):
+        if source.kind is SourceKind.IMAGE_SEQUENCE:
+            kind: Literal["image_sequence", "point_cloud_sequence"] = "image_sequence"
+        elif source.kind is SourceKind.POINT_CLOUD_SEQUENCE:
+            kind = "point_cloud_sequence"
+        else:
+            continue
+        occurrences = tuple(
+            ManifestOccurrence(
+                position=one.position, timestamp=one.timestamp, asset_id=one.asset_id
+            )
+            for one in uow.frame_occurrences.list(source.id)
+            if one.asset_id in held
+        )
+        if occurrences:
+            listed.append(ManifestSource(source_id=source.id, kind=kind, occurrences=occurrences))
+    return tuple(listed)
+
+
 def _release_schema_blockers(
     schema: AnnotationSchema, assets: tuple[ManifestAsset, ...]
 ) -> tuple[ClassCount, ...]:
@@ -1036,33 +1258,298 @@ def _split_of(release: Release, manifest: Manifest) -> SplitAssignment | None:
     return None if release.split is None else assign_split(release.split, manifest.assets)
 
 
+_RECIPE_REFUSALS: Final = (
+    AugmentationRequiresSplit,
+    PreprocessingStepUnsupportedGeometry,
+    AugmentationIncompatible,
+    PreprocessingDriverNotFound,
+    ExportSourceUnreadable,
+)
+
+
+def _consented(
+    release: Release,
+    manifest: Manifest,
+    exporter: Exporter,
+    allow_lossy: bool,
+    target: ExportTarget | None,
+    recipe: RecipeSpec | None,
+    drivers: Mapping[str, PreprocessingDriver] | None,
+) -> tuple[ExportCompatibility, TransformedView | None]:
+    """The report, and the recipe's view, or refuse an export nobody consented to.
+
+    The transform is pure, so it runs first and the one consent question is
+    asked over everything the export would lose — the format's, a cropping
+    resize's and a lossy augmentation's together — so the report a refusal carries is the report the
+    export writes. A recipe the transform refuses outright is answered after
+    consent, as before: a caller who has not accepted the format's loss hears
+    about that first. Nothing is written either way.
+    """
+    compatibility = _compatibility(release, manifest, exporter, target)
+    if recipe is None:
+        _require_consent(release, exporter, compatibility, allow_lossy)
+        return compatibility, None
+    try:
+        view = _transformed(
+            manifest, exporter, target, recipe, _split_of(release, manifest), drivers
+        )
+    except _RECIPE_REFUSALS:
+        _require_consent(release, exporter, compatibility, allow_lossy)
+        raise
+    cropping = _cropping_of(recipe, view)
+    if cropping is not None:
+        compatibility = _compatibility(release, manifest, exporter, target, cropping=cropping)
+    _require_consent(release, exporter, compatibility, allow_lossy, cropping)
+    return compatibility, view
+
+
+def _require_consent(
+    release: Release,
+    exporter: Exporter,
+    compatibility: ExportCompatibility,
+    allow_lossy: bool,
+    cropping: _Cropping | None = None,
+) -> None:
+    if (exporter.lossy or not compatibility.compatible) and not allow_lossy:
+        subject = f"format {exporter.format_name!r}"
+        if cropping is not None and cropping.strategy is not None:
+            subject = f"{subject} after a {cropping.strategy} resize"
+        if cropping is not None and cropping.augmented:
+            ops = sorted({loss.op.value for loss in cropping.augmented})
+            subject = f"{subject} with its {' and '.join(ops)} augmentation"
+        raise LossyExportNotConsented(
+            f"{subject} cannot carry everything release "
+            f"{release.tag!r} holds ({_loss_reason(compatibility)}); "
+            "re-run with allow_lossy to accept the loss",
+            compatibility=compatibility,
+        )
+
+
+@dataclass(frozen=True)
+class _Cropping:
+    """What a recipe cut from the labels an export writes.
+
+    ``strategy``, ``dropped`` and ``clipped`` are a cropping resize's losses of
+    the release's own labels, by annotation id; ``strategy`` is ``None`` when
+    the recipe crops nothing. ``augmented`` is every variant copy a lossy
+    augmentation cut, one entry per copy.
+    """
+
+    strategy: ResizeStrategy | None
+    dropped: frozenset[UUID]
+    clipped: frozenset[UUID]
+    augmented: tuple[AugmentLoss, ...] = ()
+
+
+def _cropping_of(recipe: RecipeSpec, view: TransformedView) -> _Cropping | None:
+    """The recipe's losses, or ``None`` when it cuts nothing a report must count.
+
+    The crop's are read from the base images alone: the resize runs before
+    every augmentation and identically for every variant, so a variant loses
+    exactly the labels its base image does. A lossy augmentation's are read
+    from each variant, because each variant draws its own.
+    """
+    resize = next((step for step in recipe.steps if isinstance(step, ResizeStep)), None)
+    cropping = resize is not None and resize.strategy in CROPPING_STRATEGIES
+    augmented = tuple(loss for file in view.files for loss in file.augment_losses)
+    if not cropping and not augmented:
+        return None
+    base = [file for file in view.files if file.variant == 0]
+    return _Cropping(
+        strategy=resize.strategy if cropping and resize is not None else None,
+        dropped=frozenset(one for file in base for one in file.dropped),
+        clipped=frozenset(one for file in base for one in file.clipped),
+        augmented=augmented,
+    )
+
+
 def _transformed(
     manifest: Manifest,
     exporter: Exporter,
     target: ExportTarget | None,
     recipe: RecipeSpec,
     assignment: SplitAssignment | None,
+    drivers: Mapping[str, PreprocessingDriver] | None,
 ) -> TransformedView:
     """What the recipe makes of the manifest an export would hand the plugin.
 
     Narrowed by :func:`_handed` first, so a geometry the export drops never
     reaches a step that cannot move it; folds from :func:`_split_of`. A recipe
     reads and writes images, so an export handing the plugin a scan refuses one.
+    The recipe is then resolved over what is left and refused by
+    :func:`_refuse_unresolved` before anything is transformed.
 
     Raises:
         ExportSourceUnreadable: the export would hand the plugin a point-cloud
             asset, which records no pixel size and is not an image.
         AugmentationRequiresSplit, PreprocessingStepUnsupportedGeometry,
-            ExportSourceUnreadable: from ``transform_manifest``.
+            AugmentationIncompatible, PreprocessingDriverNotFound,
+            ExportSourceUnreadable: from :func:`_refuse_unresolved` and
+            ``transform_manifest``.
     """
     handed = _handed(manifest, exporter, target)
+    resolution = _resolved(handed, recipe, assignment, target, drivers)
+    return _transform_handed(handed, exporter, recipe, assignment, resolution, drivers)
+
+
+def _transform_handed(
+    handed: Manifest,
+    exporter: Exporter,
+    recipe: RecipeSpec,
+    assignment: SplitAssignment | None,
+    resolution: AugmentationResolution,
+    drivers: Mapping[str, PreprocessingDriver] | None,
+) -> TransformedView:
+    """:func:`_transformed` over a manifest already handed and resolved.
+
+    Raises:
+        ExportSourceUnreadable: the export would hand the plugin a point-cloud
+            asset, which records no pixel size and is not an image.
+        AugmentationRequiresSplit, PreprocessingStepUnsupportedGeometry,
+            AugmentationIncompatible, PreprocessingDriverNotFound,
+            ExportSourceUnreadable: from :func:`_refuse_unresolved` and
+            ``transform_manifest``.
+    """
     scan = next((asset for asset in handed.assets if asset.modality != "image"), None)
     if scan is not None:
         raise ExportSourceUnreadable(
             f"asset {scan.asset_id} is a {scan.modality}, and a pre-processing recipe "
             f"transforms images only; export to {exporter.format_name} without a recipe"
         )
+    _refuse_unresolved(resolution, handed, recipe, assignment, drivers)
     return transform_manifest(handed, recipe, assignment)
+
+
+def _assessed(
+    release: Release,
+    manifest: Manifest,
+    exporter: Exporter,
+    recipe: RecipeSpec,
+    target: ExportTarget | None,
+    drivers: Mapping[str, PreprocessingDriver] | None,
+) -> RecipeAssessment:
+    """The assessment :meth:`ReleaseService.assess_recipe` answers, over a manifest in hand.
+
+    Counted the way :meth:`ReleaseService.export` counts: the plugin is handed
+    what an export would hand it and run into a scratch directory that is then
+    removed, and every key it reads is recorded, so a format that leaves an
+    image out is counted without it. It reads :data:`_STAND_IN_IMAGE` rather
+    than transformed bytes: the counts depend on which images are read, never
+    on their pixels. Only the recipe refusals :func:`_consented` re-raises
+    after consent are caught, from the transform or from the plugin, so an
+    error that is not about the recipe still escapes.
+    """
+    assignment = _split_of(release, manifest)
+    handed = _handed(manifest, exporter, target)
+    resolution = _resolved(handed, recipe, assignment, target, drivers)
+    addressed = {
+        "release_id": release.id,
+        "format_name": exporter.format_name,
+        "target": None if target is None else target.name,
+        "resolution": resolution,
+    }
+    reader = _DryReader()
+    try:
+        view = _transform_handed(handed, exporter, recipe, assignment, resolution, drivers)
+        with tempfile.TemporaryDirectory(prefix="visionset-assessment-") as scratch:
+            _hand_over(
+                exporter,
+                release,
+                plugin_manifest(handed, view),
+                Path(scratch),
+                reader.read,
+                assignment,
+            )
+    except _RECIPE_REFUSALS as refused:
+        code = error_code(refused)
+        assert code is not None, "every recipe refusal has a published code"
+        return RecipeAssessment.model_validate(
+            {**addressed, "refusal": RecipeRefusal(code=code, message=str(refused))}
+        )
+    return RecipeAssessment.model_validate(
+        {**addressed, "counts": _counted(view, reader, assignment)}
+    )
+
+
+def _counted(
+    view: TransformedView, reader: _RecordingReader, assignment: SplitAssignment | None
+) -> RecipeCounts:
+    """What the plugin read, counted as an export counts it, and per fold under a split."""
+    fold_of = {file.content_hash: file.fold for file in view.files if file.variant == 0}
+    folds: dict[str, int] = {}
+    for source_hash in reader.read_sources():
+        fold = fold_of.get(source_hash)
+        if fold is not None:
+            folds[fold] = folds.get(fold, 0) + 1
+    split = assignment is not None
+    return RecipeCounts(
+        source_files=reader.read_count(variant=0),
+        augmented_files=reader.read_count(variant=None) - reader.read_count(variant=0),
+        train_images=folds.get("train", 0) if split else None,
+        val_images=folds.get("val", 0) if split else None,
+        test_images=folds.get("test", 0) if split else None,
+        dropped_labels=view.dropped_count,
+        clipped_labels=view.clipped_count,
+        augment_dropped_labels=view.augment_dropped_count,
+        augment_clipped_labels=view.augment_clipped_count,
+    )
+
+
+def _resolved(
+    handed: Manifest,
+    recipe: RecipeSpec,
+    assignment: SplitAssignment | None,
+    target: ExportTarget | None,
+    drivers: Mapping[str, PreprocessingDriver] | None,
+) -> AugmentationResolution:
+    """The recipe's resolution over the manifest an export hands its plugin.
+
+    The one spelling :meth:`ReleaseService.recipe_compatibility`, pre-flight
+    and export share, so the three cannot disagree about what is refused.
+    """
+    return resolve_augmentation(
+        recipe,
+        carried_by(handed, assignment),
+        target_tasks=None if target is None else target.tasks,
+        installed_step_kinds=None if drivers is None else frozenset(drivers),
+    )
+
+
+def _refuse_unresolved(
+    resolution: AugmentationResolution,
+    handed: Manifest,
+    recipe: RecipeSpec,
+    assignment: SplitAssignment | None,
+    drivers: Mapping[str, PreprocessingDriver] | None,
+) -> None:
+    """Refuse a recipe the resolution refuses, with the refusal each reason has always had.
+
+    Answered in the order an export always met them: ``transform_manifest``
+    first, so a missing split, a geometry a step cannot move or a source size
+    the manifest never recorded keeps its class, message and first offender;
+    then a missing driver, as ``driver_for`` words it; then every other reason
+    as :class:`AugmentationIncompatible`, which never names a missing driver.
+    A resolution that refuses and is answered by none of these is still
+    refused: unknown support is never assumed.
+
+    Raises:
+        AugmentationRequiresSplit, PreprocessingStepUnsupportedGeometry,
+            ExportSourceUnreadable: from ``transform_manifest``.
+        PreprocessingDriverNotFound: a step's kind has no installed driver,
+            or the registry declares none for its operation.
+        AugmentationIncompatible: any other refusal.
+    """
+    refused = resolution.refusals()
+    if not refused:
+        return
+    transform_manifest(handed, recipe, assignment)
+    if ReasonCode.DRIVER_UNAVAILABLE in resolution.reasons():
+        if drivers is not None:
+            for step in recipe.steps:
+                driver_for(drivers, step.kind)
+        undriven = next(one for one in refused if ReasonCode.DRIVER_UNAVAILABLE in one.reasons)
+        raise PreprocessingDriverNotFound(undriven.message, installed=tuple(sorted(drivers or {})))
+    raise incompatible(refused)
 
 
 def _hand_over(
@@ -1104,31 +1591,95 @@ def transformed_bytes(
     """One image through the recipe's steps, for one variant.
 
     The resize step runs for every variant; augmentation steps run for
-    variants ``1..n`` only, each seeded from the recipe, the source and the
-    variant index so the pixels land where ``transform_manifest`` put the
-    labels. Shared by the export seam and the preview, which is what makes a
-    preview show what an export will write. ``showcase`` hands the drivers
-    ``SHOWCASE_SEED`` instead, the preview's way of showing each step at its
-    declared strength; an export never sets it.
+    variants ``1..n`` only, each applying its draw from the variant's
+    :func:`sample_plan` — the plan ``transform_manifest`` moved the labels by,
+    so the pixels land where the labels are. Shared by the export seam and the
+    preview, which is what makes a preview show what an export will write.
+    ``showcase`` samples the plan from ``SHOWCASE_SEED`` instead, the preview's
+    way of showing each step at its declared strength; an export never sets it.
 
     Raises:
         PreprocessingDriverNotFound: no driver in ``drivers`` applies a step.
     """
-    seed = SHOWCASE_SEED if showcase else variant_seed(recipe_hash(spec), content_hash, variant)
+    return _run(
+        spec, drivers, source, content_hash=content_hash, variant=variant, showcase=showcase
+    ).image
+
+
+@dataclass(frozen=True)
+class _Transformed:
+    """One image through the recipe, and what ran over it: the report's record of the run."""
+
+    image: bytes
+    plan: VariantPlan | None
+    applied: tuple[tuple[int, str, PreprocessingDriver], ...]
+    skipped: tuple[tuple[int, StepSkipReason], ...]
+
+
+def _run(
+    spec: RecipeSpec,
+    drivers: Mapping[str, PreprocessingDriver],
+    source: bytes,
+    *,
+    content_hash: str,
+    variant: int,
+    showcase: bool = False,
+) -> _Transformed:
+    """:func:`transformed_bytes`, keeping the plan, the drivers and the steps skipped.
+
+    Raises:
+        PreprocessingDriverNotFound: no driver in ``drivers`` applies a step.
+    """
+    spec_hash = recipe_hash(spec)
+    seed = SHOWCASE_SEED if showcase else variant_seed(spec_hash, content_hash, variant)
+    plan = (
+        sample_plan(
+            spec,
+            content_hash=content_hash,
+            variant=variant,
+            showcase=showcase,
+            spec_hash=spec_hash,
+        )
+        if variant > 0
+        else None
+    )
     image = source
-    for step in spec.steps:
-        if isinstance(step, ResizeStep) or (isinstance(step, AugmentStep) and variant > 0):
-            image = driver_for(drivers, step.kind).apply(step, image, seed=seed, variant=variant)
-    return image
+    applied: list[tuple[int, str, PreprocessingDriver]] = []
+    skipped: list[tuple[int, StepSkipReason]] = []
+    for index, step in enumerate(spec.steps):
+        if isinstance(step, ResizeStep):
+            driver = driver_for(drivers, step.kind)
+            image = driver.apply(step, image, seed=seed, variant=variant)
+        elif plan is not None:
+            driver = driver_for(drivers, step.kind)
+            if accepts_draw(driver):
+                draw = plan.draw_for(step)
+                image = driver.apply(step, image, seed=seed, variant=variant, draw=draw)
+            else:
+                image = driver.apply(step, image, seed=seed, variant=variant)
+        else:
+            skipped.append((index, StepSkipReason.BASE_IMAGE))
+            continue
+        applied.append((index, step.kind, driver))
+    return _Transformed(image, plan, tuple(applied), tuple(skipped))
 
 
 @dataclass(frozen=True)
 class _Produced:
-    """What one read through the content reader handed the plugin."""
+    """What one read through the content reader handed the plugin.
+
+    Never the bytes: a reader lives for the whole export and records every
+    read, so holding the output here would hold all of it in memory. Under a
+    recipe ``ran`` is set and the rest is what the report needs of the run.
+    """
 
     source_content_hash: str
     variant: int
     exported_sha256: str | None
+    ran: bool = False
+    plan: ExportPlan | None = None
+    applied: tuple[int, ...] = ()
+    skipped: tuple[tuple[int, StepSkipReason], ...] = ()
 
 
 class _RecordingReader:
@@ -1152,10 +1703,14 @@ class _RecordingReader:
 
     def __init__(self, manifest: Manifest, blobs: BlobStore) -> None:
         self._subjects = {asset.content_hash: _asset_subject(asset) for asset in manifest.assets}
+        self._asset_ids: dict[str, list[UUID]] = {}
+        for asset in manifest.assets:
+            self._asset_ids.setdefault(asset.content_hash, []).append(asset.asset_id)
         self._blobs = blobs
         self._spec: RecipeSpec | None = None
         self._drivers: Mapping[str, PreprocessingDriver] = {}
         self._produced: dict[str, _Produced] = {}
+        self._applied_by: dict[str, ExportDriver] = {}
 
     def transform(self, spec: RecipeSpec, drivers: Mapping[str, PreprocessingDriver]) -> None:
         self._spec = spec
@@ -1168,11 +1723,24 @@ class _RecordingReader:
             return self._open(source_hash)
         with self._open(source_hash) as stream:
             source = stream.read()
-        image = transformed_bytes(
-            self._spec, self._drivers, source, content_hash=source_hash, variant=variant
+        run = _run(self._spec, self._drivers, source, content_hash=source_hash, variant=variant)
+        for _, kind, driver in run.applied:
+            if kind not in self._applied_by:
+                self._applied_by[kind] = ExportDriver(
+                    step_kind=kind, name=driver_name(driver), version=driver_version(driver)
+                )
+        self._produced[key] = _Produced(
+            source_hash,
+            variant,
+            sha256_hex(run.image),
+            ran=True,
+            plan=None
+            if run.plan is None
+            else ExportPlan(content_hash=source_hash, variant=variant, draws=run.plan.draws),
+            applied=tuple(index for index, _, _ in run.applied),
+            skipped=run.skipped,
         )
-        self._produced[key] = _Produced(source_hash, variant, sha256_hex(image))
-        return BytesIO(image)
+        return BytesIO(run.image)
 
     def _open(self, content_hash: str) -> BinaryIO:
         try:
@@ -1182,6 +1750,10 @@ class _RecordingReader:
             raise ExportSourceUnreadable(
                 f"{named} is not in the blob store; verify the release and restore it"
             ) from exc
+
+    def read_sources(self) -> list[str]:
+        """The source hash of every distinct key read, once per key."""
+        return [one.source_content_hash for one in self._produced.values()]
 
     def read_count(self, *, variant: int | None) -> int:
         """How many distinct keys were read: all of them, or one variant's."""
@@ -1230,6 +1802,83 @@ class _RecordingReader:
                     produced = unmatched.pop(digest)
                     rows[_key_of(produced)] = _mapping_row(dest, path, produced)
         return tuple(rows[key] for key in sorted(rows))
+
+    def _runs(self, keys: Collection[str]) -> list[_Produced]:
+        return [run for key in keys if (run := self._produced[key]).ran]
+
+    def plans(self, keys: Collection[str]) -> tuple[ExportPlan, ...]:
+        """The plan each written variant was transformed by, by source hash, then variant.
+
+        Numeric on the variant, unlike ``mapping``'s key order, where ``-aug10``
+        sorts before ``-aug2``.
+        """
+        plans = [run.plan for run in self._runs(keys) if run.plan is not None]
+        return tuple(sorted(plans, key=lambda plan: (plan.content_hash, plan.variant)))
+
+    def sources(self, keys: Collection[str]) -> tuple[ExportSource, ...]:
+        """The manifest assets behind every source hash the written keys read."""
+        hashes = sorted({self._produced[key].source_content_hash for key in keys})
+        return tuple(
+            ExportSource(
+                content_hash=content_hash,
+                asset_ids=tuple(sorted(self._asset_ids.get(content_hash, ()), key=str)),
+            )
+            for content_hash in hashes
+        )
+
+    def drivers(self, keys: Collection[str]) -> tuple[ExportDriver, ...]:
+        """The driver that applied each step kind over the written keys."""
+        spec = self._spec
+        if spec is None:
+            return ()
+        kinds = {spec.steps[index].kind for run in self._runs(keys) for index in run.applied}
+        return tuple(self._applied_by[kind] for kind in sorted(kinds))
+
+    def steps(self, spec: RecipeSpec, keys: Collection[str]) -> tuple[ExportStepOutcome, ...]:
+        """What each recipe step ran over among the written keys, and what it skipped."""
+        runs = self._runs(keys)
+        outcomes: list[ExportStepOutcome] = []
+        for index, step in enumerate(spec.steps):
+            skipped: dict[StepSkipReason, int] = {}
+            for run in runs:
+                for at, reason in run.skipped:
+                    if at == index:
+                        skipped[reason] = skipped.get(reason, 0) + 1
+            outcomes.append(
+                ExportStepOutcome(
+                    index=index,
+                    kind=step.kind,
+                    name=step.name,
+                    version=step.version if isinstance(step, AugmentStep) else None,
+                    applied=sum(1 for run in runs if index in run.applied),
+                    skipped=tuple(
+                        ExportStepSkip(reason=reason, images=count)
+                        for reason, count in sorted(skipped.items())
+                    ),
+                )
+            )
+        return tuple(outcomes)
+
+
+#: A one-pixel PNG: what a plugin reads in an assessment's dry run, in place of
+#: the transformed bytes an export would hand it.
+_STAND_IN_IMAGE: Final = (
+    b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x00\x00"
+    b"\x00\x00:~\x9bU\x00\x00\x00\nIDATx\xdac`\x00\x00\x00\x02\x00\x01\xe5'\xde\xfc\x00"
+    b"\x00\x00\x00IEND\xaeB`\x82"
+)
+
+
+class _DryReader(_RecordingReader):
+    """A recording reader that opens no blob: every key reads as :data:`_STAND_IN_IMAGE`."""
+
+    def __init__(self) -> None:
+        self._produced = {}
+
+    def read(self, key: str) -> BinaryIO:
+        source_hash, variant = source_of_content_hash(key)
+        self._produced[key] = _Produced(source_hash, variant, None)
+        return BytesIO(_STAND_IN_IMAGE)
 
 
 def _key_of(produced: _Produced) -> str:
@@ -1309,6 +1958,17 @@ def _asset_subject(asset: ManifestAsset) -> str:
 EXPORT_REPORT_FILENAME: Final = "visionset-export-report.json"
 
 
+def export_environment(drivers: Mapping[str, PreprocessingDriver]) -> ExportEnvironment:
+    """The codec and the installed drivers, as a report records them, for a replay."""
+    return ExportEnvironment(
+        pillow_version=PILLOW_VERSION,
+        drivers=tuple(
+            ExportDriver(step_kind=kind, name=driver_name(driver), version=driver_version(driver))
+            for kind, driver in sorted(drivers.items())
+        ),
+    )
+
+
 def _write_report(
     dest: Path, compatibility: ExportCompatibility, preprocessing: ExportPreprocessing | None
 ) -> None:
@@ -1325,24 +1985,17 @@ def _write_report(
 
     ``preprocessing`` is one more key beside the compatibility document —
     ``null`` for an export that applied no recipe, so the key is always there
-    to read.
+    to read — and ``report_version`` says which fields a reader may expect;
+    :func:`~visionset.kernel.domain.read_export_report` reads every version.
     """
+    report = ExportReport(
+        report_version=REPORT_VERSION, compatibility=compatibility, preprocessing=preprocessing
+    )
     dest.joinpath(EXPORT_REPORT_FILENAME).write_text(
-        json.dumps(
-            {
-                # ``by_alias`` is the whole point: this file has to be key-for-key
-                # the document ``wire.export_compatibility`` and
-                # ``ExportCompatibilityOut`` publish. The report format is stable
-                # across all three surfaces, and the artifact is one of them.
-                **compatibility.model_dump(mode="json", by_alias=True),
-                "preprocessing": None
-                if preprocessing is None
-                else preprocessing.model_dump(mode="json"),
-            },
-            indent=2,
-            sort_keys=True,
-        )
-        + "\n",
+        # The compatibility keys are aliased by ``document``, so this file stays
+        # key-for-key the document ``wire.export_compatibility`` and
+        # ``ExportCompatibilityOut`` publish.
+        json.dumps(report.document(), indent=2, sort_keys=True) + "\n",
         encoding="utf-8",
     )
 
@@ -1352,6 +2005,8 @@ def _compatibility(
     manifest: Manifest,
     exporter: Exporter,
     target: ExportTarget | None = None,
+    *,
+    cropping: _Cropping | None = None,
 ) -> ExportCompatibility:
     """Judge one manifest against one format's declared capabilities.
 
@@ -1390,6 +2045,26 @@ def _compatibility(
     other geometry, the way a YOLO dialect writes tags as a class tree but has
     no place for one beside a box. When anything else reaches the output, those
     rows are reported dropped, because that is what the plugin does.
+
+    **A cropping resize loses labels one by one.** Given ``cropping``, a label
+    the crop cut away counts as dropped and one it cut down as degraded,
+    unless the format already loses it more. Those labels leave their
+    ``(class, geometry)`` row for rows of their own — one ``dropped``, one
+    ``degraded`` — naming the crop in ``cropped_by``, so every row's count is
+    the labels that meet its status and no more. A label the crop cut away
+    is not company for a solitary geometry: the plugin never sees it.
+
+    **A tracked-only format drops what no track observes.** An exporter may
+    declare ``tracked_only``, the way a MOT sequence writes a box only as an
+    observation of a track. A label it would otherwise write that no released
+    track observes leaves its row for a ``dropped`` row of its own, unless the
+    crop already drops it.
+
+    **A single-tag format keeps one tag per asset.** An exporter may declare
+    ``single_tag``, the way a class-directory tree files each picture under one
+    class. The tags :func:`single_tag` does not keep leave their row for a
+    ``dropped`` row of their own, and an asset with no tag to keep is counted
+    in ``untagged_assets``: it is not written at all.
     """
     writes = supported_modalities_of(exporter)
     unopenable = [asset for asset in manifest.assets if asset.modality not in writes]
@@ -1413,16 +2088,24 @@ def _compatibility(
     # reduces the other and a single row could only say one of those. Seeded from
     # the declared classes so a class nobody used still appears, at zero.
     per_shape: dict[tuple[str, GeometryType], tuple[int, set[UUID]]] = {}
+    cut: dict[tuple[str, GeometryType, ClassExportStatus], tuple[int, set[UUID]]] = {}
     for declared in manifest.classes:
         for geometry in declared.geometries:
             if geometry in IMPLEMENTED_GEOMETRIES:
                 per_shape[(declared.name, geometry)] = (0, set())
 
+    untracked = _untracked(manifest, exporter)
+    untracked_rows: dict[tuple[str, GeometryType], tuple[int, set[UUID]]] = {}
+    surplus, untagged_assets = _single_tagged(manifest, exporter, target)
+    surplus_rows: dict[tuple[str, GeometryType], tuple[int, set[UUID]]] = {}
     solitary: frozenset[GeometryType] = getattr(exporter, "solitary_geometries", frozenset())
     crowded = any(
         GeometryType(annotation.geometry.type) not in solitary
         and _status_of(GeometryType(annotation.geometry.type), exporter, target)
         is not ClassExportStatus.DROPPED
+        and _crop_status(cropping, annotation.id) is not ClassExportStatus.DROPPED
+        and annotation.id not in untracked
+        and annotation.id not in surplus
         for asset in manifest.assets
         for annotation in asset.annotations
     )
@@ -1443,20 +2126,57 @@ def _compatibility(
 
     counts = {status: 0 for status in ClassExportStatus}
     touched: dict[ClassExportStatus, set[UUID]] = {status: set() for status in ClassExportStatus}
+    # The labels the export never writes: a variant copy of one is not the
+    # augmentation's loss, because the format, the target or the crop took it.
+    unwritten: set[UUID] = set()
     for asset in manifest.assets:
         for annotation in asset.annotations:
             geometry = GeometryType(annotation.geometry.type)
             # Publication rejects new inconsistent manifests, but this report also
             # reads archived or externally supplied manifests. Dropping an
             # undeclared label here would make the report silently wrong.
-            count, assets = per_shape.get((annotation.label_class, geometry), (0, set()))
-            per_shape[(annotation.label_class, geometry)] = (
-                count + 1,
-                assets | {asset.asset_id},
-            )
             status = status_of(geometry)
+            crop = _crop_status(cropping, annotation.id)
+            if annotation.id in surplus and status is not ClassExportStatus.DROPPED:
+                status = ClassExportStatus.DROPPED
+                key = (annotation.label_class, geometry)
+                count, assets = surplus_rows.get(key, (0, set()))
+                surplus_rows[key] = (count + 1, assets | {asset.asset_id})
+                per_shape.setdefault(key, (0, set()))
+            elif (
+                annotation.id in untracked
+                and status is not ClassExportStatus.DROPPED
+                and crop is not ClassExportStatus.DROPPED
+            ):
+                status = ClassExportStatus.DROPPED
+                key = (annotation.label_class, geometry)
+                count, assets = untracked_rows.get(key, (0, set()))
+                untracked_rows[key] = (count + 1, assets | {asset.asset_id})
+                per_shape.setdefault(key, (0, set()))
+            elif crop is not None and _LOSS_ORDER[crop] > _LOSS_ORDER[status]:
+                status = crop
+                cut_key = (annotation.label_class, geometry, crop)
+                count, assets = cut.get(cut_key, (0, set()))
+                cut[cut_key] = (count + 1, assets | {asset.asset_id})
+                per_shape.setdefault((annotation.label_class, geometry), (0, set()))
+            else:
+                count, assets = per_shape.get((annotation.label_class, geometry), (0, set()))
+                per_shape[(annotation.label_class, geometry)] = (
+                    count + 1,
+                    assets | {asset.asset_id},
+                )
             counts[status] += 1
             touched[status].add(asset.asset_id)
+            if status is ClassExportStatus.DROPPED:
+                unwritten.add(annotation.id)
+
+    augmented_rows = _augmented_rows(manifest, cropping, unwritten)
+    for row in (one for rows in augmented_rows.values() for one in rows):
+        counts[row.status] += row.annotations
+    for status, assets_touched in _augmented_assets(manifest, cropping, unwritten).items():
+        touched[status] |= assets_touched
+    for key in augmented_rows:
+        per_shape.setdefault(key, (0, set()))
 
     left_out: dict[tuple[str, GeometryType], int] = {}
     for asset in unopenable:
@@ -1474,17 +2194,67 @@ def _compatibility(
             f"{exporter.format_name} does not write, counted under dropped_modalities"
         )
 
-    classes = tuple(
-        ClassCompatibility(
-            label_class=name,
-            geometry=geometry,
-            status=status_of(geometry),
-            annotations=count,
-            assets=len(assets),
-            reason=row_reason(name, geometry, count),
-        )
-        for (name, geometry), (count, assets) in per_shape.items()
-    )
+    classes: list[ClassCompatibility] = []
+    for (name, geometry), (count, assets) in per_shape.items():
+        crop_rows = [
+            ClassCompatibility(
+                label_class=name,
+                geometry=geometry,
+                status=crop,
+                annotations=cut_count,
+                assets=len(cut_assets),
+                reason=_crop_reason(cropping, crop, cut_count),
+                cropped_by=None if cropping is None else cropping.strategy,
+            )
+            for crop in (ClassExportStatus.DEGRADED, ClassExportStatus.DROPPED)
+            for cut_count, cut_assets in [cut.get((name, geometry, crop), (0, set()))]
+            if cut_count
+        ]
+        dropped_count, dropped_assets = untracked_rows.get((name, geometry), (0, set()))
+        if dropped_count:
+            crop_rows.insert(
+                0,
+                ClassCompatibility(
+                    label_class=name,
+                    geometry=geometry,
+                    status=ClassExportStatus.DROPPED,
+                    annotations=dropped_count,
+                    assets=len(dropped_assets),
+                    reason=(
+                        f"{exporter.format_name} writes a label only where a track observes "
+                        f"it, and drops it here: no track observes these {dropped_count}"
+                    ),
+                ),
+            )
+        surplus_count, surplus_assets = surplus_rows.get((name, geometry), (0, set()))
+        if surplus_count:
+            crop_rows.insert(
+                0,
+                ClassCompatibility(
+                    label_class=name,
+                    geometry=geometry,
+                    status=ClassExportStatus.DROPPED,
+                    annotations=surplus_count,
+                    assets=len(surplus_assets),
+                    reason=(
+                        f"{exporter.format_name} files a picture under one class, the first "
+                        f"of its tags by name, and drops these {surplus_count} beside it"
+                    ),
+                ),
+            )
+        crop_rows.extend(augmented_rows.get((name, geometry), ()))
+        if count or not crop_rows:
+            classes.append(
+                ClassCompatibility(
+                    label_class=name,
+                    geometry=geometry,
+                    status=status_of(geometry),
+                    annotations=count,
+                    assets=len(assets),
+                    reason=row_reason(name, geometry, count),
+                )
+            )
+        classes.extend(crop_rows)
 
     dropped = counts[ClassExportStatus.DROPPED] + sum(row.annotations for row in dropped_modalities)
     touched[ClassExportStatus.DROPPED] |= {asset.asset_id for asset in unopenable}
@@ -1496,15 +2266,139 @@ def _compatibility(
         # Degraded counts against `compatible` exactly as dropped does: a polygon
         # arriving as a box has lost its shape, and the caller is asked before
         # that happens rather than told after.
-        compatible=dropped == 0 and degraded == 0 and not dropped_modalities,
+        compatible=(
+            dropped == 0 and degraded == 0 and not dropped_modalities and not untagged_assets
+        ),
         format_is_lossy=exporter.lossy,
         excluded_annotations=dropped,
         excluded_assets=len(touched[ClassExportStatus.DROPPED]),
         degraded_annotations=degraded,
         degraded_assets=len(touched[ClassExportStatus.DEGRADED]),
-        classes=classes,
+        classes=tuple(classes),
         dropped_modalities=dropped_modalities,
+        untagged_assets=untagged_assets,
     )
+
+
+_LOSS_ORDER: Final = {
+    ClassExportStatus.SUPPORTED: 0,
+    ClassExportStatus.DEGRADED: 1,
+    ClassExportStatus.DROPPED: 2,
+}
+
+
+def _untracked(manifest: Manifest, exporter: Exporter) -> frozenset[UUID]:
+    """The labels no track observes, when the format writes only observed ones."""
+    if not getattr(exporter, "tracked_only", False):
+        return frozenset()
+    observed = {
+        observation.annotation_id for track in manifest.tracks for observation in track.observations
+    }
+    return frozenset(
+        annotation.id
+        for asset in manifest.assets
+        for annotation in asset.annotations
+        if annotation.id not in observed
+    )
+
+
+def _single_tagged(
+    manifest: Manifest, exporter: Exporter, target: ExportTarget | None
+) -> tuple[frozenset[UUID], int]:
+    """The tags a single-tag format drops beside the one it keeps, and the assets it leaves out."""
+    if not getattr(exporter, "single_tag", False):
+        return frozenset(), 0
+    if _status_of(GeometryType.CLASSIFICATION_TAG, exporter, target) is ClassExportStatus.DROPPED:
+        return frozenset(), len(manifest.assets)
+    surplus: set[UUID] = set()
+    untagged = 0
+    for asset in manifest.assets:
+        kept, dropped = single_tag(asset.annotations)
+        untagged += kept is None
+        surplus.update(one.id for one in dropped)
+    return frozenset(surplus), untagged
+
+
+def _crop_status(cropping: _Cropping | None, annotation_id: UUID) -> ClassExportStatus | None:
+    if cropping is None:
+        return None
+    if annotation_id in cropping.dropped:
+        return ClassExportStatus.DROPPED
+    if annotation_id in cropping.clipped:
+        return ClassExportStatus.DEGRADED
+    return None
+
+
+def _augmented_losses(
+    manifest: Manifest, cropping: _Cropping | None, unwritten: Collection[UUID]
+) -> list[tuple[UUID, str, GeometryType, AugmentLoss]]:
+    if cropping is None or not cropping.augmented:
+        return []
+    where = {
+        annotation.id: (
+            asset.asset_id,
+            annotation.label_class,
+            GeometryType(annotation.geometry.type),
+        )
+        for asset in manifest.assets
+        for annotation in asset.annotations
+    }
+    return [
+        (*where[loss.annotation_id], loss)
+        for loss in cropping.augmented
+        if loss.annotation_id in where and loss.annotation_id not in unwritten
+    ]
+
+
+def _augmented_rows(
+    manifest: Manifest, cropping: _Cropping | None, unwritten: Collection[UUID]
+) -> dict[tuple[str, GeometryType], list[ClassCompatibility]]:
+    """Rows per ``(class, geometry)``: the variant copies each augmentation cut, by status."""
+    tallies: dict[tuple[str, GeometryType, str, ClassExportStatus], tuple[int, set[UUID]]] = {}
+    for asset_id, name, geometry, loss in _augmented_losses(manifest, cropping, unwritten):
+        status = ClassExportStatus.DROPPED if loss.dropped else ClassExportStatus.DEGRADED
+        key = (name, geometry, loss.op.value, status)
+        count, assets = tallies.get(key, (0, set()))
+        tallies[key] = (count + 1, assets | {asset_id})
+    rows: dict[tuple[str, GeometryType], list[ClassCompatibility]] = {}
+    for (name, geometry, op, status), (count, assets) in sorted(
+        tallies.items(),
+        key=lambda item: (item[0][0], item[0][1].value, item[0][2], _LOSS_ORDER[item[0][3]]),
+    ):
+        cut = (
+            "off the canvas"
+            if status is ClassExportStatus.DROPPED
+            else "down to the part on the canvas"
+        )
+        rows.setdefault((name, geometry), []).append(
+            ClassCompatibility(
+                label_class=name,
+                geometry=geometry,
+                status=status,
+                annotations=count,
+                assets=len(assets),
+                reason=f"the {op} augmentation cuts {count} variant copies of these {cut}",
+                augmented_by=op,
+            )
+        )
+    return rows
+
+
+def _augmented_assets(
+    manifest: Manifest, cropping: _Cropping | None, unwritten: Collection[UUID]
+) -> dict[ClassExportStatus, set[UUID]]:
+    touched: dict[ClassExportStatus, set[UUID]] = {}
+    for asset_id, _, _, loss in _augmented_losses(manifest, cropping, unwritten):
+        status = ClassExportStatus.DROPPED if loss.dropped else ClassExportStatus.DEGRADED
+        touched.setdefault(status, set()).add(asset_id)
+    return touched
+
+
+def _crop_reason(cropping: _Cropping | None, status: ClassExportStatus, count: int) -> str:
+    strategy = "cropping" if cropping is None else cropping.strategy
+    if status is ClassExportStatus.DROPPED:
+        return f"the {strategy} resize cuts these {count} off the canvas"
+    return f"the {strategy} resize cuts these {count} down to the part on the canvas"
 
 
 def _openable(manifest: Manifest, exporter: Exporter) -> Manifest:
@@ -1541,22 +2435,17 @@ def _addressed_to(manifest: Manifest, carried: frozenset[GeometryType]) -> Manif
     The classes stay: a class index is the frozen schema's, and a target that
     drops every polygon of a class still has that class in its vocabulary.
     """
-    return manifest.model_copy(
-        update={
-            "assets": tuple(
-                asset.model_copy(
-                    update={
-                        "annotations": tuple(
-                            one
-                            for one in asset.annotations
-                            if GeometryType(one.geometry.type) in carried
-                        )
-                    }
+    assets = tuple(
+        asset.model_copy(
+            update={
+                "annotations": tuple(
+                    one for one in asset.annotations if GeometryType(one.geometry.type) in carried
                 )
-                for asset in manifest.assets
-            )
-        }
+            }
+        )
+        for asset in manifest.assets
     )
+    return manifest_within(manifest, assets)
 
 
 def _status_of(
@@ -1629,6 +2518,8 @@ def _loss_reason(compatibility: ExportCompatibility) -> str:
         parts.append(f"{compatibility.excluded_annotations} annotation(s) would be left out")
     if compatibility.degraded_annotations:
         parts.append(f"{compatibility.degraded_annotations} would be reduced")
+    if compatibility.untagged_assets:
+        parts.append(f"{compatibility.untagged_assets} asset(s) carry no tag and would be left out")
     if not parts:
         parts.append("the format is lossy by declaration")
     return "; ".join(parts)

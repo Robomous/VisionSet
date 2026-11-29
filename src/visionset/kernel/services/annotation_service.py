@@ -78,6 +78,8 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from visionset.kernel.domain import (
+    CONFIRMED_PROGRESS,
+    PROMOTABLE_STATES,
     WRITABLE_PROGRESS,
     Annotation,
     AnnotationJob,
@@ -88,14 +90,20 @@ from visionset.kernel.domain import (
     AssetProgress,
     Batch,
     ClassificationGeometry,
+    GeometryType,
     Source,
     geometry_fits_modality,
     geometry_reference,
     progress_after_annotating,
     require_calibration,
     require_scan_frame,
+    track_geometry_kind,
 )
-from visionset.kernel.domain.geometry import geometry_intersects_asset
+from visionset.kernel.domain.geometry import (
+    MaskGeometry,
+    geometry_intersects_asset,
+    mask_fits_asset,
+)
 from visionset.kernel.domain.schema_validation import validate_schema_annotation
 from visionset.kernel.errors import (
     AnnotationGeometryOutOfBounds,
@@ -107,6 +115,8 @@ from visionset.kernel.errors import (
     DuplicateClassificationTag,
     InvalidAnnotation,
     StaleWrite,
+    TrackClassMismatch,
+    TrackGeometryMismatch,
     VisionSetError,
     WorkspaceCorrupt,
 )
@@ -140,7 +150,7 @@ class AnnotationService:
             AnnotationNotFound: no such annotation in this workspace.
         """
         with self._workspace.unit_of_work() as uow:
-            return self._require_annotation(uow, annotation_id)
+            return self.require_annotation(uow, annotation_id)
 
     def for_asset(self, job_id: UUID, asset_id: UUID) -> list[Annotation]:
         """Every annotation on one asset of a job, in the order they were added.
@@ -190,7 +200,7 @@ class AnnotationService:
             job = self._jobs.require_job(uow, job_id)
             batch = self._jobs.require_open_batch(uow, job)
             self._jobs.hold_open_job(uow, job)
-            schema = self._pinned_schema(batch)
+            schema = self.pinned_schema(batch)
 
             # `job_id` is stamped exactly like `schema_version`, and for the same
             # reason: the service knows which round this is and the caller does
@@ -205,7 +215,7 @@ class AnnotationService:
             reads = _AssetReads(uow)
             for index, annotation in enumerate(proposed):
                 with _blaming(index):
-                    _require_writable(job, annotation.asset_id)
+                    require_writable(job, annotation.asset_id)
                     _validate(annotation, schema)
                     _require_geometry_on_asset(uow, annotation, reads)
                     # Checked inside this transaction and against a set that grows
@@ -217,7 +227,7 @@ class AnnotationService:
             stored = uow.annotations.add_many(proposed)
             _refresh_progress(uow, job, (a.asset_id for a in proposed))
 
-        self._announce(job.id, batch.id, AnnotationOperation.ADD, stored)
+        self.announce(job.id, batch.id, AnnotationOperation.ADD, stored)
         return stored
 
     def enter_unreviewed(
@@ -248,9 +258,11 @@ class AnnotationService:
         nothing" and "reviewed and found empty" are different facts.
 
         ``replacing`` names frames this door itself labeled earlier and
-        nobody has touched since — each must be ``pre_labeled`` and **outside
-        the trunk**, because a label that reached the trunk was confirmed in
-        some batch and no run in another batch may delete it — whose
+        nobody has touched since — each must be ``pre_labeled``, **outside
+        the trunk** and **confirmed in no other batch**, completed or still
+        open, unless every model row on it is this job's own and was written
+        after that confirmation, because a confirmed frame's labels were
+        judged and no run in another batch may delete them — whose
         ``provenance='model'`` rows go in the same transaction as the new
         ones land; an empty ``annotations`` with a non-empty ``replacing`` is
         a run that found nothing any more, and the frame returns to
@@ -265,7 +277,8 @@ class AnnotationService:
                 carries annotations from a skipped-and-restored round, or a
                 frame named in ``replacing`` is not ``pre_labeled`` —
                 somebody has taken it over — or is already in the dataset's
-                trunk, whose labels another batch confirmed.
+                trunk or confirmed in another batch, whose labels a person
+                judged there.
             AnnotationNotFromModel: an annotation does not carry model provenance.
             InvalidAnnotation: an annotation does not satisfy the pinned version.
             CalibrationMissing: a 3D label names an asset with no calibration,
@@ -279,7 +292,7 @@ class AnnotationService:
             job = self._jobs.require_job(uow, job_id)
             batch = self._jobs.require_open_batch(uow, job)
             self._jobs.hold_open_job(uow, job)
-            schema = self._pinned_schema(batch)
+            schema = self.pinned_schema(batch)
 
             superseded = tuple(dict.fromkeys(replacing))
             for asset_id in superseded:
@@ -287,6 +300,9 @@ class AnnotationService:
             if superseded:
                 dataset = ProjectService(self._workspace).require_dataset(uow, batch.project_id)
                 _require_outside_trunk(superseded, member_asset_ids_of(uow, dataset))
+                _require_unconfirmed(
+                    superseded, confirmed_elsewhere(uow, job, batch.id, superseded)
+                )
             outgoing = [
                 stored
                 for asset_id in superseded
@@ -318,9 +334,9 @@ class AnnotationService:
             )
 
         if stored or not outgoing:
-            self._announce(job.id, batch.id, AnnotationOperation.ADD, stored)
+            self.announce(job.id, batch.id, AnnotationOperation.ADD, stored)
         else:
-            self._announce(job.id, batch.id, AnnotationOperation.DELETE, outgoing)
+            self.announce(job.id, batch.id, AnnotationOperation.DELETE, outgoing)
         return stored
 
     def add_imported(self, batch_id: UUID, annotations: Sequence[Annotation]) -> list[Annotation]:
@@ -423,7 +439,12 @@ class AnnotationService:
             AssetNotInJob: a stored annotation sits on an asset outside this job.
             AssetNotWritable: an asset's progress says its labeling is over.
             InvalidAnnotation: a replacement does not satisfy the pinned version,
-                or claims a ``provenance`` other than the stored one.
+                or claims a ``provenance`` other than the stored one, or gives an
+                annotation a track observes a geometry no track follows.
+            TrackClassMismatch: a replacement changes the class of an annotation
+                a track observes to one other than the track's.
+            TrackGeometryMismatch: a replacement changes the geometry type of an
+                annotation a track observes to one its other observations lack.
             CalibrationMissing: a 3D label names an asset with no calibration,
                 neither its own nor its source's.
             CalibrationResolutionMismatch: a 3D label names an asset whose
@@ -434,53 +455,85 @@ class AnnotationService:
             job = self._jobs.require_job(uow, job_id)
             batch = self._jobs.require_open_batch(uow, job)
             self._jobs.hold_open_job(uow, job)
-            schema = self._pinned_schema(batch)
+            stored = self.update_in(uow, job, batch, annotations)
 
-            replacements = []
-            reads = _AssetReads(uow)
-            for index, annotation in enumerate(annotations):
-                with _blaming(index):
-                    current = self._require_annotation(uow, annotation.id)
-                    _require_writable(job, current.asset_id)
-                    _require_same_provenance(current, annotation)
-                    # `job_id` is stamped with the job doing the replacing, not
-                    # carried over from `current` the way `asset_id` is — and the
-                    # two go opposite ways on purpose. `asset_id` answers *what
-                    # this label is on*, which an edit must not silently move.
-                    # `job_id` answers *which round produced the label as it now
-                    # stands*, and a replacement is a thing this round produced.
-                    # Preserving the original would make the field mean "first
-                    # written in", which is a different fact and the less useful
-                    # one: it goes stale the moment a correction round edits.
-                    # Who made a label is a fact about the stored row, so an edit
-                    # keeps it: a box a person moved is still a model's box.
-                    replacement = annotation.model_copy(
-                        update={
-                            "asset_id": current.asset_id,
-                            "schema_version": schema.version,
-                            "job_id": job.id,
-                            "provenance": current.provenance,
-                            "model_ref": current.model_ref,
-                            "confidence": current.confidence,
-                        }
-                    )
-                    _validate(replacement, schema)
-                    _require_geometry_on_asset(uow, replacement, reads)
-                replacements.append(replacement)
+        self.announce(job.id, batch.id, AnnotationOperation.UPDATE, stored)
+        return stored
 
-            # After the loop, because an update may *move* a tag: the row being
-            # replaced is one of the ones already stored, so it has to leave the
-            # set before the replacement is judged against it.
-            moved = {a.id for a in replacements}
-            tagged = _tags_already_on(uow, {a.asset_id for a in replacements}, ignoring=moved)
-            for index, replacement in enumerate(replacements):
-                with _blaming(index):
-                    _require_untagged(tagged, replacement)
+    def update_in(
+        self,
+        uow: UnitOfWork,
+        job: AnnotationJob,
+        batch: Batch,
+        annotations: Sequence[Annotation],
+    ) -> list[Annotation]:
+        """:meth:`update` inside a caller's transaction.
 
-            stored = [uow.annotations.update(annotation) for annotation in replacements]
-            _refresh_progress(uow, job, (a.asset_id for a in replacements))
+        The caller has passed the batch gate and holds the job open, and
+        announces the write once its transaction commits.
 
-        self._announce(job.id, batch.id, AnnotationOperation.UPDATE, stored)
+        Raises:
+            AnnotationNotFound: an id is not stored in this workspace.
+            AssetNotInJob: a stored annotation sits on an asset outside this job.
+            AssetNotWritable: an asset's progress says its labeling is over.
+            InvalidAnnotation: a replacement does not satisfy the pinned version,
+                or claims a ``provenance`` other than the stored one, or gives an
+                annotation a track observes a geometry no track follows.
+            TrackClassMismatch: a replacement changes the class of an annotation
+                a track observes to one other than the track's.
+            TrackGeometryMismatch: a replacement changes the geometry type of an
+                annotation a track observes to one its other observations lack.
+            CalibrationMissing: a 3D label names an asset with no calibration,
+                neither its own nor its source's.
+            CalibrationResolutionMismatch: a 3D label names an asset whose
+                calibration was measured at another size.
+            WorkspaceCorrupt: the open batch has no pinned schema version.
+        """
+        schema = self.pinned_schema(batch)
+        replacements = []
+        reads = _AssetReads(uow)
+        for index, annotation in enumerate(annotations):
+            with _blaming(index):
+                current = self.require_annotation(uow, annotation.id)
+                require_writable(job, current.asset_id)
+                _require_same_provenance(current, annotation)
+                _require_track_class(uow, current, annotation)
+                # `job_id` is stamped with the job doing the replacing, not
+                # carried over from `current` the way `asset_id` is — and the
+                # two go opposite ways on purpose. `asset_id` answers *what
+                # this label is on*, which an edit must not silently move.
+                # `job_id` answers *which round produced the label as it now
+                # stands*, and a replacement is a thing this round produced.
+                # Preserving the original would make the field mean "first
+                # written in", which is a different fact and the less useful
+                # one: it goes stale the moment a correction round edits.
+                # Who made a label is a fact about the stored row, so an edit
+                # keeps it: a box a person moved is still a model's box.
+                replacement = annotation.model_copy(
+                    update={
+                        "asset_id": current.asset_id,
+                        "schema_version": schema.version,
+                        "job_id": job.id,
+                        "provenance": current.provenance,
+                        "model_ref": current.model_ref,
+                        "confidence": current.confidence,
+                    }
+                )
+                _validate(replacement, schema)
+                _require_geometry_on_asset(uow, replacement, reads)
+            replacements.append(replacement)
+
+        # After the loop, because an update may *move* a tag: the row being
+        # replaced is one of the ones already stored, so it has to leave the
+        # set before the replacement is judged against it.
+        moved = {a.id for a in replacements}
+        tagged = _tags_already_on(uow, {a.asset_id for a in replacements}, ignoring=moved)
+        for index, replacement in enumerate(replacements):
+            with _blaming(index):
+                _require_untagged(tagged, replacement)
+
+        stored = [uow.annotations.update(annotation) for annotation in replacements]
+        _refresh_progress(uow, job, (a.asset_id for a in replacements))
         return stored
 
     def delete(self, job_id: UUID, annotation_ids: Sequence[UUID]) -> int:
@@ -509,37 +562,52 @@ class AnnotationService:
             job = self._jobs.require_job(uow, job_id)
             batch = self._jobs.require_open_batch(uow, job)
             self._jobs.hold_open_job(uow, job)
+            doomed = self.delete_in(uow, job, annotation_ids)
 
-            # No schema is read: removing a label never has to satisfy a
-            # contract, and a version that has since been narrowed must not stop
-            # somebody deleting the annotations that narrowing would orphan.
-            #
-            # ``first_seen`` is ``dict.fromkeys`` with the caller's own position
-            # kept alongside each id, so a refusal blames the argument the
-            # caller wrote rather than its offset in the deduplicated list —
-            # which for ``[a, a, b]`` are two different numbers.
-            first_seen: dict[UUID, int] = {}
-            for index, annotation_id in enumerate(annotation_ids):
-                first_seen.setdefault(annotation_id, index)
-
-            doomed = []
-            for annotation_id, index in first_seen.items():
-                with _blaming(index):
-                    doomed.append(self._require_annotation(uow, annotation_id))
-            for annotation, index in zip(doomed, first_seen.values(), strict=True):
-                with _blaming(index):
-                    _require_writable(job, annotation.asset_id)
-
-            for annotation in doomed:
-                uow.annotations.delete(annotation.id)
-            _refresh_progress(uow, job, (a.asset_id for a in doomed))
-
-        self._announce(job.id, batch.id, AnnotationOperation.DELETE, doomed)
+        self.announce(job.id, batch.id, AnnotationOperation.DELETE, doomed)
         return len(doomed)
+
+    def delete_in(
+        self, uow: UnitOfWork, job: AnnotationJob, annotation_ids: Sequence[UUID]
+    ) -> list[Annotation]:
+        """:meth:`delete` inside a caller's transaction, answering the distinct annotations removed.
+
+        The caller has passed the batch gate and holds the job open, and
+        announces the write once its transaction commits.
+
+        Raises:
+            AnnotationNotFound: an id is not stored in this workspace.
+            AssetNotInJob: an annotation sits on an asset outside this job.
+            AssetNotWritable: an asset's progress says its labeling is over.
+        """
+        # No schema is read: removing a label never has to satisfy a
+        # contract, and a version that has since been narrowed must not stop
+        # somebody deleting the annotations that narrowing would orphan.
+        #
+        # ``first_seen`` is ``dict.fromkeys`` with the caller's own position
+        # kept alongside each id, so a refusal blames the argument the
+        # caller wrote rather than its offset in the deduplicated list —
+        # which for ``[a, a, b]`` are two different numbers.
+        first_seen: dict[UUID, int] = {}
+        for index, annotation_id in enumerate(annotation_ids):
+            first_seen.setdefault(annotation_id, index)
+
+        doomed = []
+        for annotation_id, index in first_seen.items():
+            with _blaming(index):
+                doomed.append(self.require_annotation(uow, annotation_id))
+        for annotation, index in zip(doomed, first_seen.values(), strict=True):
+            with _blaming(index):
+                require_writable(job, annotation.asset_id)
+
+        for annotation in doomed:
+            uow.annotations.delete(annotation.id)
+        _refresh_progress(uow, job, (a.asset_id for a in doomed))
+        return doomed
 
     # --- announcing --------------------------------------------------------
 
-    def _announce(
+    def announce(
         self,
         job_id: UUID,
         batch_id: UUID,
@@ -572,7 +640,7 @@ class AnnotationService:
 
     # --- lookups shared by the operations above ----------------------------
 
-    def _pinned_schema(self, batch: Batch) -> AnnotationSchema:
+    def pinned_schema(self, batch: Batch) -> AnnotationSchema:
         """The version this batch's work is judged against.
 
         A nested read, which is why every caller does it before its first write:
@@ -592,7 +660,7 @@ class AnnotationService:
             )
         return self._schemas.get(batch.project_id, batch.schema_version)
 
-    def _require_annotation(self, uow: UnitOfWork, annotation_id: UUID) -> Annotation:
+    def require_annotation(self, uow: UnitOfWork, annotation_id: UUID) -> Annotation:
         """The annotation, checked through its asset's project.
 
         An annotation in another workspace reads as missing rather than as
@@ -653,7 +721,7 @@ def _require_asset_in_job(job: AnnotationJob, asset_id: UUID) -> None:
         )
 
 
-def _require_writable(job: AnnotationJob, asset_id: UUID) -> None:
+def require_writable(job: AnnotationJob, asset_id: UUID) -> None:
     """Refuse an asset whose progress says its labeling is over.
 
     The membership check first, because "this job does not carry that asset" is
@@ -741,6 +809,14 @@ def _require_geometry_on_asset(
             require_calibration(asset, source)
         else:
             require_scan_frame(asset, source)
+    if isinstance(annotation.geometry, MaskGeometry) and not mask_fits_asset(
+        annotation.geometry, width=asset.width, height=asset.height
+    ):
+        height, width = annotation.geometry.size
+        raise AnnotationGeometryOutOfBounds(
+            f"a {height} by {width} mask cannot label asset {asset.id}, whose pixel frame is "
+            f"{asset.height} by {asset.width}; a mask's size is its asset's [height, width]"
+        )
     if not geometry_intersects_asset(annotation.geometry, width=asset.width, height=asset.height):
         raise AnnotationGeometryOutOfBounds(
             f"a {annotation.geometry.type.value} annotation on asset {asset.id} has no overlap "
@@ -755,6 +831,83 @@ def _require_same_provenance(current: Annotation, replacement: Annotation) -> No
             f"annotation {current.id} is {current.provenance!r} and an edit cannot make it "
             f"{replacement.provenance!r}; who made a label is kept, so send the stored provenance"
         )
+
+
+def _require_track_class(uow: UnitOfWork, current: Annotation, replacement: Annotation) -> None:
+    """Refuse an edit that would take an observed annotation off its track's class or geometry."""
+    observation = uow.observation_of(current.id)
+    if observation is None:
+        return
+    track = uow.tracks.get(observation.track_id)
+    if track is not None and track.label_class != replacement.label_class:
+        raise TrackClassMismatch(
+            f"annotation {current.id} is observed by track {track.id}, which is "
+            f"{track.label_class!r}; change the track's class to change it"
+        )
+    require_trackable(uow, replacement)
+    if track_geometry_kind(replacement.geometry.type) is not track_geometry_kind(
+        current.geometry.type
+    ):
+        require_track_geometry(
+            uow, observation.track_id, replacement.geometry.type, besides=current.id
+        )
+
+
+def require_trackable(uow: UnitOfWork, annotation: Annotation) -> None:
+    """Refuse an annotation a track may not observe.
+
+    A track follows a 2D label on an image and a ``cuboid_3d`` on a scan.
+
+    Raises:
+        InvalidAnnotation: the annotation is a 3D label on an image, or a scan
+            label other than a cuboid.
+    """
+    asset = uow.assets.get(annotation.asset_id)
+    if asset is None:
+        raise WorkspaceCorrupt(
+            f"annotation {annotation.id} names asset {annotation.asset_id}, which does not exist"
+        )
+    if asset.modality == "point_cloud":
+        if annotation.geometry.type is not GeometryType.CUBOID_3D:
+            raise InvalidAnnotation(
+                f"annotation {annotation.id} is a {annotation.geometry.type.value} on a scan, "
+                f"and a track follows a scan's cuboid_3d labels only"
+            )
+    elif geometry_reference(annotation.geometry, modality=asset.modality) is not None:
+        raise InvalidAnnotation(
+            f"annotation {annotation.id} is a {annotation.geometry.type.value}, and a "
+            f"track follows an image's 2D labels only"
+        )
+
+
+def require_track_geometry(
+    uow: UnitOfWork, track_id: UUID, geometry: GeometryType, *, besides: UUID | None = None
+) -> None:
+    """Refuse a geometry kind the track's other observations do not have.
+
+    Every observation of one track has one geometry kind, its type with a
+    rotated box counted as a box, so the first one other than ``besides``
+    answers for all of them. A track that mixed kinds before the rule keeps
+    them; only a write that adds an observation or changes one's kind is judged.
+
+    Raises:
+        TrackGeometryMismatch: the track observes another geometry type.
+    """
+    for observation in uow.track_observations.list(track_id):
+        if observation.annotation_id == besides:
+            continue
+        observed = uow.annotations.get(observation.annotation_id)
+        if observed is None:
+            raise WorkspaceCorrupt(
+                f"track {track_id} observes annotation {observation.annotation_id}, "
+                f"which does not exist"
+            )
+        if track_geometry_kind(observed.geometry.type) is not track_geometry_kind(geometry):
+            raise TrackGeometryMismatch(
+                f"track {track_id} follows {observed.geometry.type.value} labels, and this "
+                f"one is a {geometry.value}; a track never mixes geometry types"
+            )
+        return
 
 
 def _require_model_made(annotation: Annotation) -> None:
@@ -804,7 +957,7 @@ def _require_held_only_here(
 def _require_untouched(uow: UnitOfWork, job: AnnotationJob, asset_id: UUID) -> None:
     """Refuse an asset somebody has already worked, without erasing what they did.
 
-    The membership check first, on ``_require_writable``'s reasoning: "this job
+    The membership check first, on ``require_writable``'s reasoning: "this job
     does not carry that asset" is the more basic complaint.
 
     Progress alone does not prove untouched: ``annotated -> skipped ->
@@ -861,6 +1014,56 @@ def _require_outside_trunk(asset_ids: Iterable[UUID], trunk: frozenset[UUID]) ->
             raise AssetNotWritable(
                 f"asset {asset_id} is already in the dataset, so its labels were confirmed in "
                 f"a completed batch; a model's labels only replace labels nobody has judged"
+            )
+
+
+def confirmed_elsewhere(
+    uow: UnitOfWork, job: AnnotationJob, batch_id: UUID, asset_ids: Collection[UUID]
+) -> frozenset[UUID]:
+    """Those of ``asset_ids`` a confirmation in another batch protects from ``job``.
+
+    A confirmation is another batch's job holding the frame at a
+    ``CONFIRMED_PROGRESS`` state that a person put it in — its move is stamped —
+    or that its batch's completion settled (#1211). A state seeded at approval
+    and never moved in a batch still open is nobody's confirmation.
+
+    It protects unless ``job`` provably wrote the frame after it. ``job``'s
+    stamp is its last write there, and every model label on the frame dates from
+    that write or later, since a write lands only on an empty frame or replaces
+    every model label. A stamped confirmation older than it judged other labels.
+    An unstamped one was seeded at approval or predates the stamp, so it is not
+    a person's judgment of anything this job wrote. A tie, or a ``job`` with no
+    stamp, protects.
+    """
+    held = uow.progress_held(asset_ids, progress=CONFIRMED_PROGRESS, outside_batch=batch_id)
+    confirmations: dict[UUID, list[datetime | None]] = {}
+    for each in held:
+        if each.touched_at is not None or each.batch_state in PROMOTABLE_STATES:
+            confirmations.setdefault(each.asset_id, []).append(each.touched_at)
+    return frozenset(
+        asset_id
+        for asset_id, stamps in confirmations.items()
+        if not _written_after(uow.asset_touched(job.id, asset_id), stamps)
+    )
+
+
+def _written_after(written: datetime | None, confirmations: Iterable[datetime | None]) -> bool:
+    return written is not None and all(
+        confirmed is None or confirmed < written for confirmed in confirmations
+    )
+
+
+def _require_unconfirmed(asset_ids: Iterable[UUID], confirmed: frozenset[UUID]) -> None:
+    """Refuse to supersede labels another batch confirmed, open, completed or promoted.
+
+    ``_require_outside_trunk`` closes the case after promotion; this closes it
+    from the moment of confirmation on.
+    """
+    for asset_id in asset_ids:
+        if asset_id in confirmed:
+            raise AssetNotWritable(
+                f"asset {asset_id} was confirmed in another batch (annotated, under review or "
+                f"accepted there); a model's labels only replace labels nobody has judged"
             )
 
 

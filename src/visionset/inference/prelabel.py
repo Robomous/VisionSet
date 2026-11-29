@@ -33,7 +33,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Final
+from typing import Final, Protocol
 from uuid import UUID
 
 from pydantic import JsonValue
@@ -56,6 +56,7 @@ from visionset.kernel.domain import (
     GeometryType,
     LabelClass,
     ModelCapability,
+    PredictedRegion,
     PredictionRequest,
     PredictionTarget,
     ServedFamily,
@@ -87,6 +88,7 @@ from visionset.kernel.services import (
     SchemaService,
     WorkspaceService,
 )
+from visionset.kernel.services.annotation_service import confirmed_elsewhere
 from visionset.kernel.services.dataset_service import member_asset_ids_of
 
 DEFAULT_MINIMUM_CONFIDENCE: Final = 0.35
@@ -129,6 +131,10 @@ class PreLabelOutcome:
     #: Model labels a replacing run superseded — rows that went so this run's
     #: could land. Zero for a run that was not asked to replace.
     annotations_replaced: int = 0
+    #: ``pre_labeled`` frames a replacing run passed over because their labels
+    #: were confirmed in another batch, open or completed, or are in the dataset. Not counted
+    #: in ``assets_considered``. Zero for a run that was not asked to replace.
+    assets_protected: int = 0
 
 
 def unsupported_prompt_message(connection_name: str) -> str:
@@ -149,6 +155,7 @@ def shapes_prose(produces: frozenset[GeometryType]) -> str:
     """``a box``, ``a polygon``, ``a box or a polygon`` — the shapes, for a sentence."""
     names = {
         GeometryType.BBOX: "a box",
+        GeometryType.OBB: "a rotated box",
         GeometryType.POLYGON: "a polygon",
         GeometryType.POLYLINE: "a polyline",
         GeometryType.MASK: "a mask",
@@ -506,9 +513,10 @@ def pre_label(
     still ``pre_labeled`` — labels a model wrote and nobody has judged — and
     supersedes those labels with this run's answer, one frame per transaction.
     A frame anyone edited, confirmed or skipped in this batch is never touched,
-    flagged or not. A frame the model now finds nothing on loses its stale
-    labels and reads untouched again; ``PreLabelOutcome.annotations_replaced`` says how many
-    labels went.
+    flagged or not, and neither is one in the dataset or confirmed in another
+    batch (``PreLabelOutcome.assets_protected``). A frame the model now finds
+    nothing on loses its stale labels and reads untouched again;
+    ``PreLabelOutcome.annotations_replaced`` says how many labels went.
 
     ``geometries`` narrows what the run writes to those of the shapes the model
     declares: a region in any other shape is discarded and counted, and a class
@@ -557,14 +565,18 @@ def pre_label(
     if on_plan is not None:
         on_plan(plan)
     phrases = plan.asked
-    class_by_answer = _class_by_answer(phrases)
+    classes = class_by_answer({phrase: phrase for phrase in phrases})
     admits = {
         label_class.name: frozenset(label_class.geometries) & produces
         for label_class in schema.classes
     }
 
-    targets = _targets(
-        workspace, job, project_id=batch.project_id, replace_model_labels=replace_model_labels
+    targets, protected = _targets(
+        workspace,
+        job,
+        batch_id=batch.id,
+        project_id=batch.project_id,
+        replace_model_labels=replace_model_labels,
     )
     total = len(targets)
     annotations_service = AnnotationService(workspace)
@@ -586,6 +598,7 @@ def pre_label(
                 regions_discarded=discarded,
                 regions_out_of_bounds=out_of_bounds,
                 annotations_replaced=replaced,
+                assets_protected=protected,
             )
 
         asset = ingest.asset(batch.project_id, asset_id)
@@ -615,7 +628,7 @@ def pre_label(
                 answer,
                 asset_id=asset_id,
                 schema_version=schema.version,
-                class_by_answer=class_by_answer,
+                class_by_answer=classes,
                 admits=admits,
             )
             discarded += dropped
@@ -669,6 +682,7 @@ def pre_label(
         regions_discarded=discarded,
         regions_out_of_bounds=out_of_bounds,
         annotations_replaced=replaced,
+        assets_protected=protected,
     )
 
 
@@ -693,11 +707,22 @@ def outcome_result(
         "regions_discarded": outcome.regions_discarded,
         "regions_out_of_bounds": outcome.regions_out_of_bounds,
         "annotations_replaced": outcome.annotations_replaced,
+        "assets_protected": outcome.assets_protected,
     }
 
 
 INLINE_WORKER: Final = "inline"
 """The ``worker`` an inline run's row names: no dispatcher claimed it."""
+
+
+class RecordedRunObserver(Protocol):
+    """Told when an inline run's row is written and when it is settled. Never raises."""
+
+    def recorded(self, row: BackgroundJob) -> None: ...
+
+    def settled(
+        self, row: BackgroundJob, outcome: BackgroundJobOutcome, error: BaseException | None
+    ) -> None: ...
 
 
 def pre_label_recorded(
@@ -712,6 +737,7 @@ def pre_label_recorded(
     on_progress: Callable[[int, int], None] | None = None,
     should_stop: Callable[[], bool] | None = None,
     pool: ProviderPool | None = None,
+    observer: RecordedRunObserver | None = None,
 ) -> PreLabelOutcome:
     """:func:`pre_label`, run in this process and written down as a job row.
 
@@ -730,6 +756,10 @@ def pre_label_recorded(
 
     A cancel request on the row — ``POST /jobs/{id}/cancel`` from a server on the
     same workspace — stops the run at its next asset, as it would a queued one.
+
+    ``observer`` hears of the row once it is written and again once it is
+    settled, with the receipt the row was given — which is how a surface tracks
+    an inline run without a second reading of what it came to.
     """
     store = workspace.metadata_store
     row: list[BackgroundJob] = []
@@ -759,6 +789,8 @@ def pre_label_recorded(
             )
         row.append(created)
         reporter.append(SqliteProgressReporter(store, created.id))
+        if observer is not None:
+            observer.recorded(created)
         if on_plan is not None:
             on_plan(plan)
 
@@ -773,10 +805,14 @@ def pre_label_recorded(
             should_stop is not None and should_stop()
         )
 
-    def settle(outcome: BackgroundJobOutcome) -> None:
-        # A row that will not take its receipt must not cost the run its result.
-        with suppress(VisionSetError):
-            workspace.job_queue.finish(row[0].id, outcome)
+    def settle(outcome: BackgroundJobOutcome, error: BaseException | None = None) -> None:
+        try:
+            # A row that will not take its receipt must not cost the run its result.
+            with suppress(VisionSetError):
+                workspace.job_queue.finish(row[0].id, outcome)
+        finally:
+            if observer is not None:
+                observer.settled(row[0], outcome, error)
 
     try:
         outcome = pre_label(
@@ -800,7 +836,8 @@ def pre_label_recorded(
                     error_code=error_code(exc),
                     processed=reporter[0].reported_processed,
                     total=reporter[0].reported_total,
-                )
+                ),
+                exc,
             )
         raise
     if row:
@@ -845,6 +882,7 @@ def _pre_label_one(
     on_plan: Callable[[Batch, int, PreLabelPlan], None] | None,
     on_progress: Callable[[Batch, int, int], None] | None,
     pool: ProviderPool | None,
+    observer: RecordedRunObserver | None,
 ) -> PreLabeledJob:
     plans: list[PreLabelPlan] = []
 
@@ -866,6 +904,7 @@ def _pre_label_one(
         on_plan=record,
         on_progress=progress,
         pool=pool,
+        observer=observer,
     )
     return PreLabeledJob(batch, job_id, outcome, plans[0])
 
@@ -881,6 +920,7 @@ def pre_label_selection(
     on_plan: Callable[[Batch, int, PreLabelPlan], None] | None = None,
     on_progress: Callable[[Batch, int, int], None] | None = None,
     pool: ProviderPool | None = None,
+    observer: RecordedRunObserver | None = None,
 ) -> list[PreLabeledJob]:
     """Run every open job of every selected batch, in order, one after another.
 
@@ -907,6 +947,7 @@ def pre_label_selection(
                     on_plan=on_plan,
                     on_progress=on_progress,
                     pool=pool,
+                    observer=observer,
                 )
             )
     return ran
@@ -916,10 +957,12 @@ def _targets(
     workspace: WorkspaceService,
     job: AnnotationJob,
     *,
+    batch_id: UUID,
     project_id: UUID,
     replace_model_labels: bool,
-) -> tuple[tuple[UUID, bool], ...]:
-    """Every ``(asset, replacing)`` this run will reach, in a stable order.
+) -> tuple[tuple[tuple[UUID, bool], ...], int]:
+    """Every ``(asset, replacing)`` this run will reach, in a stable order, and
+    how many ``pre_labeled`` frames it passes over as confirmed.
 
     Read off the job's own progress rather than off its batch's membership: a
     batch of any size is partitioned into several jobs, and only the one asked
@@ -936,12 +979,15 @@ def _targets(
     and is marked so: it goes through the door's replacing path, which is the
     only path that may remove what an earlier run wrote.
 
-    **A replacing target is never in the trunk.** A batch cut over an
-    already-promoted asset opens it ``pre_labeled`` — every label on it is a
-    model's, whoever confirmed it — so progress cannot tell an unjudged guess
-    from a confirmed box. A trunk member's labels were judged in a completed
-    batch, and replacing them would delete that work; such an asset is passed
-    over silently, as ``enter_unreviewed`` would refuse it.
+    **A replacing target is never in the trunk, nor confirmed in another
+    batch**, completed or still open. A batch cut over such an asset opens it
+    ``pre_labeled`` — every label on it is a model's, whoever confirmed it — so
+    this job's progress cannot tell an unjudged guess from a box a person in
+    another batch confirmed. Replacing them would delete that work; such an
+    asset is passed over, as ``enter_unreviewed`` would refuse it, and counted
+    as protected. Labels this job's own earlier run wrote there stay
+    replaceable only if they came after that confirmation
+    (:func:`confirmed_elsewhere`).
     """
     candidates = [
         (asset_id, progress is AssetProgress.PRE_LABELED)
@@ -950,26 +996,58 @@ def _targets(
         or (replace_model_labels and progress is AssetProgress.PRE_LABELED)
     ]
     with workspace.unit_of_work() as uow:
-        trunk = (
+        replacing_ids = [asset_id for asset_id, replacing in candidates if replacing]
+        protected = (
             member_asset_ids_of(uow, ProjectService(workspace).require_dataset(uow, project_id))
-            if replace_model_labels
-            else frozenset[UUID]()
+            .intersection(replacing_ids)
+            .union(confirmed_elsewhere(uow, job, batch_id, replacing_ids))
         )
-        return tuple(
+        targets = tuple(
             (asset_id, replacing)
             for asset_id, replacing in candidates
-            if (asset_id not in trunk if replacing else not uow.annotations.list(asset_id))
+            if (asset_id not in protected if replacing else not uow.annotations.list(asset_id))
         )
+        return targets, len(protected)
 
 
-def _class_by_answer(phrases: Sequence[str]) -> dict[str, str]:
-    """The casefolded form of each phrase asked for, to the schema's own spelling.
+def class_by_answer(phrases: Mapping[str, str]) -> dict[str, str]:
+    """The casefolded form of each phrase asked for, to the class it was asked for.
 
     ``prompt_text`` casefolds every phrase into the prompt, so the answer arrives
     casefolded too; this is the one place both sides are compared, and it maps
-    the match back to what a person actually named the class.
+    the match back to what a person actually named the class. Keyed by phrase,
+    because a run asks each class under its own name while an interactive
+    detection may ask one class under a phrase somebody typed.
     """
-    return {phrase.casefold(): phrase for phrase in phrases}
+    return {phrase.casefold(): label_class for phrase, label_class in phrases.items()}
+
+
+class RegionDrop(OpenVocabulary):
+    """Why a region a model answered with cannot be written as any class asked for."""
+
+    #: The label names no phrase that was asked for.
+    UNMAPPED_LABEL = "unmapped_label"
+    #: The matched class does not admit the region's shape, or the model never declared it.
+    INCOMPATIBLE_GEOMETRY = "incompatible_geometry"
+
+
+def mapped_class(
+    region: PredictedRegion,
+    *,
+    classes: Mapping[str, str],
+    admits: Mapping[str, frozenset[GeometryType]],
+) -> str | RegionDrop:
+    """The class a region is written as, or why it is dropped. Never widened or relabeled.
+
+    ``classes`` is :func:`class_by_answer`'s mapping; ``admits`` is each class's
+    geometries narrowed to what the model produces.
+    """
+    label_class = classes.get(region.label.casefold())
+    if label_class is None:
+        return RegionDrop.UNMAPPED_LABEL
+    if region.geometry.type not in admits.get(label_class, frozenset()):
+        return RegionDrop.INCOMPATIBLE_GEOMETRY
+    return label_class
 
 
 def _annotations_from(
@@ -1004,11 +1082,8 @@ def _annotations_from(
     annotations = []
     discarded = 0
     for region in answer.regions:
-        label_class = class_by_answer.get(region.label.casefold())
-        if label_class is None:
-            discarded += 1
-            continue
-        if region.geometry.type not in admits[label_class]:
+        label_class = mapped_class(region, classes=class_by_answer, admits=admits)
+        if isinstance(label_class, RegionDrop):
             discarded += 1
             continue
         annotations.append(

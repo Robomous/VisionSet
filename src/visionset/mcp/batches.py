@@ -61,6 +61,7 @@ from visionset.inference import (
     select_pre_labelable,
     served_for,
 )
+from visionset.jobs.inline import Surface, pre_label_observer
 from visionset.kernel.domain import (
     AssetProgress,
     AssetSort,
@@ -126,6 +127,7 @@ class PreLabelOutcomeReport(TypedDict):
     assets_labeled: int
     annotations_written: int
     annotations_replaced: int
+    assets_protected: int
     model_ref: str | None
     assets_skipped: int
     regions_discarded: int
@@ -425,6 +427,7 @@ def _pre_label_outcome(outcome: PreLabelOutcome, plan: PreLabelPlan) -> PreLabel
         "assets_labeled": outcome.assets_labeled,
         "annotations_written": outcome.annotations_written,
         "annotations_replaced": outcome.annotations_replaced,
+        "assets_protected": outcome.assets_protected,
         "model_ref": outcome.model_ref,
         "assets_skipped": outcome.assets_skipped,
         "regions_discarded": outcome.regions_discarded,
@@ -455,9 +458,9 @@ def pre_label_batch(
                 "Also rewrite the model labels on frames still `pre_labeled` — labels a "
                 "model wrote and nobody has edited, confirmed or skipped — superseding them "
                 "with this run's answer. Frames anyone touched in this batch, and frames "
-                "already in the dataset, are never "
-                "affected. This "
-                "cannot be undone; read `get_batch`'s `progress.pre_labeled` first."
+                "another batch confirmed or already in the dataset, are never affected "
+                "(`assets_protected` counts them). This cannot be undone; read "
+                "`get_batch`'s `progress.pre_labeled` first."
             )
         ),
     ] = False,
@@ -492,6 +495,7 @@ def pre_label_batch(
         items: list[JobPreLabelOutcome] = []
         jobs = open_jobs_of(workspace, batch_uuid)
         counted = PreLabelProgress(report, len(jobs))
+        observer = pre_label_observer(Surface.MCP)
         for job in jobs:
             outcome = pre_label_recorded(
                 workspace,
@@ -502,6 +506,7 @@ def pre_label_batch(
                 geometries=geometry_selection(geometries),
                 on_plan=counted.planned,
                 on_progress=counted.asset_done,
+                observer=observer,
             )
             items.append({"job_id": str(job.id), **_pre_label_outcome(outcome, counted.plans[-1])})
         counted.finish()
@@ -576,6 +581,7 @@ def pre_label_project(
             geometries=geometry_selection(geometries),
             on_plan=lambda _batch, _index, plan: counted.planned(plan),
             on_progress=lambda _batch, done, total: counted.asset_done(done, total),
+            observer=pre_label_observer(Surface.MCP),
         )
         counted.finish()
         items: list[ProjectBatchPreLabelOutcome] = [
@@ -793,6 +799,7 @@ def list_batch_assets(
                 progress=one.progress,
                 batch_state=batch.state,
                 summary=one.summary,
+                observed=one.observed,
             )
             for one in placed
         ]

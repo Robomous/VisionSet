@@ -119,6 +119,8 @@ def _summary(run: ImportRun) -> None:
         f"{run.annotations_written} label(s) into approved batch {run.batch_id} "
         f"(schema version {run.schema_version})."
     )
+    if run.source_ids:
+        note(f"Wrote {len(run.source_ids)} sequence(s) and {run.tracks_written} track(s).")
     if run.losses:
         dropped = ", ".join(sorted({loss.kind.value for loss in run.losses}))
         note(f"Dropped with consent: {dropped}.")
@@ -135,7 +137,7 @@ def _report(plan: ImportPlan, consent: ImportConsent, *, json_out: bool) -> None
     )
     if plan.dataset.frame is None:
         items = f"{len(plan.images)} image(s)"
-        labels = sum(len(image.labels) for image in plan.images)
+        labels = sum(len(image.labels) for image in (*plan.images, *plan.repeats))
     else:
         items = f"{len(plan.scans)} scan(s) in the {plan.dataset.frame.value} frame"
         labels = sum(len(scan.labels) for scan in plan.scans)
@@ -144,6 +146,8 @@ def _report(plan: ImportPlan, consent: ImportConsent, *, json_out: bool) -> None
         f"{plan.new_assets} new asset(s), {plan.new_annotations} new label(s), "
         f"{plan.annotations_already_present} already present."
     )
+    if plan.sequences:
+        note(f"{plan.sequences} sequence(s) and {plan.tracks} track(s) to write.")
     if plan.creates_schema:
         note(f"Schema version 1 would be created from {len(plan.dataset.classes)} class(es).")
     for conflict in plan.conflicts:

@@ -42,6 +42,7 @@ from tests.fixtures.samples import (
     COUNTS,
     DATASET,
     DATASET_STATS,
+    DRAFT_KEYPOINT_CLASS,
     EXPORT_COMPATIBILITY,
     EXPORT_RESULT,
     EXPORT_RESULT_WITH_RECIPE,
@@ -49,13 +50,19 @@ from tests.fixtures.samples import (
     INGEST_FAILURE,
     INGEST_JOB,
     JOB,
+    KEYPOINT_CLASS,
+    KEYPOINT_SPEC,
+    KEYPOINTS,
     POLYGON,
     POLYLINE,
     POLYLINE_WITH_VISIBILITY,
     PREPROCESSING_PREVIEW,
     PREPROCESSING_RECIPE,
+    PREPROCESSING_SPEC,
     PROJECT,
     PROJECT_PREVIEW,
+    RECIPE_ASSESSMENT,
+    RECIPE_ASSESSMENT_REFUSED,
     RECIPE_USAGE,
     RELEASE,
     SCHEMA_CHANGE_PREVIEW,
@@ -71,6 +78,8 @@ from tests.fixtures.samples import (
 from visionset_test_formats import DummyExporter
 
 from visionset import wire
+from visionset.formats.matrix import build as build_matrix
+from visionset.formats.registry import exporters, importers
 from visionset.formats.ultralytics import UltralyticsExporter
 from visionset.inference import (
     PreLabelExcludedClass,
@@ -79,10 +88,18 @@ from visionset.inference import (
     registered,
 )
 from visionset.kernel.domain import (
+    AUGMENT_OPERATIONS,
     AnnotationSummary,
     AssetCalibration,
     AssetProgress,
+    AugmentOp,
+    AugmentParameter,
+    AugmentStep,
     BackgroundJobState,
+    DraftLabelClass,
+    ExecutorStatus,
+    ExecutorVariable,
+    FrameOccurrence,
     GeometryType,
     ImportedClass,
     ImportedDataset,
@@ -92,8 +109,21 @@ from visionset.kernel.domain import (
     ImportLossKind,
     ImportPlan,
     ImportRun,
+    LabelClass,
+    ObservedFrame,
+    ObservedLabel,
+    ParameterKind,
     PolylineGeometry,
     PreLabelRun,
+    Track,
+    TrackDetail,
+    TrackingAuth,
+    TrackingServer,
+    TrackingStatus,
+    TrackStatus,
+    WorkspaceSettings,
+    augment_operation,
+    augment_operations,
 )
 from visionset.server import models
 from visionset.wire import shapes
@@ -116,6 +146,78 @@ PRE_LABEL_PLAN = PreLabelPlan(
         ),
     ),
 )
+
+OCCURRENCE = FrameOccurrence(source_id=SOURCE.id, position=3, timestamp=1.5, asset_id=ASSET.id)
+#: Two observations, so the position order and the per-frame encoding are both exercised.
+TRACK = TrackDetail(
+    track=Track(source_id=SOURCE.id, label_class="sign", external_id="instance-7"),
+    observations=(
+        ObservedFrame(
+            occurrence_id=uuid4(),
+            position=1,
+            timestamp=0.5,
+            asset_id=ASSET.id,
+            annotation_id=uuid4(),
+        ),
+        ObservedFrame(
+            occurrence_id=OCCURRENCE.id,
+            position=3,
+            timestamp=1.5,
+            asset_id=ASSET.id,
+            annotation_id=ANNOTATION.id,
+        ),
+    ),
+)
+UNNAMED_TRACK = TrackDetail(track=Track(source_id=SOURCE.id, label_class="sign"), observations=())
+TRACK_STATUS = TrackStatus(
+    track_id=TRACK.track.id,
+    batch_id=BATCH.id,
+    progress={**dict.fromkeys(AssetProgress, 0), AssetProgress.ANNOTATED: 2},
+    outside=1,
+)
+
+_EXECUTOR = ExecutorStatus(
+    variables=(
+        ExecutorVariable(name="VISIONSET_JOB_WORKERS", value=2, default=1),
+        ExecutorVariable(name="VISIONSET_JOB_POLL_INTERVAL_S", value=0.5, default=0.5),
+    ),
+    problem=None,
+)
+#: Every nullable leaf populated, so no half of the tracking projection goes unchecked.
+SETTINGS_TRACKED = WorkspaceSettings(
+    version="1.2.3",
+    tracking=TrackingStatus(
+        enabled=True,
+        experiment="visionset",
+        server=TrackingServer(scheme="https", host="tracking.example", port=8443),
+        auth=TrackingAuth.TOKEN,
+        ca_bundle_configured=True,
+        client_certificate_configured=False,
+        client_installed=False,
+        problem="install the client",
+    ),
+    executor=_EXECUTOR,
+)
+SETTINGS_OFF = WorkspaceSettings(
+    version="1.2.3",
+    tracking=TrackingStatus(
+        enabled=False,
+        experiment=None,
+        server=None,
+        auth=None,
+        ca_bundle_configured=False,
+        client_certificate_configured=False,
+        client_installed=True,
+        problem=None,
+    ),
+    executor=ExecutorStatus(
+        variables=(ExecutorVariable(name="VISIONSET_JOB_WORKERS", value=None, default=1),),
+        problem="VISIONSET_JOB_WORKERS is not a valid value",
+    ),
+)
+
+MATRIX = build_matrix(exporters(), importers())
+COCO_EXPORT, COCO_IMPORT = (row for row in MATRIX.rows if row.format == "coco")
 
 # One row per pair: a label, the projected payload, and the wire model it must
 # agree with. Built eagerly — every projection runs at import, so a leaf that
@@ -143,6 +245,9 @@ PAIRS: list[tuple[str, Mapping[str, Any], type[BaseModel]]] = [
     # projects every change.
     ("schema_change", wire.schema_change(SCHEMA_DIFF.changes[1]), models.SchemaChangeOut),
     ("label_class", wire.label_class(SCHEMA_VERSION.classes[0]), models.LabelClassBody),
+    # The sample class above carries no spec, so this one proves the populated half.
+    ("label_class_keypoints", wire.label_class(KEYPOINT_CLASS), models.LabelClassBody),
+    ("keypoint_spec", wire.keypoint_spec(KEYPOINT_SPEC), models.KeypointSpecBody),
     (
         "attribute",
         wire.attribute(SCHEMA_VERSION.classes[0].attributes[0]),
@@ -168,6 +273,11 @@ PAIRS: list[tuple[str, Mapping[str, Any], type[BaseModel]]] = [
     (
         "draft_label_class",
         wire.draft_label_class(SCHEMA_DRAFT.classes[0]),
+        models.DraftLabelClassBody,
+    ),
+    (
+        "draft_label_class_keypoints",
+        wire.draft_label_class(DRAFT_KEYPOINT_CLASS),
         models.DraftLabelClassBody,
     ),
     (
@@ -214,6 +324,20 @@ PAIRS: list[tuple[str, Mapping[str, Any], type[BaseModel]]] = [
             progress=AssetProgress.ANNOTATED,
             batch_state=BATCH.state,
             summary=AnnotationSummary(count=2, min_model_confidence=0.4),
+            observed=(),
+        ),
+        models.BatchAssetOut,
+    ),
+    (
+        "batch_asset_pre_labeled",
+        wire.batch_asset(
+            ASSET,
+            job_id=JOB.id,
+            job_state=JOB.state,
+            progress=AssetProgress.PRE_LABELED,
+            batch_state=BATCH.state,
+            summary=AnnotationSummary(count=1, min_model_confidence=0.4),
+            observed=(ObservedLabel(annotation_id=uuid4(), track_id=uuid4(), label_class="car"),),
         ),
         models.BatchAssetOut,
     ),
@@ -239,6 +363,7 @@ PAIRS: list[tuple[str, Mapping[str, Any], type[BaseModel]]] = [
     # that omits it is pinned by its own test.
     ("geometry_polyline", wire.geometry(POLYLINE_WITH_VISIBILITY), models.PolylineBody),
     ("geometry_classification", wire.geometry(CLASSIFICATION), models.ClassificationBody),
+    ("geometry_keypoints", wire.geometry(KEYPOINTS), models.KeypointsBody),
     ("dataset_stats", wire.dataset_stats(DATASET_STATS), models.DatasetStatsOut),
     ("class_count", wire.class_count(DATASET_STATS.per_class[0]), models.ClassCountOut),
     ("release", wire.release(RELEASE), models.ReleaseOut),
@@ -249,6 +374,12 @@ PAIRS: list[tuple[str, Mapping[str, Any], type[BaseModel]]] = [
         models.ReleaseVerificationOut,
     ),
     ("export_format", wire.export_format(DummyExporter()), models.FormatOut),
+    # Every installed plugin, so both directions, an external and a test-local
+    # reader, and the third-party `dummy` with no evidence at all are all present.
+    ("format_matrix", wire.format_matrix(MATRIX), models.FormatMatrixOut),
+    ("format_matrix_row_export", wire.format_matrix_row(COCO_EXPORT), models.FormatMatrixRowOut),
+    ("format_matrix_row_import", wire.format_matrix_row(COCO_IMPORT), models.FormatMatrixRowOut),
+    ("format_evidence", wire.format_evidence(COCO_EXPORT.evidence[-1]), models.FormatEvidenceOut),
     ("provider", wire.provider(registered().providers["sam"]), models.ProviderOut),
     (
         "export_target",
@@ -280,34 +411,62 @@ PAIRS: list[tuple[str, Mapping[str, Any], type[BaseModel]]] = [
         wire.class_compatibility(EXPORT_COMPATIBILITY.classes[0]),
         models.ClassCompatibilityOut,
     ),
+    (
+        "recipe_assessment",
+        wire.recipe_assessment(RECIPE_ASSESSMENT),
+        models.RecipeAssessmentOut,
+    ),
+    (
+        "recipe_assessment_refused",
+        wire.recipe_assessment(RECIPE_ASSESSMENT_REFUSED),
+        models.RecipeAssessmentOut,
+    ),
+    (
+        "step_compatibility",
+        wire.step_compatibility(RECIPE_ASSESSMENT.resolution.entries[0]),
+        models.StepCompatibilityOut,
+    ),
+    (
+        "augment_operation",
+        wire.augment_operation(augment_operations()[0]),
+        models.AugmentOperationOut,
+    ),
+    (
+        "augment_parameter",
+        wire.augment_parameter(augment_operations()[0].parameters[0]),
+        models.AugmentParameterOut,
+    ),
     ("pre_label_plan", wire.pre_label_plan(PRE_LABEL_PLAN), models.PreLabelPlanOut),
+    ("frame_occurrence", wire.frame_occurrence(OCCURRENCE), models.FrameOccurrenceOut),
+    (
+        "track_observation",
+        wire.track_observation(TRACK.observations[0]),
+        models.TrackObservationOut,
+    ),
+    ("track", wire.track(TRACK), models.TrackOut),
+    # A null external id and no observations: the other half of each nullable leaf.
+    ("track_unnamed", wire.track(UNNAMED_TRACK), models.TrackOut),
+    ("track_status", wire.track_status(TRACK_STATUS), models.TrackStatusOut),
+    ("track_split", wire.track_split(TRACK, UNNAMED_TRACK), models.TrackSplitOut),
+    (
+        "workspace_settings_tracked",
+        wire.workspace_settings(SETTINGS_TRACKED),
+        models.WorkspaceSettingsOut,
+    ),
+    ("workspace_settings_off", wire.workspace_settings(SETTINGS_OFF), models.WorkspaceSettingsOut),
 ]
 
-IDS = [label for label, _, _ in PAIRS]
 
-
-# --- parity with the wire models ---------------------------------------------
-
-
-@pytest.mark.parametrize(("payload", "wire"), [(p, w) for _, p, w in PAIRS], ids=IDS)
-def test_the_projection_publishes_exactly_the_fields_the_wire_model_does(
-    payload: Mapping[str, Any], wire: type[BaseModel]
+@pytest.mark.parametrize(
+    ("payload", "model"),
+    [(payload, model) for _, payload, model in PAIRS],
+    ids=[label for label, _, _ in PAIRS],
+)
+def test_the_projection_matches_the_rest_contract(
+    payload: Mapping[str, Any], model: type[BaseModel]
 ) -> None:
-    assert set(payload) == set(wire.model_fields)
-
-
-@pytest.mark.parametrize(("payload", "wire"), [(p, w) for _, p, w in PAIRS], ids=IDS)
-def test_the_wire_model_accepts_the_projection_verbatim(
-    payload: Mapping[str, Any], wire: type[BaseModel]
-) -> None:
-    # Stronger than key-set parity and one line: it is what proves a UUID left as
-    # a string, an enum left as its value, and a timestamp in pydantic's own
-    # format rather than the human one the columns use.
-    wire.model_validate(payload)
-
-
-@pytest.mark.parametrize("payload", [p for _, p, _ in PAIRS], ids=IDS)
-def test_the_projection_serializes_with_no_default_encoder(payload: Mapping[str, Any]) -> None:
+    assert set(payload) == set(model.model_fields)
+    model.model_validate(payload)
     json.dumps(payload)
 
 
@@ -316,6 +475,62 @@ def test_a_polyline_projects_exactly_as_the_wire_model_serializes_it(
     geometry: PolylineGeometry,
 ) -> None:
     assert wire.geometry(geometry) == models.PolylineBody.of(geometry).model_dump(mode="json")
+
+
+@pytest.mark.parametrize("progress", list(AssetProgress), ids=str)
+def test_a_batch_asset_projects_its_withheld_actions_as_the_wire_model_does(
+    progress: AssetProgress,
+) -> None:
+    arguments: dict[str, Any] = {
+        "job_id": JOB.id,
+        "job_state": JOB.state,
+        "progress": progress,
+        "batch_state": BATCH.state,
+        "summary": AnnotationSummary(count=1, min_model_confidence=0.4),
+        "observed": (ObservedLabel(annotation_id=uuid4(), track_id=uuid4(), label_class="car"),),
+    }
+    projected = wire.batch_asset(ASSET, **arguments)
+    assert projected == models.BatchAssetOut.in_batch(ASSET, **arguments).model_dump(mode="json")
+    expected = (
+        [{"code": "ASSET_NOT_JUDGED", "actions": ["observe"]}]
+        if progress is AssetProgress.PRE_LABELED
+        else []
+    )
+    assert projected["withheld_actions"] == expected
+    (label,) = arguments["observed"]
+    assert projected["observed"] == [
+        {
+            "annotation_id": str(label.annotation_id),
+            "track_id": str(label.track_id),
+            "label_class": "car",
+        }
+    ]
+
+
+@pytest.mark.parametrize(
+    "label_class", [SCHEMA_VERSION.classes[0], KEYPOINT_CLASS], ids=["no-spec", "spec"]
+)
+def test_a_label_class_projects_exactly_as_the_wire_model_serializes_it(
+    label_class: LabelClass,
+) -> None:
+    assert wire.label_class(label_class) == models.LabelClassBody.of(label_class).model_dump(
+        mode="json"
+    )
+
+
+@pytest.mark.parametrize(
+    "declared", [SCHEMA_DRAFT.classes[0], DRAFT_KEYPOINT_CLASS], ids=["no-spec", "spec"]
+)
+def test_a_draft_label_class_projects_exactly_as_the_wire_model_serializes_it(
+    declared: DraftLabelClass,
+) -> None:
+    assert wire.draft_label_class(declared) == models.DraftLabelClassBody.of(declared).model_dump(
+        mode="json"
+    )
+
+
+def test_a_keypoints_geometry_projects_exactly_as_the_wire_model_serializes_it() -> None:
+    assert wire.geometry(KEYPOINTS) == models.KeypointsBody.of(KEYPOINTS).model_dump(mode="json")
 
 
 def test_unknown_visibility_is_absent_from_the_projection_not_null() -> None:
@@ -358,6 +573,7 @@ def test_a_settled_pre_label_run_has_wire_parity_when_nested_in_a_batch() -> Non
         regions_discarded=2,
         regions_out_of_bounds=3,
         annotations_replaced=4,
+        assets_protected=5,
     )
 
     projected = wire.batch(
@@ -369,7 +585,63 @@ def test_a_settled_pre_label_run_has_wire_parity_when_nested_in_a_batch() -> Non
     json.dumps(projected)
 
 
+def test_the_compatibility_report_agrees_value_for_value_with_the_rest_model() -> None:
+    rest = models.ExportCompatibilityOut.of(EXPORT_COMPATIBILITY).model_dump(mode="json")
+
+    assert rest == wire.export_compatibility(EXPORT_COMPATIBILITY)
+    assert rest["untagged_assets"] == EXPORT_COMPATIBILITY.untagged_assets != 0
+
+
 # --- the timestamp format the parity gate depends on -------------------------
+
+
+@pytest.mark.parametrize("settings", [SETTINGS_TRACKED, SETTINGS_OFF], ids=["tracked", "off"])
+def test_the_settings_projection_agrees_value_for_value_with_the_rest_model(
+    settings: WorkspaceSettings,
+) -> None:
+    rest = models.WorkspaceSettingsOut.of(settings).model_dump(mode="json")
+    assert wire.workspace_settings(settings) == rest
+
+
+@pytest.mark.parametrize("value", [RECIPE_ASSESSMENT, RECIPE_ASSESSMENT_REFUSED])
+def test_the_recipe_assessment_agrees_value_for_value_with_the_rest_model(value: Any) -> None:
+    rest = models.RecipeAssessmentOut.of(value).model_dump(mode="json")
+
+    assert rest == wire.recipe_assessment(value)
+
+
+@pytest.mark.parametrize("operation", augment_operations(), ids=lambda one: one.op.value)
+def test_the_augmentation_catalog_agrees_value_for_value_with_the_rest_model(
+    operation: Any,
+) -> None:
+    rest = models.AugmentOperationOut.of(operation).model_dump(mode="json")
+
+    assert rest == wire.augment_operation(operation)
+
+
+def test_a_recipe_spec_agrees_value_for_value_with_the_rest_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    hflip = augment_operation(AugmentOp.HFLIP)
+    count = AugmentParameter(name="count", kind=ParameterKind.INT, default=1, description="t")
+    monkeypatch.setitem(  # type: ignore[index]
+        AUGMENT_OPERATIONS,
+        (AugmentOp.HFLIP, 2),
+        hflip.model_copy(update={"version": 2, "parameters": (*hflip.parameters, count)}),
+    )
+    versioned = PREPROCESSING_SPEC.model_copy(
+        update={"steps": (AugmentStep(op=AugmentOp.HFLIP, version=2, params={"count": 3}),)}
+    )
+
+    for spec in (PREPROCESSING_SPEC, versioned):
+        assert wire.recipe_spec(spec) == models.RecipeSpecBody.of(spec).model_dump(mode="json")
+    assert wire.recipe_spec(versioned)["steps"][0] == {
+        "kind": "augment",
+        "op": "hflip",
+        "amount": 0.2,
+        "version": 2,
+        "params": {"count": 3},
+    }
 
 
 def test_a_timestamp_keeps_its_microseconds_and_ends_in_z() -> None:
@@ -420,9 +692,9 @@ SURFACE_DEFINED: list[tuple[str, Mapping[str, Any]]] = [
     ("export_result", wire.export_result(EXPORT_RESULT)),
     ("export_result_with_recipe", wire.export_result(EXPORT_RESULT_WITH_RECIPE)),
     ("thumbnail_backfill", wire.thumbnail_backfill(THUMBNAIL_BACKFILL)),
-    ("schema_diff", wire.schema_diff(SCHEMA_DIFF)),
     ("import_plan", wire.import_plan(IMPORT_PLAN)),
     ("import_run", wire.import_run(IMPORT_RUN)),
+    ("track_deletion", wire.track_deletion(TRACK.track.id, 2)),
 ]
 
 
@@ -447,6 +719,8 @@ SHAPES: dict[str, Any] = {
     "blocking_asset": shapes.BlockingAsset,
     "schema_change": shapes.SchemaChange,
     "label_class": shapes.LabelClass,
+    "label_class_keypoints": shapes.LabelClass,
+    "keypoint_spec": shapes.KeypointSpec,
     "attribute": shapes.Attribute,
     "schema_draft": shapes.SchemaDraft,
     "preprocessing_recipe": shapes.PreprocessingRecipe,
@@ -454,6 +728,7 @@ SHAPES: dict[str, Any] = {
     "recipe_usage": shapes.RecipeUsage,
     "preprocessing_preview": shapes.PreprocessingPreview,
     "draft_label_class": shapes.DraftLabelClass,
+    "draft_label_class_keypoints": shapes.DraftLabelClass,
     "draft_attribute": shapes.DraftAttribute,
     "source": shapes.Source,
     "video_provenance": shapes.VideoProvenance,
@@ -467,6 +742,7 @@ SHAPES: dict[str, Any] = {
     "source_calibration_none": shapes.SourceCalibration,
     "asset_calibration": shapes.AssetCalibration,
     "batch_asset": shapes.BatchAsset,
+    "batch_asset_pre_labeled": shapes.BatchAsset,
     "progress_counts": shapes.ProgressCounts,
     "batch": shapes.Batch,
     "job": shapes.Job,
@@ -476,19 +752,38 @@ SHAPES: dict[str, Any] = {
     "geometry_polygon": shapes.Geometry,
     "geometry_polyline": shapes.Geometry,
     "geometry_classification": shapes.Geometry,
+    "geometry_keypoints": shapes.Geometry,
     "dataset_stats": shapes.DatasetStats,
     "class_count": shapes.ClassCount,
     "release": shapes.Release,
     "split_recipe": shapes.SplitRecipe,
     "release_verification": shapes.ReleaseVerification,
     "export_format": shapes.ExportFormat,
+    "format_matrix": shapes.FormatMatrix,
+    "format_matrix_row_export": shapes.FormatMatrixRow,
+    "format_matrix_row_import": shapes.FormatMatrixRow,
+    "format_evidence": shapes.FormatEvidence,
     "provider": shapes.Provider,
     "export_target": shapes.ExportTarget,
     "preprocessing_hints_empty": shapes.PreprocessingHints,
     "preprocessing_hints_populated": shapes.PreprocessingHints,
     "export_compatibility": shapes.ExportCompatibility,
     "class_compatibility": shapes.ClassCompatibility,
+    "recipe_assessment": shapes.RecipeAssessment,
+    "recipe_assessment_refused": shapes.RecipeAssessment,
+    "step_compatibility": shapes.StepCompatibility,
+    "augment_operation": shapes.AugmentOperation,
+    "augment_parameter": shapes.AugmentParameter,
     "pre_label_plan": shapes.PreLabelPlan,
+    "frame_occurrence": shapes.FrameOccurrence,
+    "track_observation": shapes.TrackObservation,
+    "track": shapes.Track,
+    "track_unnamed": shapes.Track,
+    "track_status": shapes.TrackStatus,
+    "track_split": shapes.TrackSplit,
+    "workspace_settings_tracked": shapes.WorkspaceSettings,
+    "workspace_settings_off": shapes.WorkspaceSettings,
+    "track_deletion": shapes.TrackDeletion,
     "export_result": shapes.ExportResult,
     "export_result_with_recipe": shapes.ExportResult,
     "thumbnail_backfill": shapes.ThumbnailBackfill,

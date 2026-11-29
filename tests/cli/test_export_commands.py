@@ -30,9 +30,11 @@ from tests.cli._flow import (
 )
 from typer.testing import CliRunner
 
+from visionset import wire
 from visionset.cli.main import app
 from visionset.formats import registry
 from visionset.formats._targets import self_target
+from visionset.formats.matrix import format_matrix
 from visionset.kernel.domain import (
     Annotation,
     BboxGeometry,
@@ -105,212 +107,74 @@ def lossy(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 # --- format list -------------------------------------------------------------
 
 
-def test_format_list_names_the_installed_exporters() -> None:
-    # No ``--workspace``: this command opens nothing, so ``_flow.ok`` (which
-    # always appends the flag) cannot be used and the runner is called directly.
-    result = CliRunner().invoke(app, ["format", "list"])
-    assert result.exit_code == 0, result.output
-    rows = result.stdout.splitlines()
-    assert rows[0].split() == ["NAME", "LOSSY"]
-    # Sorted by name, so `bdd100k-lane` leads and `yolov5-yaml` closes. Five of
-    # the thirteen are the lane family, and every one of them is lossy — a lane file has
-    # fields for a lane and none for an annotation's attributes or confidence.
-    assert [row.split() for row in rows[1:]] == [
-        ["bdd100k-lane", "yes"],
-        ["classification", "yes"],
-        ["coco", "no"],
-        ["culane", "yes"],
-        ["curvelanes", "yes"],
-        ["darknet", "yes"],
-        ["dummy", "no"],
-        ["kitti", "yes"],
-        ["openlane-2d", "yes"],
-        ["tusimple", "yes"],
-        ["ultralytics", "yes"],
-        ["voc", "yes"],
-        ["yolov5-yaml", "yes"],
-    ]
-
-
-def test_format_list_needs_no_workspace_at_all(
+def test_format_list_prints_the_installed_exporters_without_a_workspace(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Plugins are a fact about the process, not about any dataset — and you ask
-    # what is available *before* choosing a ``--format``.
     monkeypatch.chdir(tmp_path)
     result = CliRunner().invoke(app, ["format", "list"])
     assert result.exit_code == 0, result.output
-    assert "dummy" in result.stdout
+    header, *rows = result.stdout.splitlines()
+    assert header.split() == ["NAME", "LOSSY"]
+    assert [row.split() for row in rows] == [
+        [name, "yes" if plugin.lossy else "no"]
+        for name, plugin in sorted(registry.exporters().items())
+    ]
 
 
 def test_format_list_json_is_the_envelope() -> None:
     result = CliRunner().invoke(app, ["format", "list", "--json"])
     assert result.exit_code == 0, result.output
-    # A format declares its capabilities, so the row carries what it can
-    # express as well as whether it loses anything. `dummy` writes nothing, so it
-    # claims everything — declaring less would make the report describe a loss
-    # that never happens.
-    assert json.loads(result.stdout)["items"] == [
-        # The lane family. All five lossy; only `tusimple` reduces the geometry,
-        # because its file *is* the X where a lane crosses each of a fixed set of
-        # rows — vertices in, samples out.
-        {
-            "name": "bdd100k-lane",
-            "lossy": True,
-            "geometries": ["polyline"],
-            "degraded_geometries": [],
-            "modalities": ["image"],
-            "targets": ["bdd100k-lane"],
-        },
-        {
-            # The one format whose content is tags: a box has a location it
-            # cannot record, so nothing is reduced and everything else is
-            # dropped.
-            "name": "classification",
-            "lossy": True,
-            "geometries": ["classification_tag"],
-            "degraded_geometries": [],
-            "modalities": ["image"],
-            "targets": ["classification"],
-        },
-        {
-            # Lossless: boxes and polygons are native, and everything COCO
-            # has no field for rides in a `visionset` object per annotation.
-            "name": "coco",
-            "lossy": False,
-            "geometries": ["bbox", "polygon"],
-            "degraded_geometries": [],
-            "modalities": ["image"],
-            "targets": ["coco"],
-        },
-        {
-            "name": "culane",
-            "lossy": True,
-            "geometries": ["polyline"],
-            "degraded_geometries": [],
-            "modalities": ["image"],
-            "targets": ["culane"],
-        },
-        {
-            "name": "curvelanes",
-            "lossy": True,
-            "geometries": ["polyline"],
-            "degraded_geometries": [],
-            "modalities": ["image"],
-            "targets": ["curvelanes"],
-        },
-        {
-            "name": "darknet",
-            "lossy": True,
-            "geometries": ["bbox"],
-            "degraded_geometries": ["polygon"],
-            "modalities": ["image"],
-            "targets": ["yolov4"],
-        },
-        {
-            "name": "dummy",
-            "lossy": False,
-            "geometries": [
-                "bbox",
-                "classification_tag",
-                "cuboid_3d",
-                "keypoints",
-                "mask",
-                "polygon",
-                "polyline",
-                "polyline_3d",
-            ],
-            "degraded_geometries": [],
-            "modalities": ["image", "point_cloud", "video"],
-            "targets": ["dummy"],
-        },
-        {
-            "name": "kitti",
-            "lossy": True,
-            "geometries": ["cuboid_3d"],
-            "degraded_geometries": [],
-            "modalities": ["point_cloud"],
-            "targets": ["kitti"],
-        },
-        {
-            "name": "openlane-2d",
-            "lossy": True,
-            "geometries": ["polyline"],
-            "degraded_geometries": [],
-            "modalities": ["image"],
-            "targets": ["openlane-2d"],
-        },
-        {
-            # The one lane format that does not write the vertices it was given.
-            "name": "tusimple",
-            "lossy": True,
-            "geometries": [],
-            "degraded_geometries": ["polyline"],
-            "modalities": ["image"],
-            "targets": ["tusimple"],
-        },
-        {
-            # Lossy because a label row is a class index and coordinates:
-            # attributes, confidence and provenance never survive, whatever a
-            # release happens to hold. Boxes, polygons and tags each arrive
-            # intact in the layout the release selects.
-            "name": "ultralytics",
-            "lossy": True,
-            "geometries": ["bbox", "classification_tag", "polygon"],
-            "degraded_geometries": [],
-            "modalities": ["image"],
-            "targets": [
-                "yolo11",
-                "yolo12",
-                "yolo26",
-                "yolov10",
-                "yolov3",
-                "yolov5",
-                "yolov6",
-                "yolov8",
-                "yolov9",
-            ],
-        },
-        {
-            # Lossy for a different reason: a VOC `<object>` has a fixed set
-            # of children its consumers index by tag name, so there is nowhere
-            # to put an attribute or a confidence.
-            "name": "voc",
-            "lossy": True,
-            "geometries": ["bbox"],
-            "degraded_geometries": ["polygon"],
-            "modalities": ["image"],
-            "targets": ["voc"],
-        },
-        {
-            # Detection only, so a polygon is reduced to its box.
-            "name": "yolov5-yaml",
-            "lossy": True,
-            "geometries": ["bbox"],
-            "degraded_geometries": ["polygon"],
-            "modalities": ["image"],
-            "targets": ["yolov7"],
-        },
+    # test_release_tools.py pins the actual catalog values for the shared projection.
+    expected = [wire.export_format(plugin) for _, plugin in sorted(registry.exporters().items())]
+    assert json.loads(result.stdout) == {"items": expected, "total": len(expected)}
+
+
+# --- format matrix -----------------------------------------------------------
+
+
+def test_format_matrix_needs_no_workspace_and_lists_each_direction(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    result = CliRunner().invoke(app, ["format", "matrix"])
+    assert result.exit_code == 0, result.output
+    header, *rows = result.stdout.splitlines()
+    assert header.split() == [
+        "FORMAT",
+        "DIRECTION",
+        "GEOMETRIES",
+        "DEGRADED",
+        "LOSSY",
+        "STATUS",
+        "EVIDENCE",
     ]
+    cells = {tuple(row.split()[:2]): row.split()[2:] for row in rows}
+    assert cells[("coco", "export")] == [
+        "bbox,keypoints,mask,polygon",
+        "-",
+        "no",
+        "validated",
+        "fixture,independent_reader,round_trip",
+    ]
+    assert cells[("nuscenes", "import")] == ["cuboid_3d", "-", "-", "validated", "fixture"]
+    assert cells[("dummy", "export")][-2:] == ["no_recorded_evidence", "-"]
+    assert ("tusimple", "import") not in cells
+
+
+def test_format_matrix_json_is_the_wire_projection() -> None:
+    result = CliRunner().invoke(app, ["format", "matrix", "--json"])
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout) == wire.format_matrix(format_matrix())
 
 
 # --- export ------------------------------------------------------------------
 
 
-def test_export_writes_into_the_directory_it_was_given(root: Path, tmp_path: Path) -> None:
-    name = published_release(root, tmp_path)
-    out = tmp_path / "out"
-    document = payload(
-        root, "export", "-p", name, "--release", "v1.0", "--format", "dummy", "--out", str(out)
-    )
-    assert document["directory"] == str(out)
-    assert out.is_dir()
-
-
-def test_the_dummy_exporter_reports_zero_files_and_that_is_correct(
+def test_export_uses_the_requested_directory_and_reports_no_payload_files(
     root: Path, tmp_path: Path
 ) -> None:
     name = published_release(root, tmp_path)
+    out = tmp_path / "out"
     document = payload(
         root,
         "export",
@@ -321,8 +185,10 @@ def test_the_dummy_exporter_reports_zero_files_and_that_is_correct(
         "--format",
         "dummy",
         "--out",
-        str(tmp_path / "out"),
+        str(out),
     )
+    assert document["directory"] == str(out)
+    assert out.is_dir()
     # Still zero, and the compatibility report is why that takes work: it is
     # written into the directory too, so it is excluded from the walk on both
     # sides — not counted when it is written, and skipped when an earlier run
@@ -330,7 +196,7 @@ def test_the_dummy_exporter_reports_zero_files_and_that_is_correct(
     assert document["file_count"] == 0
     assert document["total_bytes"] == 0
     assert document["format"] == "dummy"
-    assert document["directory"] == str(tmp_path / "out")
+    assert document["directory"] == str(out)
     # And the report rides on the result, for the caller that never sees the bytes.
     assert document["compatibility"]["compatible"] is True
     assert document["compatibility"]["excluded_annotations"] == 0
@@ -538,6 +404,30 @@ def test_the_excluded_classes_are_named_on_stderr_so_stdout_stays_the_path(
     assert (out / EXPORT_REPORT_FILENAME).is_file()
 
 
+def test_the_untagged_assets_a_single_tag_format_left_out_are_counted_on_stderr(
+    root: Path, tmp_path: Path
+) -> None:
+    name, out = _labeled_release(root, tmp_path)
+
+    result = run(
+        root,
+        "export",
+        "-p",
+        name,
+        "--release",
+        "v1.0",
+        "--format",
+        "classification-dir",
+        "--out",
+        str(out),
+        "--allow-lossy",
+    )
+
+    assert result.exit_code == 0, result.output
+    assert result.stdout.strip() == str(out)
+    assert "Left out by classification-dir: 6 asset(s)" in result.stderr
+
+
 # --- export --check ----------------------------------------------------------
 #
 # Without it, the report `ReleaseService.check_export` computes reaches REST and
@@ -666,6 +556,27 @@ def test_check_prints_the_table_on_stdout_and_the_prose_on_stderr(
     assert "would drop" in result.stderr
     assert "would drop" not in result.stdout
     assert "--allow-lossy" in result.stderr
+
+
+def test_check_counts_the_untagged_assets_a_single_tag_format_would_leave_out(
+    root: Path, tmp_path: Path
+) -> None:
+    name, _ = _labeled_release(root, tmp_path)
+
+    result = run(
+        root,
+        "export",
+        "-p",
+        name,
+        "--release",
+        "v1.0",
+        "--format",
+        "classification-dir",
+        "--check",
+    )
+
+    assert result.exit_code == 1, result.output
+    assert "would leave out 6 asset(s) that carry no classification tag" in result.stderr
 
 
 def test_the_refusal_names_the_flag_a_person_types(
@@ -861,7 +772,7 @@ def test_target_list_json_is_the_catalog_the_other_surfaces_publish() -> None:
         "family": "ultralytics-yolo",
         "format": "ultralytics",
         "tasks": ["classify", "detect", "obb", "pose", "segment"],
-        "geometries": ["bbox", "classification_tag", "polygon"],
+        "geometries": ["bbox", "classification_tag", "keypoints", "polygon"],
         "hints": {
             "recommended_size": [640, 640],
             "recommended_strategy": "letterbox",

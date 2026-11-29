@@ -291,11 +291,11 @@ class AssetRow(Base):
     uri: Mapped[str] = mapped_column(String, nullable=False)
     width: Mapped[int | None] = mapped_column(Integer, nullable=True)
     height: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    # ``asset`` is the table a migration can only ever *alter*: four tables carry
+    # ``asset`` is the table a migration can only ever *alter*: five tables carry
     # ``ON DELETE CASCADE`` keys into it (``batch_asset``, ``annotation``,
-    # ``dataset_member``, ``annotation_job_asset``), and under
-    # ``PRAGMA foreign_keys = ON`` a ``DROP TABLE`` runs an implicit ``DELETE``
-    # that takes all four silently. So a column added here arrives by ``ALTER``,
+    # ``dataset_member``, ``annotation_job_asset``, ``frame_occurrence``), and
+    # under ``PRAGMA foreign_keys = ON`` a ``DROP TABLE`` runs an implicit
+    # ``DELETE`` that takes all five silently. So a column added here arrives by ``ALTER``,
     # goes last, and cannot carry a foreign key — the seven below are in that
     # position already, and ``source_id`` says what the last part costs.
     #: The decoded format, never the filename's suffix.
@@ -955,3 +955,72 @@ class VideoImportFrameRow(Base):
     #: A rendered preview, or NULL when it would not render — a cache, exactly
     #: as on ``asset``, and the state ``backfill_thumbnails`` repairs.
     thumbnail_hash: Mapped[str | None] = mapped_column(String, nullable=True)
+
+
+class FrameOccurrenceRow(Base):
+    """One extraction-grid position of a source, and the asset it decoded to.
+
+    The unique constraint is the identity, as on ``video_import_frame``. Both keys
+    cascade: an occurrence means nothing without its source or its asset.
+    """
+
+    __tablename__ = "frame_occurrence"
+    __table_args__ = (
+        UniqueConstraint("source_id", "position", name="uq_frame_occurrence_source_position"),
+    )
+
+    id: Mapped[UUID] = mapped_column(SaUuid, primary_key=True)
+    source_id: Mapped[UUID] = mapped_column(
+        SaUuid, ForeignKey("source.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    position: Mapped[int] = mapped_column(Integer, nullable=False)
+    timestamp: Mapped[float | None] = mapped_column(Float, nullable=True)
+    asset_id: Mapped[UUID] = mapped_column(
+        SaUuid, ForeignKey("asset.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+
+
+class TrackRow(Base):
+    """One object followed through one source.
+
+    ``external_id`` is unique per source when present; SQLite treats NULLs as
+    distinct, so tracks without one never collide.
+    """
+
+    __tablename__ = "track"
+    __table_args__ = (
+        UniqueConstraint("source_id", "external_id", name="uq_track_source_external_id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(SaUuid, primary_key=True)
+    source_id: Mapped[UUID] = mapped_column(
+        SaUuid, ForeignKey("source.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    label_class: Mapped[str] = mapped_column(String, nullable=False)
+    external_id: Mapped[str | None] = mapped_column(String, nullable=True)
+
+
+class TrackObservationRow(Base):
+    """One occurrence a track observes, and the annotation drawn there.
+
+    Every key cascades: deleting the track, the occurrence or the annotation
+    removes the observation and nothing else. That makes ``annotation`` and
+    ``frame_occurrence`` tables a migration may not rebuild without counting
+    these rows first, for the reason ``AssetRow`` gives.
+    """
+
+    __tablename__ = "track_observation"
+    __table_args__ = (
+        UniqueConstraint("track_id", "occurrence_id", name="uq_track_observation_occurrence"),
+    )
+
+    id: Mapped[UUID] = mapped_column(SaUuid, primary_key=True)
+    track_id: Mapped[UUID] = mapped_column(
+        SaUuid, ForeignKey("track.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    occurrence_id: Mapped[UUID] = mapped_column(
+        SaUuid, ForeignKey("frame_occurrence.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    annotation_id: Mapped[UUID] = mapped_column(
+        SaUuid, ForeignKey("annotation.id", ondelete="CASCADE"), unique=True, nullable=False
+    )

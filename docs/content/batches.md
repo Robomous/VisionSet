@@ -1,8 +1,8 @@
 # Batches
 
-A batch is the unit of annotation work: a curated set of project assets processed together.
-Annotation requires a **frozen target** that identifies the assets, schema version, and job
-partition. Approval freezes those values.
+A batch groups project assets into one round of annotation work. While the batch is a draft,
+you can add and remove assets. Approval fixes membership, partitions the assets into jobs,
+and pins the active annotation schema. Start the approved batch to open it for annotation.
 
 ```python
 from visionset.kernel.domain import BySize
@@ -278,8 +278,9 @@ question here; what an earlier round's progress said about the frame is not read
 confirmed in one batch therefore opens `pre_labeled` in a later one cut over it, and is
 confirmed again there. An edit keeps a label's provenance — a box a person moved is still a
 model's box — so an asset whose labels are all model-made, adjusted or not, opens `pre_labeled`
-in a later batch. A replacing run there still leaves it alone while the asset is in the dataset: see
-[pre-labeling](#pre-labeling) for the rule.
+in a later batch. A replacing run there still leaves it alone once any other batch confirmed it,
+open or completed, promoted or not: see [pre-labeling](#pre-labeling) for the rule and its one
+exception.
 
 The honest consequence: `annotated` is in `SETTLED_PROGRESS`, so **a correction whose every
 asset seeded `annotated` can be completed with no edits at all**. That is the intended reading -
@@ -446,11 +447,46 @@ and `--replace-model-labels` at a terminal - widens that reach to every frame st
 `pre_labeled`: the model's earlier labels there are deleted and the new ones land in the same
 transaction, one frame at a time, so no frame is ever briefly bare. A frame anybody edited,
 confirmed or skipped in this job is passed over whatever the flag says, and so is a frame already
-in the dataset: its labels were confirmed in a completed batch, which a run on another batch must
-not delete, so the run leaves it untouched and does not count it. A `pre_labeled` frame the
-second run finds nothing on returns to `unannotated`. Both the outcome and
-`pre_label_run` carry `annotations_replaced`, the count of earlier model labels the run
-superseded.
+in the dataset or `annotated`, `review_pending` or `accepted` in **any other batch** - completed or
+still open, promoted or not: its labels were confirmed there, which a run on another batch must
+not delete - nor the track observations on them - so the run leaves it untouched and counts it in
+`assets_protected` rather than `assets_considered`. `review_pending` counts because only
+`annotated` reaches it; a frame `skipped` elsewhere was never confirmed, so its model labels stay
+replaceable.
+
+What counts is a **person's** confirmation. A batch cut over a frame that already carries a
+person's label opens it `annotated` with nobody having looked (see
+[corrections](#corrections-open-on-the-labels-that-are-already-there)); that seeded state counts
+only once its batch completes, because completing the batch is somebody standing behind it, as in
+#1211. While that batch is open the seeded state protects nothing; a person moving the frame
+there (an edit, a confirm, a review step) does. The difference is read off the job's record of when
+somebody last moved the frame (`touched_at`), which seeding never writes. A frame confirmed in an
+open batch before that record existed (before 0.0.1b3) therefore reads as seeded until its batch
+completes.
+
+A frame may sit in several open batches at once - `create` and `add_assets` do not refuse that,
+and this stays so: cutting overlapping batches is ordinary, and refusing it would push the same
+question onto membership instead. What the overlap must not do is let one batch delete the labels
+another batch's person just confirmed, and then let that batch promote labels nobody judged
+(#1212). The confirmation counts from the moment it is made, not from its batch's completion,
+because the deletion happens while both batches are open; nothing else about the two batches'
+progress is reconciled.
+
+One exception keeps a run able to redo its own work: model labels this job's own earlier run
+wrote stay replaceable on such a frame (a frame a correction emptied and this job pre-labeled
+again) - but only when this job wrote them **after** every other batch's confirmation of the
+frame. A batch open beside this one can confirm exactly the labels this job wrote, so "this job's
+own" alone is not enough. The order comes from when each job last moved the frame: this job's
+record is its last write there, and every model label on the frame dates from that write or
+later, since a run writes only onto a bare frame or replaces every model label on it. A frame this
+job never wrote, or a tie, stays protected. A confirmation with no record - a seeded state its
+completed batch settled, or one older than the record - is not a person's judgment of anything
+this job wrote, so it does not stand in the way of this job's own later labels. A
+`pre_labeled` frame the second run finds nothing on returns to `unannotated`. Both the outcome
+and `pre_label_run` carry `annotations_replaced`, the count of earlier model labels the run
+superseded, and `assets_protected`. The job's `progress.pre_labeled`, which the Pre-label dialog
+and the MCP tool descriptions point at, counts protected frames too: it is an upper bound on what
+a replacing run reaches, and the settled run's `assets_protected` says how many it passed over.
 
 `visionset.inference.pre_label` is the one implementation an SDK caller, the API and MCP
 all run - see [background-jobs.md](background-jobs.md) for the `annotation.pre_label` job type
@@ -468,7 +504,7 @@ recent `annotation.pre_label` row naming this job - live or settled - and projec
 reload, a second tab or a run started at a terminal can only be shown by the job itself saying
 so. Counted in assets, the unit this handler works in, and carrying the outcome
 `prelabel.py`'s `run` returns once the job has settled - `stopped_early`, `assets_labeled`,
-`annotations_replaced`, `regions_discarded`, `regions_out_of_bounds` - so a client can tell a
+`annotations_replaced`, `assets_protected`, `regions_discarded`, `regions_out_of_bounds` - so a client can tell a
 cancelled run from an untouched job. Derived, never stored, and published on `JobOut` as
 `pre_label_run`, `null` where none ever ran; the row names both ids, `annotation_job_id` for the
 job it is over and `job_id` for the queue row to poll. `BatchOut.pre_label_run` is the newest run
@@ -617,7 +653,10 @@ DELETE /batches/{id}?confirm=true                               → 204
 
 `progress` repeats per state and narrows `total` with it; `sort=confidence` puts the frame whose
 weakest model label scores lowest first, unscored last, ties in membership order. Each item
-carries `annotation_count` and `min_confidence`.
+carries `annotation_count`, `min_confidence`, and beside `allowed_actions` the `withheld_actions` a
+writable frame still refuses ([jobs](jobs.md#what-a-job-and-an-asset-say-they-allow)), and
+`observed`: every annotation of the asset a track observes, from any source, with the class that
+track keeps it to ([annotations](annotations.md#a-track-observes-annotations-an-annotation-knows-nothing-of-tracks)).
 
 **A batch is born from an ingest in the ordinary case**, and that has not changed: an ingest run
 puts what it gathered into a batch (`batch_name` for a new one, `batch_id` to join an existing

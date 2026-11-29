@@ -5,8 +5,10 @@ Both drivers decode, orient, transform and re-encode; they never move a
 coordinate. The orientation step mirrors ingest — ``PillowImageProcessor``
 bakes the EXIF turn in before it measures, so the manifest's width and height
 already describe the oriented picture, and a driver that skipped the turn
-would resize a picture the kernel's geometry never saw. Where a letterbox
-lands and what a variant draws are read from the kernel, never recomputed.
+would resize a picture the kernel's geometry never saw. Where a letterbox,
+fill or centre crop lands and what a variant draws are read from the kernel,
+never recomputed: an augmentation applies its step's draw from the variant's
+plan.
 
 Re-encoding keeps the source's format: a JPEG comes back a JPEG at quality 95
 with its chroma subsampling kept, a PNG comes back a lossless PNG, and any
@@ -21,24 +23,35 @@ from __future__ import annotations
 
 import io
 from dataclasses import dataclass
-from typing import Final
+from typing import Final, assert_never
 
 from PIL import Image, ImageEnhance, ImageOps
 from PIL.JpegImagePlugin import get_sampling
 
+from visionset import __version__
 from visionset.kernel.domain import (
     AugmentOp,
     AugmentStep,
+    BrightnessContrastDraw,
+    HflipDraw,
     ResizeStep,
     ResizeStrategy,
+    Rot90Draw,
+    RotateDraw,
     Step,
-    brightness_contrast_factors,
-    letterbox_fit,
-    rot90_quarter_turns,
+    StepDraw,
+    VflipDraw,
+    canvas_fit,
+    rotation_about_centre,
+    sample_step,
 )
 from visionset.kernel.errors import UnsupportedMedia
 
 JPEG_QUALITY: Final = 95
+
+#: The grey a ``rotate`` fills the corners its turned canvas no longer covers
+#: with: black, opaque where the image has alpha.
+ROTATE_FILL: Final = 0
 
 #: The bytes a driver returns are always in one of these, keyed by Pillow's name.
 #: Anything else the decoder can open — an MPO is a JPEG container — is written
@@ -124,20 +137,30 @@ def _resized(image: Image.Image, size: tuple[int, int]) -> Image.Image:
 
 
 class PillowResizeDriver:
-    """``resize`` steps: stretch to the size, or letterbox onto a padded canvas.
+    """``resize`` steps: stretch to the size, or place on a canvas of it.
 
     Stretch is one ``Image.resize`` per axis, LANCZOS when the pixel count
-    shrinks and BICUBIC when it grows. Letterbox reads ``letterbox_fit`` for
-    the content size and offset and pastes the resized content there on a
-    canvas filled with ``pad_value`` — the same numbers the kernel used to
-    place the annotations, so pixels and labels cannot disagree by a rounding.
-    Neither reads the seed or the variant: a resize is the same for every
-    variant of an image.
+    shrinks and BICUBIC when it grows. Letterbox, fill and center_crop read
+    ``canvas_fit`` for the content size and offset and paste the resized
+    content there on a canvas filled with ``pad_value`` — the same numbers the
+    kernel used to place the annotations, so pixels and labels cannot disagree
+    by a rounding. A negative offset puts part of the content off the canvas,
+    which is the crop. None reads the seed or the variant: a resize is the same
+    for every variant of an image.
     """
 
     step_kinds: frozenset[str] = frozenset({"resize"})
+    version: str = __version__
 
-    def apply(self, step: Step, image: bytes, *, seed: bytes, variant: int) -> bytes:
+    def apply(
+        self,
+        step: Step,
+        image: bytes,
+        *,
+        seed: bytes,
+        variant: int,
+        draw: StepDraw | None = None,
+    ) -> bytes:
         """The image at ``step.width × step.height``, re-encoded in its own format.
 
         Raises:
@@ -151,51 +174,118 @@ class PillowResizeDriver:
             if step.strategy is ResizeStrategy.STRETCH:
                 result = _resized(source, (step.width, step.height))
             else:
-                result = _letterboxed(source, step)
+                result = _placed(source, step)
         with result:
             return _encode(result, decoded)
 
 
-def _letterboxed(source: Image.Image, step: ResizeStep) -> Image.Image:
-    fit = letterbox_fit(
-        source.width, source.height, target_width=step.width, target_height=step.height
+def _placed(source: Image.Image, step: ResizeStep) -> Image.Image:
+    fit = canvas_fit(
+        source.width,
+        source.height,
+        strategy=step.strategy,
+        target_width=step.width,
+        target_height=step.height,
     )
     canvas = Image.new(
         source.mode, (step.width, step.height), _pad_colour(source.mode, step.pad_value)
     )
-    with _resized(source, (fit.content_width, fit.content_height)) as content:
-        canvas.paste(content, (fit.offset_x, fit.offset_y))
+    content = (fit.content_width, fit.content_height)
+    if content == source.size:
+        canvas.paste(source, (fit.offset_x, fit.offset_y))
+        return canvas
+    left, top = max(0, -fit.offset_x), max(0, -fit.offset_y)
+    right = min(fit.content_width, step.width - fit.offset_x)
+    bottom = min(fit.content_height, step.height - fit.offset_y)
+    if (left, top, right, bottom) == (0, 0, *content):
+        with _resized(source, content) as resized:
+            canvas.paste(resized, (fit.offset_x, fit.offset_y))
+        return canvas
+    # Only the part of the content the canvas keeps is resampled, so a fill
+    # of an extreme aspect ratio never builds its whole overflow in memory;
+    # Pillow's box resample reads the same source pixels for those outputs.
+    to_source_x = source.width / fit.content_width
+    to_source_y = source.height / fit.content_height
+    box = (left * to_source_x, top * to_source_y, right * to_source_x, bottom * to_source_y)
+    with source.resize(
+        (right - left, bottom - top), _resample(source.size, content), box=box, reducing_gap=None
+    ) as window:
+        canvas.paste(window, (fit.offset_x + left, fit.offset_y + top))
     return canvas
 
 
 class PillowAugmentDriver:
-    """``augment`` steps: mirror, brightness then contrast, or a quarter turn.
+    """``augment`` steps: a mirror either way, brightness then contrast, or a turn.
 
-    Every draw comes from the kernel — ``brightness_contrast_factors``,
-    ``rot90_quarter_turns``; a mirror is not drawn, every hflip variant
-    mirrors — over the seed the caller passes, so the pixels land where the
-    geometry transform put the labels. Variant 0 is the base image and is
+    The driver applies the step's ``draw`` from the variant's plan — the value
+    the geometry transform moved the labels by — and samples it with the
+    kernel's ``sample_step`` only when called without one, so the pixels land
+    where the labels are either way. Variant 0 is the base image and is
     returned untouched apart from orientation and re-encoding, which is what a
-    step applied to it means.
+    step applied to it means. ``operations`` is every ``(op, version)`` it
+    applies, which the registry's ``drivers`` column is held to.
+
+    ``rotate`` resamples bilinearly through the inverse of the kernel's own
+    :func:`rotation_about_centre` map — the map the labels moved by — on a
+    canvas of the source's size, the uncovered corners :data:`ROTATE_FILL`.
     """
 
     step_kinds: frozenset[str] = frozenset({"augment"})
+    version: str = __version__
+    operations: frozenset[tuple[AugmentOp, int]] = frozenset(
+        {
+            (AugmentOp.HFLIP, 1),
+            (AugmentOp.BRIGHTNESS_CONTRAST, 1),
+            (AugmentOp.ROT90, 1),
+            (AugmentOp.VFLIP, 1),
+            (AugmentOp.ROTATE, 1),
+        }
+    )
 
-    def apply(self, step: Step, image: bytes, *, seed: bytes, variant: int) -> bytes:
-        """The variant this seed draws for one augmentation, in the source's format."""
+    def apply(
+        self,
+        step: Step,
+        image: bytes,
+        *,
+        seed: bytes,
+        variant: int,
+        draw: StepDraw | None = None,
+    ) -> bytes:
+        """The variant this draw describes for one augmentation, in the source's format."""
         if not isinstance(step, AugmentStep):
             raise TypeError(f"{type(self).__name__} applies augment steps, not {step.kind!r}")
+        if variant != 0:
+            draw = sample_step(step, seed) if draw is None else draw
+            if (draw.op, draw.version) != (step.op, step.version):
+                raise ValueError(
+                    f"a {draw.op.value} v{draw.version} draw cannot apply a "
+                    f"{step.op.value} v{step.version} step"
+                )
         decoded = _decode(image)
         with decoded.image as source:
-            result = source if variant == 0 else _augmented(source, step, seed)
+            result = source if draw is None else _augmented(source, draw)
             return _encode(result, decoded)
 
 
-def _augmented(source: Image.Image, step: AugmentStep, seed: bytes) -> Image.Image:
-    if step.op is AugmentOp.HFLIP:
-        return ImageOps.mirror(source)
-    if step.op is AugmentOp.BRIGHTNESS_CONTRAST:
-        brightness, contrast = brightness_contrast_factors(seed, step.amount)
-        brightened = ImageEnhance.Brightness(source).enhance(brightness)
-        return ImageEnhance.Contrast(brightened).enhance(contrast)
-    return source.transpose(_QUARTER_TURNS[rot90_quarter_turns(seed)])
+def _augmented(source: Image.Image, draw: StepDraw) -> Image.Image:
+    match draw:
+        case HflipDraw():
+            return ImageOps.mirror(source)
+        case BrightnessContrastDraw(brightness=brightness, contrast=contrast):
+            brightened = ImageEnhance.Brightness(source).enhance(brightness)
+            return ImageEnhance.Contrast(brightened).enhance(contrast)
+        case Rot90Draw(quarter_turns=turns):
+            return source.transpose(_QUARTER_TURNS[turns])
+        case VflipDraw():
+            return ImageOps.flip(source)
+        case RotateDraw(degrees=degrees):
+            turn = rotation_about_centre(source.width, source.height, degrees)
+            return source.transform(
+                source.size,
+                Image.Transform.AFFINE,
+                turn.inverse().coefficients(),
+                resample=Image.Resampling.BILINEAR,
+                fillcolor=_pad_colour(source.mode, ROTATE_FILL),
+            )
+        case unreachable:
+            assert_never(unreachable)

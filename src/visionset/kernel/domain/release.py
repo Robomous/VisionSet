@@ -41,7 +41,7 @@ import math
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import BinaryIO
+from typing import BinaryIO, Literal
 from uuid import UUID, uuid4
 
 from pydantic import (
@@ -62,6 +62,7 @@ from visionset.kernel.domain.calibration import (
     geometry_fits_modality,
     geometry_needs_calibration,
 )
+from visionset.kernel.domain.export_target import ResizeStrategy
 from visionset.kernel.domain.geometry import Geometry
 from visionset.kernel.domain.media import PointCloudMetadata
 from visionset.kernel.domain.schema import AttributeValue, GeometryType, LabelClass
@@ -112,7 +113,44 @@ from visionset.kernel.errors import UnserializableManifest
 #: release of unlabelled assets keeps the version, the bytes and the hash it had
 #: before, and only a release holding a group label is one a version-5 build
 #: refuses.
-MANIFEST_VERSION: int = 6
+#:
+#: **7** since #1181, which let a manifest carry ``tracks``: each track of a
+#: source with its observations, listed only where the release holds the
+#: observed asset and annotation, in source position order. The key is omitted
+#: when no track observes anything in the release, so an untracked release keeps
+#: the version, the bytes and the hash it had before, and only a release holding
+#: a track is one a version-6 build refuses.
+#:
+#: **8** since #1160, which added ``obb`` — a rotated pixel rectangle — to the
+#: geometry union. A release with no rotated box keeps the version, the bytes
+#: and the hash it had before, and only a release holding one is one a
+#: version-7 build refuses.
+#:
+#: **9** since #1199, which let a manifest carry ``sources``: each released
+#: image-sequence source with the occurrences whose asset the release holds, so
+#: an exporter writes every held frame and leaves only absent positions as gaps.
+#: A ``timestamp`` there or on an observation may be ``null``, timing the source
+#: never recorded, which is not the same as ``0``. The key is omitted when no
+#: released asset occurs in an image sequence, so such a release keeps the
+#: version, the bytes and the hash it had before.
+#:
+#: **10** since #1162, which added ``mask`` — a run-length encoded binary pixel
+#: mask — to the geometry union. A release with no mask keeps the version, the
+#: bytes and the hash it had before, and only a release holding one is one a
+#: version-9 build refuses.
+#:
+#: **11** since #1189, which let ``sources`` list a point-cloud sequence, such
+#: as one nuScenes scene, with ``kind`` set to ``point_cloud_sequence``, and so
+#: let a track observe cuboids on scans. ``kind`` is omitted for an image
+#: sequence, so a release holding no point-cloud sequence keeps the version,
+#: the bytes and the hash it had before, and only a release holding one is one
+#: a version-10 build refuses.
+#:
+#: **12** since #1158, which added ``keypoints`` to the geometry union and the
+#: optional ``keypoints`` spec to a class. A release holding neither a keypoints
+#: label nor a class with a spec keeps the version, the bytes and the hash it had
+#: before, and only one holding either is one a version-11 build refuses.
+MANIFEST_VERSION: int = 12
 
 CALIBRATED_MANIFEST_VERSION: int = 4
 """The first manifest version that can carry a calibration, and so a 3D label."""
@@ -122,6 +160,24 @@ MODALITY_MANIFEST_VERSION: int = 5
 
 GROUPED_MANIFEST_VERSION: int = 6
 """The first manifest version that can carry an asset's group label."""
+
+TRACKED_MANIFEST_VERSION: int = 7
+"""The first manifest version that can carry tracks."""
+
+OBB_MANIFEST_VERSION: int = 8
+"""The first manifest version that can carry a rotated box."""
+
+SEQUENCED_MANIFEST_VERSION: int = 9
+"""The first manifest version that can carry sources' occurrences and unknown timing."""
+
+MASK_MANIFEST_VERSION: int = 10
+"""The first manifest version that can carry a raster mask."""
+
+SCAN_SEQUENCE_MANIFEST_VERSION: int = 11
+"""The first manifest version that can carry a point-cloud sequence, and a track on scans."""
+
+KEYPOINTS_MANIFEST_VERSION: int = 12
+"""The first manifest version that can carry keypoints or a class's keypoint spec."""
 
 
 class ManifestAnnotation(BaseModel):
@@ -243,6 +299,133 @@ class ManifestAsset(BaseModel):
         return tuple(sorted(value, key=lambda annotation: str(annotation.id)))
 
 
+class ManifestObservation(BaseModel):
+    """One frame occurrence a track observes, and the annotation drawn there.
+
+    ``position`` and ``timestamp`` are the occurrence's, copied, so the document
+    says where in its source the frame sat without the workspace. ``timestamp``
+    is ``None`` where the source recorded no timing.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
+
+    position: int = Field(ge=0)
+    timestamp: float | None = Field(ge=0)
+    asset_id: UUID
+    annotation_id: UUID
+
+
+class ManifestOccurrence(BaseModel):
+    """One position of a source, its time, and the released asset drawn there."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
+
+    position: int = Field(ge=0)
+    timestamp: float | None = Field(ge=0)
+    asset_id: UUID
+
+
+class ManifestSource(BaseModel):
+    """An imported sequence, with every occurrence whose asset the release holds.
+
+    A position the release holds no asset for is absent, never a row. ``kind``
+    says whether its occurrences are images or scans, and is omitted for images.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    source_id: UUID
+    kind: Literal["image_sequence", "point_cloud_sequence"] = Field(
+        default="image_sequence", exclude_if=lambda value: value == "image_sequence"
+    )
+    occurrences: tuple[ManifestOccurrence, ...] = Field(min_length=1)
+
+    @field_validator("occurrences")
+    @classmethod
+    def _in_position_order(
+        cls, value: tuple[ManifestOccurrence, ...]
+    ) -> tuple[ManifestOccurrence, ...]:
+        ordered = tuple(sorted(value, key=lambda occurrence: occurrence.position))
+        if len({one.position for one in ordered}) != len(ordered):
+            raise ValueError("a source lists each of its positions at most once")
+        return ordered
+
+
+class ManifestTrack(BaseModel):
+    """One track, copied with the observations the release holds.
+
+    Observations sort by position, never by when they were recorded. A track
+    with nothing in the release is not listed at all.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    id: UUID
+    source_id: UUID
+    label_class: str = Field(min_length=1)
+    external_id: str | None = Field(default=None, min_length=1)
+    observations: tuple[ManifestObservation, ...] = Field(min_length=1)
+
+    @field_validator("observations")
+    @classmethod
+    def _in_position_order(
+        cls, value: tuple[ManifestObservation, ...]
+    ) -> tuple[ManifestObservation, ...]:
+        ordered = tuple(sorted(value, key=lambda observation: observation.position))
+        positions = [observation.position for observation in ordered]
+        if len(set(positions)) != len(positions):
+            raise ValueError("a track observes each position of its source at most once")
+        return ordered
+
+
+def tracks_within(
+    tracks: Sequence[ManifestTrack], assets: Sequence[ManifestAsset]
+) -> tuple[ManifestTrack, ...]:
+    """The tracks cut to the observations whose asset and annotation ``assets`` hold.
+
+    A track left with no observation is dropped. The result is in canonical
+    order, because a manifest updated through ``model_copy`` is not revalidated.
+    """
+    held = {(asset.asset_id, annotation.id) for asset in assets for annotation in asset.annotations}
+    kept = []
+    for track in tracks:
+        observations = tuple(
+            one for one in track.observations if (one.asset_id, one.annotation_id) in held
+        )
+        if observations:
+            kept.append(
+                track.model_copy(
+                    update={"observations": tuple(sorted(observations, key=lambda o: o.position))}
+                )
+            )
+    return tuple(sorted(kept, key=_track_order))
+
+
+def _track_order(track: ManifestTrack) -> tuple[str, int, str]:
+    return (str(track.source_id), track.observations[0].position, str(track.id))
+
+
+def manifest_within(manifest: Manifest, assets: tuple[ManifestAsset, ...]) -> Manifest:
+    """``manifest`` holding ``assets``, its tracks and sources cut to what they hold.
+
+    A source left with no occurrence is dropped, like a track left with no
+    observation.
+    """
+    held = {asset.asset_id for asset in assets}
+    sources = []
+    for source in manifest.sources:
+        kept = tuple(one for one in source.occurrences if one.asset_id in held)
+        if kept:
+            sources.append(source.model_copy(update={"occurrences": kept}))
+    return manifest.model_copy(
+        update={
+            "assets": assets,
+            "tracks": tracks_within(manifest.tracks, assets),
+            "sources": tuple(sources),
+        }
+    )
+
+
 class Manifest(BaseModel):
     """The frozen inventory of a Release: the contract, the bytes, the labels.
 
@@ -265,6 +448,16 @@ class Manifest(BaseModel):
     the trunk was built, and letting it reach the bytes would mean two identical
     datasets published two different manifests.
 
+    ``tracks`` sort by source, then by the position each is first observed at,
+    then by id, and each track's observations by position. The key is
+    **omitted** when there is none. Every observation names an annotation on
+    the asset it names, here in this document.
+
+    ``sources`` sort by id, and each source's occurrences by position. The key
+    is **omitted** when there is none. Every occurrence names an asset this
+    document holds, and an observation in a listed source agrees with the
+    occurrence listed at its position.
+
     ``classes`` is **not** sorted, unlike the two collections around it. A
     schema's class order is authored — it drives how a labeling surface lists
     them — so it is part of the frozen contract rather than incidental, and it
@@ -277,12 +470,87 @@ class Manifest(BaseModel):
     schema_version: int = Field(ge=1)
     classes: tuple[LabelClass, ...] = ()
     assets: tuple[ManifestAsset, ...] = ()
+    tracks: tuple[ManifestTrack, ...] = Field(default=(), exclude_if=lambda value: not value)
+    sources: tuple[ManifestSource, ...] = Field(default=(), exclude_if=lambda value: not value)
 
     @field_validator("assets")
     @classmethod
     def _in_canonical_order(cls, value: tuple[ManifestAsset, ...]) -> tuple[ManifestAsset, ...]:
         """By content, then by id — never by the order they were promoted in."""
         return tuple(sorted(value, key=lambda asset: (asset.content_hash, str(asset.asset_id))))
+
+    @field_validator("tracks")
+    @classmethod
+    def _tracks_in_canonical_order(
+        cls, value: tuple[ManifestTrack, ...]
+    ) -> tuple[ManifestTrack, ...]:
+        ids = [track.id for track in value]
+        if len(set(ids)) != len(ids):
+            raise ValueError("a track is listed at most once")
+        return tuple(sorted(value, key=_track_order))
+
+    @field_validator("sources")
+    @classmethod
+    def _sources_in_canonical_order(
+        cls, value: tuple[ManifestSource, ...]
+    ) -> tuple[ManifestSource, ...]:
+        if len({source.source_id for source in value}) != len(value):
+            raise ValueError("a source is listed at most once")
+        return tuple(sorted(value, key=lambda source: str(source.source_id)))
+
+    @model_validator(mode="after")
+    def _occurrences_name_what_the_release_holds(self) -> Manifest:
+        modality_of = {asset.asset_id: asset.modality for asset in self.assets}
+        listed: dict[tuple[UUID, int], ManifestOccurrence] = {}
+        for source in self.sources:
+            expected = "point_cloud" if source.kind == "point_cloud_sequence" else "image"
+            for occurrence in source.occurrences:
+                modality = modality_of.get(occurrence.asset_id)
+                if modality is None:
+                    raise ValueError(
+                        f"source {source.source_id} lists asset {occurrence.asset_id} at "
+                        f"position {occurrence.position}, which this manifest does not hold"
+                    )
+                if modality != expected:
+                    raise ValueError(
+                        f"{source.kind} source {source.source_id} lists asset "
+                        f"{occurrence.asset_id}, whose modality is {modality}"
+                    )
+                listed[(source.source_id, occurrence.position)] = occurrence
+        for track in self.tracks:
+            for observation in track.observations:
+                at = listed.get((track.source_id, observation.position))
+                if at is not None and (at.asset_id, at.timestamp) != (
+                    observation.asset_id,
+                    observation.timestamp,
+                ):
+                    raise ValueError(
+                        f"track {track.id} observes position {observation.position} of source "
+                        f"{track.source_id} otherwise than the source lists it"
+                    )
+        return self
+
+    @model_validator(mode="after")
+    def _observations_name_what_the_release_holds(self) -> Manifest:
+        held = {
+            (asset.asset_id, annotation.id)
+            for asset in self.assets
+            for annotation in asset.annotations
+        }
+        seen: set[UUID] = set()
+        for track in self.tracks:
+            for observation in track.observations:
+                if (observation.asset_id, observation.annotation_id) not in held:
+                    raise ValueError(
+                        f"track {track.id} observes annotation {observation.annotation_id} "
+                        f"on asset {observation.asset_id}, which this manifest does not hold"
+                    )
+                if observation.annotation_id in seen:
+                    raise ValueError(
+                        f"annotation {observation.annotation_id} is observed more than once"
+                    )
+                seen.add(observation.annotation_id)
+        return self
 
     @model_validator(mode="after")
     def _version_can_express_the_content(self) -> Manifest:
@@ -307,6 +575,42 @@ class Manifest(BaseModel):
                 f"a version-{self.manifest_version} manifest carries no group labels; "
                 f"a labelled asset needs version {GROUPED_MANIFEST_VERSION}"
             )
+        if self.manifest_version < TRACKED_MANIFEST_VERSION and self.tracks:
+            raise ValueError(
+                f"a version-{self.manifest_version} manifest carries no tracks; "
+                f"a tracked release needs version {TRACKED_MANIFEST_VERSION}"
+            )
+        if self.manifest_version < OBB_MANIFEST_VERSION and _holds(self.assets, GeometryType.OBB):
+            raise ValueError(
+                f"a version-{self.manifest_version} manifest carries no rotated boxes; "
+                f"an obb label needs version {OBB_MANIFEST_VERSION}"
+            )
+        if self.manifest_version < SEQUENCED_MANIFEST_VERSION and (
+            self.sources or _unknown_timing(self.tracks)
+        ):
+            raise ValueError(
+                f"a version-{self.manifest_version} manifest carries no sources and no unknown "
+                f"timing; they need version {SEQUENCED_MANIFEST_VERSION}"
+            )
+        if self.manifest_version < MASK_MANIFEST_VERSION and _holds(self.assets, GeometryType.MASK):
+            raise ValueError(
+                f"a version-{self.manifest_version} manifest carries no masks; "
+                f"a mask label needs version {MASK_MANIFEST_VERSION}"
+            )
+        if self.manifest_version < SCAN_SEQUENCE_MANIFEST_VERSION and _scan_sequenced(
+            self.assets, self.tracks, self.sources
+        ):
+            raise ValueError(
+                f"a version-{self.manifest_version} manifest carries no point-cloud sequences "
+                f"and no track on a scan; they need version {SCAN_SEQUENCE_MANIFEST_VERSION}"
+            )
+        if self.manifest_version < KEYPOINTS_MANIFEST_VERSION and _uses_keypoints(
+            self.assets, self.classes
+        ):
+            raise ValueError(
+                f"a version-{self.manifest_version} manifest carries no keypoints; a keypoints "
+                f"label or a class's keypoint spec needs version {KEYPOINTS_MANIFEST_VERSION}"
+            )
         return self
 
     @property
@@ -315,12 +619,33 @@ class Manifest(BaseModel):
         return sum(len(asset.annotations) for asset in self.assets)
 
 
-def manifest_version_for(assets: Sequence[ManifestAsset]) -> int:
-    """The lowest manifest version that can express these assets.
+def _unknown_timing(tracks: Sequence[ManifestTrack]) -> bool:
+    return any(one.timestamp is None for track in tracks for one in track.observations)
+
+
+def manifest_version_for(
+    assets: Sequence[ManifestAsset],
+    tracks: Sequence[ManifestTrack] = (),
+    sources: Sequence[ManifestSource] = (),
+    classes: Sequence[LabelClass] = (),
+) -> int:
+    """The lowest manifest version that can express these assets, tracks, sources and classes.
 
     Publishing writes this rather than :data:`MANIFEST_VERSION`, so content a
     version-3 build can read is still written as version 3 and keeps its hash.
     """
+    if _uses_keypoints(assets, classes):
+        return KEYPOINTS_MANIFEST_VERSION
+    if _scan_sequenced(assets, tracks, sources):
+        return SCAN_SEQUENCE_MANIFEST_VERSION
+    if _holds(assets, GeometryType.MASK):
+        return MASK_MANIFEST_VERSION
+    if sources or _unknown_timing(tracks):
+        return SEQUENCED_MANIFEST_VERSION
+    if _holds(assets, GeometryType.OBB):
+        return OBB_MANIFEST_VERSION
+    if tracks:
+        return TRACKED_MANIFEST_VERSION
     if any(asset.group_label is not None for asset in assets):
         return GROUPED_MANIFEST_VERSION
     if any(asset.modality != "image" for asset in assets):
@@ -328,6 +653,30 @@ def manifest_version_for(assets: Sequence[ManifestAsset]) -> int:
     if any(asset.calibration is not None for asset in assets):
         return CALIBRATED_MANIFEST_VERSION
     return 3
+
+
+def _scan_sequenced(
+    assets: Sequence[ManifestAsset],
+    tracks: Sequence[ManifestTrack],
+    sources: Sequence[ManifestSource],
+) -> bool:
+    """Whether a source is a point-cloud sequence or a track observes a scan."""
+    if any(source.kind == "point_cloud_sequence" for source in sources):
+        return True
+    scans = {asset.asset_id for asset in assets if asset.modality != "image"}
+    return any(one.asset_id in scans for track in tracks for one in track.observations)
+
+
+def _uses_keypoints(assets: Sequence[ManifestAsset], classes: Sequence[LabelClass]) -> bool:
+    return _holds(assets, GeometryType.KEYPOINTS) or any(
+        label_class.keypoints is not None for label_class in classes
+    )
+
+
+def _holds(assets: Sequence[ManifestAsset], geometry: GeometryType) -> bool:
+    return any(
+        annotation.geometry.type == geometry for asset in assets for annotation in asset.annotations
+    )
 
 
 def canonical_bytes(model: BaseModel) -> bytes:
@@ -658,6 +1007,19 @@ class ClassCompatibility(BaseModel):
     geometries. One row per class could only report one of the two answers, and
     would describe the output wrongly whichever it picked.
 
+    A cropping resize in the export's recipe is the one exception to one row
+    per ``(label_class, geometry)``: the labels it cut away or cut down are
+    counted in rows of their own, ``dropped`` and ``degraded``, with
+    ``cropped_by`` naming the strategy, and the class's other row counts only
+    what the crop left alone. Every row's count is then the labels that meet
+    its status, so totals summed by status agree with the report's.
+
+    A lossy augmentation adds rows of the same two statuses with
+    ``augmented_by`` naming its op. They count **variant copies** — a label
+    the turn of one augmented variant cut away or cut down — never the
+    release's own labels, which the base image writes whatever its variants
+    lose; the class's other row still counts every one of those.
+
     Per class rather than per annotation, and the counts are what make it useful:
     "polygon is unsupported" is a fact about the schema, while "polygon is
     unsupported, 1,204 annotations across 310 assets" is the number somebody
@@ -687,6 +1049,8 @@ class ClassCompatibility(BaseModel):
     annotations: int = Field(ge=0)
     assets: int = Field(ge=0)
     reason: str | None = None
+    cropped_by: ResizeStrategy | None = None
+    augmented_by: str | None = None
 
     @property
     def supported(self) -> bool:
@@ -796,6 +1160,10 @@ class ExportCompatibility(BaseModel):
     #: are counted here and in ``excluded_annotations``, and not in ``classes``,
     #: which judge only what reaches the format.
     dropped_modalities: tuple[ModalityCompatibility, ...] = ()
+    #: Assets a single-tag format leaves out whole because they carry no tag it
+    #: writes. Counted here for being absent; one also carrying a dropped label
+    #: is counted in ``excluded_assets`` and ``classes`` for that label as usual.
+    untagged_assets: int = Field(default=0, ge=0)
 
     @field_validator("classes")
     @classmethod
@@ -824,3 +1192,21 @@ class ExportCompatibility(BaseModel):
             for one in self.classes
             if one.status is ClassExportStatus.DEGRADED and one.annotations > 0
         )
+
+
+def single_tag(
+    annotations: Sequence[ManifestAnnotation],
+) -> tuple[ManifestAnnotation | None, tuple[ManifestAnnotation, ...]]:
+    """The tag a single-tag format keeps on one asset, and the tags it drops.
+
+    The first by class name in code-point order, the order a class-directory
+    loader sorts its directories in, so the choice depends on the tags alone.
+    The kernel refuses a second tag of one class, so names do not tie.
+    """
+    tags = sorted(
+        (one for one in annotations if one.geometry.type == GeometryType.CLASSIFICATION_TAG),
+        key=lambda one: one.label_class,
+    )
+    if not tags:
+        return None, ()
+    return tags[0], tuple(tags[1:])

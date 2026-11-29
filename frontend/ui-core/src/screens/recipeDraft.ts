@@ -15,28 +15,71 @@
  * survives a change of model.
  */
 
-import type { ExportTarget } from "./queries";
+import type { AugmentOperation, AugmentParameter, ExportTarget } from "./queries";
 import type { components } from "../generated/api";
 
 export type RecipeSpec = components["schemas"]["RecipeSpecBody"];
 export type ResizeStepSpec = components["schemas"]["ResizeStepBody"];
 export type AugmentStepSpec = components["schemas"]["AugmentStepBody"];
 export type AugmentOp = components["schemas"]["AugmentOp"];
+export type ResizeStrategy = components["schemas"]["ResizeStrategy"];
 
-export type ResizeChoice = "letterbox" | "stretch" | "none";
+export type ResizeChoice = ResizeStrategy | "none";
+
+const RESIZE_STRATEGIES: readonly string[] = ["stretch", "letterbox", "fill", "center_crop"] satisfies readonly ResizeStrategy[];
+
+/** A target's hint names its strategy as a plain string; this says whether this build knows it. */
+function isResizeStrategy(value: string | null | undefined): value is ResizeStrategy {
+  return value != null && RESIZE_STRATEGIES.includes(value);
+}
+
+/** The fits that leave part of the canvas to `pad_value`. */
+function pads(strategy: ResizeChoice): boolean {
+  return strategy === "letterbox" || strategy === "center_crop";
+}
 export type ResizeField = "strategy" | "width" | "height";
 
-export const AUGMENT_OPS: readonly { readonly op: AugmentOp; readonly label: string }[] = [
-  { op: "hflip", label: "Horizontal flip" },
-  { op: "brightness_contrast", label: "Brightness and contrast" },
-  { op: "rot90", label: "Quarter turns" },
-];
+/** The parameter every augment step carries as its own field rather than in `params`. */
+export const AMOUNT = "amount";
+
+/** One augment step as typed: numbers as text, so a half-typed value is shown rather than hidden. */
+export interface DraftAugment {
+  readonly op: AugmentOp;
+  readonly version: number;
+  readonly amount: string;
+  readonly params: Readonly<Record<string, string | boolean>>;
+}
+
+/** One entry per op, at its newest registered version, in the catalog's order. */
+export function latestOperations(operations: readonly AugmentOperation[]): readonly AugmentOperation[] {
+  const newest = new Map<string, AugmentOperation>();
+  for (const one of operations) {
+    const seen = newest.get(one.op);
+    if (seen === undefined || one.version > seen.version) newest.set(one.op, one);
+  }
+  return [...newest.values()];
+}
+
+export function operationOf(operations: readonly AugmentOperation[], op: string, version: number): AugmentOperation | undefined {
+  return operations.find((one) => one.op === op && one.version === version);
+}
+
+/** A step switched on: the operation's version, its declared amount, and no params beyond their defaults. */
+export function newAugment(operation: AugmentOperation): DraftAugment {
+  const amount = operation.parameters.find((one) => one.name === AMOUNT)?.default;
+  return { op: operation.op, version: operation.version, amount: String(typeof amount === "number" ? amount : 0.2), params: {} };
+}
+
+/** What a parameter holds in the draft: its typed value, or its declared default. */
+export function paramValue(step: DraftAugment, parameter: AugmentParameter): string | boolean {
+  if (parameter.name === AMOUNT) return step.amount;
+  return step.params[parameter.name] ?? (typeof parameter.default === "boolean" ? parameter.default : String(parameter.default));
+}
 
 export const SIZE_MIN = 32;
 export const SIZE_MAX = 8192;
 export const PAD_MIN = 0;
 export const PAD_MAX = 255;
-export const AMOUNT_MAX = 0.5;
 export const VARIANTS_MAX = 8;
 
 export interface RecipeDraft {
@@ -47,8 +90,8 @@ export interface RecipeDraft {
   readonly width: string;
   readonly height: string;
   readonly padValue: string;
-  readonly ops: readonly AugmentOp[];
-  readonly amount: string;
+  /** In the order they run. */
+  readonly augments: readonly DraftAugment[];
   readonly variants: string;
   readonly touched: readonly ResizeField[];
 }
@@ -60,8 +103,7 @@ export const EMPTY_DRAFT: RecipeDraft = {
   width: "",
   height: "",
   padValue: "114",
-  ops: [],
-  amount: "0.2",
+  augments: [],
   variants: "0",
   touched: [],
 };
@@ -70,7 +112,6 @@ export const EMPTY_DRAFT: RecipeDraft = {
 export function draftFromSpec(name: string, spec: RecipeSpec): RecipeDraft {
   const resize = spec.steps.find((step): step is ResizeStepSpec => step.kind === "resize");
   const augments = spec.steps.filter((step): step is AugmentStepSpec => step.kind === "augment");
-  const brightness = augments.find((step) => step.op === "brightness_contrast");
   return {
     name,
     target: spec.target ?? "",
@@ -78,8 +119,12 @@ export function draftFromSpec(name: string, spec: RecipeSpec): RecipeDraft {
     width: resize === undefined ? "" : String(resize.width),
     height: resize === undefined ? "" : String(resize.height),
     padValue: String(resize?.pad_value ?? 114),
-    ops: augments.map((step) => step.op),
-    amount: String(brightness?.amount ?? 0.2),
+    augments: augments.map((step) => ({
+      op: step.op,
+      version: step.version,
+      amount: String(step.amount),
+      params: Object.fromEntries(Object.entries(step.params).map(([name, value]) => [name, typeof value === "boolean" ? value : String(value)])),
+    })),
     variants: String(spec.variants_per_asset),
     touched: ["strategy", "width", "height"],
   };
@@ -101,9 +146,7 @@ export function applyTargetHints(draft: RecipeDraft, target: ExportTarget | unde
     ...draft,
     target: target.name,
     strategy:
-      !touched.has("strategy") && (strategy === "letterbox" || strategy === "stretch")
-        ? strategy
-        : draft.strategy,
+      !touched.has("strategy") && isResizeStrategy(strategy) ? strategy : draft.strategy,
     width: !touched.has("width") && size != null ? String(size[0]) : draft.width,
     height: !touched.has("height") && size != null ? String(size[1]) : draft.height,
   };
@@ -133,9 +176,11 @@ export type SpecOutcome =
  *
  * The rules are the request body's own — `RecipeSpecBody`'s bounds and its
  * cross-field constraints, restated so the reason sits beside the field rather
- * than arriving as a 422 after the press.
+ * than arriving as a 422 after the press — and each augment parameter's range
+ * as `operations` (the catalog) declares it. Steps keep their order, version
+ * and params, so a stored recipe opened and sent back unchanged is the same.
  */
-export function draftToSpec(draft: RecipeDraft): SpecOutcome {
+export function draftToSpec(draft: RecipeDraft, operations: readonly AugmentOperation[] = []): SpecOutcome {
   const problems: SpecProblem[] = [];
   const steps: (ResizeStepSpec | AugmentStepSpec)[] = [];
 
@@ -149,7 +194,7 @@ export function draftToSpec(draft: RecipeDraft): SpecOutcome {
     if (height === null || height < SIZE_MIN || height > SIZE_MAX) {
       problems.push({ step: "resize", text: `Height is a whole number from ${SIZE_MIN} to ${SIZE_MAX}.` });
     }
-    if (draft.strategy === "letterbox" && (pad === null || pad < PAD_MIN || pad > PAD_MAX)) {
+    if (pads(draft.strategy) && (pad === null || pad < PAD_MIN || pad > PAD_MAX)) {
       problems.push({ step: "resize", text: `Pad value is a whole number from ${PAD_MIN} to ${PAD_MAX}.` });
     }
     if (width !== null && height !== null && pad !== null) {
@@ -158,18 +203,17 @@ export function draftToSpec(draft: RecipeDraft): SpecOutcome {
         strategy: draft.strategy,
         width,
         height,
-        pad_value: draft.strategy === "letterbox" ? pad : 114,
+        pad_value: pads(draft.strategy) ? pad : 114,
       });
     }
   }
 
   const variants = integer(draft.variants);
-  const amount = Number(draft.amount.trim());
-  const usesAmount = draft.ops.includes("brightness_contrast");
-  if (usesAmount && !(draft.amount.trim() !== "" && amount > 0 && amount <= AMOUNT_MAX)) {
-    problems.push({ step: "augment", text: `Amount is above 0 and at most ${AMOUNT_MAX}.` });
+  for (const step of draft.augments) {
+    const problem = paramProblem(step, operationOf(operations, step.op, step.version));
+    if (problem !== undefined) problems.push({ step: "augment", text: problem });
   }
-  if (draft.ops.length > 0) {
+  if (draft.augments.length > 0) {
     if (variants === null || variants < 1 || variants > VARIANTS_MAX) {
       problems.push({
         step: "augment",
@@ -184,10 +228,14 @@ export function draftToSpec(draft: RecipeDraft): SpecOutcome {
   } else if (variants === null) {
     problems.push({ step: "augment", text: `Variants per image is a whole number from 0 to ${VARIANTS_MAX}.` });
   }
-  for (const op of AUGMENT_OPS.map((one) => one.op)) {
-    if (draft.ops.includes(op)) {
-      steps.push({ kind: "augment", op, amount: op === "brightness_contrast" ? amount : 0.2 });
-    }
+  for (const step of draft.augments) {
+    steps.push({
+      kind: "augment",
+      op: step.op,
+      amount: Number(step.amount.trim()),
+      version: step.version,
+      params: Object.fromEntries(Object.entries(step.params).map(([name, value]) => [name, typeof value === "boolean" ? value : Number(value.trim())])),
+    });
   }
 
   if (problems.length > 0) return { kind: "problems", problems };
@@ -196,15 +244,58 @@ export function draftToSpec(draft: RecipeDraft): SpecOutcome {
     spec: {
       target: draft.target === "" ? null : draft.target,
       steps,
-      variants_per_asset: draft.ops.length === 0 ? 0 : (variants ?? 0),
+      variants_per_asset: draft.augments.length === 0 ? 0 : (variants ?? 0),
     },
   };
 }
 
-const OP_WORDS: Record<AugmentOp, string> = {
+/** `Amount`, from `amount`. */
+export function paramLabel(name: string): string {
+  const words = name.replaceAll("_", " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/**
+ * Why a step's typed parameters cannot be sent, against the bounds its
+ * registered operation declares. An operation this build has no catalog entry
+ * for is left to the server; an inert parameter is never shown, so never judged.
+ */
+function paramProblem(step: DraftAugment, operation: AugmentOperation | undefined): string | undefined {
+  for (const parameter of operation?.parameters ?? []) {
+    if (parameter.inert || parameter.kind === "bool") continue;
+    const typed = paramValue(step, parameter);
+    if (typeof typed === "boolean") continue;
+    const value = Number(typed.trim());
+    const whole = parameter.kind === "int";
+    const fits =
+      typed.trim() !== "" &&
+      Number.isFinite(value) &&
+      (!whole || Number.isInteger(value)) &&
+      (parameter.minimum === null || (parameter.exclusive_minimum ? value > parameter.minimum : value >= parameter.minimum)) &&
+      (parameter.maximum === null || value <= parameter.maximum);
+    if (!fits) return `${paramLabel(parameter.name)} is ${boundsText(parameter)}.`;
+  }
+  return undefined;
+}
+
+function boundsText(parameter: AugmentParameter): string {
+  const kind = parameter.kind === "int" ? "a whole number" : "a number";
+  const { minimum, maximum } = parameter;
+  if (minimum !== null && maximum !== null) {
+    if (!parameter.exclusive_minimum) return `${kind} from ${minimum} to ${maximum}`;
+    return `${parameter.kind === "int" ? "a whole number " : ""}above ${minimum} and at most ${maximum}`;
+  }
+  if (minimum !== null) return parameter.exclusive_minimum ? `${kind} above ${minimum}` : `${kind} of at least ${minimum}`;
+  if (maximum !== null) return `${kind} of at most ${maximum}`;
+  return kind;
+}
+
+const OP_WORDS: Partial<Record<AugmentOp, string>> = {
   hflip: "flip",
   brightness_contrast: "brightness/contrast",
   rot90: "rot90",
+  vflip: "vflip",
+  rotate: "rotate",
 };
 
 /** A spec in one line: `letterbox 640×640 · flip, brightness/contrast · 2 variants`. */
@@ -235,7 +326,13 @@ export function canonicalSpec(spec: RecipeSpec): string {
     steps: spec.steps.map((step) =>
       step.kind === "resize"
         ? { kind: "resize", strategy: step.strategy, width: step.width, height: step.height, pad_value: step.pad_value }
-        : { kind: "augment", op: step.op, amount: step.op === "brightness_contrast" ? step.amount : null },
+        : {
+            kind: "augment",
+            op: step.op,
+            amount: step.amount,
+            version: step.version,
+            params: Object.fromEntries(Object.entries(step.params).sort(([a], [b]) => a.localeCompare(b))),
+          },
     ),
   });
 }

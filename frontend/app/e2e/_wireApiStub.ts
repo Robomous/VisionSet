@@ -8,7 +8,7 @@
  */
 
 import { expect, type Page, type Request } from "@playwright/test";
-import { assetActions, batchActions, geometryPage, jobActions, type Wire } from "./_wire";
+import { assetActions, assetWithheld, batchActions, geometryPage, jobActions, type Wire } from "./_wire";
 
 export const PROJECT = "11111111-1111-4111-8111-111111111111";
 export const BATCH = "22222222-2222-4222-8222-222222222222";
@@ -32,6 +32,8 @@ function asset(
   progress: Wire["AssetProgress"],
   batchState: Wire["BatchState"] = "in_annotation",
   jobState: Wire["AnnotationJobState"] = "in_progress",
+  sourceId: string | null = null,
+  observed: Wire["ObservedLabelOut"][] = [],
 ): Wire["BatchAssetOut"] {
   return {
     id: `asset-${index}`,
@@ -42,7 +44,7 @@ function asset(
     width: 640,
     height: 480,
     format: "png",
-    source_id: null,
+    source_id: sourceId,
     frame_index: index,
     frame_timestamp: null,
     thumbnail_hash: "ab".repeat(32),
@@ -59,7 +61,18 @@ function asset(
     allowed_actions: assetActions(progress, { batchState, jobState }),
     annotation_count: 0,
     min_confidence: null,
+    withheld_actions: assetWithheld(progress, { batchState, jobState }),
+    observed,
   };
+}
+
+/** What the kernel says each track keeps this asset's labels to, from the tracks the stub holds. */
+function observedOn(world: TrackWorld | undefined, assetId: string): Wire["ObservedLabelOut"][] {
+  return (world?.tracks ?? []).flatMap((track) =>
+    track.observations
+      .filter((one) => one.asset_id === assetId)
+      .map((one) => ({ annotation_id: one.annotation_id, track_id: track.id, label_class: track.label_class })),
+  );
 }
 
 /** A 1x1 PNG, so the canvas has real pixels to lay out. */
@@ -143,6 +156,8 @@ export interface SchemaSize {
   readonly classes?: number;
   /** Append a `centerline` polyline class, for the scenarios that seed a lane. */
   readonly polyline?: boolean;
+  /** Append a `crate` rotated-box class, after any lane class. */
+  readonly obb?: boolean;
 }
 
 const CENTERLINE = {
@@ -152,8 +167,22 @@ const CENTERLINE = {
   attributes: [],
 } satisfies Wire["SchemaVersionOut"]["classes"][number];
 
+const CRATE = {
+  name: "crate",
+  geometries: ["obb"],
+  color: "#2dd4bf",
+  attributes: [],
+} satisfies Wire["SchemaVersionOut"]["classes"][number];
+
 function schemaOfSize(size: SchemaSize | undefined): Wire["SchemaVersionOut"] {
-  const base = size?.polyline === true ? { ...SCHEMA, classes: [...SCHEMA.classes, CENTERLINE] } : SCHEMA;
+  const base = {
+    ...SCHEMA,
+    classes: [
+      ...SCHEMA.classes,
+      ...(size?.polyline === true ? [CENTERLINE] : []),
+      ...(size?.obb === true ? [CRATE] : []),
+    ],
+  };
   const want = size?.classes ?? base.classes.length;
   if (want <= base.classes.length) return base;
   return {
@@ -181,7 +210,7 @@ function schemaOfSize(size: SchemaSize | undefined): Wire["SchemaVersionOut"] {
  * the empty list — that is the state the tool's explanation panel exists for,
  * and it is what a workspace that has never been to the Models page is in.
  */
-const READY_SAM = {
+export const READY_SAM = {
   id: "66666666-6666-4666-8666-666666666666",
   name: "local sam",
   connection_type: "local",
@@ -203,6 +232,28 @@ const READY_SAM = {
   updated_at: "2026-08-08T00:00:00Z",
 } satisfies Wire["ConnectionOut"];
 
+/**
+ * A sequence source the job's frames sit in, its occurrences and its tracks,
+ * which the observe, unobserve and create POSTs actually move — `progressStore`'s
+ * reasoning: the track claims are about what the page shows afterwards.
+ *
+ * Absent by default, and then every frame sits in no sequence and no source is
+ * asked about tracks.
+ */
+export interface TrackWorld {
+  readonly sourceId: string;
+  readonly occurrences: readonly Wire["FrameOccurrenceOut"][];
+  tracks: Wire["TrackOut"][];
+  /** When set, every observe refuses 409 with this code and this message. */
+  refuseObserve?: { code: string; message: string };
+}
+
+function observationAt(world: TrackWorld, occurrenceId: string, annotationId: string): Wire["TrackObservationOut"] | null {
+  const at = world.occurrences.find((one) => one.id === occurrenceId);
+  if (at === undefined) return null;
+  return { occurrence_id: at.id, position: at.position, timestamp: at.timestamp, asset_id: at.asset_id, annotation_id: annotationId };
+}
+
 export async function serveApi(
   page: Page,
   sent: Request[],
@@ -215,6 +266,7 @@ export async function serveApi(
   seeded: readonly Wire["AnnotationOut"][] = [],
   suggestible = false,
   calibrations: Readonly<Record<string, Wire["CalibrationOut"]>> = {},
+  tracks?: TrackWorld,
 ): Promise<void> {
   const stored: Wire["AnnotationOut"][] = [...seeded];
   /** How many ids the "kernel" has minted, so each is new. */
@@ -306,8 +358,8 @@ export async function serveApi(
       return route.fulfill({
         json: {
           items: [
-            asset(1, progress.get("asset-1") ?? "unannotated", lifecycle.batch, lifecycle.job),
-            asset(2, progress.get("asset-2") ?? "annotated", lifecycle.batch, lifecycle.job),
+            asset(1, progress.get("asset-1") ?? "unannotated", lifecycle.batch, lifecycle.job, tracks?.sourceId ?? null, observedOn(tracks, "asset-1")),
+            asset(2, progress.get("asset-2") ?? "annotated", lifecycle.batch, lifecycle.job, tracks?.sourceId ?? null, observedOn(tracks, "asset-2")),
           ],
           total: 2,
         } satisfies Wire["BatchAssetPage"],
@@ -450,6 +502,16 @@ export async function serveApi(
         } satisfies Wire["AssetCalibrationOut"],
       });
     }
+    const assetOccurrences = /^\/projects\/[^/]+\/assets\/([^/]+)\/occurrences$/.exec(path);
+    if (assetOccurrences !== null) {
+      const items = (tracks?.occurrences ?? []).filter((one) => one.asset_id === assetOccurrences[1]);
+      return route.fulfill({ json: { items, total: items.length } satisfies Wire["FrameOccurrencePage"] });
+    }
+    if (tracks !== undefined) {
+      const classOf = (annotationId: string): string | undefined => stored.find((one) => one.id === annotationId)?.label_class;
+      const answered = trackRoute(tracks, request.method(), path, request.postData(), progress, classOf);
+      if (answered !== null) return route.fulfill(answered);
+    }
     if (path.endsWith("/content") || path.endsWith("/thumbnail")) {
       return route.fulfill({ contentType: "image/png", body: PIXEL });
     }
@@ -493,6 +555,87 @@ export async function serveApi(
   });
 }
 
+type Fulfilment = { status?: number; json?: unknown; body?: string };
+
+/** The track routes, against `world`; null for a path that is not one of them. */
+function trackRoute(
+  world: TrackWorld,
+  method: string,
+  path: string,
+  posted: string | null,
+  progress: Map<string, Wire["AssetProgress"]>,
+  classOf: (annotationId: string) => string | undefined,
+): Fulfilment | null {
+  const sourcePath = `/sources/${world.sourceId}`;
+  if (path === `${sourcePath}/tracks` && method === "GET") {
+    return { json: { items: world.tracks, total: world.tracks.length } satisfies Wire["TrackPage"] };
+  }
+  if (path === `${sourcePath}/tracks` && method === "POST") {
+    const body = JSON.parse(posted ?? "{}") as Wire["TrackCreate"];
+    const created: Wire["TrackOut"] = {
+      id: `track-${world.tracks.length + 1}`,
+      source_id: world.sourceId,
+      label_class: body.label_class,
+      external_id: body.external_id ?? null,
+      observations: [],
+    };
+    world.tracks.push(created);
+    return { status: 201, json: created };
+  }
+  const status = /^\/tracks\/([^/]+)\/status$/.exec(path);
+  if (status !== null) {
+    const track = world.tracks.find((one) => one.id === status[1]);
+    const held = (track?.observations ?? []).filter((one) => progress.has(one.asset_id));
+    const count = (of: Wire["AssetProgress"]): number => held.filter((one) => progress.get(one.asset_id) === of).length;
+    const counts: Wire["ProgressCounts"] = {
+      unannotated: count("unannotated"),
+      pre_labeled: count("pre_labeled"),
+      annotated: count("annotated"),
+      skipped: count("skipped"),
+      review_pending: count("review_pending"),
+      accepted: count("accepted"),
+      total: held.length,
+    };
+    const outside = (track?.observations.length ?? 0) - held.length;
+    const settled = held.length > 0 && outside === 0 && counts.unannotated + counts.pre_labeled + counts.review_pending === 0;
+    return { json: { track_id: status[1]!, batch_id: BATCH, progress: counts, outside, settled } satisfies Wire["TrackStatusOut"] };
+  }
+  if (path === `/jobs/${JOB}/tracks` && method === "POST") {
+    if (world.refuseObserve !== undefined) return { status: 409, json: world.refuseObserve };
+    const body = JSON.parse(posted ?? "{}") as Wire["ObservationCreate"];
+    const seen = observationAt(world, body.occurrence_id, body.annotation_id);
+    const labelClass = classOf(body.annotation_id);
+    if (seen === null || labelClass === undefined) return { status: 404, json: { code: "ANNOTATION_NOT_FOUND", message: path } };
+    const started: Wire["TrackOut"] = {
+      id: `track-${world.tracks.length + 1}`,
+      source_id: world.sourceId,
+      label_class: labelClass,
+      external_id: null,
+      observations: [seen],
+    };
+    world.tracks.push(started);
+    return { status: 201, json: started };
+  }
+  const observe = new RegExp(`^/jobs/${JOB}/tracks/([^/]+)/observations$`).exec(path);
+  if (observe !== null && method === "POST") {
+    if (world.refuseObserve !== undefined) return { status: 409, json: world.refuseObserve };
+    const body = JSON.parse(posted ?? "{}") as Wire["ObservationCreate"];
+    const track = world.tracks.find((one) => one.id === observe[1]);
+    const seen = observationAt(world, body.occurrence_id, body.annotation_id);
+    if (track === undefined || seen === null) return { status: 404, json: { code: "TRACK_NOT_FOUND", message: path } };
+    track.observations = [...track.observations, seen].sort((a, b) => a.position - b.position);
+    return { status: 201, json: track };
+  }
+  const unobserve = new RegExp(`^/jobs/${JOB}/tracks/([^/]+)/observations/([^/]+)$`).exec(path);
+  if (unobserve !== null && method === "DELETE") {
+    const track = world.tracks.find((one) => one.id === unobserve[1]);
+    if (track === undefined) return { status: 404, json: { code: "TRACK_NOT_FOUND", message: path } };
+    track.observations = track.observations.filter((one) => one.occurrence_id !== unobserve[2]);
+    return { status: 204, body: "" };
+  }
+  return null;
+}
+
 export async function openJob(
   page: Page,
   sent: Request[],
@@ -502,8 +645,9 @@ export async function openJob(
   seeded?: readonly Wire["AnnotationOut"][],
   suggestible?: boolean,
   calibrations?: Readonly<Record<string, Wire["CalibrationOut"]>>,
+  tracks?: TrackWorld,
 ): Promise<void> {
-  await serveApi(page, sent, progress, lifecycle, size, seeded, suggestible, calibrations);
+  await serveApi(page, sent, progress, lifecycle, size, seeded, suggestible, calibrations, tracks);
   await page.goto(`/jobs/${JOB}`);
   await page.getByTestId("token-input").fill("a-token");
   await page.getByTestId("token-submit").click();

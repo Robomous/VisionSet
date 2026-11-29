@@ -147,10 +147,44 @@ const LOSSY_REFUSAL = {
       degraded_annotations: 0,
       degraded_assets: 0,
       dropped_modalities: [],
+      untagged_assets: 0,
       classes: DROPPED,
     },
   },
 };
+
+const AMOUNT: Wire["AugmentParameterOut"] = {
+  name: "amount",
+  kind: "float",
+  default: 0.2,
+  minimum: 0,
+  maximum: 0.5,
+  exclusive_minimum: true,
+  inert: false,
+  description: "Brightness and contrast factors are each drawn from [1 - amount, 1 + amount].",
+};
+
+function augmentation(op: Wire["AugmentOp"], family: Wire["AugmentFamily"], semantics: Wire["SemanticEffect"]): Wire["AugmentOperationOut"] {
+  return {
+    op,
+    version: 1,
+    family,
+    parameters: [op === "brightness_contrast" ? AMOUNT : { ...AMOUNT, inert: true }],
+    modalities: ["image"],
+    geometries: ["bbox", "polygon"],
+    tasks: ["detect", "segment"],
+    semantics,
+    loss: "lossless",
+    drivers: ["pillow"],
+    preview: true,
+  };
+}
+
+const AUGMENTATIONS = [
+  augmentation("hflip", "spatial", "mirrors"),
+  augmentation("brightness_contrast", "photometric", "preserves"),
+  augmentation("rot90", "spatial", "reorients"),
+];
 
 /** The consented export, already finished: the first poll answers `succeeded`. */
 const EXPORT_JOB = {
@@ -169,6 +203,31 @@ const EXPORT_JOB = {
   total: 1,
   result: {},
 } satisfies Wire["BackgroundJobOut"];
+
+/**
+ * The resolver's answer over the lanes, one verdict of each kind the wire
+ * carries: Rotate refused, Flip conditional, Brightness supported. The dialog
+ * judges none of it, so the answer is keyed on the op alone.
+ */
+function laneVerdict(op: string): Wire["StepCompatibilityOut"] {
+  const over = { step: op, version: 1, label_class: "lane", geometry: "polyline", modality: "image", annotations: 3 } as const;
+  if (op === "rot90") return { ...over, verdict: "refused", reasons: ["geometry_unsupported"], message: "rot90 over class 'lane' (polyline): refused." };
+  if (op === "hflip") return { ...over, verdict: "conditional", reasons: ["loss_requires_consent"], message: "hflip over class 'lane' (polyline): conditional." };
+  return { ...over, verdict: "supported", reasons: [], message: `${op} over class 'lane' (polyline): supported.` };
+}
+
+function assessment(body: Wire["RecipeSpecBody"], target: string | null): Wire["RecipeAssessmentOut"] {
+  const resolution = body.steps.flatMap((step) => (step.kind === "augment" ? [laneVerdict(step.op)] : []));
+  const refused = resolution.some((one) => one.verdict === "refused");
+  return {
+    release_id: RELEASE.id,
+    target,
+    format: "openlane",
+    resolution,
+    counts: refused ? null : { source_files: 3, augmented_files: 0, train_images: null, val_images: null, test_images: null, dropped_labels: 0, clipped_labels: 0 },
+    refusal: refused ? { code: "AUGMENTATION_INCOMPATIBLE", message: "rot90 cannot move polyline labels." } : null,
+  };
+}
 
 async function serveApi(page: Page): Promise<void> {
   // The membership, and the DELETE actually takes something out of it. Widened
@@ -262,11 +321,21 @@ async function serveApi(page: Page): Promise<void> {
     if (path === "/formats") {
       return route.fulfill({ json: { items: [LANE_FORMAT], total: 1 } satisfies Wire["FormatPage"] });
     }
+    if (path === "/augmentation-operations") {
+      return route.fulfill({ json: { items: AUGMENTATIONS, total: AUGMENTATIONS.length } satisfies Wire["AugmentOperationPage"] });
+    }
+    if (path === `/projects/${PROJECT}/preprocessing-recipes` && request.method() === "GET") {
+      return route.fulfill({ json: { items: [], total: 0 } satisfies Wire["PreprocessingRecipePage"] });
+    }
     if (path === `/releases/${RELEASE.id}/export` && request.method() === "POST") {
       if (new URL(request.url()).searchParams.get("allow_lossy") !== "true") {
         return route.fulfill({ status: 409, json: LOSSY_REFUSAL });
       }
       return route.fulfill({ status: 202, json: EXPORT_JOB });
+    }
+    if (path === `/releases/${RELEASE.id}/recipe-assessment` && request.method() === "POST") {
+      const target = new URL(request.url()).searchParams.get("target");
+      return route.fulfill({ json: assessment(request.postDataJSON() as Wire["RecipeSpecBody"], target) });
     }
     if (path === `/background-jobs/${EXPORT_JOB.id}`) {
       return route.fulfill({ json: EXPORT_JOB });
@@ -526,5 +595,102 @@ for (const [from, to] of [
     await expect(after.getByTestId("export-target")).toHaveText(/openlane-2d/);
     await expect(after.getByTestId("lossy-checkbox")).toBeChecked();
     await expect(after.getByTestId("export-submit")).toBeEnabled();
+  });
+}
+
+/**
+ * The recipe dialog's layout, which jsdom cannot measure: nothing in it may end
+ * past its right edge, no Fit card may clip its name, and the augmentation
+ * switches end on one edge so what is on reads down one column.
+ */
+for (const viewport of [
+  { width: 1440, height: 900 },
+  { width: 390, height: 844 },
+]) {
+  test(`the recipe dialog holds its controls at ${viewport.width} wide`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await openDataset(page);
+    const form = await openReleaseExport(page);
+    await form.getByTestId("recipe-new").click();
+    const dialog = page.getByTestId("recipe-dialog");
+    await expect(dialog.getByTestId("recipe-editor")).toBeVisible();
+    for (const op of ["hflip", "brightness_contrast", "rot90"]) {
+      await dialog.getByTestId(`augment-${op}`).click();
+    }
+    await expect(dialog.getByTestId("recipe-brightness_contrast-params")).toBeVisible();
+    // The dialog's open and the width transitions settle before anything is measured.
+    await dialog.evaluate((node) => Promise.all(node.getAnimations({ subtree: true }).map((one) => one.finished)));
+
+    const layout = await dialog.evaluate((node) => {
+      const edge = node.getBoundingClientRect().right;
+      const visible = (one: Element): boolean => {
+        const box = one.getBoundingClientRect();
+        if (box.width === 0 || box.height === 0) return false;
+        const style = getComputedStyle(one);
+        return style.visibility !== "hidden" && style.clip !== "rect(0px, 0px, 0px, 0px)" && !one.closest(".sr-only");
+      };
+      const past = [...node.querySelectorAll("*")]
+        .filter((one) => visible(one) && one.getBoundingClientRect().right > edge + 0.5)
+        .map((one) => `${one.tagName.toLowerCase()}${one.getAttribute("data-testid") === null ? "" : `[${one.getAttribute("data-testid")}]`} ${Math.round(one.getBoundingClientRect().right - edge)}px`);
+      const clipped = [...node.querySelectorAll('[role="radiogroup"] [role="radio"], [role="radiogroup"] [role="radio"] *')]
+        .filter((one) => visible(one) && one.scrollWidth > one.clientWidth)
+        .map((one) => `${one.closest("[data-testid]")?.getAttribute("data-testid")} ${one.scrollWidth}>${one.clientWidth}`);
+      const switches = [...node.querySelectorAll('[data-testid^="augment-row-"] > [role="switch"]')].map((one) => Math.round(one.getBoundingClientRect().right));
+      const radios = node.querySelectorAll('[role="radiogroup"] [role="radio"]').length;
+      return { width: Math.round(node.getBoundingClientRect().width), past, clipped, radios, switches };
+    });
+
+    expect(layout.width).toBeLessThanOrEqual(viewport.width - 32);
+    expect(layout.past).toEqual([]);
+    // Five fits, five common sizes, eight variant counts: the clip check has something to measure.
+    expect(layout.radios).toBe(18);
+    expect(layout.clipped).toEqual([]);
+    expect(layout.switches).toHaveLength(AUGMENTATIONS.length);
+    expect(new Set(layout.switches).size).toBe(1);
+  });
+
+  test(`an operation the lanes cannot take stays in the recipe dialog, dimmed, with the resolver's reason, at ${viewport.width} wide`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await openDataset(page);
+    const form = await openReleaseExport(page);
+    await form.getByTestId("recipe-new").click();
+    const dialog = page.getByTestId("recipe-dialog");
+    await expect(dialog.getByTestId("recipe-editor")).toBeVisible();
+    await dialog.getByTestId("recipe-target").click();
+    await page.getByRole("option", { name: /openlane-2d/ }).click();
+
+    const rotate = dialog.getByTestId("augment-row-rot90");
+    await expect(rotate).toHaveAttribute("data-refused", "true");
+    const reason = rotate.getByTestId("augment-rot90-reason");
+    await expect(reason).toHaveText("Can't be used with polyline labels (class 'lane').");
+    await expect(reason).toBeInViewport();
+    const toggle = dialog.getByRole("switch", { name: "Rotate" });
+    await expect(toggle).toBeDisabled();
+    await expect(toggle).toHaveAccessibleDescription(/Can't be used with polyline labels \(class 'lane'\)\./);
+    const dimmed = await rotate.getByText("Rotate", { exact: true }).evaluate((node) => Number(getComputedStyle(node).opacity));
+    expect(dimmed).toBeLessThan(1);
+
+    // The reason stays inside the dialog at a phone's width as at a desktop's.
+    const box = await dialog.boundingBox();
+    const said = await reason.boundingBox();
+    expect((said?.x ?? Infinity) + (said?.width ?? 0)).toBeLessThanOrEqual((box?.x ?? 0) + (box?.width ?? 0));
+
+    const flip = dialog.getByTestId("augment-row-hflip");
+    await expect(flip).not.toHaveAttribute("data-refused", /.*/);
+    await expect(flip.getByTestId("augment-hflip-reason")).toHaveCount(0);
+    await expect(flip.getByTestId("augment-hflip-note")).toBeVisible();
+    await expect(dialog.getByRole("switch", { name: "Flip" })).toBeEnabled();
+    await expect(dialog.getByRole("switch", { name: "Flip" })).toHaveAccessibleDescription(/Loses polyline labels \(class 'lane'\); the export asks first\./);
+
+    const brightness = dialog.getByTestId("augment-row-brightness_contrast");
+    await expect(brightness).not.toHaveAttribute("data-refused", /.*/);
+    await expect(brightness.getByTestId("augment-brightness_contrast-reason")).toHaveCount(0);
+    await expect(brightness.getByTestId("augment-brightness_contrast-note")).toHaveCount(0);
+    await expect(dialog.getByRole("switch", { name: "Brightness" })).toBeEnabled();
+
+    // A disabled switch is out of the tab order; the keyboard moves from Brightness past Rotate.
+    await dialog.getByRole("switch", { name: "Brightness" }).focus();
+    await page.keyboard.press("Tab");
+    await expect(toggle).not.toBeFocused();
   });
 }

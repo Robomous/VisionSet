@@ -25,6 +25,7 @@ from visionset.kernel.domain import (
     Asset,
     AssetProgress,
     Attribute,
+    AugmentationResolution,
     AugmentOp,
     AugmentStep,
     Batch,
@@ -42,11 +43,17 @@ from visionset.kernel.domain import (
     Dataset,
     DatasetStats,
     DraftAttribute,
+    DraftKeypointSpec,
     DraftLabelClass,
     ExportCompatibility,
+    ExportDriver,
     ExportFileMapping,
+    ExportPlan,
     ExportPreprocessing,
     ExportResult,
+    ExportSource,
+    ExportStepOutcome,
+    ExportStepSkip,
     GeometryType,
     ImageFormat,
     InferenceConnection,
@@ -54,7 +61,10 @@ from visionset.kernel.domain import (
     IngestFailureKind,
     IngestJob,
     IngestState,
+    KeypointsGeometry,
+    KeypointSpec,
     LabelClass,
+    ObbGeometry,
     OrphanGuard,
     PolygonGeometry,
     Polyline3DGeometry,
@@ -63,6 +73,10 @@ from visionset.kernel.domain import (
     PreprocessingRecipe,
     Project,
     ProjectPreview,
+    ReasonCode,
+    RecipeAssessment,
+    RecipeCounts,
+    RecipeRefusal,
     RecipeSpec,
     RecipeUsage,
     Release,
@@ -78,12 +92,17 @@ from visionset.kernel.domain import (
     Source,
     SourceKind,
     SplitRecipe,
+    StepCompatibility,
+    StepSkipReason,
     ThumbnailBackfill,
     TimeRange,
     TransformedAnnotation,
+    Verdict,
     VertexVisibility,
     VideoMetadata,
     VideoProvenance,
+    rasterize_rings,
+    sample_plan,
 )
 
 _HASH = "0" * 64
@@ -127,6 +146,23 @@ SCHEMA_VERSION = AnnotationSchema(
     # writes it as text and the round-trip gate is what catches a drifting format.
     description="added the faded condition",
     created_at=_WHEN,
+)
+
+#: A keypoints class with a spec whose skeleton is not in index order, so a projection
+#: that sorted or dropped edges has something to lose.
+KEYPOINT_SPEC = KeypointSpec(
+    names=("left_eye", "right_eye", "nose"),
+    skeleton=((2, 0), (0, 1), (1, 2)),
+)
+KEYPOINT_CLASS = LabelClass(
+    name="face", geometries=(GeometryType.KEYPOINTS,), keypoints=KEYPOINT_SPEC
+)
+
+#: A spec still being written: a blank name and a dangling edge, both legal in a draft.
+DRAFT_KEYPOINT_CLASS = DraftLabelClass(
+    name="face",
+    geometries=(GeometryType.KEYPOINTS,),
+    keypoints=DraftKeypointSpec(names=("left_eye", ""), skeleton=((0, 5),)),
 )
 
 #: ``based_on`` and the attribute's ``options``/``default`` are non-null on purpose, for the
@@ -320,11 +356,43 @@ POLYLINE_3D = Polyline3DGeometry(
 # A car ahead and to the left, turned off the optical axis, its half-length
 # reaching past the near plane so a projection has a corner to cut.
 CUBOID_3D = Cuboid3DGeometry(center=(-2.5, 0.75, 2.0), size=(4.5, 1.9, 1.6), yaw=1.2)
+# Turned off the axes, so a projection that dropped `angle` draws a different box.
+OBB = ObbGeometry(cx=40.0, cy=30.0, width=24.0, height=10.0, angle=0.5)
+
+# The sample asset's 120 by 160 frame: a ring with a hole beside a separate
+# square, so a projection that dropped `counts` or swapped `size` loses pixels.
+MASK = rasterize_rings(
+    [
+        [(20.0, 10.0), (60.0, 10.0), (60.0, 50.0), (20.0, 50.0)],
+        [(30.0, 20.0), (50.0, 20.0), (50.0, 40.0), (30.0, 40.0)],
+        [(100.0, 70.0), (130.0, 70.0), (130.0, 110.0), (100.0, 110.0)],
+    ],
+    height=120,
+    width=160,
+)
+
+# Three points matching `KEYPOINT_CLASS`'s spec, two of them at the same pixel and one
+# of each visibility state, so a projection that deduplicated, reordered or dropped
+# the states has something to lose.
+KEYPOINTS = KeypointsGeometry(
+    points=[(40.0, 30.0), (40.0, 30.0), (52.5, 61.25)],
+    visibility=(VertexVisibility.VISIBLE, VertexVisibility.OCCLUDED, VertexVisibility.UNLABELED),
+)
 
 # Every geometry variant gets its own sample rather than one standing for the
-# union: they are six components on the wire, and a projection that dropped
+# union: they are nine components on the wire, and a projection that dropped
 # `points` would still round-trip through the bbox model.
-GEOMETRIES = (BBOX, POLYGON, POLYLINE, POLYLINE_3D, CUBOID_3D, CLASSIFICATION)
+GEOMETRIES = (
+    BBOX,
+    POLYGON,
+    POLYLINE,
+    POLYLINE_3D,
+    CUBOID_3D,
+    CLASSIFICATION,
+    OBB,
+    MASK,
+    KEYPOINTS,
+)
 
 ANNOTATION = Annotation(
     asset_id=ASSET.id,
@@ -408,6 +476,7 @@ EXPORT_COMPATIBILITY = ExportCompatibility(
             reason="dummy cannot place a classification_tag and drops it",
         ),
     ),
+    untagged_assets=2,
 )
 
 EXPORT_RESULT = ExportResult(
@@ -509,6 +578,41 @@ EXPORT_PREPROCESSING = ExportPreprocessing(
             variant=1,
         ),
     ),
+    plans=(
+        ExportPlan(
+            content_hash=_HASH,
+            variant=1,
+            draws=sample_plan(PREPROCESSING_SPEC, content_hash=_HASH, variant=1).draws,
+        ),
+    ),
+    sources=(ExportSource(content_hash=_HASH, asset_ids=(ASSET.id,)),),
+    drivers=(
+        ExportDriver(
+            step_kind="augment",
+            name="visionset.preprocessing.pillow.PillowAugmentDriver",
+            version="0.2.0",
+        ),
+        ExportDriver(step_kind="resize", name="third_party.Resize"),
+    ),
+    steps=(
+        ExportStepOutcome(index=0, kind="resize", name="resize", applied=2),
+        ExportStepOutcome(
+            index=1,
+            kind="augment",
+            name="hflip",
+            version=1,
+            applied=1,
+            skipped=(ExportStepSkip(reason=StepSkipReason.BASE_IMAGE, images=1),),
+        ),
+        ExportStepOutcome(
+            index=2,
+            kind="augment",
+            name="brightness_contrast",
+            version=1,
+            applied=1,
+            skipped=(ExportStepSkip(reason=StepSkipReason.BASE_IMAGE, images=1),),
+        ),
+    ),
 )
 
 EXPORT_RESULT_WITH_RECIPE = EXPORT_RESULT.model_copy(
@@ -519,4 +623,69 @@ EXPORT_RESULT_WITH_RECIPE = EXPORT_RESULT.model_copy(
         "augmented_annotation_count": 3,
         "preprocessing": EXPORT_PREPROCESSING,
     }
+)
+
+#: Every verdict, and an entry about the step as a whole beside a label's entry,
+#: so both halves of each nullable leaf are projected.
+RECIPE_RESOLUTION = AugmentationResolution(
+    entries=(
+        StepCompatibility(
+            step="resize",
+            version=None,
+            label_class="sign",
+            geometry=GeometryType.BBOX,
+            modality="image",
+            verdict=Verdict.CONDITIONAL,
+            reasons=(ReasonCode.LOSS_REQUIRES_CONSENT,),
+            message="resize over class 'sign' (bbox): a fill resize can cut a bbox down.",
+            annotations=5,
+        ),
+        StepCompatibility(
+            step="hflip",
+            version=1,
+            label_class="sign",
+            geometry=GeometryType.BBOX,
+            modality="image",
+            verdict=Verdict.SUPPORTED,
+            reasons=(),
+            message="hflip over class 'sign' (bbox): supported.",
+            annotations=3,
+        ),
+        StepCompatibility(
+            step="hflip",
+            version=1,
+            label_class=None,
+            geometry=None,
+            modality=None,
+            verdict=Verdict.REFUSED,
+            reasons=(ReasonCode.REQUIRES_SPLIT,),
+            message="hflip: variants are drawn for the train fold only.",
+            annotations=0,
+        ),
+    )
+)
+
+RECIPE_ASSESSMENT = RecipeAssessment(
+    release_id=RELEASE.id,
+    format_name="dummy",
+    target="yolo11",
+    resolution=RECIPE_RESOLUTION,
+    counts=RecipeCounts(
+        source_files=5,
+        augmented_files=6,
+        train_images=9,
+        val_images=1,
+        test_images=1,
+        dropped_labels=1,
+        clipped_labels=2,
+    ),
+)
+
+RECIPE_ASSESSMENT_REFUSED = RecipeAssessment(
+    release_id=RELEASE.id,
+    format_name="dummy",
+    resolution=RECIPE_RESOLUTION,
+    refusal=RecipeRefusal(
+        code="AUGMENTATION_REQUIRES_SPLIT", message="the release has no split recipe"
+    ),
 )

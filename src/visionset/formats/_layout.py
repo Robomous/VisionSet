@@ -93,6 +93,23 @@ def folds_of(manifest: Manifest, assignment: SplitAssignment | None) -> dict[UUI
     return {asset.asset_id: fold_of[asset.asset_id] for asset in manifest.assets}
 
 
+def held_frames(manifest: Manifest, source_id: UUID) -> dict[int, ManifestAsset]:
+    """Each position of ``source_id`` the manifest lists, and the asset held there.
+
+    Empty for a source the manifest does not list. An augmented variant shares
+    its base's ``asset_id``; the base, whose content key is its prefix, wins.
+    """
+    by_id: dict[UUID, ManifestAsset] = {}
+    for asset in sorted(manifest.assets, key=lambda one: one.content_hash):
+        by_id.setdefault(asset.asset_id, asset)
+    return {
+        one.position: by_id[one.asset_id]
+        for source in manifest.sources
+        if source.source_id == source_id
+        for one in source.occurrences
+    }
+
+
 def image_name(asset: ManifestAsset, suffix: str) -> str:
     """What one asset's picture is called on disk.
 
@@ -118,14 +135,25 @@ def write_image(asset: ManifestAsset, into: Path, content: ContentReader) -> str
     that quietly skipped an image would write a training set silently short of it
     while its labels claimed otherwise.
     """
+    return write_image_as(asset, into, image_name(asset, ""), content)
+
+
+def write_image_as(asset: ManifestAsset, into: Path, stem: str, content: ContentReader) -> str:
+    """:func:`write_image` under a name the format chooses; the suffix is still sniffed."""
     into.mkdir(parents=True, exist_ok=True)
     with content(asset.content_hash) as stream:
         head = stream.read(_SIGNATURE_BYTES)
-        name = image_name(asset, _suffix_for(head, asset))
+        name = f"{stem}{_suffix_for(head, asset)}"
         with (into / name).open("wb") as handle:
             handle.write(head)
             shutil.copyfileobj(stream, handle)
     return name
+
+
+def image_suffix(asset: ManifestAsset, content: ContentReader) -> str:
+    """The suffix :func:`write_image` would give the asset, read without writing it."""
+    with content(asset.content_hash) as stream:
+        return _suffix_for(stream.read(_SIGNATURE_BYTES), asset)
 
 
 def dimensions_of(asset: ManifestAsset) -> tuple[int, int]:

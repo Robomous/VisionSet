@@ -44,12 +44,19 @@ import {
   AnnotationPage,
   assetParamFor,
   DEFAULT_PROJECT_SECTION,
+  DEFAULT_SETTINGS_SECTION,
   ModelsScreen,
   isProjectSection,
+  isProjectSettingsPage,
+  isSettingsSection,
   resolveProjectTab,
   ProjectScreen,
   ProjectsScreen,
+  SettingsScreen,
+  setThemePreference,
+  useThemePreference,
   type ProjectSection,
+  type SettingsPage,
 } from "@visionset/ui-core";
 import { Navigate, Route, Routes, useNavigate, useParams, useSearchParams } from "react-router";
 import type { JSX } from "react";
@@ -61,6 +68,7 @@ import { ShowcaseFrame } from "./demo/ShowcaseFrame";
 import { AppShell, FullBleedPane, ListPane, PaddedPane, ProjectPane } from "./shell/AppShell";
 import { Gated } from "./shell/Gated";
 import { NotFound } from "./shell/NotFound";
+import { useOpenProjects } from "./shell/ProjectTabs";
 import { Styleguide } from "./styleguide/Styleguide";
 
 export function AppRoutes(): JSX.Element {
@@ -93,6 +101,10 @@ export function AppRoutes(): JSX.Element {
                 lights one entry for it. */}
             <Route index element={<Navigate to={PARENT.projects} replace />} />
             <Route path="inference" element={<Navigate to={PARENT.models} replace />} />
+            {/* `replace`, as for a bare project URL: Back should not walk into a bounce. */}
+            <Route path="settings" element={<Navigate to={PARENT.settings} replace />} />
+            <Route path="settings/:section" element={<Settings />} />
+            <Route path="settings/projects/:projectId" element={<Settings />} />
             <Route path="*" element={<NotFound />} />
           </Route>
 
@@ -199,6 +211,12 @@ export const PARENT = {
   //: this table is the route map's own index, and an entry point missing from it
   //: is exactly the drift this table exists to prevent. Its own way out is the rail.
   models: "/models",
+  //: A rail destination too. Its sections are path segments, like a project's, and
+  //: `settings` spells the first one outright so a link lands in one hop. An open
+  //: project's settings sit one level down, under `projects/`.
+  settings: `/settings/${DEFAULT_SETTINGS_SECTION}`,
+  settingsSection: (page: SettingsPage) =>
+    isProjectSettingsPage(page) ? `/settings/projects/${page.projectId}` : `/settings/${page}`,
   section: (projectId: string, section: ProjectSection) => `/projects/${projectId}/${section}`,
   project: (projectId: string) => PARENT.section(projectId, DEFAULT_PROJECT_SECTION),
   dataset: (projectId: string) => PARENT.section(projectId, "dataset"),
@@ -349,6 +367,42 @@ function Project(): JSX.Element {
       onDeleted={() => void navigate(PARENT.projects, { replace: true })}
       // The way on from a project that is not on record.
       toProjects={{ href: PARENT.projects, onNavigate: () => void navigate(PARENT.projects) }}
+    />
+  );
+}
+
+/**
+ * The workspace's Settings page, whose section is the URL's last segment. An
+ * unknown one is a 404, for the project sections' reason: nothing linked to it.
+ * `replace` on the write, because a section is a view of the same page. The
+ * theme choice is this host's, kept by `startTheme` and `setThemePreference`.
+ *
+ * The Project group lists the projects open as tabs. Deleting one from its page
+ * closes its tab and lands on the project list.
+ */
+function Settings(): JSX.Element {
+  const { section, projectId } = useParams();
+  const navigate = useNavigate();
+  const theme = useThemePreference();
+  const { open, forget } = useOpenProjects();
+  const page: SettingsPage | null =
+    projectId !== undefined ? { projectId } : isSettingsSection(section) ? section : null;
+  if (page === null) return <NotFound />;
+  return (
+    <SettingsScreen
+      section={page}
+      openProjects={open}
+      notFound={<NotFound />}
+      onProjectDeleted={(id) => {
+        forget(id);
+        void navigate(PARENT.projects, { replace: true });
+      }}
+      hrefFor={PARENT.settingsSection}
+      onSectionChange={(next) => void navigate(PARENT.settingsSection(next), { replace: true })}
+      theme={theme}
+      onThemeChange={setThemePreference}
+      modelsHref={PARENT.models}
+      onOpenModels={() => void navigate(PARENT.models)}
     />
   );
 }

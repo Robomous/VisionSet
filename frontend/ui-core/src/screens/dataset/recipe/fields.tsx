@@ -1,33 +1,28 @@
 /**
- * The recipe's fields, one group per step: the name and the model, then the
- * resize, then the augmentation.
+ * The recipe's fields, on one page: the name and the model in a strip under
+ * the header, then the resize and the augmentation in the controls' column.
  *
- * Every row is the inspector's (`PropertyRow`): the label in a 7rem column,
- * the control at the value edge, at the app's control height — the grid the
- * class and model sheets use, so the eye runs down one edge of labels and one
- * edge of controls, on every step. Controls fill the value column, so their right edges line
- * up too.
+ * Each section is labelled once and its controls sit under it: the fit as
+ * cards that draw what they do, the size as two fields and the common sizes,
+ * then one row per augmentation the catalog lists — its icon, its name, its
+ * info button and its switch at the row's end, so what is on reads down one
+ * edge. An operation the resolver refuses for this release and model stays,
+ * dimmed, with the resolver's sentence under it. A step's parameters, drawn
+ * from what the catalog declares, open inside its row while the switch is on;
+ * a parameter the operation never reads (`inert`) is not drawn. The variants are a
+ * choice of one to eight, held at none and disabled where they stand while
+ * nothing is switched on.
  *
- * Nothing appears or leaves as choices change: a field that does not apply is
- * dimmed and disabled where it stands — the one exception is brightness's
- * amount, which opens under its switch while the switch is on, drawn as its
- * child. What a choice means beyond its label — the model's tasks and fit,
- * what an augmentation does, what variants are for — is behind an info button
- * beside its label; where the effect is easier seen than read, the card
- * carries a drawing (`ArtTip`, `art.tsx`). The resize is the one step drawn
- * all the time: a stage above its fields shows what the fit does at the size,
- * and the option under the pointer or focus before it is chosen. A problem is said once,
- * between Previous and Next, and the field it is about points at it, so no
- * row is held empty waiting for one.
+ * What a choice means beyond its label is behind an info button beside it
+ * (`InfoTip`, or `ArtTip` where the effect is easier seen than read). A
+ * problem is said once, beside the save, and the field it is about points at
+ * it, so no row is held empty waiting for one.
  */
 
-import { Minus, Plus } from "lucide-react";
+import { Contrast, FlipHorizontal2, FlipVertical2, Move, RotateCcw, RotateCw, SunMedium, type LucideIcon } from "lucide-react";
 import { useState, type JSX, type ReactNode } from "react";
 
 import {
-  Button,
-  ButtonGroup,
-  ButtonGroupText,
   cn,
   Collapsible,
   CollapsibleContent,
@@ -35,6 +30,7 @@ import {
   InputGroupAddon,
   InputGroupInput,
   InputGroupText,
+  Label,
   Slider,
   Switch,
   ToggleGroup,
@@ -43,31 +39,78 @@ import {
 import { ArtTip } from "../../../patterns/ArtTip";
 import { ExportTargetSelect } from "../../../patterns/ExportTargetSelect";
 import { InfoTip } from "../../../patterns/InfoTip";
-import { PropertyRow } from "../../../patterns/PropertyRow";
-import { AMOUNT_MAX, VARIANTS_MAX, type ResizeChoice } from "../../recipeDraft";
-import { ArtStage, FitArt, OpArt, VariantsArt } from "./art";
+import { WarnTip } from "../../../patterns/WarnTip";
+import type { AugmentOperation, AugmentParameter } from "../../queries";
+import { AMOUNT, latestOperations, operationOf, paramLabel, paramValue, VARIANTS_MAX, type AugmentOp, type DraftAugment, type ResizeChoice } from "../../recipeDraft";
+import { FitArt, OpArt, VariantsArt } from "./art";
+import type { OpVerdict } from "./assessment";
 import type { RecipeFlow } from "./flow";
-import { FITS, hintLine, OPS, PRESS, SIZES, sizeProblem, SPLIT_NOTE, targetLine, wholePx } from "./words";
+import { FITS, hintLine, opFacts, opWords, reasonLines, type OpWords, PRESS, SIZES, sizeProblem, SPLIT_NOTE, targetLine, wholePx } from "./words";
 
-/** The line between Previous and Next, which says the problem a field is pointed at. */
+/** The line beside the save, which says the problem a field is pointed at. */
 export const STATUS_ID = "recipe-status";
 
 const DIM = "transition-opacity duration-150 ease-out";
 
+const ICONS: Partial<Record<AugmentOp, LucideIcon>> = {
+  hflip: FlipHorizontal2,
+  brightness_contrast: Contrast,
+  rot90: RotateCw,
+  vflip: FlipVertical2,
+  rotate: RotateCcw,
+};
+
+const VARIANT_CHOICES = Array.from({ length: VARIANTS_MAX }, (_, index) => String(index + 1));
+
+/** A field's label over its control, with an info button beside the label when it has one. */
+function Stacked({ label, htmlFor, labelId, action, children }: { readonly label: ReactNode; readonly htmlFor?: string; readonly labelId?: string; readonly action?: ReactNode; readonly children: ReactNode }): JSX.Element {
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <div className="flex h-6 min-w-0 items-center gap-0.5">
+        {htmlFor === undefined ? (
+          <span id={labelId} className="truncate text-muted-foreground">
+            {label}
+          </span>
+        ) : (
+          <Label htmlFor={htmlFor} id={labelId} className="truncate text-xs font-normal text-muted-foreground">
+            {label}
+          </Label>
+        )}
+        {action}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+/** A section of the controls: its name, what it applies to, and its fields. */
+function Section({ title, scope, children, testId }: { readonly title: string; readonly scope: string; readonly children: ReactNode; readonly testId: string }): JSX.Element {
+  return (
+    <section className="flex flex-col gap-2" aria-label={title} data-testid={testId}>
+      <header className="flex items-baseline justify-between gap-3">
+        <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">{title}</h3>
+        <span className="truncate text-muted-foreground">{scope}</span>
+      </header>
+      {children}
+    </section>
+  );
+}
+
 // ---------------------------------------------------------------------------
 
-/** The first step: the name and the model, and — for a recipe that exists — what has used it. */
+/** The strip under the header: the name and the model, and — for a recipe that exists — what has used it. */
 export function Basics({ flow, notice, usage }: { readonly flow: RecipeFlow; readonly notice: ReactNode; readonly usage?: string | undefined }): JSX.Element {
   return (
-    <div className="flex flex-col py-2">
+    <div className="grid shrink-0 gap-3 border-b border-border/70 bg-muted/40 px-5 py-3 @min-[36rem]:grid-cols-2" data-testid="recipe-basics">
       <NameField flow={flow} />
       <ModelField flow={flow} notice={notice} />
       {usage !== undefined && (
-        <PropertyRow label="Used by">
-          <span className="block truncate text-muted-foreground" title={usage} data-testid="recipe-used-by">
+        <p className="flex min-w-0 gap-1.5 @min-[36rem]:col-span-2">
+          <span className="shrink-0 text-muted-foreground">Used by</span>
+          <span className="truncate" title={usage} data-testid="recipe-used-by">
             {usage}
           </span>
-        </PropertyRow>
+        </p>
       )}
     </div>
   );
@@ -76,52 +119,43 @@ export function Basics({ flow, notice, usage }: { readonly flow: RecipeFlow; rea
 function NameField({ flow }: { readonly flow: RecipeFlow }): JSX.Element {
   const problem = flow.problems.name !== null;
   return (
-    <>
-      <PropertyRow label="Name" htmlFor="recipe-name">
-        <InputGroup>
-          <InputGroupInput
-            id="recipe-name"
-            data-testid="recipe-name"
-            value={flow.name}
-            autoComplete="off"
-            spellCheck={false}
-            aria-invalid={problem || undefined}
-            aria-describedby={problem ? STATUS_ID : flow.suggested ? "recipe-name-suggested" : undefined}
-            onChange={(event) => flow.setName(event.target.value)}
-            className="font-mono"
-          />
-          {/* Inside the field, so its arrival takes room from the text, not from the rows. */}
-          {flow.suggested && (
-            <InputGroupAddon align="inline-end">
-              <InputGroupText id="recipe-name-suggested" className="vs-recipe-label text-muted-foreground" data-testid="recipe-name-suggested">
-                Suggested
-              </InputGroupText>
-            </InputGroupAddon>
-          )}
-        </InputGroup>
-      </PropertyRow>
-    </>
+    <Stacked label="Name" htmlFor="recipe-name">
+      <InputGroup className="bg-background">
+        <InputGroupInput
+          id="recipe-name"
+          data-testid="recipe-name"
+          value={flow.name}
+          autoComplete="off"
+          spellCheck={false}
+          aria-invalid={problem || undefined}
+          aria-describedby={problem ? STATUS_ID : flow.suggested ? "recipe-name-suggested" : undefined}
+          onChange={(event) => flow.setName(event.target.value)}
+          className="font-mono"
+        />
+        {/* Inside the field, so its arrival takes room from the text, not from the strip. */}
+        {flow.suggested && (
+          <InputGroupAddon align="inline-end">
+            <InputGroupText id="recipe-name-suggested" className="vs-recipe-label text-muted-foreground" data-testid="recipe-name-suggested">
+              Suggested
+            </InputGroupText>
+          </InputGroupAddon>
+        )}
+      </InputGroup>
+    </Stacked>
   );
 }
 
-// ---------------------------------------------------------------------------
-
 function ModelField({ flow, notice }: { readonly flow: RecipeFlow; readonly notice: ReactNode }): JSX.Element {
   if (notice != null) {
-    return (
-      <PropertyRow label="Model" align="start">
-        <div className="pt-1">{notice}</div>
-      </PropertyRow>
-    );
+    return <Stacked label="Model">{notice}</Stacked>;
   }
   const target = flow.target;
   const hint = target === undefined ? undefined : hintLine(target);
   return (
-    <PropertyRow
+    <Stacked
       label="Model"
       htmlFor="recipe-target"
-      // What the chosen model takes and how it trains, one press away beside its label.
-      labelAction={
+      action={
         // The select already names the model, so the card starts with what it takes.
         <InfoTip label="About this model" title={targetLine(target)} testId="recipe-target-info" contentTestId="recipe-target-meta">
           <span data-testid={hint === undefined ? undefined : "recipe-fit-suggested"}>
@@ -131,18 +165,20 @@ function ModelField({ flow, notice }: { readonly flow: RecipeFlow; readonly noti
       }
     >
       <ExportTargetSelect id="recipe-target" data-testid="recipe-target" compact noneLabel="Any model" targets={flow.targets} value={flow.draft.target} onValueChange={flow.setTarget} />
-    </PropertyRow>
+    </Stacked>
   );
 }
 
 // ---------------------------------------------------------------------------
 
+export type PeekHandlers = Record<"onPointerEnter" | "onPointerLeave" | "onFocus" | "onBlur", () => void>;
+
 /**
  * The fit an option would apply while the pointer or focus is on it: the
- * stage draws it in place of the chosen one, so a fit is seen before it is
- * chosen. Leaving the option hands the stage back to the choice.
+ * preview's drawing shows it in place of the chosen one, so a fit is seen
+ * before it is chosen. Leaving the option hands the drawing back to the choice.
  */
-function usePeek(): { readonly peek: ResizeChoice | null; readonly on: (fit: ResizeChoice) => Record<"onPointerEnter" | "onPointerLeave" | "onFocus" | "onBlur", () => void> } {
+export function usePeek(): { readonly peek: ResizeChoice | null; readonly on: (fit: ResizeChoice) => PeekHandlers } {
   const [peek, setPeek] = useState<ResizeChoice | null>(null);
   const leave = (fit: ResizeChoice) => () => setPeek((current) => (current === fit ? null : current));
   return {
@@ -151,74 +187,91 @@ function usePeek(): { readonly peek: ResizeChoice | null; readonly on: (fit: Res
   };
 }
 
-export function SizeFields({ flow }: { readonly flow: RecipeFlow }): JSX.Element {
+export function SizeFields({ flow, peekOn }: { readonly flow: RecipeFlow; readonly peekOn: (fit: ResizeChoice) => PeekHandlers }): JSX.Element {
   const sized = flow.draft.strategy !== "none";
   const problem = sizeProblem(flow);
   const preset = SIZES.find((size) => flow.draft.width === String(size) && flow.draft.height === String(size));
-  const { peek, on } = usePeek();
-  const drawn = peek ?? flow.draft.strategy;
   const width = wholePx(flow.draft.width);
   const height = wholePx(flow.draft.height);
+  const chosen = FITS.find((one) => one.value === flow.draft.strategy);
   return (
-    <>
-      {/* What the fit does to an image, at the size below: the option pointed at, else the one chosen,
-          with its line as the caption — the fit and the size are the fields under it, not said twice. */}
-      <ArtStage caption={FITS.find((one) => one.value === drawn)?.detail ?? ""}>
-        <FitArt fit={drawn} width={width} height={height} className="h-[5.5rem]" />
-      </ArtStage>
-      <PropertyRow label="Fit" labelId="recipe-fit-label">
+    <Section title="Resize" scope="Every image, every fold" testId="recipe-resize">
+      <Stacked
+        label="Fit"
+        labelId="recipe-fit-label"
+        action={
+          <InfoTip label="About the fit" title={chosen?.label} testId="recipe-fit-info">
+            {chosen?.detail}
+          </InfoTip>
+        }
+      >
         <ToggleGroup
           type="single"
           variant="outline"
-          spacing={0}
+          spacing={1.5}
           value={flow.draft.strategy}
           // A choice of one: pressing the chosen one again keeps it.
           onValueChange={(next) => next !== "" && flow.setStrategy(next as ResizeChoice)}
           aria-labelledby="recipe-fit-label"
           aria-describedby="recipe-fit-detail"
-          className="w-full"
+          className="grid w-full grid-cols-3 @min-[25rem]:grid-cols-5"
+          data-testid="resize-fit"
         >
           {FITS.map((fit) => (
-            <ToggleGroupItem key={fit.value} value={fit.value} className="flex-1" data-testid={`resize-${fit.value}`} {...on(fit.value)}>
-              {fit.label}
+            <ToggleGroupItem
+              key={fit.value}
+              value={fit.value}
+              className={cn("h-auto min-w-0 flex-col gap-1 px-1.5 pt-2 pb-1.5 data-[state=on]:border-primary", PRESS)}
+              data-testid={`resize-${fit.value}`}
+              {...peekOn(fit.value)}
+            >
+              {/* `size-auto` opts out of the toggle's 16px icon rule, so the drawing takes the card's width. */}
+              <FitArt fit={fit.value} width={width} height={height} className="size-auto h-10 w-full" />
+              <span className="truncate">{fit.label}</span>
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
-        {/* The stage says it on screen; this says it to a screen reader, for the fit chosen. */}
         <p id="recipe-fit-detail" className="sr-only">
-          {FITS.find((one) => one.value === flow.draft.strategy)?.detail}
+          {chosen?.detail}
         </p>
-      </PropertyRow>
+      </Stacked>
 
-      <PropertyRow label={<span className={cn(DIM, !sized && "opacity-50")}>Size</span>} labelId="recipe-size-label" align="start">
-        <fieldset disabled={!sized} aria-labelledby="recipe-size-label" className="flex min-w-0 flex-col gap-1.5">
-          <div className="flex items-center gap-1.5">
+      <Stacked label={<span className={cn(DIM, !sized && "opacity-50")}>Size</span>} labelId="recipe-size-label">
+        <fieldset disabled={!sized} aria-labelledby="recipe-size-label" className="flex min-w-0 flex-col gap-3">
+          <div className="flex items-end gap-2">
             <Px id="recipe-width" label="Width" testId="resize-width" value={flow.draft.width} onChange={flow.setWidth} invalid={problem?.startsWith("Width") === true} disabled={!sized} />
-            <span aria-hidden="true" className="text-muted-foreground">
+            <span aria-hidden="true" className="pb-1.5 text-muted-foreground">
               ×
             </span>
             <Px id="recipe-height" label="Height" testId="resize-height" value={flow.draft.height} onChange={flow.setHeight} invalid={problem?.startsWith("Height") === true} disabled={!sized} />
           </div>
-          <ToggleGroup
-            type="single"
-            variant="outline"
-            spacing={0}
-            size="sm"
-            disabled={!sized}
-            value={preset === undefined ? "" : String(preset)}
-            onValueChange={(next) => next !== "" && flow.setSize(next, next)}
-            aria-label="Common sizes"
-            className="w-full"
-          >
-            {SIZES.map((size) => (
-              <ToggleGroupItem key={size} value={String(size)} aria-label={`${size} × ${size}`} className="flex-1 tabular-nums">
-                {size}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <span className={cn("text-xs text-muted-foreground", DIM, !sized && "opacity-50")}>Square sizes</span>
+            <ToggleGroup
+              type="single"
+              spacing={1.5}
+              disabled={!sized}
+              value={preset === undefined ? "" : String(preset)}
+              onValueChange={(next) => next !== "" && flow.setSize(next, next)}
+              aria-label="Common sizes"
+              className="grid w-full grid-cols-3 @min-[25rem]:grid-cols-5"
+              data-testid="resize-presets"
+            >
+              {SIZES.map((size) => (
+                <ToggleGroupItem
+                  key={size}
+                  value={String(size)}
+                  aria-label={`${size} × ${size}`}
+                  className="min-w-0 rounded-full bg-muted px-1 text-xs tabular-nums text-foreground hover:bg-muted/70 data-[state=on]:bg-primary data-[state=on]:text-primary-foreground"
+                >
+                  {size} × {size}
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+          </div>
         </fieldset>
-      </PropertyRow>
-    </>
+      </Stacked>
+    </Section>
   );
 }
 
@@ -242,7 +295,9 @@ function Px({
   return (
     // Disabled on the input itself, not only through the fieldset: no browser takes a keystroke into it.
     // The addon's own `cursor-text` is overridden too, so no part of a disabled field shows the text cursor.
-    <InputGroup className={cn("min-w-0 flex-1", disabled && "cursor-not-allowed **:cursor-not-allowed")} data-disabled={disabled || undefined}>
+    <div className="flex flex-col gap-1">
+    <span className={cn("text-xs text-muted-foreground", DIM, disabled && "opacity-50")}>{label}</span>
+    <InputGroup className={cn("w-28", disabled && "cursor-not-allowed **:cursor-not-allowed")} data-disabled={disabled || undefined}>
       <InputGroupInput
         id={id}
         disabled={disabled}
@@ -260,124 +315,279 @@ function Px({
         <InputGroupText>px</InputGroupText>
       </InputGroupAddon>
     </InputGroup>
+    </div>
   );
 }
 
 // ---------------------------------------------------------------------------
 
-export function AugmentFields({ flow }: { readonly flow: RecipeFlow }): JSX.Element {
-  const brightness = flow.draft.ops.includes("brightness_contrast");
+export function AugmentFields({ flow, verdicts, failure }: { readonly flow: RecipeFlow; readonly verdicts: ReadonlyMap<string, OpVerdict>; readonly failure?: ReactNode }): JSX.Element {
   return (
-    <>
-      {OPS.map((one) => (
-        <OpRow key={one.op} op={one} flow={flow}>
-          {one.op === "brightness_contrast" && (
-            // Only there while brightness is on: it opens under its switch and shuts back into it.
-            <Collapsible open={brightness}>
-              <CollapsibleContent className="vs-recipe-reveal overflow-hidden" data-testid="recipe-amount">
-                {/* Drawn as Brightness's child: tucked 4px under it, with a branch from under its label. */}
-                <div className="relative -mt-1">
-                  <span aria-hidden="true" className="absolute start-[1.375rem] top-0 bottom-1/2 w-2.5 rounded-es-[5px] border-b border-s border-foreground/20" data-testid="recipe-amount-branch" />
-                  <PropertyRow label="Amount" labelId="recipe-amount-label" nested>
-                    <Amount flow={flow} />
-                  </PropertyRow>
-                </div>
-              </CollapsibleContent>
-            </Collapsible>
-          )}
-        </OpRow>
-      ))}
+    <Section title="Augment" scope="Training images only" testId="recipe-augment">
+      {failure}
+      <div className="flex flex-col divide-y divide-border/70">
+        {augmentRows(flow).map((row) => (
+          <OpRow key={row.op} row={row} flow={flow} verdict={verdicts.get(row.op)} />
+        ))}
+      </div>
       <Variants flow={flow} />
-    </>
+    </Section>
   );
 }
 
-function OpRow({ op, flow, children }: { readonly op: (typeof OPS)[number]; readonly flow: RecipeFlow; readonly children?: ReactNode }): JSX.Element {
+interface AugmentRow {
+  readonly op: AugmentOp;
+  /** The registered version the row shows: the step's own while on, the newest while off. */
+  readonly operation: AugmentOperation | undefined;
+  readonly step: DraftAugment | undefined;
+}
+
+/** One row per op the catalog lists, in its order, then any op the draft holds that it does not. */
+function augmentRows(flow: RecipeFlow): readonly AugmentRow[] {
+  const listed = latestOperations(flow.operations).map((latest): AugmentRow => {
+    const step = flow.draft.augments.find((one) => one.op === latest.op);
+    return { op: latest.op, step, operation: step === undefined ? latest : operationOf(flow.operations, step.op, step.version) };
+  });
+  const unlisted = flow.draft.augments.filter((step) => !listed.some((row) => row.op === step.op)).map((step): AugmentRow => ({ op: step.op, step, operation: undefined }));
+  return [...listed, ...unlisted];
+}
+
+/** What a row shows of the resolver's verdict: refused with its reasons, or the conditions it holds. */
+function rowVerdict(verdict: OpVerdict | undefined): { readonly refused: boolean; readonly reasons: readonly string[]; readonly notes: readonly string[] } {
+  if (verdict === undefined) return { refused: false, reasons: [], notes: [] };
+  return { refused: verdict.refused, reasons: verdict.refused ? reasonLines(verdict.reasons) : [], notes: reasonLines(verdict.notes) };
+}
+
+function opIcon(op: AugmentOp, operation: AugmentOperation | undefined): LucideIcon {
+  return ICONS[op] ?? (operation?.family === "photometric" ? SunMedium : Move);
+}
+
+function OpRow({ row, flow, verdict }: { readonly row: AugmentRow; readonly flow: RecipeFlow; readonly verdict: OpVerdict | undefined }): JSX.Element {
+  const { op, operation, step } = row;
+  const on = step !== undefined;
+  const { refused, reasons, notes } = rowVerdict(verdict);
+  const words = opWords(op, operation);
+  const Icon = opIcon(op, operation);
   return (
-    <>
-      <PropertyRow
-        label={op.label}
-        htmlFor={`augment-${op.op}`}
-        // What it does to an image, drawn, one press away beside its label.
-        labelAction={
-          <ArtTip label={`About ${op.label.toLowerCase()}`} title={op.title} art={<OpArt op={op.op} amount={Number(flow.draft.amount) || 0} className="w-full" />} testId={`augment-${op.op}-info`}>
-            {op.body}
-          </ArtTip>
-        }
+    <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 py-2" data-testid={`augment-row-${op}`} data-refused={refused || undefined}>
+      <span
+        aria-hidden="true"
+        className={cn("grid size-7 place-items-center rounded-md transition-[color,background-color,opacity] duration-150", on ? "bg-primary/10 text-foreground" : "bg-muted text-muted-foreground", refused && "opacity-50")}
       >
-        {/* Only the switch: what it does is the info card's, said once. A screen reader hears it with the switch. */}
-        <div className="flex min-w-0 items-center">
-          <Switch
-            id={`augment-${op.op}`}
-            data-testid={`augment-${op.op}`}
-            aria-describedby={`augment-${op.op}-detail`}
-            checked={flow.draft.ops.includes(op.op)}
-            onCheckedChange={(next) => flow.toggleOp(op.op, next)}
-          />
-          <span id={`augment-${op.op}-detail`} className="sr-only">
-            {op.title}. {op.body}
-          </span>
-        </div>
-      </PropertyRow>
-      {children}
-    </>
+        <Icon className="size-4" />
+      </span>
+      <div className="flex min-w-0 items-center gap-0.5">
+        <Label htmlFor={`augment-${op}`} className={cn("truncate text-xs font-medium", DIM, refused && "opacity-50")}>
+          {words.label}
+        </Label>
+        <OpInfo op={op} operation={operation} words={words} amount={Number(step?.amount ?? 0) || 0} />
+        {!refused && notes.length > 0 && (
+          <WarnTip title={`${words.label} holds conditions here`} size="sm" testId={`augment-${op}-note`}>
+            {notes.join(" ")}
+          </WarnTip>
+        )}
+      </div>
+      {/* Refused here: it cannot be switched on, and one that is on can still be switched off. */}
+      <Switch
+        id={`augment-${op}`}
+        data-testid={`augment-${op}`}
+        aria-describedby={`augment-${op}-detail`}
+        checked={on}
+        disabled={(refused || operation === undefined) && !on}
+        onCheckedChange={(next) => flow.toggleOp(op, next)}
+      />
+      {/* Said once on screen, in the info card; a screen reader hears it with the switch, and the reason with it. */}
+      <span id={`augment-${op}-detail`} className="sr-only">
+        {words.title}. {words.body} {(refused ? reasons : notes).join(" ")}
+      </span>
+      {refused && (
+        <ul className="col-span-2 col-start-2 flex flex-col gap-0.5 pt-1 text-pretty text-muted-foreground" data-testid={`augment-${op}-reason`}>
+          {reasons.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+      )}
+      <OpParams op={op} operation={operation} step={step} flow={flow} />
+    </div>
   );
 }
 
-/** The variants per training image, with what they are for one press away beside the label. */
+/** What the op does, behind the button beside its name: drawn where this build can draw it. */
+function OpInfo({ op, operation, words, amount }: { readonly op: AugmentOp; readonly operation: AugmentOperation | undefined; readonly words: OpWords; readonly amount: number }): JSX.Element {
+  const facts = opFacts(operation);
+  const body = (
+    <>
+      {words.body}
+      {facts !== undefined && <span className="mt-1 block text-muted-foreground">{facts}</span>}
+    </>
+  );
+  if (!words.known) {
+    return (
+      <InfoTip label={`About ${words.label}`} title={words.title} testId={`augment-${op}-info`}>
+        {body}
+      </InfoTip>
+    );
+  }
+  return (
+    <ArtTip label={`About ${words.label.toLowerCase()}`} title={words.title} art={<OpArt op={op} amount={amount} className="w-full" />} testId={`augment-${op}-info`}>
+      {body}
+    </ArtTip>
+  );
+}
+
+/** The step's drawn parameters, only there while it is on: they open inside the row and shut back into it. */
+function OpParams({ op, operation, step, flow }: { readonly op: AugmentOp; readonly operation: AugmentOperation | undefined; readonly step: DraftAugment | undefined; readonly flow: RecipeFlow }): JSX.Element | null {
+  const shown = (operation?.parameters ?? []).filter((one) => !one.inert);
+  if (shown.length === 0) return null;
+  return (
+    <Collapsible open={step !== undefined} className="col-span-2 col-start-2">
+      <CollapsibleContent className="vs-recipe-reveal overflow-hidden" data-testid={`recipe-${op}-params`}>
+        {step !== undefined && shown.map((parameter) => <ParamField key={parameter.name} op={op} step={step} parameter={parameter} flow={flow} />)}
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
+/** A slider's step: the largest 1, 2 or 5 of a power of ten within a tenth of the range that lands on both bounds. */
+function sliderStep(parameter: AugmentParameter): number {
+  if (parameter.kind === "int") return 1;
+  const low = parameter.minimum ?? 0;
+  const range = (parameter.maximum ?? 1) - low;
+  const lands = (step: number, value: number): boolean => Math.abs(value / step - Math.round(value / step)) < 1e-9;
+  for (let power = 10 ** Math.floor(Math.log10(range / 10)); power > range * 1e-6; power /= 10) {
+    const step = [5, 2, 1].map((one) => one * power).find((one) => one <= range / 10 && lands(one, range) && lands(one, low));
+    if (step !== undefined) return step;
+  }
+  return range / 10;
+}
+
+/** `±20%` for brightness's amount; the number itself for the rest. */
+function paramText(op: AugmentOp, parameter: AugmentParameter, value: number): string {
+  if (op === "brightness_contrast" && parameter.name === AMOUNT) return `±${Math.round(value * 100)}%`;
+  return parameter.kind === "int" ? String(Math.round(value)) : String(Number(value.toFixed(3)));
+}
+
+/**
+ * One parameter, drawn from what the catalog declares: a switch for a flag, a
+ * slider for a number bounded on both sides — its open lower bound one step in
+ * — and a field for a number that is not.
+ */
+function ParamField({ op, step, parameter, flow }: { readonly op: AugmentOp; readonly step: DraftAugment; readonly parameter: AugmentParameter; readonly flow: RecipeFlow }): JSX.Element {
+  const id = `augment-${op}-${parameter.name}`;
+  const label = paramLabel(parameter.name);
+  const value = paramValue(step, parameter);
+  const described = `${id}-description`;
+  const description = (
+    <span id={described} className="sr-only">
+      {parameter.description}
+    </span>
+  );
+  if (parameter.kind === "bool") {
+    return (
+      <div className="flex h-8 items-center justify-between gap-3 pt-1">
+        <Label htmlFor={id} className="text-xs font-normal text-muted-foreground" title={parameter.description}>
+          {label}
+        </Label>
+        <Switch id={id} data-testid={id} aria-describedby={described} checked={value === true} onCheckedChange={(next) => flow.setParam(op, parameter.name, next)} />
+        {description}
+      </div>
+    );
+  }
+  const number = Number(value) || 0;
+  if (parameter.minimum !== null && parameter.maximum !== null) {
+    const unit = sliderStep(parameter);
+    const lowest = parameter.exclusive_minimum ? parameter.minimum + unit : parameter.minimum;
+    const decimals = Math.max(0, -Math.floor(Math.log10(unit)));
+    return (
+      <div className="flex h-8 items-center gap-3 pt-1">
+        <span id={`${id}-label`} className="shrink-0 text-muted-foreground" title={parameter.description}>
+          {label}
+        </span>
+        <Slider
+          aria-labelledby={`${id}-label`}
+          aria-describedby={described}
+          data-testid={id}
+          value={[Math.min(parameter.maximum, Math.max(lowest, number))]}
+          min={lowest}
+          max={parameter.maximum}
+          step={unit}
+          onValueChange={(next) => flow.setParam(op, parameter.name, (next[0] ?? number).toFixed(decimals))}
+          className="flex-1"
+        />
+        <span className="min-w-12 shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-center tabular-nums" data-testid={`${id}-value`}>
+          {paramText(op, parameter, number)}
+        </span>
+        {description}
+      </div>
+    );
+  }
+  const invalid = flow.problems.augment.some((one) => one.startsWith(`${label} is`));
+  return (
+    <div className="flex h-8 items-center justify-between gap-3 pt-1">
+      <Label htmlFor={id} className="text-xs font-normal text-muted-foreground" title={parameter.description}>
+        {label}
+      </Label>
+      <InputGroup className="w-24">
+        <InputGroupInput
+          id={id}
+          data-testid={id}
+          inputMode={parameter.kind === "int" ? "numeric" : "decimal"}
+          autoComplete="off"
+          value={String(value)}
+          aria-invalid={invalid || undefined}
+          aria-describedby={invalid ? STATUS_ID : described}
+          onChange={(event) => flow.setParam(op, parameter.name, event.target.value)}
+          className="tabular-nums"
+        />
+      </InputGroup>
+      {description}
+    </div>
+  );
+}
+
+/** The variants per training image, one to eight, with what they are for one press away beside the label. */
 function Variants({ flow }: { readonly flow: RecipeFlow }): JSX.Element {
-  const any = flow.draft.ops.length > 0;
-  const variants = Number(flow.draft.variants) || 0;
+  const any = flow.draft.augments.length > 0;
   const problem = flow.problems.augment[0];
   return (
-    <PropertyRow label={<span className={cn(DIM, !any && "opacity-50")}>Variants</span>} labelId="recipe-variants-label" labelAction={<VariantsInfo flow={flow} />}>
-      <div className="flex items-center gap-2.5">
-        <ButtonGroup aria-labelledby="recipe-variants-label">
-          <Button type="button" size="icon" variant="outline" aria-label="Fewer variants" disabled={!any || variants <= 1} onClick={() => flow.setVariants(String(variants - 1))} className={PRESS}>
-            <Minus aria-hidden="true" />
-          </Button>
-          <ButtonGroupText className="h-7 w-9 justify-center px-0 tabular-nums">
-            <output aria-live="polite" aria-invalid={problem !== undefined || undefined} aria-describedby={problem === undefined ? undefined : STATUS_ID} data-testid="augment-variants">
-              {any ? variants : 0}
-            </output>
-          </ButtonGroupText>
-          <Button type="button" size="icon" variant="outline" aria-label="More variants" disabled={!any || variants >= VARIANTS_MAX} onClick={() => flow.setVariants(String(variants + 1))} className={PRESS}>
-            <Plus aria-hidden="true" />
-          </Button>
-        </ButtonGroup>
-        <span className={cn("min-w-0 flex-1 truncate text-muted-foreground", DIM, !any && "opacity-50")}>per training image</span>
+    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 pt-1">
+      <div className="flex min-w-0 items-center gap-0.5">
+        <span id="recipe-variants-label" className={cn("text-xs font-medium", DIM, !any && "opacity-50")}>
+          Variants
+        </span>
+        <VariantsInfo flow={flow} />
+        <span className={cn("ms-1 truncate text-muted-foreground", DIM, !any && "opacity-50")}>per training image</span>
       </div>
-    </PropertyRow>
+      <ToggleGroup
+        type="single"
+        variant="outline"
+        spacing={0}
+        size="sm"
+        disabled={!any}
+        value={any ? flow.draft.variants : ""}
+        onValueChange={(next) => next !== "" && flow.setVariants(next)}
+        aria-labelledby="recipe-variants-label"
+        aria-invalid={problem !== undefined || undefined}
+        aria-describedby={problem === undefined ? undefined : STATUS_ID}
+        data-testid="augment-variants"
+      >
+        {VARIANT_CHOICES.map((count) => (
+          <ToggleGroupItem key={count} value={count} className="w-7 text-xs tabular-nums" data-testid={`augment-variants-${count}`}>
+            {count}
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
+    </div>
   );
 }
 
 function VariantsInfo({ flow }: { readonly flow: RecipeFlow }): JSX.Element {
   const usual = flow.target?.hints.augmentation_common === true ? `Usual when training ${flow.target.label}. ` : "";
-  const count = flow.draft.ops.length > 0 ? Number(flow.draft.variants) || 0 : 0;
+  const count = flow.draft.augments.length > 0 ? Number(flow.draft.variants) || 0 : 0;
   return (
     <ArtTip label="About variants" title="Training split only" art={<VariantsArt count={Math.max(1, count)} />} testId="augment-variants-info" contentTestId="augment-split-note">
       {usual}
       {SPLIT_NOTE}
     </ArtTip>
-  );
-}
-
-/** How far brightness and contrast may move. */
-function Amount({ flow }: { readonly flow: RecipeFlow }): JSX.Element {
-  const amount = Number(flow.draft.amount) || 0;
-  return (
-    <div className="flex h-7 items-center gap-3">
-      <Slider
-        aria-labelledby="recipe-amount-label"
-        data-testid="augment-amount"
-        value={[Math.min(AMOUNT_MAX, Math.max(0.05, amount))]}
-        min={0.05}
-        max={AMOUNT_MAX}
-        step={0.05}
-        onValueChange={(next) => flow.setAmount((next[0] ?? amount).toFixed(2))}
-        className="flex-1"
-      />
-      <span className="w-9 text-end tabular-nums text-muted-foreground">±{Math.round(amount * 100)}%</span>
-    </div>
   );
 }

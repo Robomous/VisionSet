@@ -8,6 +8,32 @@
  * lie in a browser where the value is a Blob. Read those through `response.blob()`.
  */
 export interface paths {
+    "/augmentation-operations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Augmentation Operations
+         * @description Every augmentation a recipe step can name, once per registered version.
+         *
+         *     `op` and `version` are what an `augment` step takes, and `parameters` are
+         *     what its `amount` and `params` accept. A registered version never changes,
+         *     so a stored recipe keeps meaning what it meant. Whether an operation can
+         *     run over one release's labels is `POST /releases/{release_id}/recipe-assessment`'s
+         *     answer, judged by the same registry.
+         */
+        get: operations["list_augmentation_operations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/background-jobs": {
         parameters: {
             query?: never;
@@ -489,7 +515,9 @@ export interface paths {
          *     `replace_model_labels` widens it to every frame still `pre_labeled` and
          *     supersedes those labels with this run's answer, one frame per transaction;
          *     a frame anyone edited, confirmed or skipped in this job is never touched,
-         *     and a frame the model now finds nothing on returns to `unannotated`. A
+         *     nor is one in the dataset or confirmed in another batch, open or completed
+         *     (`assets_protected` counts them), and a frame the model now finds nothing on
+         *     returns to `unannotated`. A
          *     replacing request arriving while a run is in flight joins that run,
          *     whichever flag it carries.
          *
@@ -851,6 +879,17 @@ export interface paths {
          *     409 `CALIBRATION_MISSING`, and with one measured at another size than the
          *     asset it is 422 `CALIBRATION_RESOLUTION_MISMATCH`. A release with no 3D
          *     label embeds no calibration and is written as manifest version 3.
+         *
+         *     A track observing an annotation the release copies is listed with those
+         *     observations only, in source position order, and makes the release a
+         *     manifest version 7. A release no track observes omits `tracks`.
+         *
+         *     A release holding an asset of an image-sequence source lists that source
+         *     with every occurrence whose asset it holds, as `sources`, and is a manifest
+         *     version 9; so is one whose observed timing is unknown (`null`, not `0`).
+         *     A point-cloud sequence is listed the same way with `kind`
+         *     `point_cloud_sequence`, and makes the release a manifest version 11, as a
+         *     track on a scan does. A release holding no sequenced asset omits `sources`.
          */
         post: operations["publish_release"];
         delete?: never;
@@ -944,10 +983,42 @@ export interface paths {
          *     a property of the format rather than of any one release, so it is answered
          *     here and not per export, and exporting in one requires `allow_lossy=true`.
          *
-         *     Never empty in practice: a built-in no-op format ships with VisionSet so the
-         *     plugin path is exercised even before a real exporter is installed.
+         *     Lists whatever is installed: the formats VisionSet ships and any a
+         *     third-party distribution registers.
          */
         get: operations["list_formats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/formats/matrix": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Format Matrix
+         * @description Every installed format, once per direction, with what is known to back it.
+         *
+         *     A row per installed exporter and per installed importer. `geometries` and
+         *     `degraded_geometries` are what the plugin carries intact and reduced;
+         *     `unsupported_geometries` is every other geometry an annotation can hold. An
+         *     exporter's capability is its own declaration; an importer declares none, so
+         *     its geometries are the verification descriptor's record and `lossy` is null.
+         *
+         *     `status` is not a compatibility promise. `validated` means a test that CI
+         *     runs backs the row, and `evidence` names each one and its kind — a fixture,
+         *     a schema check, a round trip through VisionSet's own importer, or an
+         *     independent reader. A plugin the descriptor does not cover, such as one a
+         *     third-party distribution installs, is `no_recorded_evidence`.
+         */
+        get: operations["format_matrix"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1272,6 +1343,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/inference/detect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Detect Instances
+         * @description Propose every instance of one class on one image, through a text-detection connection.
+         *
+         *     The deliberate plural beside `/inference/suggest`: a point prompt is about
+         *     one object, and this asks a `text_detect` model, in words, for all of them.
+         *     One asset, one class, one phrase — the class's own name unless `phrase` is
+         *     sent.
+         *
+         *     **Nothing is written and nothing is remembered.** Accepting a candidate is a
+         *     later, ordinary annotation write carrying `provenance: model`, this
+         *     response's `model_ref`, and that candidate's own `confidence`.
+         *
+         *     **A candidate is a region the class can hold.** Its label must name the
+         *     phrase asked for, its shape must be one of `allowed_geometries` that the model
+         *     declares, it must overlap the asset, and it must score at least
+         *     `minimum_confidence`. Every other region is dropped and counted in
+         *     `discarded` by reason, never relabeled or redrawn in another shape. A model
+         *     that answers in boxes answers boxes, whatever else the class admits.
+         *
+         *     **Order and limit.** Confidence descending, then top, then left. At most
+         *     `limit` candidates (100); the least confident past it are counted as
+         *     `over_limit`. Each candidate's `id` is its position, `c0` first, and means
+         *     nothing outside this answer. Overlapping candidates are not merged: overlap
+         *     alone does not make two answers one object.
+         *
+         *     An empty `candidates` is a successful answer. Refusals: an unknown project,
+         *     asset or connection is 404 — `PROJECT_NOT_FOUND`, `ASSET_NOT_FOUND` or
+         *     `INFERENCE_CONNECTION_NOT_FOUND`; a connection whose weights or endpoint are not
+         *     set up is 409 `INFERENCE_CONNECTION_NOT_SET_UP`; a connection whose model
+         *     answers places rather than words is 422 `UNSUPPORTED_PROMPT`; a model that
+         *     answers in no shape `allowed_geometries` names is 422
+         *     `GEOMETRY_NOT_PRODUCED`; a point-cloud asset is 422 `UNSUPPORTED_MEDIA`; an
+         *     `http` endpoint that does not answer the contract is 502
+         *     `INFERENCE_ENDPOINT_UNAVAILABLE`. Failures about this installation answer 500
+         *     with the message that names the remedy: `INFERENCE_CONNECTION_NOT_RUNNABLE`,
+         *     `LOCAL_INFERENCE_UNAVAILABLE` and `INFERENCE_OUT_OF_MEMORY`.
+         */
+        post: operations["detect_instances"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/inference/download-size": {
         parameters: {
             query?: never;
@@ -1582,8 +1707,12 @@ export interface paths {
          *
          *     On a point-cloud scan a 3D label is read against the frame its source
          *     declares and needs no calibration; a source declaring no frame is 409
-         *     `CALIBRATION_MISSING`. A scan has no pixels, so a `bbox`, `polygon` or
-         *     `polyline` on one is 422 `INVALID_ANNOTATION`.
+         *     `CALIBRATION_MISSING`. A scan has no pixels, so a `bbox`, `obb`, `polygon`,
+         *     `polyline`, `keypoints` or `mask` on one is 422 `INVALID_ANNOTATION`.
+         *
+         *     A `mask` whose `size` is not the asset's `[height, width]` is 422
+         *     `ANNOTATION_GEOMETRY_OUT_OF_BOUNDS`. A `keypoints` of a class whose keypoint
+         *     spec names another number of points is 422 `KEYPOINT_COUNT_MISMATCH`.
          */
         post: operations["add_annotations"];
         /**
@@ -1623,11 +1752,15 @@ export interface paths {
          *     An asset whose labeling is over is 409 `ASSET_NOT_WRITABLE`, as on the POST,
          *     and so are the two gates around it: a batch that is not open for annotation
          *     is 409 `BATCH_NOT_IN_ANNOTATION` and a job that was completed is 409
-         *     `JOB_FINISHED`. An edit is a write, and every gate that stops a new label
+         *     `JOB_FINISHED`. An annotation a track observes keeps the track's class: an
+         *     edit to any other class is 409 `TRACK_CLASS_MISMATCH`, so change the track's
+         *     class instead, and its geometry type: an edit to another is 409
+         *     `TRACK_GEOMETRY_MISMATCH`. An edit is a write, and every gate that stops a new label
          *     stops a replacement too — including 409 `CALIBRATION_MISSING` and 422
          *     `CALIBRATION_RESOLUTION_MISMATCH` for a 3D label, and on a scan 409
          *     `CALIBRATION_MISSING` for a source declaring no frame and 422
-         *     `INVALID_ANNOTATION` for a `bbox`, `polygon` or `polyline`.
+         *     `INVALID_ANNOTATION` for a `bbox`, `obb`, `polygon`, `polyline`, `keypoints`
+         *     or `mask`.
          */
         patch: operations["update_annotations"];
         trace?: never;
@@ -1813,7 +1946,9 @@ export interface paths {
          *     `replace_model_labels` widens it to every frame still `pre_labeled` and
          *     supersedes those labels with this run's answer, one frame per transaction;
          *     a frame anyone edited, confirmed or skipped in this job is never touched,
-         *     and a frame the model now finds nothing on returns to `unannotated`. A
+         *     nor is one in the dataset or confirmed in another batch, open or completed
+         *     (`assets_protected` counts them), and a frame the model now finds nothing on
+         *     returns to `unannotated`. A
          *     replacing request arriving while a run is in flight joins that run,
          *     whichever flag it carries.
          *
@@ -1929,6 +2064,206 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/jobs/{job_id}/tracks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Track
+         * @description Start a track of the annotation's class on the occurrence's source, observing it there.
+         *
+         *     One write: every refusal is decided before anything is written, so a refused
+         *     start leaves no track behind. The observation is judged as an observe is,
+         *     and the class against the batch's pinned version. 404: `JOB_NOT_FOUND`,
+         *     `FRAME_OCCURRENCE_NOT_FOUND`, `ANNOTATION_NOT_FOUND`. 409:
+         *     `BATCH_NOT_IN_ANNOTATION`, `JOB_FINISHED`, `ASSET_NOT_IN_JOB` (rendered as a
+         *     409 here), `ASSET_NOT_WRITABLE`, `ASSET_NOT_JUDGED`,
+         *     `ANNOTATION_ALREADY_OBSERVED`. 422: `SOURCE_NOT_SEQUENCE`,
+         *     `ANNOTATION_NOT_AT_OCCURRENCE`, `INVALID_ANNOTATION`, `INVALID_NAME`,
+         *     `LABEL_CLASS_NOT_IN_SCHEMA`.
+         */
+        post: operations["start_track"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/jobs/{job_id}/tracks/{track_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Track
+         * @description Delete the track and its observations.
+         *
+         *     Every annotation it observed stays unless `with_annotations` is true, which
+         *     deletes them too, in one transaction, by the rules of an annotation delete.
+         *     No confirmation gate: like an annotation delete, the batch gate is the guard.
+         *     404: `JOB_NOT_FOUND`, `TRACK_NOT_FOUND`. 409: `BATCH_NOT_IN_ANNOTATION`,
+         *     `JOB_FINISHED`, `ASSET_NOT_IN_JOB` (rendered as a 409 here: act through the
+         *     job holding the track's observations), `ASSET_NOT_WRITABLE`, `STALE_WRITE`.
+         */
+        delete: operations["delete_track"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/jobs/{job_id}/tracks/{track_id}/class": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Track Class
+         * @description Give the track and every annotation it observes a new class.
+         *
+         *     The annotations are rewritten in one transaction with the track, against the
+         *     batch's pinned version, which must declare the class, even for a track with
+         *     no observation; the same class again changes nothing. The job must
+         *     carry every observed asset at a writable progress. 404: `JOB_NOT_FOUND`,
+         *     `TRACK_NOT_FOUND`. 409: `BATCH_NOT_IN_ANNOTATION`, `JOB_FINISHED`,
+         *     `ASSET_NOT_IN_JOB` (rendered as a 409 here: act through the job holding the
+         *     track's observations), `ASSET_NOT_WRITABLE`, `STALE_WRITE`. 422:
+         *     `LABEL_CLASS_NOT_IN_SCHEMA`, `DISALLOWED_GEOMETRY`, `MISSING_REQUIRED_ATTRIBUTE`,
+         *     `UNKNOWN_ATTRIBUTE`, `INVALID_ATTRIBUTE_VALUE`, `DUPLICATE_CLASSIFICATION_TAG`,
+         *     `INVALID_ANNOTATION`, `INVALID_NAME`. 500: `WORKSPACE_CORRUPT`.
+         */
+        put: operations["set_track_class"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/jobs/{job_id}/tracks/{track_id}/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Merge Tracks
+         * @description Move every observation of `body.track_id` onto this track, and delete that one.
+         *
+         *     The tracks share a source, a class and a geometry type, and observe disjoint
+         *     occurrences. This
+         *     track keeps its own `external_id`, and takes the absorbed one's when it has
+         *     none. 404: `JOB_NOT_FOUND`, `TRACK_NOT_FOUND`. 409: `BATCH_NOT_IN_ANNOTATION`,
+         *     `JOB_FINISHED`, `ASSET_NOT_IN_JOB` (rendered as a 409 here: act through the
+         *     job holding both tracks' observations), `ASSET_NOT_WRITABLE`,
+         *     `TRACK_CLASS_MISMATCH`, `TRACK_GEOMETRY_MISMATCH`, `OCCURRENCE_ALREADY_OBSERVED`.
+         *     422: `TRACK_MERGE_WITH_ITSELF`, `TRACK_SOURCE_MISMATCH`.
+         */
+        post: operations["merge_tracks"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/jobs/{job_id}/tracks/{track_id}/observations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Observe Track
+         * @description Record that the track is seen at an occurrence, as an annotation drawn there.
+         *
+         *     The annotation must sit on the occurrence's asset, carry the track's class
+         *     and its geometry type, and be a 2D label on an image or a `cuboid_3d` on a
+         *     scan, and that asset must not be `pre_labeled`: a model's output nobody has
+         *     judged is not tracked. 404: `JOB_NOT_FOUND`, `TRACK_NOT_FOUND`,
+         *     `FRAME_OCCURRENCE_NOT_FOUND`, `ANNOTATION_NOT_FOUND`. 409:
+         *     `BATCH_NOT_IN_ANNOTATION`, `JOB_FINISHED`, `ASSET_NOT_IN_JOB` (rendered as a
+         *     409 here: the job does not carry the occurrence's asset), `ASSET_NOT_WRITABLE`,
+         *     `ASSET_NOT_JUDGED`, `TRACK_CLASS_MISMATCH`, `TRACK_GEOMETRY_MISMATCH`,
+         *     `OCCURRENCE_ALREADY_OBSERVED`, `ANNOTATION_ALREADY_OBSERVED`. 422:
+         *     `TRACK_SOURCE_MISMATCH`,
+         *     `ANNOTATION_NOT_AT_OCCURRENCE`, `INVALID_ANNOTATION`.
+         */
+        post: operations["observe_track"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/jobs/{job_id}/tracks/{track_id}/observations/{occurrence_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Unobserve Track
+         * @description Remove the track's observation at an occurrence. The annotation stays.
+         *
+         *     404: `JOB_NOT_FOUND`, `TRACK_NOT_FOUND`, `OBSERVATION_NOT_FOUND`. 409:
+         *     `BATCH_NOT_IN_ANNOTATION`, `JOB_FINISHED`, `ASSET_NOT_IN_JOB` (rendered as a
+         *     409 here: another job carries the observed asset), `ASSET_NOT_WRITABLE`.
+         */
+        delete: operations["unobserve_track"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/jobs/{job_id}/tracks/{track_id}/split": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Split Track
+         * @description Cut the track at an occurrence: it and every later observation move to a new track.
+         *
+         *     The new track has the same source and class and no `external_id`. Answers
+         *     the shortened track as `kept` and the new one as `created`. 404:
+         *     `JOB_NOT_FOUND`, `TRACK_NOT_FOUND`, `FRAME_OCCURRENCE_NOT_FOUND`. 409:
+         *     `BATCH_NOT_IN_ANNOTATION`, `JOB_FINISHED`, `ASSET_NOT_IN_JOB` (rendered as a
+         *     409 here: act through the job holding the track's observations),
+         *     `ASSET_NOT_WRITABLE`, `TRACK_SPLIT_EMPTY`. 422: `TRACK_SOURCE_MISMATCH`.
+         */
+        post: operations["split_track"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/projects": {
         parameters: {
             query?: never;
@@ -1978,10 +2313,13 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Rename Project
-         * @description Rename a project, and its dataset with it. The only field that moves.
+         * Update Project
+         * @description Rename a project, change its description, or both.
+         *
+         *     An omitted or null field is left alone. A new name renames the project's
+         *     dataset with it; a blank description clears it.
          */
-        patch: operations["rename_project"];
+        patch: operations["update_project"];
         trace?: never;
     };
     "/projects/{project_id}/assets": {
@@ -2166,6 +2504,32 @@ export interface paths {
          *     failing, and is 500.
          */
         get: operations["get_asset_content"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{project_id}/assets/{asset_id}/occurrences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Asset Occurrences
+         * @description Every frame occurrence of this asset, across every sequence source it sits in.
+         *
+         *     Identical bytes imported into two sequences are one asset at occurrences of
+         *     both, and each source keeps its own tracks. Ordered by source registration,
+         *     then position. An asset no sequence holds answers `{"items": [], "total": 0}`.
+         *     An unknown project is 404 `PROJECT_NOT_FOUND` and an unknown asset 404
+         *     `ASSET_NOT_FOUND`.
+         */
+        get: operations["list_asset_occurrences"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3176,9 +3540,13 @@ export interface paths {
          *     `AUGMENTATION_REQUIRES_SPLIT` for an augmenting recipe over a release
          *     published without a split, 409 `PREPROCESSING_STEP_UNSUPPORTED_GEOMETRY`
          *     for a step that cannot move a geometry the export would carry, 409
+         *     `AUGMENTATION_INCOMPATIBLE` for a step the target's task or the registry
+         *     cannot vouch for over a label the export would carry, 409
          *     `EXPORT_SOURCE_UNREADABLE` for a step needing a source size the manifest
-         *     never recorded or for any recipe on an export that writes scans, and 404
-         *     `PREPROCESSING_RECIPE_NOT_FOUND` for a name the project does not have. The
+         *     never recorded or for any recipe on an export that writes scans, 404
+         *     `PREPROCESSING_RECIPE_NOT_FOUND` for a name the project does not have, and
+         *     500 `PREPROCESSING_DRIVER_NOT_FOUND` for a step kind no installed driver
+         *     applies. The
          *     report written into the output records the recipe, its hash, and which
          *     written file came from which asset.
          *
@@ -3213,12 +3581,17 @@ export interface paths {
          *     answer then includes whether that recipe can run over this release: a
          *     recipe that augments against a release published without a split is 409
          *     `AUGMENTATION_REQUIRES_SPLIT`, a step that cannot move a geometry the
-         *     export would carry is 409 `PREPROCESSING_STEP_UNSUPPORTED_GEOMETRY`, and a
-         *     step needing a source size the manifest never recorded, or any recipe on
-         *     an export that writes scans, is 409 `EXPORT_SOURCE_UNREADABLE`. An unknown
-         *     recipe is 404
-         *     `PREPROCESSING_RECIPE_NOT_FOUND`. The report itself does not change: what
-         *     a format drops is decided before any transform.
+         *     export would carry is 409 `PREPROCESSING_STEP_UNSUPPORTED_GEOMETRY`, a step
+         *     the target's task or the registry cannot vouch for over a label the export
+         *     would carry is 409 `AUGMENTATION_INCOMPATIBLE` with every offending step,
+         *     class and geometry in `detail.offenders`, and a step needing a source size
+         *     the manifest never recorded, or any recipe on an export that writes scans,
+         *     is 409 `EXPORT_SOURCE_UNREADABLE`. An unknown recipe is 404
+         *     `PREPROCESSING_RECIPE_NOT_FOUND`, and a step kind no installed driver
+         *     applies is 500 `PREPROCESSING_DRIVER_NOT_FOUND`. A `fill` or `center_crop` resize is the
+         *     one step that loses labels, and the report counts it: a label it cuts away
+         *     is dropped and one it cuts down is degraded, and either needs
+         *     `allow_lossy`.
          *
          *     Exactly one of `target` and `format`. A target narrows its format to the
          *     geometries its trainer has a task for, so a report for `target=yolov10`
@@ -3275,6 +3648,55 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/releases/{release_id}/recipe-assessment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Assess Recipe
+         * @description Say what a draft recipe would do to this release, for one target or format.
+         *
+         *     The body is the spec itself, saved or not, in the shape a recipe is stored
+         *     with. The answer is every verdict the recipe receives over what the export
+         *     would carry — per step, class, geometry and modality, with reasons — and
+         *     then either the files an export of it would write (the images the format
+         *     reads, augmented variants, each fold's images, and the labels a `fill` or
+         *     `center_crop` resize cuts away or down) or the refusal that export would
+         *     answer with instead, as its error `code` and `message`. The format is run
+         *     over what the export would hand it, into a scratch directory removed
+         *     afterwards, so a format that leaves an image out is counted without it,
+         *     and a layout the format refuses is reported as the export job would fail.
+         *
+         *     A recipe problem is never an error status here. `refusal` is set exactly
+         *     when an export of the same spec, with `allow_lossy=true`, would refuse it,
+         *     and carries that refusal's code and message. Consent is not judged: an
+         *     export without `allow_lossy` of a lossy format, or through a cropping
+         *     resize, is refused for the loss before the recipe, and
+         *     `GET /releases/{release_id}/export-compatibility` is that answer.
+         *
+         *     Exactly one of `target` and `format`, as for export; both or neither is a
+         *     422 `VALIDATION_ERROR`, and so is a spec that breaks the recipe grammar.
+         *     An unknown release is 404 `RELEASE_NOT_FOUND`, an unknown target 404
+         *     `EXPORT_TARGET_NOT_FOUND` and an unknown format 404
+         *     `EXPORT_FORMAT_NOT_FOUND`. A target two installed formats both declare is
+         *     500 `EXPORT_TARGET_CONFLICT`, and a release whose manifest blob is gone
+         *     is 500 `WORKSPACE_CORRUPT`.
+         *
+         *     A POST because a draft is a body and not a stored name; it writes nothing
+         *     and answers the same thing every time for the same spec.
+         */
+        post: operations["assess_recipe"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/releases/{release_id}/verify": {
         parameters: {
             query?: never;
@@ -3302,6 +3724,31 @@ export interface paths {
          *     release names.
          */
         get: operations["verify_release"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Workspace Settings
+         * @description The version, the MLflow tracking status and the job executor's values.
+         *
+         *     Read-only, and read from the environment the process started with, so a
+         *     change takes a restart. No secret is returned: tracking reports which authentication mode
+         *     is configured and whether certificates are, never their values, and the
+         *     tracking server only as scheme, host and port.
+         */
+        get: operations["get_workspace_settings"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3423,6 +3870,114 @@ export interface paths {
          *     never creates one. Either way the completed job's `batch_id` stays null.
          */
         post: operations["start_ingest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sources/{source_id}/occurrences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Frame Occurrences
+         * @description Every frame occurrence of this source, in position order.
+         *
+         *     An occurrence is one position of a clip's extraction grid and the asset it
+         *     decoded to; identical frames at two positions are one asset at two
+         *     occurrences. A source that is not a video, an image sequence or a
+         *     point-cloud sequence has none. An unknown source is 404 `SOURCE_NOT_FOUND`.
+         */
+        get: operations["list_frame_occurrences"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sources/{source_id}/tracks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Tracks
+         * @description Every track of this source, in creation order.
+         *
+         *     An unknown source is 404 `SOURCE_NOT_FOUND`.
+         */
+        get: operations["list_tracks"];
+        put?: never;
+        /**
+         * Create Track
+         * @description Start an empty track of one class on a video, image-sequence or point-cloud-sequence source.
+         *
+         *     Not gated on a job: a track observes nothing until a job observes an
+         *     annotation with it. The class must be declared by the project's active
+         *     schema version. 404: `SOURCE_NOT_FOUND`, `SCHEMA_NOT_FOUND`. 409:
+         *     `TRACK_EXTERNAL_ID_TAKEN`, for an `external_id` another track of the source
+         *     carries. 422: `SOURCE_NOT_SEQUENCE` for a source that is not a video, an image
+         *     sequence or a point-cloud sequence, `LABEL_CLASS_NOT_IN_SCHEMA`, `INVALID_NAME`
+         *     for a blank class or external id.
+         */
+        post: operations["create_track"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tracks/{track_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Track
+         * @description The track with that id, and its observations in position order.
+         *
+         *     An unknown track is 404 `TRACK_NOT_FOUND`.
+         */
+        get: operations["get_track"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tracks/{track_id}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Track Status
+         * @description How far one batch's work on the track's observed assets has got.
+         *
+         *     Derived on every read. Each observation counts once under the progress its
+         *     asset holds in the batch, or under `outside` when the batch does not hold
+         *     that asset. `settled` is true when the track has at least one observation,
+         *     the batch holds every one (`outside` is 0) and each sits on a settled asset.
+         *     An unknown track is 404 `TRACK_NOT_FOUND`, and a batch
+         *     outside the track's project is 404 `BATCH_NOT_FOUND`.
+         */
+        get: operations["get_track_status"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3648,7 +4203,7 @@ export interface components {
             /** Confidence */
             confidence?: number | null;
             /** Geometry */
-            geometry: components["schemas"]["BboxBody"] | components["schemas"]["PolygonBody"] | components["schemas"]["PolylineBody"] | components["schemas"]["Polyline3DBody"] | components["schemas"]["Cuboid3DBody"] | components["schemas"]["ClassificationBody"];
+            geometry: components["schemas"]["BboxBody"] | components["schemas"]["ObbBody"] | components["schemas"]["PolygonBody"] | components["schemas"]["PolylineBody"] | components["schemas"]["KeypointsBody"] | components["schemas"]["Polyline3DBody"] | components["schemas"]["Cuboid3DBody"] | components["schemas"]["MaskBody"] | components["schemas"]["ClassificationBody"];
             /** Label Class */
             label_class: string;
             /** Model Ref */
@@ -3685,7 +4240,7 @@ export interface components {
             /** Confidence */
             confidence: number | null;
             /** Geometry */
-            geometry: components["schemas"]["BboxBody"] | components["schemas"]["PolygonBody"] | components["schemas"]["PolylineBody"] | components["schemas"]["Polyline3DBody"] | components["schemas"]["Cuboid3DBody"] | components["schemas"]["ClassificationBody"];
+            geometry: components["schemas"]["BboxBody"] | components["schemas"]["ObbBody"] | components["schemas"]["PolygonBody"] | components["schemas"]["PolylineBody"] | components["schemas"]["KeypointsBody"] | components["schemas"]["Polyline3DBody"] | components["schemas"]["Cuboid3DBody"] | components["schemas"]["MaskBody"] | components["schemas"]["ClassificationBody"];
             /**
              * Id
              * Format: uuid
@@ -3730,7 +4285,7 @@ export interface components {
             /** Confidence */
             confidence?: number | null;
             /** Geometry */
-            geometry: components["schemas"]["BboxBody"] | components["schemas"]["PolygonBody"] | components["schemas"]["PolylineBody"] | components["schemas"]["Polyline3DBody"] | components["schemas"]["Cuboid3DBody"] | components["schemas"]["ClassificationBody"];
+            geometry: components["schemas"]["BboxBody"] | components["schemas"]["ObbBody"] | components["schemas"]["PolygonBody"] | components["schemas"]["PolylineBody"] | components["schemas"]["KeypointsBody"] | components["schemas"]["Polyline3DBody"] | components["schemas"]["Cuboid3DBody"] | components["schemas"]["MaskBody"] | components["schemas"]["ClassificationBody"];
             /**
              * Id
              * Format: uuid
@@ -3760,11 +4315,13 @@ export interface components {
          *
          *     ``ANNOTATE`` is the odd one and the important one: it is not a progress move
          *     but the right to write labels at all, which is ``WRITABLE_PROGRESS`` and the
-         *     batch gate together. The other six each name one edge of
+         *     batch gate together. ``OBSERVE`` is the right to add one of the asset's
+         *     labels to a track: ``annotate``, less what :data:`ASSET_WITHHOLDINGS`
+         *     withholds. The other six each name one edge of
          *     ``ASSET_PROGRESS_TRANSITIONS`` — see :data:`ASSET_MOVES`.
          * @enum {string}
          */
-        AssetAction: "annotate" | "skip" | "restore" | "confirm" | "submit_for_review" | "accept" | "return_to_annotator" | (string & {});
+        AssetAction: "annotate" | "observe" | "skip" | "restore" | "confirm" | "submit_for_review" | "accept" | "return_to_annotator" | (string & {});
         /**
          * AssetCalibrationOut
          * @description An asset's own override, and the calibration that applies to it.
@@ -3931,17 +4488,92 @@ export interface components {
             required: boolean;
         };
         /**
+         * AugmentFamily
+         * @description Whether an augmentation moves pixels or only changes their values.
+         * @enum {string}
+         */
+        AugmentFamily: "spatial" | "photometric";
+        /**
          * AugmentOp
          * @description An augmentation a recipe can apply when generating variants.
          * @enum {string}
          */
-        AugmentOp: "hflip" | "brightness_contrast" | "rot90";
+        AugmentOp: "hflip" | "brightness_contrast" | "rot90" | "vflip" | "rotate";
+        /**
+         * AugmentOperationOut
+         * @description One registered version of one augmentation, as the registry declares it.
+         *
+         *     `op` and `version` are what an `augment` step names. `geometries`, `tasks`
+         *     and `modalities` are what it can serve; anything not listed is refused.
+         *     `drivers` names the built-in drivers that apply it, and `preview` whether a
+         *     preview's `showcase` can show it at its declared strength.
+         */
+        AugmentOperationOut: {
+            /** Drivers */
+            drivers: string[];
+            family: components["schemas"]["AugmentFamily"];
+            /** Geometries */
+            geometries: components["schemas"]["GeometryType"][];
+            loss: components["schemas"]["LossPolicy"];
+            /** Modalities */
+            modalities: ("image" | "point_cloud")[];
+            op: components["schemas"]["AugmentOp"];
+            /** Parameters */
+            parameters: components["schemas"]["AugmentParameterOut"][];
+            /** Preview */
+            preview: boolean;
+            semantics: components["schemas"]["SemanticEffect"];
+            /** Tasks */
+            tasks: components["schemas"]["Task"][];
+            /** Version */
+            version: number;
+        };
+        /**
+         * AugmentOperationPage
+         * @description Every registered augmentation operation, by op and then version.
+         */
+        AugmentOperationPage: {
+            /** Items */
+            items: components["schemas"]["AugmentOperationOut"][];
+            /** Total */
+            total: number;
+        };
+        /**
+         * AugmentParameterOut
+         * @description One parameter an augmentation declares, with its type, default and range.
+         *
+         *     `minimum` and `maximum` bound a number inclusively unless
+         *     `exclusive_minimum` opens the lower bound; null is unbounded. `inert` marks a
+         *     parameter the step carries and validates but the operation never reads.
+         *     `amount` is the step's own field; every other parameter goes in `params`.
+         */
+        AugmentParameterOut: {
+            /** Default */
+            default: boolean | number;
+            /** Description */
+            description: string;
+            /** Exclusive Minimum */
+            exclusive_minimum: boolean;
+            /** Inert */
+            inert: boolean;
+            kind: components["schemas"]["ParameterKind"];
+            /** Maximum */
+            maximum: number | null;
+            /** Minimum */
+            minimum: number | null;
+            /** Name */
+            name: string;
+        };
         /**
          * AugmentStepBody
          * @description One augmentation applied when generating variants.
          *
          *     `amount` bounds the brightness and contrast factors, drawn uniformly from
-         *     `[1 - amount, 1 + amount]`, and means nothing to `hflip` or `rot90`.
+         *     `[1 - amount, 1 + amount]`, and means nothing to any other op.
+         *     `version` names the registered version of `op` the step runs, and `params`
+         *     the parameters that version declares beyond `amount`, as
+         *     `GET /augmentation-operations` lists them. An unregistered version or an
+         *     undeclared or out-of-range parameter is refused.
          */
         AugmentStepBody: {
             /**
@@ -3955,6 +4587,18 @@ export interface components {
              */
             kind: "augment";
             op: components["schemas"]["AugmentOp"];
+            /**
+             * Params
+             * @default {}
+             */
+            params: {
+                [key: string]: boolean | number;
+            };
+            /**
+             * Version
+             * @default 1
+             */
+            version: number;
         };
         /**
          * BackgroundJobOut
@@ -4071,6 +4715,8 @@ export interface components {
              * @enum {string}
              */
             modality: "image" | "point_cloud";
+            /** Observed */
+            observed: components["schemas"]["ObservedLabelOut"][];
             point_cloud: components["schemas"]["PointCloudMetadataOut"] | null;
             progress: components["schemas"]["AssetProgress"] | null;
             /**
@@ -4084,6 +4730,8 @@ export interface components {
             thumbnail_hash: string | null;
             /** Width */
             width: number | null;
+            /** Withheld Actions */
+            withheld_actions: components["schemas"]["WithheldActionsOut"][];
         };
         /**
          * BatchAssetPage
@@ -4403,6 +5051,8 @@ export interface components {
             annotations: number;
             /** Assets */
             assets: number;
+            augmented_by?: components["schemas"]["AugmentOp"] | null;
+            cropped_by?: components["schemas"]["ResizeStrategy"] | null;
             geometry: components["schemas"]["GeometryType"];
             /** Label Class */
             label_class: string;
@@ -4872,6 +5522,94 @@ export interface components {
             dataset_id: string;
         };
         /**
+         * DetectRequest
+         * @description Find every instance of one class on one image, through which connection.
+         *
+         *     Shaped like `SuggestRequest`, and for its reason everything is in the body.
+         */
+        DetectRequest: {
+            /** Allowed Geometries */
+            allowed_geometries: components["schemas"]["GeometryType"][];
+            /**
+             * Asset Id
+             * Format: uuid
+             */
+            asset_id: string;
+            /**
+             * Connection Id
+             * Format: uuid
+             */
+            connection_id: string;
+            /** Label Class */
+            label_class: string;
+            /**
+             * Minimum Confidence
+             * @default 0.35
+             */
+            minimum_confidence: number;
+            /** Phrase */
+            phrase?: string | null;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+        };
+        /**
+         * DetectedCandidate
+         * @description One instance the model found, as the class it would be written as.
+         *
+         *     Carries no `contour`: a detection is not reduced from an outline, so there
+         *     is nothing to re-simplify.
+         */
+        DetectedCandidate: {
+            /** Confidence */
+            confidence: number;
+            /** Geometry */
+            geometry: components["schemas"]["BboxGeometry"] | components["schemas"]["ObbGeometry"] | components["schemas"]["PolygonGeometry"] | components["schemas"]["PolylineGeometry"] | components["schemas"]["KeypointsGeometry"] | components["schemas"]["Polyline3DGeometry"] | components["schemas"]["Cuboid3DGeometry"] | components["schemas"]["MaskGeometry"] | components["schemas"]["ClassificationGeometry"];
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Label Class */
+            label_class: string;
+        };
+        /**
+         * DetectionDiscardsOut
+         * @description Regions the model answered with that are not among the candidates, by why.
+         */
+        DetectionDiscardsOut: {
+            /** Below Minimum Confidence */
+            below_minimum_confidence: number;
+            /** Incompatible Geometry */
+            incompatible_geometry: number;
+            /** Out Of Bounds */
+            out_of_bounds: number;
+            /** Over Limit */
+            over_limit: number;
+            /** Unmapped Label */
+            unmapped_label: number;
+        };
+        /**
+         * DetectionOut
+         * @description What the model found, or an honest nothing. Nothing is written.
+         *
+         *     `candidates` is ordered by confidence, highest first, then by the top and
+         *     the left of each geometry. Empty is an ordinary answer. Overlapping
+         *     candidates are not merged.
+         */
+        DetectionOut: {
+            /** Candidates */
+            candidates: components["schemas"]["DetectedCandidate"][];
+            discarded: components["schemas"]["DetectionDiscardsOut"];
+            /** Limit */
+            limit: number;
+            /** Model Ref */
+            model_ref: string;
+            /** Phrase */
+            phrase: string;
+        };
+        /**
          * DistortionBody
          * @description OpenCV radial-tangential distortion coefficients.
          */
@@ -4965,6 +5703,27 @@ export interface components {
             required: boolean;
         };
         /**
+         * DraftKeypointSpecBody
+         * @description A keypoint spec somebody is still writing: names may be blank and edges may dangle.
+         *
+         *     Every rule `KeypointSpecBody` states is checked when the draft is published.
+         */
+        DraftKeypointSpecBody: {
+            /**
+             * Names
+             * @default []
+             */
+            names: string[];
+            /**
+             * Skeleton
+             * @default []
+             */
+            skeleton: [
+                number,
+                number
+            ][];
+        };
+        /**
          * DraftLabelClassBody
          * @description One class being written: a name that may be blank, shapes that may be none.
          *
@@ -4984,6 +5743,7 @@ export interface components {
              * @default []
              */
             geometries: components["schemas"]["GeometryType"][];
+            keypoints?: components["schemas"]["DraftKeypointSpecBody"] | null;
             /**
              * Name
              * @default
@@ -5012,6 +5772,28 @@ export interface components {
              * @description Human-readable sentence. Wording is not part of the contract.
              */
             message: string;
+        };
+        /**
+         * ExecutorStatusOut
+         * @description How the job executor is tuned. Every `value` is null when `problem` is set.
+         */
+        ExecutorStatusOut: {
+            /** Problem */
+            problem: string | null;
+            /** Variables */
+            variables: components["schemas"]["ExecutorVariableOut"][];
+        };
+        /**
+         * ExecutorVariableOut
+         * @description One executor knob: the environment variable, its value here, and its default.
+         */
+        ExecutorVariableOut: {
+            /** Default */
+            default: number;
+            /** Name */
+            name: string;
+            /** Value */
+            value: number | null;
         };
         /**
          * ExportCompatibilityOut
@@ -5046,6 +5828,8 @@ export interface components {
             release_id: string;
             /** Target */
             target?: string | null;
+            /** Untagged Assets */
+            untagged_assets: number;
         };
         /**
          * ExportTargetOut
@@ -5088,6 +5872,89 @@ export interface components {
             total: number;
         };
         /**
+         * FormatEvidenceOut
+         * @description One recorded test behind a format's verification status.
+         *
+         *     `kind` is `fixture`, `schema`, `round_trip` or `independent_reader`. `test` is
+         *     the pytest node that proves it. `gate` is where it runs: `python` (the default
+         *     CI suite), `format-smoke` (CI with the optional format groups) or `opt-in`
+         *     (only where a developer supplies data or tools; it does not count towards
+         *     `validated`). `reader` and `external` describe an independent reader: a
+         *     third-party library when `external` is true, a test-local parser written from
+         *     the published format otherwise. `requires` names the optional dependency
+         *     group the test needs.
+         */
+        FormatEvidenceOut: {
+            /** External */
+            external: boolean | null;
+            /** Gate */
+            gate: string;
+            /** Kind */
+            kind: string;
+            /** Reader */
+            reader: string | null;
+            /** Requires */
+            requires: string | null;
+            /** Test */
+            test: string;
+        };
+        /**
+         * FormatMatrixOut
+         * @description Every installed format plugin, once per direction, with its verification status.
+         */
+        FormatMatrixOut: {
+            /** Descriptor Version */
+            descriptor_version: number;
+            /** Items */
+            items: components["schemas"]["FormatMatrixRowOut"][];
+            /** Total */
+            total: number;
+        };
+        /**
+         * FormatMatrixRowOut
+         * @description One installed format plugin in one direction, and what is known about it.
+         *
+         *     `direction` is `export` or `import`; `availability` is `both`, `export_only`
+         *     or `import_only`. For an exporter, the geometries, `lossy` and `targets` are
+         *     the plugin's own declarations; an importer declares none, so its geometries
+         *     are the verification descriptor's record and `lossy` is null — an import
+         *     reports what it drops per run. `status` is `validated` (a test CI runs backs
+         *     it), `implemented` (recorded, but no test CI runs) or `no_recorded_evidence`
+         *     (a plugin the descriptor does not cover, such as a third-party one).
+         */
+        FormatMatrixRowOut: {
+            /** Aliases */
+            aliases: string[];
+            /** Availability */
+            availability: string;
+            /** Degraded Geometries */
+            degraded_geometries: string[];
+            /** Dialects */
+            dialects: string[];
+            /** Direction */
+            direction: string;
+            /** Evidence */
+            evidence: components["schemas"]["FormatEvidenceOut"][];
+            /** Format */
+            format: string;
+            /** Geometries */
+            geometries: string[];
+            /** Lossy */
+            lossy: boolean | null;
+            /** Modalities */
+            modalities: string[];
+            /** Notes */
+            notes: string | null;
+            /** Status */
+            status: string;
+            /** Targets */
+            targets: string[];
+            /** Task */
+            task: string | null;
+            /** Unsupported Geometries */
+            unsupported_geometries: string[];
+        };
+        /**
          * FormatOut
          * @description An installed export format, and what it can express.
          */
@@ -5128,6 +5995,41 @@ export interface components {
             total: number;
         };
         /**
+         * FrameOccurrenceOut
+         * @description One position of a sequence source, and the asset that position decoded to.
+         */
+        FrameOccurrenceOut: {
+            /**
+             * Asset Id
+             * Format: uuid
+             */
+            asset_id: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Position */
+            position: number;
+            /**
+             * Source Id
+             * Format: uuid
+             */
+            source_id: string;
+            /** Timestamp */
+            timestamp: number | null;
+        };
+        /**
+         * FrameOccurrencePage
+         * @description A page of frame occurrences, in position order.
+         */
+        FrameOccurrencePage: {
+            /** Items */
+            items: components["schemas"]["FrameOccurrenceOut"][];
+            /** Total */
+            total: number;
+        };
+        /**
          * GeometryOut
          * @description One geometry an annotation can carry on this server.
          */
@@ -5148,7 +6050,7 @@ export interface components {
          * GeometryType
          * @enum {string}
          */
-        GeometryType: "bbox" | "polygon" | "mask" | "polyline" | "keypoints" | "cuboid_3d" | "polyline_3d" | "classification_tag";
+        GeometryType: "bbox" | "obb" | "polygon" | "mask" | "polyline" | "keypoints" | "cuboid_3d" | "polyline_3d" | "classification_tag";
         /**
          * HomeOut
          * @description Everything the workspace's front page asks for, in one answer.
@@ -5365,6 +6267,82 @@ export interface components {
         };
         JsonValue: unknown;
         /**
+         * KeypointSpecBody
+         * @description The named points of a keypoints class, in order, and the edges joining them.
+         *
+         *     `names[i]` names point `i` of every keypoints annotation of the class, so an
+         *     annotation carries exactly one point per name, in this order. Names are
+         *     stripped, never blank, and unique ignoring case. `skeleton` lists undirected
+         *     edges as pairs of indices into `names`: an edge joins two different points
+         *     and no pair appears twice in either order. It says how the points are drawn
+         *     and constrains no coordinate.
+         */
+        KeypointSpecBody: {
+            /** Names */
+            names: string[];
+            /**
+             * Skeleton
+             * @default []
+             */
+            skeleton: [
+                number,
+                number
+            ][];
+        };
+        /**
+         * KeypointsBody
+         * @description At least one keypoint as finite `(x, y)` asset pixels, in order.
+         *
+         *     The position in `points` is the keypoint's identity. When the class declares
+         *     a keypoint spec, `points` carries exactly one point per name, in the spec's
+         *     order, or the write is refused with `KEYPOINT_COUNT_MISMATCH`; without one,
+         *     any count of at least one is accepted. Points are never reordered, padded or
+         *     truncated. `visibility` follows the polyline's rules exactly: one state per
+         *     point (0 unlabeled, 1 occluded, 2 visible), or absent; never null.
+         */
+        KeypointsBody: {
+            /** Points */
+            points: [
+                number,
+                number
+            ][];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "keypoints";
+            /** Visibility */
+            visibility?: components["schemas"]["VertexVisibility"][];
+        };
+        /**
+         * KeypointsGeometry
+         * @description An ordered set of at least one ``(x, y)`` keypoint in pixels.
+         *
+         *     **The position in the list is the keypoint's identity.** When the class
+         *     declares a :class:`~visionset.kernel.domain.schema.KeypointSpec`, point ``i``
+         *     is the keypoint the spec names at ``i`` and the count must equal the spec's;
+         *     that rule needs the schema, so the annotation writer checks it. Nothing ever
+         *     sorts, deduplicates or truncates the list: two keypoints may share a pixel.
+         *
+         *     Coordinates are finite. ``visibility`` is the polyline's optional
+         *     :class:`VertexVisibility` field under the same validator, one state per
+         *     point, so an unlabeled keypoint keeps its slot and says so with ``0``.
+         */
+        KeypointsGeometry: {
+            /** Points */
+            points: [
+                number,
+                number
+            ][];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "keypoints";
+            /** Visibility */
+            visibility?: components["schemas"]["VertexVisibility"][];
+        };
+        /**
          * LabelClassBody
          * @description One labelable class, and the geometries an annotation of it may carry.
          */
@@ -5378,8 +6356,85 @@ export interface components {
             color?: string | null;
             /** Geometries */
             geometries: components["schemas"]["GeometryType"][];
+            keypoints?: components["schemas"]["KeypointSpecBody"] | null;
             /** Name */
             name: string;
+        };
+        /**
+         * LossPolicy
+         * @description Whether an augmentation can cut a label it supports down or away.
+         *
+         *     ``lossless`` never does, over every geometry it declares. ``lossy`` may,
+         *     and a recipe holding it asks for the same explicit consent a cropping
+         *     resize does.
+         * @enum {string}
+         */
+        LossPolicy: "lossless" | "lossy";
+        /**
+         * MaskBody
+         * @description A binary pixel mask over the whole asset, as COCO compressed RLE.
+         *
+         *     `size` is `[height, width]` in pixels and must equal the asset's pixel
+         *     dimensions (422 `ANNOTATION_GEOMETRY_OUT_OF_BOUNDS` otherwise); each side is at most
+         *     32768 and the area at most 100000000 pixels. `counts` is the COCO compressed
+         *     RLE string — runs over the pixels in column-major order, first run
+         *     background, `1` foreground — at most 1048576 characters, and its runs must
+         *     sum to exactly `height * width`. A malformed or oversized mask is 422
+         *     `VALIDATION_ERROR`. A stored mask is canonical, so a response may spell
+         *     `counts` differently from the request and still hold the same pixels. An
+         *     all-background mask is valid. Uncompressed run lists are not accepted here.
+         */
+        MaskBody: {
+            /** Counts */
+            counts: string;
+            /** Size */
+            size: [
+                number,
+                number
+            ];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "mask";
+        };
+        /**
+         * MaskGeometry
+         * @description A binary pixel mask over the whole asset, run-length encoded inline.
+         *
+         *     ``size`` is ``(height, width)`` in pixels — COCO's order — and must equal
+         *     the asset's pixel dimensions, so a mask has no origin or scale of its own:
+         *     pixel ``(x, y)`` of the mask is pixel ``(x, y)`` of the asset. Each side is
+         *     between 1 and :data:`~visionset.kernel.domain.rle.MAX_MASK_SIDE` and the
+         *     area at most :data:`~visionset.kernel.domain.rle.MAX_MASK_PIXELS`.
+         *
+         *     ``counts`` is COCO's compressed RLE string, its canonical form at most
+         *     :data:`~visionset.kernel.domain.rle.MAX_MASK_COUNTS_LENGTH` characters,
+         *     over the pixels in column-major order, first run background, ``1`` foreground; see
+         *     :mod:`~visionset.kernel.domain.rle`. It is validated against ``size`` on
+         *     construction — the runs must sum to exactly ``height * width`` — and
+         *     re-encoded canonically, so equal masks always carry equal ``counts`` and a
+         *     read may spell a mask differently from a non-canonical write. An all
+         *     background mask is valid, and holes and disconnected regions are simply
+         *     pixels: nothing about a mask's topology is lost.
+         *
+         *     One mask is one annotation of one class. A semantic class-id map becomes
+         *     one mask per class present; see
+         *     :func:`~visionset.kernel.domain.raster_mask.split_class_map`.
+         */
+        MaskGeometry: {
+            /** Counts */
+            counts: string;
+            /** Size */
+            size: [
+                number,
+                number
+            ];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "mask";
         };
         /**
          * ModalityCompatibilityOut
@@ -5417,6 +6472,122 @@ export interface components {
          * @enum {string}
          */
         ModelOrigin: "huggingface" | "custom" | "robomous";
+        /**
+         * ObbBody
+         * @description A rotated rectangle in asset pixels: centre, side lengths and angle.
+         *
+         *     `cx`, `cy` are the centre; `width` and `height` are strictly positive; the
+         *     width side runs along `(cos angle, sin angle)` with `angle` in radians and
+         *     y down, so a positive angle turns clockwise on screen. Every value must be
+         *     finite. A stored box is canonical: `width >= height` (sides swapped and
+         *     `pi/2` added to the angle otherwise), `angle` in `[-pi/2, pi/2)`, and a
+         *     square's angle in `[-pi/4, pi/4)`. A response may therefore spell a box
+         *     differently from the request that wrote it, and still draw the same pixels.
+         */
+        ObbBody: {
+            /** Angle */
+            angle: number;
+            /** Cx */
+            cx: number;
+            /** Cy */
+            cy: number;
+            /** Height */
+            height: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "obb";
+            /** Width */
+            width: number;
+        };
+        /**
+         * ObbGeometry
+         * @description A rotated rectangle in pixels: a centre, a size and an angle.
+         *
+         *     ``cx`` and ``cy`` are the rectangle's centre, ``width`` and ``height`` its
+         *     side lengths, every one in the asset's pixel frame (x right, y down), and
+         *     ``angle`` the direction of the width side in radians: the width side runs
+         *     along ``(cos angle, sin angle)`` and the height side along
+         *     ``(-sin angle, cos angle)``, so a positive angle turns clockwise on screen.
+         *     ``width`` and ``height`` must be strictly positive and every value finite.
+         *
+         *     One rectangle has many spellings — adding ``pi`` to the angle, or swapping
+         *     the sides and adding ``pi/2``, draws the same pixels — so every value is
+         *     stored in one canonical form, applied on construction:
+         *
+         *     1. when ``width < height`` the sides swap and ``angle`` gains ``pi/2``, so
+         *        ``width >= height`` always;
+         *     2. ``angle`` is reduced modulo ``pi`` into ``[-pi/2, pi/2)``;
+         *     3. a square (``width == height``) reduces it further, modulo ``pi/2``
+         *        into ``[-pi/4, pi/4)``;
+         *     4. a negative zero angle is stored as ``0.0``.
+         *
+         *     Equivalent spellings therefore serialize to the same bytes up to the
+         *     rounding of the reduction itself, and a canonical value is a fixed point.
+         *     :func:`obb_corners` gives the four corners, which are the rectangle exactly.
+         *
+         *     A sibling of :class:`BboxGeometry`, never a subclass: an axis-aligned box
+         *     is a different claim, and no ``case BboxGeometry()`` may reach this by
+         *     inheritance. Reducing one to an axis-aligned box always loses the angle.
+         */
+        ObbGeometry: {
+            /** Angle */
+            angle: number;
+            /** Cx */
+            cx: number;
+            /** Cy */
+            cy: number;
+            /** Height */
+            height: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "obb";
+            /** Width */
+            width: number;
+        };
+        /**
+         * ObservationCreate
+         * @description An occurrence for the track to observe, and the annotation drawn there.
+         */
+        ObservationCreate: {
+            /**
+             * Annotation Id
+             * Format: uuid
+             */
+            annotation_id: string;
+            /**
+             * Occurrence Id
+             * Format: uuid
+             */
+            occurrence_id: string;
+        };
+        /**
+         * ObservedLabelOut
+         * @description An annotation of this asset a track observes, and the class that track keeps it to.
+         */
+        ObservedLabelOut: {
+            /**
+             * Annotation Id
+             * Format: uuid
+             */
+            annotation_id: string;
+            /** Label Class */
+            label_class: string;
+            /**
+             * Track Id
+             * Format: uuid
+             */
+            track_id: string;
+        };
+        /**
+         * ParameterKind
+         * @description The JSON type an augmentation parameter takes.
+         * @enum {string}
+         */
+        ParameterKind: "float" | "int" | "bool";
         /**
          * PointCloudBoundsOut
          * @description The box a scan's points span, in its source's declared frame and unit.
@@ -5758,8 +6929,8 @@ export interface components {
          *     counted in the unit its own work is over.
          *
          *     **The outcome, once the job has one.** `stopped_early`, `assets_labeled`,
-         *     `regions_discarded`, `regions_out_of_bounds` and `annotations_replaced` are
-         *     the handler's own account of what a settled run did.
+         *     `regions_discarded`, `regions_out_of_bounds`, `annotations_replaced` and
+         *     `assets_protected` are the handler's own account of what a settled run did.
          *     They are `null` while the job is still `queued` or `running`, and `null`
          *     where it ended `failed` before producing one — but a `cancelled` run still
          *     carries them: stopping partway is a coherent outcome for a handler whose
@@ -5777,6 +6948,8 @@ export interface components {
             assets_labeled: number | null;
             /** Assets Processed */
             assets_processed: number;
+            /** Assets Protected */
+            assets_protected: number | null;
             /** Assets Total */
             assets_total: number | null;
             /** Error */
@@ -5842,10 +7015,11 @@ export interface components {
          *     `variant` 0 is the base image; `1` to `spec.variants_per_asset` are the
          *     augmented outputs. A variant the spec does not make is refused.
          *
-         *     When `showcase` is true the variant's draws are fixed — hflip mirrors,
-         *     rot90 makes one quarter turn, brightness and contrast use the full
-         *     `amount` — so the image shows the step at its declared strength rather
-         *     than one seeded draw; exports never use it.
+         *     When `showcase` is true the variant's draws are fixed — hflip and vflip
+         *     mirror, rot90 makes one quarter turn, rotate turns `max_degrees`
+         *     counter-clockwise, brightness and contrast use the full `amount` — so the
+         *     image shows the step at its declared strength rather than one seeded
+         *     draw; exports never use it.
          */
         PreprocessingPreviewBody: {
             /**
@@ -5988,7 +7162,7 @@ export interface components {
             /** Confidence */
             confidence: number | null;
             /** Geometry */
-            geometry: components["schemas"]["BboxBody"] | components["schemas"]["PolygonBody"] | components["schemas"]["PolylineBody"] | components["schemas"]["Polyline3DBody"] | components["schemas"]["Cuboid3DBody"] | components["schemas"]["ClassificationBody"];
+            geometry: components["schemas"]["BboxBody"] | components["schemas"]["ObbBody"] | components["schemas"]["PolygonBody"] | components["schemas"]["PolylineBody"] | components["schemas"]["KeypointsBody"] | components["schemas"]["Polyline3DBody"] | components["schemas"]["Cuboid3DBody"] | components["schemas"]["MaskBody"] | components["schemas"]["ClassificationBody"];
             /** Id */
             id: string;
             /** Label Class */
@@ -6172,14 +7346,6 @@ export interface components {
             minimum_confidence: number;
         };
         /**
-         * ProjectRename
-         * @description The one field of a project that moves.
-         */
-        ProjectRename: {
-            /** Name */
-            name: string;
-        };
-        /**
          * ProjectStage
          * @description Where a project is in the road from images to a released dataset.
          *
@@ -6259,6 +7425,19 @@ export interface components {
             project_id: string;
         };
         /**
+         * ProjectUpdate
+         * @description A partial edit. A field omitted or null means *leave this alone*.
+         *
+         *     `name` renames the project's dataset with it. `description` set to a blank
+         *     string clears it.
+         */
+        ProjectUpdate: {
+            /** Description */
+            description?: string | null;
+            /** Name */
+            name?: string | null;
+        };
+        /**
          * ProviderOut
          * @description An installed inference driver: what it serves, and what it offers by name.
          */
@@ -6281,6 +7460,78 @@ export interface components {
             items: components["schemas"]["ProviderOut"][];
             /** Total */
             total: number;
+        };
+        /**
+         * ReasonCode
+         * @description Why a step is conditional or refused for a label. A new reason is a new member.
+         *
+         *     Open on the wire because it travels only as an entry's list of reasons, which
+         *     a client renders member by member: a reason an older client never compiled
+         *     against must not cost it the whole assessment.
+         * @enum {string}
+         */
+        ReasonCode: "modality_unsupported" | "geometry_unsupported" | "task_unsupported" | "semantics_unrepresentable" | "driver_unavailable" | "loss_requires_consent" | "requires_split" | "unknown_combination" | (string & {});
+        /**
+         * RecipeAssessmentOut
+         * @description What a recipe would do to one release, for one target or format.
+         *
+         *     Exactly one of `counts` and `refusal` is set. `resolution` lists every
+         *     verdict either way, so a refused recipe still says which steps and labels
+         *     are at fault.
+         */
+        RecipeAssessmentOut: {
+            counts: components["schemas"]["RecipeCountsOut"] | null;
+            /** Format */
+            format: string;
+            refusal: components["schemas"]["RecipeRefusalOut"] | null;
+            /**
+             * Release Id
+             * Format: uuid
+             */
+            release_id: string;
+            /** Resolution */
+            resolution: components["schemas"]["StepCompatibilityOut"][];
+            /** Target */
+            target: string | null;
+        };
+        /**
+         * RecipeCountsOut
+         * @description The files an export of the recipe writes, and the labels a cropping resize costs.
+         *
+         *     `train_images`, `val_images` and `test_images` count each fold's files, a
+         *     train image's variants included, and are null for a release published
+         *     without a split. `augment_dropped_labels` and `augment_clipped_labels`
+         *     count the variant copies a lossy augmentation cuts away or down.
+         */
+        RecipeCountsOut: {
+            /** Augment Clipped Labels */
+            augment_clipped_labels: number;
+            /** Augment Dropped Labels */
+            augment_dropped_labels: number;
+            /** Augmented Files */
+            augmented_files: number;
+            /** Clipped Labels */
+            clipped_labels: number;
+            /** Dropped Labels */
+            dropped_labels: number;
+            /** Source Files */
+            source_files: number;
+            /** Test Images */
+            test_images: number | null;
+            /** Train Images */
+            train_images: number | null;
+            /** Val Images */
+            val_images: number | null;
+        };
+        /**
+         * RecipeRefusalOut
+         * @description The refusal an export of the recipe would answer with: its error code and message.
+         */
+        RecipeRefusalOut: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
         };
         /**
          * RecipeSpecBody
@@ -6431,8 +7682,11 @@ export interface components {
          * ResizeStepBody
          * @description Bring every exported image to one size, by one strategy.
          *
-         *     `pad_value` is the grey a letterbox pads with and means nothing to
-         *     `stretch`. Sizes are 32 to 8192 pixels a side.
+         *     `strategy` is `stretch`, `letterbox`, `fill` (cover the size, crop the
+         *     overflow centred) or `center_crop` (a centred window at the source's own
+         *     scale). `pad_value` is the grey a letterbox pads with, and the grey
+         *     `center_crop` pads an axis the source is too small to fill; it means
+         *     nothing to `stretch` or `fill`. Sizes are 32 to 8192 pixels a side.
          */
         ResizeStepBody: {
             /** Height */
@@ -6457,9 +7711,12 @@ export interface components {
          *
          *     ``stretch`` scales each axis independently onto the size; ``letterbox``
          *     scales by the limiting axis and pads the rest, preserving aspect ratio.
+         *     ``fill`` scales by the other axis so the image covers the size and crops
+         *     the overflow, centred; ``center_crop`` cuts a centred window at the
+         *     source's own scale, padding an axis the source is too small to fill.
          * @enum {string}
          */
-        ResizeStrategy: "stretch" | "letterbox";
+        ResizeStrategy: "stretch" | "letterbox" | "fill" | "center_crop";
         /**
          * ResumeKind
          * @description What an open batch is being offered for, and so what `next_asset_id` is.
@@ -6699,6 +7956,18 @@ export interface components {
             total: number;
         };
         /**
+         * SemanticEffect
+         * @description What an augmentation does to what a label *means*, beyond where it is.
+         *
+         *     ``preserves`` changes no meaning. ``mirrors`` swaps the frame's handedness,
+         *     so a class or keypoint named for a side — ``left_turn``, ``right_eye`` —
+         *     now names the other one. ``reorients`` turns the frame's axes, so a class
+         *     whose meaning is tied to up, down or reading direction may not survive it.
+         *     A compatibility check reads this; the operation never renames anything.
+         * @enum {string}
+         */
+        SemanticEffect: "preserves" | "mirrors" | "reorients";
+        /**
          * SensorExtrinsicsBody
          * @description Sensor to rig: a row-major 3x3 rotation and a translation in metres.
          */
@@ -6793,7 +8062,7 @@ export interface components {
          *     never heard of.
          *
          *     Neither applies here. ``SourceService`` and ``VideoImportService`` are the
-         *     only two doors to a ``Source``, one per member, so no foreign writer exists;
+         *     only two doors to a ``Source``, so no foreign writer exists;
          *     the kernel **branches** on this value, in the invariant tying
          *     :attr:`Source.video` to
          *     :attr:`SourceKind.VIDEO`, and a branch on a magic string is the shape this
@@ -6803,7 +8072,7 @@ export interface components {
          *     — a ``StrEnum`` member *is* a ``str``.
          * @enum {string}
          */
-        SourceKind: "image_directory" | "video" | "point_cloud_directory";
+        SourceKind: "image_directory" | "video" | "point_cloud_directory" | "image_sequence" | "point_cloud_sequence";
         /**
          * SourceOut
          * @description A registered origin: a folder of stills, a clip, or a folder of point-cloud scans.
@@ -6885,6 +8154,34 @@ export interface components {
             val: number;
         };
         /**
+         * StepCompatibilityOut
+         * @description One step's verdict over one kind of label the export carries, or over the step itself.
+         *
+         *     `label_class` and `geometry` are null on an entry about the step as a
+         *     whole: no driver, no split, an unregistered version, or assets of a
+         *     modality the step cannot read. `reasons` is empty exactly when `verdict` is
+         *     `supported`. `annotations` counts the labels the step meets: every one for
+         *     a resize, the train fold's for an augmentation.
+         */
+        StepCompatibilityOut: {
+            /** Annotations */
+            annotations: number;
+            geometry: components["schemas"]["GeometryType"] | null;
+            /** Label Class */
+            label_class: string | null;
+            /** Message */
+            message: string;
+            /** Modality */
+            modality: ("image" | "point_cloud") | null;
+            /** Reasons */
+            reasons: components["schemas"]["ReasonCode"][];
+            /** Step */
+            step: string;
+            verdict: components["schemas"]["Verdict"];
+            /** Version */
+            version: number | null;
+        };
+        /**
          * SuggestParameter
          * @description A setting that shapes a suggestion. Order is display order.
          * @enum {string}
@@ -6959,7 +8256,7 @@ export interface components {
                 number
             ][];
             /** Geometry */
-            geometry: components["schemas"]["BboxGeometry"] | components["schemas"]["PolygonGeometry"] | components["schemas"]["PolylineGeometry"] | components["schemas"]["Polyline3DGeometry"] | components["schemas"]["Cuboid3DGeometry"] | components["schemas"]["ClassificationGeometry"];
+            geometry: components["schemas"]["BboxGeometry"] | components["schemas"]["ObbGeometry"] | components["schemas"]["PolygonGeometry"] | components["schemas"]["PolylineGeometry"] | components["schemas"]["KeypointsGeometry"] | components["schemas"]["Polyline3DGeometry"] | components["schemas"]["Cuboid3DGeometry"] | components["schemas"]["MaskGeometry"] | components["schemas"]["ClassificationGeometry"];
         };
         /**
          * SuggestionOut
@@ -7006,6 +8303,186 @@ export interface components {
          * @enum {string}
          */
         Task: "detect" | "segment" | "classify" | "pose" | "obb" | "semantic" | "depth" | (string & {});
+        /**
+         * TrackClassBody
+         * @description The class a track and every annotation it observes take.
+         */
+        TrackClassBody: {
+            /** Label Class */
+            label_class: string;
+        };
+        /**
+         * TrackCreate
+         * @description A new, empty track of one class.
+         */
+        TrackCreate: {
+            /** External Id */
+            external_id?: string | null;
+            /** Label Class */
+            label_class: string;
+        };
+        /**
+         * TrackMerge
+         * @description The track to absorb.
+         */
+        TrackMerge: {
+            /**
+             * Track Id
+             * Format: uuid
+             */
+            track_id: string;
+        };
+        /**
+         * TrackObservationOut
+         * @description One occurrence a track observes, and the annotation drawn there.
+         */
+        TrackObservationOut: {
+            /**
+             * Annotation Id
+             * Format: uuid
+             */
+            annotation_id: string;
+            /**
+             * Asset Id
+             * Format: uuid
+             */
+            asset_id: string;
+            /**
+             * Occurrence Id
+             * Format: uuid
+             */
+            occurrence_id: string;
+            /** Position */
+            position: number;
+            /** Timestamp */
+            timestamp: number | null;
+        };
+        /**
+         * TrackOut
+         * @description One object followed through a sequence source, with its observations in position order.
+         */
+        TrackOut: {
+            /** External Id */
+            external_id: string | null;
+            geometry_kind?: components["schemas"]["GeometryType"] | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Label Class */
+            label_class: string;
+            /** Observations */
+            observations: components["schemas"]["TrackObservationOut"][];
+            /**
+             * Source Id
+             * Format: uuid
+             */
+            source_id: string;
+        };
+        /**
+         * TrackPage
+         * @description A page of tracks.
+         */
+        TrackPage: {
+            /** Items */
+            items: components["schemas"]["TrackOut"][];
+            /** Total */
+            total: number;
+        };
+        /**
+         * TrackSplit
+         * @description Where to cut: this occurrence and every later one move to a new track.
+         */
+        TrackSplit: {
+            /**
+             * Occurrence Id
+             * Format: uuid
+             */
+            occurrence_id: string;
+        };
+        /**
+         * TrackSplitOut
+         * @description The shortened track, and the new one holding the cut-off observations.
+         */
+        TrackSplitOut: {
+            created: components["schemas"]["TrackOut"];
+            kept: components["schemas"]["TrackOut"];
+        };
+        /**
+         * TrackStatusOut
+         * @description How far one batch's work on a track's observed assets has got.
+         */
+        TrackStatusOut: {
+            /**
+             * Batch Id
+             * Format: uuid
+             */
+            batch_id: string;
+            /** Outside */
+            outside: number;
+            progress: components["schemas"]["ProgressCounts"];
+            /** Settled */
+            settled: boolean;
+            /**
+             * Track Id
+             * Format: uuid
+             */
+            track_id: string;
+        };
+        /**
+         * TrackingAuth
+         * @description Which authentication the MLflow client would send, in MLflow's own precedence.
+         * @enum {string}
+         */
+        TrackingAuth: "none" | "basic" | "token" | "client_certificate";
+        /**
+         * TrackingServerOut
+         * @description The tracking server's scheme, host and port. Never its path, query or credentials.
+         *
+         *     `host` is null for a scheme that names no host, such as a local store;
+         *     `port` is null unless the address names one.
+         */
+        TrackingServerOut: {
+            /** Host */
+            host: string | null;
+            /** Port */
+            port: number | null;
+            /** Scheme */
+            scheme: string;
+        };
+        /**
+         * TrackingStatusOut
+         * @description Whether MLflow tracking is on, and what it would need to run — never a secret.
+         *
+         *     With tracking off only the flag is read, so `experiment`, `server` and `auth`
+         *     are null and both certificate flags are false. `auth` names which
+         *     authentication is configured, in MLflow's precedence: basic needs both a
+         *     username and a password, and wins over a token. `problem` is the refusal a
+         *     run would meet, worded as its remedy; null when there is none.
+         */
+        TrackingStatusOut: {
+            auth: components["schemas"]["TrackingAuth"] | null;
+            /** Ca Bundle Configured */
+            ca_bundle_configured: boolean;
+            /** Client Certificate Configured */
+            client_certificate_configured: boolean;
+            /** Client Installed */
+            client_installed: boolean;
+            /** Enabled */
+            enabled: boolean;
+            /** Experiment */
+            experiment: string | null;
+            /** Problem */
+            problem: string | null;
+            server: components["schemas"]["TrackingServerOut"] | null;
+        };
+        /**
+         * Verdict
+         * @description What one step does with one kind of label.
+         * @enum {string}
+         */
+        Verdict: "supported" | "conditional" | "refused";
         /**
          * VertexVisibility
          * @description What is known about one vertex of a path: COCO keypoint visibility's three states.
@@ -7217,6 +8694,28 @@ export interface components {
             state: components["schemas"]["BackgroundJobState"];
         };
         /**
+         * WithheldActionsOut
+         * @description Actions a writable asset does not declare, and the refusal code asking for one gets.
+         */
+        WithheldActionsOut: {
+            /** Actions */
+            actions: components["schemas"]["AssetAction"][];
+            /** Code */
+            code: string;
+        };
+        /**
+         * WorkspaceSettingsOut
+         * @description The read-only settings of the process answering, from the environment it started with.
+         *
+         *     Changing any of them takes a restart. Nothing here is editable over HTTP.
+         */
+        WorkspaceSettingsOut: {
+            executor: components["schemas"]["ExecutorStatusOut"];
+            tracking: components["schemas"]["TrackingStatusOut"];
+            /** Version */
+            version: string;
+        };
+        /**
          * WorkspaceTotalsOut
          * @description Four counts over the whole workspace.
          */
@@ -7239,6 +8738,62 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    list_augmentation_operations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AugmentOperationPage"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     list_background_jobs: {
         parameters: {
             query?: {
@@ -9331,6 +10886,62 @@ export interface operations {
             };
         };
     };
+    format_matrix: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FormatMatrixOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     list_geometries: {
         parameters: {
             query?: never;
@@ -9999,6 +11610,93 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ConnectionOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The resource's state refuses this request */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description An http connection's endpoint did not answer */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    detect_instances: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DetectRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetectionOut"];
                 };
             };
             /** @description Missing or invalid bearer token */
@@ -11304,6 +13002,564 @@ export interface operations {
             };
         };
     };
+    start_track: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ObservationCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The resource's state refuses this request */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    delete_track: {
+        parameters: {
+            query?: {
+                /** @description Also delete every annotation the track observes. */
+                with_annotations?: boolean;
+            };
+            header?: never;
+            path: {
+                job_id: string;
+                track_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The resource's state refuses this request */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    set_track_class: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+                track_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrackClassBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The resource's state refuses this request */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    merge_tracks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+                track_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrackMerge"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The resource's state refuses this request */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    observe_track: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+                track_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ObservationCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The resource's state refuses this request */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    unobserve_track: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+                track_id: string;
+                occurrence_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The resource's state refuses this request */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    split_track: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+                track_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrackSplit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackSplitOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The resource's state refuses this request */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     list_projects: {
         parameters: {
             query?: never;
@@ -11573,7 +13829,7 @@ export interface operations {
             };
         };
     };
-    rename_project: {
+    update_project: {
         parameters: {
             query?: never;
             header?: never;
@@ -11584,7 +13840,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ProjectRename"];
+                "application/json": components["schemas"]["ProjectUpdate"];
             };
         };
         responses: {
@@ -12108,6 +14364,74 @@ export interface operations {
                     "application/octet-stream": unknown;
                     "image/jpeg": unknown;
                     "image/png": unknown;
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_asset_occurrences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FrameOccurrencePage"];
                 };
             };
             /** @description Missing or invalid bearer token */
@@ -14702,6 +17026,82 @@ export interface operations {
             };
         };
     };
+    assess_recipe: {
+        parameters: {
+            query?: {
+                /** @description An export target's name. `GET /export-targets` lists them. */
+                target?: string | null;
+                /** @description An installed format's name. `GET /formats` lists them. */
+                format?: string | null;
+            };
+            header?: never;
+            path: {
+                release_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecipeSpecBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecipeAssessmentOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     verify_release: {
         parameters: {
             query?: never;
@@ -14733,6 +17133,62 @@ export interface operations {
             };
             /** @description No such resource */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_workspace_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceSettingsOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -15204,6 +17660,357 @@ export interface operations {
             };
         };
     };
+    list_frame_occurrences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                source_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FrameOccurrencePage"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_tracks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                source_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackPage"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    create_track: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                source_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrackCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The resource's state refuses this request */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_track: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                track_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_track_status: {
+        parameters: {
+            query: {
+                /** @description The batch whose work on the track to count. */
+                batch_id: string;
+            };
+            header?: never;
+            path: {
+                track_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackStatusOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     get_video_import: {
         parameters: {
             query?: never;
@@ -15508,12 +18315,13 @@ export type OpenMember<A extends string> = A | (string & {});
 
 /** The members this build compiled against, per vocabulary the contract may grow. */
 export interface KnownMembers {
-  AssetAction: "annotate" | "skip" | "restore" | "confirm" | "submit_for_review" | "accept" | "return_to_annotator";
+  AssetAction: "annotate" | "observe" | "skip" | "restore" | "confirm" | "submit_for_review" | "accept" | "return_to_annotator";
   BatchAction: "approve" | "start" | "complete" | "repin" | "promote" | "create_correction" | "pre_label" | "edit_membership" | "delete";
   ConnectionAction: "download_weights" | "check_integrity" | "test_endpoint" | "update" | "update_model" | "delete";
   JobAction: "start" | "pre_label" | "complete";
   ModelCapability: "point_suggest" | "text_detect";
   PreLabelExclusionReason: "no_producible_geometry" | "required_attribute";
+  ReasonCode: "modality_unsupported" | "geometry_unsupported" | "task_unsupported" | "semantics_unrepresentable" | "driver_unavailable" | "loss_requires_consent" | "requires_split" | "unknown_combination";
   SuggestParameter: "tolerance";
   Task: "detect" | "segment" | "classify" | "pose" | "obb" | "semantic" | "depth";
 }

@@ -45,10 +45,23 @@ from typing import Annotated, Final, Generic, Literal, Self, TypeVar, assert_nev
 from uuid import UUID, uuid4
 
 from fastapi import Query
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    PrivateAttr,
+    StrictBool,
+    StrictFloat,
+    StrictInt,
+    model_validator,
+)
 
+from visionset.formats.matrix import Evidence, FormatMatrix, MatrixRow
 from visionset.inference import (
     DEFAULT_MINIMUM_CONFIDENCE,
+    MAXIMUM_CANDIDATES,
+    Detection,
     PreLabelExclusionReason,
     PreLabelPlan,
     capabilities_of,
@@ -74,7 +87,10 @@ from visionset.kernel.domain import (
     AttentionItem,
     AttentionKind,
     Attribute,
+    AugmentFamily,
     AugmentOp,
+    AugmentOperation,
+    AugmentParameter,
     AugmentStep,
     BackgroundJob,
     BackgroundJobState,
@@ -102,9 +118,14 @@ from visionset.kernel.domain import (
     DatasetStats,
     DownloadSize,
     DraftAttribute,
+    DraftKeypointIndex,
+    DraftKeypointSpec,
     DraftLabelClass,
+    ExecutorStatus,
+    ExecutorVariable,
     ExportCompatibility,
     ExportTarget,
+    FrameOccurrence,
     Geometry,
     GeometryType,
     ImageFormat,
@@ -116,12 +137,20 @@ from visionset.kernel.domain import (
     IntegrityCheck,
     ItemFailure,
     JobAction,
+    KeypointsGeometry,
+    KeypointSpec,
     LabelClass,
+    LossPolicy,
+    MaskGeometry,
     MembershipChange,
     Modality,
     ModalityCompatibility,
     ModelCapability,
     ModelOrigin,
+    ObbGeometry,
+    ObservedFrame,
+    ObservedLabel,
+    ParameterKind,
     Partition,
     PlumbBobDistortion,
     PointCloudFormat,
@@ -140,6 +169,9 @@ from visionset.kernel.domain import (
     ProjectStage,
     ProjectStats,
     ProjectSummary,
+    ReasonCode,
+    RecipeAssessment,
+    RecipeCounts,
     RecipeSpec,
     RecipeUsage,
     Release,
@@ -156,6 +188,7 @@ from visionset.kernel.domain import (
     SchemaDraft,
     SchemaProvenance,
     SchemaPublication,
+    SemanticEffect,
     SensorExtrinsics,
     SingleJob,
     Source,
@@ -164,25 +197,35 @@ from visionset.kernel.domain import (
     SplitGrouping,
     SplitRecipe,
     Step,
+    StepCompatibility,
     SuggestParameter,
     Task,
     TimeRange,
+    TrackDetail,
+    TrackingAuth,
+    TrackingServer,
+    TrackingStatus,
+    TrackStatus,
     TransformedAnnotation,
+    Verdict,
     VertexVisibilities,
     VideoImport,
     VideoImportState,
     VideoMetadata,
     VideoProvenance,
     WeightDownload,
+    WorkspaceSettings,
     WorkspaceSummary,
     WorkspaceTotals,
     asset_actions,
+    asset_withheld,
     batch_actions,
     check_vertex_visibility,
     connection_actions,
     job_actions,
     optional_visibility_field,
 )
+from visionset.kernel.error_codes import ERROR_CODES
 from visionset.kernel.ports import Exporter, Provider, supported_modalities_of
 
 T = TypeVar("T")
@@ -455,14 +498,114 @@ class ProjectCreate(BaseModel):
     description: str | None = None
 
 
-# The description is not here because ``ProjectService`` has no way to update it.
-# The API does not grow a field the SDK cannot honour.
-class ProjectRename(BaseModel):
-    """The one field of a project that moves."""
+class ProjectUpdate(BaseModel):
+    """A partial edit. A field omitted or null means *leave this alone*.
+
+    `name` renames the project's dataset with it. `description` set to a blank
+    string clears it.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
+    name: str | None = None
+    description: str | None = None
+
+
+# --- workspace settings ------------------------------------------------------
+
+
+class TrackingServerOut(BaseModel):
+    """The tracking server's scheme, host and port. Never its path, query or credentials.
+
+    `host` is null for a scheme that names no host, such as a local store;
+    `port` is null unless the address names one.
+    """
+
+    scheme: str
+    host: str | None
+    port: int | None
+
+    @classmethod
+    def of(cls, server: TrackingServer) -> Self:
+        return cls(scheme=server.scheme, host=server.host, port=server.port)
+
+
+class TrackingStatusOut(BaseModel):
+    """Whether MLflow tracking is on, and what it would need to run — never a secret.
+
+    With tracking off only the flag is read, so `experiment`, `server` and `auth`
+    are null and both certificate flags are false. `auth` names which
+    authentication is configured, in MLflow's precedence: basic needs both a
+    username and a password, and wins over a token. `problem` is the refusal a
+    run would meet, worded as its remedy; null when there is none.
+    """
+
+    enabled: bool
+    experiment: str | None
+    server: TrackingServerOut | None
+    auth: TrackingAuth | None
+    ca_bundle_configured: bool
+    client_certificate_configured: bool
+    client_installed: bool
+    problem: str | None
+
+    @classmethod
+    def of(cls, status: TrackingStatus) -> Self:
+        return cls(
+            enabled=status.enabled,
+            experiment=status.experiment,
+            server=None if status.server is None else TrackingServerOut.of(status.server),
+            auth=status.auth,
+            ca_bundle_configured=status.ca_bundle_configured,
+            client_certificate_configured=status.client_certificate_configured,
+            client_installed=status.client_installed,
+            problem=status.problem,
+        )
+
+
+class ExecutorVariableOut(BaseModel):
+    """One executor knob: the environment variable, its value here, and its default."""
+
     name: str
+    value: int | float | None
+    default: int | float
+
+    @classmethod
+    def of(cls, variable: ExecutorVariable) -> Self:
+        return cls(name=variable.name, value=variable.value, default=variable.default)
+
+
+class ExecutorStatusOut(BaseModel):
+    """How the job executor is tuned. Every `value` is null when `problem` is set."""
+
+    variables: list[ExecutorVariableOut]
+    problem: str | None
+
+    @classmethod
+    def of(cls, status: ExecutorStatus) -> Self:
+        return cls(
+            variables=[ExecutorVariableOut.of(variable) for variable in status.variables],
+            problem=status.problem,
+        )
+
+
+class WorkspaceSettingsOut(BaseModel):
+    """The read-only settings of the process answering, from the environment it started with.
+
+    Changing any of them takes a restart. Nothing here is editable over HTTP.
+    """
+
+    version: str
+    tracking: TrackingStatusOut
+    executor: ExecutorStatusOut
+
+    @classmethod
+    def of(cls, settings: WorkspaceSettings) -> Self:
+        return cls(
+            version=settings.version,
+            tracking=TrackingStatusOut.of(settings.tracking),
+            executor=ExecutorStatusOut.of(settings.executor),
+        )
 
 
 # --- annotation schemas ------------------------------------------------------
@@ -523,6 +666,42 @@ class AttributeBody(BaseModel):
         )
 
 
+# Strict like the domain's own index, so `true` and `1.0` are refused rather than
+# read as 1 and 1.
+KeypointIndexBody = Annotated[int, Field(strict=True, ge=0)]
+
+
+# Request and response, for the reason above ``AttributeBody``.
+class KeypointSpecBody(BaseModel):
+    """The named points of a keypoints class, in order, and the edges joining them.
+
+    `names[i]` names point `i` of every keypoints annotation of the class, so an
+    annotation carries exactly one point per name, in this order. Names are
+    stripped, never blank, and unique ignoring case. `skeleton` lists undirected
+    edges as pairs of indices into `names`: an edge joins two different points
+    and no pair appears twice in either order. It says how the points are drawn
+    and constrains no coordinate.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    names: tuple[str, ...] = Field(min_length=1)
+    skeleton: tuple[tuple[KeypointIndexBody, KeypointIndexBody], ...] = ()
+
+    @model_validator(mode="after")
+    def _the_domain_accepts_it(self) -> Self:
+        # Parsing-time construction, for the reason in ``AttributeBody``.
+        self.to_domain()
+        return self
+
+    def to_domain(self) -> KeypointSpec:
+        return KeypointSpec(names=self.names, skeleton=self.skeleton)
+
+    @classmethod
+    def of(cls, spec: KeypointSpec) -> Self:
+        return cls(names=spec.names, skeleton=spec.skeleton)
+
+
 # Request and response, for the reason above ``AttributeBody``.
 class LabelClassBody(BaseModel):
     """One labelable class, and the geometries an annotation of it may carry."""
@@ -530,10 +709,10 @@ class LabelClassBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str
-    # Every ``GeometryType`` member, including ``mask`` and ``keypoints``, which
-    # have no implementation yet. They are the domain's vocabulary, and naming one
-    # produces a precise 422 UNSUPPORTED_GEOMETRY from ``SchemaService``. Narrowing
-    # the enum here would be a second list to keep in step with
+    # Every ``GeometryType`` member. A member without an implementation is still
+    # the domain's vocabulary, and naming one produces a precise 422
+    # UNSUPPORTED_GEOMETRY from ``SchemaService``. Narrowing the enum here would be
+    # a second list to keep in step with
     # ``IMPLEMENTED_GEOMETRIES`` — which is derived off the ``Geometry`` union
     # precisely so no second list exists, and which ``GET /geometries`` publishes.
     #
@@ -545,6 +724,9 @@ class LabelClassBody(BaseModel):
     geometries: tuple[GeometryType, ...] = Field(min_length=1)
     color: str | None = None
     attributes: tuple[AttributeBody, ...] = ()
+    # Null in a response for a class without a spec, the ``color`` precedent. Legal
+    # only beside the keypoints geometry; the domain refuses it anywhere else.
+    keypoints: KeypointSpecBody | None = None
 
     @model_validator(mode="after")
     def _the_domain_accepts_it(self) -> Self:
@@ -558,6 +740,7 @@ class LabelClassBody(BaseModel):
             geometries=self.geometries,
             color=self.color,
             attributes=tuple(attribute.to_domain() for attribute in self.attributes),
+            keypoints=None if self.keypoints is None else self.keypoints.to_domain(),
         )
 
     @classmethod
@@ -567,6 +750,9 @@ class LabelClassBody(BaseModel):
             geometries=label_class.geometries,
             color=label_class.color,
             attributes=tuple(AttributeBody.of(a) for a in label_class.attributes),
+            keypoints=None
+            if label_class.keypoints is None
+            else KeypointSpecBody.of(label_class.keypoints),
         )
 
 
@@ -608,6 +794,25 @@ class DraftAttributeBody(BaseModel):
         )
 
 
+class DraftKeypointSpecBody(BaseModel):
+    """A keypoint spec somebody is still writing: names may be blank and edges may dangle.
+
+    Every rule `KeypointSpecBody` states is checked when the draft is published.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    names: tuple[str, ...] = ()
+    skeleton: tuple[tuple[DraftKeypointIndex, DraftKeypointIndex], ...] = ()
+
+    def to_domain(self) -> DraftKeypointSpec:
+        return DraftKeypointSpec(names=self.names, skeleton=self.skeleton)
+
+    @classmethod
+    def of(cls, spec: DraftKeypointSpec) -> Self:
+        return cls(names=spec.names, skeleton=spec.skeleton)
+
+
 class DraftLabelClassBody(BaseModel):
     """One class being written: a name that may be blank, shapes that may be none.
 
@@ -621,6 +826,7 @@ class DraftLabelClassBody(BaseModel):
     geometries: tuple[GeometryType, ...] = ()
     color: str | None = None
     attributes: tuple[DraftAttributeBody, ...] = ()
+    keypoints: DraftKeypointSpecBody | None = None
 
     def to_domain(self) -> DraftLabelClass:
         return DraftLabelClass(
@@ -628,6 +834,7 @@ class DraftLabelClassBody(BaseModel):
             geometries=self.geometries,
             color=self.color,
             attributes=tuple(attribute.to_domain() for attribute in self.attributes),
+            keypoints=None if self.keypoints is None else self.keypoints.to_domain(),
         )
 
     @classmethod
@@ -637,6 +844,9 @@ class DraftLabelClassBody(BaseModel):
             geometries=declared.geometries,
             color=declared.color,
             attributes=tuple(DraftAttributeBody.of(a) for a in declared.attributes),
+            keypoints=None
+            if declared.keypoints is None
+            else DraftKeypointSpecBody.of(declared.keypoints),
         )
 
 
@@ -1554,8 +1764,8 @@ class PreLabelRunOut(BaseModel):
     counted in the unit its own work is over.
 
     **The outcome, once the job has one.** `stopped_early`, `assets_labeled`,
-    `regions_discarded`, `regions_out_of_bounds` and `annotations_replaced` are
-    the handler's own account of what a settled run did.
+    `regions_discarded`, `regions_out_of_bounds`, `annotations_replaced` and
+    `assets_protected` are the handler's own account of what a settled run did.
     They are `null` while the job is still `queued` or `running`, and `null`
     where it ended `failed` before producing one — but a `cancelled` run still
     carries them: stopping partway is a coherent outcome for a handler whose
@@ -1595,6 +1805,10 @@ class PreLabelRunOut(BaseModel):
     #: Model labels a replacing run superseded. `null` until the job settles
     #: with a result.
     annotations_replaced: int | None
+    #: `pre_labeled` frames a replacing run passed over because another batch,
+    #: open or completed, confirmed their labels or they are in the dataset.
+    #: `null` until the job settles with a result.
+    assets_protected: int | None
 
     @classmethod
     def of(cls, run: PreLabelRun) -> Self:
@@ -1611,6 +1825,7 @@ class PreLabelRunOut(BaseModel):
             regions_discarded=run.regions_discarded,
             regions_out_of_bounds=run.regions_out_of_bounds,
             annotations_replaced=run.annotations_replaced,
+            assets_protected=run.assets_protected,
         )
 
 
@@ -2033,6 +2248,21 @@ class JobPage(Page[JobOut]):
     """A page of annotation jobs."""
 
 
+class ObservedLabelOut(BaseModel):
+    """An annotation of this asset a track observes, and the class that track keeps it to."""
+
+    annotation_id: UUID
+    track_id: UUID
+    label_class: str
+
+
+class WithheldActionsOut(BaseModel):
+    """Actions a writable asset does not declare, and the refusal code asking for one gets."""
+
+    code: str
+    actions: list[AssetAction]
+
+
 # Inherits rather than repeats ``AssetOut``'s eleven fields, so a field published
 # there is published here too — the one place in this module where a widening
 # should propagate, because these are the same asset seen from inside a batch.
@@ -2048,6 +2278,12 @@ class BatchAssetOut(AssetOut):
     job_id: UUID | None
     progress: AssetProgress | None
     allowed_actions: list[AssetAction]
+    #: Why an action is missing from `allowed_actions` while `annotate` is in it;
+    #: empty when the asset may not be written at all.
+    withheld_actions: list[WithheldActionsOut]
+    #: Every annotation of this asset a track observes, from any source: each
+    #: keeps its track's class, which only a track operation changes.
+    observed: list[ObservedLabelOut]
     annotation_count: int
     min_confidence: float | None
 
@@ -2061,6 +2297,7 @@ class BatchAssetOut(AssetOut):
         progress: AssetProgress | None,
         batch_state: BatchState,
         summary: AnnotationSummary,
+        observed: Sequence[ObservedLabel],
     ) -> Self:
         # ``job_id``, ``job_state`` and ``progress`` are null together and exactly
         # while the batch is a draft, which is honest rather than lossy: a draft
@@ -2073,6 +2310,20 @@ class BatchAssetOut(AssetOut):
             job_id=job_id,
             progress=progress,
             allowed_actions=asset_actions(progress, batch_state=batch_state, job_state=job_state),
+            withheld_actions=[
+                WithheldActionsOut(code=ERROR_CODES[refusal], actions=actions)
+                for refusal, actions in asset_withheld(
+                    progress, batch_state=batch_state, job_state=job_state
+                ).items()
+            ],
+            observed=[
+                ObservedLabelOut(
+                    annotation_id=one.annotation_id,
+                    track_id=one.track_id,
+                    label_class=one.label_class,
+                )
+                for one in observed
+            ],
             annotation_count=summary.count,
             min_confidence=summary.min_model_confidence,
         )
@@ -2135,6 +2386,44 @@ class BboxBody(BaseModel):
         )
 
 
+class ObbBody(BaseModel):
+    """A rotated rectangle in asset pixels: centre, side lengths and angle.
+
+    `cx`, `cy` are the centre; `width` and `height` are strictly positive; the
+    width side runs along `(cos angle, sin angle)` with `angle` in radians and
+    y down, so a positive angle turns clockwise on screen. Every value must be
+    finite. A stored box is canonical: `width >= height` (sides swapped and
+    `pi/2` added to the angle otherwise), `angle` in `[-pi/2, pi/2)`, and a
+    square's angle in `[-pi/4, pi/4)`. A response may therefore spell a box
+    differently from the request that wrote it, and still draw the same pixels.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal[GeometryType.OBB]
+    cx: float
+    cy: float
+    width: float
+    height: float
+    angle: float
+
+    def to_domain(self) -> ObbGeometry:
+        return ObbGeometry(
+            cx=self.cx, cy=self.cy, width=self.width, height=self.height, angle=self.angle
+        )
+
+    @classmethod
+    def of(cls, geometry: ObbGeometry) -> Self:
+        return cls(
+            type=GeometryType.OBB,
+            cx=geometry.cx,
+            cy=geometry.cy,
+            width=geometry.width,
+            height=geometry.height,
+            angle=geometry.angle,
+        )
+
+
 class PolygonBody(BaseModel):
     """A closed polygon of at least three points. The closing edge is implicit."""
 
@@ -2182,6 +2471,44 @@ class PolylineBody(BaseModel):
             return cls(type=GeometryType.POLYLINE, points=list(geometry.points))
         return cls(
             type=GeometryType.POLYLINE,
+            points=list(geometry.points),
+            visibility=geometry.visibility,
+        )
+
+
+class KeypointsBody(BaseModel):
+    """At least one keypoint as finite `(x, y)` asset pixels, in order.
+
+    The position in `points` is the keypoint's identity. When the class declares
+    a keypoint spec, `points` carries exactly one point per name, in the spec's
+    order, or the write is refused with `KEYPOINT_COUNT_MISMATCH`; without one,
+    any count of at least one is accepted. Points are never reordered, padded or
+    truncated. `visibility` follows the polyline's rules exactly: one state per
+    point (0 unlabeled, 1 occluded, 2 visible), or absent; never null.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal[GeometryType.KEYPOINTS]
+    points: list[tuple[float, float]]
+    visibility: VertexVisibilities = optional_visibility_field()
+
+    @model_validator(mode="after")
+    def _one_state_per_point(self) -> Self:
+        check_vertex_visibility(self.visibility, self.points)
+        return self
+
+    def to_domain(self) -> KeypointsGeometry:
+        if self.visibility is None:
+            return KeypointsGeometry(points=self.points)
+        return KeypointsGeometry(points=self.points, visibility=self.visibility)
+
+    @classmethod
+    def of(cls, geometry: KeypointsGeometry) -> Self:
+        if geometry.visibility is None:
+            return cls(type=GeometryType.KEYPOINTS, points=list(geometry.points))
+        return cls(
+            type=GeometryType.KEYPOINTS,
             points=list(geometry.points),
             visibility=geometry.visibility,
         )
@@ -2269,6 +2596,44 @@ class Cuboid3DBody(BaseModel):
         )
 
 
+class MaskBody(BaseModel):
+    """A binary pixel mask over the whole asset, as COCO compressed RLE.
+
+    `size` is `[height, width]` in pixels and must equal the asset's pixel
+    dimensions (422 `ANNOTATION_GEOMETRY_OUT_OF_BOUNDS` otherwise); each side is at most
+    32768 and the area at most 100000000 pixels. `counts` is the COCO compressed
+    RLE string — runs over the pixels in column-major order, first run
+    background, `1` foreground — at most 1048576 characters, and its runs must
+    sum to exactly `height * width`. A malformed or oversized mask is 422
+    `VALIDATION_ERROR`. A stored mask is canonical, so a response may spell
+    `counts` differently from the request and still hold the same pixels. An
+    all-background mask is valid. Uncompressed run lists are not accepted here.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal[GeometryType.MASK]
+    size: tuple[Annotated[int, Field(strict=True)], Annotated[int, Field(strict=True)]]
+    counts: str
+
+    # The body validator and the route each ask for the domain mask; decoding a
+    # large one is the expensive part, so the second ask reuses the first.
+    _domain: tuple[tuple[int, int], str, MaskGeometry] | None = PrivateAttr(default=None)
+
+    def to_domain(self) -> MaskGeometry:
+        if self._domain is not None:
+            size, counts, geometry = self._domain
+            if size == self.size and counts is self.counts:
+                return geometry
+        geometry = MaskGeometry(size=self.size, counts=self.counts)
+        self._domain = (self.size, self.counts, geometry)
+        return geometry
+
+    @classmethod
+    def of(cls, geometry: MaskGeometry) -> Self:
+        return cls(type=GeometryType.MASK, size=geometry.size, counts=geometry.counts)
+
+
 class ClassificationBody(BaseModel):
     """A whole-asset tag: a class with no coordinates."""
 
@@ -2285,26 +2650,50 @@ class ClassificationBody(BaseModel):
 
 
 GeometryBody = Annotated[
-    BboxBody | PolygonBody | PolylineBody | Polyline3DBody | Cuboid3DBody | ClassificationBody,
+    BboxBody
+    | ObbBody
+    | PolygonBody
+    | PolylineBody
+    | KeypointsBody
+    | Polyline3DBody
+    | Cuboid3DBody
+    | MaskBody
+    | ClassificationBody,
     Field(discriminator="type"),
 ]
 
 
 def geometry_of(
     geometry: Geometry,
-) -> BboxBody | PolygonBody | PolylineBody | Polyline3DBody | Cuboid3DBody | ClassificationBody:
+) -> (
+    BboxBody
+    | ObbBody
+    | PolygonBody
+    | PolylineBody
+    | KeypointsBody
+    | Polyline3DBody
+    | Cuboid3DBody
+    | MaskBody
+    | ClassificationBody
+):
     """The wire form of a stored geometry, matched on the same discriminator."""
     match geometry:
         case BboxGeometry():
             return BboxBody.of(geometry)
+        case ObbGeometry():
+            return ObbBody.of(geometry)
         case PolygonGeometry():
             return PolygonBody.of(geometry)
         case PolylineGeometry():
             return PolylineBody.of(geometry)
+        case KeypointsGeometry():
+            return KeypointsBody.of(geometry)
         case Polyline3DGeometry():
             return Polyline3DBody.of(geometry)
         case Cuboid3DGeometry():
             return Cuboid3DBody.of(geometry)
+        case MaskGeometry():
+            return MaskBody.of(geometry)
         case ClassificationGeometry():
             return ClassificationBody.of(geometry)
         case _:
@@ -2433,6 +2822,161 @@ class AnnotationOut(BaseModel):
 
 class AnnotationPage(Page[AnnotationOut]):
     """A page of annotations."""
+
+
+# --- frame occurrences and tracks ----------------------------------------------
+
+
+class FrameOccurrenceOut(BaseModel):
+    """One position of a sequence source, and the asset that position decoded to."""
+
+    id: UUID
+    source_id: UUID
+    position: int
+    #: Seconds into the clip; null when the source recorded no timing, which is not 0.
+    timestamp: float | None
+    asset_id: UUID
+
+    @classmethod
+    def of(cls, value: FrameOccurrence) -> Self:
+        return cls(
+            id=value.id,
+            source_id=value.source_id,
+            position=value.position,
+            timestamp=value.timestamp,
+            asset_id=value.asset_id,
+        )
+
+
+class FrameOccurrencePage(Page[FrameOccurrenceOut]):
+    """A page of frame occurrences, in position order."""
+
+
+class TrackObservationOut(BaseModel):
+    """One occurrence a track observes, and the annotation drawn there."""
+
+    occurrence_id: UUID
+    position: int
+    timestamp: float | None
+    asset_id: UUID
+    annotation_id: UUID
+
+    @classmethod
+    def of(cls, value: ObservedFrame) -> Self:
+        return cls(
+            occurrence_id=value.occurrence_id,
+            position=value.position,
+            timestamp=value.timestamp,
+            asset_id=value.asset_id,
+            annotation_id=value.annotation_id,
+        )
+
+
+class TrackOut(BaseModel):
+    """One object followed through a sequence source, with its observations in position order."""
+
+    id: UUID
+    source_id: UUID
+    label_class: str
+    #: An identity an imported dataset brought with it, unique within the source.
+    external_id: str | None
+    observations: list[TrackObservationOut]
+    #: The geometry every observation shares, a rotated box counted as `bbox`;
+    #: null while the track observes nothing.
+    geometry_kind: GeometryType | None = None
+
+    @classmethod
+    def of(cls, value: TrackDetail) -> Self:
+        return cls(
+            id=value.track.id,
+            source_id=value.track.source_id,
+            label_class=value.track.label_class,
+            external_id=value.track.external_id,
+            observations=[TrackObservationOut.of(frame) for frame in value.observations],
+            geometry_kind=value.geometry_kind,
+        )
+
+
+class TrackPage(Page[TrackOut]):
+    """A page of tracks."""
+
+
+class TrackStatusOut(BaseModel):
+    """How far one batch's work on a track's observed assets has got."""
+
+    track_id: UUID
+    batch_id: UUID
+    #: Observations counted by the progress of the asset each sits on in the batch.
+    progress: ProgressCounts
+    #: Observations on assets the batch does not hold.
+    outside: int
+    #: At least one observation, all held by the batch, each on a settled asset.
+    settled: bool
+
+    @classmethod
+    def of(cls, value: TrackStatus) -> Self:
+        return cls(
+            track_id=value.track_id,
+            batch_id=value.batch_id,
+            progress=ProgressCounts.of(dict(value.progress)),
+            outside=value.outside,
+            settled=value.settled,
+        )
+
+
+class TrackSplitOut(BaseModel):
+    """The shortened track, and the new one holding the cut-off observations."""
+
+    kept: TrackOut
+    created: TrackOut
+
+    @classmethod
+    def of(cls, kept: TrackDetail, created: TrackDetail) -> Self:
+        return cls(kept=TrackOut.of(kept), created=TrackOut.of(created))
+
+
+# ``min_length`` is load-bearing: ``Track`` refuses a blank class or external id
+# with a pydantic error, which would answer 500 rather than 422.
+class TrackCreate(BaseModel):
+    """A new, empty track of one class."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    label_class: WireText = Field(min_length=1)
+    external_id: WireText | None = Field(default=None, min_length=1)
+
+
+class ObservationCreate(BaseModel):
+    """An occurrence for the track to observe, and the annotation drawn there."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    occurrence_id: UUID
+    annotation_id: UUID
+
+
+class TrackClassBody(BaseModel):
+    """The class a track and every annotation it observes take."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    label_class: WireText = Field(min_length=1)
+
+
+class TrackMerge(BaseModel):
+    """The track to absorb."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    track_id: UUID
+
+
+class TrackSplit(BaseModel):
+    """Where to cut: this occurrence and every later one move to a new track."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    occurrence_id: UUID
 
 
 # --- datasets ----------------------------------------------------------------
@@ -2782,6 +3326,12 @@ class ClassCompatibilityOut(BaseModel):
     annotations: int
     assets: int
     reason: str | None = None
+    # Set on the rows a cropping resize split off: the labels it cut away or
+    # cut down, which no format or target refused.
+    cropped_by: ResizeStrategy | None = None
+    # Set on the rows a lossy augmentation split off: variant copies of the
+    # class's labels it cut away or cut down, never the release's own labels.
+    augmented_by: AugmentOp | None = None
 
     @classmethod
     def of(cls, compatibility: ClassCompatibility) -> Self:
@@ -2792,6 +3342,12 @@ class ClassCompatibilityOut(BaseModel):
             annotations=compatibility.annotations,
             assets=compatibility.assets,
             reason=compatibility.reason,
+            cropped_by=compatibility.cropped_by,
+            augmented_by=(
+                None
+                if compatibility.augmented_by is None
+                else AugmentOp(compatibility.augmented_by)
+            ),
         )
 
 
@@ -2839,6 +3395,8 @@ class ExportCompatibilityOut(BaseModel):
     # Assets absent whole because the format cannot open their modality; their
     # labels are in `excluded_annotations` too, and in no row of `classes`.
     dropped_modalities: list[ModalityCompatibilityOut]
+    # Assets a single-tag format leaves out whole because they carry no tag.
+    untagged_assets: int
 
     @classmethod
     def of(cls, compatibility: ExportCompatibility) -> Self:
@@ -2856,6 +3414,7 @@ class ExportCompatibilityOut(BaseModel):
             dropped_modalities=[
                 ModalityCompatibilityOut.of(one) for one in compatibility.dropped_modalities
             ],
+            untagged_assets=compatibility.untagged_assets,
         )
 
 
@@ -2915,6 +3474,103 @@ class FormatOut(BaseModel):
 
 class FormatPage(Page[FormatOut]):
     """A page of export formats."""
+
+
+class FormatEvidenceOut(BaseModel):
+    """One recorded test behind a format's verification status.
+
+    `kind` is `fixture`, `schema`, `round_trip` or `independent_reader`. `test` is
+    the pytest node that proves it. `gate` is where it runs: `python` (the default
+    CI suite), `format-smoke` (CI with the optional format groups) or `opt-in`
+    (only where a developer supplies data or tools; it does not count towards
+    `validated`). `reader` and `external` describe an independent reader: a
+    third-party library when `external` is true, a test-local parser written from
+    the published format otherwise. `requires` names the optional dependency
+    group the test needs.
+    """
+
+    kind: str
+    test: str
+    gate: str
+    reader: str | None
+    external: bool | None
+    requires: str | None
+
+    @classmethod
+    def of(cls, value: Evidence) -> Self:
+        return cls(
+            kind=value.kind,
+            test=value.test,
+            gate=value.gate,
+            reader=value.reader,
+            external=value.external,
+            requires=value.requires,
+        )
+
+
+class FormatMatrixRowOut(BaseModel):
+    """One installed format plugin in one direction, and what is known about it.
+
+    `direction` is `export` or `import`; `availability` is `both`, `export_only`
+    or `import_only`. For an exporter, the geometries, `lossy` and `targets` are
+    the plugin's own declarations; an importer declares none, so its geometries
+    are the verification descriptor's record and `lossy` is null — an import
+    reports what it drops per run. `status` is `validated` (a test CI runs backs
+    it), `implemented` (recorded, but no test CI runs) or `no_recorded_evidence`
+    (a plugin the descriptor does not cover, such as a third-party one).
+    """
+
+    format: str
+    direction: str
+    availability: str
+    aliases: list[str]
+    task: str | None
+    dialects: list[str]
+    geometries: list[str]
+    degraded_geometries: list[str]
+    unsupported_geometries: list[str]
+    modalities: list[str]
+    targets: list[str]
+    lossy: bool | None
+    status: str
+    evidence: list[FormatEvidenceOut]
+    notes: str | None
+
+    @classmethod
+    def of(cls, value: MatrixRow) -> Self:
+        return cls(
+            format=value.format,
+            direction=value.direction,
+            availability=value.availability,
+            aliases=list(value.aliases),
+            task=value.task,
+            dialects=list(value.dialects),
+            geometries=list(value.geometries),
+            degraded_geometries=list(value.degraded_geometries),
+            unsupported_geometries=list(value.unsupported_geometries),
+            modalities=list(value.modalities),
+            targets=list(value.targets),
+            lossy=value.lossy,
+            status=value.status,
+            evidence=[FormatEvidenceOut.of(one) for one in value.evidence],
+            notes=value.notes,
+        )
+
+
+class FormatMatrixOut(BaseModel):
+    """Every installed format plugin, once per direction, with its verification status."""
+
+    descriptor_version: int
+    items: list[FormatMatrixRowOut]
+    total: int
+
+    @classmethod
+    def of(cls, value: FormatMatrix) -> Self:
+        return cls(
+            descriptor_version=value.descriptor_version,
+            items=[FormatMatrixRowOut.of(row) for row in value.rows],
+            total=len(value.rows),
+        )
 
 
 class GeometryOut(BaseModel):
@@ -2997,8 +3653,11 @@ class ExportTargetPage(Page[ExportTargetOut]):
 class ResizeStepBody(BaseModel):
     """Bring every exported image to one size, by one strategy.
 
-    `pad_value` is the grey a letterbox pads with and means nothing to
-    `stretch`. Sizes are 32 to 8192 pixels a side.
+    `strategy` is `stretch`, `letterbox`, `fill` (cover the size, crop the
+    overflow centred) or `center_crop` (a centred window at the source's own
+    scale). `pad_value` is the grey a letterbox pads with, and the grey
+    `center_crop` pads an axis the source is too small to fill; it means
+    nothing to `stretch` or `fill`. Sizes are 32 to 8192 pixels a side.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -3025,7 +3684,11 @@ class AugmentStepBody(BaseModel):
     """One augmentation applied when generating variants.
 
     `amount` bounds the brightness and contrast factors, drawn uniformly from
-    `[1 - amount, 1 + amount]`, and means nothing to `hflip` or `rot90`.
+    `[1 - amount, 1 + amount]`, and means nothing to any other op.
+    `version` names the registered version of `op` the step runs, and `params`
+    the parameters that version declares beyond `amount`, as
+    `GET /augmentation-operations` lists them. An unregistered version or an
+    undeclared or out-of-range parameter is refused.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -3033,13 +3696,17 @@ class AugmentStepBody(BaseModel):
     kind: Literal["augment"] = "augment"
     op: AugmentOp
     amount: float = 0.2
+    version: StrictInt = 1
+    params: dict[str, StrictBool | StrictInt | StrictFloat] = {}
 
     @classmethod
     def of(cls, step: AugmentStep) -> Self:
-        return cls(op=step.op, amount=step.amount)
+        return cls(op=step.op, amount=step.amount, version=step.version, params=dict(step.params))
 
     def to_domain(self) -> AugmentStep:
-        return AugmentStep(op=self.op, amount=self.amount)
+        return AugmentStep(
+            op=self.op, amount=self.amount, version=self.version, params=dict(self.params)
+        )
 
 
 StepBody = Annotated[ResizeStepBody | AugmentStepBody, Field(discriminator="kind")]
@@ -3086,6 +3753,185 @@ class RecipeSpecBody(BaseModel):
             steps=tuple(step.to_domain() for step in self.steps),
             variants_per_asset=self.variants_per_asset,
         )
+
+
+class StepCompatibilityOut(BaseModel):
+    """One step's verdict over one kind of label the export carries, or over the step itself.
+
+    `label_class` and `geometry` are null on an entry about the step as a
+    whole: no driver, no split, an unregistered version, or assets of a
+    modality the step cannot read. `reasons` is empty exactly when `verdict` is
+    `supported`. `annotations` counts the labels the step meets: every one for
+    a resize, the train fold's for an augmentation.
+    """
+
+    step: str
+    version: int | None
+    label_class: str | None
+    geometry: GeometryType | None
+    modality: Literal["image", "point_cloud"] | None
+    verdict: Verdict
+    reasons: list[ReasonCode]
+    message: str
+    annotations: int
+
+    @classmethod
+    def of(cls, entry: StepCompatibility) -> Self:
+        return cls(
+            step=entry.step,
+            version=entry.version,
+            label_class=entry.label_class,
+            geometry=entry.geometry,
+            modality=entry.modality,
+            verdict=entry.verdict,
+            reasons=list(entry.reasons),
+            message=entry.message,
+            annotations=entry.annotations,
+        )
+
+
+class RecipeCountsOut(BaseModel):
+    """The files an export of the recipe writes, and the labels a cropping resize costs.
+
+    `train_images`, `val_images` and `test_images` count each fold's files, a
+    train image's variants included, and are null for a release published
+    without a split. `augment_dropped_labels` and `augment_clipped_labels`
+    count the variant copies a lossy augmentation cuts away or down.
+    """
+
+    source_files: int
+    augmented_files: int
+    train_images: int | None
+    val_images: int | None
+    test_images: int | None
+    dropped_labels: int
+    clipped_labels: int
+    augment_dropped_labels: int
+    augment_clipped_labels: int
+
+    @classmethod
+    def of(cls, counts: RecipeCounts) -> Self:
+        return cls(
+            source_files=counts.source_files,
+            augmented_files=counts.augmented_files,
+            train_images=counts.train_images,
+            val_images=counts.val_images,
+            test_images=counts.test_images,
+            dropped_labels=counts.dropped_labels,
+            clipped_labels=counts.clipped_labels,
+            augment_dropped_labels=counts.augment_dropped_labels,
+            augment_clipped_labels=counts.augment_clipped_labels,
+        )
+
+
+class RecipeRefusalOut(BaseModel):
+    """The refusal an export of the recipe would answer with: its error code and message."""
+
+    code: str
+    message: str
+
+
+class RecipeAssessmentOut(BaseModel):
+    """What a recipe would do to one release, for one target or format.
+
+    Exactly one of `counts` and `refusal` is set. `resolution` lists every
+    verdict either way, so a refused recipe still says which steps and labels
+    are at fault.
+    """
+
+    release_id: UUID
+    format: str
+    target: str | None
+    resolution: list[StepCompatibilityOut]
+    counts: RecipeCountsOut | None
+    refusal: RecipeRefusalOut | None
+
+    @classmethod
+    def of(cls, assessment: RecipeAssessment) -> Self:
+        return cls(
+            release_id=assessment.release_id,
+            format=assessment.format_name,
+            target=assessment.target,
+            resolution=[StepCompatibilityOut.of(one) for one in assessment.resolution.entries],
+            counts=None if assessment.counts is None else RecipeCountsOut.of(assessment.counts),
+            refusal=None
+            if assessment.refusal is None
+            else RecipeRefusalOut(code=assessment.refusal.code, message=assessment.refusal.message),
+        )
+
+
+class AugmentParameterOut(BaseModel):
+    """One parameter an augmentation declares, with its type, default and range.
+
+    `minimum` and `maximum` bound a number inclusively unless
+    `exclusive_minimum` opens the lower bound; null is unbounded. `inert` marks a
+    parameter the step carries and validates but the operation never reads.
+    `amount` is the step's own field; every other parameter goes in `params`.
+    """
+
+    name: str
+    kind: ParameterKind
+    default: StrictBool | StrictInt | StrictFloat
+    minimum: StrictInt | StrictFloat | None
+    maximum: StrictInt | StrictFloat | None
+    exclusive_minimum: bool
+    inert: bool
+    description: str
+
+    @classmethod
+    def of(cls, parameter: AugmentParameter) -> Self:
+        return cls(
+            name=parameter.name,
+            kind=parameter.kind,
+            default=parameter.default,
+            minimum=parameter.minimum,
+            maximum=parameter.maximum,
+            exclusive_minimum=parameter.exclusive_minimum,
+            inert=parameter.inert,
+            description=parameter.description,
+        )
+
+
+class AugmentOperationOut(BaseModel):
+    """One registered version of one augmentation, as the registry declares it.
+
+    `op` and `version` are what an `augment` step names. `geometries`, `tasks`
+    and `modalities` are what it can serve; anything not listed is refused.
+    `drivers` names the built-in drivers that apply it, and `preview` whether a
+    preview's `showcase` can show it at its declared strength.
+    """
+
+    op: AugmentOp
+    version: int
+    family: AugmentFamily
+    parameters: list[AugmentParameterOut]
+    modalities: list[Literal["image", "point_cloud"]]
+    geometries: list[GeometryType]
+    tasks: list[Task]
+    semantics: SemanticEffect
+    loss: LossPolicy
+    drivers: list[str]
+    preview: bool
+
+    @classmethod
+    def of(cls, operation: AugmentOperation) -> Self:
+        return cls(
+            op=operation.op,
+            version=operation.version,
+            family=operation.family,
+            parameters=[AugmentParameterOut.of(one) for one in operation.parameters],
+            modalities=list(operation.modalities),
+            geometries=list(operation.geometries),
+            tasks=list(operation.tasks),
+            semantics=operation.semantics,
+            loss=operation.loss,
+            drivers=list(operation.drivers),
+            preview=operation.preview,
+        )
+
+
+class AugmentOperationPage(Page[AugmentOperationOut]):
+    """Every registered augmentation operation, by op and then version."""
 
 
 class PreprocessingRecipeCreate(BaseModel):
@@ -3179,10 +4025,11 @@ class PreprocessingPreviewBody(BaseModel):
     `variant` 0 is the base image; `1` to `spec.variants_per_asset` are the
     augmented outputs. A variant the spec does not make is refused.
 
-    When `showcase` is true the variant's draws are fixed — hflip mirrors,
-    rot90 makes one quarter turn, brightness and contrast use the full
-    `amount` — so the image shows the step at its declared strength rather
-    than one seeded draw; exports never use it.
+    When `showcase` is true the variant's draws are fixed — hflip and vflip
+    mirror, rot90 makes one quarter turn, rotate turns `max_degrees`
+    counter-clockwise, brightness and contrast use the full `amount` — so the
+    image shows the step at its declared strength rather than one seeded
+    draw; exports never use it.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -3830,6 +4677,106 @@ class SuggestionOut(BaseModel):
     regions: list[SuggestedRegion]
     applied: AppliedParameters
     parameters: list[SuggestParameter]
+
+
+class DetectRequest(BaseModel):
+    """Find every instance of one class on one image, through which connection.
+
+    Shaped like `SuggestRequest`, and for its reason everything is in the body.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    project_id: UUID
+    asset_id: UUID
+    connection_id: UUID
+    #: The schema class every candidate is proposed as. One class per request.
+    label_class: str = Field(min_length=1)
+    #: The geometry kinds that class admits, as the caller holds them. Candidates
+    #: come back only in those of them the model declares.
+    allowed_geometries: list[GeometryType] = Field(min_length=1)
+    #: What the model is asked for. Omitted means the class's own name, the
+    #: phrase a pre-label run asks that class under.
+    phrase: str | None = Field(default=None, min_length=1, max_length=200)
+    #: Regions scored below this are not proposed. Omitted means the pre-label
+    #: default, because both read the same detector score.
+    minimum_confidence: float = Field(default=DEFAULT_MINIMUM_CONFIDENCE, ge=0.0, le=1.0)
+
+
+class DetectedCandidate(BaseModel):
+    """One instance the model found, as the class it would be written as.
+
+    Carries no `contour`: a detection is not reduced from an outline, so there
+    is nothing to re-simplify.
+    """
+
+    #: Positional in this answer's order, `c0` first. Means nothing outside it.
+    id: str
+    #: The class it would be written as — the one the request named.
+    label_class: str
+    #: What the model answered with, as it said it.
+    label: str
+    geometry: Geometry
+    #: The model's own score for this candidate, never shared with another.
+    confidence: float = Field(ge=0.0, le=1.0)
+
+
+class DetectionDiscardsOut(BaseModel):
+    """Regions the model answered with that are not among the candidates, by why."""
+
+    #: The label named no phrase that was asked for.
+    unmapped_label: int
+    #: The shape is not one the class admits and the model declares.
+    incompatible_geometry: int
+    #: The geometry has no overlap with the asset.
+    out_of_bounds: int
+    #: Scored below `minimum_confidence`.
+    below_minimum_confidence: int
+    #: Past the `limit`; the least confident are the ones cut.
+    over_limit: int
+
+
+class DetectionOut(BaseModel):
+    """What the model found, or an honest nothing. Nothing is written.
+
+    `candidates` is ordered by confidence, highest first, then by the top and
+    the left of each geometry. Empty is an ordinary answer. Overlapping
+    candidates are not merged.
+    """
+
+    model_ref: str
+    #: The phrase the model was actually asked.
+    phrase: str
+    candidates: list[DetectedCandidate]
+    discarded: DetectionDiscardsOut
+    #: The most candidates one answer carries.
+    limit: int
+
+    @classmethod
+    def of(cls, detection: Detection) -> DetectionOut:
+        discarded = detection.discarded
+        return cls(
+            model_ref=detection.model_ref,
+            phrase=detection.phrase,
+            candidates=[
+                DetectedCandidate(
+                    id=candidate.id,
+                    label_class=candidate.label_class,
+                    label=candidate.label,
+                    geometry=candidate.geometry,
+                    confidence=candidate.confidence,
+                )
+                for candidate in detection.candidates
+            ],
+            discarded=DetectionDiscardsOut(
+                unmapped_label=discarded.unmapped_label,
+                incompatible_geometry=discarded.incompatible_geometry,
+                out_of_bounds=discarded.out_of_bounds,
+                below_minimum_confidence=discarded.below_minimum_confidence,
+                over_limit=discarded.over_limit,
+            ),
+            limit=MAXIMUM_CANDIDATES,
+        )
 
 
 # --- the workspace's front page --------------------------------------------

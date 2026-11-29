@@ -29,13 +29,19 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
+from PIL import Image
 from tests.formats.test_kitti_export import Released
+from tests.formats.test_tfrecord import _parse_example, _parse_records
 from tests.formats.test_ultralytics import CLASSES, Fixture, _box
 
 from visionset.formats.classification import LABELS_FILENAME as CLASSIFICATION_LABELS
 from visionset.formats.coco import ANNOTATIONS_DIRNAME as COCO_ANNOTATIONS_DIRNAME
+from visionset.formats.coco_panoptic import read_segment_map
+from visionset.formats.createml import ANNOTATIONS_FILENAME as CREATEML_ANNOTATIONS
 from visionset.formats.lanes import LABELS_DIRNAME as LANE_LABELS_DIRNAME
+from visionset.formats.open_images import DESCRIPTIONS_FILENAME as OPEN_IMAGES_DESCRIPTIONS
 from visionset.formats.registry import exporters
+from visionset.formats.segmentation_png import DESCRIPTOR_FILENAME as SEGMENTATION_DESCRIPTOR
 from visionset.formats.ultralytics import DATA_FILENAME, LABELS_DIRNAME
 from visionset.formats.voc import ANNOTATIONS_DIRNAME as VOC_ANNOTATIONS_DIRNAME
 from visionset.kernel.domain import (
@@ -163,14 +169,155 @@ def _classification_counts(root: Path) -> Counter[str]:
         return Counter(row["class"] for row in csv.DictReader(handle))
 
 
+def _classification_dir_counts(root: Path) -> Counter[str]:
+    """Every picture, by the class directory it sits in under its fold."""
+    return Counter(path.parent.name for path in root.glob("*/*/*") if path.is_file())
+
+
+def _mot_counts(root: Path) -> Counter[str]:
+    """Every ``gt.txt`` row, by the line of its sequence's ``labels.txt`` its class points at.
+
+    ``DRAWING`` holds no track, so this one finds nothing and the report must
+    call every box dropped; ``test_mot.py`` compares a tracked release.
+    """
+    found: Counter[str] = Counter()
+    for path in sorted(root.glob("*/gt/gt.txt")):
+        names = (path.parent / "labels.txt").read_text(encoding="utf-8").splitlines()
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                found[names[int(line.split(",")[7]) - 1]] += 1
+    return found
+
+
+def _cvat_images_counts(root: Path) -> Counter[str]:
+    """Every shape and tag under an ``<image>``, by its ``label``."""
+    found: Counter[str] = Counter()
+    for image in ElementTree.parse(root / "annotations.xml").getroot().findall("image"):
+        for shape in image:
+            found[shape.attrib["label"]] += 1
+    return found
+
+
+def _cvat_video_counts(root: Path) -> Counter[str]:
+    """Every shape a track holds inside its object, by the track's ``label``.
+
+    ``DRAWING`` holds no track, so this one finds nothing, as for ``mot``.
+    """
+    found: Counter[str] = Counter()
+    for path in sorted(root.glob("*/annotations.xml")):
+        for track in ElementTree.parse(path).getroot().findall("track"):
+            found[track.attrib["label"]] += sum(
+                1 for shape in track if shape.attrib.get("outside") == "0"
+            )
+    return found
+
+
+def _dota_counts(root: Path) -> Counter[str]:
+    """Every ``labelTxt`` row, by the category token that names its class."""
+    found: Counter[str] = Counter()
+    for path in sorted(root.glob("*/labelTxt/*.txt")):
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                found[line.split()[8]] += 1
+    return found
+
+
+def _labelme_counts(root: Path) -> Counter[str]:
+    """Every shape in a LabelMe document, by its ``label``; other JSON is not a document."""
+    found: Counter[str] = Counter()
+    for path in sorted(root.rglob("*.json")):
+        document = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(document, dict) and "shapes" in document:
+            found.update(shape["label"] for shape in document["shapes"])
+    return found
+
+
+def _createml_counts(root: Path) -> Counter[str]:
+    """Every annotation in a Create ML array, by its ``label``; other JSON is not a document."""
+    found: Counter[str] = Counter()
+    for path in sorted(root.rglob(CREATEML_ANNOTATIONS)):
+        for entry in json.loads(path.read_text(encoding="utf-8")):
+            found.update(annotation["label"] for annotation in entry["annotations"])
+    return found
+
+
+def _coco_panoptic_counts(root: Path) -> Counter[str]:
+    """Every ``segments_info`` entry, by its category's name, each one a segment of the PNG."""
+    found: Counter[str] = Counter()
+    for path in sorted((root / COCO_ANNOTATIONS_DIRNAME).glob("panoptic_*.json")):
+        document = json.loads(path.read_text(encoding="utf-8"))
+        names = {one["id"]: one["name"] for one in document["categories"]}
+        for annotation in document["annotations"]:
+            _, _, values = read_segment_map(
+                path.parent / path.stem / annotation["file_name"], annotation["file_name"]
+            )
+            present = set(values)
+            found.update(
+                names[one["category_id"]]
+                for one in annotation["segments_info"]
+                if one["id"] in present
+            )
+    return found
+
+
+def _open_images_counts(root: Path) -> Counter[str]:
+    """Every box row of every split's CSV, by the ``DisplayName`` its ``LabelName`` maps to."""
+    with (root / OPEN_IMAGES_DESCRIPTIONS).open(newline="", encoding="utf-8") as handle:
+        names = {row["LabelName"]: row["DisplayName"] for row in csv.DictReader(handle)}
+    found: Counter[str] = Counter()
+    for path in sorted(root.glob("*-annotations-bbox.csv")):
+        with path.open(newline="", encoding="utf-8") as handle:
+            found.update(names[row["LabelName"]] for row in csv.DictReader(handle))
+    return found
+
+
+def _tfrecord_counts(root: Path) -> Counter[str]:
+    """Every box of every split's records, by its ``image/object/class/text``."""
+    found: Counter[str] = Counter()
+    for path in sorted(root.glob("*.tfrecord")):
+        for record in _parse_records(path.read_bytes()):
+            _, texts = _parse_example(record)["image/object/class/text"]
+            found.update(text.decode("utf-8") for text in texts)
+    return found
+
+
+def _segmentation_png_counts(root: Path) -> Counter[str]:
+    """Every class present in a mask, once per mask, by the name the descriptor gives its id.
+
+    A class map cannot tell two instances of one class apart, so this counts what
+    it can: each class a picture's mask holds. ``DRAWING`` puts at most one
+    polygon of a class on a picture, so that equals the annotations written.
+    """
+    descriptor = json.loads((root / SEGMENTATION_DESCRIPTOR).read_text(encoding="utf-8"))
+    names = {int(key): name for key, name in descriptor["classes"].items()}
+    found: Counter[str] = Counter()
+    for path in sorted((root / descriptor["masks"]).rglob("*.png")):
+        with Image.open(path) as image:
+            present = set(image.tobytes())
+        found.update(names[value] for value in present if value in names)
+    return found
+
+
 #: How to count what each format actually wrote, keyed by ``format_name``.
 COUNTERS: dict[str, Callable[[Path], Counter[str]]] = {
     "ultralytics": _yolo_counts,
     "yolov5-yaml": _yolo_counts,
     "darknet": _darknet_counts,
+    "yolo-obb": _yolo_counts,
+    "dota": _dota_counts,
     "voc": _voc_counts,
     "coco": _coco_counts,
+    "coco-panoptic": _coco_panoptic_counts,
     "classification": _classification_counts,
+    "classification-dir": _classification_dir_counts,
+    "mot": _mot_counts,
+    "cvat-images": _cvat_images_counts,
+    "cvat-video": _cvat_video_counts,
+    "segmentation-png": _segmentation_png_counts,
+    "labelme": _labelme_counts,
+    "createml": _createml_counts,
+    "open-images": _open_images_counts,
+    "tfrecord": _tfrecord_counts,
 }
 
 #: Formats whose layout depends on what the release holds, and are therefore

@@ -39,7 +39,9 @@ from visionset.server.routes import (
     providers,
     releases,
     schemas,
+    settings,
     sources,
+    tracks,
     video_imports,
 )
 
@@ -69,6 +71,10 @@ ROUTERS: Final[tuple[APIRouter, ...]] = (
     batches.router,
     jobs.router,
     annotations.router,
+    # Beside the annotations they follow: a track's writes go through a job too.
+    tracks.source_router,
+    tracks.router,
+    tracks.job_router,
     datasets.project_router,
     datasets.router,
     releases.project_router,
@@ -77,6 +83,7 @@ ROUTERS: Final[tuple[APIRouter, ...]] = (
     formats.targets_router,
     preprocessing_recipes.router,
     preprocessing_recipes.preview_router,
+    preprocessing_recipes.operations_router,
     # Outside the pipeline order too, and for its own reason: a connection is not
     # a stage of the data's life but a piece of this workspace's configuration,
     # which the pipeline reads rather than produces.
@@ -85,6 +92,9 @@ ROUTERS: Final[tuple[APIRouter, ...]] = (
     # Beside the connections and not inside them: this says what the
     # installation could run, which is true before any connection exists.
     providers.router,
+    # The process's own configuration, read-only, beside the connections for the
+    # same reason they sit outside the pipeline order.
+    settings.router,
     # Last, and outside the pipeline order above on purpose: a background job is
     # not a stage of the data's life, it is how some of those stages run. Reading
     # it into the sequence would suggest a place it does not have.

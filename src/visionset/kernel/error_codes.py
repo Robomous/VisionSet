@@ -24,7 +24,7 @@ from typing import Any, Final
 from pydantic import ValidationError
 
 from visionset.kernel import errors
-from visionset.kernel.domain import ClassCount, ExportCompatibility, ImportLoss
+from visionset.kernel.domain import ClassCount, ExportCompatibility, ImportLoss, StepCompatibility
 
 ERROR_CODES: Final[Mapping[type[errors.VisionSetError], str]] = {
     errors.AnnotationGeometryOutOfBounds: "ANNOTATION_GEOMETRY_OUT_OF_BOUNDS",
@@ -35,6 +35,7 @@ ERROR_CODES: Final[Mapping[type[errors.VisionSetError], str]] = {
     errors.AssetNotInDataset: "ASSET_NOT_IN_DATASET",
     errors.AssetNotInJob: "ASSET_NOT_IN_JOB",
     errors.AssetNotWritable: "ASSET_NOT_WRITABLE",
+    errors.AugmentationIncompatible: "AUGMENTATION_INCOMPATIBLE",
     errors.AugmentationRequiresSplit: "AUGMENTATION_REQUIRES_SPLIT",
     errors.BackgroundJobNotFound: "BACKGROUND_JOB_NOT_FOUND",
     errors.BatchImmutable: "BATCH_IMMUTABLE",
@@ -42,6 +43,21 @@ ERROR_CODES: Final[Mapping[type[errors.VisionSetError], str]] = {
     errors.BatchNotEditable: "BATCH_NOT_EDITABLE",
     errors.BatchNotFound: "BATCH_NOT_FOUND",
     errors.BatchNotInAnnotation: "BATCH_NOT_IN_ANNOTATION",
+    errors.TrackNotFound: "TRACK_NOT_FOUND",
+    errors.FrameOccurrenceNotFound: "FRAME_OCCURRENCE_NOT_FOUND",
+    errors.ObservationNotFound: "OBSERVATION_NOT_FOUND",
+    errors.TrackExternalIdTaken: "TRACK_EXTERNAL_ID_TAKEN",
+    errors.SourceNotSequence: "SOURCE_NOT_SEQUENCE",
+    errors.TrackSourceMismatch: "TRACK_SOURCE_MISMATCH",
+    errors.AnnotationNotAtOccurrence: "ANNOTATION_NOT_AT_OCCURRENCE",
+    errors.TrackClassMismatch: "TRACK_CLASS_MISMATCH",
+    errors.TrackGeometryMismatch: "TRACK_GEOMETRY_MISMATCH",
+    errors.OccurrenceAlreadyObserved: "OCCURRENCE_ALREADY_OBSERVED",
+    errors.AnnotationAlreadyObserved: "ANNOTATION_ALREADY_OBSERVED",
+    errors.AssetNotJudged: "ASSET_NOT_JUDGED",
+    errors.TrackSplitEmpty: "TRACK_SPLIT_EMPTY",
+    errors.TrackingUnavailable: "TRACKING_UNAVAILABLE",
+    errors.TrackMergeWithItself: "TRACK_MERGE_WITH_ITSELF",
     errors.CalibrationInUse: "CALIBRATION_IN_USE",
     errors.CalibrationMissing: "CALIBRATION_MISSING",
     errors.CalibrationNotApplicable: "CALIBRATION_NOT_APPLICABLE",
@@ -60,6 +76,8 @@ ERROR_CODES: Final[Mapping[type[errors.VisionSetError], str]] = {
     errors.ExportDestinationNotEmpty: "EXPORT_DESTINATION_NOT_EMPTY",
     errors.ExportDestinationRefused: "EXPORT_DESTINATION_REFUSED",
     errors.ExportFormatNotFound: "EXPORT_FORMAT_NOT_FOUND",
+    errors.ExportReportUnreadable: "EXPORT_REPORT_UNREADABLE",
+    errors.ExportReportVersionUnsupported: "EXPORT_REPORT_VERSION_UNSUPPORTED",
     errors.ExportSourceUnreadable: "EXPORT_SOURCE_UNREADABLE",
     errors.ExportTargetConflict: "EXPORT_TARGET_CONFLICT",
     errors.ExportTargetNotFound: "EXPORT_TARGET_NOT_FOUND",
@@ -92,6 +110,7 @@ ERROR_CODES: Final[Mapping[type[errors.VisionSetError], str]] = {
     errors.JobFinished: "JOB_FINISHED",
     errors.JobNotComplete: "JOB_NOT_COMPLETE",
     errors.JobNotFound: "JOB_NOT_FOUND",
+    errors.KeypointCountMismatch: "KEYPOINT_COUNT_MISMATCH",
     errors.LabelClassNotInSchema: "LABEL_CLASS_NOT_IN_SCHEMA",
     errors.LocalInferenceUnavailable: "LOCAL_INFERENCE_UNAVAILABLE",
     errors.LossyExportNotConsented: "LOSSY_EXPORT_NOT_CONSENTED",
@@ -208,12 +227,25 @@ def error_detail(exc: BaseException) -> dict[str, Any] | None:
         # ``reason`` only. ``name`` is a path from a directory the operator
         # pointed at, and publishing it hands out server filesystem layout.
         return {"reason": exc.reason}
+    if isinstance(exc, errors.ExportReportVersionUnsupported):
+        return {
+            "report_version": exc.report_version,
+            "supported_version": exc.supported_version,
+        }
     if isinstance(exc, errors.LossyExportNotConsented) and isinstance(
         exc.compatibility, ExportCompatibility
     ):
         # ``by_alias`` makes it key-for-key the document the export endpoint
         # returns and the export writes into its own output.
         return {"compatibility": exc.compatibility.model_dump(mode="json", by_alias=True)}
+    if isinstance(exc, errors.AugmentationIncompatible) and isinstance(exc.offenders, tuple):
+        return {
+            "offenders": [
+                one.model_dump(mode="json")
+                for one in exc.offenders
+                if isinstance(one, StepCompatibility)
+            ]
+        }
     if isinstance(exc, errors.ImportNotConsented) and isinstance(exc.losses, tuple):
         return {
             "losses": [

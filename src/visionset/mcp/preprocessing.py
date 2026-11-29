@@ -1,5 +1,5 @@
 # usage: from visionset.mcp import preprocessing
-"""Pre-processing recipe tools: create, list, read, update, delete.
+"""Pre-processing recipe tools: create, list, read, update, delete, and the augmentation catalog.
 
 A recipe is a project resource an agent creates once and names on
 ``export_release`` and ``check_export``; the export keeps the spec by value, so
@@ -21,7 +21,7 @@ from pydantic import ConfigDict, Field, StrictBool, with_config
 from typing_extensions import TypedDict
 
 from visionset import wire
-from visionset.kernel.domain import RecipeSpec
+from visionset.kernel.domain import RecipeSpec, augment_operations
 from visionset.kernel.errors import ConfirmationRequired
 from visionset.kernel.services import (
     PreprocessingRecipeService,
@@ -49,6 +49,19 @@ NameRef = Annotated[
 """Module-level for the ``inspect.signature`` reason."""
 
 
+def list_augmentation_operations() -> shapes.Page[shapes.AugmentOperation]:
+    """List every augmentation a recipe step can name, once per registered version.
+
+    `op` and `version` are what an `augment` step takes, and `parameters` are
+    what its `amount` and `params` accept: each with its kind, default and
+    range, and `inert` when the operation never reads it. `geometries`,
+    `tasks` and `modalities` are what the operation can serve; anything not
+    listed is refused. Whether a recipe can run over one release is
+    `assess_recipe`'s answer, judged by the same registry.
+    """
+    return wire.page([wire.augment_operation(one) for one in augment_operations()])
+
+
 def create_preprocessing_recipe(
     project: ProjectRef,
     name: NameRef,
@@ -57,10 +70,14 @@ def create_preprocessing_recipe(
         Field(
             description=(
                 "What the recipe does. `steps` is a list of `{kind: 'resize', strategy: "
-                "'letterbox'|'stretch', width, height, pad_value?}` (at most one, first) and "
-                "`{kind: 'augment', op: 'hflip'|'brightness_contrast'|'rot90', amount?}` "
-                "(each at most once); `variants_per_asset` (0 to 8) is how many augmented "
-                "variants each train-fold image gets and requires an augment step; `target` "
+                "'letterbox'|'stretch'|'fill'|'center_crop', width, height, pad_value?}` "
+                "(at most one, first) and "
+                "`{kind: 'augment', op: 'hflip'|'brightness_contrast'|'rot90'|'vflip'|'rotate', "
+                "amount?, "
+                "version?, params?}` (each op at most once; `version` and `params` as "
+                "`list_augmentation_operations` declares them); `variants_per_asset` "
+                "(0 to 8) is how many augmented variants each train-fold image gets and "
+                "requires an augment step; `target` "
                 "records which export target's hints the recipe was written from."
             )
         ),

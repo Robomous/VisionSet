@@ -22,8 +22,8 @@ and answers with the transformed bytes.
 
 **Drivers do pixels only.** A driver that moved annotations would be a second spelling of
 arithmetic the kernel already owns, and the two spellings would drift. What keeps a variant's
-labels on its pixels is that both sides read the same arithmetic: `letterbox_fit` is the one
-statement of where letterboxed content lands, and the per-variant draws come from the kernel's
+labels on its pixels is that both sides read the same arithmetic: `canvas_fit` is the one
+statement of where letterboxed, filled or centre-cropped content lands, and the per-variant draws come from the kernel's
 seed helpers, never from a driver's own random source.
 
 ## The port
@@ -35,7 +35,11 @@ seed helpers, never from a driver's own random source.
 | Member | What it is |
 | --- | --- |
 | `step_kinds: frozenset[str]` | Which step kinds this driver applies - `{"resize"}`, `{"augment"}`, or both |
-| `apply(step, image, *, seed, variant) -> bytes` | One image's bytes through one step, in the source's encoding |
+| `apply(step, image, *, seed, variant, draw=None) -> bytes` | One image's bytes through one step, in the source's encoding |
+
+A driver may also declare `version: str`. It is not a port member, so a driver without one is
+still discovered; when present, the export report records it beside the driver's class name, and
+a replay of the report reads a different value as a different environment.
 
 `step` is a `ResizeStep` or an `AugmentStep`, the kernel's own models, and a driver reads the
 step's fields for what to do: `strategy`, `width`, `height` and `pad_value` for a resize;
@@ -44,15 +48,18 @@ them. `seed` is the variant's digest from `variant_seed` and `variant` its index
 the base image, so a step applied to it returns the bytes untouched apart from orientation and
 re-encoding, and a resize reads neither argument because it is deterministic.
 
-**Every draw comes from the kernel's seed helpers.** The two that draw are
-`brightness_contrast_factors(seed, amount)` and `rot90_quarter_turns(seed)`, both exported from
-`visionset.kernel.domain`; `hflip` draws nothing and always mirrors. A driver that read the seed
-any other way, or drew from anywhere else, would put its pixels where the geometry transform did
-not put the labels. The built-in `rot90` turns counter-clockwise because the kernel's
-`_rotated_once` does, and a driver applying that op must turn the same way. A preview in
-`showcase` mode passes `SHOWCASE_SEED` where a variant seed goes, and the two helpers answer it
-with the step at its declared strength - which is why a driver reads them rather than the seed's
-bytes, and why the port needs no second argument for it.
+**Every draw comes from the kernel's plan.** For an augmentation of variant 1 or later the kernel
+passes `draw`: the step's entry in the variant's `VariantPlan` - a `HflipDraw`,
+`BrightnessContrastDraw` or `Rot90Draw` - which is the value the geometry transform moved the
+labels by, and a driver applies exactly that. A driver whose `apply` takes no `draw` keyword is
+still called, without it, and must then derive the same value with `sample_step(step, seed)`,
+exported from `visionset.kernel.domain`; the kernel checks the signature the way it checks an
+exporter's for `assignment`. A driver that read the seed any other way, or drew from anywhere
+else, would put its pixels where the geometry transform did not put the labels. The built-in
+`rot90` turns counter-clockwise because the kernel's `_rotated_once` does, and a driver applying
+that op must turn the same way. A preview in `showcase` mode samples its plan from
+`SHOWCASE_SEED`, so the draws a driver is handed are the steps at their declared strength, and
+the port needs no second argument for it.
 
 The step grammar is closed. Which kinds exist, and which augmentation ops, is decided by the
 kernel's `Step` union, so a driver applies one of the kinds the kernel already names and cannot
@@ -108,15 +115,15 @@ its output learns it from the bytes, so say what it is in the driver's docstring
 
 Byte stability is promised within one environment only. The report records `pillow_version`
 because the pixels a resize or an enhancement produces depend on the codec and resampling code
-that produced them; a driver that used a different library would make that field describe the
-wrong thing, which is a limit of the report's shape in this release rather than of the driver.
+that produced them, and records each driver's class and `version`, so a driver that used a
+different library can say so through its own version.
 
 ## The smallest driver that works
 
 ```python
 from typing import Final
 
-from visionset.kernel.domain import ResizeStep, ResizeStrategy, Step, letterbox_fit
+from visionset.kernel.domain import ResizeStep, ResizeStrategy, Step, StepDraw, canvas_fit
 
 
 class MyResizeDriver:
@@ -124,7 +131,9 @@ class MyResizeDriver:
 
     step_kinds: Final = frozenset({"resize"})
 
-    def apply(self, step: Step, image: bytes, *, seed: bytes, variant: int) -> bytes:
+    def apply(
+        self, step: Step, image: bytes, *, seed: bytes, variant: int, draw: StepDraw | None = None
+    ) -> bytes:
         if not isinstance(step, ResizeStep):
             raise TypeError(f"{type(self).__name__} applies resize steps, not {step.kind!r}")
         import my_image_library  # the driver's own, loaded on first use
@@ -133,8 +142,12 @@ class MyResizeDriver:
         if step.strategy is ResizeStrategy.STRETCH:
             result = source.resize(step.width, step.height)
         else:
-            fit = letterbox_fit(
-                source.width, source.height, target_width=step.width, target_height=step.height
+            fit = canvas_fit(
+                source.width,
+                source.height,
+                strategy=step.strategy,
+                target_width=step.width,
+                target_height=step.height,
             )
             content = source.resize(fit.content_width, fit.content_height)
             result = my_image_library.canvas(step.width, step.height, grey=step.pad_value)
@@ -142,11 +155,16 @@ class MyResizeDriver:
         return my_image_library.encode(result, like=source)
 ```
 
-The letterbox arithmetic is the kernel's, read back through `letterbox_fit` rather than
-re-derived, so the content lands exactly where the geometry transform placed the annotations - a
-letterbox worked out in the driver would be a second spelling that could be half a pixel off. An
-augmentation driver reads the seed the same way: `brightness_contrast_factors(seed, step.amount)`
-and `rot90_quarter_turns(seed)`, and mirrors on every `hflip` variant.
+The canvas arithmetic is the kernel's, read back through `canvas_fit` rather than re-derived, so
+the content lands exactly where the geometry transform placed the annotations - a letterbox or a
+crop worked out in the driver would be a second spelling that could be half a pixel off. A
+negative offset puts part of the content off the canvas: pasting there is the `fill` and
+`center_crop` crop, and a library whose paste does not clip must crop the content first. An
+augmentation driver applies the `draw` it is handed the same way - `brightness` then `contrast`,
+`quarter_turns` counter-clockwise, a mirror for every `hflip` - and samples one with
+`sample_step(step, seed)` only when called without it. Which `(op, version)` pairs the built-in
+driver applies is its `operations` attribute, held equal to the registry's `drivers` column by a
+test.
 
 Every refusal a driver raises derives from `VisionSetError` in
 [`kernel/errors.py`](../../../../src/visionset/kernel/errors.py); bytes that do not decode are

@@ -1,12 +1,12 @@
 # The command line
 
-Like the REST API and MCP server, `visionset` is a thin SDK client. It calls the kernel in the
-same process, without an HTTP hop, and exposes no capability that the SDK does not already have.
+Run `visionset` in a terminal to manage a local workspace. The CLI calls the SDK in the same
+process, so it works without a running API server.
 
-**Two things the CLI does not do.** It cannot create annotations: `job mark` records progress only,
-so labels come from the browser app, from REST or MCP, or from a model with `pre-label`. And it
-cannot import video: `ingest` takes a directory of still images and refuses a clip, which is a
-browser feature. [surfaces.md](surfaces.md) lays out what each surface can do.
+`ingest` reads a directory of still images or, with `--point-clouds`, point-cloud scans. To
+extract frames from a clip, use the browser import. To create labels, use the browser, REST,
+MCP, or a model through `pre-label`. The `job mark` command records an asset’s progress.
+See [Surfaces](surfaces.md) for the full comparison.
 
 Every command below takes `[--json]` and `[--workspace]` unless the table says otherwise, and both
 are omitted from this listing to keep it readable.
@@ -27,6 +27,7 @@ visionset init [PATH] [--name NAME]                      # neither --json nor --
 
 visionset project create NAME [--description TEXT]
 visionset project list
+visionset project update PROJECT --description TEXT      # "" clears it
 visionset schema apply FILE --project P [--allow-destructive]
 visionset schema list --project P
 visionset schema blocking-assets FILE --project P [--limit N] [--offset N]
@@ -53,6 +54,19 @@ visionset job progress|start|complete JOB_ID
 visionset job mark JOB_ID ASSET_ID --progress STATE
 visionset job pre-label JOB_ID CONNECTION [--minimum-confidence FLOAT] [--replace-model-labels] [--geometry SHAPE]...
 
+visionset track occurrences|list --source SOURCE_ID
+visionset track occurrences --asset ASSET_ID
+visionset track show TRACK_ID
+visionset track status TRACK_ID --batch BATCH_ID
+visionset track create --source SOURCE_ID --class C [--external-id X]
+visionset track start --job JOB_ID --occurrence OCCURRENCE_ID --annotation ANNOTATION_ID
+visionset track observe TRACK_ID --job JOB_ID --occurrence OCCURRENCE_ID --annotation ANNOTATION_ID
+visionset track unobserve TRACK_ID --job JOB_ID --occurrence OCCURRENCE_ID
+visionset track set-class TRACK_ID --job JOB_ID --class C
+visionset track merge TRACK_ID ABSORBED_ID --job JOB_ID
+visionset track split TRACK_ID --job JOB_ID --occurrence OCCURRENCE_ID
+visionset track delete TRACK_ID --job JOB_ID [--with-annotations]
+
 visionset release publish --tag T --project P [--split TRAIN,VAL,TEST [--seed N] [--group-by group_label]]
 visionset release list --project P
 visionset release verify TAG --project P
@@ -60,7 +74,9 @@ visionset export --project P --release TAG --target T|--format F --out DIR [--al
 visionset export --project P --release TAG --target T|--format F --check   # writes nothing; exit 1 = it loses something
 visionset recipe create NAME --project P --spec FILE | --resize letterbox:640x640 --augment hflip --variants 2 --target T
 visionset recipe list|show NAME|update NAME|delete NAME --project P
+visionset recipe operations                              # no --workspace: the registered augmentations
 visionset format list                                    # no --workspace: it opens nothing
+visionset format matrix                                  # every format, each direction, and what backs it
 visionset target list                                    # the models a release can be exported for
 
 visionset backfill-thumbnails --project P
@@ -77,6 +93,7 @@ visionset inference providers                            # no --workspace: it op
 visionset inference download NAME_OR_ID
 visionset inference check-integrity NAME_OR_ID
 visionset inference test-endpoint NAME_OR_ID             # http only: what it answers
+visionset settings                                       # no --workspace: version, tracking, executor
 visionset server [--host] [--port 1-65535] [--reload]    # no --json; exit 1 if it cannot bind
 visionset mcp                                            # stdio; no --json
 ```
@@ -242,9 +259,10 @@ the callback would have to *precede* the subcommand - `visionset --workspace X t
 ci` would work and `visionset token create --name ci --workspace X` would fail with "No such
 option". Nobody types the first one.
 
-`--json` is per command for the identical reason, and so is every other option here. Five
-commands do without `--workspace`, each because it needs none: `visionset format list` and
-`visionset target list` read installed distributions, which is a fact about the process, and
+`--json` is per command for the identical reason, and so is every other option here. Six
+commands do without `--workspace`, each because it needs none: `visionset format list`,
+`visionset format matrix` and `visionset target list` read installed distributions, which is a
+fact about the process, and
 `visionset inference providers` reads the installed drivers too; `visionset inference size` asks
 the publishing hub about a model that no row has to name yet; `visionset init` takes a positional
 `PATH`,
@@ -343,7 +361,8 @@ One command, one SDK call, with the rationale in the topic doc rather than here.
 ### `visionset project`
 
 `create NAME [--description TEXT]` → `ProjectService.create`, which writes the project and its one
-dataset in a single transaction. `list` → `ProjectService.list`.
+dataset in a single transaction. `list` → `ProjectService.list`. `update PROJECT --description
+TEXT` → `ProjectService.update`, changing the description alone; an empty string clears it.
 
 Everything downstream takes `--project` / `-p`, which accepts **a name or an id**. A name matches
 case-insensitively, the way the unique index compares. There is no `rename` and no `delete`: both
@@ -431,7 +450,7 @@ no `--resume`: polling needs a second process, which is what `visionset server` 
 in, one **approved** batch out: the images (or scans) are ingested by content, the dataset's classes become
 schema version 1 when the project has none, and every label is written with `import` provenance.
 Nothing is completed or promoted. `FORMAT` is an importer's name (`ultralytics`, `yolov5-yaml`,
-`darknet`, `coco`, `voc`, `classification`, `openlane-2d`, `kitti`, `nuscenes`); an unknown one is refused with the
+`darknet`, `yolo-obb`, `dota`, `coco`, `coco-panoptic`, `segmentation-png`, `voc`, `labelme`, `createml`, `open-images`, `tfrecord`, `classification`, `classification-dir`, `openlane-2d`, `kitti`, `mot`, `cvat-images`, `cvat-video`, `nuscenes`); an unknown one is refused with the
 importable formats listed. See [import.md](import.md).
 
 A commit that would drop anything is refused with `IMPORT_NOT_CONSENTED` unless each kind of loss
@@ -485,9 +504,10 @@ Before the first job's first forward pass it names the classes it is about to as
 or shapes what it finds will land as, and every class of the pinned schema it is leaving out with
 the reason - a class the prompt omits labels nothing, and afterwards there is only the silence to
 explain. `--replace-model-labels` widens the run to frames a previous run labeled and nobody has
-touched since, superseding those labels - except on an asset already in the dataset, whose confirmed labels
-are never replaced - and the summary then reads `, replaced K earlier model
-label(s)`. `--geometry SHAPE`, repeated for several, writes only those of the shapes the model
+touched since, superseding those labels - except on an asset another batch, open or completed, holds
+`annotated`, `review_pending` or `accepted`, or one already in the dataset, whose confirmed labels
+are never replaced - and the summary then reads `, replaced K earlier model label(s)`, plus
+`, passed over P frame(s) confirmed in another batch` when it skipped any. `--geometry SHAPE`, repeated for several, writes only those of the shapes the model
 produces - a model answering a box and a polygon for every region writes both unless told
 otherwise - and a shape the model does not produce is refused before anything runs; omitted, the
 run writes every shape the model produces. Progress and the summary are written to stderr; normal
@@ -534,6 +554,30 @@ this way reports `annotation_count: 0`, and its manifest says so. These commands
 lifecycle must be drivable from a script, not because this is how labelling happens. See
 [jobs.md](jobs.md#at-a-terminal).
 
+### `visionset track`
+
+A track follows one object through the frame occurrences of a video, image-sequence or point-cloud-sequence source (see
+[annotations.md](annotations.md#a-track-observes-annotations-an-annotation-knows-nothing-of-tracks)). `occurrences` and `list` read a source's occurrences and
+tracks, `occurrences --asset` an asset's occurrences in every source it sits in (identical bytes
+imported into two sequences are one asset in both), `show` one track with its observations in position order, and `status --batch B` counts
+its observations by the progress their assets hold in that batch: `OUTSIDE` is those the batch
+does not hold, and `SETTLED` is yes only when the track has an observation, the batch holds every
+one, and each is settled. `create` prints the new track's id; its class must be one the active
+schema version declares.
+
+Every other command names the job acting with `--job`, and passes the gates an annotation write
+does against every observation it touches - a job carrying only some of a track's assets cannot
+restructure it. `observe` attaches an annotation already drawn at the occurrence's asset, which
+needs a canvas or a model, and refuses a `pre_labeled` asset with `ASSET_NOT_JUDGED` until a
+person edits or confirms it; `start` creates a track of the annotation's class on the
+occurrence's source and observes the annotation in one write, judging the class against the
+batch's pinned version, so a refusal leaves no track behind; `unobserve` detaches one and keeps the annotation; `set-class`
+rewrites the track and every annotation it observes in one transaction; `merge` absorbs the
+second track into the first; `split` moves the cut occurrence and every later one to a new track
+and prints `{kept, created}` with `--json`. `delete` keeps the annotations unless
+`--with-annotations` is given, and `--json` prints `{track_id, annotations_deleted}`; there is
+no confirmation flag, as there is none for deleting an annotation.
+
 ### `visionset release` and `visionset export`
 
 `release publish --tag T --project P [--split TRAIN,VAL,TEST] [--seed N] [--group-by group_label]` → `ReleaseService.publish`. `--seed` and `--group-by` need `--split`; alone either is exit 2. `--group-by group_label` keeps every asset sharing an import's group label - a nuScenes scene - in one fold, and the fractions then count groups (see [releases.md](releases.md#keeping-a-group-in-one-fold)). A dataset whose assets carry no annotations still publishes, and
@@ -546,7 +590,11 @@ the kernel is forbidden from finding a plugin itself. `--target` names the model
 train and resolves to the format that writes for it; `--format` names a format and addresses no
 trainer. Exactly one of the two: both or neither is a usage error at exit 2. `format list` says
 which formats are installed and `target list` which models can be trained on their output, each
-with the format it resolves to; both take `--json`, whose shape is the wire's. `--format yolo`, the
+with the format it resolves to; both take `--json`, whose shape is the wire's. `format matrix`
+lists every installed exporter and importer once per direction, with the geometries it carries,
+whether it is lossy and its verification status - the tests recorded for it and their kind (see
+[formats.md](architecture/backend/formats.md#verification-matrix)); it takes `--json` too, and a
+third-party format shows `no_recorded_evidence`. `--format yolo`, the
 former name of `ultralytics`, still works for one release and prints a deprecation line on stderr.
 
 `--out` is resolved against the working directory and must lie outside the workspace; a directory
@@ -589,12 +637,29 @@ the REST route and the MCP tool publish.
 and `recipe list`, `recipe show NAME`, `recipe update NAME` and `recipe delete NAME` do what they
 say; `--json` shapes are the wire's, and `recipe show --json` prints under `spec` exactly what
 `--spec FILE` reads back. **Two ways to say what a recipe does, never both**: `--spec FILE` for
-a script, or the flag form at a prompt - `--resize letterbox:640x640` (`--pad` for the grey),
+a script, or the flag form at a prompt - `--resize letterbox:640x640` (or `stretch`, `fill`,
+`center_crop`; `--pad` for the grey),
 `--augment hflip,brightness_contrast` (`--amount` for how far), `--variants 2`, `--target yolo11`.
 Mixing the file with a flag, or giving neither, is a usage error at exit 2, and so is a spec
 that breaks the recipe grammar - the rule is named. `recipe update` replaces the spec whole and
 takes `--rename`; `recipe delete` asks nothing, because every export that used the recipe kept
 its own copy.
+
+`recipe operations` lists every augmentation a step can name, once per registered version, with
+its parameters, semantics, loss and tasks; `--json` prints the document that
+`GET /augmentation-operations` and the `list_augmentation_operations` tool publish. A step's `version`
+and `params` are written with `--spec FILE`, and `recipe show --json` prints them back in the
+shape `--spec` reads.
+
+`recipe assess --project P --release TAG` (with `--target` or `--format`, exactly one, as for
+`export`) judges a draft before it is saved: the spec comes from `--spec FILE` or the same flag
+form, except that `--target` here addresses the export rather than recording the spec's own.
+It prints every step's verdict per class and geometry, then the images the export would write -
+source images, augmented variants, each fold's images, and the labels a cropping resize cuts away
+or down, counted as the export counts the images the format reads - or the refusal the export
+would answer with given `--allow-lossy`, and exits 1 then, on `export --check`'s
+precedent. Nothing is saved or written. `--json` prints `visionset.wire.recipe_assessment`, the
+document the REST route and the `assess_recipe` tool publish.
 
 `export --recipe NAME` applies one: the recipe is resolved through the release's project, every
 image is resized as it says, and augmented variants of the train-fold images are written beside
@@ -640,6 +705,15 @@ connection names — and records the declared capability on the row. It prints t
 Covered in full, including the two kinds, where the weights land and why deleting a connection
 never touches an annotation's provenance, in [inference.md](inference.md#at-a-terminal).
 
+## `visionset settings`
+
+What this process is configured with: the VisionSet version, the MLflow tracking status and the job
+executor's values beside their defaults. Read-only, it opens no workspace, and `--json` prints the
+same document as `GET /settings` and the `get_workspace_settings` MCP tool. It reports the
+environment the command runs in: tracking is what this command's own runs would use, and the
+executor values are what `visionset server` would start with from the same environment. No secret
+is printed - see [experiment tracking](tracking.md#reading-the-status).
+
 ## `visionset mcp`
 
 Starts the MCP server on stdio, serving this workspace to an agent. Tools covering
@@ -663,8 +737,7 @@ corrupt the JSON-RPC stream before the first message.
 
 ## Surface differences
 
-Every command above is one SDK call; the CLI is not the whole SDK. What follows is what the REST
-API or the MCP server reaches and the CLI does not.
+Use the comparison below to find which surface offers an operation.
 
 ### Not on the CLI
 
@@ -768,5 +841,5 @@ ones are `test_<noun>_commands.py`. Private helpers are exempt: `tests/cli/_flow
 namespace packages resolve.
 
 `tests/cli/_flow.py` walks the CLI up to a given rung *by invoking the CLI*, so the ladder is itself
-under test on the way up; `tests/cli/test_full_cycle.py` uses none of it, because the point there is
-that the whole walk is readable in one function.
+under test on the way up. CI runs the complete workflow through the installed CLI in
+`examples/cli_end_to_end.sh`.

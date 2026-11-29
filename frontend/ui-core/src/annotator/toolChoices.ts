@@ -9,24 +9,40 @@ import {
   hotkeyForClass,
   type AnnotationSchema,
   type GeometryType,
+  type LabelClass,
   type Tool,
 } from "@visionset/annotator";
 
 import { geometryLabel } from "../data/geometryCategory";
 
+/** Why a keypoints label is listed but cannot be drawn, selected or edited. */
+export const KEYPOINTS_READ_ONLY =
+  "Keypoints can't be drawn or edited here yet; stored keypoints are shown as they are.";
+
 /**
  * Why a declared geometry has no tool yet, keyed by the geometry.
  *
- * **Empty**, and kept rather than deleted along with its last entry.
- * The mechanism is what earns its place: the day `mask` or `keypoints` is declared
- * in a schema, the strip says so without anyone remembering that it should, and
- * that is a property worth more than the twelve lines it costs.
+ * Holds `mask` and `keypoints`: a schema may declare either and stored ones are
+ * carried — keypoints drawn read-only — but nothing here draws or edits one.
  *
  * The record is typed on `string` rather than on the geometry union so an entry
  * can name a geometry `drawableGeometries` never returns, which is the case it
  * exists for.
  */
-const PENDING_TOOLS: Readonly<Record<string, string>> = {};
+const PENDING_TOOLS: Readonly<Record<string, string>> = {
+  mask: "Masks can't be drawn or edited here yet; stored masks are kept as they are.",
+  keypoints: KEYPOINTS_READ_ONLY,
+};
+
+/**
+ * Why a class whose stored labels are shown read-only cannot be drawn with, or
+ * `null` when it can be drawn with or has nothing shown. A keypoints class with
+ * no drawable geometry is such a class; the reason is the strip's own.
+ */
+export function readOnlyClassReason(declared: LabelClass): string | null {
+  if (drawableGeometries(declared).length > 0) return null;
+  return declared.geometries.includes("keypoints") ? KEYPOINTS_READ_ONLY : null;
+}
 
 /**
  * What each drawing tool is called on the strip.
@@ -117,7 +133,7 @@ export function toolChoices(
       if (choices.some((choice) => choice.tool === geometry)) continue;
       choices.push({
         tool: geometry,
-        label: geometry,
+        label: toolLabel(geometry),
         // No class to activate, because there is no tool to activate it for.
         labelClass: null,
         hotkey: "—",
@@ -136,4 +152,9 @@ export function accepts(
 ): boolean {
   const declared = schema.classes.find((one) => one.name === activeClass);
   return declared !== undefined && drawableGeometries(declared).some((one) => one === tool);
+}
+
+/** Whether the panel's class list carries this class: drawable, or shown read-only. */
+export function listedInPanel(declared: LabelClass): boolean {
+  return drawableGeometries(declared).length > 0 || readOnlyClassReason(declared) !== null;
 }

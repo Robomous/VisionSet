@@ -6,7 +6,7 @@
  * count of one while a source is chosen. Source is its one property, so it opens
  * straight on the sources, searchable by name, each the way you would recognise
  * it — its first image as a cover, its name, then a short line of what it is —
- * grouped by kind once a project has both videos and folders. The current
+ * grouped by kind once a project has more than one kind of source. The current
  * choice carries the check; counts sit in a right-aligned tabular column. The band's left says, once, what the sheet holds: the chosen
  * source's name and line, or all of them (`SourceLine`).
  */
@@ -16,13 +16,19 @@ import type { JSX, ReactNode } from "react";
 
 import { formatCount } from "../../lib/format";
 import { BandFilter } from "../../patterns/BandTools";
-import { dimsOf, groupLine, isVideo, type ImageGroup } from "./imageFacts";
+import { dimsOf, groupLine, sourceKindWord, type ImageGroup } from "./imageFacts";
 import { SourceIcon, Thumb } from "./ImageParts";
+
+const KINDS = [
+  { word: "Video", label: "Videos" },
+  { word: "Sequence", label: "Sequences" },
+  { word: "Folder", label: "Folders" },
+] as const;
 
 /** A row's second line: short enough not to truncate in the menu. */
 function shortLine(g: ImageGroup): string {
   const sizes = new Set(g.images.map((i) => dimsOf(i.asset))).size;
-  return [isVideo(g.source) ? "Video" : "Folder", g.dims ?? `${sizes} sizes`, g.added === null ? null : `added ${g.added}`].filter(Boolean).join(" · ");
+  return [sourceKindWord(g.source), g.dims ?? `${sizes} sizes`, g.added === null ? null : `added ${g.added}`].filter(Boolean).join(" · ");
 }
 
 /** What the sheet holds right now: the chosen source, or every source together. */
@@ -56,9 +62,12 @@ export function SourceFilter({
   readonly onChange: (key: string | null) => void;
 }): JSX.Element {
   const total = groups.reduce((n, g) => n + g.total, 0);
-  const byKind = groups.some((g) => isVideo(g.source)) && groups.some((g) => !isVideo(g.source));
-  // Videos before folders when a project has both; the newest-first order within each.
-  const ordered = byKind ? [...groups.filter((g) => isVideo(g.source)), ...groups.filter((g) => !isVideo(g.source))] : groups;
+  // Videos, then sequences, then folders when a project has more than one kind; the newest-first order within each.
+  const kinds = KINDS.map(({ word, label }) => ({ label, groups: groups.filter((g) => sourceKindWord(g.source) === word) })).filter(
+    (k) => k.groups.length > 0,
+  );
+  const byKind = kinds.length > 1;
+  const ordered = kinds.flatMap((k) => k.groups.map((g) => ({ g, kind: k.label })));
 
   return (
     <BandFilter
@@ -73,10 +82,10 @@ export function SourceFilter({
           onChange,
           allLabel: "All sources",
           allContent: <Row cover={<Stack projectId={projectId} groups={groups} />} name="All sources" line={`${groups.length} sources`} count={total} />,
-          choices: ordered.map((g) => ({
+          choices: ordered.map(({ g, kind }) => ({
             value: g.key,
             label: g.source?.name ?? "Unknown source",
-            group: byKind ? (isVideo(g.source) ? "Videos" : "Folders") : "Sources",
+            group: byKind ? kind : "Sources",
             content: (
               <Row
                 cover={g.images[0] === undefined ? null : <Thumb projectId={projectId} asset={g.images[0].asset} className="size-full" />}

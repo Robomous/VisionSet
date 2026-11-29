@@ -7,7 +7,7 @@ written against this file cannot accidentally depend on SQLite.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from contextlib import AbstractContextManager
 from datetime import datetime
 from typing import Final, Protocol, TypeVar, runtime_checkable
@@ -28,11 +28,14 @@ from visionset.kernel.domain import (
     Dataset,
     DatasetChange,
     DatasetMember,
+    FrameOccurrence,
     InferenceConnection,
     IngestJob,
     Modality,
+    ObservedLabel,
     OrphanGuard,
     PreprocessingRecipe,
+    ProgressHeld,
     Project,
     Release,
     SchemaDraft,
@@ -40,6 +43,8 @@ from visionset.kernel.domain import (
     StagedFrame,
     TaskGroup,
     Token,
+    Track,
+    TrackObservation,
     VideoImport,
     VideoImportState,
     Workspace,
@@ -156,6 +161,28 @@ class UnitOfWork(Protocol):
         both to adjudicate an append and to build the assets at commit — so a
         lookup by ordinal is a dict the service builds rather than a query the
         port grows.
+        """
+        ...
+
+    @property
+    def frame_occurrences(self) -> Repository[FrameOccurrence]:
+        """Each source's extraction-grid positions, parented on the source.
+
+        Unique on ``(source_id, position)``. An asset reached at two positions has
+        two occurrences, so this, not the asset, is what says where a frame sat.
+        """
+        ...
+
+    @property
+    def tracks(self) -> Repository[Track]:
+        """Tracks, parented on their source. ``external_id`` is unique per source."""
+        ...
+
+    @property
+    def track_observations(self) -> Repository[TrackObservation]:
+        """Observations, parented on their track.
+
+        Unique on ``(track_id, occurrence_id)`` and on ``annotation_id``.
         """
         ...
 
@@ -393,6 +420,29 @@ class UnitOfWork(Protocol):
         """
         ...
 
+    def asset_touched(self, job_id: UUID, asset_id: UUID) -> datetime | None:
+        """When somebody last moved this one asset in this job, or NULL if nobody has.
+
+        :meth:`last_touched` narrowed to one row.
+        """
+        ...
+
+    def progress_held(
+        self,
+        asset_ids: Collection[UUID],
+        *,
+        progress: Collection[AssetProgress],
+        outside_batch: UUID,
+    ) -> list[ProgressHeld]:
+        """Every job outside ``outside_batch`` holding one of these assets at one of these states.
+
+        One read over ``annotation_job_asset`` joined to its batch, rather than a
+        walk from each asset to its batches and from each batch to its jobs: a
+        replacing pre-label run asks this for every frame it would supersede,
+        under the write lock (#1212). Unordered.
+        """
+        ...
+
     def add_batch_assets(self, batch_id: UUID, asset_ids: Sequence[UUID]) -> list[UUID]:
         """Append assets to a batch's membership, skipping any it already holds.
 
@@ -471,7 +521,7 @@ class UnitOfWork(Protocol):
     def batches_holding(self, asset_id: UUID) -> list[UUID]:
         """Which batches carry this asset, oldest membership first.
 
-        **The one read here that is not a repository**, and it is the shape
+        **A read here that is not a repository**, and it is the shape
         ``Repository`` deliberately cannot express: membership is a join table
         with a composite key, and every scoped read the repositories serve is one
         ``parent_id`` filter in the other direction — a batch's assets. This is
@@ -490,6 +540,23 @@ class UnitOfWork(Protocol):
         An asset in no batch answers ``[]`` — the ordinary state of anything
         freshly ingested into a project whose ingest targeted nothing, not an
         error.
+        """
+        ...
+
+    def occurrences_of(self, asset_id: UUID) -> list[FrameOccurrence]:
+        """Every frame occurrence of this asset, by source registration, then position.
+
+        Not a repository read for ``batches_holding``'s reason: occurrences are
+        parented on their source, and this walks the edge from the asset. An
+        asset no sequence holds answers ``[]``.
+        """
+        ...
+
+    def observation_of(self, annotation_id: UUID) -> TrackObservation | None:
+        """The observation of this annotation, or ``None`` when no track observes it.
+
+        Not a repository read for ``batches_holding``'s reason: observations are
+        parented on their track, and this walks the edge from the annotation.
         """
         ...
 
@@ -602,6 +669,19 @@ class UnitOfWork(Protocol):
         gives: ``Repository[Annotation]`` is parented on the asset, so a gallery page
         asking per card reads the batch once per frame. Assets carrying no label are
         absent from the mapping; an unknown batch answers an empty one.
+        """
+        ...
+
+    def observed_labels(
+        self, asset_ids: Sequence[UUID]
+    ) -> Mapping[UUID, tuple[ObservedLabel, ...]]:
+        """Per asset named: each of its annotations a track observes, from any source.
+
+        One read for a page of assets rather than one per asset, and only the
+        page's: a dense tracked batch holds tens of thousands of observations. An
+        asset is content, so a track of another sequence that decoded to the same
+        bytes observes its annotations too. Assets with none are absent; labels
+        are in annotation id order.
         """
         ...
 

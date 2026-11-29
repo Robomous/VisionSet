@@ -75,6 +75,7 @@ import {
   cn,
 } from "@robomous/ui-core";
 import { formatCount, formatPercent } from "../lib/format";
+import { holdsAssets } from "./images/imageFacts";
 import { EmptyState, ErrorState } from "../patterns/AsyncStates";
 import { BatchSheet, type BatchDetails, type SheetJob } from "../patterns/project/BatchSheet";
 import { BatchesActions } from "../patterns/project/BatchesActions";
@@ -82,7 +83,7 @@ import { BatchTable, useBatchTableView, type BatchRowView } from "../patterns/pr
 import { ClassDonut } from "../patterns/project/ClassDonut";
 import { classShare } from "../patterns/project/classShares";
 import { KPI_CARD_HEIGHT, KPI_GRID, KpiCards, type KpiCard, type KpiStep } from "../patterns/project/KpiCards";
-import { readPref, writePref } from "../data/prefs";
+import { PANEL_WIDTH_PREF_PREFIX, readPref, writePref } from "../data/prefs";
 import { clampTo } from "../patterns/clamp";
 import { ResizeHandle } from "../patterns/DetailPane";
 import { IconAction } from "../patterns/IconAction";
@@ -359,16 +360,14 @@ function Kpis({
       : [];
   const batchesWord = (n: number): string => `${formatCount(n)} ${n === 1 ? "batch" : "batches"}`;
 
+  const sourceCount = sources.data === undefined ? undefined : sources.data.total - sources.data.items.filter((one) => !holdsAssets(one)).length;
   const cards: KpiCard[] = [
     {
       key: "images",
       label: "Assets",
       icon: Images,
       value: formatCount(counted.asset_count),
-      context:
-        sources.data === undefined
-          ? undefined
-          : `from ${formatCount(sources.data.total)} ${sources.data.total === 1 ? "source" : "sources"}`,
+      context: sourceCount === undefined ? undefined : `from ${formatCount(sourceCount)} ${sourceCount === 1 ? "source" : "sources"}`,
       "data-testid": "kpi-images",
       ...door(onOpenImages, "Assets"),
       ...(reviewSteps.length === 0
@@ -845,7 +844,7 @@ function Detail({
 }
 
 /** The batch panel's width: the person's, remembered, between a usable floor and most of the window. */
-const SHEET_WIDTH_PREF = "detail-width:batch-sheet";
+const SHEET_WIDTH_PREF = `${PANEL_WIDTH_PREF_PREFIX}batch-sheet`;
 const SHEET_DEFAULT = 480;
 const SHEET_MIN = 380;
 const SHEET_MAX = 960;
