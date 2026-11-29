@@ -80,7 +80,8 @@ import { EmptyState, ErrorState } from "../patterns/AsyncStates";
 import { BatchSheet, type BatchDetails, type SheetJob } from "../patterns/project/BatchSheet";
 import { BatchesActions } from "../patterns/project/BatchesActions";
 import { BatchTable, useBatchTableView, type BatchRowView } from "../patterns/project/BatchTable";
-import { ClassShares } from "../patterns/project/ClassShareBar";
+import { ClassDonut } from "../patterns/project/ClassDonut";
+import { classShare } from "../patterns/project/classShares";
 import { KPI_CARD_HEIGHT, KPI_GRID, KpiCards, type KpiCard, type KpiStep } from "../patterns/project/KpiCards";
 import { PANEL_WIDTH_PREF_PREFIX, readPref, writePref } from "../data/prefs";
 import { clampTo } from "../patterns/clamp";
@@ -94,6 +95,7 @@ import { AutoLabelDialog, AutoLabelLine, AutoLabelTool } from "./AutoLabel";
 import { ProjectPreLabelDialog } from "./ProjectPreLabelDialog";
 import { useAutoLabel } from "./useAutoLabel";
 import { firstRunInvitation, type FirstRunInvitation } from "./firstRunInvitation";
+import { FirstRunSteps } from "./firstRun/FirstRunSteps";
 import { useAnnotateTargets } from "./useAnnotateTargets";
 import { imbalanceNote } from "./imbalance";
 import { batchRows, classRows } from "./overviewRows";
@@ -129,6 +131,12 @@ export interface OverviewPanelProps {
   readonly onOpenReleases?: () => void;
   /** The Classes section — the first-run invitation's destination too. */
   readonly onOpenSchema?: () => void;
+  /**
+   * The addresses behind Add images and the Classes section, so an empty
+   * project's steps are links (`FirstRunSteps`). Absent, they are drawn as
+   * buttons that do the same.
+   */
+  readonly firstRunHrefs?: { readonly ingest?: string; readonly schema?: string };
   /** The Images section. */
   readonly onOpenImages?: () => void;
   /**
@@ -150,6 +158,7 @@ export function OverviewPanel({
   onBrowseDataset,
   onOpenReleases,
   onOpenSchema,
+  firstRunHrefs,
   onOpenImages,
   openBatchId,
   onOpenBatchChange,
@@ -181,15 +190,17 @@ export function OverviewPanel({
       <FirstRun
         invitation={invitation}
         assetCount={counted.asset_count}
+        classes={classes}
         {...(onOpenSchema === undefined ? {} : { onOpenSchema })}
         {...(onIngest === undefined ? {} : { onIngest })}
+        {...(firstRunHrefs === undefined ? {} : { hrefs: firstRunHrefs })}
       />
     );
 
   if (counted.asset_count === 0) {
     // Nothing to describe, so the invitation is the whole page.
     return (
-      <div className={cn("flex flex-col gap-6", INSET, "py-6")} data-testid="overview-empty">
+      <div className={cn("flex flex-col", INSET)} data-testid="overview-empty">
         {firstRun}
       </div>
     );
@@ -199,7 +210,7 @@ export function OverviewPanel({
     <div className={cn("flex min-h-0 min-w-0", FIT, FRAMED_BELOW_LG)} data-testid="overview-row">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-px bg-border/70" data-testid="overview-panel">
         {/* Only state 3 reaches here with one: images are in, classes are not. */}
-        {firstRun !== null && <div className={cn("bg-background py-6", INSET)}>{firstRun}</div>}
+        {firstRun !== null && <div className={cn("bg-background", INSET)}>{firstRun}</div>}
 
         <Kpis
           projectId={projectId}
@@ -258,7 +269,8 @@ const FIT = "xl:h-[calc(100dvh-var(--page-inset-top,0px)-var(--page-inset-bottom
  * Below `lg` the project bar becomes a strip over a padded column, so the sheet
  * is framed there instead of running edge to edge.
  */
-const FRAMED_BELOW_LG = "max-lg:overflow-hidden max-lg:rounded-lg max-lg:border max-lg:border-border/70";
+// The frame's top rule is 1px of the empty state's distance to its spot (`.vs-empty-top`).
+const FRAMED_BELOW_LG = "max-lg:overflow-hidden max-lg:rounded-lg max-lg:border max-lg:border-border/70 max-lg:[--vs-empty-frame:1px]";
 
 /**
  * The work row on the KPI row's four columns, a 1px gap over the border colour
@@ -439,21 +451,31 @@ function Kpis({
 }
 
 /**
- * The Classes card, last, over the rail's column: the classes as their bar of
- * shares rather than a sentence about them, and the imbalance note as its
- * warning when the distribution earns one.
+ * The Classes card, last, over the rail's column: how many classes, the largest
+ * one's share and the annotations they add up to on the line under it, and the
+ * whole distribution — a donut of the largest classes and the rest folded — in
+ * the cell's hover card (`ClassDonut`). The imbalance note is its warning when
+ * the distribution earns one.
  */
 function classesCard(counted: ProjectStats, declared: readonly LabelClassBody[] | undefined, onOpenSchema: (() => void) | undefined): KpiCard {
   const classes = classRows(counted, declared);
   const thin = classes.filter((row) => row.thin).length;
   const note = imbalanceNote(counted.classes);
+  const largest = classes.find((row) => row.annotations > 0);
+  const total = counted.annotation_count;
   return {
     key: "classes",
     label: "Classes",
     icon: Tags,
     value: formatCount(counted.class_count),
-    count: formatCount(counted.class_count),
-    body: <ClassShares rows={classes} totalAnnotations={counted.annotation_count} />,
+    context:
+      largest === undefined
+        ? "No annotations yet"
+        : `${classShare(largest.annotations, total)} ${largest.name} · ${formatCount(total)} ${total === 1 ? "annotation" : "annotations"}`,
+    details: {
+      render: (instant) => <ClassDonut rows={classes} totalAnnotations={total} classCount={counted.class_count} instant={instant} />,
+      "data-testid": "class-details",
+    },
     "data-testid": "kpi-annotations",
     ...door(onOpenSchema, "Classes"),
     ...(thin === 0 || note === null ? {} : { warning: { title: `${formatCount(thin)} thin ${thin === 1 ? "class" : "classes"}`, body: note, "data-testid": "classes-thin" } }),
@@ -973,10 +995,13 @@ function Tile({ asset, projectId, onOpen }: { readonly asset: Asset; readonly pr
 /**
  * The one invitation, drawn.
  *
- * Every branch is an `EmptyState`: a drawing, a headline naming the space, one line
- * of body, and a verb-first action — `DESIGN.md`'s shape for exactly this
- * moment. Copy is an invitation rather than an apology, sentence case, and names
- * the space and the verb.
+ * Over a project with nothing in it, the way in as steps (`FirstRunSteps`):
+ * Add images open, classes any time, labelling once a batch is approved —
+ * each step's way on a link under its sentence. Over one whose images are in and classes are not, an
+ * `EmptyState` above the dashboard: a drawing, a headline naming the space,
+ * one line of body, and a verb-first action — `DESIGN.md`'s shape for exactly
+ * this moment. Copy is an invitation rather than an apology, sentence case,
+ * and names the space and the verb.
  *
  * Each action is absent, never disabled, when the host has nowhere to send
  * anybody — the no-dead-link rule every screen in this package follows.
@@ -984,18 +1009,23 @@ function Tile({ asset, projectId, onOpen }: { readonly asset: Asset; readonly pr
 function FirstRun({
   invitation,
   assetCount,
+  classes,
   onOpenSchema,
   onIngest,
+  hrefs,
 }: {
   readonly invitation: FirstRunInvitation;
   readonly assetCount: number;
+  readonly classes: readonly LabelClassBody[] | undefined;
   readonly onOpenSchema?: () => void;
   readonly onIngest?: () => void;
+  readonly hrefs?: { readonly ingest?: string; readonly schema?: string };
 }): JSX.Element {
   if (invitation === "classes-after-ingest") {
     return (
       <div data-testid="first-run" data-invitation={invitation}>
         <EmptyState
+          place="top"
           art="classes"
           title="Define your classes"
           // The batch gate is stated, not re-derived: approval is what pins a
@@ -1015,51 +1045,10 @@ function FirstRun({
     );
   }
 
-  const first = invitation === "ingest-first";
+  // Nothing is in yet: the invitation is the way in, as steps (`firstRun/FirstRunSteps.tsx`).
   return (
-    // The only voice on the page rather than one of three: a project with no
-    // images has no batches band, so this is the page's one Add images.
     <div data-testid="first-run" data-invitation={invitation}>
-      <EmptyState
-        art="images"
-        title={first ? "Add your first images" : "No images yet"}
-        description={
-          first
-            ? "Images or a video are what you will label. Add a few and this project is ready for classes."
-            : "Add images or a video to see counts, batches and classes here."
-        }
-        action={
-          <div className="flex flex-col items-center gap-2">
-            {onIngest !== undefined && (
-              // Filled: there is no batches band before the first batch, and
-              // the project bar defers to this invitation.
-              <Button variant="default" data-testid="overview-ingest" onClick={onIngest}>
-                <Upload aria-hidden="true" />
-                Add images
-              </Button>
-            )}
-            {/* Prose with a link in it, never a second button: both orders are
-                valid and the page must say so without splitting its own
-                hierarchy. Only offered where defining classes is the road not
-                taken — a project that already has a schema has taken it. */}
-            {first && onOpenSchema !== undefined && (
-              <p className="text-xs text-muted-foreground">
-                Or{" "}
-                <Button
-                  variant="link"
-                  className="h-auto p-0 text-xs"
-                  data-testid="first-run-alt"
-                  onClick={onOpenSchema}
-                >
-                  define classes first
-                  <ArrowUpRight className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
-                </Button>{" "}
-                — both orders work.
-              </p>
-            )}
-          </div>
-        }
-      />
+      <FirstRunSteps invitation={invitation} classes={classes} onIngest={onIngest} ingestHref={hrefs?.ingest} onOpenSchema={onOpenSchema} schemaHref={hrefs?.schema} />
     </div>
   );
 }

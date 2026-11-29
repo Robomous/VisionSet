@@ -56,6 +56,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   EmptyState,
+  ErrorPage,
   type EmptyArtName,
   ErrorState,
   Field,
@@ -145,7 +146,7 @@ const DEMO_CLASSES = ["barrier", "bicycle", "cyclist", "lane", "sign", "truck", 
 const BADGE_OFFICIAL = ["default", "secondary", "outline", "destructive", "ghost", "link"] as const;
 const BADGE_STATUS = ["success", "warning", "info", "quiet"] as const;
 
-const EMPTY_ART: readonly EmptyArtName[] = ["projects", "images", "classes", "models", "dataset", "recipes"];
+const EMPTY_ART: readonly EmptyArtName[] = ["projects", "images", "classes", "models", "dataset", "versions", "batches", "search", "success", "error"];
 
 export function Styleguide(): JSX.Element {
   return (
@@ -626,14 +627,26 @@ export function Styleguide(): JSX.Element {
 
         <Section
           title="Empty-state drawings"
-          description="One stack per space, a plain stack that holds an icon for the rest, and the compact size a pane or a sheet gets. Hover one: the cards spread."
+          description="One motif per space, a plain one whose front card holds an icon for the rest, the compact size a pane or a sheet gets, and the inline one a table with no rows gets. Hover one: the front card lifts."
         >
           <div className="grid gap-x-4 gap-y-2 sm:grid-cols-2 lg:grid-cols-4">
             {EMPTY_ART.map((name) => (
               <EmptyState key={name} art={name} title={name} />
             ))}
             <EmptyState title="plain" description="No drawing of its own." />
-            <EmptyState size="compact" art="recipes" title="compact" description="In a pane, a sheet or a form." />
+            <EmptyState size="compact" art="versions" title="compact" description="In a pane, a sheet or a form." />
+            <EmptyState size="inline" art="batches" title="inline." description="Where a table has no rows." />
+          </div>
+        </Section>
+
+        <Section
+          title="Error pages"
+          description="An address nothing lives at, a record that is gone, a screen that stopped working: the canvas with its box, one headline, one line and one way on. On the first, the box looks around once; then point at the scene, and click."
+        >
+          <div className="grid gap-4 lg:grid-cols-3" data-testid="error-pages">
+            <ErrorPage heading="h3" kind="route" subject="overvew" title="No such page" description="Nothing in VisionSet lives here." className="py-6" />
+            <ErrorPage heading="h3" kind="record" subject="project" title="No such project" description="That project is no longer on record." className="py-6" />
+            <ErrorPage heading="h3" kind="crash" title="Something in this screen stopped working" description="A response arrived in a shape this screen could not read." className="py-6" />
           </div>
         </Section>
 

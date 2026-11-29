@@ -15,7 +15,7 @@
  * `↑`/`↓` (or `J`/`K`) move between lines.
  */
 
-import { History, RotateCcw, X } from "lucide-react";
+import { RotateCcw, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent, type ReactNode, type Ref } from "react";
 
 import { closeOnEscape } from "./closeOnEscape";
@@ -68,7 +68,7 @@ export function HistoryPanel({
         </p>
       </PaneHeader>
       <section aria-label="Versions" data-testid="version-history" className="vs-scroll-fade-y min-h-0 flex-1 overflow-y-auto px-2 py-2 md:px-4">
-        <Async query={query} loadingRows={3} empty={{ size: "compact", icon: <History className="size-7" strokeWidth={1.5} />, title: "No versions yet", description: "Saving the draft publishes version 1." }}>
+        <Async query={query} loadingRows={3} empty={{ size: "compact", art: "versions", title: "No versions yet", description: "Saving the draft publishes version 1." }}>
           {(page) => (
             <HistoryGraph versions={page.items} activeVersion={activeVersion} viewing={viewing} locked={locked} onView={onView} onRestore={onRestore} />
           )}

@@ -162,6 +162,120 @@ export function morphHeight(box: HTMLElement, from: number): Flight {
 }
 
 /**
+ * A field morphing out of the icon it replaces — a band's search — and back
+ * into it, in clip-path, transform, opacity and the surface's colours alone:
+ * nothing is laid out twice while it moves.
+ *
+ * The field is laid out at its full width at once, in space that was empty: it
+ * sits first among the band's right-aligned tools, so it grows into the gap the
+ * band's spacer gives up and nothing beside it moves; folding, it keeps that
+ * width until it has landed, and the icon takes its place only then, on the
+ * exact pixels the morph ended on. One shape changes, all the way:
+ *
+ * - the **clip** opens from the icon's footprint (`from.rect`, read before the
+ *   swap) to the whole field, rounded like the field's corners;
+ * - the **edge** — a sliver drawing the field's left border and corners — rides
+ *   the clip's moving side, so the shape is bordered all round while it grows
+ *   instead of looking cut;
+ * - the **surface**'s border and fill arrive from the icon's own (none, or its
+ *   hover wash), so the borderless icon becomes the bordered field;
+ * - the **glyph** — the field's magnifier — travels from where the icon's
+ *   stood to its place at the field's start;
+ * - the **content** (the input, the shortcut hint) fades in once the magnifier
+ *   has all but landed, and out first, in 100ms, when it folds.
+ *
+ * Unfolding eases out over `DURATION.enter` and holds its first frame
+ * backwards, so one turned around mid-way ends on the icon; folding runs the
+ * same path back over `DURATION.exit` and holds its last frame for the caller
+ * to swap the icon in. Either turns around where it is (`reverse`). Only for a
+ * press — a key opens and closes the field at once, because what a key does is
+ * done a hundred times a day. Under `prefers-reduced-motion` the field only
+ * fades.
+ */
+export interface MorphParts {
+  /** The box at the field's width, clipped while it morphs. */
+  readonly field: HTMLElement;
+  /** The field's bordered surface. */
+  readonly surface: HTMLElement | null;
+  /** The sliver that draws the left border on the clip's moving side. */
+  readonly edge: HTMLElement | null;
+  readonly glyph: Element | null;
+  readonly content: readonly HTMLElement[];
+}
+
+/** Where the icon was and what it looked like: its box and its fill at the moment of the press. */
+export interface MorphFrom {
+  readonly rect: DOMRect;
+  readonly fill: string;
+}
+
+/** An unfold or a fold in flight, which can turn around where it is. */
+export interface Unfolding extends Flight {
+  /** Whether it is still moving. */
+  readonly running: () => boolean;
+  /** Plays it back from wherever it has got to, towards where it started. */
+  readonly reverse: () => Unfolding;
+}
+
+const SETTLED: Unfolding = { ...LANDED, running: () => false, reverse: () => SETTLED };
+
+function unfoldingOf(animations: readonly Animation[]): Unfolding {
+  const flight = flightOf(animations, () => {});
+  return {
+    ...flight,
+    running: () => animations.some((one) => one.playState === "running"),
+    reverse: () => {
+      for (const one of animations) one.reverse();
+      return unfoldingOf(animations);
+    },
+  };
+}
+
+const CLEAR = "rgba(0, 0, 0, 0)";
+
+export function unfold(parts: MorphParts, from: MorphFrom, leaving = false): Unfolding {
+  const { field, surface, edge, glyph, content } = parts;
+  if (!animatable(field)) return SETTLED;
+  const duration = leaving ? DURATION.exit : DURATION.enter;
+  const timing: KeyframeAnimationOptions = { duration, easing: EASE_OUT, fill: leaving ? "forwards" : "backwards" };
+  /** The icon end of a pair of keyframes first when unfolding, last when folding. */
+  const path = <T,>(icon: T, open: T): [T, T] => (leaving ? [open, icon] : [icon, open]);
+  if (prefersReducedMotion()) return unfoldingOf([field.animate(path({ opacity: 0 }, { opacity: 1 }), timing)]);
+
+  const box = field.getBoundingClientRect();
+  const left = Math.max(0, from.rect.left - box.left);
+  const right = Math.max(0, box.right - from.rect.right);
+  const animations: Animation[] = [
+    field.animate(path({ clipPath: `inset(0 ${right}px 0 ${left}px round 6px)` }, { clipPath: "inset(0 0 0 0 round 6px)" }), timing),
+  ];
+  if (surface !== null) {
+    const rest = getComputedStyle(surface);
+    const border = rest.borderTopColor;
+    animations.push(
+      surface.animate(path({ borderColor: CLEAR, backgroundColor: from.fill }, { borderColor: border, backgroundColor: rest.backgroundColor }), timing),
+    );
+    if (edge !== null && animatable(edge)) {
+      animations.push(
+        edge.animate(path({ transform: `translateX(${left}px)`, borderColor: CLEAR, opacity: 1 }, { transform: "none", borderColor: border, opacity: 1 }), timing),
+      );
+    }
+  }
+  if (glyph !== null && animatable(glyph)) {
+    const at = glyph.getBoundingClientRect();
+    const dx = from.rect.left + from.rect.width / 2 - (at.left + at.width / 2);
+    animations.push(glyph.animate(path({ transform: `translateX(${dx}px)` }, { transform: "none" }), timing));
+  }
+  // The words arrive once the magnifier has all but landed — past 55% of the time the strong ease-out
+  // leaves it within a few pixels — so the placeholder never shows under it; they leave before it moves.
+  const settled = Math.round(duration * 0.55);
+  const words: KeyframeAnimationOptions = leaving
+    ? { duration: DURATION.morphLabel, easing: EASE_OUT, fill: "forwards" }
+    : { duration: duration - settled, delay: settled, easing: EASE_OUT, fill: "backwards" };
+  for (const one of content) animations.push(one.animate(path({ opacity: 0 }, { opacity: 1 }), words));
+  return unfoldingOf(animations);
+}
+
+/**
  * The "first" of a FLIP: where the leaving element and its anchor are, and a
  * picture of each, taken before the change that removes them.
  */

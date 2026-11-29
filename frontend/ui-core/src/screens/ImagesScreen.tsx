@@ -13,8 +13,9 @@
  * (`ProjectShell`'s `bleed`) and exactly its height — the viewport less the
  * host's pinned chrome (`--page-inset-top`, `--page-inset-bottom`) and the
  * project bar — and only the grid scrolls. One band on top says what the
- * page holds: the source menu (`SourceMenu`), or, for a project with one
- * source, that source's name and description; and the tile size. Under it the
+ * page holds — every source, the chosen one, or a lone source's name and
+ * description — and carries its tools as quiet icons: Filter by source
+ * (`SourceMenu`), View options (the tile size), then Add images. Under it the
  * grid and the selected image side by side. Below `lg` the same pane sits in
  * the padded column as a framed panel.
  *
@@ -31,7 +32,7 @@
  *
  * `?batch=` (`batchId`) narrows the section to the images one batch holds, read
  * from `GET /batches/{id}/assets` — the project's listing has no batch filter,
- * so nothing here filters it by hand. The band's source menu gives way to a chip
+ * so nothing here filters it by hand. The band's source line and filter give way to a chip
  * naming the batch, whose × (`onBatchChange(null)`) lifts the narrowing. The
  * batch's images are one run, a page at a time in the batch's own order, not
  * grouped by source: the batch listing carries no per-source count, and a heading
@@ -57,6 +58,7 @@
  */
 
 import { Button, cn } from "@robomous/ui-core";
+import { Upload } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ComponentProps, type JSX, type KeyboardEvent } from "react";
 
 import { useViewportAtLeast } from "../annotator/viewportFloor";
@@ -81,7 +83,7 @@ export const IMAGES_PAGE_SIZE = 60;
 
 export interface ImagesScreenProps {
   readonly projectId: string;
-  /** The empty state's way to add the first images. The toolbar carries it otherwise. */
+  /** Add images: the empty state's way to add the first ones, and the band's control once there are some. */
   readonly onIngest?: () => void;
   /**
    * The batch the section is narrowed to, as the URL holds it (`?batch=`); null
@@ -106,6 +108,7 @@ export function ImagesScreen({ projectId, onIngest, batchId = null, onBatchChang
         query={whole}
         loadingRows={4}
         empty={{
+          place: "top",
           art: "images",
           title: "No images yet",
           description: "Images and video frames you add to this project appear here, whichever batch they go to.",
@@ -113,7 +116,9 @@ export function ImagesScreen({ projectId, onIngest, batchId = null, onBatchChang
             ? {}
             : {
                 action: (
-                  <Button variant="outline" data-testid="images-ingest" onClick={onIngest}>
+                  // Filled, with the Overview's icon: the same invitation in the same place.
+                  <Button data-testid="images-ingest" onClick={onIngest}>
+                    <Upload aria-hidden="true" />
                     Add images
                   </Button>
                 ),
@@ -122,10 +127,10 @@ export function ImagesScreen({ projectId, onIngest, batchId = null, onBatchChang
       >
         {(page: AssetPage) =>
           batchId === null || batchId === "" ? (
-            <ProjectPane projectId={projectId} projectTotal={page.total} density={density} onDensity={setDensity} />
+            <ProjectPane projectId={projectId} projectTotal={page.total} density={density} onDensity={setDensity} onIngest={onIngest} />
           ) : (
             // Keyed by the batch: a different batch is a different run, and the selection is not carried across.
-            <BatchPane key={batchId} projectId={projectId} batchId={batchId} projectTotal={page.total} density={density} onDensity={setDensity} onClear={onBatchChange === undefined ? undefined : () => onBatchChange(null)} />
+            <BatchPane key={batchId} projectId={projectId} batchId={batchId} projectTotal={page.total} density={density} onDensity={setDensity} onIngest={onIngest} onClear={onBatchChange === undefined ? undefined : () => onBatchChange(null)} />
           )
         }
       </Async>
@@ -209,6 +214,7 @@ interface PaneProps {
   readonly projectTotal: number;
   readonly density: Density;
   readonly onDensity: (next: Density) => void;
+  readonly onIngest: (() => void) | undefined;
 }
 
 /** The whole project: one run per source. */
@@ -249,6 +255,7 @@ function Pane({
   projectTotal,
   density,
   onDensity: setDensity,
+  onIngest,
   data,
   batch,
 }: PaneProps & {
@@ -393,6 +400,7 @@ function Pane({
         onDensity={setDensity}
         focus={focus}
         batch={bandBatch(batch, settled, shownTotal)}
+        onIngest={onIngest}
       />
 
       <div className="flex min-h-0 min-w-0 flex-1">

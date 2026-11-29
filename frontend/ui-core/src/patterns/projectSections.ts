@@ -28,6 +28,17 @@ export function isProjectSection(value: string | undefined): value is ProjectSec
 /** The section a project opens on, and where anything unrecognised lands. */
 export const DEFAULT_PROJECT_SECTION: ProjectSection = "overview";
 
+/**
+ * The sections a project offers but cannot be opened yet, each with the reason
+ * the tab says. A project with no images has nothing a dataset could hold, so
+ * Dataset is withheld — drawn, disabled, with its reason, and its address goes
+ * to the Overview — until the first images arrive. While the count is still
+ * loading nothing is withheld, so a full project never flickers a disabled tab.
+ */
+export function withheldSections(assetCount: number | undefined): Partial<Record<ProjectSection, string>> {
+  return assetCount === 0 ? { dataset: "Add images first — the dataset is built from them" } : {};
+}
+
 /** One batch the annotator can be opened on: what the `Annotate ▾` menu lists. */
 export interface AnnotateTarget {
   readonly id: string;

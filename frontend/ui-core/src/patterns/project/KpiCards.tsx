@@ -28,6 +28,15 @@
  * A warning — true of the number, holding nothing back — is a warning glyph in
  * the same row, its card on hover and on focus (`patterns/WarnTip.tsx`).
  *
+ * ## What a number is made of, on hover
+ *
+ * A cell may carry `details`: a hover card drawing what its number stands for —
+ * the Classes cell's donut of shares. The whole cell is its trigger: it opens on
+ * pointing at the cell after a short intent delay, and when the door takes the
+ * keyboard's focus; the click is still the door's. Over a raised control in the
+ * label row it stands down. Opened from the keyboard, the card's drawing arrives
+ * at once (`details.render(instant)`).
+ *
  * ## Still while loading
  *
  * Every cell has the same rows — label, value, context — in one fixed height
@@ -36,9 +45,10 @@
  */
 
 import { ArrowUpRight, type LucideIcon } from "lucide-react";
-import { useEffect, useRef, useState, type JSX, type PointerEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type JSX, type PointerEvent, type ReactNode, type RefObject } from "react";
 
-import { Button, Popover, PopoverContent, PopoverTrigger, cn } from "@robomous/ui-core";
+import { Button, HoverCard, HoverCardContent, HoverCardTrigger, Popover, PopoverContent, PopoverTrigger, cn } from "@robomous/ui-core";
+import { lastInputWasKey } from "../iconFocus";
 import { WarnTip } from "../WarnTip";
 import { ProgressRing } from "../ProgressRing";
 
@@ -82,11 +92,12 @@ export interface KpiCard {
   /** Beside the label, quieter: the count a cell drawing a chart instead of a number still owes. */
   readonly count?: string;
   /**
-   * A drawing in place of the value and its context — the Classes cell's bar
-   * of shares — in the same rows, so the cell keeps the row's one height. It
+   * A drawing in place of the value and its context, in the same rows, so the cell keeps the row's one height. It
    * sits above the door's layer, so pointing into it never opens the section.
    */
   readonly body?: ReactNode;
+  /** What the number is made of, drawn in a hover card on the figures (see the header). */
+  readonly details?: KpiDetails;
   /** Drawn quieter than the value it follows — `62` and `%`, not four equal characters. */
   readonly unit?: string;
   /** A share of a whole, drawn as a ring after the figure: `progress` while partway, `success` once whole. */
@@ -100,6 +111,12 @@ export interface KpiCard {
   readonly attention?: KpiAttention;
   /** Something true of the number worth knowing, that holds nothing back: a warning glyph and its card. */
   readonly warning?: KpiWarning;
+  readonly "data-testid"?: string;
+}
+
+export interface KpiDetails {
+  /** The card's drawing; `instant` when the keyboard opened it, so it arrives without motion. */
+  readonly render: (instant: boolean) => ReactNode;
   readonly "data-testid"?: string;
 }
 
@@ -124,8 +141,10 @@ export function KpiCards({ cards, "data-testid": testId }: { readonly cards: rea
 function Cell({ card }: { readonly card: KpiCard }): JSX.Element {
   const door = card.onGo !== undefined;
   const { icon: Icon } = card;
-  return (
+  const ref = useRef<HTMLElement>(null);
+  const cell = (
     <section
+      ref={ref}
       aria-label={card.label}
       data-testid={card["data-testid"]}
       className={cn(
@@ -155,9 +174,14 @@ function Cell({ card }: { readonly card: KpiCard }): JSX.Element {
         <LabelEnd card={card} door={door} />
       </h3>
 
-      {card.body !== undefined ? <div className="relative z-10 mt-2 min-w-0">{card.body}</div> : <Figures card={card} />}
+      {card.body !== undefined ? (
+        <div className="relative z-10 mt-2 min-w-0">{card.body}</div>
+      ) : (
+        <Figures card={card} />
+      )}
     </section>
   );
+  return card.details === undefined ? cell : <WithDetails details={card.details} cell={ref}>{cell}</WithDetails>;
 }
 
 /** The label row's end: a warning, what needs somebody, and the door's arrow. */
@@ -166,7 +190,7 @@ function LabelEnd({ card, door }: { readonly card: KpiCard; readonly door: boole
     <span className="ml-auto flex shrink-0 items-center gap-1.5">
       {card.warning !== undefined && (
         // Above the door's layer: the warning is its own target.
-        <span className="relative z-10 -my-1 flex">
+        <span data-raised="" className="relative z-10 -my-1 flex">
           <WarnTip title={card.warning.title} size="sm" testId={card.warning["data-testid"]}>
             {card.warning.body}
           </WarnTip>
@@ -181,6 +205,47 @@ function LabelEnd({ card, door }: { readonly card: KpiCard; readonly door: boole
         />
       )}
     </span>
+  );
+}
+
+/**
+ * A cell with `details`: the whole cell is the hover card's trigger, so the card
+ * opens from anywhere the door does — pointing at the cell after a short intent
+ * delay, or the door taking the keyboard's focus — and the click stays the
+ * door's. Over a raised control (the warning, the badge) the card stands down,
+ * so two cards never open at once.
+ */
+function WithDetails({ details, cell, children }: { readonly details: KpiDetails; readonly cell: RefObject<HTMLElement | null>; readonly children: JSX.Element }): JSX.Element {
+  const [open, setOpen] = useState(false);
+  const [instant, setInstant] = useState(false);
+  useEffect(() => {
+    const node = cell.current;
+    if (node === null) return;
+    const onOver = (event: Event): void => {
+      if (event.target instanceof Element && event.target.closest("[data-raised]") !== null) setOpen(false);
+    };
+    node.addEventListener("pointerover", onOver);
+    return () => node.removeEventListener("pointerover", onOver);
+  }, [cell]);
+  return (
+    <HoverCard
+      open={open}
+      openDelay={300}
+      closeDelay={120}
+      onOpenChange={(next) => {
+        if (next && (cell.current?.querySelector("[data-raised]:hover") ?? null) !== null) return;
+        // Opened by the keyboard (the door's focus), the drawing arrives at once.
+        if (next) setInstant(lastInputWasKey());
+        setOpen(next);
+      }}
+    >
+      <HoverCardTrigger asChild>
+        {children}
+      </HoverCardTrigger>
+      <HoverCardContent side="bottom" align="end" sideOffset={-8} className="w-[22rem] p-3" data-testid={details["data-testid"]}>
+        {details.render(instant)}
+      </HoverCardContent>
+    </HoverCard>
   );
 }
 
@@ -261,6 +326,7 @@ function Attention({ attention }: { readonly attention: KpiAttention }): JSX.Ele
           type="button"
           {...hover}
           data-testid={attention["data-testid"]}
+          data-raised=""
           aria-label={attention.title}
           className={cn(
             // Above the door's layer: the badge is its own target. Its 20px

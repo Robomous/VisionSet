@@ -36,6 +36,15 @@ function quietly<T>(run: () => T): T {
   }
 }
 
+async function quietlyAsync(run: () => Promise<unknown>): Promise<void> {
+  const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  try {
+    await run();
+  } finally {
+    spy.mockRestore();
+  }
+}
+
 function Boom({ throws }: { readonly throws: unknown }): JSX.Element {
   throw throws;
 }
@@ -130,6 +139,26 @@ describe("what a thrown render becomes", () => {
     failing = false;
     await userEvent.click(screen.getByTestId("error-boundary-retry"));
     expect(document.body.textContent).toContain("recovered");
+  });
+
+  it("offers one way on at a time: Try again, and a reload only once trying again did not help", async () => {
+    function Broken(): JSX.Element {
+      throw new Error("module-level");
+    }
+    quietly(() =>
+      render(
+        <ErrorBoundary>
+          <Broken />
+        </ErrorBoundary>,
+      ),
+    );
+    expect(screen.getByTestId("error-boundary-retry")).toBeTruthy();
+    expect(screen.queryByTestId("error-boundary-reload")).toBeNull();
+
+    await quietlyAsync(() => userEvent.click(screen.getByTestId("error-boundary-retry")));
+    expect(screen.getByTestId("error-boundary-reload")).toBeTruthy();
+    expect(screen.queryByTestId("error-boundary-retry")).toBeNull();
+    expect(document.body.textContent).toContain("Trying again did not help");
   });
 
   it("does NOT catch a rejected promise, which is why the handler exists", async () => {

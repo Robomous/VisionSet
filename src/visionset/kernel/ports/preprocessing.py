@@ -52,6 +52,28 @@ def accepts_draw(driver: PreprocessingDriver) -> bool:
     )
 
 
+def driver_name(driver: PreprocessingDriver) -> str:
+    """What a report calls a driver: its class, qualified by its module."""
+    kind = type(driver)
+    return f"{kind.__module__}.{kind.__qualname__}"
+
+
+def driver_version(driver: PreprocessingDriver) -> str | None:
+    """The driver's optional ``version`` attribute, or ``None`` when it declares none.
+
+    Optional rather than a port member: ``isinstance`` on a runtime-checkable
+    protocol checks every data member, so a required one would stop every
+    existing driver from being discovered.
+    """
+    try:
+        version = getattr(driver, "version", None)
+    except Exception:
+        # A third-party property that raises must not fail an export that
+        # already wrote its files; the report records no version instead.
+        return None
+    return version if isinstance(version, str) else None
+
+
 def driver_for(installed: Mapping[str, PreprocessingDriver], step_kind: str) -> PreprocessingDriver:
     """One driver out of a set already in hand, or say none applies that kind.
 

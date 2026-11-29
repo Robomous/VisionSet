@@ -183,67 +183,112 @@
 }
 
 /*
- * The empty state's drawing: cards with elevation, fanned (`EmptyArt`).
+ * Where a view's empty state stands (`EmptyState place="top"`): one spot on
+ * the screen whatever the view — Overview, Assets, Classes, Projects, Models —
+ * so moving between empty views never shifts the drawing.
  *
- * A card's shadow is three transparent layers — a hairline, a contact shadow
- * and a soft drop — rather than a border, because the edge exists only to lift
- * it. Pure black, and in dark a pure white hairline, for the image-outline
- * reason: a tinted neutral would pick up the surface under it.
+ * The spot is the middle of the screen: a typical state (drawing, headline,
+ * one line, a button: 18.375rem) is centred on `50svh`, and every view takes
+ * the same spot from that one figure, so a state with a second line or no
+ * button grows downward instead of moving its drawing. On a screen too short
+ * for that, the spot rises no higher than the floor — the drawing's place just
+ * under the chrome (`--vs-empty-floor`, where the drawing stands with no room
+ * added).
  *
- * Each card rests at an offset and a tilt from the stage's centre, both scaled
- * by `--vs-empty-spread`; the invitation raises that under the pointer, and
- * because it is a transition the cards turn around wherever they are. The
- * entrance is a keyframe on the card's wrapper, so the two never share an
- * element. Transform and opacity only; all of it off under reduced motion.
+ * The floor is reached from the page's top bar (the project bar, or a list
+ * page's title row) 6.8125rem down, so a view that draws more chrome under
+ * that bar says how much is left (`--vs-empty-offset`): a list page's toolbar
+ * (2.8125rem) leaves 4rem, the Classes band (3rem) leaves 3.8125rem. A section
+ * framed in a card below `lg` takes its frame's 1px top rule off too
+ * (`--vs-empty-frame`). Below `lg` a project's navigation is a tab strip
+ * inside the column, and its sections start 4rem lower than a list page's body
+ * does; a list page leaves that room (`--vs-empty-strip`), and the floor is
+ * 4rem lower. `svh`, not `dvh`: a phone's toolbar showing or hiding must not
+ * move it.
  */
-.vs-empty-tile {
-  position: absolute;
-  box-shadow:
-    0 0 0 1px oklch(0 0 0 / 0.06),
-    0 1px 2px oklch(0 0 0 / 0.05),
-    0 8px 20px -6px oklch(0 0 0 / 0.14);
-  transform: translate(
-      calc(-50% + var(--vs-empty-x, 0px) * var(--vs-empty-spread, 1)),
-      calc(-50% + var(--vs-empty-y, 0px) * var(--vs-empty-spread, 1))
-    )
-    rotate(calc(var(--vs-empty-r, 0deg) * var(--vs-empty-spread, 1)));
-  transition: transform 240ms cubic-bezier(0.23, 1, 0.32, 1);
+.vs-empty-top {
+  --vs-empty-floor: 12.0625rem;
+  padding-top: calc(
+    var(--vs-empty-offset, 6.8125rem) + var(--vs-empty-strip, 0px) - var(--vs-empty-frame, 0px) +
+      max(0px, 50svh - 9.1875rem - var(--vs-empty-floor))
+  );
+  padding-bottom: 4rem;
 }
-.dark .vs-empty-tile {
-  box-shadow:
-    0 0 0 1px oklch(1 0 0 / 0.1),
-    0 8px 20px -6px oklch(0 0 0 / 0.6);
+@media (width < 64rem) {
+  .vs-empty-top {
+    --vs-empty-floor: 16.0625rem;
+  }
 }
-@keyframes vs-empty-rise {
+
+/*
+ * The empty state's words (`EmptyState`): after the drawing, which settles in
+ * piece by piece on its own (`patterns/empty/settle.ts`), the headline, its
+ * line and the action follow in reading order, each gap shorter than the
+ * last. A part says where it starts and how far it travels through
+ * `--vs-empty-at`, `--vs-empty-from` and `--vs-empty-scale`, set on the part
+ * itself — never inherited by children.
+ *
+ * Keyframes with `both`, so a part waiting for its turn holds its first frame
+ * instead of showing its last. Translate, scale and opacity only. In a table
+ * row (one step on the whole) everything arrives together: a no-match row
+ * comes and goes while somebody types. Under reduced motion every part fades
+ * together, without delay or travel.
+ */
+@keyframes vs-empty-in {
   from {
     opacity: 0;
-    transform: translateY(10px) scale(0.96);
+    translate: 0 var(--vs-empty-from, 0px);
+    scale: var(--vs-empty-scale, 1);
+  }
+  /* Opaque before it lands, so a card rising over the window never shows it through. */
+  60% {
+    opacity: 1;
   }
 }
-@keyframes vs-empty-rise-text {
+@keyframes vs-empty-fade {
   from {
     opacity: 0;
-    transform: translateY(6px);
   }
 }
-@media (prefers-reduced-motion: no-preference) {
-  .vs-empty-rise {
-    animation: vs-empty-rise 420ms cubic-bezier(0.23, 1, 0.32, 1) both;
-    animation-delay: calc(var(--vs-empty-i, 0) * 70ms);
-  }
-  .vs-empty-rise-text {
-    animation: vs-empty-rise-text 360ms cubic-bezier(0.23, 1, 0.32, 1) both;
-    animation-delay: calc(var(--vs-empty-i, 0) * 60ms);
-  }
-}
-@media (hover: hover) and (prefers-reduced-motion: no-preference) {
-  .vs-empty:hover {
-    --vs-empty-spread: 1.22;
-  }
+.vs-empty-step {
+  animation: vs-empty-in var(--vs-empty-for, 300ms) cubic-bezier(0.23, 1, 0.32, 1) var(--vs-empty-at, 0ms) both;
 }
 @media (prefers-reduced-motion: reduce) {
-  .vs-empty-tile {
-    transition: none;
+  .vs-empty-step {
+    animation: vs-empty-fade 200ms ease-out both;
+  }
+}
+
+/*
+ * The error pages' canvas (`patterns/error/ViewfinderArt.tsx`): the box's tag,
+ * white on the box's colour for the flow tag's reason; and the short "no" a
+ * look gives when it finds nothing — two names for one shake, so a second look
+ * restarts it without remounting the box. On `transform`, so it adds to the
+ * box's own `translate`. Under reduced motion the tag's words say it alone.
+ */
+.vs-viewfinder-tag {
+  color: white;
+}
+.vs-viewfinder-no-a {
+  animation: vs-viewfinder-no-a 280ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.vs-viewfinder-no-b {
+  animation: vs-viewfinder-no-b 280ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+@keyframes vs-viewfinder-no-a {
+  25% { transform: translateX(-3px); }
+  50% { transform: translateX(3px); }
+  75% { transform: translateX(-1.5px); }
+}
+@keyframes vs-viewfinder-no-b {
+  25% { transform: translateX(-3px); }
+  50% { transform: translateX(3px); }
+  75% { transform: translateX(-1.5px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .vs-viewfinder-no-a,
+  .vs-viewfinder-no-b {
+    animation: none;
   }
 }
 

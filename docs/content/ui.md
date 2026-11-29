@@ -187,7 +187,8 @@ in a pane with no padding and no width cap (`ListPane`), so the table is the pag
 
 1. **A header band**, 48px: the page's icon and name, nothing else.
 2. **A toolbar band** under a hairline: how the list is being looked at - search, filters, the
-   order it is in - and, at its end, the page's one filled action, **New** with a plus (named
+   order it is in, as quiet icons at its right (`DESIGN.md`, *Band tools*) - and, at its end past a
+   hairline, the page's one filled action, **New** with a plus (named
    *New project*, *New model*). It is there even before there is anything to filter, since it is
    how the first one is made.
 3. **The grid**, edge to edge, with no card around it: hairlines between columns as well as rows,
@@ -230,11 +231,13 @@ Status column says no "left" of its own: the column beside it does.
 Activity - is 112px; one holding a few words - Annotated, Status - is 176px; the project's column
 takes the rest. Equal columns read as a rhythm, and one a few pixels off its neighbour reads as a
 mistake. Images, Annotated, Classes, Activity and the
-name sort, from their headers or from **Sorted by** in the toolbar, which says the order the
-list is in and changes it - a key, then ascending or descending; Activity, newest first, is the
-default, and a project the workspace never dated goes last in both directions. A search field in
-the toolbar filters by name or description as you type; when it matches nothing the grid says
-so and offers **Clear search**. The status bar counts the projects (*1 of 2 projects* while a
+name sort, from their headers or from the toolbar's **Sort** icon, whose tooltip says the order
+the list is in and whose menu changes it - a key, then ascending or descending; Activity, newest
+first, is the default, the icon carries a dot while the order is another, and a project the
+workspace never dated goes last in both directions. The toolbar's search - an icon that unfolds
+into a field on a press or ⌘K / Ctrl K - filters by name or description as you type; when it matches nothing the grid gives way to an
+empty state that says so and offers **Clear search**, on the spot where *No projects yet* stands -
+a view's empty states share one place, 4rem under its toolbar. The status bar counts the projects (*1 of 2 projects* while a
 search narrows them), their images and how much of them is left to annotate - the same count the
 rows say, summed - and how many are in review
 - the one stage waiting on a person. The whole
@@ -257,9 +260,10 @@ A project has four sections - Overview, Assets, Classes, Dataset - and they are
 toolbar across the pane, below `lg` a tab strip above the content, one
 component (`ProjectNav`) drawing whichever layout `ProjectShell`'s `matchMedia`
 answer hands it. The bar is the section's header: the tabs with their counts, one line about
-the open section, and the actions that section is about — Add images on Images, Publish on
-Dataset (Classes draws its **New** in its own band; the Overview's Add images and Annotate end its
-batches band) — then the overflow, where Add images sits on Classes and Dataset. The project's identity is the
+the open section, and the actions that section is about — Publish on Dataset (Classes draws its
+**New** in its own band; the Overview's Add images and Annotate end its batches band, and the
+Assets section's Add images ends its band) — then the overflow, where Add images sits on Classes
+and Dataset. The project's identity is the
 open-project tab above the bar, so no eyebrow line sits over the content, and the content
 opens straight on the section. Overview is the default, because a schema
 editor is configuration and renders the same for an empty project and a full one;
@@ -311,7 +315,7 @@ edge to edge (`ProjectShell`'s `bleed`) and exactly the height between the host'
 `lg` the same pane sits in the padded column as a framed panel. The project bar names it; its
 `h1` is for whoever navigates by headings, and nothing above the grid says the same thing twice.
 Removing an image or changing its labels belongs to the batch that holds it. A project with none
-is an invitation to *Add images*, which replaces the pane rather than repeating the bar's
+is an invitation to *Add images*, which replaces the pane rather than repeating the band's
 control, and opens the same dialog.
 
 *Sources, a page at a time.* Every source with images is a section, newest source first, read
@@ -327,10 +331,10 @@ line under the grid rather than hidden.
 batch holds, which the Overview's batch panel links to from the count on its Images property. They are read from
 `GET /batches/{id}/assets` (a hundred at a time, in the batch's own order, the next page as the end
 comes within reach) — the project's listing has no batch filter, so nothing narrows it by hand. The
-band's source menu gives way to a chip, *Batch: drive-01 ×*, whose × lifts the narrowing (written
+band's source line and filter give way to a chip, *Batch: drive-01 ×*, whose × lifts the narrowing (written
 with `replace`) and returns the whole project with the tile size kept. The batch's images are one
 run rather than a section per source: the batch listing carries no per-source count, and a heading
-claiming a source's whole over a partial read would be wrong. No source menu or headings, then; the
+claiming a source's whole over a partial read would be wrong. No source filter or headings, then; the
 image's source is still named in its detail. The status bar says *4 of 61 images* once the batch's
 read has answered, and nothing before; the unsourced
 note is the whole project's and is not shown; density, the selection, the keys and Focus work as
@@ -339,15 +343,19 @@ refusal, with the chip still there to remove. Only a batch the project's own bat
 an id they do not hold - deleted, or another project's - is *Unknown batch*, says it is not on
 record, and fetches nothing.
 
-*The band.* One row over the grid says what it holds. With several sources it is the source
-menu: a button naming the source in use and its count, and beside it that choice's one-line
-description. The menu shows each source with its first image as a cover, its name, a short line
-of what it is, and its count; it groups them under *Videos*, *Sequences* and *Folders* when a
-project has more than one kind. A *sequence* is an `image_sequence` source an import wrote, such as
-one OpenLane segment: it carries its own icon and reads *Sequence · 40 images · …*, its tiles are
-captioned *Image N* like a folder's, because an asset does not carry its position in a sequence.
-With one source the band is that source's name and description. The tile size (three densities)
-sits at the band's right.
+*The band.* One row over the grid says what it holds - *All sources* and how many images from
+how many sources, or the chosen source's name and one-line description - and at its right carries
+its tools as quiet icons (`DESIGN.md`, *Band tools*). With several sources the first is **Filter by
+source**: Source is its one property, so it opens straight on the sources, each with its first
+image as a cover, its name, a short line of what it is and its count, grouped under *Videos*,
+*Sequences* and *Folders* when a project has more than one kind, and searchable once there are
+more than six. A *sequence* is an `image_sequence` source an import wrote, such as one OpenLane
+segment: it carries its own icon and reads *Sequence · 40 images · …*, and its tiles are captioned
+*Image N* like a folder's, because an asset does not carry its position in a sequence. With one source
+the band is that source's name and description and there is nothing to filter. **View options**
+holds the tile size (three densities) and carries a dot while it is not the default. After a
+hairline, **Add images**, a `ghost` icon button named by its tooltip — the same quiet control that
+ends the Overview's batches band.
 
 *Source headings.* With more than one source on the page each section is headed by its icon and
 name, then what the source is, said once — *Video · 48 frames · 854 × 480 · JPEG · one every
@@ -403,9 +411,21 @@ of cells with a hairline between them, and every text starting on the pane's one
 never scrolls; the batch table and the images scroll inside their own cells - with a floor below
 which the page scrolls rather than crushing the table.
 
+**A project with nothing in it has no console yet: its Overview is the way in, as three steps**
+(`screens/firstRun/FirstRunSteps.tsx`). Down a rail, *Add images* is the step you are on;
+*Define classes* can be done any time, so it says both orders work, or, once the project has
+classes, is done, names them and offers to edit them; *Label the first batch* says it opens once a
+batch of images is approved and offers nothing. Every step's way on is a **link** under its
+sentence - *Add images* to the Add images dialog's address (`?add=images`), *Define classes* and
+*Edit classes* to the Classes section - so it opens in a new tab like any link, and a plain click
+is routed in place; the view fills no button. The steps stand alone in one column, with room
+between them (40px, against 4 and 12px inside a step), and the block stands on the empty states'
+spot, its first line on the line every empty view draws its drawing on. Once images are in and classes are not, the console renders with one invitation above
+it, *Define your classes*.
+
 **Four cells** across the top - Assets, Labeled, In dataset, Classes - each with its icon and
 name, its figure, and one context line, with a short meter ahead of it where the figure is a
-share of something; the Classes cell, last, draws its bar of shares instead (below). Three are a door into the section that owns them: the whole cell is the
+share of something; the Classes cell, last, opens a donut of its classes on hover (below). Three are a door into the section that owns them: the whole cell is the
 target (Assets to Images, Classes to Classes, In dataset to Dataset), with an arrow on hover.
 *Labeled* is a plain figure, because the batches that answer it are the table right below.
 **Labeled counts the images a person has decided**, read from batch progress: across every batch
@@ -426,8 +446,9 @@ Dataset's releases where it applies.
 Under the cells, on the same four columns so each vertical hairline continues one above, the
 **Batches table** takes three and a rail takes the fourth. Batches have no section of their own,
 so this table is where they are listed and opened. Its band carries the name and count, then
-the *Auto-label* icon when it applies ([below](#auto-labeling-from-the-overview)), the *All / Open /
-In dataset* lens and a filter; between the band and the table sits the auto-label line while
+its tools as quiet icons (`DESIGN.md`, *Band tools*) - a search by name, which `/` opens from
+anywhere on the page; the **Show** filter, which opens straight on *All / Open / In dataset*; and
+the *Auto-label* icon when it applies ([below](#auto-labeling-from-the-overview)); between the band and the table sits the auto-label line while
 images are waiting for labels. The table has the list pages' icon-and-word column headers, which
 stay on top while it scrolls. Each row is the batch's name
 with its size and schema pin - the size counted in what the batch holds, read off
@@ -528,16 +549,23 @@ project as a whole over the table, as the line or the band's icon described
 [below](#auto-labeling-from-the-overview), and only where some batch declares `pre_label`. A batch
 that declares it also offers **Auto-label** in its row menu and its panel, which opens the same
 dialog over that one batch, titled for it. **Add images** and **Annotate** end the batches band,
-after the filter and a hairline (`patterns/project/BatchesActions.tsx`), at the filter's 28px:
+after the band's tools and a hairline (`patterns/project/BatchesActions.tsx`), at their 28px:
 Add images is a `ghost` icon button named by its tooltip, always on offer and never the urgent thing; Annotate
 is the page's one filled control, drawn only while a batch is open for annotation. A project with
 no images has no band, so its invitation's *Add images* is the filled one.
 
-**The Classes card is the last of the four, and it draws the classes rather than describing
-them**: the class count beside its label, one bar split by each class's share of all annotations,
-and a readout of one class — its share, its annotation count and how many assets show it (*31 on 8
-assets*) — the
-largest until another block is pointed at (`patterns/project/ClassShareBar.tsx`). Shares are of
+**The Classes card is the last of the four, a figure like the others, and its distribution is
+its hover card**: the class count, and on the line under it the largest class's share and the
+annotations they add up to (*98% car · 436 annotations*, or *No annotations yet*). No chart sits
+in the cell. Pointing at its figures — after a short intent delay — or reaching its door from the
+keyboard opens a hover card with the whole distribution (`patterns/project/ClassDonut.tsx`): a
+donut of the five largest classes in their own colours and every class past them folded into one
+grey arc (*+35 more*), so it stays readable from three classes to forty; a legend naming every
+part with its share; the class count in the hole, or the share and name of the part pointed at;
+and under it how concentrated the work is — *4 classes of 10 make 80% of annotations* — or the
+pointed part's figures. The arcs draw from where each starts, 260 ms on the strong ease-out; opened
+from the keyboard the card arrives at once, and under reduced motion it only fades. A click on the
+figures still goes through the door. Shares are of
 annotations only: an asset can show several classes, so per-asset shares overlap and would not
 sum to a whole. When a class falls under the imbalance threshold, the card carries a warning
 glyph whose card is the project's imbalance note ([`DESIGN.md`](../../DESIGN.md#warnings)); the

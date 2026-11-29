@@ -70,7 +70,8 @@ export interface DatasetScreenProps {
 const FIT = "lg:h-[calc(100dvh-var(--page-inset-top,0px)-var(--page-inset-bottom,0px)-3rem)] lg:min-h-[30rem]";
 
 /** Below `lg` the project bar becomes a strip over a padded column, so the sheet is framed instead of running edge to edge. */
-const FRAMED_BELOW_LG = "max-lg:overflow-hidden max-lg:rounded-lg max-lg:border max-lg:border-border/70";
+// The frame's top rule is 1px of the empty state's distance to its spot (`.vs-empty-top`).
+const FRAMED_BELOW_LG = "max-lg:overflow-hidden max-lg:rounded-lg max-lg:border max-lg:border-border/70 max-lg:[--vs-empty-frame:1px]";
 
 /**
  * The work row on the KPI row's four columns from `xl`, a 1px gap over the

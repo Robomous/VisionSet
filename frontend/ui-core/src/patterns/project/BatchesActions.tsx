@@ -37,11 +37,13 @@ import {
 } from "@robomous/ui-core";
 
 import { formatCount } from "../../lib/format";
+import { BAND_PRESS } from "../BandTools";
 import { IconActionTip } from "../IconAction";
 import { quietUnlessVisible } from "../iconFocus";
 import { destinationOf, type AnnotateTarget } from "../projectSections";
 
-const PRESS = "transition-[background-color,scale] duration-100 ease-out active:scale-[0.96] motion-reduce:transition-none";
+/** The band's press: the same scale as its tools, and hover changes at once. */
+const PRESS = BAND_PRESS;
 
 export interface BatchesAnnotate {
   /** The batches open for annotation, newest first. Empty: no Annotate. */

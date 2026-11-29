@@ -37,6 +37,10 @@ seed helpers, never from a driver's own random source.
 | `step_kinds: frozenset[str]` | Which step kinds this driver applies - `{"resize"}`, `{"augment"}`, or both |
 | `apply(step, image, *, seed, variant, draw=None) -> bytes` | One image's bytes through one step, in the source's encoding |
 
+A driver may also declare `version: str`. It is not a port member, so a driver without one is
+still discovered; when present, the export report records it beside the driver's class name, and
+a replay of the report reads a different value as a different environment.
+
 `step` is a `ResizeStep` or an `AugmentStep`, the kernel's own models, and a driver reads the
 step's fields for what to do: `strategy`, `width`, `height` and `pad_value` for a resize;
 `op` and `amount` for an augmentation. `image` is the source bytes as the content store holds
@@ -111,8 +115,8 @@ its output learns it from the bytes, so say what it is in the driver's docstring
 
 Byte stability is promised within one environment only. The report records `pillow_version`
 because the pixels a resize or an enhancement produces depend on the codec and resampling code
-that produced them; a driver that used a different library would make that field describe the
-wrong thing, which is a limit of the report's shape in this release rather than of the driver.
+that produced them, and records each driver's class and `version`, so a driver that used a
+different library can say so through its own version.
 
 ## The smallest driver that works
 

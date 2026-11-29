@@ -133,9 +133,12 @@ the model's card, which is words, keeps `InfoTip`.
 
 ### Drawings
 
-A drawing explains a behaviour; it is never a preview of the person's own data. VisionSet draws
-in one vocabulary, the empty states' (`patterns/EmptyArt.tsx`), and the recipe's drawings
-(`screens/dataset/recipe/art.tsx`) follow it:
+A drawing explains a behaviour; it is never a preview of the person's own data. The recipe's
+drawings (`screens/dataset/recipe/art.tsx`) and the annotator's views follow these rules; the
+empty states draw a window and a front card of their own (`patterns/EmptyArt.tsx`, see `EmptyState`
+in `docs/content/ui/product-principles.md`), and the error pages, of the same family, a street in
+greys under a bounding box in the empty states' coral (`patterns/error/ViewfinderArt.tsx`, see
+`ErrorPage` there):
 
 | Rule | Why |
 | --- | --- |
@@ -215,6 +218,32 @@ at a time (the Assets section) does not. It comes in two forms, by what the tabl
   the rows add up to (*13 images · 11 to annotate*, *3 ready*), over every row the filter leaves and
   not only the page on screen.
 
+### Band tools
+
+**A band that shapes a view — the Assets band, the Overview's Batches band, the Models and
+Projects toolbars — carries its tools as one row of quiet icons, then a hairline, then its
+action.** The pieces are `patterns/BandTools.tsx`; a band offers only the tools it has, always in
+this order.
+
+```text
+… Batches  2 of 6 ──────────────────────── [⌕] [≡¹] [✦] │ [▣+] [✎ Annotate ▾] ┐
+… Models ─────────────────────────────────────── [⌕] [≡] │ [+ New] ┐
+                                    ┌ ⌕ Filter by…            ┐
+                                    │ ▢ Origin  Hugging Face › │   the properties, then
+                                    │ ✦ Ability              › │   one property's values
+                                    │ ✕ Clear                  │
+```
+
+| Rule | Why |
+| --- | --- |
+| **Each tool is `ToolIcon`: a 28px `ghost` square, 14px icon at a 1.75 stroke, `text-muted-foreground`, named by its tooltip**, and in the foreground ink while hovered, open, or carrying something applied. The row is `gap-0.5`; a `BandAction` puts a 16px hairline before the band's action. | Tools are looked past until needed; what is applied, and the action, are what the eye should find. |
+| **Search, Filter, Sort, View options — in that order.** Search is `BandSearch`; Filter is `BandFilter`; Sort is `SortMenu` (a key, then which way; the tooltip says the order in force); View options is `ViewPopover` (the Assets tile size). | One order everywhere, so a tool is found where it was last time. |
+| **What applies is said on the icon.** Filter carries a count of the filters applied (`bg-primary`, 9px tabular figures); Sort and View carry a dot while they have left their default. Count and dot grow in from `scale-75` and nothing, 150 ms on the strong ease-out (Tailwind's `starting:`); a count changing to another does not move. | The list's shape is readable without opening anything; the arrival says "something now applies", and a change of number does not need saying twice. |
+| **Filter is a searchable menu in two steps** (`Command`): the properties the list can be filtered on, each with its column's icon and, once chosen, its value, then — in the same popover — one property's values, *All* first, the chosen one checked. A choice returns to the properties, so several combine; ← or Backspace, while nothing is typed, goes back. With one property (Show, Source) the popover opens on its values and closes on a choice. A value list searches only past six values. **Clear** ends the menu while anything applies. A step reached by a press slides 4px in from the side it was reached from and fades, 150 ms; the first step rides the popover's own entrance, and a step reached by a key does not move. | The product's reference: pick what to filter on, then by what. A search over three values is noise. |
+| **Search morphs out of its icon, and back into it.** One shape changes (`unfold` in `lib/motion.ts`): the field is laid out at once and its clip opens from the icon's footprint, rounded like its corners; a sliver drawing its left border rides the clip's moving side, so the shape is bordered all round as it grows; its border and fill arrive from the icon's own (none, or the hover wash); the magnifier travels from the icon's place to the field's start; the words fade in only past 55% of the time, once the magnifier has all but landed. 220 ms on the strong ease-out; left empty, it folds back the same way in 180 ms, words gone first in 100 ms, and keeps its width until it has landed — the icon then takes its place on the very pixels the fold ended on. It sits first among right-aligned tools, so it grows into the band's free space and nothing beside it moves. A query keeps it open. Either direction turns around where it is (`reverse`): leaving mid-unfold plays it back, and the field taking the focus mid-fold keeps it open. While it morphs the field's own transitions and focus ring are held back (`data-morphing`); landing, the ring fades in once. | One control changing shape, not two swapping; clip-path, transform, opacity and colour only, so layout never animates and the band never shifts. |
+| **From the keyboard nothing moves.** `/` (Batches) or ⌘K / Ctrl K (Projects) opens the field at once and focuses it, ring and all, with no transition; Escape on an empty field puts it away at once. Neither fires while somebody types in a field or a dialog or menu is open. | What a key does is done a hundred times a day. |
+| **Hover is instant; a press scales to 0.96 in 100 ms** (`BAND_PRESS`, which also takes back the button primitive's 1px press shift; the band's own actions — Auto-label, Add images, Annotate — share it), none under `motion-reduce`. Under reduced motion the search only fades — out, then the icon fades back in — the steps only fade, and count and dot only fade in. | Restraint where the pointer sweeps; feedback where it acts. |
+
 ### A walk in a dialog
 
 **Work that takes several decisions in a fixed order, and ends in something the person then acts
@@ -249,17 +278,17 @@ there is something to do.** The one so far is the Overview's auto-label offer
 has labeled sit in batches that declare `pre_label`.
 
 ```text
-┌ ▢ Batches  3 ───────────────────────────────── [▣ All Open In dataset] [⌕ Filter /] ┐
+┌ ▢ Batches  3 ─────────────────────────────────────────────────────────── [⌕] [≡] ┐
 │ ⧉ 233 images have no labels yet. A model can draft them…   [✦ Auto-label them]  ✕  │  h-11, muted/40
 ├ Name ─────────── State ──────── Labeled ──────── Jobs ──────────────────────────────┤
           Not now ↓   the wand travels into the band and becomes the icon
-┌ ▢ Batches  3 ─────────────────────────────── [✦] [▣ All Open In dataset] [⌕ Filter /] ┐
+┌ ▢ Batches  3 ─────────────────────────────────────────────────────── [⌕] [≡] [✦] ┐
 ```
 
 | Rule | Why |
 | --- | --- |
 | **The line is `h-11 border-b bg-muted/40`, the page's inset, `text-sm`**: a boxed icon (`size-6 rounded-md bg-background shadow-xs ring-1 ring-foreground/10`), the count in `font-medium tabular-nums` and the rest muted, then an outline button that names the verb and its object (*Auto-label them*) and a ghost ✕ named *Not now*. | One sentence a person reads without stopping, and one press to act on it. |
-| **It is there only while there is work.** Nothing waiting, no line. Where the action is declared but nothing is waiting, the band keeps a quiet outline icon button for it. Where nothing declares it, neither. | An offer that is always there is furniture; legality is the wire's (`ui-capabilities`). |
+| **It is there only while there is work.** Nothing waiting, no line. Where the action is declared but nothing is waiting, the band keeps a quiet icon for it, one of its tools (*Band tools*). Where nothing declares it, neither. | An offer that is always there is furniture; legality is the wire's (`ui-capabilities`). |
 | **Put away, it goes into the band, and is remembered against its number.** *Not now* is kept per project (`data/prefs`) with the count it was said to; the line returns only when more is waiting than that. | Dismissing is "not these", not "never": new work earns a new offer, the same work does not. |
 | **It arrives and leaves; it is never animated in on load.** It stays mounted and opens by its grid row (`0fr` → `1fr`) with its words fading in and rising 4px, 220 ms on the strong ease-out; it closes the same way in 180 ms, and the table follows its height. CSS transitions, so a change mid-way turns around where it is. A page that loads with the line already there just shows it. | Motion says something changed; on load nothing did. |
 | **Put away, it morphs.** The wand on the line's button flies — a FLIP on the Web Animations API (`lib/motion.ts`: `flipFirst` before the change, `flipPlay` after it) — onto the band's icon, 260 ms on `cubic-bezier(0.32, 0.72, 0, 1)`, fully drawn the whole way. The button's surface, its words gone in the first 100 ms, shrinks into the icon's box and blurs out (`blur(2px)`) while the icon's own surface fades in there; the line closes under it. The icon itself never moves, so pressing it mid-flight lands. Cancelled when the line comes back or the page goes. | The person sees where the offer went, so the icon is not a mystery later. |
@@ -483,9 +512,15 @@ to transparent, so the surround is the token in either theme, not a dark viewpor
 ## Where the brand is
 
 Robomous coral is identity: the VisionSet logo — drawn once, in `frontend/app/src/shell/Brand.tsx`,
-as the icon on the rail and as the full logo on the sign-in screen — its styleguide swatch, and
+as the icon on the rail and as the full logo on the sign-in screen — its styleguide swatch,
 Robomous's own mark where a model's weights come from the Robomous registry
-(`frontend/ui-core/src/screens/OriginLogo.tsx`, on the Models page). Three sites,
+(`frontend/ui-core/src/screens/OriginLogo.tsx`, on the Models page), and the empty states'
+drawings (`frontend/ui-core/src/patterns/EmptyArt.tsx`), where it picks out the one element of a
+motif that the empty space is for — a mark in a decorative drawing, hidden from assistive
+technology, never a control, a surface behind text, or a status. The drawings read it once, as
+variables on their root (`--vs-empty-accent` and its washes, mixed from `--brand`), and nothing
+outside them uses those; the error pages' canvas, the one other drawing of the family, takes them
+through `EmptyArt.tsx`'s `AccentScope`, so the brand is still read in that file alone. Four sites,
 enumerated in `tests/scripts/design_tokens.test.mjs` (the package exposes no `bg-brand`, so a site
 paints with `var(--brand)`). A functional control reaching for `brand`
 is a semantic-colour violation however many other sites already use it correctly, and the gate
@@ -497,7 +532,7 @@ and this section move together or not at all.
 | --- | --- |
 | `frontend/ui-core/src/tokens.test.ts` | The extension stylesheet and token module agree declaration for declaration; no extension shadows a foundation name |
 | `frontend/{ui-core,app}/eslint.config.js` | No colour inside a class string (`bg-[#fff]`, `ring-[var(--x)]`); the package closes Tailwind's default palette, so a named one produces no CSS |
-| `tests/scripts/design_tokens.test.mjs` | `brand` confined to its three identity sites; one icon library; no `tailwind.config.js` |
+| `tests/scripts/design_tokens.test.mjs` | `brand` confined to its four sites; one icon library; no `tailwind.config.js` |
 | `frontend/ui-core/src/screens/preprocessing.test.tsx` | Each fit's card draws its own fit, decoratively; the preview's stage, drawn while there is no picture, draws the chosen fit and the one pointed at, and is hidden from assistive technology; each augmentation's illustrated card opens beside its label, says it in words, and one Escape closes only it; the amount opens inside its row. The recipe's info buttons open on hover and say the current choice; the model list shows names alone, opens a card on the highlighted option, and one Escape closes both. Where an info button sits on other screens is held by review, not a gate |
 | `frontend/ui-core/src/screens/dataset.test.tsx`, `preprocessing.test.tsx` | The working copy reads as four KPIs with their warnings named and described; a release's export is a panel of its facts — open, last, holding the model, the recipe and the button — and Publish is the project bar's on the working copy only; a folded section's heading says its answer and its fields stay mounted but inert; the export's answer is the job's state, open or folded, and the job keeps going while the section is folded; verify and download failures are sentences, and a stale report leaves; the recipe is a select with the "+" that writes one, the chosen one's Edit recipe and Delete are behind its "⋯", its writer opens as a single modal, and a delete asks first and falls back to no recipe. How a heading, a field's icon and its action are laid out is held by review |
 | `frontend/ui-core/src/screens/ingest.test.tsx`, `videoImport.test.tsx` | Add images walks one step at a time on its track — a reached step behind the one shown walks back, nothing walks back past a launched run; a selection is one card headed by its count, size and ✕; approving the batch is the last step's own content, never a dialog over it; closing keeps a run in flight and reopens on it, and a settled walk starts over |

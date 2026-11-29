@@ -170,7 +170,18 @@ describe("the gate", () => {
     expect(onOpenGallery).toHaveBeenCalledWith(PROJECT, BATCH);
   });
 
-  it("says its piece without waiting for the walk that resolves the button", () => {
+  it("makes the way back a link to the batch's address where the host spells one", async () => {
+    stubMatchMedia(false);
+    const onOpenGallery = vi.fn();
+    renderWithData(<AnnotationPage jobId={JOB} onOpenGallery={onOpenGallery} batchHref={(project, batch) => `/projects/${project}/overview?batch=${batch}`} />);
+
+    const back = await screen.findByRole("link", { name: "Back to the batch" });
+    expect(back.getAttribute("href")).toBe(`/projects/${PROJECT}/overview?batch=${BATCH}`);
+    await userEvent.click(back);
+    expect(onOpenGallery).toHaveBeenCalledWith(PROJECT, BATCH);
+  });
+
+  it("says its piece without waiting for the walk that resolves the way back", () => {
     stubMatchMedia(false);
     renderWithData(<AnnotationPage jobId={JOB} />);
 

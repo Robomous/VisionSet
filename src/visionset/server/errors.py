@@ -81,6 +81,8 @@ from visionset.kernel import (
     ExportDestinationNotEmpty,
     ExportDestinationRefused,
     ExportFormatNotFound,
+    ExportReportUnreadable,
+    ExportReportVersionUnsupported,
     ExportSourceUnreadable,
     ExportTargetConflict,
     ExportTargetNotFound,
@@ -394,6 +396,9 @@ _HTTP: Final[dict[type[VisionSetError], _Http]] = {
     # the point: it names the asset, and the remedy is `GET /releases/{id}/verify`
     # followed by restoring the blob.
     ExportSourceUnreadable: _Http(409),
+    # No route reads a report today; a caller-supplied document is the request.
+    ExportReportUnreadable: _Http(422),
+    ExportReportVersionUnsupported: _Http(422),
     # A route never names the directory; the export job writes under the
     # workspace's own `exports/`, so these reach a client only as a failed job.
     ExportDestinationNotEmpty: _Http(409),

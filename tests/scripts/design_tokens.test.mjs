@@ -33,7 +33,9 @@ const GENERATED = /^frontend\/ui-core\/src\/generated\//;
  * component that renders the *value* rather than reaching for it as a colour —
  * and Robomous's own mark, where a model's weights come from the Robomous
  * registry (`OriginLogo`): the company's identity, drawn as a provenance logo
- * the way the hub's is drawn in its own colours.
+ * the way the hub's is drawn in its own colours. And the empty states'
+ * drawings (`EmptyArt`), which read it once as their accent variables — the
+ * one element of a decorative motif the empty space is for, never a control.
  * Paths, not a count, so a failure names what moved rather than reporting a
  * number drifting. Sorted so the assertion is stable against `git ls-files`
  * ordering.
@@ -42,10 +44,11 @@ const BRAND_VARIABLE = /var\(--brand\)/;
 const BRAND_SITES = [
   "frontend/app/src/shell/Brand.tsx",
   "frontend/app/src/styleguide/Styleguide.tsx",
+  "frontend/ui-core/src/patterns/EmptyArt.tsx",
   "frontend/ui-core/src/screens/OriginLogo.tsx",
 ];
 
-test("the brand colour paints identity only — the VisionSet logo, its styleguide swatch and the Robomous mark", () => {
+test("the brand colour paints identity only — the VisionSet logo, its styleguide swatch, the Robomous mark and the empty states' accent", () => {
   const tracked = trackedFiles(["frontend"]).filter(
     (name) => SOURCE.test(name) && !GENERATED.test(name),
   );

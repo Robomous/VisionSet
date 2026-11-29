@@ -2,10 +2,9 @@
  * The recipe's drawings: what a fit and an augmentation do to an image, and
  * where the variants go.
  *
- * One vocabulary, the empty states' (`EmptyArt`): a photograph is two hills
- * and a sun in the surface's own greys, and the one thing in colour is the
- * annotation box, in `info`, because what a person decides here is what
- * happens to their labels. Nothing drawn is their data — a drawing is a
+ * A photograph is two hills and a sun in the surface's own greys, and the one
+ * thing in colour is the annotation box, in `info`, because what a person
+ * decides here is what happens to their labels. Nothing drawn is their data — a drawing is a
  * diagram of the behaviour, the same for every dataset.
  *
  * Every change is a transform or an opacity on a group that is always there
