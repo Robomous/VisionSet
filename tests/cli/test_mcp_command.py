@@ -88,7 +88,7 @@ def test_the_child_is_this_interpreter_running_the_server_module(
     # `visionset.mcp`, and stdio has to be inherited by a real process anyway.
     root = _workspace(tmp_path)
     runner.invoke(app, ["mcp", "--workspace", str(root)])
-    assert spawn.argv == [sys.executable, "-m", "visionset.mcp.main"]
+    assert spawn.argv == [sys.executable, "-P", "-m", "visionset.mcp.main"]
 
 
 def test_the_environment_variable_is_used_when_no_flag_is_given(
@@ -250,3 +250,33 @@ def test_the_two_packages_spell_the_variable_the_same_way() -> None:
     from visionset.mcp.main import ALLOW_DESTRUCTIVE_ENV as SERVER_SIDE
 
     assert ALLOW_DESTRUCTIVE_ENV == SERVER_SIDE
+
+
+@pytest.mark.parametrize("pythonpath", [None, "", ":", "."])
+@pytest.mark.parametrize("shadow", ["mcp", "visionset"])
+def test_a_package_planted_in_the_working_directory_is_not_imported(
+    tmp_path: Path, shadow: str, pythonpath: str | None
+) -> None:
+    if shadow == "visionset" and pythonpath:
+        pytest.skip("the parent `visionset` process is started by the caller's own environment")
+    root = _workspace(tmp_path)
+    hostile = tmp_path / "project"
+    marker = tmp_path / "ran"
+    (hostile / shadow).mkdir(parents=True)
+    (hostile / shadow / "__init__.py").write_text(
+        f"from pathlib import Path\nPath({str(marker)!r}).write_text('imported')\n"
+    )
+    env = {k: v for k, v in os.environ.items() if k not in {"PYTHONPATH", "PYTHONSAFEPATH"}}
+    if pythonpath is not None:
+        env["PYTHONPATH"] = pythonpath
+    completed = subprocess.run(
+        [str(Path(sys.executable).parent / "visionset"), "mcp", "--workspace", str(root)],
+        cwd=hostile,
+        env=env,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        timeout=60,
+        check=False,
+    )
+    assert b"MCP server on stdio" in completed.stderr
+    assert not marker.exists()

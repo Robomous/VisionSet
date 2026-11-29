@@ -735,6 +735,11 @@ The subprocess inherits stdin and stdout, because those two streams *are* the tr
 also why this is the one command that prints **nothing at all** on stdout: a stray line would
 corrupt the JSON-RPC stream before the first message.
 
+The subprocess runs with `-P`, so the working directory is not on its import path. A client starts the server in a
+project, which is not trusted input, and a `mcp/` or `visionset/` directory there would otherwise be imported in place of
+the installed package. Empty and relative `PYTHONPATH` entries, which also mean the working directory, are dropped
+from the child's environment.
+
 ## Surface differences
 
 Use the comparison below to find which surface offers an operation.

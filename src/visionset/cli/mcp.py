@@ -62,6 +62,15 @@ neither package may — and asserts the two spellings agree.
 """
 
 
+def _drop_cwd_relative_pythonpath_entries() -> None:
+    entries = os.environ.get("PYTHONPATH", "").split(os.pathsep)
+    kept = [entry for entry in entries if entry and os.path.isabs(entry)]
+    if kept:
+        os.environ["PYTHONPATH"] = os.pathsep.join(kept)
+    else:
+        os.environ.pop("PYTHONPATH", None)
+
+
 def mcp(
     workspace: WorkspaceOption = None,
     allow_destructive: Annotated[
@@ -103,7 +112,12 @@ def mcp(
     # `sys.executable`, not "python": a workspace's virtual environment is
     # frequently not what `python` resolves to on PATH, and the child has to be
     # the interpreter this command is already running under or it will not find
-    # `visionset` at all.
-    completed = subprocess.run([sys.executable, "-m", SERVER_MODULE], check=False)  # noqa: S603
+    # `visionset` at all. `-P` keeps the working directory off the import path:
+    # `-m` would otherwise put it first, and a client starts this in a project that
+    # is not trusted, so a `mcp/` or `visionset/` directory there would run in the server.
+    # `-P` does not cover `PYTHONPATH`, where an empty or relative entry also means
+    # the working directory, so those entries are dropped first.
+    _drop_cwd_relative_pythonpath_entries()
+    completed = subprocess.run([sys.executable, "-P", "-m", SERVER_MODULE], check=False)  # noqa: S603
     if completed.returncode:
         raise typer.Exit(code=completed.returncode)
