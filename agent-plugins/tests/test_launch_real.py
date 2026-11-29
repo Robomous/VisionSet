@@ -99,6 +99,54 @@ def kill_tagged(tag: str) -> None:
             os.kill(pid, signal.SIGKILL)
 
 
+def repository_site_packages() -> Path:
+    """The synced repository environment the offline wheels come from, or a skip."""
+    if shutil.which("uv") is None or not REPO_PYTHON.is_file():
+        raise unittest.SkipTest("needs uv and a synced repository environment")
+    site = next((_support.REPO / ".venv" / "lib").glob("python3*/site-packages"), None)
+    if site is None:
+        raise unittest.SkipTest("no site-packages in the repository environment")
+    return site
+
+
+def offline_runtime_env(root: Path, site: Path) -> dict[str, str]:
+    """Build this checkout's wheel beside its locked dependencies, for an offline bootstrap.
+
+    The environment returned gives the launcher a private home and data root under `root` and
+    points pip at the wheel directory with the index switched off.
+    """
+    uv = shutil.which("uv")
+    assert uv is not None
+    wheels = root / "wheels"
+    env = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"}
+    build = [uv, "build", "--wheel", "--out-dir", str(wheels), str(_support.REPO)]
+    subprocess.run(build, env=env, capture_output=True, check=True, timeout=300)
+    exported = subprocess.run(
+        [uv, "export", "--frozen", "--no-dev", "--no-hashes", "--no-emit-project"],
+        env=env,
+        cwd=_support.REPO,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=120,
+    ).stdout
+    names = {
+        _normal(match.group(1))
+        for match in re.finditer(r"^([A-Za-z0-9][A-Za-z0-9._-]*)==", exported, re.M)
+    }
+    repack_installed(site, names, wheels)
+    home = root / "home"
+    home.mkdir()
+    return {
+        "HOME": str(home),
+        "PATH": "/usr/bin:/bin",
+        "LANG": "C.UTF-8",
+        DATA_ENV: str(root / "plugin data"),
+        "PIP_NO_INDEX": "1",
+        "PIP_FIND_LINKS": str(wheels),
+    }
+
+
 class Session:
     """The launcher with piped stdio, read on threads so a full pipe never stalls it."""
 
@@ -226,42 +274,10 @@ class RealServerTest(TaggedTestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        uv = shutil.which("uv")
-        if uv is None or not REPO_PYTHON.is_file():
-            raise unittest.SkipTest("needs uv and a synced repository environment")
-        site = next((_support.REPO / ".venv" / "lib").glob("python3*/site-packages"), None)
-        if site is None:
-            raise unittest.SkipTest("no site-packages in the repository environment")
+        site = repository_site_packages()
         cls._scratch = tempfile.TemporaryDirectory()
         cls.root = Path(cls._scratch.name).resolve()
-        wheels = cls.root / "wheels"
-        env = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"}
-        build = [uv, "build", "--wheel", "--out-dir", str(wheels), str(_support.REPO)]
-        subprocess.run(build, env=env, capture_output=True, check=True, timeout=300)
-        exported = subprocess.run(
-            [uv, "export", "--frozen", "--no-dev", "--no-hashes", "--no-emit-project"],
-            env=env,
-            cwd=_support.REPO,
-            capture_output=True,
-            text=True,
-            check=True,
-            timeout=120,
-        ).stdout
-        names = {
-            _normal(match.group(1))
-            for match in re.finditer(r"^([A-Za-z0-9][A-Za-z0-9._-]*)==", exported, re.M)
-        }
-        repack_installed(site, names, wheels)
-        home = cls.root / "home"
-        home.mkdir()
-        cls.base_env = {
-            "HOME": str(home),
-            "PATH": "/usr/bin:/bin",
-            "LANG": "C.UTF-8",
-            DATA_ENV: str(cls.root / "plugin data"),
-            "PIP_NO_INDEX": "1",
-            "PIP_FIND_LINKS": str(wheels),
-        }
+        cls.base_env = offline_runtime_env(cls.root, site)
         for name, project in (("ws1", "alpha"), ("ws2", "beta"), ("ws3", "gamma")):
             workspace = cls.root / name
             cls.cli("init", str(workspace))

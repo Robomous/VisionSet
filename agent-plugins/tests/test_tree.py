@@ -51,7 +51,13 @@ EXPECTED = (
     "agent-plugins/packages/visionset/runtime/bootstrap.py",
     "agent-plugins/packages/visionset/runtime/launch.py",
     "agent-plugins/packages/visionset/runtime/launcher.py",
-    "agent-plugins/packages/visionset/skills",
+    "agent-plugins/packages/visionset/skills/annotate/SKILL.md",
+    "agent-plugins/packages/visionset/skills/explore/SKILL.md",
+    "agent-plugins/packages/visionset/skills/export/SKILL.md",
+    "agent-plugins/packages/visionset/skills/ingest/SKILL.md",
+    "agent-plugins/packages/visionset/skills/release/SKILL.md",
+    "agent-plugins/packages/visionset/skills/setup/SKILL.md",
+    "agent-plugins/packages/visionset/skills/setup/references/runtime-errors.md",
     "agent-plugins/schemas/claude-plugin.schema.json",
     "agent-plugins/schemas/codex-plugin.schema.json",
     "agent-plugins/schemas/claude-mcp.schema.json",
@@ -60,6 +66,7 @@ EXPECTED = (
     "agent-plugins/tools/bundle.py",
     "agent-plugins/tools/render_manifests.py",
     "agent-plugins/tools/validate_manifests.py",
+    "agent-plugins/tools/validate_skills.py",
 )
 
 

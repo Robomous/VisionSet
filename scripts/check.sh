@@ -226,6 +226,7 @@ run_agent_plugins() {
   step "agent-plugins contract tests (Python 3.11, stdlib only)" agent_plugins_tests
   step "agent-plugins manifests current" floor_python agent-plugins/tools/render_manifests.py --check
   step "agent-plugins manifests valid" floor_python agent-plugins/tools/validate_manifests.py
+  step "agent-plugins skills valid" floor_python agent-plugins/tools/validate_skills.py
   step "agent-plugins ruff (lint)" uv run ruff check agent-plugins
   step "agent-plugins ruff (format)" uv run ruff format --check agent-plugins
   step "agent-plugins mypy (strict)" uv run mypy --strict \
