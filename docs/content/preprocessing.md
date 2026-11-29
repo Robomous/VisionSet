@@ -415,6 +415,22 @@ machines with different Pillow builds can write different bytes for the same var
 records `pillow_version` for exactly this reason, and a digest in the report's `mapping` is a
 fact about one run rather than a promise about the next.
 
+**A report can be replayed.** `replay_export_report(report, environment)` in the kernel re-derives
+every plan the report records with `sample_plan`, from the report's own spec, and compares it
+with the recorded one. A plan depends on the spec, the source hash and `k` alone, so a plan that
+differs is a `mismatch` wherever the replay runs, and so is a `recipe_hash` the spec does not
+produce or a variant outside `1..variants_per_asset`. The plans must also name every variant row
+of `mapping` exactly once: a plan missing, repeated, or naming a file the export did not write is
+a `mismatch`, listed in `missing_plans`, `duplicate_plans` or `unexpected_plans`. That includes an
+empty `plans` beside variant rows in a version-2 report, which contradicts itself rather than
+recording nothing; a recipe that wrote no variants replays as `match` with nothing checked. The codec and the drivers decide the bytes,
+never the plan: when every plan matches but `pillow_version` or a driver's name or version
+differs from the environment the replay runs in (`export_environment(drivers)`), the outcome is
+`environment_differs`, with each difference listed, not a mismatch. Otherwise it is `match`. A
+version-1 report, or one without a recipe, records no plans, and its outcome is `unrecorded`.
+A replay checks plans, not bytes: to compare the bytes, export again in the same environment and
+compare `mapping`.
+
 ## The train fold, and nothing else
 
 Augmented variants are generated **for the train fold only**: a model must never validate on a
@@ -466,14 +482,51 @@ lossy augmentation - `rotate` - cut away and cut down, over every variant writte
     "dropped_annotations": 0,
     "clipped_annotations": 0,
     "augment_dropped_annotations": 0,
-    "augment_clipped_annotations": 0
-  }
+    "augment_clipped_annotations": 0,
+    "plans": [
+      { "content_hash": "<hash>", "variant": 1, "draws": [ { "op": "hflip", "version": 1 } ] }
+    ],
+    "sources": [ { "content_hash": "<hash>", "asset_ids": [ "…" ] } ],
+    "drivers": [
+      { "step_kind": "augment", "name": "visionset.preprocessing.pillow.PillowAugmentDriver", "version": "…" },
+      { "step_kind": "resize", "name": "visionset.preprocessing.pillow.PillowResizeDriver", "version": "…" }
+    ],
+    "steps": [
+      { "index": 0, "kind": "resize", "name": "resize", "version": null, "applied": 2, "skipped": [] },
+      { "index": 1, "kind": "augment", "name": "hflip", "version": 1, "applied": 1,
+        "skipped": [ { "reason": "base_image", "images": 1 } ] }
+    ]
+  },
+  "report_version": 2
 }
 ```
 
 Every row of `mapping` traces a written image to the manifest asset it came from; a plugin that
 names its images after the key it read them under is matched by name, and one that names them
 its own way is matched by digest.
+
+The report carries `report_version`, at its root beside the compatibility document. A report
+without the key is version 1 and holds only the fields above. Version 2 adds four more lists to
+`preprocessing`, each recorded from what the export's own transform ran, not worked out again
+afterwards:
+
+| Field | What it records |
+| --- | --- |
+| `plans` | The plan each written variant was transformed by: its `content_hash`, `variant` and one draw per augmentation step, in recipe order. The recipe hash is the report's own `recipe_hash`, so a plan does not repeat it. Ordered by source hash, then numerically by variant. |
+| `sources` | Each source hash the written images were read from, with the `asset_ids` of the manifest assets that hold those bytes. Ids only: an asset's `uri` is never recorded. |
+| `drivers` | The driver that applied each step kind: its class qualified by module, and its `version` when the driver declares one. The built-in drivers declare the distribution's version. |
+| `steps` | Per recipe step, in order: `index`, `kind`, `name`, `version` (augmentations only), how many written images it was `applied` to, and how many it `skipped`, by `reason`. Today the one reason is `base_image`: an augmentation runs over variants `1..n` only. |
+
+`read_export_report` in the kernel reads a report of either version into one typed value, with
+the version-2 fields empty for a version-1 report. A report naming a `report_version` newer than
+the build reads is refused with `EXPORT_REPORT_VERSION_UNSUPPORTED`, carrying `report_version` and
+`supported_version` in its detail; a document that is not a report is refused with
+`EXPORT_REPORT_UNREADABLE`, whose message names how many problems were found and where the first
+is, never the offending value. No surface reads a report yet, so both are kernel refusals only.
+
+The CLI's `--json` and MCP's `export_release` result carry `sources`, `drivers` and `steps` as
+written, but in place of `plans` only `plan_count`: a plan per variant is the largest part of the
+report, and the full list is in the file the export wrote.
 
 ## Previewing a recipe
 

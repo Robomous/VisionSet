@@ -852,6 +852,35 @@ class ExportFileMapping(TypedDict):
 
 
 @closed
+class ExportSource(TypedDict):
+    content_hash: str
+    asset_ids: list[str]
+
+
+@closed
+class ExportDriver(TypedDict):
+    step_kind: str
+    name: str
+    version: str | None
+
+
+@closed
+class ExportStepSkip(TypedDict):
+    reason: str
+    images: int
+
+
+@closed
+class ExportStepOutcome(TypedDict):
+    index: int
+    kind: str
+    name: str
+    version: int | None
+    applied: int
+    skipped: list[ExportStepSkip]
+
+
+@closed
 class ExportPreprocessing(TypedDict):
     recipe_name: str | None
     spec: RecipeSpec
@@ -862,6 +891,10 @@ class ExportPreprocessing(TypedDict):
     clipped_annotations: int
     augment_dropped_annotations: int
     augment_clipped_annotations: int
+    plan_count: int
+    sources: list[ExportSource]
+    drivers: list[ExportDriver]
+    steps: list[ExportStepOutcome]
 
 
 @closed

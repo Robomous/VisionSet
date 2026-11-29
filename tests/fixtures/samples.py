@@ -46,9 +46,14 @@ from visionset.kernel.domain import (
     DraftKeypointSpec,
     DraftLabelClass,
     ExportCompatibility,
+    ExportDriver,
     ExportFileMapping,
+    ExportPlan,
     ExportPreprocessing,
     ExportResult,
+    ExportSource,
+    ExportStepOutcome,
+    ExportStepSkip,
     GeometryType,
     ImageFormat,
     InferenceConnection,
@@ -88,6 +93,7 @@ from visionset.kernel.domain import (
     SourceKind,
     SplitRecipe,
     StepCompatibility,
+    StepSkipReason,
     ThumbnailBackfill,
     TimeRange,
     TransformedAnnotation,
@@ -96,6 +102,7 @@ from visionset.kernel.domain import (
     VideoMetadata,
     VideoProvenance,
     rasterize_rings,
+    sample_plan,
 )
 
 _HASH = "0" * 64
@@ -569,6 +576,41 @@ EXPORT_PREPROCESSING = ExportPreprocessing(
             source_content_hash=_HASH,
             exported_sha256="3" * 64,
             variant=1,
+        ),
+    ),
+    plans=(
+        ExportPlan(
+            content_hash=_HASH,
+            variant=1,
+            draws=sample_plan(PREPROCESSING_SPEC, content_hash=_HASH, variant=1).draws,
+        ),
+    ),
+    sources=(ExportSource(content_hash=_HASH, asset_ids=(ASSET.id,)),),
+    drivers=(
+        ExportDriver(
+            step_kind="augment",
+            name="visionset.preprocessing.pillow.PillowAugmentDriver",
+            version="0.2.0",
+        ),
+        ExportDriver(step_kind="resize", name="third_party.Resize"),
+    ),
+    steps=(
+        ExportStepOutcome(index=0, kind="resize", name="resize", applied=2),
+        ExportStepOutcome(
+            index=1,
+            kind="augment",
+            name="hflip",
+            version=1,
+            applied=1,
+            skipped=(ExportStepSkip(reason=StepSkipReason.BASE_IMAGE, images=1),),
+        ),
+        ExportStepOutcome(
+            index=2,
+            kind="augment",
+            name="brightness_contrast",
+            version=1,
+            applied=1,
+            skipped=(ExportStepSkip(reason=StepSkipReason.BASE_IMAGE, images=1),),
         ),
     ),
 )

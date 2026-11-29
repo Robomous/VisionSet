@@ -58,6 +58,7 @@ from visionset import __version__
 from visionset.kernel.domain import (
     CROPPING_STRATEGIES,
     IMPLEMENTED_GEOMETRIES,
+    REPORT_VERSION,
     SHOWCASE_SEED,
     THREE_D,
     Annotation,
@@ -65,14 +66,22 @@ from visionset.kernel.domain import (
     Asset,
     AugmentationResolution,
     AugmentLoss,
+    AugmentStep,
     ClassCompatibility,
     ClassCount,
     ClassExportStatus,
     Dataset,
     ExportCompatibility,
+    ExportDriver,
+    ExportEnvironment,
     ExportFileMapping,
+    ExportPlan,
     ExportPreprocessing,
+    ExportReport,
     ExportResult,
+    ExportSource,
+    ExportStepOutcome,
+    ExportStepSkip,
     ExportTarget,
     GeometryType,
     Manifest,
@@ -96,8 +105,10 @@ from visionset.kernel.domain import (
     SourceKind,
     SplitAssignment,
     SplitRecipe,
+    StepSkipReason,
     Track,
     TransformedView,
+    VariantPlan,
     assign_split,
     canonical_bytes,
     carried_by,
@@ -119,6 +130,7 @@ from visionset.kernel.domain import (
     source_of_content_hash,
     transform_manifest,
     validate_schema_annotation,
+    variant_content_hash,
     variant_seed,
 )
 from visionset.kernel.error_codes import error_code
@@ -148,6 +160,8 @@ from visionset.kernel.ports import (
     UnitOfWork,
     accepts_draw,
     driver_for,
+    driver_name,
+    driver_version,
     supported_modalities_of,
 )
 from visionset.kernel.services.dataset_service import DatasetService, assets_of
@@ -777,21 +791,25 @@ class ReleaseService:
             for path in dest.rglob("*")
             if path.is_file() and path.name != EXPORT_REPORT_FILENAME
         ]
-        preprocessing = (
-            None
-            if recipe is None
-            else ExportPreprocessing(
+        preprocessing = None
+        if recipe is not None:
+            mapping = reader.mapping(dest, written)
+            keys = [variant_content_hash(row.source_content_hash, row.variant) for row in mapping]
+            preprocessing = ExportPreprocessing(
                 recipe_name=recipe_name,
                 spec=recipe,
                 recipe_hash=recipe_hash(recipe),
                 pillow_version=PILLOW_VERSION,
-                mapping=reader.mapping(dest, written),
+                mapping=mapping,
                 dropped_annotations=0 if view is None else view.dropped_count,
                 clipped_annotations=0 if view is None else view.clipped_count,
                 augment_dropped_annotations=0 if view is None else view.augment_dropped_count,
                 augment_clipped_annotations=0 if view is None else view.augment_clipped_count,
+                plans=reader.plans(keys),
+                sources=reader.sources(keys),
+                drivers=reader.drivers(keys),
+                steps=reader.steps(recipe, keys),
             )
-        )
         _write_report(dest, compatibility, preprocessing)
         source_annotations, augmented_annotations = _annotation_counts(handed, view)
         return ExportResult(
@@ -1583,6 +1601,35 @@ def transformed_bytes(
     Raises:
         PreprocessingDriverNotFound: no driver in ``drivers`` applies a step.
     """
+    return _run(
+        spec, drivers, source, content_hash=content_hash, variant=variant, showcase=showcase
+    ).image
+
+
+@dataclass(frozen=True)
+class _Transformed:
+    """One image through the recipe, and what ran over it: the report's record of the run."""
+
+    image: bytes
+    plan: VariantPlan | None
+    applied: tuple[tuple[int, str, PreprocessingDriver], ...]
+    skipped: tuple[tuple[int, StepSkipReason], ...]
+
+
+def _run(
+    spec: RecipeSpec,
+    drivers: Mapping[str, PreprocessingDriver],
+    source: bytes,
+    *,
+    content_hash: str,
+    variant: int,
+    showcase: bool = False,
+) -> _Transformed:
+    """:func:`transformed_bytes`, keeping the plan, the drivers and the steps skipped.
+
+    Raises:
+        PreprocessingDriverNotFound: no driver in ``drivers`` applies a step.
+    """
     spec_hash = recipe_hash(spec)
     seed = SHOWCASE_SEED if showcase else variant_seed(spec_hash, content_hash, variant)
     plan = (
@@ -1597,9 +1644,12 @@ def transformed_bytes(
         else None
     )
     image = source
-    for step in spec.steps:
+    applied: list[tuple[int, str, PreprocessingDriver]] = []
+    skipped: list[tuple[int, StepSkipReason]] = []
+    for index, step in enumerate(spec.steps):
         if isinstance(step, ResizeStep):
-            image = driver_for(drivers, step.kind).apply(step, image, seed=seed, variant=variant)
+            driver = driver_for(drivers, step.kind)
+            image = driver.apply(step, image, seed=seed, variant=variant)
         elif plan is not None:
             driver = driver_for(drivers, step.kind)
             if accepts_draw(driver):
@@ -1607,16 +1657,29 @@ def transformed_bytes(
                 image = driver.apply(step, image, seed=seed, variant=variant, draw=draw)
             else:
                 image = driver.apply(step, image, seed=seed, variant=variant)
-    return image
+        else:
+            skipped.append((index, StepSkipReason.BASE_IMAGE))
+            continue
+        applied.append((index, step.kind, driver))
+    return _Transformed(image, plan, tuple(applied), tuple(skipped))
 
 
 @dataclass(frozen=True)
 class _Produced:
-    """What one read through the content reader handed the plugin."""
+    """What one read through the content reader handed the plugin.
+
+    Never the bytes: a reader lives for the whole export and records every
+    read, so holding the output here would hold all of it in memory. Under a
+    recipe ``ran`` is set and the rest is what the report needs of the run.
+    """
 
     source_content_hash: str
     variant: int
     exported_sha256: str | None
+    ran: bool = False
+    plan: ExportPlan | None = None
+    applied: tuple[int, ...] = ()
+    skipped: tuple[tuple[int, StepSkipReason], ...] = ()
 
 
 class _RecordingReader:
@@ -1640,10 +1703,14 @@ class _RecordingReader:
 
     def __init__(self, manifest: Manifest, blobs: BlobStore) -> None:
         self._subjects = {asset.content_hash: _asset_subject(asset) for asset in manifest.assets}
+        self._asset_ids: dict[str, list[UUID]] = {}
+        for asset in manifest.assets:
+            self._asset_ids.setdefault(asset.content_hash, []).append(asset.asset_id)
         self._blobs = blobs
         self._spec: RecipeSpec | None = None
         self._drivers: Mapping[str, PreprocessingDriver] = {}
         self._produced: dict[str, _Produced] = {}
+        self._applied_by: dict[str, ExportDriver] = {}
 
     def transform(self, spec: RecipeSpec, drivers: Mapping[str, PreprocessingDriver]) -> None:
         self._spec = spec
@@ -1656,11 +1723,24 @@ class _RecordingReader:
             return self._open(source_hash)
         with self._open(source_hash) as stream:
             source = stream.read()
-        image = transformed_bytes(
-            self._spec, self._drivers, source, content_hash=source_hash, variant=variant
+        run = _run(self._spec, self._drivers, source, content_hash=source_hash, variant=variant)
+        for _, kind, driver in run.applied:
+            if kind not in self._applied_by:
+                self._applied_by[kind] = ExportDriver(
+                    step_kind=kind, name=driver_name(driver), version=driver_version(driver)
+                )
+        self._produced[key] = _Produced(
+            source_hash,
+            variant,
+            sha256_hex(run.image),
+            ran=True,
+            plan=None
+            if run.plan is None
+            else ExportPlan(content_hash=source_hash, variant=variant, draws=run.plan.draws),
+            applied=tuple(index for index, _, _ in run.applied),
+            skipped=run.skipped,
         )
-        self._produced[key] = _Produced(source_hash, variant, sha256_hex(image))
-        return BytesIO(image)
+        return BytesIO(run.image)
 
     def _open(self, content_hash: str) -> BinaryIO:
         try:
@@ -1722,6 +1802,62 @@ class _RecordingReader:
                     produced = unmatched.pop(digest)
                     rows[_key_of(produced)] = _mapping_row(dest, path, produced)
         return tuple(rows[key] for key in sorted(rows))
+
+    def _runs(self, keys: Collection[str]) -> list[_Produced]:
+        return [run for key in keys if (run := self._produced[key]).ran]
+
+    def plans(self, keys: Collection[str]) -> tuple[ExportPlan, ...]:
+        """The plan each written variant was transformed by, by source hash, then variant.
+
+        Numeric on the variant, unlike ``mapping``'s key order, where ``-aug10``
+        sorts before ``-aug2``.
+        """
+        plans = [run.plan for run in self._runs(keys) if run.plan is not None]
+        return tuple(sorted(plans, key=lambda plan: (plan.content_hash, plan.variant)))
+
+    def sources(self, keys: Collection[str]) -> tuple[ExportSource, ...]:
+        """The manifest assets behind every source hash the written keys read."""
+        hashes = sorted({self._produced[key].source_content_hash for key in keys})
+        return tuple(
+            ExportSource(
+                content_hash=content_hash,
+                asset_ids=tuple(sorted(self._asset_ids.get(content_hash, ()), key=str)),
+            )
+            for content_hash in hashes
+        )
+
+    def drivers(self, keys: Collection[str]) -> tuple[ExportDriver, ...]:
+        """The driver that applied each step kind over the written keys."""
+        spec = self._spec
+        if spec is None:
+            return ()
+        kinds = {spec.steps[index].kind for run in self._runs(keys) for index in run.applied}
+        return tuple(self._applied_by[kind] for kind in sorted(kinds))
+
+    def steps(self, spec: RecipeSpec, keys: Collection[str]) -> tuple[ExportStepOutcome, ...]:
+        """What each recipe step ran over among the written keys, and what it skipped."""
+        runs = self._runs(keys)
+        outcomes: list[ExportStepOutcome] = []
+        for index, step in enumerate(spec.steps):
+            skipped: dict[StepSkipReason, int] = {}
+            for run in runs:
+                for at, reason in run.skipped:
+                    if at == index:
+                        skipped[reason] = skipped.get(reason, 0) + 1
+            outcomes.append(
+                ExportStepOutcome(
+                    index=index,
+                    kind=step.kind,
+                    name=step.name,
+                    version=step.version if isinstance(step, AugmentStep) else None,
+                    applied=sum(1 for run in runs if index in run.applied),
+                    skipped=tuple(
+                        ExportStepSkip(reason=reason, images=count)
+                        for reason, count in sorted(skipped.items())
+                    ),
+                )
+            )
+        return tuple(outcomes)
 
 
 #: A one-pixel PNG: what a plugin reads in an assessment's dry run, in place of
@@ -1822,6 +1958,17 @@ def _asset_subject(asset: ManifestAsset) -> str:
 EXPORT_REPORT_FILENAME: Final = "visionset-export-report.json"
 
 
+def export_environment(drivers: Mapping[str, PreprocessingDriver]) -> ExportEnvironment:
+    """The codec and the installed drivers, as a report records them, for a replay."""
+    return ExportEnvironment(
+        pillow_version=PILLOW_VERSION,
+        drivers=tuple(
+            ExportDriver(step_kind=kind, name=driver_name(driver), version=driver_version(driver))
+            for kind, driver in sorted(drivers.items())
+        ),
+    )
+
+
 def _write_report(
     dest: Path, compatibility: ExportCompatibility, preprocessing: ExportPreprocessing | None
 ) -> None:
@@ -1838,24 +1985,17 @@ def _write_report(
 
     ``preprocessing`` is one more key beside the compatibility document —
     ``null`` for an export that applied no recipe, so the key is always there
-    to read.
+    to read — and ``report_version`` says which fields a reader may expect;
+    :func:`~visionset.kernel.domain.read_export_report` reads every version.
     """
+    report = ExportReport(
+        report_version=REPORT_VERSION, compatibility=compatibility, preprocessing=preprocessing
+    )
     dest.joinpath(EXPORT_REPORT_FILENAME).write_text(
-        json.dumps(
-            {
-                # ``by_alias`` is the whole point: this file has to be key-for-key
-                # the document ``wire.export_compatibility`` and
-                # ``ExportCompatibilityOut`` publish. The report format is stable
-                # across all three surfaces, and the artifact is one of them.
-                **compatibility.model_dump(mode="json", by_alias=True),
-                "preprocessing": None
-                if preprocessing is None
-                else preprocessing.model_dump(mode="json"),
-            },
-            indent=2,
-            sort_keys=True,
-        )
-        + "\n",
+        # The compatibility keys are aliased by ``document``, so this file stays
+        # key-for-key the document ``wire.export_compatibility`` and
+        # ``ExportCompatibilityOut`` publish.
+        json.dumps(report.document(), indent=2, sort_keys=True) + "\n",
         encoding="utf-8",
     )
 

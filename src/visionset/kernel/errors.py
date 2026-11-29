@@ -1034,6 +1034,42 @@ class ExportDestinationNotEmpty(VisionSetError):
     """
 
 
+class ExportReportUnreadable(VisionSetError):
+    """The document handed over is not an export report this build can read.
+
+    Not JSON, not an object, or missing what every report version carries. The
+    message names what failed; the remedy is the ``visionset-export-report.json``
+    the export wrote, unedited.
+    """
+
+
+class ExportReportVersionUnsupported(ExportReportUnreadable):
+    """The export report names a report version newer than this build reads.
+
+    ``WorkspaceFormatTooNew``'s rule for a report: a document written by a
+    later version is refused rather than read with its newer fields dropped.
+    """
+
+    report_version: int | None = None
+    """The version the report declared."""
+
+    supported_version: int | None = None
+    """The newest version this build reads."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        report_version: int | None = None,
+        supported_version: int | None = None,
+    ) -> None:
+        super().__init__(message)
+        if report_version is not None:
+            self.report_version = report_version
+        if supported_version is not None:
+            self.supported_version = supported_version
+
+
 class LossyExportNotConsented(VisionSetError):
     """The chosen format cannot carry everything this release holds.
 
