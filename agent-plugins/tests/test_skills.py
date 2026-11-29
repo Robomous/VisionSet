@@ -137,7 +137,6 @@ class FixtureTest(unittest.TestCase):
             ("description: Use when", 'description: "Use when'),
             ("description: Use when", "description: Use: when"),
             ("description: Use when", "description: Use #when"),
-            ("description: Use when", "description: Use when:"),
         ):
             with self.subTest(new=new):
                 self.setUp()
@@ -320,9 +319,20 @@ class FixtureTest(unittest.TestCase):
         self.assertRefused("'#nowhere' names no heading")
 
     def test_a_crlf_file_is_refused(self) -> None:
+        for relative in ("explore/SKILL.md", "setup/references/runtime-errors.md"):
+            with self.subTest(file=relative):
+                self.setUp()
+                path = self.skills / relative
+                path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n"))
+                errors = validate(self.skills)
+                self.assertIn(f"{relative}: carriage return in the file", errors)
+
+    def test_a_value_ending_in_a_colon_is_refused(self) -> None:
         path = self.skills / "explore" / "SKILL.md"
-        path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n"))
-        self.assertRefused("carriage return")
+        lines = path.read_text(encoding="utf-8").split("\n")
+        lines[2] = "description: Use it when asked:"
+        path.write_text("\n".join(lines), encoding="utf-8")
+        self.assertRefused("plain one-line YAML scalar")
 
     def test_annotate_states_the_scale_rule(self) -> None:
         self.strike("annotate", "multiplied by `scale` before it is written")
