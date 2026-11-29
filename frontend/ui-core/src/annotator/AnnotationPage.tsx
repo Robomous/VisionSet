@@ -206,6 +206,7 @@ import { keepCanvasFocus } from "./keepCanvasFocus";
 import { Withheld } from "./Withheld";
 import { classColor } from "../palette";
 import { CanvasReassign } from "./CanvasReassign";
+import { CanvasShapeMenu, type ShapeMenuRequest } from "./CanvasShapeMenu";
 import type { ClassLock } from "./ReassignMenu";
 import { EditorNotice, EditorNotices } from "./EditorNotice";
 import { modKey } from "./modKey";
@@ -1052,6 +1053,8 @@ function Workspace({
    * component that draws the trigger is not the one the report arrives at.
    */
   const [reclassing, setReclassing] = useState<string | null>(null);
+  /** The shape a right-click opened a menu on, and where — see `CanvasShapeMenu`. */
+  const [shapeMenu, setShapeMenu] = useState<ShapeMenuRequest | null>(null);
   const [addingClass, setAddingClass] = useState(false);
   /**
    * What the create row was typed with, carried into the dialog's name field.
@@ -2991,18 +2994,18 @@ function Workspace({
                     };
                     browserRuntime?.setActiveAsset?.(source);
                   }}
-                  // A right-click on a shape: select it, then open its class
-                  // picker over it. Selecting is what makes the picker's
-                  // subject unambiguous — it anchors to the selection, and a menu
-                  // about a shape nobody had selected would be a third rule about
-                  // what "the selected object" means.
+                  // A right-click on a shape: select it, then open its menu at
+                  // the pointer. Selecting is what makes the menu's subject the
+                  // selected object — a menu about a shape nobody had selected
+                  // would be a third rule about what "the selected object" means.
                   //
-                  // Handed over in read-only too, deliberately: `CanvasReassign`
-                  // renders nothing there, and a guard here as well would keep the
-                  // behaviour correct with that one deleted.
-                  onAnnotationMenu={(annotationId) => {
+                  // Handed over in read-only too, deliberately: Copy and Hide
+                  // still apply there, and `CanvasShapeMenu` leaves out the writes
+                  // itself, so a guard here would be a second copy of that rule.
+                  onAnnotationMenu={(annotationId, at) => {
                     store.select(selectOnly(annotationId));
-                    setReclassing(annotationId);
+                    setReclassing(null);
+                    setShapeMenu({ annotationId, clientX: at.clientX, clientY: at.clientY });
                   }}
                   // The suggest mode. Its presence diverts every primary
                   // press away from the interaction machine, which is what stops a
@@ -3037,6 +3040,18 @@ function Workspace({
               readOnly={readOnly}
               openFor={reclassing}
               onOpenChange={setReclassing}
+              classLocks={classLocks}
+            />
+          )}
+          {!isScan && (
+            <CanvasShapeMenu
+              store={store}
+              request={shapeMenu}
+              onClose={() => setShapeMenu(null)}
+              readOnly={readOnly}
+              clipboard={clipboard}
+              onHide={(id) => setHiddenIds((hidden) => new Set(hidden).add(id))}
+              onReturnFocus={returnFocus}
               classLocks={classLocks}
             />
           )}

@@ -2412,15 +2412,15 @@ test("choosing a frame from the gallery saves first, then switches (#390)", asyn
 });
 
 /**
- * The reassignment picker's canvas anchor.
+ * A right-click on a shape, and the class picker's tag button.
  *
  * The panel's own half of this is `panel.spec.ts`, against the showcase. What is
  * here is the part jsdom structurally cannot make a claim about: a right-click has
  * to travel through the pane's rect, the viewport transform and the hit test before
  * anybody knows which shape it landed on, and `getBoundingClientRect` answers all
  * zeros in jsdom — so the transform, which is the risky part, is exactly what a
- * unit test would prove nothing about. Everything the *menu* decides is asserted in
- * `canvasReassign.test.tsx` against a real store.
+ * unit test would prove nothing about. Everything the *menus* decide is asserted in
+ * `canvasShapeMenu.test.tsx` and `canvasReassign.test.tsx` against a real store.
  */
 
 /** One box, drawn and left selected — what a drag leaves behind. */
@@ -2438,22 +2438,30 @@ async function drawSelectedBox(
   return box;
 }
 
-test("right-clicking a shape opens its class picker, and the class lands through the command", async ({
+test("right-clicking a shape opens its menu at the pointer, and a class lands through the command", async ({
   page,
 }) => {
   const sent: Request[] = [];
   await openJob(page, sent);
   const box = await drawSelectedBox(page);
+  const at = { x: box.x + box.width * 0.45, y: box.y + box.height * 0.45 };
 
-  await page.mouse.click(box.x + box.width * 0.45, box.y + box.height * 0.45, { button: "right" });
+  await page.mouse.click(at.x, at.y, { button: "right" });
 
-  // The pinned schema, judged against this shape's geometry: the other bbox class
-  // is offered, and the polygon class is present and refused rather than filtered
-  // out — the panel's rule, because it is the panel's component.
-  await expect(page.getByTestId("canvas-reclass-lane")).toHaveAttribute("aria-disabled", "true");
-  await expect(page.getByTestId("canvas-reclass-lane")).toContainText("needs polygon");
+  // Opened where the pointer was, not at the shape's corner.
+  const menu = page.getByTestId("shape-menu");
+  const where = (await menu.boundingBox())!;
+  expect(Math.abs(where.x - at.x)).toBeLessThan(16);
+  expect(Math.abs(where.y - at.y)).toBeLessThan(16);
 
-  await page.getByTestId("canvas-reclass-pedestrian").click();
+  // The class picker's rows, judged against this shape's geometry: the other bbox
+  // class is offered, and the polygon class is present and refused rather than
+  // filtered out — the panel's rule, because it is the panel's rows.
+  await page.getByTestId("shape-menu-class").click();
+  await expect(page.getByTestId("shape-menu-class-lane")).toHaveAttribute("aria-disabled", "true");
+  await expect(page.getByTestId("shape-menu-class-lane")).toContainText("needs polygon");
+
+  await page.getByTestId("shape-menu-class-pedestrian").click();
 
   await expect(page.getByTestId("object-row-0")).toContainText("pedestrian");
   // Through `replaceAnnotationCommand`, so it is one entry in the history and the
@@ -2462,6 +2470,20 @@ test("right-clicking a shape opens its class picker, and the class lands through
   await page.getByTestId("annotator-root").focus();
   await page.keyboard.press("ControlOrMeta+z");
   await expect(page.getByTestId("object-row-0")).toContainText("vehicle");
+});
+
+test("a shape's menu deletes it, and the stage keeps the keys afterwards", async ({ page }) => {
+  const sent: Request[] = [];
+  await openJob(page, sent);
+  const box = await drawSelectedBox(page);
+
+  await page.mouse.click(box.x + box.width * 0.45, box.y + box.height * 0.45, { button: "right" });
+  await page.getByTestId("shape-menu-delete").click();
+
+  await expect(page.getByTestId("object-total")).toHaveText("0 objects");
+  // Focus went back to the stage, so undo answers without a click first.
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(page.getByTestId("object-total")).toHaveText("1 object");
 });
 
 test("the picker's button rides the shape, above the corner its resize grip owns", async ({
@@ -2492,11 +2514,11 @@ test("a right-click on empty canvas opens nothing, because the hit test is real"
   const box = await drawSelectedBox(page);
 
   // Well outside the box that was just drawn. Without the hit test this would
-  // open the picker anyway — the shape is still selected, so the trigger is on
-  // screen and only the *press* is being judged here.
+  // open the shape's menu anyway — the shape is still selected, so only the
+  // *press* is being judged here.
   await page.mouse.click(box.x + box.width * 0.9, box.y + box.height * 0.9, { button: "right" });
 
-  await expect(page.getByTestId("canvas-reclass-pedestrian")).toHaveCount(0);
+  await expect(page.getByTestId("shape-menu")).toHaveCount(0);
   await expect(page.getByTestId("object-row-0")).toContainText("vehicle");
 });
 
