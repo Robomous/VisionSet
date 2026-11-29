@@ -1,19 +1,17 @@
 /**
- * The reassignment picker's second anchor: the selected shape, on the canvas.
+ * The reassignment picker's canvas anchor: a tag button riding the selected shape.
  *
- * The panel's object row offers class reassignment. This is the
- * same menu — literally `ReassignMenu`, which is where every rule lives — reached
- * without leaving the picture: a tag button that rides on the shape, and a
- * right-click on the shape itself.
+ * The panel's object row offers class reassignment. This is the same menu —
+ * literally `ReassignMenu`, which draws `reassignChoices`, where every rule
+ * lives — reached without leaving the picture. A right-click on the shape opens
+ * the shape's own menu instead (`CanvasShapeMenu`), whose **Class** submenu is
+ * the same rows again, so the class list cannot drift between the three.
  *
- * ## Why the trigger is a real button and not a virtual anchor
+ * ## Why the trigger is a real button
  *
- * Both ways in open the *same* Radix menu, so both must anchor the same way, and
- * the cheapest way to guarantee that is to have one anchor: a button positioned
- * over the shape. A right-click sets `openFor` and Radix positions the content
- * against that button, exactly as a click on it would — including the flipping and
- * collision handling the primitive already does, and the portal that keeps the
- * content out of the stage's `overflow: hidden`.
+ * One anchor that Radix positions against, with the flipping and collision
+ * handling the primitive already does, and the portal that keeps the content out
+ * of the stage's `overflow: hidden`.
  *
  * ## The subject is a single selection, and that is a rule rather than a shortcut
  *
@@ -40,10 +38,7 @@
  *
  * Every item on this menu is a write, so the whole affordance is absent rather than
  * disabled — the panel's own call, for the reason it states: a disabled menu is an
- * empty promise with a dropdown. The page still hands `AnnotatorCanvas` its
- * `onAnnotationMenu` in read-only, and that is deliberate: a second guard up there
- * would keep the behaviour correct with this one deleted, which is a test that
- * cannot fail.
+ * empty promise with a dropdown.
  */
 
 import {
