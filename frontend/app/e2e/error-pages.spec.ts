@@ -104,12 +104,16 @@ test("on a missing page the box looks around once, then is the pointer's: it sna
 test("under reduced motion the box does not travel on its own", async ({ browser }) => {
   const context = await browser.newContext({ reducedMotion: "reduce", viewport: { width: 1280, height: 820 } });
   const page = await context.newPage();
+  // The page's own clock, so the look-around's whole schedule can be run through
+  // at once instead of waited out.
+  await page.clock.install();
   await serve(page);
   await signIn(page, "/no-such/overvew");
 
   const art = page.locator("[data-art=viewfinder]");
   await expect(art.locator("[data-tag]")).toHaveText("overvew?");
-  await page.waitForTimeout(5500);
+  // Past the last look (1000ms + 3 × 1250ms) with time to spare.
+  await page.clock.runFor(6000);
   await expect(art.locator("[data-count]")).toHaveText("0 looks · 0 pages");
   await expect(art.locator("[data-tag]")).toHaveText("overvew?");
   await context.close();
