@@ -232,13 +232,11 @@ export { HomeScreen, type HomeScreenProps } from "./screens/HomeScreen";
 export { SettingsScreen, type SettingsScreenProps } from "./screens/SettingsScreen.js";
 export {
   DEFAULT_SETTINGS_SECTION,
-  isProjectSettingsPage,
   isSettingsSection,
   SETTINGS_NAV_GROUPS,
   SETTINGS_SECTIONS,
-  type ProjectSettingsPage,
   type SettingsNavGroup,
-  type SettingsPage,
+  type SettingsScope,
   type SettingsSection,
 } from "./screens/settingsSections.js";
 export { ApproveDialog, BatchProgressBar } from "./screens/BatchLifecycle.js";

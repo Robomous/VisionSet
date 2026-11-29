@@ -1,12 +1,13 @@
 import { screen, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
-import type { JSX } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { clearPrefs, readPref, writePref } from "../data/prefs";
 import type { ThemePreference } from "../lib/theme";
 import type { Connection } from "../data/inferenceQueries";
 import { renderWithData } from "../testing/dataHarness";
+import { stubResizeObserver } from "../testing/resizeObserver.js";
+import { ProjectDetailsDialog } from "./ProjectFrame";
 import { SettingsScreen, TRACKING_DOCS_URL } from "./SettingsScreen";
 import type { Project } from "./queries";
 import type { WorkspaceSettings } from "./settingsQueries";
@@ -72,6 +73,8 @@ function connectionOf(id: string, setup_state: Connection["setup_state"]): Conne
 }
 
 beforeEach(() => {
+  // A scope's info card opens on focus, and Radix measures it.
+  stubResizeObserver();
   health = { status: 200, body: { status: "ok", version: "1.2.3" } };
   workspace = { status: 200, body: settingsOf() };
   connections = { status: 200, body: { items: [], total: 0 } };
@@ -119,8 +122,8 @@ describe("the settings sections", () => {
     expect(DEFAULT_SETTINGS_SECTION).toBe("appearance");
   });
 
-  it("puts the workspace's sections under one labelled group", () => {
-    expect(SETTINGS_NAV_GROUPS.map((group) => group.label)).toEqual([null, "Workspace"]);
+  it("puts each section under the scope it belongs to, this browser's first", () => {
+    expect(SETTINGS_NAV_GROUPS.map((group) => group.label)).toEqual(["This browser", "Workspace"]);
     expect(SETTINGS_NAV_GROUPS.flatMap((group) => group.sections)).toEqual(SETTINGS_SECTIONS);
   });
 
@@ -151,16 +154,24 @@ describe("SettingsScreen", () => {
   it("renders a failed read as an alert, not as an empty group", async () => {
     health = { status: 500, body: { code: "INTERNAL_ERROR", message: "no", detail: null } };
     renderWithData(<SettingsScreen section="about" {...THEME} onSectionChange={() => {}} />);
-    const group = screen.getByTestId("settings-about");
+    const group = screen.getByTestId("settings-section-about");
     expect(await within(group).findByRole("alert")).toBeTruthy();
     expect(screen.queryByTestId("settings-version")).toBeNull();
   });
 
-  it("names the page and the group, and says the group's scope", async () => {
+  it("is one page: every section on it, each under the scope it belongs to, said once", async () => {
     renderWithData(<SettingsScreen section="about" {...THEME} onSectionChange={() => {}} />);
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Settings");
-    const group = screen.getByRole("region", { name: "About" });
-    expect(within(group).getByText("Workspace")).toBeTruthy();
+    const page = screen.getByTestId("settings-screen");
+    for (const section of SETTINGS_SECTIONS) expect(within(page).getByTestId(`settings-section-${section}`)).toBeTruthy();
+    expect(screen.getByRole("region", { name: "About" }).closest('[role="group"]')?.getAttribute("aria-label")).toBe("Workspace");
+    // Said once, behind the info button beside the scope's name in the index — and reachable as its description.
+    const workspaceInfo = screen.getByRole("button", { name: "About Workspace" });
+    expect(screen.getByTestId("settings-scope-description-workspace").textContent).toMatch(/Set where the server starts; a change takes a restart/);
+    expect(workspaceInfo.getAttribute("aria-describedby")).toBe(screen.getByTestId("settings-scope-description-workspace").id);
+    expect(screen.getByTestId("settings-scope-description-browser").textContent).toMatch(/Nothing here reaches the server/);
+    // No strip on the page says it a second time.
+    expect(within(page).queryByText(/Kept in this browser only/)).toBeNull();
     await screen.findByTestId("settings-version");
   });
 
@@ -177,7 +188,8 @@ describe("SettingsScreen", () => {
       "/settings/server",
       "/settings/about",
     ]);
-    expect(links.map((link) => link.getAttribute("aria-current"))).toEqual([null, null, null, null, "page"]);
+    // The address's section is the place being read until the page scrolls.
+    expect(links.map((link) => link.getAttribute("aria-current"))).toEqual([null, null, null, null, "location"]);
     const group = within(nav).getByRole("group", { name: "Workspace" });
     expect(within(group).getAllByRole("link").map((link) => link.textContent)).toEqual(["Integrations", "Server", "About"]);
     await screen.findByTestId("settings-version");
@@ -231,7 +243,7 @@ describe("the Appearance section", () => {
     return onThemeChange;
   }
 
-  it("offers System, Light and Dark as radios, the host's choice checked", () => {
+  it("offers System, Light and Dark as one choice, the host's checked", () => {
     renderAppearance("light");
     const group = screen.getByRole("radiogroup", { name: "Theme" });
     const radios = ["System", "Light", "Dark"].map((name) => within(group).getByRole("radio", { name }));
@@ -239,11 +251,11 @@ describe("the Appearance section", () => {
     expect(radios.map((radio) => radio.getAttribute("aria-checked"))).toEqual(["false", "true", "false"]);
   });
 
-  it("names the group, its scope, and where the choice is kept", () => {
+  it("sits under This browser, which says where the choice is kept", () => {
     renderAppearance("system");
-    const card = screen.getByRole("region", { name: "Theme" });
-    expect(within(card).getByText("This browser")).toBeTruthy();
-    expect(within(card).getByText(/Stored in this browser only\. It never reaches the server/)).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Appearance" })).toBeTruthy();
+    expect(screen.getByTestId("settings-scope-description-browser").textContent).toMatch(/Nothing here reaches the server/);
+    expect(within(screen.getByTestId("settings-theme")).getByText("Follows your operating system.")).toBeTruthy();
   });
 
   it("reports a picked tile to the host and sets nothing itself", async () => {
@@ -258,7 +270,8 @@ describe("the Appearance section", () => {
   it("is operable from the keyboard alone", async () => {
     const user = userEvent.setup();
     const onThemeChange = renderAppearance("system");
-    for (let stop = 0; stop <= SETTINGS_SECTIONS.length; stop += 1) await user.tab();
+    // Past the index: each scope's info button, then its sections' links.
+    for (let stop = 0; stop <= SETTINGS_SECTIONS.length + SETTINGS_NAV_GROUPS.length; stop += 1) await user.tab();
     expect(document.activeElement).toBe(screen.getByRole("radio", { name: "System" }));
     // A browser checks on the arrow's focus; jsdom moves focus only, so Space confirms.
     await user.keyboard("{ArrowRight}");
@@ -316,7 +329,7 @@ describe("the This browser section", () => {
     const button = screen.getByRole("button", { name: "Reset layout" });
     expect(button.getAttribute("aria-describedby")).toBe("settings-reset-layout-description");
     expect(screen.getByTestId("settings-reset-layout-status").getAttribute("role")).toBe("status");
-    expect(screen.getByRole("region", { name: "This browser" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Layout and tips" })).toBeTruthy();
   });
 });
 
@@ -372,12 +385,12 @@ describe("the Integrations section", () => {
 
   it("offers no field to type into, says a change takes a restart, and links to the guide", async () => {
     renderIntegrations();
-    const card = screen.getByRole("region", { name: "MLflow tracking" });
+    const card = screen.getByRole("region", { name: "Integrations" });
     await within(card).findByTestId("settings-tracking-server");
     expect(within(card).queryAllByRole("textbox")).toHaveLength(0);
     expect(card.querySelector("input")).toBeNull();
-    expect(within(card).getByText(/a change takes a restart/)).toBeTruthy();
-    const guide = within(card).getByRole("link", { name: "How to set up tracking" });
+    expect(screen.getByTestId("settings-scope-description-workspace").textContent).toMatch(/a change takes a restart/);
+    const guide = within(card).getByRole("link", { name: "Setup guide" });
     expect(guide.getAttribute("href")).toBe(TRACKING_DOCS_URL);
     expect(guide.getAttribute("target")).toBe("_blank");
   });
@@ -398,7 +411,7 @@ describe("the Integrations section", () => {
       body: { items: [connectionOf("a", "ready"), connectionOf("b", "not_set_up"), connectionOf("c", "ready")], total: 3 },
     };
     renderIntegrations({ modelsHref: "/models", onOpenModels });
-    const card = screen.getByRole("region", { name: "Models and connections" });
+    const card = screen.getByTestId("settings-models");
     await waitForText(within(card).getByTestId("settings-models-count"), "3 connections · 1 needs setup");
     const link = within(card).getByRole("link", { name: "Open Models" });
     expect(link.getAttribute("href")).toBe("/models");
@@ -423,13 +436,13 @@ describe("the Server section", () => {
   it("shows each executor variable beside its default", async () => {
     renderServer();
     const workers = await screen.findByTestId("settings-executor-VISIONSET_JOB_WORKERS");
-    expect(workers.textContent).toBe("2 · default 1VISIONSET_JOB_WORKERS");
+    // Label, value beside its default, and the variable that sets it.
+    expect(workers.textContent).toBe("Workers2 · default 1VISIONSET_JOB_WORKERS");
     expect(screen.getByTestId("settings-executor-VISIONSET_JOB_POLL_INTERVAL_S").textContent).toBe(
-      "1 s · defaultVISIONSET_JOB_POLL_INTERVAL_S",
+      "Idle poll1 s · defaultVISIONSET_JOB_POLL_INTERVAL_S",
     );
-    const card = screen.getByRole("region", { name: "Job executor" });
-    expect(within(card).getByText("Workspace")).toBeTruthy();
-    expect(within(card).getByText(/a change takes a restart/)).toBeTruthy();
+    const card = screen.getByRole("region", { name: "Server" });
+    expect(within(card).getByRole("button", { name: "Copy VISIONSET_JOB_WORKERS" })).toBeTruthy();
     expect(card.querySelector("input")).toBeNull();
   });
 
@@ -445,277 +458,94 @@ describe("the Server section", () => {
     };
     renderServer();
     expect((await screen.findByTestId("settings-executor-problem")).textContent).toMatch(/VISIONSET_JOB_WORKERS/);
-    expect(screen.getByTestId("settings-executor-VISIONSET_JOB_WORKERS").textContent).toMatch(/^Not read/);
+    expect(screen.getByTestId("settings-executor-VISIONSET_JOB_WORKERS").textContent).toMatch(/^WorkersNot read/);
   });
 
   it("renders a failed read as an alert", async () => {
     workspace = { status: 500, body: { code: "INTERNAL_ERROR", message: "no", detail: null } };
     renderServer();
-    expect(await within(screen.getByTestId("settings-executor")).findByRole("alert")).toBeTruthy();
+    expect(await within(screen.getByTestId("settings-section-server")).findByRole("alert")).toBeTruthy();
   });
 });
 
 const HIGHWAY = "11111111-1111-4111-8111-111111111111";
-const HARBOUR = "22222222-2222-4222-8222-222222222222";
 
 function projectOf(id: string, name: string, description: string | null = null): Project {
   return { id, name, description, thumbnail_asset_id: null, thumbnail_hash: null, created_at: "2026-08-08T00:00:00Z" };
 }
 
-/** `first` puts the answers ahead of earlier ones: the server's state after a write. */
-function serveProject(project: Project, first = false): void {
-  routes[first ? "unshift" : "push"](
-    { method: "GET", path: `/projects/${project.id}`, answer: { status: 200, body: project } },
-    {
-      method: "GET",
-      path: `/projects/${project.id}/stats`,
-      answer: {
-        status: 200,
-        body: {
-          project_id: project.id,
-          asset_count: 1204,
-          annotated_asset_count: 10,
-          annotation_count: 1,
-          class_count: 2,
-          annotated_pct: 1,
-          classes: [],
-          last_ingest_at: null,
-        },
-      },
-    },
-  );
-}
-
-describe("the Project group", () => {
-  beforeEach(() => {
-    serveProject(projectOf(HIGHWAY, "Highway cameras"));
-    serveProject(projectOf(HARBOUR, "Harbour"));
-  });
-
-  it("is absent while no project is open", () => {
-    renderWithData(<SettingsScreen section="appearance" {...THEME} onSectionChange={() => {}} />);
-    const nav = screen.getByRole("navigation", { name: "Settings sections" });
-    expect(within(nav).queryByRole("group", { name: "Project" })).toBeNull();
-  });
-
-  it("lists each open project by name, in tab order, at the host's URL", async () => {
-    renderWithData(
-      <SettingsScreen
-        section={{ projectId: HARBOUR }}
-        {...THEME}
-        openProjects={[HIGHWAY, HARBOUR]}
-        hrefFor={(page) => (typeof page === "string" ? `/settings/${page}` : `/settings/projects/${page.projectId}`)}
-        onSectionChange={() => {}}
-      />,
-    );
-    const group = screen.getByRole("group", { name: "Project" });
-    await waitForText(within(group).getAllByRole("link")[0] as HTMLElement, "Highway cameras");
-    const links = within(group).getAllByRole("link");
-    expect(links.map((link) => link.textContent)).toEqual(["Highway cameras", "Harbour"]);
-    expect(links.map((link) => link.getAttribute("href"))).toEqual([
-      `/settings/projects/${HIGHWAY}`,
-      `/settings/projects/${HARBOUR}`,
-    ]);
-    const nav = screen.getByRole("navigation", { name: "Settings sections" });
-    const current = within(nav)
-      .getAllByRole("link")
-      .filter((link) => link.getAttribute("aria-current") === "page");
-    expect(current).toEqual([links[1]]);
-  });
-
-  it("reports a picked project to the host", async () => {
-    const user = userEvent.setup();
-    const onSectionChange = vi.fn();
-    renderWithData(
-      <SettingsScreen section="about" {...THEME} openProjects={[HIGHWAY]} onSectionChange={onSectionChange} />,
-    );
-    await user.click(await screen.findByRole("button", { name: "Highway cameras" }));
-    expect(onSectionChange).toHaveBeenCalledWith({ projectId: HIGHWAY });
-  });
-});
-
-describe("a project's settings", () => {
-  function renderProject(
-    project: Project,
-    extra: { onProjectDeleted?: (id: string) => void; notFound?: JSX.Element } = {},
-  ): void {
-    renderWithData(
-      <SettingsScreen
-        section={{ projectId: project.id }}
-        {...THEME}
-        openProjects={[project.id]}
-        onSectionChange={() => {}}
-        {...extra}
-      />,
-    );
+describe("a project's details", () => {
+  function renderDetails(project: Project): void {
+    renderWithData(<ProjectDetailsDialog projectId={project.id} name={project.name} description={project.description} open onClose={() => {}} />);
   }
 
   const patches = (): unknown[] => sent.filter((one) => one.method === "PATCH").map((one) => one.body);
 
-  it("shows the name and description, scoped to the project, with nothing to save", async () => {
-    serveProject(projectOf(HIGHWAY, "Highway cameras", "Roadside footage."));
-    renderProject(projectOf(HIGHWAY, "Highway cameras"));
-    const name = await screen.findByTestId("settings-project-name");
-    expect(name).toHaveProperty("value", "Highway cameras");
-    expect(screen.getByTestId("settings-project-description")).toHaveProperty("value", "Roadside footage.");
-    const card = screen.getByRole("region", { name: "General" });
-    expect(within(card).getByText("Project")).toBeTruthy();
-    expect(screen.getByTestId("settings-project-save")).toHaveProperty("disabled", true);
+  it("shows the name and description, with nothing to save", () => {
+    renderDetails(projectOf(HIGHWAY, "Highway cameras", "Roadside footage."));
+    expect(screen.getByTestId("rename-input")).toHaveProperty("value", "Highway cameras");
+    expect(screen.getByTestId("rename-description")).toHaveProperty("value", "Roadside footage.");
+    expect(screen.getByTestId("rename-submit")).toHaveProperty("disabled", true);
   });
 
-  it("sends only the description when only it changed, and says it saved", async () => {
+  it("sends only the description when only it changed", async () => {
     const user = userEvent.setup();
-    serveProject(projectOf(HIGHWAY, "Highway cameras", "Old."));
-    routes.unshift({
-      method: "PATCH",
-      path: `/projects/${HIGHWAY}`,
-      answer: { status: 200, body: projectOf(HIGHWAY, "Highway cameras", "Roadside footage.") },
-    });
-    renderProject(projectOf(HIGHWAY, "Highway cameras"));
-    const description = await screen.findByTestId("settings-project-description");
+    routes.unshift({ method: "PATCH", path: `/projects/${HIGHWAY}`, answer: { status: 200, body: projectOf(HIGHWAY, "Highway cameras", "Roadside footage.") } });
+    renderDetails(projectOf(HIGHWAY, "Highway cameras", "Old."));
+    const description = screen.getByTestId("rename-description");
     await user.clear(description);
     await user.type(description, "Roadside footage.");
-    serveProject(projectOf(HIGHWAY, "Highway cameras", "Roadside footage."), true);
-    await user.click(screen.getByTestId("settings-project-save"));
-    await waitForText(screen.getByTestId("settings-project-saved"), "Changes saved.");
-    expect(patches()).toEqual([{ description: "Roadside footage." }]);
-    expect(screen.getByTestId("settings-project-save")).toHaveProperty("disabled", true);
+    await user.click(screen.getByTestId("rename-submit"));
+    await vi.waitFor(() => expect(patches()).toEqual([{ description: "Roadside footage." }]));
   });
 
   it("sends a trimmed name alone when only it changed", async () => {
     const user = userEvent.setup();
-    serveProject(projectOf(HIGHWAY, "Highway cameras", "Kept."));
-    routes.unshift({
-      method: "PATCH",
-      path: `/projects/${HIGHWAY}`,
-      answer: { status: 200, body: projectOf(HIGHWAY, "Motorway", "Kept.") },
-    });
-    renderProject(projectOf(HIGHWAY, "Highway cameras"));
-    const name = await screen.findByTestId("settings-project-name");
+    routes.unshift({ method: "PATCH", path: `/projects/${HIGHWAY}`, answer: { status: 200, body: projectOf(HIGHWAY, "Motorway", "Kept.") } });
+    renderDetails(projectOf(HIGHWAY, "Highway cameras", "Kept."));
+    const name = screen.getByTestId("rename-input");
     await user.clear(name);
     await user.type(name, "  Motorway  ");
-    serveProject(projectOf(HIGHWAY, "Motorway", "Kept."), true);
-    await user.click(screen.getByTestId("settings-project-save"));
-    await waitForText(screen.getByTestId("settings-project-saved"), "Changes saved.");
-    expect(patches()).toEqual([{ name: "Motorway" }]);
+    await user.click(screen.getByTestId("rename-submit"));
+    await vi.waitFor(() => expect(patches()).toEqual([{ name: "Motorway" }]));
   });
 
   it("sends an emptied description, which is how it is cleared", async () => {
     const user = userEvent.setup();
-    serveProject(projectOf(HIGHWAY, "Highway cameras", "Old."));
     routes.unshift({ method: "PATCH", path: `/projects/${HIGHWAY}`, answer: { status: 200, body: projectOf(HIGHWAY, "Highway cameras") } });
-    renderProject(projectOf(HIGHWAY, "Highway cameras"));
-    await user.clear(await screen.findByTestId("settings-project-description"));
-    serveProject(projectOf(HIGHWAY, "Highway cameras"), true);
-    await user.click(screen.getByTestId("settings-project-save"));
-    await waitForText(screen.getByTestId("settings-project-saved"), "Changes saved.");
-    expect(patches()).toEqual([{ description: "" }]);
+    renderDetails(projectOf(HIGHWAY, "Highway cameras", "Old."));
+    await user.clear(screen.getByTestId("rename-description"));
+    await user.click(screen.getByTestId("rename-submit"));
+    await vi.waitFor(() => expect(patches()).toEqual([{ description: "" }]));
   });
 
   it("will not save a blank name", async () => {
     const user = userEvent.setup();
-    serveProject(projectOf(HIGHWAY, "Highway cameras"));
-    renderProject(projectOf(HIGHWAY, "Highway cameras"));
-    const name = await screen.findByTestId("settings-project-name");
+    renderDetails(projectOf(HIGHWAY, "Highway cameras"));
+    const name = screen.getByTestId("rename-input");
     await user.clear(name);
     await user.type(name, "   ");
-    expect(screen.getByTestId("settings-project-save")).toHaveProperty("disabled", true);
+    expect(screen.getByTestId("rename-submit")).toHaveProperty("disabled", true);
     await user.type(name, "{Enter}");
     expect(patches()).toEqual([]);
   });
 
   it("renders a refusal as prose and keeps what was typed", async () => {
     const user = userEvent.setup();
-    serveProject(projectOf(HIGHWAY, "Highway cameras"));
     routes.unshift({
       method: "PATCH",
       path: `/projects/${HIGHWAY}`,
-      answer: {
-        status: 409,
-        body: { code: "PROJECT_NAME_TAKEN", message: "a project named 'Harbour' already exists", detail: null },
-      },
+      answer: { status: 409, body: { code: "PROJECT_NAME_TAKEN", message: "a project named 'Harbour' already exists", detail: null } },
     });
-    renderProject(projectOf(HIGHWAY, "Highway cameras"));
-    const name = await screen.findByTestId("settings-project-name");
+    renderDetails(projectOf(HIGHWAY, "Highway cameras"));
+    const name = screen.getByTestId("rename-input");
     await user.clear(name);
     await user.type(name, "Harbour");
-    await user.click(screen.getByTestId("settings-project-save"));
-    const error = await screen.findByTestId("settings-project-error");
+    await user.click(screen.getByTestId("rename-submit"));
+    const error = await screen.findByTestId("rename-error");
     expect(error.textContent).toContain("a project named 'Harbour' already exists");
     expect(error.textContent).not.toContain("PROJECT_NAME_TAKEN");
     expect(name).toHaveProperty("value", "Harbour");
-    expect(screen.getByTestId("settings-project-saved").textContent).toBe("");
-  });
-
-  it("puts the saved values back on Cancel", async () => {
-    const user = userEvent.setup();
-    serveProject(projectOf(HIGHWAY, "Highway cameras", "Old."));
-    renderProject(projectOf(HIGHWAY, "Highway cameras"));
-    const name = await screen.findByTestId("settings-project-name");
-    await user.type(name, " 2");
-    await user.type(screen.getByTestId("settings-project-description"), " More.");
-    await user.click(screen.getByTestId("settings-project-cancel"));
-    expect(name).toHaveProperty("value", "Highway cameras");
-    expect(screen.getByTestId("settings-project-description")).toHaveProperty("value", "Old.");
-    expect(screen.getByTestId("settings-project-save")).toHaveProperty("disabled", true);
-  });
-
-  it("deletes only once the name is typed exactly, naming what goes, then tells the host", async () => {
-    const user = userEvent.setup();
-    const onProjectDeleted = vi.fn();
-    serveProject(projectOf(HIGHWAY, "Highway cameras"));
-    routes.unshift({ method: "DELETE", path: `/projects/${HIGHWAY}`, answer: { status: 204, body: null } });
-    renderProject(projectOf(HIGHWAY, "Highway cameras"), { onProjectDeleted });
-    await user.click(await screen.findByTestId("settings-project-delete-button"));
-    const dialog = await screen.findByTestId("delete-dialog");
-    await vi.waitFor(() => expect(within(dialog).getByTestId("delete-blast-radius").textContent).toMatch(/1,204 assets/));
-    const submit = within(dialog).getByTestId("delete-submit");
-    const input = within(dialog).getByTestId("delete-confirm-input");
-    expect(submit).toHaveProperty("disabled", true);
-    await user.type(input, "highway cameras");
-    expect(submit).toHaveProperty("disabled", true);
-    await user.clear(input);
-    await user.type(input, "Highway cameras");
-    expect(submit).toHaveProperty("disabled", false);
-    routes.unshift({
-      method: "GET",
-      path: `/projects/${HIGHWAY}`,
-      answer: { status: 404, body: { code: "PROJECT_NOT_FOUND", message: "gone", detail: null } },
-    });
-    await user.click(submit);
-    await vi.waitFor(() => expect(onProjectDeleted).toHaveBeenCalledWith(HIGHWAY));
-    const request = sent.find((one) => one.method === "DELETE");
-    expect(new URLSearchParams(request?.search).get("confirm")).toBe("true");
-  });
-
-  it("renders the kernel's refusal of a delete and stays", async () => {
-    const user = userEvent.setup();
-    const onProjectDeleted = vi.fn();
-    serveProject(projectOf(HIGHWAY, "Highway cameras"));
-    routes.unshift({
-      method: "DELETE",
-      path: `/projects/${HIGHWAY}`,
-      answer: { status: 409, body: { code: "JOB_ACTIVE", message: "a job is still running in this project", detail: null } },
-    });
-    renderProject(projectOf(HIGHWAY, "Highway cameras"), { onProjectDeleted });
-    await user.click(await screen.findByTestId("settings-project-delete-button"));
-    const dialog = await screen.findByTestId("delete-dialog");
-    await user.type(within(dialog).getByTestId("delete-confirm-input"), "Highway cameras");
-    await vi.waitFor(() => expect(within(dialog).getByTestId("delete-submit")).toHaveProperty("disabled", false));
-    await user.click(within(dialog).getByTestId("delete-submit"));
-    expect((await within(dialog).findByTestId("delete-error")).textContent).not.toBe("");
-    expect(onProjectDeleted).not.toHaveBeenCalled();
-  });
-
-  it("draws the host's not-found state for a project the server does not know", async () => {
-    routes.push({
-      method: "GET",
-      path: `/projects/${HIGHWAY}`,
-      answer: { status: 404, body: { code: "PROJECT_NOT_FOUND", message: "no such project", detail: null } },
-    });
-    renderProject(projectOf(HIGHWAY, "Highway cameras"), { notFound: <p data-testid="host-not-found">No such page</p> });
-    expect(await screen.findByTestId("host-not-found")).toBeTruthy();
-    expect(screen.queryByTestId("settings-project-general")).toBeNull();
   });
 });
 

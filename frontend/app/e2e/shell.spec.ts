@@ -247,7 +247,7 @@ test("the Settings entry opens the page on its first section, and stays current 
   await expect(page.getByRole("radiogroup", { name: "Theme" })).toBeVisible();
   await expect(entry).toHaveAttribute("aria-current", "page");
   await expect(page.getByTestId("rail-projects")).not.toHaveAttribute("aria-current", "page");
-  await expect(page.getByTestId("settings-nav-appearance")).toHaveAttribute("aria-current", "page");
+  await expect(page.getByTestId("settings-nav-appearance")).toHaveAttribute("aria-current", "location");
 
   await page.getByTestId("settings-nav-about").click();
   await expect(page).toHaveURL(/\/settings\/about$/);
@@ -613,7 +613,7 @@ test("Settings > Integrations and Server show the workspace's facts, read-only",
 
   await workspace.getByRole("link", { name: "Integrations" }).click();
   await expect(page).toHaveURL(/\/settings\/integrations$/);
-  const tracking = page.getByRole("region", { name: "MLflow tracking" });
+  const tracking = page.getByRole("region", { name: "Integrations" });
   await expect(tracking.getByTestId("settings-tracking-state")).toHaveText("Enabled");
   await expect(tracking.getByTestId("settings-tracking-server")).toHaveText("http://mlflow:5000");
   await expect(tracking.getByTestId("settings-tracking-auth")).toHaveText("Username and password, configured");
@@ -630,7 +630,7 @@ test("Settings > Integrations and Server show the workspace's facts, read-only",
   await expect(page.getByTestId("rail-models")).toHaveAttribute("aria-current", "page");
 });
 
-test("Settings > a project's page saves its name and description, and deletes it", async ({ page }) => {
+test("a project's Edit details saves its name and description, and its old settings address lands on it", async ({ page }) => {
   await serveApi(page);
   let saved: Wire["ProjectOut"] = {
     id: PROJECT,
@@ -667,34 +667,27 @@ test("Settings > a project's page saves its name and description, and deletes it
   await page.getByTestId("token-submit").click();
   await expect(page.getByTestId("project-screen")).toBeVisible();
 
-  await page.getByTestId("rail-settings").click();
-  const group = page.getByRole("navigation", { name: "Settings sections" }).getByRole("group", { name: "Project" });
-  await expect(group.getByRole("link")).toHaveText(["highway"]);
-  await group.getByRole("link", { name: "highway" }).click();
-  await expect(page).toHaveURL(new RegExp(`/settings/projects/${PROJECT}$`));
-
-  const general = page.getByRole("region", { name: "General" });
-  await expect(general.getByLabel("Name")).toHaveValue("highway");
-  await general.getByLabel("Description").fill("Motorway frames.");
-  await general.getByRole("button", { name: "Save changes" }).click();
-  await expect(page.getByTestId("settings-project-saved")).toHaveText("Changes saved.");
+  // Edit details, from the project's own menu: one dialog for the name and the description.
+  await page.getByTestId("project-menu").click();
+  await page.getByTestId("rename-project").click();
+  const dialog = page.getByTestId("rename-dialog");
+  await expect(dialog.getByLabel("Name")).toHaveValue("highway");
+  await dialog.getByLabel("Description").fill("Motorway frames.");
+  await dialog.getByRole("button", { name: "Save changes" }).click();
+  await expect(dialog).toHaveCount(0);
   expect(patches).toEqual([{ description: "Motorway frames." }]);
 
-  await general.getByLabel("Name").fill("motorway");
-  await general.getByRole("button", { name: "Save changes" }).click();
-  await expect(group.getByRole("link")).toHaveText(["motorway"]);
+  await page.getByTestId("project-menu").click();
+  await page.getByTestId("rename-project").click();
+  await page.getByTestId("rename-dialog").getByLabel("Name").fill("motorway");
+  await page.getByTestId("rename-dialog").getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByTestId(`open-tab-${PROJECT}`)).toContainText("motorway");
   expect(patches).toEqual([{ description: "Motorway frames." }, { name: "motorway" }]);
 
-  await page.getByRole("button", { name: "Delete project…" }).click();
-  const dialog = page.getByTestId("delete-dialog");
-  const submit = dialog.getByRole("button", { name: "Delete project" });
-  await expect(submit).toBeDisabled();
-  await dialog.getByLabel(/to confirm$/).fill("motorway");
-  await submit.click();
-  await expect(page).toHaveURL(/\/projects$/);
-  expect(deletes).toEqual(["?confirm=true"]);
-  await expect(page.getByTestId(`open-tab-${PROJECT}`)).toHaveCount(0);
+  // A bookmark of the page projects used to have under Settings lands on the project.
+  await page.goto(`/settings/projects/${PROJECT}`);
+  await expect(page).toHaveURL(new RegExp(`/projects/${PROJECT}/overview$`));
+  expect(deletes).toEqual([]);
 });
 
 test("This browser's resets clear their own preferences and keep the rest", async ({ page }) => {
