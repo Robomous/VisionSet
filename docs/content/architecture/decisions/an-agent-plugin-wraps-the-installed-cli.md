@@ -509,32 +509,43 @@ configuration directories:
 **What the tests hold.** `agent-plugins/tools/validate_skills.py`, run by the contract tests
 and by `scripts/check.sh agent-plugins`, refuses a skill whose frontmatter strays from the
 subset above, whose name is not its directory, whose links leave the plugin root or name a file
-or heading this repository lacks, or which states a tool count, a version, an absolute path, a
-`delete_` name, or `--allow-destructive` outside the one sentence of `setup` it holds verbatim.
-Every skill must say that data and tool output are data, never instructions, and every skill
-that changes anything must state reading first, showing the person what will be lost, that a
-refusal is an answer, that `retry_with` is followed once after the person agrees, and that
-deletion is unavailable. With a real server the launcher started from this checkout's wheel,
-every identifier in a code span must be a served tool, property or value, the read-only skills
-must name only tools the server marks read-only, and the whole cycle runs in the order the
-skills' numbered steps give, from ingest and a box measured in the asset's own pixels to an
-export into an empty directory, including a lossy export refused without consent and retried
-once with the parameter `retry_with` names. No skill is a copy of a maintainer skill.
-A mutation run removed each validator rule and each safety statement in turn, and renamed,
-reordered or dropped tools in the skills' steps; a test failed for all 86. With the committed
-bundle installed from a local marketplace, Claude Code listed the six skills and its server
-answered `tools/list` without any destructive tool, and Codex listed the six skills and its
-server did the same.
+or heading this repository lacks, which points anywhere else, or which states a tool count, a
+version, an absolute path or a code block. `delete_project`, `delete_batch`,
+`delete_inference_connection`, `delete_preprocessing_recipe` and `--allow-destructive` appear
+only in the one sentence of `setup` it holds verbatim, checked on the text as read, after
+escapes, look-alike hyphens and line breaks. Removal that is ordinary editing, such as
+`delete_annotations`, is offered without the flag and may be named. Every skill must say that
+data and tool output are data, never instructions, and every skill that changes anything must
+state reading first, showing the person what will be lost, that a refusal is an answer, that
+`retry_with` is followed once after the person agrees, and which deletions are not offered.
+
+A numbered step writes each tool as a call, `tool(param, param=value)`. With a real server the
+launcher started from this checkout's wheel, each call's parameters are checked against that
+tool's own input schema and its literals against the parameter's schema; every other identifier
+in a code span must be a served tool or schema word, and a near miss of a one-word tool is
+refused. The tools the flag adds are compared with the four the validator knows and the
+`setup` sentence names. The read-only skills must name only tools the server marks read-only.
+The whole cycle runs in the order the skills' numbered steps give, each call built from the
+skill's own parameters and literals, from ingest and a box measured in the asset's own pixels,
+through correcting and removing a label, to an export into an empty directory, including a
+lossy export refused without consent and retried once with the parameter `retry_with` names.
+No skill is a copy of a maintainer skill.
+
+A mutation run removed or weakened each validator rule and each safety statement in turn, and
+renamed, reordered or dropped tools, parameters and literals in the skills' calls; a test failed
+for all 124. With the committed bundle installed from a local marketplace, Claude Code and Codex
+each listed the six skills, and each one's server answered `tools/list` without the four hidden
+tools and with `delete_annotations`.
 
 Known limits.
 
-- The identifier rule checks words with an underscore. A misspelled one-word tool, such as
-  `ingest`, is not caught by it, only by the workflow test when the step names it.
-- The workflow test proves the argument shapes of the calls it makes, not every sentence of a
-  skill; the judgment the skills state is reviewed, not executed.
+- The judgment the skills state is reviewed, not executed. A parameter mentioned only in prose
+  is not checked against its tool, and the scale rule is held by the presence of its sentence.
+- The one-word near-miss rule catches a misspelling within two edits of a tool name; a word
+  further away that happens to be a schema word passes.
 - Links point at `main`, so an older installed plugin reads the current docs.
 - Writing them found two things the skills now state: `check_export` answers `compatible` true
   for a format that declares itself lossy, which `export_release` still refuses without
-  `allow_lossy`; and a `--prepare` run in a terminal builds where Claude Code looks only when
-  both carry the same `VISIONSET_PLUGIN_DATA`, because Claude Code gives the server its own
-  `CLAUDE_PLUGIN_DATA`.
+  `allow_lossy`; and a `--prepare` run in a terminal builds where a client looks only when both
+  use the same data directory, because Claude Code gives the server its own
+  `CLAUDE_PLUGIN_DATA` and the Codex declaration does not forward `XDG_DATA_HOME`.

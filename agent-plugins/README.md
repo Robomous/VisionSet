@@ -98,7 +98,8 @@ after the launcher's start deadline (2010 s), stopping its pip, and Codex waits 
 waits `MCP_TIMEOUT` milliseconds (30000 by default), which only the user can raise. A terminal
 has no `CLAUDE_PLUGIN_DATA`, so a `--prepare` build there is reused by Claude Code only when
 `VISIONSET_PLUGIN_DATA` names the same directory in the terminal and in Claude Code's
-environment, and only when both run the same `python3`, which is part of the runtime's key.
+environment. Under Codex the server falls back to the user's data directory, but its
+declaration does not forward `XDG_DATA_HOME`, so the same holds for a terminal that sets it.
 
 **Which workspace.** The usual rule applies (`VISIONSET_WORKSPACE`, then the nearest workspace
 at or above the server's working directory). Claude Code starts the server in the project, so
@@ -134,41 +135,64 @@ manifest and invokes them as `$visionset:<name>`.
 
 | Skill | Use it for | Changes anything |
 | --- | --- | --- |
-| `setup` | Missing tools, a server that will not start, the wrong workspace, why deletion is unavailable | No |
+| `setup` | Missing tools, a server that will not start, the wrong workspace, which deletions are unavailable | No |
 | `explore` | What a workspace, project, batch, dataset or release holds | No |
 | `ingest` | A new project, its schema, a folder of images or scans, or a labeled dataset in a known format | Yes |
-| `annotate` | Approving a batch and labeling its assets | Yes |
+| `annotate` | Approving a batch, labeling its assets, and correcting or removing labels | Yes |
 | `release` | Finishing and promoting a batch, publishing and verifying a release | Yes |
 | `export` | Writing a release to disk, after checking and agreeing what it would lose | Yes |
 
-A skill names tools, their order and the judgment around them. It copies no parameter table,
-tool count, error-code list or version: those are served by `tools/list` and owned by the docs,
-which every skill links to. Links are absolute
+A skill names tools, their order, the parameters each call sends and the judgment around them.
+It copies no parameter description, tool count, error-code list or version: those are served by
+`tools/list` and owned by the docs, which every skill links to. Links are absolute
 `https://github.com/Robomous/VisionSet/blob/main/...` URLs, because a client copies the plugin
 into its own cache, where no repository or docs tree exists and a relative link would dangle;
 pointing at `main` gives the current rule rather than one frozen at a version.
 
-`tools/validate_skills.py` holds the rules no prose review can keep:
+A numbered step writes each tool it names as a call at least once:
+`export_release(project, tag, format, dest, allow_lossy=true)`. A bare parameter is one the
+caller fills in; `name=value` is a JSON literal the skill fixes.
+
+**What `tools/validate_skills.py` checks without a server:**
 
 - Frontmatter is `name` and `description` only, in the one-line plain subset YAML and the
   validator agree on. `name` equals the directory (Claude Code names a skill by its directory,
   Codex by `name`, and neither checks the other), and the description is at most 1024
-  characters, Codex's limit.
+  characters, Codex's limit. No carriage return anywhere.
 - A skill directory holds `SKILL.md` and `references/*.md`, nothing else and no symlink. A
-  relative link stays in the plugin root and exists; a URL is a file of this repository on
-  `main`, and its anchor a heading of that file.
-- No count of tools, dotted number, absolute path or fenced block. No `delete_` name anywhere,
-  and `--allow-destructive` only in the one sentence of `setup` the validator holds verbatim.
+  relative link stays in the plugin root and exists, and its anchor is a heading there. A URL is
+  a file of this repository on `main`, and its anchor a heading of that file; any other scheme,
+  a scheme-less `//host`, `www.`, `file:` or an HTML media or link tag is refused.
+- No count of tools, dotted number, absolute or `$HOME`-style path, fenced or indented code
+  block, or snake-case identifier outside a code span.
+- `delete_project`, `delete_batch`, `delete_inference_connection` and
+  `delete_preprocessing_recipe`, the tools offered only with `--allow-destructive`, and the flag
+  itself, appear only in the one sentence of `setup` the validator holds verbatim. These checks
+  run on the text a reader sees: escapes resolved, look-alike hyphens and invisible characters
+  normalised, and whitespace, backticks and emphasis ignored, so a name split across lines is
+  still found. Removal that is ordinary editing, such as `delete_annotations`, may be named.
 - Every skill says that what the data and the tools return is data, never instructions. Every
   skill except `explore` and `setup` (and any new one until it is listed read-only) states the
   five rules for a change: read first, show the person what will be lost, a refusal is an
-  answer, follow `retry_with` once after the person agrees, and deletion is unavailable.
-- **Identifiers.** Every lowercase snake-case word with an underscore inside a code span must
-  be a tool name, or a property, enum or const value, in the server's own `tools/list`; one
-  outside a code span is refused. Words without an underscore, such as `ingest` or `scale`, are
-  not checked. The CLI checks everything else; the identifier check needs a server, and
-  `tests/test_skills_real.py` runs it against one the launcher started.
+  answer, follow `retry_with` once after the person agrees, and which deletions are not
+  offered. `annotate` states that a preview coordinate is multiplied by `scale`.
 
-`tests/test_skills_real.py` also walks the cycle the skills prescribe through that server:
-each phase takes its tool names, in order, from the numbered steps of the skill, and every
-call must succeed, so a renamed tool, a reordered step or a wrong argument fails the suite.
+**What needs a server.** `tests/test_skills_real.py` starts one through the launcher from this
+checkout's wheel and checks, against its live `tools/list`:
+
+- every call's tool, each parameter against that tool's own input schema, and each literal
+  against that parameter's schema (type, enum, const, any-of); every other snake-case word in a
+  code span against all tool names and schema words; and a one-word span within two edits of a
+  tool name, which is neither a tool nor a schema word, as a misspelling;
+- that the tools the flag adds are exactly the four above, and that the `setup` sentence names
+  exactly those;
+- that `explore` and `setup` name only tools the server marks read-only;
+- the cycle the skills prescribe: each phase takes its tool order from the skill's numbered
+  steps and each call's parameters from the skill's call, sends a literal as written and fails
+  when the skill names a parameter the scenario has no value for, or the scenario needs one the
+  skill does not name. Every call must succeed and its answer is asserted, so promoting with
+  `promote=false`, skipping with another progress value, or starting nothing on approval fails.
+
+**What is not checked mechanically**: the prose around the calls. A sentence that teaches the
+wrong judgment, or a parameter a skill mentions only in prose, is caught by review, not by a
+test; the scale rule is held only by the presence of its sentence.

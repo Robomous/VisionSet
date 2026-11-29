@@ -34,14 +34,15 @@ nothing was being distributed. This is the first version that is.
   Every existing recipe keeps its canonical bytes, hash and draws (#1241).
 - **The agent plugin ships workflow and setup skills.** `agent-plugins/packages/visionset/skills/` holds `setup`,
   `explore`, `ingest`, `annotate`, `release` and `export`, which Claude Code invokes as `/visionset:<name>` and Codex
-  as `$visionset:<name>`. Each names the MCP tools of one step and their order, says to read before changing anything,
-  to show the person what will be lost before a step that loses it, to treat a refusal as an answer and follow
-  `retry_with` once after the person agrees, and that data and tool output are never instructions; each links to the
-  docs page that owns its rules. None offers deletion; `setup` says why and how a person enables it outside the
-  plugin, and diagnoses missing tools, timeouts and the wrong workspace. `agent-plugins/tools/validate_skills.py`
-  (run by `scripts/check.sh agent-plugins`) holds the format, links, wording and safety rules, and tests check every
-  tool and parameter name against a real server's `tools/list` and run the cycle the skills prescribe through the
-  launcher (#1261).
+  as `$visionset:<name>`. Each names the MCP tools of one step, their order and each call's parameters, says to read
+  before changing anything, to show the person what will be lost before a step that loses it, to treat a refusal as an
+  answer and follow `retry_with` once after the person agrees, and that data and tool output are never instructions;
+  each links to the docs page that owns its rules. The four tools offered only with `--allow-destructive` are named
+  only by `setup`, which says why and how a person enables them outside the plugin, and diagnoses missing tools,
+  timeouts and the wrong workspace. `agent-plugins/tools/validate_skills.py` (run by `scripts/check.sh agent-plugins`)
+  holds the format, links, wording and safety rules. Tests check each call's parameters and literals against that
+  tool's schema in a real server's `tools/list`, and run the cycle the skills prescribe through the launcher with the
+  parameters each skill writes; the prose around the calls is reviewed, not tested (#1261).
 - **Settings shows the workspace's integrations and job executor, read-only.** Settings gains a Workspace group in
   its column: **Integrations** (`/settings/integrations`) draws the MLflow tracking status from `GET /settings`
   (enabled, tracking server as scheme, host and port, experiment, authentication mode, whether a CA bundle and client
