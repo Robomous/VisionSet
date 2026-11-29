@@ -19,7 +19,7 @@ import { ProjectScreen } from "../screens/ProjectScreen";
 import { renderWithData } from "../testing/dataHarness";
 import { stubResizeObserver } from "../testing/resizeObserver.js";
 import { ErrorLink, ErrorPage } from "./ErrorPage";
-import { recordNoun } from "./error/recordNoun";
+import { isNotOnRecord, recordNoun } from "./error/recordNoun";
 
 const PROJECT = "11111111-1111-4111-8111-111111111111";
 const JOB = "22222222-2222-4222-8222-222222222222";
@@ -82,6 +82,13 @@ describe("recordNoun", () => {
     expect(recordNoun("INGEST_JOB_NOT_FOUND")).toBe("ingest job");
     expect(recordNoun("SOMETHING_ELSE")).toBe("page");
     expect(recordNoun(undefined)).toBe("page");
+  });
+
+  it("knows a record is gone by its code, not its status", () => {
+    expect(isNotOnRecord("JOB_NOT_FOUND")).toBe(true);
+    expect(isNotOnRecord("SCHEMA_DRAFT_NOT_FOUND")).toBe(true);
+    expect(isNotOnRecord("JOB_LOCKED")).toBe(false);
+    expect(isNotOnRecord(undefined)).toBe(false);
   });
 });
 

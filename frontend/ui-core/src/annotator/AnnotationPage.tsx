@@ -181,7 +181,7 @@ import { Badge, Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, Dro
 import { EmptyState, ErrorState, LoadingState } from "../patterns/AsyncStates";
 import { ErrorLink, ErrorPage } from "../patterns/ErrorPage";
 import { WayLink } from "../patterns/WayLink";
-import { recordNoun } from "../patterns/error/recordNoun";
+import { isNotOnRecord, recordNoun } from "../patterns/error/recordNoun";
 import type { RoutedLink } from "../patterns/routed";
 import { AnnotatorPanel } from "./AnnotatorPanel";
 import { GeometryIcon } from "./GeometryIcon";
@@ -668,7 +668,7 @@ function JobScreen({
     const error = asApiError(failure);
     // A record that is not there is an answer, not a failure to retry: the
     // whole window says so, with the way back to the projects.
-    if (error.status === 404) {
+    if (isNotOnRecord(error.code)) {
       const noun = recordNoun(error.code);
       return (
         <ErrorPage

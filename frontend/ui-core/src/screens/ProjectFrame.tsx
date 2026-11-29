@@ -111,7 +111,7 @@ export function ProjectFrame({
   // rename: the whole pane says so, once, instead of its tabs over an empty
   // frame and every section's own refusal beneath them.
   const refusal = project.isError ? asApiError(project.error) : null;
-  if (refusal?.status === 404) {
+  if (refusal?.code === "PROJECT_NOT_FOUND") {
     return (
       <ErrorPage
         kind="record"
