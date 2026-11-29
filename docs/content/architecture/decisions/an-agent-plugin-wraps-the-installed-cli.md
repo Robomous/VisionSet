@@ -389,9 +389,9 @@ x86_64, with a stub server that logged its environment, working directory and si
   probes drop and `PYTHONUSERBASE`, with `VISIONSET_MCP_ALLOW_DESTRUCTIVE=0` and
   `PYTHONSAFEPATH=1` stated. `visionset mcp` starts `python -m visionset.mcp.main` in the
   project directory, and `-m` would otherwise put that directory first on the import path, where
-  a repository can plant an `mcp` or `visionset` package; the variable is inherited by that
-  child. `visionset mcp` itself should pass `-P` to its child, which is a change to the
-  distribution and a follow-up outside this slice; until then the variable covers it. The
+  a repository can plant an `mcp` or `visionset` package; `visionset mcp` runs that child with
+  `-P` and without empty or relative `PYTHONPATH` entries, so the directory is off its import path with or
+  without the variable, which stays as a second layer. The
   arguments are exactly `<console script> mcp`.
 - **Process model.** Not `exec`: `visionset mcp` runs a child of its own, and Claude Code signals
   only the process it started. The launcher starts the server in a new session with the
