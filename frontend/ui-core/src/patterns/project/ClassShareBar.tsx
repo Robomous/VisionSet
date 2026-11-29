@@ -2,8 +2,8 @@
  * The classes as one composition: a bar split by each class's share of all
  * annotations, and the readout of the class under the pointer — the largest
  * until one is pointed at. The Classes panel draws it over its legend
- * (`ClassRail`); the Overview draws it alone, in its Classes KPI, where the
- * legend is one door away.
+ * (`ClassRail`). (The Overview's Classes KPI draws the distribution in its hover
+ * card instead, as a donut: `ClassDonut`.)
  *
  * Shares are of annotations only: an asset can show several classes, so
  * per-asset shares overlap and would not sum to a whole. The bar is one image
@@ -11,7 +11,7 @@
  * colour alone.
  */
 
-import { useState, type JSX } from "react";
+import type { JSX } from "react";
 
 import { cn } from "@robomous/ui-core";
 import { formatCount } from "../../lib/format";
@@ -81,10 +81,4 @@ export function ClassShareBar({
       )}
     </div>
   );
-}
-
-/** The bar on its own, holding which class is pointed at: the Overview's Classes cell. */
-export function ClassShares({ rows, totalAnnotations, className }: { readonly rows: readonly ShareRow[]; readonly totalAnnotations: number; readonly className?: string }): JSX.Element {
-  const [pointed, setPointed] = useState<string | null>(null);
-  return <ClassShareBar rows={rows} totalAnnotations={totalAnnotations} pointed={pointed} onPoint={setPointed} className={className} />;
 }

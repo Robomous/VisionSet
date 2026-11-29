@@ -134,13 +134,15 @@
  * wire carries two shapes rather than one with a discriminator.
  */
 
-import { Box, ChevronRight, CircleDashed, Cpu, Package, Plus, Sparkles, X } from "lucide-react";
+import { Box, ChevronRight, CircleDashed, Cpu, Package, Plus, Sparkles, type LucideIcon } from "lucide-react";
 import { useRef, useState, type JSX } from "react";
 
 import { Async } from "../data/Async";
 import { isLive, useConnections, useDeleteConnection, type Connection } from "../data/inferenceQueries";
 import { refusalProse } from "../data/refusals";
-import { cn, Badge, Button, SearchInput, Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle, Label, FieldError, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@robomous/ui-core";
+import { cn, Badge, Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle, FieldError } from "@robomous/ui-core";
+import { EmptyState } from "../patterns/AsyncStates";
+import { BAND_PRESS, BandAction, BandFilter, BandSearch, BandTools, type FilterDimension } from "../patterns/BandTools";
 import { BODY_ROW, ColumnHeader, ListGrid, ListPage, type ListColumn } from "../patterns/ListPage";
 import { PageStatus } from "../patterns/PageStatus";
 import { usePagination } from "../patterns/pagination";
@@ -156,7 +158,6 @@ import {
   filterOptions,
   offeredDimensions,
   type Dimension,
-  type FilterOption,
   type ModelFilters,
 } from "./modelFilters";
 import { abilityLabels, sourceLine } from "./modelCopy";
@@ -210,6 +211,16 @@ export function ModelsScreen(): JSX.Element {
   const frame = useRef<HTMLDivElement>(null);
   const pick = (dimension: Dimension) => (value: string) =>
     setChosen((current) => ({ ...current, [dimension]: value === ALL ? null : value }));
+  /** One dimension as the band's Filter offers it: its values from the page, in a person's words. */
+  const filterDimension = (dimension: Dimension): FilterDimension => ({
+    key: dimension,
+    label: DIMENSION[dimension].label,
+    icon: DIMENSION_ICON[dimension],
+    choices: options[dimension].map((option) => ({ value: option.key, label: option.label, known: option.known })),
+    value: active[dimension],
+    onChange: (next) => pick(dimension)(next ?? ALL),
+    testId: `filter-${dimension}`,
+  });
   const current = inspected === null ? undefined : items.find((connection) => connection.id === inspected);
   const filtersShown = connections.isSuccess && (dimensions.length > 0 || items.length > FILTER_ABOVE);
   // J/K walk the models the filter leaves, in the list's order, across its pages.
@@ -228,45 +239,25 @@ export function ModelsScreen(): JSX.Element {
         <>
           {filtersShown && (
             // Beside New, at the end of the bar: what shapes the list sits next
-            // to what adds to it. Right-aligned, so Clear arriving at the group's
-            // start moves nothing the pointer is on.
-            <div role="group" aria-label="Show models by" className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2" data-testid="model-filters">
-              {narrowed && (
-                <Button variant="ghost" size="sm" data-testid="clear-filters" onClick={() => setChosen(NO_FILTERS)}>
-                  <X aria-hidden="true" />
-                  Clear
-                </Button>
-              )}
+            // to what adds to it, as the band's quiet icons (`BandTools.tsx`) —
+            // search first, so it unfolds into the bar's free space.
+            <BandTools label="Show models by" className="ml-auto" data-testid="model-filters">
               {items.length > FILTER_ABOVE && (
-                <SearchInput
-                  value={needle}
-                  onValueChange={setNeedle}
-                  placeholder="Filter by name"
-                  aria-label="Filter connections"
-                  data-testid="connection-filter"
-                  className="w-56 max-w-full"
-                />
+                <BandSearch value={needle} onChange={setNeedle} label="Filter models by name" placeholder="Filter by name" className="w-56" data-testid="connection-filter" />
               )}
-              {dimensions.map((dimension) => (
-                <FilterSelect
-                  key={dimension}
-                  id={`filter-${dimension}`}
-                  label={DIMENSION[dimension].label}
-                  options={options[dimension]}
-                  value={active[dimension]}
-                  onChange={pick(dimension)}
-                />
-              ))}
-            </div>
+              {dimensions.length > 0 && <BandFilter data-testid="model-filter-menu" dimensions={dimensions.map(filterDimension)} />}
+            </BandTools>
           )}
           {/* The page's one action, at the end of the bar, right after the filters —
               there even before there are models to filter, since it is how the
               first one is made. "New" on the page that names the noun; its full
               name for whoever cannot see the page's title. */}
-          <Button size="sm" aria-label="New model" data-testid="new-connection" onClick={() => setCreating(true)} className={cn(!filtersShown && "ml-auto")}>
-            <Plus aria-hidden="true" />
-            New
-          </Button>
+          <BandAction className={cn(!filtersShown && "ml-auto")}>
+            <Button size="sm" aria-label="New model" data-testid="new-connection" className={BAND_PRESS} onClick={() => setCreating(true)}>
+              <Plus aria-hidden="true" />
+              New
+            </Button>
+          </BandAction>
         </>
       }
     >
@@ -285,6 +276,7 @@ export function ModelsScreen(): JSX.Element {
             query={connections}
             loadingRows={3}
             empty={{
+              place: "top",
               art: "models",
               title: "Connect a model to enable auto-labeling",
               // No button of its own: the header's "New" is on screen and
@@ -295,56 +287,69 @@ export function ModelsScreen(): JSX.Element {
           >
             {() => (
               <>
-                {/* A wrapper that only catches the rows' bubbled clicks and arrows:
-                    the interactive things are the rows' own name buttons, so it
-                    carries no semantics of its own. */}
-                <div
-                  className="flex min-h-0 flex-1 flex-col"
-                  role="presentation"
-                  onKeyDown={walkRowButtons}
-                  onClick={(event) => {
-                    const id = clickedRowId(event);
-                    if (id !== null) setInspected(id);
-                  }}
-                >
-                  <ListGrid
-                    columns={COLUMNS}
-                    minWidth="min-w-[1264px]"
-                    label="Models"
-                    testId="models-grid"
-                    frameRef={frame}
-                    head={
-                      <>
-                        <ColumnHeader icon={Box} label="Model" />
-                        <ColumnHeader icon={Package} label="Weights" />
-                        <ColumnHeader icon={Sparkles} label="What it does" />
-                        <ColumnHeader icon={Cpu} label="Runs on" />
-                        <ColumnHeader icon={CircleDashed} label="State" />
-                        <ColumnHeader label="Details" hidden />
-                      </>
+                {shown.length === 0 ? (
+                  // Where the table would be, and where "Connect a model" stands. What
+                  // somebody narrowed to is a fact about the filter and never an
+                  // occasion to invite anything: every choice on offer is one some
+                  // row answers, so an empty result is the combination.
+                  <EmptyState
+                    place="top"
+                    art="search"
+                    data-testid="filtered-out"
+                    title="Nothing here matches the filter."
+                    // The filters are folded into the bar's popover, so the one way out is said here too.
+                    action={
+                      narrowed && (
+                        <Button variant="outline" className={BAND_PRESS} data-testid="clear-filters" onClick={() => setChosen(NO_FILTERS)}>
+                          Clear filters
+                        </Button>
+                      )
                     }
+                  />
+                ) : (
+                  <>
+                  {/* A wrapper that only catches the rows' bubbled clicks and arrows:
+                      the interactive things are the rows' own name buttons, so it
+                      carries no semantics of its own. */}
+                  <div
+                    className="flex min-h-0 flex-1 flex-col"
+                    role="presentation"
+                    onKeyDown={walkRowButtons}
+                    onClick={(event) => {
+                      const id = clickedRowId(event);
+                      if (id !== null) setInspected(id);
+                    }}
                   >
-                    <tbody>
-                    {paging.slice.map((connection) => (
-                      <ConnectionRow
-                        key={connection.id}
-                        connection={connection}
-                        onOpen={() => setInspected(connection.id)}
-                      />
-                    ))}
-                    {shown.length === 0 && (
-                        <tr className={BODY_ROW}>
-                          {/* What somebody narrowed to is a fact about the filter and never
-                              an occasion to invite anything: every choice on offer is one
-                              some row answers, so an empty result is the combination. */}
-                          <td colSpan={COLUMNS.length} className="h-24 text-center text-muted-foreground" data-testid="filtered-out">
-                            Nothing here matches the filter.
-                          </td>
-                        </tr>
-                    )}
-                    </tbody>
-                  </ListGrid>
-                </div>
+                    <ListGrid
+                      columns={COLUMNS}
+                      minWidth="min-w-[1264px]"
+                      label="Models"
+                      testId="models-grid"
+                      frameRef={frame}
+                      head={
+                        <>
+                          <ColumnHeader icon={Box} label="Model" />
+                          <ColumnHeader icon={Package} label="Weights" />
+                          <ColumnHeader icon={Sparkles} label="What it does" />
+                          <ColumnHeader icon={Cpu} label="Runs on" />
+                          <ColumnHeader icon={CircleDashed} label="State" />
+                          <ColumnHeader label="Details" hidden />
+                        </>
+                      }
+                    >
+                      <tbody>
+                      {paging.slice.map((connection) => (
+                        <ConnectionRow
+                          key={connection.id}
+                          connection={connection}
+                          onOpen={() => setInspected(connection.id)}
+                        />
+                      ))}
+                      </tbody>
+                    </ListGrid>
+                  </div>
+                  </>
+                )}
                 {/* Under the table, outside the rows' delegating wrapper. */}
                 <TableFooter pagination={paging} frameRef={frame} noun="model" unfiltered={items.length} />
               </>
@@ -379,67 +384,16 @@ function matching(rows: readonly Connection[], needle: string): readonly Connect
   return rows.filter((row) => row.name.toLowerCase().includes(wanted));
 }
 
-/** The value a dropdown shows for All — never a value the wire could carry. */
+/** The value `pick` reads as All — never a value the wire could carry. */
 const ALL = "__all__";
 
-/**
- * One filter dropdown, as a pill in the toolbar: its dimension's name, then the
- * value it is set to — `Ability  All` — so what each is set to is read without
- * opening it. A real labelled `Select` rather than a row of toggles, because
- * four dimensions combine; a value this build cannot name is offered raw,
- * marked `data-known`.
- */
-function FilterSelect({
-  id,
-  label,
-  options,
-  value,
-  onChange,
-}: {
-  readonly id: string;
-  readonly label: string;
-  readonly options: readonly FilterOption[];
-  readonly value: string | null;
-  readonly onChange: (value: string) => void;
-}): JSX.Element {
-  return (
-    <>
-      <Label htmlFor={id} className="sr-only">
-        {label}
-      </Label>
-      <Select value={value ?? ALL} onValueChange={onChange}>
-        <SelectTrigger
-          id={id}
-          size="sm"
-          data-testid={id}
-          data-chosen={value !== null || undefined}
-          className="w-auto gap-1.5 font-normal data-[chosen]:border-foreground/30"
-        >
-          <span aria-hidden="true" className="text-muted-foreground">
-            {label}
-          </span>
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value={ALL} data-testid={`${id}-all`}>
-            All
-          </SelectItem>
-          {options.map((option) => (
-            <SelectItem
-              key={option.key}
-              value={option.key}
-              data-testid={`${id}-${option.key}`}
-              data-known={option.known}
-            >
-              {option.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-    </>
-  );
-}
-
+/** Each dimension's icon in the Filter menu: the one its column carries. */
+const DIMENSION_ICON: Readonly<Record<Dimension, LucideIcon>> = {
+  origin: Package,
+  capability: Sparkles,
+  kind: Cpu,
+  state: CircleDashed,
+};
 
 /**
  * What the list on screen adds up to, in the workbench's status bar — said

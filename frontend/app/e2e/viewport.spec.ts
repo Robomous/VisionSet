@@ -179,7 +179,9 @@ test("a phone gets an explanation, not a broken editor", async ({ page }) => {
 test("the explanation offers the way back that a phone has no rail for", async ({ page }) => {
   await openAt(page, `/jobs/${JOB}`, PHONE);
 
-  await page.getByTestId("too-narrow-gallery").click();
+  const back = page.getByRole("link", { name: "Back to the batch" });
+  await expect(back).toHaveAttribute("href", `/projects/${PROJECT}/overview?batch=${BATCH}`);
+  await back.click();
   // The batch is a panel on the Overview, so the way back is the Overview with that
   // batch open — and on a phone the panel is a sheet, which has to be what is showing.
   await expect(page).toHaveURL(new RegExp(`/projects/${PROJECT}/overview\\?batch=${BATCH}$`));

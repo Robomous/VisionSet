@@ -277,23 +277,24 @@ test("the whole cycle, from opening the app to a downloaded export", async ({ pa
     /*
      * A brand-new project opens on Overview, on **one** invitation chosen from
      * its real state — no schema and no images, so the invitation is the ingest
-     * one, and the page's only filled button is the toolbar's Add images. The other
-     * order is a link beneath it, and this run walks that link rather than the
-     * tab bar: a schema first is the road the invitation names as not taken,
-     * and the walk proves it is a real road.
+     * one: its steps, each leading on by a link to its page, and no filled button
+     * anywhere on the composed screen. Define classes is the second step's link,
+     * and this run walks it rather than the tab bar: a schema first is a road the
+     * steps name as open, and the walk proves it is a real one.
      *
-     * The count is asserted here rather than in a unit test because "exactly
-     * one filled button on the page" is a claim about the whole composed screen,
-     * and the header lives outside the panel that owns the invitation.
+     * The count is asserted here rather than in a unit test because "no filled
+     * button on the page" is a claim about the whole composed screen, and the
+     * header lives outside the panel that owns the invitation.
      */
     await expect(page.getByTestId("overview-empty")).toBeVisible();
     await expect(page.getByTestId("first-run")).toHaveAttribute(
       "data-invitation",
       "ingest-first",
     );
-    await expect(page.locator("button.bg-primary")).toHaveCount(1);
-    // An empty Overview has no batches band, so the invitation's Add images is the one.
-    await expect(page.getByTestId("overview-ingest")).toHaveClass(/bg-primary/);
+    await expect(page.locator("button.bg-primary")).toHaveCount(0);
+    // Each step's way on is a link to its page.
+    await expect(page.getByTestId("overview-ingest")).toHaveAttribute("href", /\/overview\?add=images$/);
+    await expect(page.getByTestId("first-run-alt")).toHaveAttribute("href", /\/schema$/);
     // And the retired checklist is gone rather than merely dismissed.
     await expect(page.getByTestId("journey-checklist")).toHaveCount(0);
 

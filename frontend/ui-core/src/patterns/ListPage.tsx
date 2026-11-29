@@ -41,7 +41,7 @@
  */
 
 import { ArrowDown, ArrowUp, type LucideIcon } from "lucide-react";
-import type { JSX, ReactNode, Ref } from "react";
+import type { CSSProperties, JSX, ReactNode, Ref } from "react";
 
 import { cn } from "@robomous/ui-core";
 
@@ -54,6 +54,9 @@ export interface ListColumn {
 
 /** The pane's inset — the one left edge everything in the page starts on. */
 export const PAGE_INSET = "px-4 md:px-6";
+
+/** What a list page's toolbar leaves of the empty state's distance from the title row. */
+const EMPTY_UNDER_TOOLBAR = { "--vs-empty-offset": "4rem" } as CSSProperties;
 
 export function ListPage({
   icon: Icon,
@@ -71,17 +74,25 @@ export function ListPage({
   readonly children: ReactNode;
   readonly testId?: string;
 }): JSX.Element {
+  // Below `lg` an empty state leaves the room a project's tab strip takes, so
+  // it stands on the project sections' spot (`.vs-empty-top`).
   return (
-    <div className="flex min-h-full min-w-0 flex-1 flex-col" data-testid={testId}>
+    <div className="flex min-h-full min-w-0 flex-1 flex-col max-lg:[--vs-empty-strip:4rem]" data-testid={testId}>
       <header className={cn("flex h-12 shrink-0 items-center gap-2.5 border-b", PAGE_INSET)}>
         <Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.75} />
         <h1 className="text-sm font-semibold tracking-tight">{title}</h1>
         {action !== undefined && <div className="ml-auto flex shrink-0 items-center gap-2">{action}</div>}
       </header>
       {toolbar !== undefined && (
-        <div className={cn("flex min-h-11 shrink-0 flex-wrap items-center gap-2 border-b py-2", PAGE_INSET)}>{toolbar}</div>
+        // 45px whatever it holds — a 28px control, its padding and the rule — so
+        // every list page's toolbar ends on the same line and the empty state's
+        // spot under it (`.vs-empty-top`) never moves by a pixel.
+        <div className={cn("flex min-h-11.25 shrink-0 flex-wrap items-center gap-2 border-b py-2", PAGE_INSET)}>{toolbar}</div>
       )}
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
+      {/* Under the toolbar a view's empty state has 4rem left to its spot (`.vs-empty-top`). */}
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col" style={toolbar === undefined ? undefined : EMPTY_UNDER_TOOLBAR}>
+        {children}
+      </div>
     </div>
   );
 }

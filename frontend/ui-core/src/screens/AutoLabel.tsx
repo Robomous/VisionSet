@@ -21,11 +21,12 @@ import { useState, type CSSProperties, type JSX } from "react";
 import { Button, Tooltip, TooltipContent, TooltipTrigger, cn } from "@robomous/ui-core";
 import { formatCount } from "../lib/format";
 import { DURATION, EASE_OUT, useReducedMotion } from "../lib/motion";
+import { BAND_PRESS } from "../patterns/BandTools";
 import { ProjectPreLabelDialog } from "./ProjectPreLabelDialog";
 import type { AutoLabel } from "./useAutoLabel";
 
-/** A press answers with a small scale and nothing else; hover moves nothing. */
-const PRESS = "transition-[scale] duration-100 ease-out active:scale-[0.97] motion-reduce:transition-none";
+/** A press answers with the band's own scale and nothing else; hover moves nothing. */
+const PRESS = BAND_PRESS;
 
 const assets = (count: number): string => `${formatCount(count)} ${count === 1 ? "asset" : "assets"}`;
 
@@ -83,7 +84,7 @@ export function AutoLabelLine({ offer }: { readonly offer: AutoLabel }): JSX.Ele
             onClick={offer.openDialog}
             data-testid="prelabel-offer-start"
           >
-            <WandSparkles data-morph-anchor="" aria-hidden="true" />
+            <WandSparkles data-morph-anchor="" aria-hidden="true" strokeWidth={1.75} />
             <span data-morph-label="">Auto-label {them}</span>
           </Button>
           <Tooltip>
@@ -116,10 +117,10 @@ export function AutoLabelTool({ offer }: { readonly offer: AutoLabel }): JSX.Ele
       <TooltipTrigger asChild>
         <Button
           ref={offer.toolRef}
-          variant="outline"
-          size="icon-sm"
+          variant="ghost"
+          size="icon"
           aria-label="Auto-label"
-          className={PRESS}
+          className={cn("text-muted-foreground hover:text-foreground", PRESS)}
           onClick={offer.openDialog}
           data-testid="project-prelabel"
         >

@@ -1,288 +1,121 @@
 /**
- * The drawing an empty state carries: a small stack of the product's own
- * surfaces — cards with real elevation, fanned like prints on a desk — rather
- * than a stock icon.
+ * The drawing an empty state carries: a quiet window — three dots, a rule and
+ * skeleton lines — and in front of it, raised and wider than it, one card
+ * holding the thing the space is for, with a single element picked out in the
+ * accent (`patterns/empty/motifs.tsx`). A table row's empty state draws the
+ * front card alone (`size="inline"`).
  *
- * Built from elements, not drawn as one SVG, so the cards are the same card
- * surface, radius and tokens as everything around them and follow the theme
- * without a second set of colours. Elevation is a layered shadow
- * (`.vs-empty-tile`); nothing here has an outline.
+ * Built from elements and tokens, not drawn as one SVG, so it is the same
+ * surface, radius and greys as everything around it and follows the theme
+ * without a second set of colours.
+ *
+ * ## The accent
+ *
+ * Robomous coral — `--brand` — and two washes mixed from it, set here as
+ * variables on the drawing's root, so this file is the one place an empty
+ * state reads the brand (DESIGN.md, *Where the brand is*, and the brand-sites
+ * gate). Green only for success and red only for an error, as everywhere.
  *
  * ## Motion
  *
- * The cards settle in once, 70ms apart, when the state mounts — an empty state
- * is met rarely, so a staged entrance costs nothing on the tenth visit. Under
- * the pointer they spread a little; that is a transition rather than a clip,
- * so it turns around wherever it is. Both are off under reduced motion, and
- * neither is the only cue: the state reads the same standing still.
+ * An empty state is met occasionally, so its drawing arrives piece by piece
+ * and settles (`empty/settle.ts`): the window as the stage, the front card
+ * rising onto it, the accented piece landing first, and every other piece
+ * popping into place by its distance from the accent. `EmptyState` then
+ * brings the words in, in reading order (`empty/steps.ts`). A table row's
+ * drawing arrives with its sentence, in one step. Under the pointer (a real
+ * hover only) the front card lifts 2px, a transition that takes over once the
+ * card's spring is done. Under reduced motion the drawing only fades.
  *
  * Decorative throughout: the headline beside it names the space, so the whole
  * drawing is hidden from assistive technology.
  */
 
-import { Inbox, Plus } from "lucide-react";
-import type { CSSProperties, JSX, ReactNode } from "react";
+import { useLayoutEffect, useRef, type ComponentProps, type CSSProperties, type JSX, type ReactNode } from "react";
+import { Inbox } from "lucide-react";
 
 import { cn } from "@robomous/ui-core";
 
-import { ShapeGlyph } from "./ShapeGlyph.js";
+import { MOTIFS, plainMotif, type EmptyArtName, type Motif } from "./empty/motifs.js";
+import { settleIn } from "./empty/settle.js";
 
-/** The spaces that have a drawing of their own. */
-export type EmptyArtName = "projects" | "images" | "classes" | "models" | "dataset" | "recipes";
+export type { EmptyArtName } from "./empty/motifs.js";
 
-interface Placement {
-  /** Order in the entrance. */
-  readonly i: number;
-  /** Offset from the stage's centre, in px. */
-  readonly x: number;
-  readonly y: number;
-  /** Tilt, in degrees. */
-  readonly r?: number;
-}
-
-function place({ i, x, y, r = 0 }: Placement): CSSProperties {
-  return { "--vs-empty-i": i, "--vs-empty-x": `${x}px`, "--vs-empty-y": `${y}px`, "--vs-empty-r": `${r}deg` } as CSSProperties;
-}
+/** The accent and its washes, read by `empty/accent.ts`'s classes. */
+const ACCENT_VARS = {
+  "--vs-empty-accent": "var(--brand)",
+  "--vs-empty-tint": "color-mix(in oklab, var(--brand) 12%, var(--color-background))",
+  "--vs-empty-line": "color-mix(in oklab, var(--brand) 55%, transparent)",
+  "--vs-empty-soft": "color-mix(in oklab, var(--brand) 35%, transparent)",
+  "--vs-empty-halo": "color-mix(in oklab, var(--brand) 18%, transparent)",
+} as CSSProperties;
 
 /**
- * One card. The outer span is the entrance, the inner one the resting place
- * and the hover spread — two elements so a keyframe never fights a transition.
- * `rounded-xl` over `p-1.5` leaves `rounded-md` for what it holds: concentric.
+ * A drawing of the same family that is not an empty state's — the error pages'
+ * canvas (`error/ViewfinderArt.tsx`) — gets the accent through this, so the
+ * brand is still read in this file alone.
  */
-function Tile({ at, className, children }: { readonly at: Placement; readonly className?: string; readonly children?: ReactNode }): JSX.Element {
-  return (
-    <span className="vs-empty-rise absolute top-1/2 left-1/2" style={place(at)}>
-      <span className={cn("vs-empty-tile block rounded-xl bg-card p-1.5", className)}>{children}</span>
-    </span>
-  );
+export function AccentScope({ style, ...props }: ComponentProps<"div">): JSX.Element {
+  return <div {...props} style={{ ...ACCENT_VARS, ...style }} />;
 }
 
-function Pill({ at, children }: { readonly at: Placement; readonly children: ReactNode }): JSX.Element {
-  return (
-    <span className="vs-empty-rise absolute top-1/2 left-1/2" style={place(at)}>
-      <span className="vs-empty-tile flex items-center rounded-full bg-card px-2.5 py-1 font-mono text-[0.6875rem] whitespace-nowrap tabular-nums">{children}</span>
-    </span>
-  );
-}
+/** The pointer's lift, with a real hover only. */
+const LIFT = "transition-[translate] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none [@media(hover:hover)_and_(pointer:fine)]:group-hover/empty:-translate-y-0.5";
+const CARD = "rounded-xl bg-background p-3 shadow-md ring-1 ring-foreground/5";
 
-/** A photograph, as two hills and a sun in the surface's own greys. */
-function Photo({ className, children }: { readonly className?: string; readonly children?: ReactNode }): JSX.Element {
-  return (
-    <span className={cn("relative block h-full overflow-hidden rounded-md bg-muted", className)}>
-      <svg viewBox="0 0 100 70" preserveAspectRatio="xMidYMax slice" className="absolute inset-0 size-full">
-        <circle cx="72" cy="20" r="7" className="fill-foreground/15" />
-        <path d="M-4 70 30 34l22 24 16-14 36 26z" className="fill-foreground/20" />
-      </svg>
-      {children}
-    </span>
-  );
-}
-
-/** A drawn box on a photo, with the annotator's square grips. */
-function Box({ className }: { readonly className?: string }): JSX.Element {
-  return (
-    <span className={cn("absolute border-[1.5px] border-info", className)}>
-      <span className="absolute -top-1 -left-1 size-1.5 border border-info bg-card" />
-      <span className="absolute -top-1 -right-1 size-1.5 border border-info bg-card" />
-      <span className="absolute -bottom-1 -left-1 size-1.5 border border-info bg-card" />
-      <span className="absolute -right-1 -bottom-1 size-1.5 border border-info bg-card" />
-    </span>
-  );
-}
-
-function ProjectCard({ accent }: { readonly accent: boolean }): JSX.Element {
-  return (
-    <span className="flex h-full flex-col gap-2 p-2">
-      <span className="h-2 w-14 rounded-full bg-foreground/70" />
-      <span className="flex gap-1">
-        <span className={cn("size-2 rounded-full", accent ? "bg-info" : "bg-foreground/30")} />
-        <span className="size-2 rounded-full bg-foreground/30" />
-        <span className="size-2 rounded-full bg-foreground/15" />
-      </span>
-      <span className="mt-auto h-1.5 w-20 rounded-full bg-foreground/10" />
-      <span className="h-1.5 w-12 rounded-full bg-foreground/10" />
-    </span>
-  );
-}
-
-function Projects(): JSX.Element {
-  return (
-    <>
-      <Tile at={{ i: 0, x: -58, y: -6, r: -8 }} className="h-24 w-36">
-        <ProjectCard accent={false} />
-      </Tile>
-      <Tile at={{ i: 1, x: 56, y: -10, r: 7 }} className="h-24 w-36">
-        <ProjectCard accent />
-      </Tile>
-      <Tile at={{ i: 2, x: 0, y: 22 }} className="h-24 w-36">
-        <span className="flex h-full items-center justify-center rounded-md border border-dashed border-foreground/30 text-muted-foreground">
-          <Plus className="size-5" strokeWidth={1.5} />
-        </span>
-      </Tile>
-    </>
-  );
-}
-
-function Images(): JSX.Element {
-  return (
-    <>
-      <Tile at={{ i: 0, x: -64, y: 4, r: -10 }} className="size-28">
-        <Photo />
-      </Tile>
-      <Tile at={{ i: 1, x: 62, y: 0, r: 9 }} className="size-28">
-        <Photo />
-      </Tile>
-      <Tile at={{ i: 2, x: 0, y: -4, r: -1 }} className="size-32">
-        <Photo>
-          <Box className="top-[34%] left-[14%] h-[44%] w-[44%]" />
-        </Photo>
-      </Tile>
-    </>
-  );
-}
-
-function ClassRow({ swatch, bar }: { readonly swatch: string; readonly bar: string }): JSX.Element {
-  return (
-    <span className="flex items-center gap-2">
-      <span className={cn("size-2.5 rounded-[3px]", swatch)} />
-      <span className={cn("h-1.5 rounded-full bg-foreground/15", bar)} />
-    </span>
-  );
-}
-
-function Classes(): JSX.Element {
-  return (
-    <>
-      <Tile at={{ i: 0, x: 44, y: -8, r: 6 }} className="h-28 w-40">
-        <Photo>
-          <Box className="top-[26%] left-[40%] h-[50%] w-[42%]" />
-        </Photo>
-      </Tile>
-      <Tile at={{ i: 1, x: -52, y: 14, r: -5 }} className="h-24 w-36">
-        <span className="flex h-full flex-col justify-center gap-2.5 px-2">
-          <ClassRow swatch="bg-info" bar="w-16" />
-          <ClassRow swatch="bg-foreground/60" bar="w-12" />
-          <ClassRow swatch="bg-foreground/25" bar="w-20" />
-        </span>
-      </Tile>
-      <Pill at={{ i: 2, x: 4, y: -66, r: -3 }}>
-        <ShapeGlyph geometry="bbox" color="currentColor" className="h-5 w-7" />
-      </Pill>
-    </>
-  );
-}
-
-/** A model, as a chip: the one dark card, so it reads as the thing that acts. */
-function Chip(): JSX.Element {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="size-9">
-      <rect x="6.75" y="6.75" width="10.5" height="10.5" rx="2" />
-      <rect x="10.25" y="10.25" width="3.5" height="3.5" />
-      <path d="M10 3.75v3M14 3.75v3M10 17.25v3M14 17.25v3M3.75 10h3M3.75 14h3M17.25 10h3M17.25 14h3" />
-    </svg>
-  );
-}
-
-function Models(): JSX.Element {
-  return (
-    <>
-      <Tile at={{ i: 0, x: 30, y: -6, r: 3 }} className="h-32 w-44">
-        <Photo>
-          <Box className="top-[30%] left-[12%] h-[52%] w-[42%]" />
-        </Photo>
-      </Tile>
-      <Pill at={{ i: 2, x: 64, y: -72, r: 3 }}>person 0.94</Pill>
-      <Tile at={{ i: 1, x: -78, y: 34, r: -6 }} className="size-[4.5rem] bg-foreground p-0 text-background">
-        <span className="flex h-full items-center justify-center">
-          <Chip />
-        </span>
-      </Tile>
-    </>
-  );
-}
-
-const CELLS = ["a", "b", "c", "d", "e", "f", "g", "h"];
-
-/** A contact sheet: what a dataset version is, eight frames at a time. */
-function Contact(): JSX.Element {
-  return (
-    <span className="grid h-full grid-cols-4 gap-1">
-      {CELLS.map((cell) => (
-        <span key={cell} className="rounded-[3px] bg-muted" />
-      ))}
-    </span>
-  );
-}
-
-function Dataset(): JSX.Element {
-  return (
-    <>
-      <Tile at={{ i: 0, x: 0, y: -38 }} className="h-24 w-40">
-        <Contact />
-      </Tile>
-      <Tile at={{ i: 1, x: 0, y: -16 }} className="h-24 w-44">
-        <Contact />
-      </Tile>
-      <Tile at={{ i: 2, x: 0, y: 8 }} className="h-24 w-48">
-        <Contact />
-      </Tile>
-      <Pill at={{ i: 3, x: 96, y: -50, r: 6 }}>v1</Pill>
-    </>
-  );
-}
-
-function Recipes(): JSX.Element {
-  return (
-    <>
-      <Tile at={{ i: 0, x: -50, y: -8, r: -5 }} className="h-24 w-36">
-        <Photo />
-      </Tile>
-      <Tile at={{ i: 1, x: 52, y: 10, r: 4 }} className="size-28">
-        <span className="flex h-full items-center rounded-md bg-muted/50">
-          <Photo className="h-[62%] w-full rounded-none" />
-        </span>
-      </Tile>
-      <Pill at={{ i: 2, x: 62, y: -62, r: 4 }}>640 × 640</Pill>
-    </>
-  );
-}
-
-/** A space with no drawing of its own: two blank cards behind one that holds the icon. */
-function Plain({ icon }: { readonly icon: ReactNode }): JSX.Element {
-  return (
-    <>
-      <Tile at={{ i: 0, x: -40, y: -2, r: -9 }} className="size-24" />
-      <Tile at={{ i: 1, x: 40, y: -6, r: 8 }} className="size-24" />
-      <Tile at={{ i: 2, x: 0, y: 8 }} className="size-24">
-        <span className="flex h-full items-center justify-center rounded-md bg-muted text-muted-foreground">{icon}</span>
-      </Tile>
-    </>
-  );
-}
-
-const STACKS: Record<EmptyArtName, () => JSX.Element> = {
-  projects: Projects,
-  images: Images,
-  classes: Classes,
-  models: Models,
-  dataset: Dataset,
-  recipes: Recipes,
-};
+export type EmptyArtSize = "default" | "compact" | "inline";
 
 export interface EmptyArtProps {
-  /** A space's own drawing. Without one the stack carries `icon`. */
+  /** A space's own drawing. Without one the front card carries `icon`. */
   readonly name?: EmptyArtName;
-  /** What the plain stack's front card holds. */
+  /** What the plain drawing's front card holds. */
   readonly icon?: ReactNode;
-  /** Drawn at about three quarters, for a pane or a sheet. */
-  readonly compact?: boolean;
+  /** `compact` for a pane or a sheet (four fifths); `inline` for a table row (the front card alone). */
+  readonly size?: EmptyArtSize;
 }
 
-export function EmptyArt({ name, icon, compact = false }: EmptyArtProps): JSX.Element {
-  const Named = name === undefined ? undefined : STACKS[name];
+function Dots(): JSX.Element {
   return (
-    <div aria-hidden="true" data-art={name ?? "plain"} className={cn("relative shrink-0", compact ? "h-36 w-56" : "h-52 w-80")}>
-      <div className={cn("absolute inset-0", compact && "scale-[0.72]")}>{Named === undefined ? <Plain icon={icon ?? <Inbox className="size-7" strokeWidth={1.5} />} /> : <Named />}</div>
+    <div className="flex gap-1">
+      {[0, 1, 2].map((i) => (
+        <span key={i} className="size-1 rounded-full bg-muted-foreground/30" />
+      ))}
+    </div>
+  );
+}
+
+export function EmptyArt({ name, icon, size = "default" }: EmptyArtProps): JSX.Element {
+  const motif: Motif = name === undefined ? plainMotif(icon ?? <Inbox className="size-3.5" strokeWidth={1.75} />) : MOTIFS[name];
+  const front = <div className={cn(CARD, LIFT)}>{motif.hero}</div>;
+  const root = useRef<HTMLDivElement>(null);
+  // Before the first paint, so every piece holds its first frame from the start.
+  useLayoutEffect(() => (size === "inline" || root.current === null ? undefined : settleIn(root.current)), [size, name]);
+  if (size === "inline") {
+    return (
+      <div aria-hidden="true" data-art={name ?? "plain"} data-size={size} className="group/empty w-56 shrink-0" style={ACCENT_VARS}>
+        {front}
+      </div>
+    );
+  }
+  return (
+    <div
+      ref={root}
+      aria-hidden="true"
+      data-art={name ?? "plain"}
+      data-size={size}
+      className="group/empty relative h-[148px] w-[220px] shrink-0"
+      style={size === "compact" ? { ...ACCENT_VARS, zoom: 0.8 } : ACCENT_VARS}
+    >
+      <div className="absolute inset-0 overflow-hidden rounded-xl bg-background shadow-sm ring-1 ring-foreground/5">
+        <div className="px-3 pt-2.5">
+          <Dots />
+        </div>
+        <div className="mx-3 mt-2 border-t border-muted-foreground/10" />
+        <div className="px-3 pt-[62px]">{motif.back}</div>
+      </div>
+      <div className="absolute -inset-x-[18px] top-[30px]">
+        {front}
+      </div>
     </div>
   );
 }

@@ -154,7 +154,7 @@ import {
   type PointCloudView,
 } from "@visionset/annotator/react";
 import { WireFormatError, parseAssetDescriptor } from "@visionset/annotator";
-import { ArrowLeft, ArrowUpRight, Box, CheckCheck, ChevronLeft, ChevronRight, CircleHelp, CloudAlert, CloudCheck, CloudUpload, Eye, Grid3x3, Hand, LayoutGrid, Loader2, MonitorSmartphone, MoreHorizontal, Redo2, SkipForward, Sparkles, TriangleAlert, Undo2 } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Box, CheckCheck, ChevronLeft, ChevronRight, CircleHelp, CloudAlert, CloudCheck, CloudUpload, Eye, Hand, LayoutGrid, Loader2, MonitorSmartphone, MoreHorizontal, Redo2, SkipForward, Sparkles, TriangleAlert, Undo2 } from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -184,6 +184,10 @@ import { asApiError } from "../data/errors";
 import { REFUSAL_PROSE, refusalProse } from "../data/refusals";
 import { Badge, Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, HoverCard, HoverCardContent, HoverCardTrigger, Kbd, Tooltip, TooltipContent, TooltipTrigger, cn } from "@robomous/ui-core";
 import { EmptyState, ErrorState, LoadingState } from "../patterns/AsyncStates";
+import { ErrorLink, ErrorPage } from "../patterns/ErrorPage";
+import { WayLink } from "../patterns/WayLink";
+import { isNotOnRecord, recordNoun } from "../patterns/error/recordNoun";
+import type { RoutedLink } from "../patterns/routed";
 import { AnnotatorPanel, type TrackMark } from "./AnnotatorPanel";
 import { SCAN_UNTRACKABLE_REASON, TrackRegion, type TrackCandidate, type TrackFocus, type TrackOutcome } from "./TrackRegion";
 import {
@@ -472,6 +476,12 @@ export interface AnnotationPageProps {
    */
   readonly onOpenGallery?: (projectId: string, batchId: string) => void;
   /**
+   * The batch's address, so a way back to it can be a link that opens in a new
+   * tab. Absent, the narrow screen's way back is a button driving
+   * `onOpenGallery`.
+   */
+  readonly batchHref?: (projectId: string, batchId: string) => string;
+  /**
    * The frame on screen, reported whenever it changes — and once on arrival.
    *
    * `initialAssetId` says where the annotator was *entered*, and the
@@ -498,6 +508,11 @@ export interface AnnotationPageProps {
    * rather than a dead one.
    */
   readonly onConfigureInference?: () => void;
+  /**
+   * The project list, as a link: the one way on when the job (or its batch) is
+   * not on record. Absent, that page offers no button rather than a dead one.
+   */
+  readonly toProjects?: RoutedLink;
 }
 
 export function AnnotationPage(props: AnnotationPageProps): JSX.Element {
@@ -507,6 +522,7 @@ export function AnnotationPage(props: AnnotationPageProps): JSX.Element {
       <TooNarrow
         jobId={props.jobId}
         {...(props.onOpenGallery === undefined ? {} : { onOpenGallery: props.onOpenGallery })}
+        {...(props.batchHref === undefined ? {} : { batchHref: props.batchHref })}
       />
     );
   }
@@ -522,16 +538,18 @@ export function AnnotationPage(props: AnnotationPageProps): JSX.Element {
  *
  * It runs the two reads that resolve the destination — job → batch, the walk
  * `AnnotationPage` does for its own reasons — and **nothing else**. No schema, no
- * asset listing, no annotations, no store, no canvas. The button appears when the
+ * asset listing, no annotations, no store, no canvas. The way back appears when the
  * walk lands and the explanation never waits for it, because the sentence is
  * useful on its own and a spinner in front of it would not be.
  */
 function TooNarrow({
   jobId,
   onOpenGallery,
+  batchHref,
 }: {
   readonly jobId: string;
   readonly onOpenGallery?: (projectId: string, batchId: string) => void;
+  readonly batchHref?: (projectId: string, batchId: string) => string;
 }): JSX.Element {
   const job = useJob(jobId);
   const batch = useBatchOf(job.data?.batch_id);
@@ -543,18 +561,19 @@ function TooNarrow({
         icon={<MonitorSmartphone className="size-8" />}
         title="This screen is too narrow to annotate on"
         description={`Annotating is precision work on a large surface: the editor needs at least ${ANNOTATOR_MIN_VIEWPORT_PX}px of width for the canvas, the tools and the object list to coexist. Rotate to landscape, widen the window, or open this job on a larger screen.`}
-        {...(onOpenGallery === undefined || destination === undefined
+        {...((onOpenGallery === undefined && batchHref === undefined) || destination === undefined
           ? {}
           : {
+              // A way back to the batch, so a link: it opens in a new tab on a wide screen.
               action: (
-                <Button
-                  variant="outline"
+                <WayLink
+                  href={batchHref?.(destination.project_id, destination.id)}
+                  onNavigate={onOpenGallery === undefined ? undefined : () => onOpenGallery(destination.project_id, destination.id)}
+                  direction="back"
                   data-testid="too-narrow-gallery"
-                  onClick={() => onOpenGallery(destination.project_id, destination.id)}
                 >
-                  <Grid3x3 className="size-4" aria-hidden="true" />
                   Back to the batch
-                </Button>
+                </WayLink>
               ),
             })}
       />
@@ -568,6 +587,7 @@ function JobScreen({
   onOpenGallery,
   onAssetChange,
   onConfigureInference,
+  toProjects,
 }: AnnotationPageProps): JSX.Element {
   const job = useJob(jobId);
   const batch = useBatchOf(job.data?.batch_id);
@@ -701,6 +721,21 @@ function JobScreen({
   const failure = [job, batch, schema, assets].find((query) => query.isError)?.error ?? null;
   if (failure !== null) {
     const error = asApiError(failure);
+    // A record that is not there is an answer, not a failure to retry: the
+    // whole window says so, with the way back to the projects.
+    if (isNotOnRecord(error.code)) {
+      const noun = recordNoun(error.code);
+      return (
+        <ErrorPage
+          kind="record"
+          subject={noun}
+          title={`No such ${noun}`}
+          description={refusalProse(failure)}
+          action={toProjects === undefined ? undefined : <ErrorLink to={toProjects}>Back to projects</ErrorLink>}
+          data-testid="job-not-found"
+        />
+      );
+    }
     return (
       <ErrorState code={error.code} message={refusalProse(failure)} onRetry={() => void job.refetch()} />
     );

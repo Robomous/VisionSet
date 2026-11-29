@@ -1,29 +1,6 @@
-/** The batch table's keys: `/` to the filter, and J/K or the arrows between rows. */
+/** The batch table's keys: J/K or the arrows between rows. (`/` to the filter is `BandSearch`'s.) */
 
-import { useEffect, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from "react";
-
-function isTyping(target: EventTarget | null): boolean {
-  const el = target as HTMLElement | null;
-  return el !== null && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable);
-}
-
-/**
- * `/` from anywhere on the page focuses the filter, the way search works in
- * most tools — but never while somebody is typing, holding a modifier, or
- * inside a dialog.
- */
-export function useSlashFocus(filter: RefObject<HTMLInputElement | null>): void {
-  useEffect(() => {
-    function onKey(event: globalThis.KeyboardEvent): void {
-      if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey || isTyping(event.target)) return;
-      if (document.querySelector("[role=dialog],[role=menu]") !== null) return;
-      event.preventDefault();
-      filter.current?.focus();
-    }
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [filter]);
-}
+import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 
 /**
  * The row a row-moving key lands on, or null when the key is not one. Only from

@@ -32,11 +32,12 @@
  *
  * ## The actions are the open section's
  *
- * Add images is a button where images are the subject (`ingest: "action"`,
- * Images) and the overflow's first entry on the sections that are about
- * something else (Classes, Dataset), one click from either. The Overview hands
- * the bar none: its Add images and Annotate sit in the batches band, beside the
- * batches they act on (`BatchesActions`). A section's own actions (Add class,
+ * Add images can be the bar's filled button (`ingest: "action"`) or the
+ * overflow's first entry (`ingest: "menu"`). VisionSet's own sections use the
+ * overflow on Classes and Dataset, one click from either, and hand the bar none
+ * where the section draws it: the Overview's batches band, beside the batches
+ * Add images and Annotate act on (`BatchesActions`), and the Assets band, after
+ * its view options (`ImagesBand`). A section's own actions (Add class,
  * Publish release) are rendered by the section, where their dialogs live, into
  * this bar's `SectionActionsOutlet`. Every icon is 14px at the stroke of 12px
  * medium text, and `data-icon` takes 2px off the padding on its side: an icon
@@ -50,7 +51,9 @@
  */
 
 import { Database, Grid3x3, ImagePlus, Images, MoreHorizontal, Tags, TextCursorInput, Trash2, type LucideIcon } from "lucide-react";
-import type { JSX, MouseEvent, ReactNode } from "react";
+import type { JSX, ReactNode } from "react";
+
+import { routed } from "./routed.js";
 
 import {
   Button,
@@ -63,6 +66,10 @@ import {
   TabsContent,
   TabsList,
   TabsTrigger,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+  cn,
 } from "@robomous/ui-core";
 
 import { formatCount } from "../lib/format";
@@ -115,6 +122,11 @@ export interface ProjectNavProps {
   readonly ingest?: "action" | "menu";
   /** The sections on offer, in display order. */
   readonly sections: readonly ProjectSection[];
+  /**
+   * Sections on offer that cannot be opened yet, each with its reason: drawn,
+   * muted and disabled, the reason in its tooltip (`withheldSections`).
+   */
+  readonly withheld?: Partial<Record<ProjectSection, string>>;
   /** The open section, or the one the page belongs to; `null` lights nothing. */
   readonly active: ProjectSection | null;
   /** The URL of a section, spelled by the host. Absent renders the items as buttons. */
@@ -132,7 +144,7 @@ export function ProjectNav(props: ProjectNavProps): JSX.Element {
 }
 
 function Bar(props: ProjectNavProps): JSX.Element {
-  const { sections, active, hrefFor, onNavigate, counts, meta } = props;
+  const { sections, active, hrefFor, onNavigate, counts, meta, withheld } = props;
   return (
     <nav
       aria-label="Project"
@@ -157,6 +169,19 @@ function Bar(props: ProjectNavProps): JSX.Element {
               <Count value={counts?.[section]} />
             </span>
           );
+          const reason = withheld?.[section];
+          if (reason !== undefined && !current) {
+            return (
+              <li key={section} className="flex">
+                <Withheld reason={reason}>
+                  {/* Focusable, so the reason reaches the keyboard too; it goes nowhere. */}
+                  <button type="button" data-testid={`nav-${section}`} aria-disabled="true" className={cn(TAB, WITHHELD)}>
+                    {face}
+                  </button>
+                </Withheld>
+              </li>
+            );
+          }
           return (
             <li key={section} className="flex">
               {hrefFor === undefined ? (
@@ -193,6 +218,18 @@ function Bar(props: ProjectNavProps): JSX.Element {
         <Overflow {...props} />
       </div>
     </nav>
+  );
+}
+
+/** A withheld tab: muted, no hover, the pointer saying it goes nowhere. */
+const WITHHELD = "cursor-not-allowed text-muted-foreground/50 hover:text-muted-foreground/50";
+
+function Withheld({ reason, children }: { readonly reason: string; readonly children: JSX.Element }): JSX.Element {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>{children}</TooltipTrigger>
+      <TooltipContent side="bottom">{reason}</TooltipContent>
+    </Tooltip>
   );
 }
 
@@ -238,7 +275,8 @@ function Strip(props: ProjectNavProps): JSX.Element {
       // Radix only ever emits a value this file rendered, so the guard is
       // unreachable; it keeps the callback's type honest without a cast.
       onValueChange={(next) => {
-        if (isProjectSection(next)) onNavigate(next);
+        // A withheld tab stays focusable for its reason, and focusing it must not open it.
+        if (isProjectSection(next) && props.withheld?.[next] === undefined) onNavigate(next);
       }}
       data-testid="project-tabs"
       className="min-w-0"
@@ -252,12 +290,27 @@ function Strip(props: ProjectNavProps): JSX.Element {
         <TabsList variant="line" className="w-full justify-start border-b">
           {sections.map((section) => {
             const { label, icon: Icon } = SECTION_LABELS[section];
-            return (
-              <TabsTrigger key={section} value={section} data-testid={`nav-${section}`}>
+            const reason = section === active ? undefined : props.withheld?.[section];
+            const trigger = (
+              <TabsTrigger
+                key={section}
+                value={section}
+                data-testid={`nav-${section}`}
+                // Not `disabled`: a disabled trigger takes no focus, and the keyboard would never meet its reason.
+                aria-disabled={reason === undefined ? undefined : "true"}
+                className={cn(reason !== undefined && WITHHELD)}
+              >
                 <Icon className="size-4" strokeWidth={1.5} aria-hidden="true" />
                 {label}
                 <Count value={props.counts?.[section]} />
               </TabsTrigger>
+            );
+            return reason === undefined ? (
+              trigger
+            ) : (
+              <Withheld key={section} reason={reason}>
+                {trigger}
+              </Withheld>
             );
           })}
         </TabsList>
@@ -320,16 +373,4 @@ function Overflow({ onRename, onDelete, onIngest, ingest = "action" }: ProjectNa
       </DropdownMenuContent>
     </DropdownMenu>
   );
-}
-
-/**
- * A plain left click is the host's to route; anything else — middle click, a
- * modifier, a right click — is the browser's, and the `href` answers it.
- */
-function routed(event: MouseEvent<HTMLAnchorElement>, onNavigate: (() => void) | undefined): void {
-  if (onNavigate === undefined) return;
-  if (event.defaultPrevented || event.button !== 0) return;
-  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-  event.preventDefault();
-  onNavigate();
 }

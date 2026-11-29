@@ -304,6 +304,8 @@ function Project(): JSX.Element {
       // rather than reopen one. Leaving it for a batch or for Classes is a
       // navigation, and the destination's address does not carry the flag.
       addImagesOpen={query.get(ADD_IMAGES) === "images"}
+      // Its address, so an empty project's Overview offers Add images as a link.
+      addImagesHref={PARENT.addImages(projectId)}
       onAddImagesOpenChange={(open) => {
         // The batch panel's guard, for the same reason: a close that lands after
         // a navigation must not put the old address back.
@@ -363,6 +365,8 @@ function Project(): JSX.Element {
       // A deleted project's own URL is a 404 waiting to happen, so the parent is
       // where to land — and `replace`, because Back should not walk into it.
       onDeleted={() => void navigate(PARENT.projects, { replace: true })}
+      // The way on from a project that is not on record.
+      toProjects={{ href: PARENT.projects, onNavigate: () => void navigate(PARENT.projects) }}
     />
   );
 }
@@ -453,6 +457,7 @@ function Annotate(): JSX.Element {
       jobId={jobId}
       {...(asset === null ? {} : { initialAssetId: asset })}
       onOpenGallery={(projectId, batchId) => void navigate(PARENT.batch(projectId, batchId))}
+      batchHref={PARENT.batch}
       onAssetChange={(showing) => {
         const next = assetParamFor(showing, query.get("asset"));
         if (next !== null) setQuery({ asset: next }, { replace: true });
@@ -460,6 +465,8 @@ function Annotate(): JSX.Element {
       // The editor's no-connection panel needs somewhere to send somebody.
       // `ui-core` renders no control when this callback is absent.
       onConfigureInference={() => void navigate(PARENT.models)}
+      // The way on from a job that is not on record.
+      toProjects={{ href: PARENT.projects, onNavigate: () => void navigate(PARENT.projects) }}
     />
   );
 }

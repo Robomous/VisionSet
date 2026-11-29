@@ -16,7 +16,7 @@
  * a change safe that the API then refuses.
  */
 
-import { ArrowUpRight, Check } from "lucide-react";
+import { ArrowUpRight } from "lucide-react";
 import { useEffect, useState, type JSX } from "react";
 
 import { Button, cn } from "@robomous/ui-core";
@@ -147,7 +147,7 @@ export function BlockingFrames({
         loadingRows={2}
         empty={{
           size: "compact",
-          icon: <Check className="size-7" strokeWidth={1.5} />,
+          art: "success",
           title: "Nothing is in the way any more",
           description: "No frame carries a label this draft would drop.",
         }}

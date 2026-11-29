@@ -189,8 +189,8 @@ statistics' `annotated_pct`, which counts model drafts nobody has reviewed. The 
 version is not a chip above the page; it is the Classes section's to say. A section with nothing
 yet says so in words rather than showing a zero. There is no releases panel: the *In dataset*
 card says what no release holds yet and points at the Dataset's releases. The *Classes* card,
-last of the four, draws the classes as one bar of shares and opens the Classes section, where the
-full legend lives. A batch's row opens its panel - its jobs, who holds them and how far each
+last of the four, counts the classes, shows their distribution as a donut in its hover card, and
+opens the Classes section, where the full legend lives. A batch's row opens its panel - its jobs, who holds them and how far each
 has come - except a draft's, which opens its approval: approving is the one thing a draft is
 opened for, and once approved the panel opens on the batch's next step. Its pointers ("Review and
 approve", "Review and start", "Review and add to dataset", "Annotate") live in the row's menu -
@@ -213,7 +213,7 @@ confirmation holds the *add to the dataset* switch) and *add to dataset*. Each i
 the batch's `allowed_actions` - a withheld one stays, disabled with its reason - each with its
 own gating and refusals, and its outcome or refusal said in a toast that names the batch. The interface says *add to dataset* for what the kernel, API, CLI and MCP call
 `promote`: the same operation, named for what a person sees it do. Nothing else on the Overview mutates: the numbers, the class rail and the
-images are pointers. **Add images** and **Annotate** end the batches band, after the filter: Add images, a `ghost` icon button,
+images are pointers. **Add images** and **Annotate** end the batches band, after its tools and a hairline: Add images, a `ghost` icon button,
 opens the dialog whose result is a new batch (see *Inside a project*); Annotate, the page's filled control, is drawn
 only while a batch is open for annotation. While the band cannot be drawn - the counts or the
 batches still loading, or failed - Add images is the project bar's overflow's first entry
@@ -280,11 +280,22 @@ instead, so the Overview never loses its way to it.
   its sources. The counts arrive together, once every one has answered, and a tab keeps its
   width when it opens (its medium-weight label is reserved underneath), so changing section
   moves nothing in the bar.
+- **A section the project cannot open yet is withheld, not hidden.** A project with no images has
+  nothing a dataset could hold, so its **Dataset** tab is drawn muted and disabled, its reason in
+  its tooltip (*Add images first — the dataset is built from them*), focusable so the keyboard
+  reaches the reason, and pressing it goes nowhere. Its address — typed, pasted, bookmarked —
+  resolves to the Overview and is replaced there, like any section the screen does not offer
+  (`withheldSections` in `patterns/projectSections.ts`, read by `ProjectFrame` for the bar and by
+  `ProjectScreen` for the address). Overview, Assets and Classes stay open: classes can be defined
+  before any image. While the project's count is still loading nothing is withheld, so a full
+  project never flickers a disabled tab; the first images open the Dataset in place.
 - **The bar offers what the open section is about, and only that.** Overview: nothing — its
   **Add images** (a `ghost` icon button) and **Annotate** (filled, only while a batch is open for annotation)
   end the batches band, beside the batches they act on, and an Overview with no images yet
   makes its invitation's Add images the filled one; while neither is drawn (the page's reads
-  pending or failed), Add images is the overflow's first entry. Images: **Add images**. Classes: none in the bar — **New**
+  pending or failed), Add images is the overflow's first entry. Assets: nothing — its **Add images**, a `ghost` icon
+  button, ends the section's band after its tools, and an empty section's invitation carries it; while
+  neither is drawn (the first page pending or failed), it is the overflow's first entry. Classes: none in the bar — **New**
   sits in the section's band beside the History icon button while the draft has classes (the
   empty table keeps its own **New class**; a past version, which nobody adds to, offers none),
   stepping back to `outline` while the commit bar's **Save version** is up. Dataset: **Publish release**. On Classes and Dataset, Add

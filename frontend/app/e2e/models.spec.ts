@@ -316,16 +316,23 @@ test("the page is a grid of cards, and a dropdown narrows it to the ability a ca
   await expect(page.getByTestId("models-screen").getByTestId("table-pager-range")).toHaveText("1–2 of 2 models");
 
   // Two abilities on the page, so Ability is offered — and nothing else is,
-  // because the two rows agree on origin, kind and state.
-  await expect(page.getByTestId("filter-capability")).toBeVisible();
+  // because the two rows agree on origin, kind and state. With one property
+  // the Filter menu opens straight on its values.
+  await expect(page.getByTestId("model-filter-menu")).toBeVisible();
+  await page.getByTestId("model-filter-menu").click();
+  await expect(page.getByTestId("filter-capability-all")).toBeVisible();
+  await expect(page.getByTestId("filter-capability")).toHaveCount(0);
   await expect(page.getByTestId("filter-origin")).toHaveCount(0);
-  await page.getByTestId("filter-capability").click();
   await page.getByRole("option", { name: "Text prompts" }).click();
   await expect(grid.getByTestId("connection-grounding-dino")).toBeVisible();
   await expect(grid.getByTestId("connection-sam2-local")).toHaveCount(0);
   await expect(page.getByTestId("table-pager-range")).toHaveText("1 model · filtered from 2");
-  await page.getByTestId("clear-filters").click();
+  // One filter applies, said on the tool; its menu's Clear puts the list back.
+  await expect(page.getByTestId("model-filter-menu")).toHaveAccessibleName("Filter, 1 applied");
+  await page.getByTestId("model-filter-menu").click();
+  await page.getByTestId("model-filter-menu-clear").click();
   await expect(grid.getByTestId("connection-sam2-local")).toBeVisible();
+  await expect(page.getByTestId("table-pager-range")).toHaveText("1–2 of 2 models");
 });
 
 test("a workspace with no connection invites the first one", async ({ page }) => {

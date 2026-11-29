@@ -36,7 +36,7 @@
  * rather than disk.
  */
 
-import { ArrowDown, ArrowUp, ArrowUpRight, CircleCheck, CircleCheckBig, CircleDashed, Clock, FolderOpen, Folders, Images, MoreHorizontal, PackageCheck, Pencil, Plus, Tags, Trash2 } from "lucide-react";
+import { ArrowUpRight, CircleCheck, CircleCheckBig, CircleDashed, Clock, FolderOpen, Folders, Images, MoreHorizontal, PackageCheck, Pencil, Plus, Tags, Trash2 } from "lucide-react";
 import { useRef, useState, type FormEvent, type JSX } from "react";
 
 import { Async } from "../data/Async";
@@ -51,8 +51,6 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   Input,
@@ -60,10 +58,11 @@ import {
   Label,
   FieldDescription,
   FieldError,
-  SearchInput,
   cn,
 } from "@robomous/ui-core";
 import { formatCount, formatWhen } from "../lib/format";
+import { EmptyState } from "../patterns/AsyncStates";
+import { BAND_PRESS, BandAction, BandSearch, BandTools, SortMenu } from "../patterns/BandTools";
 import { BODY_ROW, ColumnHeader, ListGrid, ListPage, type ListColumn } from "../patterns/ListPage";
 import { PageStatus } from "../patterns/PageStatus";
 import { ProgressReadout } from "../patterns/ProgressRing";
@@ -140,6 +139,9 @@ const SORT_LABEL: Record<ProjectSortKey, string> = {
   activity: "Activity",
 };
 
+/** The order the list opens in; any other puts a dot on the Sort tool. */
+const DEFAULT_SORT: { readonly key: ProjectSortKey; readonly direction: Direction } = { key: "activity", direction: "descending" };
+
 /**
  * The grid's columns, on two widths and no others: `FIGURE` for a column that
  * holds a short figure — a count, a tag, a date — and `PHRASE` for one that
@@ -167,10 +169,7 @@ export function ProjectsScreen({ onOpenProject }: ProjectsScreenProps): JSX.Elem
   const [doomed, setDoomed] = useState<Project | null>(null);
   const [renaming, setRenaming] = useState<Project | null>(null);
   const [query, setQuery] = useState("");
-  const [sort, setSort] = useState<{ key: ProjectSortKey; direction: Direction }>({
-    key: "activity",
-    direction: "descending",
-  });
+  const [sort, setSort] = useState<{ key: ProjectSortKey; direction: Direction }>(DEFAULT_SORT);
 
   function sortBy(key: ProjectSortKey): void {
     setSort((current) =>
@@ -197,26 +196,27 @@ export function ProjectsScreen({ onOpenProject }: ProjectsScreenProps): JSX.Elem
       title="Projects"
       toolbar={
         <>
-          <SearchInput
-            value={query}
-            onValueChange={setQuery}
-            shortcut
-            placeholder="Search projects"
-            aria-label="Search projects"
-            id="projects-search"
-            data-testid="projects-search"
-            className="w-64 max-w-full"
-          />
-          {/* The order, then the page's one action, at the end of the bar that
-              shapes the list: "New" on the page that names the noun, its full
+          {/* What shapes the list, as the band's quiet icons (`BandTools.tsx`) —
+              search first, so it unfolds into the bar's free space — then the
+              page's one action: "New" on the page that names the noun, its full
               name for whoever cannot see the page's title. */}
-          <div className="ml-auto flex items-center gap-2">
-            <SortMenu sort={sort} onSort={setSort} />
-            <Button size="sm" aria-label="New project" data-testid="new-project" onClick={() => setCreating(true)}>
+          <BandTools label="Arrange the projects" className="ml-auto">
+            <BandSearch value={query} onChange={setQuery} label="Search projects" placeholder="Search projects" shortcut="mod+k" className="w-64" data-testid="projects-search" id="projects-search" />
+            <SortMenu
+              labels={SORT_LABEL}
+              value={sort}
+              isDefault={sort.key === DEFAULT_SORT.key && sort.direction === DEFAULT_SORT.direction}
+              onKey={(key) => setSort({ key, direction: FIRST_DIRECTION[key] })}
+              onDirection={(direction) => setSort((current) => ({ ...current, direction }))}
+              data-testid="projects-sort"
+            />
+          </BandTools>
+          <BandAction>
+            <Button size="sm" aria-label="New project" data-testid="new-project" className={BAND_PRESS} onClick={() => setCreating(true)}>
               <Plus aria-hidden="true" />
               New
             </Button>
-          </div>
+          </BandAction>
         </>
       }
     >
@@ -225,6 +225,7 @@ export function ProjectsScreen({ onOpenProject }: ProjectsScreenProps): JSX.Elem
         query={projects}
         loadingRows={4}
         empty={{
+          place: "top",
           art: "projects",
           title: "No projects yet",
           // No button of its own: the header's "New" is on screen, the
@@ -234,70 +235,79 @@ export function ProjectsScreen({ onOpenProject }: ProjectsScreenProps): JSX.Elem
       >
         {() => (
           <>
-            {/* A wrapper that only catches the rows' bubbled clicks and arrows:
-                the interactive things are the rows' own name buttons, so it
-                carries no semantics of its own. */}
-            <div
-              className="flex min-h-0 flex-1 flex-col"
-              role="presentation"
-              onKeyDown={walkRowButtons}
-              onClick={(event) => {
-                const id = clickedRowId(event);
-                if (id !== null) onOpenProject(id);
-              }}
-            >
-              <ListGrid
-                columns={COLUMNS}
-                minWidth="min-w-[1100px]"
-                label="Projects"
-                testId="projects-table"
-                frameRef={frame}
-                head={
-                  <>
-                    <ColumnHeader icon={FolderOpen} label="Project" sort={sortOf("name")} onSort={() => sortBy("name")} testId="sort-name" />
-                    <ColumnHeader icon={Images} label="Assets" align="right" sort={sortOf("images")} onSort={() => sortBy("images")} testId="sort-images" />
-                    <ColumnHeader icon={CircleCheckBig} label="Annotated" sort={sortOf("annotated")} onSort={() => sortBy("annotated")} testId="sort-annotated" />
-                    <ColumnHeader icon={Tags} label="Classes" align="right" sort={sortOf("classes")} onSort={() => sortBy("classes")} testId="sort-classes" />
-                    <ColumnHeader icon={CircleDashed} label="Status" />
-                    <ColumnHeader icon={PackageCheck} label="Release" />
-                    <ColumnHeader icon={Clock} label="Activity" align="right" sort={sortOf("activity")} onSort={() => sortBy("activity")} testId="sort-activity" />
-                    <ColumnHeader label="Actions" hidden />
-                  </>
+            {ordered.length === 0 ? (
+              // Where the table would be, and where "No projects yet" stands: a
+              // view's empty state lands on one spot whichever one it is.
+              <EmptyState
+                place="top"
+                art="search"
+                data-testid="projects-no-match"
+                title={<>No project matches “{query.trim()}”</>}
+                description="Search looks at each project's name and description."
+                action={
+                  <Button
+                    variant="outline"
+                    data-testid="projects-clear-search"
+                    className={BAND_PRESS}
+                    onClick={() => {
+                      setQuery("");
+                      // The button leaves with the empty result; focus goes
+                      // back to the field it cleared rather than to the page.
+                      document.getElementById("projects-search")?.focus();
+                    }}
+                  >
+                    Clear search
+                  </Button>
                 }
+              />
+            ) : (
+              <>
+              {/* A wrapper that only catches the rows' bubbled clicks and arrows:
+                  the interactive things are the rows' own name buttons, so it
+                  carries no semantics of its own. */}
+              <div
+                className="flex min-h-0 flex-1 flex-col"
+                role="presentation"
+                onKeyDown={walkRowButtons}
+                onClick={(event) => {
+                  const id = clickedRowId(event);
+                  if (id !== null) onOpenProject(id);
+                }}
               >
-                <tbody>
-                  {paging.slice.map((project) => (
-                    <Row
-                      key={project.id}
-                      project={project}
-                      onOpen={() => onOpenProject(project.id)}
-                      onRename={() => setRenaming(project)}
-                      onDelete={() => setDoomed(project)}
-                    />
-                  ))}
-                  {ordered.length === 0 && (
-                    <tr className={BODY_ROW}>
-                      <td colSpan={COLUMNS.length} data-testid="projects-no-match" className="h-24 text-center text-muted-foreground">
-                        No project matches <span className="font-medium text-foreground">“{query.trim()}”</span>.{" "}
-                        <button
-                          type="button"
-                          data-testid="projects-clear-search"
-                          onClick={() => {
-                            setQuery("");
-                            // The button leaves with the empty result; focus goes
-                            // back to the field it cleared rather than to the page.
-                            document.getElementById("projects-search")?.focus();
-                          }}
-                          className="vs-link rounded-sm font-medium text-foreground underline-offset-4 outline-none"
-                        >
-                          Clear search
-                        </button>
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </ListGrid>
-            </div>
+                <ListGrid
+                  columns={COLUMNS}
+                  minWidth="min-w-[1100px]"
+                  label="Projects"
+                  testId="projects-table"
+                  frameRef={frame}
+                  head={
+                    <>
+                      <ColumnHeader icon={FolderOpen} label="Project" sort={sortOf("name")} onSort={() => sortBy("name")} testId="sort-name" />
+                      <ColumnHeader icon={Images} label="Assets" align="right" sort={sortOf("images")} onSort={() => sortBy("images")} testId="sort-images" />
+                      <ColumnHeader icon={CircleCheckBig} label="Annotated" sort={sortOf("annotated")} onSort={() => sortBy("annotated")} testId="sort-annotated" />
+                      <ColumnHeader icon={Tags} label="Classes" align="right" sort={sortOf("classes")} onSort={() => sortBy("classes")} testId="sort-classes" />
+                      <ColumnHeader icon={CircleDashed} label="Status" />
+                      <ColumnHeader icon={PackageCheck} label="Release" />
+                      <ColumnHeader icon={Clock} label="Activity" align="right" sort={sortOf("activity")} onSort={() => sortBy("activity")} testId="sort-activity" />
+                      <ColumnHeader label="Actions" hidden />
+                    </>
+                  }
+                >
+                  <tbody>
+                    {paging.slice.map((project) => (
+                      <Row
+                        key={project.id}
+                        project={project}
+                        onOpen={() => onOpenProject(project.id)}
+                        onRename={() => setRenaming(project)}
+                        onDelete={() => setDoomed(project)}
+                      />
+                    ))}
+                  </tbody>
+                </ListGrid>
+              </div>
+              </>
+            )}
             {/* Under the table, outside the rows' delegating wrapper. */}
             <TableFooter pagination={paging} frameRef={frame} noun="project" unfiltered={items.length} />
           </>
@@ -351,46 +361,6 @@ function ProjectsStatus({ shown }: { readonly shown: readonly ProjectListItem[] 
         </span>
       )}
     </PageStatus>
-  );
-}
-
-/**
- * The order the grid is in, said in the toolbar — "Sorted by Activity" — and
- * changed there too: a key, then which way. The column headers sort the same
- * state, so the two never disagree.
- */
-function SortMenu({
-  sort,
-  onSort,
-}: {
-  readonly sort: { key: ProjectSortKey; direction: Direction };
-  readonly onSort: (next: { key: ProjectSortKey; direction: Direction }) => void;
-}): JSX.Element {
-  const Arrow = sort.direction === "ascending" ? ArrowUp : ArrowDown;
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button variant="outline" size="sm" className="font-normal" data-testid="projects-sort">
-          <Arrow aria-hidden="true" />
-          <span className="text-muted-foreground">Sorted by</span>
-          <span className="font-medium">{SORT_LABEL[sort.key]}</span>
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-48">
-        <DropdownMenuRadioGroup value={sort.key} onValueChange={(key) => onSort({ key: key as ProjectSortKey, direction: FIRST_DIRECTION[key as ProjectSortKey] })}>
-          {(Object.keys(SORT_LABEL) as ProjectSortKey[]).map((key) => (
-            <DropdownMenuRadioItem key={key} value={key} data-testid={`projects-sort-${key}`}>
-              {SORT_LABEL[key]}
-            </DropdownMenuRadioItem>
-          ))}
-        </DropdownMenuRadioGroup>
-        <DropdownMenuSeparator />
-        <DropdownMenuRadioGroup value={sort.direction} onValueChange={(direction) => onSort({ key: sort.key, direction: direction as Direction })}>
-          <DropdownMenuRadioItem value="ascending">Ascending</DropdownMenuRadioItem>
-          <DropdownMenuRadioItem value="descending">Descending</DropdownMenuRadioItem>
-        </DropdownMenuRadioGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
   );
 }
 

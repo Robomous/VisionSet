@@ -1,16 +1,17 @@
 /**
- * The batch table's band: the page header's voice, its count beside the title
- * and its tools — the lens and the filter — at the right, then, past a hairline,
- * the batches' ways forward (`BatchesActions`): Add images and Annotate.
+ * The batch table's band: the page header's voice, its count beside the title,
+ * and at the right its tools as one row of quiet icons (`BandTools.tsx`) —
+ * search by name (`/` from anywhere), the Show lens as its one filter, and the
+ * caller's own (Auto-label) — then, past a hairline, the batches' ways forward
+ * (`BatchesActions`): Add images and Annotate.
  */
 
-import { FolderOpen, Search } from "lucide-react";
-import type { JSX, ReactNode, RefObject } from "react";
+import { Eye, FolderOpen } from "lucide-react";
+import type { JSX, ReactNode } from "react";
 
-import { Kbd } from "@robomous/ui-core";
 import { formatCount } from "../../lib/format";
+import { BandAction, BandFilter, BandSearch, BandTools } from "../BandTools";
 import { LENSES, type Lens } from "./batchRowModel";
-import { ViewSwitch } from "./ViewSwitch";
 
 export function BatchesBand({
   rows,
@@ -20,7 +21,6 @@ export function BatchesBand({
   query,
   setQuery,
   tools,
-  filterRef,
   actions,
 }: {
   /** Every batch the project has. */
@@ -31,8 +31,8 @@ export function BatchesBand({
   readonly setLens: (lens: Lens) => void;
   readonly query: string;
   readonly setQuery: (query: string) => void;
+  /** More of the band's tools, after search and filter. */
   readonly tools?: ReactNode;
-  readonly filterRef: RefObject<HTMLInputElement | null>;
   /** Add images and Annotate, last in the band. */
   readonly actions?: ReactNode;
 }): JSX.Element {
@@ -43,50 +43,29 @@ export function BatchesBand({
       <span className="text-xs text-muted-foreground tabular-nums" data-testid="batches-count">
         {shown === rows ? formatCount(rows) : `${formatCount(shown)} of ${formatCount(rows)}`}
       </span>
-      <div className="ml-auto flex min-w-0 items-center gap-2">
+      <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-x-1.5 gap-y-2">
         {rows > 0 && (
-          <>
+          <BandTools label="View the batches">
+            <BandSearch value={query} onChange={setQuery} label="Filter batches by name" placeholder="Filter" shortcut="/" className="w-40" data-testid="batches-filter" />
+            <BandFilter
+              data-testid="batches-filter-menu"
+              dimensions={[
+                {
+                  key: "lens",
+                  label: "Show",
+                  icon: Eye,
+                  choices: LENSES.filter((l) => l.value !== "all").map((l) => ({ value: l.value, label: l.label })),
+                  value: lens === "all" ? null : lens,
+                  onChange: (next) => setLens((next ?? "all") as Lens),
+                  testId: "batches-lens",
+                },
+              ]}
+            />
             {tools}
-            <ViewSwitch label="Show" value={lens} options={LENSES} onChange={setLens} data-testid="batches-lens" />
-            <BatchFilter query={query} onQuery={setQuery} inputRef={filterRef} />
-          </>
+          </BandTools>
         )}
-        {/* Parts the view's tools from the ways forward — only when both are there. */}
-        <span aria-hidden="true" className="mx-0.5 h-4 w-px shrink-0 bg-border first:hidden last:hidden" />
-        {actions}
+        {actions !== undefined && actions !== null && (rows > 0 ? <BandAction>{actions}</BandAction> : actions)}
       </div>
     </header>
-  );
-}
-
-function BatchFilter({
-  query,
-  onQuery,
-  inputRef,
-}: {
-  readonly query: string;
-  readonly onQuery: (query: string) => void;
-  readonly inputRef: RefObject<HTMLInputElement | null>;
-}): JSX.Element {
-  return (
-    <label className="relative flex items-center">
-      <span className="sr-only">Filter batches by name</span>
-      <Search className="pointer-events-none absolute left-2 size-3.5 text-muted-foreground" aria-hidden="true" />
-      <input
-        ref={inputRef}
-        value={query}
-        onChange={(event) => onQuery(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === "Escape") event.currentTarget.blur();
-        }}
-        placeholder="Filter"
-        aria-keyshortcuts="/"
-        data-testid="batches-filter"
-        className="h-7 w-40 rounded-md border bg-background pr-7 pl-7 text-xs outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
-      />
-      <Kbd className="pointer-events-none absolute right-1.5" aria-hidden="true">
-        /
-      </Kbd>
-    </label>
   );
 }
