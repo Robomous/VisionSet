@@ -65,18 +65,22 @@ test("the other root-level prose files are inert too", () => {
   }
 });
 
-test("kernel source wakes Python and the dev image, and neither browser suite", () => {
+test("kernel source wakes Python, the dev image and the agent-plugin job, and neither browser suite", () => {
   // The dev image installs from `src/`, which is how a Python-only change once
-  // broke it with no `docker/` file touched — see the `docker` job's comment.
-  assert.deepEqual(groupsFor("src/visionset/kernel/domain/batch.py"), ["docker", "python"]);
+  // broke it with no `docker/` file touched — see the `docker` job's comment. The
+  // agent-plugin job checks its skills against the tool listing a server built from
+  // `src/` serves, so a kernel change can strand a skill too.
+  assert.deepEqual(groupsFor("src/visionset/kernel/domain/batch.py"), ["agent-plugins", "docker", "python"]);
 });
 
 test("frontend source wakes only the frontend jobs", () => {
   assert.deepEqual(groupsFor("frontend/app/src/main.tsx"), ["frontend"]);
 });
 
-test("documentation wakes only the docs site", () => {
-  assert.deepEqual(groupsFor("docs/content/install.md"), ["docs"]);
+test("documentation wakes the docs site and the agent-plugin job, and nothing else", () => {
+  // The skills link to documentation pages and the agent-plugin job checks those
+  // links resolve; no Python, frontend or browser suite reads a page.
+  assert.deepEqual(groupsFor("docs/content/install.md"), ["agent-plugins", "docs"]);
 });
 
 test("these script tests wake the job that actually runs them", () => {
@@ -90,7 +94,12 @@ test("these script tests wake the job that actually runs them", () => {
 });
 
 test("a server file a script gate reads wakes the job that runs the gate", () => {
-  assert.deepEqual(groupsFor("src/visionset/server/routes/video_imports.py"), ["docker", "frontend", "python"]);
+  assert.deepEqual(groupsFor("src/visionset/server/routes/video_imports.py"), [
+    "agent-plugins",
+    "docker",
+    "frontend",
+    "python",
+  ]);
 });
 
 test("the agent-plugin bundle wakes only its own job", () => {
@@ -98,6 +107,19 @@ test("the agent-plugin bundle wakes only its own job", () => {
   // Python, frontend or docs check; its own job is the only one with work to do.
   assert.deepEqual(groupsFor("agent-plugins/tools/bundle.py"), ["agent-plugins"]);
   assert.deepEqual(groupsFor("agent-plugins/metadata.json"), ["agent-plugins"]);
+});
+
+test("what the skills are checked against wakes the agent-plugin job", () => {
+  // The end-user skills must not copy the maintainer skills, must name only tools the
+  // served listing offers, and must link only to pages that exist. A change to any of
+  // the three can break a skill with no file under `agent-plugins/` touched.
+  for (const file of [
+    ".agents/skills/dataset-lifecycle-safety/SKILL.md",
+    "src/visionset/mcp/annotations.py",
+    "docs/content/install.md",
+  ]) {
+    assert.ok(groupsFor(file).includes("agent-plugins"), `${file} should wake the agent-plugin job`);
+  }
 });
 
 test("the version file wakes the agent-plugin job, whose manifests carry it", () => {
