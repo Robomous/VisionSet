@@ -6,9 +6,11 @@
  *
  * ## One way on
  *
- * Each of these pages has a single best next step, and it is the only button:
- * for an address or a record, the project list — a link, so it opens in a new
- * tab like any other; for a screen that failed, Try again. A second button
+ * Each of these pages has a single best next step, and it is the only control:
+ * for an address or a record, the project list — a link drawn as a link
+ * (`ErrorLink`), so it opens in a new tab like any other and never poses as
+ * the page's action; for a screen that failed, Try again, a button because it
+ * does something rather than going somewhere. A second control
  * would ask somebody who just hit a wall to choose. The browser's own Back is
  * already there, and a 404 is an answer, so "try again" would only ask the same
  * question twice. Where the host has nowhere to send anybody, there is no
@@ -30,7 +32,8 @@ import { Button, cn } from "@robomous/ui-core";
 
 import { STEP, step } from "./empty/steps.js";
 import { ViewfinderArt, type ErrorKind } from "./error/ViewfinderArt.js";
-import { routed, type RoutedLink } from "./routed.js";
+import type { RoutedLink } from "./routed.js";
+import { WayLink } from "./WayLink.js";
 
 export type { ErrorKind } from "./error/ViewfinderArt.js";
 
@@ -88,14 +91,16 @@ export function ErrorPage({ kind, title, description, subject = "page", action, 
   );
 }
 
-/** The page's one way on as a link: a real `href`, routed by the host on a plain click. */
-export function ErrorLink({ to, children, "data-testid": testId }: { readonly to: RoutedLink; readonly children: ReactNode; readonly "data-testid"?: string }): JSX.Element {
+/**
+ * The page's one way on, back to somewhere that is on record: a link, drawn as
+ * one (`WayLink`) — a real `href`, routed by the host on a plain click, its
+ * arrow pointing back. Not a filled button: going somewhere is not an action.
+ */
+export function ErrorLink({ to, children, "data-testid": testId }: { readonly to: RoutedLink; readonly children: ReactNode; readonly "data-testid"?: string }): JSX.Element | null {
   return (
-    <Button asChild className={PRESS}>
-      <a href={to.href} data-testid={testId} onClick={(event) => routed(event, to.onNavigate)}>
-        {children}
-      </a>
-    </Button>
+    <WayLink href={to.href} onNavigate={to.onNavigate} direction="back" data-testid={testId}>
+      {children}
+    </WayLink>
   );
 }
 

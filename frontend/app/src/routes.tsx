@@ -403,6 +403,7 @@ function Annotate(): JSX.Element {
       jobId={jobId}
       {...(asset === null ? {} : { initialAssetId: asset })}
       onOpenGallery={(projectId, batchId) => void navigate(PARENT.batch(projectId, batchId))}
+      batchHref={PARENT.batch}
       onAssetChange={(showing) => {
         const next = assetParamFor(showing, query.get("asset"));
         if (next !== null) setQuery({ asset: next }, { replace: true });

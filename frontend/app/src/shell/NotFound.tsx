@@ -12,9 +12,9 @@
  * the line, and its last segment is what the drawing's box asks for.
  */
 
-import { Button, ErrorPage } from "@visionset/ui-core";
+import { ErrorLink, ErrorPage } from "@visionset/ui-core";
 import type { JSX } from "react";
-import { Link, useLocation } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 
 /** The segment the box asks for: the address's last, or the root's slash. */
 function lastSegment(pathname: string): string {
@@ -25,6 +25,7 @@ function lastSegment(pathname: string): string {
 
 export function NotFound(): JSX.Element {
   const { pathname } = useLocation();
+  const navigate = useNavigate();
   return (
     <ErrorPage
       data-testid="not-found"
@@ -44,9 +45,7 @@ export function NotFound(): JSX.Element {
       // is on the screen's centre.
       className="min-h-[calc(100svh-var(--page-inset-top,0px)-var(--page-inset-bottom,0px)-3rem)] pt-0 pb-2"
       action={
-        <Button asChild className="transition-[scale] duration-100 ease-out active:scale-[0.97] motion-reduce:transition-none">
-          <Link to="/projects">Back to projects</Link>
-        </Button>
+        <ErrorLink to={{ href: "/projects", onNavigate: () => void navigate("/projects") }}>Back to projects</ErrorLink>
       }
     />
   );

@@ -55,6 +55,7 @@ for (const width of [1280, 390]) {
 
     expect(Math.abs((await centreOf(page, "not-found")) - height / 2)).toBeLessThanOrEqual(1);
     await expect(page.getByTestId("not-found").getByRole("link")).toHaveCount(1);
+    await expect(page.getByTestId("not-found").getByRole("link", { name: "Back to projects" })).toHaveAttribute("href", "/projects");
     await expect(page.getByTestId("not-found").getByRole("button")).toHaveCount(0);
 
     await page.goto(`/projects/${PROJECT}/overview`);
