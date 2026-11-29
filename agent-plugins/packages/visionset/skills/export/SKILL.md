@@ -37,9 +37,10 @@ shown and agreed before anything is written.
    they name a format.
 3. `check_export(project, tag, format)`, or with `target` in place of `format` for a model,
    never both. When `compatible` is
-   false, show each class that is dropped or degraded, and the counts. When
-   `format_is_lossy` is true, say so as well: a format that declares itself lossy needs
-   `allow_lossy` even when this release loses nothing in it.
+   false, show each class that is dropped or degraded, and the counts. `consent_required` is
+   what `export_release` needs `allow_lossy` for; when it is true and `compatible` is true,
+   say that the format declares itself lossy, so it asks even though this release loses
+   nothing in it.
 4. `export_release(project, tag, format, dest, allow_lossy=true)` with the same tag and
    `format` (or `target`), and the destination's absolute path in `dest`. Leave `allow_lossy`
    out unless the person accepted what step 3 showed.

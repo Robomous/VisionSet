@@ -753,6 +753,9 @@ def test_a_lossy_format_refuses_until_its_own_flag_is_passed(
     named = promoted(monkeypatch, tmp_path, count=1)
     payload(call("publish_release", project=named, tag="v1.0"))
     dest = tmp_path / "lossy-out"
+    checked = payload(call("check_export", project=named, tag="v1.0", format="lossy-probe"))
+    assert checked["compatible"] is True
+    assert checked["consent_required"] is True
     refusal = error(
         call("export_release", project=named, tag="v1.0", format="lossy-probe", dest=str(dest))
     )
@@ -820,6 +823,7 @@ def test_check_export_reports_what_a_format_would_drop(
     assert report["compatible"] is False
     assert report["format"] == "polygons-probe"
     assert report["format_is_lossy"] is False
+    assert report["consent_required"] is True
     assert report["excluded_annotations"] == 1
     (sign,) = [one for one in report["classes"] if one["status"] != "supported"]
     # Dropped, not degraded: this probe declares no `degraded_geometries`, so a

@@ -53,6 +53,7 @@ HERE = ExportEnvironment(pillow_version="12.0.0", drivers=DRIVERS)
 LEGACY = """{
   "classes": [],
   "compatible": true,
+  "consent_required": false,
   "degraded_annotations": 0,
   "degraded_assets": 0,
   "dropped_modalities": [],

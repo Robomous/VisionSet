@@ -382,7 +382,7 @@ against one format's declaration and returns an `ExportCompatibility`:
 ```json
 {
   "release_id": "…", "format": "yolov5-yaml", "compatible": false,
-  "format_is_lossy": true,
+  "format_is_lossy": true, "consent_required": true,
   "excluded_annotations": 40, "excluded_assets": 40,
   "degraded_annotations": 1204, "degraded_assets": 310,
   "classes": [
@@ -519,6 +519,15 @@ for consent.
 the report says this release would lose something. The first half is what #30 shipped and has not
 moved; the second is the case a capability list makes visible - a format declaring itself
 lossless still cannot silently drop a geometry it never claimed to write.
+
+The report states that rule as a field. `consent_required` is `format_is_lossy or not compatible`,
+computed once where the report is built, and `export` gates on the field and on nothing else, so
+`check_export` and the refusal cannot disagree. `compatible` keeps its meaning, the verdict on
+*this release*: a format that declares itself lossy over a release it carries whole reports
+`compatible: true, format_is_lossy: true, consent_required: true`. A caller asking "will
+`export_release` go through without `allow_lossy`?" reads `consent_required`, never `compatible`.
+`tests/kernel/test_export_consent_parity.py` holds the two to one answer for every registered
+format. The field is additive on the wire; a client that ignores it behaves as before.
 
 The refusal carries the report, so a caller can say what it is consenting to without asking
 twice: `LossyExportNotConsented.compatibility` in Python, and `detail.compatibility` on the API's
@@ -1560,7 +1569,7 @@ asset(s) in a reduced form.
 Re-run without --check and with --allow-lossy to export anyway.
 ```
 
-Exit **1**, on `release verify`'s precedent, and on the same predicate `export` gates on - see
+Exit **1**, on `release verify`'s precedent, and on `consent_required`, the field `export` gates on - see
 [Consent is required if *either* says so](#consent-is-required-if-either-says-so): a lossy format
 exits 1 here even when the table is clean, because otherwise `--check && export` would promise
 something the export then refuses.

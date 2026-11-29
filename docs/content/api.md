@@ -405,6 +405,11 @@ GET  /background-jobs/{job_id}           →  200 { "state": "running",   "proce
 GET  /background-jobs/{job_id}/artifact  →  200 application/zip
 ```
 
+`GET /releases/{id}/export-compatibility` answers `compatible` (what *this release* would lose) and
+`consent_required` (whether the export above refuses without `allow_lossy=true`). They differ for a
+format that declares itself lossy over a release it carries whole: `compatible: true`,
+`consent_required: true`. Read `consent_required` to decide whether to ask. The field is additive.
+
 `format=yolo`, the former name of `ultralytics`, is still accepted on this route and on
 `export-compatibility` until the release after next: it resolves to the same plugin, the job's
 `result.format` and the compatibility report's `format` read `ultralytics`, and no deprecation
