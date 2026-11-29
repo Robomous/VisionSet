@@ -14,7 +14,7 @@
  * offered a button that will never work.
  */
 
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { useState, type JSX } from "react";
@@ -633,6 +633,32 @@ describe("the project list", () => {
     // The menu lives inside the row, and the row opens the project on click: a
     // menu action must never also be an open.
     expect(opened).not.toHaveBeenCalled();
+  });
+
+  it("opens the row's menu on a right-click, the same list as its ⋯, and renames from it without opening", async () => {
+    list(project(PROJECT, "highway", null));
+    const opened = vi.fn();
+
+    renderWithData(<ProjectsScreen onOpenProject={opened} />);
+    fireEvent.contextMenu(await screen.findByTestId("project-highway"));
+    const menu = await screen.findByTestId("project-menu-highway");
+    expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Open", "Rename…", "Delete…"]);
+    await userEvent.click(within(menu).getByTestId("rename-highway"));
+
+    expect(await screen.findByTestId("rename-input")).toBeTruthy();
+    expect(opened).not.toHaveBeenCalled();
+  });
+
+  it("opens the project from its menu's Open", async () => {
+    list(project(PROJECT, "highway", null));
+    const opened = vi.fn();
+
+    renderWithData(<ProjectsScreen onOpenProject={opened} />);
+    fireEvent.contextMenu(await screen.findByTestId("project-highway"));
+    await userEvent.click(await screen.findByTestId("menu-open-highway"));
+
+    expect(opened).toHaveBeenCalledTimes(1);
+    expect(opened).toHaveBeenCalledWith(PROJECT);
   });
 
   it("sends confirm=true on a delete, because the API will not act without it", async () => {

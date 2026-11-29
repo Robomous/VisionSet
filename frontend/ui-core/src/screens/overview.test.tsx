@@ -11,7 +11,7 @@
  * `patterns/project/classRail.test.tsx`.
  */
 
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { Toaster } from "sonner";
 import { useState } from "react";
@@ -2332,6 +2332,23 @@ describe("the batches panel", () => {
         await userEvent.keyboard("{Escape}");
         await waitFor(() => expect(screen.queryByTestId("menu-details")).toBeNull());
       }
+    });
+
+    it("opens the same list on a right-click anywhere on the row, without opening the batch", async () => {
+      trio();
+      renderWithData(<OverviewPanel projectId={PROJECT} />);
+
+      await openMenu("Harbor");
+      const fromButton = menuItems();
+      await userEvent.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByTestId("menu-details")).toBeNull());
+
+      fireEvent.contextMenu(await screen.findByTestId("overview-batch-Harbor"));
+      await screen.findByTestId("batch-row-menu-Harbor");
+      expect(menuItems()).toEqual(fromButton);
+      expect(screen.queryByTestId("batch-sheet")).toBeNull();
+      await userEvent.click(screen.getByTestId("menu-details"));
+      expect((await screen.findByTestId("batch-sheet")).textContent).toContain("Harbor");
     });
 
     it("opens the sheet from Jobs and details", async () => {

@@ -39,6 +39,8 @@ import { useMemo, useRef, useState, type JSX, type KeyboardEvent, type MouseEven
 import { cn } from "@robomous/ui-core";
 
 import { EmptyState } from "../AsyncStates";
+import { ItemContextMenu } from "../ItemMenu";
+import type { MenuGroups } from "../itemMenuModel";
 import type { Modality } from "../../lib/assetNoun";
 import { formatCount } from "../../lib/format";
 import { initials, lensAdmits, phaseState, rowNoun, type BatchPhase, type Lens } from "./batchRowModel";
@@ -123,6 +125,13 @@ export function useBatchTableView(rows: readonly BatchRowView[], openId: string 
 
 const PAGE_SIZE = 10;
 
+/** What a row offers: its ⋯ and, for a right-click, the same list. */
+export interface RowActions {
+  readonly menu?: ReactNode;
+  readonly groups?: MenuGroups;
+  readonly menuTestId?: string;
+}
+
 export interface BatchTableProps {
   readonly rows: readonly BatchRowView[];
   /** From `useBatchTableView(rows)`. */
@@ -130,8 +139,11 @@ export interface BatchTableProps {
   /** The row whose detail is open — marked, so the table says which one is shown. */
   readonly openId: string | null;
   readonly onOpen: (batchId: string) => void;
-  /** The row's actions, in its menu. */
-  readonly actions?: (row: BatchRowView) => { readonly menu?: ReactNode };
+  /**
+   * The row's actions: `menu` is its ⋯, drawn in the last cell, and `groups`
+   * the same list for a right-click anywhere on the row.
+   */
+  readonly actions?: (row: BatchRowView) => RowActions;
   /** Actions on the batches as a set, first in the panel's tool row. */
   readonly tools?: ReactNode;
   /**
@@ -265,15 +277,15 @@ function Row({
   readonly row: BatchRowView;
   readonly open: boolean;
   readonly onOpen: () => void;
-  readonly actions: { readonly menu?: ReactNode } | undefined;
+  readonly actions: RowActions | undefined;
   readonly buttonRef: (el: HTMLButtonElement | null) => void;
 }): JSX.Element {
-  return (
+  const tr = (
     <tr
       className={cn(
         BODY_ROW,
         // The fill a hover reveals.
-        "group/row cursor-pointer [--row-fill:color-mix(in_oklab,var(--color-muted)_40%,var(--color-background))] hover:bg-(--row-fill) focus-within:bg-(--row-fill)",
+        "group/row cursor-pointer [--row-fill:color-mix(in_oklab,var(--color-muted)_40%,var(--color-background))] hover:bg-(--row-fill) focus-within:bg-(--row-fill) data-[state=open]:bg-(--row-fill)",
         open && "bg-muted/60 [--row-fill:color-mix(in_oklab,var(--color-muted)_60%,var(--color-background))]",
       )}
       data-testid={`overview-batch-${row.name}`}
@@ -323,6 +335,13 @@ function Row({
         </td>
       )}
     </tr>
+  );
+  return actions?.groups === undefined ? (
+    tr
+  ) : (
+    <ItemContextMenu groups={actions.groups} {...(actions.menuTestId === undefined ? {} : { testId: actions.menuTestId })}>
+      {tr}
+    </ItemContextMenu>
   );
 }
 
