@@ -33,10 +33,13 @@
  */
 
 import { Tooltip, TooltipContent, TooltipTrigger, cn } from "@robomous/ui-core";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Copy, ListFilter, Maximize2 } from "lucide-react";
+import { toast } from "sonner";
 import { useEffect, useEffectEvent, useRef, type JSX, type RefObject } from "react";
 
 import { formatCount } from "../../lib/format";
+import { ItemContextMenu } from "../../patterns/ItemMenu";
+import type { MenuGroups } from "../../patterns/itemMenuModel";
 import type { Source } from "../queries";
 import { groupLine, tileMeta, type ImageGroup, type ImageItem } from "./imageFacts";
 import { COLUMNS, type Density } from "./imageDensity";
@@ -109,6 +112,14 @@ export function SourceSection({
             dim={rail}
             onSelect={() => onSelect(item.asset.id)}
             onOpen={onOpenImage}
+            menu={[
+              [
+                // Focused already, the rail has nothing further to open.
+                !rail && { kind: "action", id: "focus", label: "Focus on image", icon: Maximize2, shortcut: "↵", testId: `image-menu-focus-${item.asset.id}`, onSelect: onOpenImage },
+                headed && group.source !== undefined && { kind: "action", id: "source", label: `Show only ${name}`, icon: ListFilter, testId: `image-menu-source-${item.asset.id}`, onSelect: onOpenSource },
+              ],
+              [{ kind: "action", id: "hash", label: "Copy content hash", icon: Copy, testId: `image-menu-hash-${item.asset.id}`, onSelect: () => copyHash(item.asset.content_hash) }],
+            ]}
           />
         ))}
         {/* Keyed by what has arrived, so a sentinel still in reach after a page lands asks again. */}
@@ -196,6 +207,7 @@ function Tile({
   dim,
   onSelect,
   onOpen,
+  menu,
 }: {
   readonly projectId: string;
   readonly item: ImageItem;
@@ -204,40 +216,44 @@ function Tile({
   readonly dim: boolean;
   readonly onSelect: () => void;
   readonly onOpen: () => void;
+  /** A right-click's menu; opening it selects the image, as a press would. */
+  readonly menu: MenuGroups;
 }): JSX.Element {
   const meta = tileMeta(item.asset, group);
   return (
-    <div
-      role="option"
-      data-id={item.asset.id}
-      data-testid={`image-${item.asset.id}`}
-      aria-selected={selected}
-      aria-label={meta === null ? item.label : `${item.label}, ${meta}`}
-      tabIndex={selected ? 0 : -1}
-      // A second press on the selected image opens it — the way in where there is no double click.
-      onClick={selected ? onOpen : onSelect}
-      onDoubleClick={onOpen}
-      className={cn(
-        "group/tile @container relative block w-full cursor-pointer scroll-m-14 rounded-md",
-        SELECTABLE,
-        // On the rail, everything but the selection steps back; hover answers at once.
-        dim && !selected && "opacity-55 hover:opacity-100",
-      )}
-    >
-      <Thumb projectId={projectId} asset={item.asset} fit={group.dims === null ? "contain" : "cover"} className="aspect-video w-full rounded-md" />
-      {/* Ink over pixels takes the dark theme's roles: the design system closes bare black and white. */}
-      <span
-        aria-hidden="true"
+    <ItemContextMenu groups={menu} testId={`image-menu-${item.asset.id}`} onOpenChange={(open) => open && !selected && onSelect()}>
+      <div
+        role="option"
+        data-id={item.asset.id}
+        data-testid={`image-${item.asset.id}`}
+        aria-selected={selected}
+        aria-label={meta === null ? item.label : `${item.label}, ${meta}`}
+        tabIndex={selected ? 0 : -1}
+        // A second press on the selected image opens it — the way in where there is no double click.
+        onClick={selected ? onOpen : onSelect}
+        onDoubleClick={onOpen}
         className={cn(
-          "dark pointer-events-none absolute inset-x-0 bottom-0 flex h-3/5 items-end justify-between gap-2 rounded-b-md px-2 pb-1.5",
-          "bg-linear-to-t from-background/85 via-background/45 to-transparent text-foreground [text-shadow:0_1px_2px_var(--background)]",
-          selected ? "visible" : "invisible group-hover/tile:visible",
+          "group/tile @container relative block w-full cursor-pointer scroll-m-14 rounded-md",
+          SELECTABLE,
+          // On the rail, everything but the selection steps back; hover answers at once.
+          dim && !selected && "opacity-55 hover:opacity-100",
         )}
       >
-        <span className="truncate text-xs font-medium">{item.label}</span>
-        {meta !== null && <span className="shrink-0 text-[11px] text-foreground/85 tabular-nums @max-[8.5rem]:hidden">{meta}</span>}
-      </span>
-    </div>
+        <Thumb projectId={projectId} asset={item.asset} fit={group.dims === null ? "contain" : "cover"} className="aspect-video w-full rounded-md" />
+        {/* Ink over pixels takes the dark theme's roles: the design system closes bare black and white. */}
+        <span
+          aria-hidden="true"
+          className={cn(
+            "dark pointer-events-none absolute inset-x-0 bottom-0 flex h-3/5 items-end justify-between gap-2 rounded-b-md px-2 pb-1.5",
+            "bg-linear-to-t from-background/85 via-background/45 to-transparent text-foreground [text-shadow:0_1px_2px_var(--background)]",
+            selected ? "visible" : "invisible group-hover/tile:visible",
+          )}
+        >
+          <span className="truncate text-xs font-medium">{item.label}</span>
+          {meta !== null && <span className="shrink-0 text-[11px] text-foreground/85 tabular-nums @max-[8.5rem]:hidden">{meta}</span>}
+        </span>
+      </div>
+    </ItemContextMenu>
   );
 }
 
@@ -272,4 +288,18 @@ function MoreTiles({ count, sheet, onNeedMore }: { readonly count: number; reado
       ))}
     </>
   );
+}
+
+/**
+ * The content hash onto the system clipboard, said once it is there — the menu
+ * that asked has closed, so the facts' own copy button and its check mark are
+ * not on screen to say it. A refusal is said too, never swallowed.
+ */
+function copyHash(hash: string): void {
+  const refused = (): void => void toast.error("Couldn’t copy the content hash", { description: "Copy it from the image’s facts instead." });
+  if (navigator.clipboard === undefined) {
+    refused();
+    return;
+  }
+  navigator.clipboard.writeText(hash).then(() => void toast("Content hash copied", { description: hash.slice(0, 12) }), refused);
 }

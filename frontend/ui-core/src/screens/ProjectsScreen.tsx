@@ -36,7 +36,7 @@
  * rather than disk.
  */
 
-import { ArrowUpRight, CircleCheck, CircleCheckBig, CircleDashed, Clock, FolderOpen, Folders, Images, MoreHorizontal, PackageCheck, Pencil, Plus, Tags, Trash2 } from "lucide-react";
+import { ArrowUpRight, CircleCheck, CircleCheckBig, CircleDashed, Clock, FolderOpen, Folders, Images, PackageCheck, Pencil, Plus, Tags, Trash2 } from "lucide-react";
 import { useRef, useState, type FormEvent, type JSX } from "react";
 
 import { Async } from "../data/Async";
@@ -48,11 +48,6 @@ import {
   DialogDescription,
   DialogFooter,
   DialogTitle,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
   Input,
   Textarea,
   Label,
@@ -62,6 +57,8 @@ import {
 } from "@robomous/ui-core";
 import { formatCount, formatWhen } from "../lib/format";
 import { EmptyState } from "../patterns/AsyncStates";
+import { ItemContextMenu, ItemMenuButton } from "../patterns/ItemMenu";
+import type { MenuGroups } from "../patterns/itemMenuModel";
 import { BAND_PRESS, BandAction, BandSearch, BandTools, SortMenu } from "../patterns/BandTools";
 import { BODY_ROW, ColumnHeader, ListGrid, ListPage, type ListColumn } from "../patterns/ListPage";
 import { PageStatus } from "../patterns/PageStatus";
@@ -441,131 +438,109 @@ function Row({
   // click (`clickedRowId`) — and the name is the row's one real control for the
   // keyboard and a screen reader, so each project is heard once. The menu's cell
   // says it is its own (`data-row-action`).
+  // One list behind two anchors: a right-click on the row, and its ⋯.
+  const menu: MenuGroups = [
+    [
+      { kind: "action", id: "open", label: "Open", icon: ArrowUpRight, testId: `menu-open-${project.name}`, onSelect: onOpen },
+      { kind: "action", id: "rename", label: "Rename…", icon: Pencil, testId: `rename-${project.name}`, onSelect: onRename },
+    ],
+    [{ kind: "action", id: "delete", label: "Delete…", icon: Trash2, destructive: true, testId: `delete-${project.name}`, onSelect: onDelete }],
+  ];
+
   return (
-    <tr
-      data-testid={`project-${project.name}`}
-      data-row-id={project.id}
-      // No transition on the hover fill: the pointer sweeps this list.
-      className={cn(BODY_ROW, "group vs-link-row cursor-pointer hover:bg-muted/40")}
-    >
-      <td>
-        <div className="flex min-w-0 items-center gap-2.5">
-          {project.thumbnail_asset_id === null ? (
-            <ThumbnailPlaceholder
-              title="No assets in this project yet."
-              alt=""
-              className="size-6 shrink-0 rounded-[5px] outline-1 -outline-offset-1 outline-foreground/10"
+    <ItemContextMenu groups={menu} testId={`project-menu-${project.name}`}>
+      <tr
+        data-testid={`project-${project.name}`}
+        data-row-id={project.id}
+        // No transition on the hover fill: the pointer sweeps this list.
+        // Its menu open, the row keeps the hover fill: the menu says which row it is about.
+        className={cn(BODY_ROW, "group vs-link-row cursor-pointer hover:bg-muted/40 data-[state=open]:bg-muted/40")}
+      >
+        <td>
+          <div className="flex min-w-0 items-center gap-2.5">
+            {project.thumbnail_asset_id === null ? (
+              <ThumbnailPlaceholder
+                title="No assets in this project yet."
+                alt=""
+                className="size-6 shrink-0 rounded-[5px] outline-1 -outline-offset-1 outline-foreground/10"
+              />
+            ) : (
+              <AssetThumbnail
+                projectId={project.id}
+                assetId={project.thumbnail_asset_id}
+                thumbnailHash={project.thumbnail_hash}
+                alt=""
+                className="size-6 shrink-0 rounded-[5px] object-cover outline-1 -outline-offset-1 outline-foreground/10"
+              />
+            )}
+            <button
+              type="button"
+              data-testid={`open-${project.name}`}
+              data-row-open={project.id}
+              onClick={(event) => {
+                event.stopPropagation();
+                onOpen();
+              }}
+              // A link's hairline under the name — it goes somewhere — and the
+              // arrow says where, once the row is pointed at.
+              className="flex min-w-0 shrink items-center gap-1 rounded-sm text-left font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {/* The house link (styles.css): a muted underline that takes the text's colour as the row is pointed at. */}
+              <span className="truncate underline decoration-current/30 underline-offset-[5px] transition-[text-decoration-color] duration-150 ease-[ease] group-hover:decoration-current">{project.name}</span>
+              {/* Arrives with the row's pointer, travelling toward where it goes (`.vs-link-row`). */}
+              <ArrowUpRight aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-[opacity,color] duration-150 ease-[ease] group-focus-within:opacity-100 group-hover:text-foreground group-hover:opacity-100" />
+            </button>
+            {/* One line: the row's height is fixed so the columns stay a grid, and
+                the project's own page carries the whole of it. Absent rather than
+                "No description": the same placeholder on every row is noise. */}
+            {project.description !== null && project.description !== "" && (
+              <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground" title={project.description}>
+                {project.description}
+              </span>
+            )}
+          </div>
+        </td>
+        <td className="text-right tabular-nums">{d.asset_count === 0 ? "—" : formatCount(d.asset_count)}</td>
+        <td>
+          <RemainingCell digest={d} />
+        </td>
+        <td className="text-right tabular-nums">{d.class_count === 0 ? "—" : formatCount(d.class_count)}</td>
+        <td>
+          <div className="flex min-w-0 items-center gap-2">
+            <StateChip
+              state={d.stage === "annotating" && d.asset_count > 0 ? { ...stage, fraction: Math.min(d.annotated_asset_count, d.asset_count) / d.asset_count } : stage}
+              testId="project-stage"
             />
-          ) : (
-            <AssetThumbnail
-              projectId={project.id}
-              assetId={project.thumbnail_asset_id}
-              thumbnailHash={project.thumbnail_hash}
-              alt=""
-              className="size-6 shrink-0 rounded-[5px] object-cover outline-1 -outline-offset-1 outline-foreground/10"
-            />
-          )}
-          <button
-            type="button"
-            data-testid={`open-${project.name}`}
-            data-row-open={project.id}
-            onClick={(event) => {
-              event.stopPropagation();
-              onOpen();
-            }}
-            // A link's hairline under the name — it goes somewhere — and the
-            // arrow says where, once the row is pointed at.
-            className="flex min-w-0 shrink items-center gap-1 rounded-sm text-left font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            {/* The house link (styles.css): a muted underline that takes the text's colour as the row is pointed at. */}
-            <span className="truncate underline decoration-current/30 underline-offset-[5px] transition-[text-decoration-color] duration-150 ease-[ease] group-hover:decoration-current">{project.name}</span>
-            {/* Arrives with the row's pointer, travelling toward where it goes (`.vs-link-row`). */}
-            <ArrowUpRight aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-[opacity,color] duration-150 ease-[ease] group-focus-within:opacity-100 group-hover:text-foreground group-hover:opacity-100" />
-          </button>
-          {/* One line: the row's height is fixed so the columns stay a grid, and
-              the project's own page carries the whole of it. Absent rather than
-              "No description": the same placeholder on every row is noise. */}
-          {project.description !== null && project.description !== "" && (
-            <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground" title={project.description}>
-              {project.description}
+            {detail !== null && <span className="truncate text-xs text-muted-foreground tabular-nums">{detail}</span>}
+          </div>
+        </td>
+        {/* The tag and nothing else. Its asset count was the Assets column's
+            number again on most rows, and "no release" was the Status column's
+            word again — the status already says Not released or Ready to add. */}
+        <td className="text-xs tabular-nums">
+          {d.latest_release !== null ? (
+            <span
+              className="block truncate font-mono font-medium"
+              title={`${formatCount(d.latest_release.asset_count)} ${d.latest_release.asset_count === 1 ? "asset" : "assets"} · published ${formatWhen(d.latest_release.published_at)}`}
+            >
+              {d.latest_release.tag}
             </span>
+          ) : (
+            <span className="text-muted-foreground">—</span>
           )}
-        </div>
-      </td>
-      <td className="text-right tabular-nums">{d.asset_count === 0 ? "—" : formatCount(d.asset_count)}</td>
-      <td>
-        <RemainingCell digest={d} />
-      </td>
-      <td className="text-right tabular-nums">{d.class_count === 0 ? "—" : formatCount(d.class_count)}</td>
-      <td>
-        <div className="flex min-w-0 items-center gap-2">
-          <StateChip
-            state={d.stage === "annotating" && d.asset_count > 0 ? { ...stage, fraction: Math.min(d.annotated_asset_count, d.asset_count) / d.asset_count } : stage}
-            testId="project-stage"
-          />
-          {detail !== null && <span className="truncate text-xs text-muted-foreground tabular-nums">{detail}</span>}
-        </div>
-      </td>
-      {/* The tag and nothing else. Its asset count was the Assets column's
-          number again on most rows, and "no release" was the Status column's
-          word again — the status already says Not released or Ready to add. */}
-      <td className="text-xs tabular-nums">
-        {d.latest_release !== null ? (
-          <span
-            className="block truncate font-mono font-medium"
-            title={`${formatCount(d.latest_release.asset_count)} ${d.latest_release.asset_count === 1 ? "asset" : "assets"} · published ${formatWhen(d.latest_release.published_at)}`}
-          >
-            {d.latest_release.tag}
-          </span>
-        ) : (
-          <span className="text-muted-foreground">—</span>
-        )}
-      </td>
-      <td className="text-right text-xs text-muted-foreground tabular-nums">
-        {moved === null ? "—" : <time dateTime={moved}>{formatWhen(moved)}</time>}
-      </td>
-      <td className="text-right" data-row-action="">
-        <RowMenu project={project} onRename={onRename} onDelete={onDelete} />
-      </td>
-    </tr>
+        </td>
+        <td className="text-right text-xs text-muted-foreground tabular-nums">
+          {moved === null ? "—" : <time dateTime={moved}>{formatWhen(moved)}</time>}
+        </td>
+        <td className="text-right" data-row-action="">
+          <ItemMenuButton groups={menu} label={`Actions for ${project.name}`} data-testid={`menu-${project.name}`} />
+        </td>
+      </tr>
+    </ItemContextMenu>
   );
 }
 
-function RowMenu({
-  project,
-  onRename,
-  onDelete,
-}: {
-  readonly project: ProjectListItem;
-  readonly onRename: () => void;
-  readonly onDelete: () => void;
-}): JSX.Element {
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label={`More actions for ${project.name}`}
-          data-testid={`menu-${project.name}`}
-        >
-          <MoreHorizontal aria-hidden="true" />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        <DropdownMenuItem data-testid={`rename-${project.name}`} onSelect={onRename}>
-          <Pencil aria-hidden="true" />
-          Rename
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem variant="destructive" data-testid={`delete-${project.name}`} onSelect={onDelete}>
-          <Trash2 aria-hidden="true" />
-          Delete
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-}
+
 
 /**
  * Exported so the workspace's Home can offer the same dialog.

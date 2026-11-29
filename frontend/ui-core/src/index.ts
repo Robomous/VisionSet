@@ -103,6 +103,8 @@ export {
 
 // The project components the Overview is composed from. Data-only, like the
 // data-surface parts above: view models in, callbacks out, nothing fetched.
+export { ItemContextMenu, ItemMenuButton, type ItemContextMenuProps, type ItemMenuButtonProps } from "./patterns/ItemMenu.js";
+export { presentGroups, type MenuAction, type MenuEntry, type MenuGroups, type MenuSub } from "./patterns/itemMenuModel.js";
 export { ProjectCard, type ProjectCardProps } from "./patterns/project/ProjectCard.js";
 export { ProjectKpi, type ProjectKpiProps } from "./patterns/project/ProjectKpi.js";
 export { ViewSwitch, type ViewSwitchOption, type ViewSwitchProps } from "./patterns/project/ViewSwitch.js";

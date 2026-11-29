@@ -53,7 +53,7 @@
  * so nothing moves when the numbers arrive.
  */
 
-import { ArrowUpRight, Check, CircleCheckBig, Ellipsis, ImageIcon, Images, PackageCheck, PanelRight, Pencil, Play, Tag, Tags, Upload, WandSparkles, type LucideIcon } from "lucide-react";
+import { ArrowUpRight, Check, CircleCheckBig, ImageIcon, Images, PackageCheck, PanelRight, Pencil, Play, Tag, Tags, Upload, WandSparkles, type LucideIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from "react";
 
 import { BATCH_ACTION, declares } from "../data/capabilities";
@@ -61,10 +61,6 @@ import { asApiError } from "../data/errors";
 import { refusalProse } from "../data/refusals";
 import {
   Button,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
   Sheet,
   SheetContent,
   SheetTitle,
@@ -87,6 +83,8 @@ import { PANEL_WIDTH_PREF_PREFIX, readPref, writePref } from "../data/prefs";
 import { clampTo } from "../patterns/clamp";
 import { ResizeHandle } from "../patterns/DetailPane";
 import { IconAction } from "../patterns/IconAction";
+import { ItemMenuButton } from "../patterns/ItemMenu";
+import type { MenuGroups } from "../patterns/itemMenuModel";
 import { AssetThumbnail } from "./AssetThumbnail";
 import { BatchActions, type BatchActionsProps } from "./BatchActions";
 import { ApproveDialog } from "./BatchLifecycle";
@@ -486,8 +484,7 @@ function door(onGo: (() => void) | undefined, goTo: string): Pick<KpiCard, "onGo
   return onGo === undefined ? {} : { onGo, goTo };
 }
 
-/** Icons beside 12px medium text: 14px at a stroke that matches its weight. */
-const ICON = "size-3.5";
+/** Icons beside 12px medium text: a stroke that matches its weight. */
 const STROKE = 1.75;
 
 interface Pointer {
@@ -641,17 +638,15 @@ function Batches({
         actions={(row) => {
           const batch = byId.get(row.id);
           if (batch === undefined) return {};
-          const forward = pointerFor(batch, row.phase, jobsFor(row.id), openRow, onOpenJob);
+          const groups = rowMenu(batch, pointerFor(batch, row.phase, jobsFor(row.id), openRow, onOpenJob), {
+            onDetails: () => setOpenId(row.id),
+            onPrelabel: () => setPrelabelFor(row.id),
+          });
+          // One list behind two anchors: a right-click on the row, and its ⋯.
           return {
-            menu: (
-              <RowMenu
-                batch={batch}
-                name={row.name}
-                forward={forward}
-                onDetails={() => setOpenId(row.id)}
-                onPrelabel={() => setPrelabelFor(row.id)}
-              />
-            ),
+            groups,
+            menuTestId: `batch-row-menu-${row.name}`,
+            menu: <ItemMenuButton groups={groups} label={`Actions for ${row.name}`} data-testid={`batch-menu-${row.name}`} />,
           };
         }}
       />
@@ -671,47 +666,23 @@ function Batches({
   );
 }
 
-/** Everything a batch offers from here, in one menu. */
-function RowMenu({
-  batch,
-  name,
-  forward,
-  onDetails,
-  onPrelabel,
-}: {
-  readonly batch: Batch;
-  readonly name: string;
-  readonly forward: Pointer | null;
-  readonly onDetails: () => void;
-  readonly onPrelabel: () => void;
-}): JSX.Element {
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon-sm" aria-label={`Actions for ${name}`} data-testid={`batch-menu-${name}`}>
-          <Ellipsis className={ICON} strokeWidth={STROKE} />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="min-w-44">
-        <DropdownMenuItem onSelect={onDetails} data-testid="menu-details">
-          <PanelRight strokeWidth={STROKE} />
-          Jobs and details
-        </DropdownMenuItem>
-        {forward !== null && (
-          <DropdownMenuItem onSelect={forward.onGo} data-testid={`menu-${forward.key}`}>
-            <forward.Icon strokeWidth={STROKE} />
-            {forward.label}
-          </DropdownMenuItem>
-        )}
-        {declares(batch, BATCH_ACTION.preLabel) && (
-          <DropdownMenuItem onSelect={onPrelabel} data-testid="menu-prelabel">
-            <WandSparkles strokeWidth={STROKE} />
-            Auto-label
-          </DropdownMenuItem>
-        )}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
+/**
+ * Everything a batch offers from here, in one menu — pointers into its panel or
+ * its job, never the action itself, which lives in the panel's bar with its
+ * gating and refusals (`navigation.md`). Auto-label only where it is declared.
+ */
+function rowMenu(
+  batch: Batch,
+  forward: Pointer | null,
+  { onDetails, onPrelabel }: { readonly onDetails: () => void; readonly onPrelabel: () => void },
+): MenuGroups {
+  return [
+    [
+      { kind: "action", id: "details", label: "Jobs and details", icon: PanelRight, testId: "menu-details", onSelect: onDetails },
+      forward !== null && { kind: "action", id: forward.key, label: forward.label, icon: forward.Icon, testId: `menu-${forward.key}`, onSelect: forward.onGo },
+      declares(batch, BATCH_ACTION.preLabel) && { kind: "action", id: "prelabel", label: "Auto-label", icon: WandSparkles, testId: "menu-prelabel", onSelect: onPrelabel },
+    ],
+  ];
 }
 
 /** The open batch, in a panel at the right of the sheet: its jobs, each job's own progress, and what it may be asked to do. */

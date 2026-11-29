@@ -309,6 +309,30 @@ describe("the Images section", () => {
     expect(screen.getByTestId("image-focus-toggle").getAttribute("aria-label")).toBe("Focus on image");
   });
 
+  it("selects an image on a right-click and offers its menu: focus, narrow to its source, copy its hash", async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    twoSources();
+    renderImages();
+
+    await waitFor(() => expect(screen.queryByTestId("image-f1")).not.toBeNull());
+    fireEvent.contextMenu(screen.getByTestId("image-f1"));
+    const menu = await screen.findByTestId("image-menu-f1");
+    expect(screen.getByTestId("image-f1").getAttribute("aria-selected")).toBe("true");
+    expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
+      "Focus on image↵",
+      "Show only walkthrough.mp4",
+      "Copy content hash",
+    ]);
+
+    await userEvent.click(within(menu).getByTestId("image-menu-hash-f1"));
+    expect(writeText).toHaveBeenCalledTimes(1);
+
+    fireEvent.contextMenu(screen.getByTestId("image-f1"));
+    await userEvent.click(await screen.findByTestId("image-menu-focus-f1"));
+    expect(screen.getByTestId("image-focus-toggle").getAttribute("aria-label")).toBe("Back to grid");
+  });
+
   it("shows a point-cloud scan as its picture from above, fetching no points until it is opened in 3D", async () => {
     held = [scanAsset()];
     renderImages();

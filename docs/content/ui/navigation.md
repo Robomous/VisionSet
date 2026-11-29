@@ -194,7 +194,7 @@ opens the Classes section, where the full legend lives. A batch's row opens its 
 has come - except a draft's, which opens its approval: approving is the one thing a draft is
 opened for, and once approved the panel opens on the batch's next step. Its pointers ("Review and
 approve", "Review and start", "Review and add to dataset", "Annotate") live in the row's menu -
-nothing appears on hover - and are labelled from the batch's `allowed_actions`; they open the
+behind its `⋯` and a right-click on the row, one list; nothing appears on hover - and are labelled from the batch's `allowed_actions`; they open the
 batch's panel (a draft's, its approval; *Annotate* on a batch of one job, that job), where the
 action itself lives with its gating and refusals. Browsing images is the Assets section's job, not the Overview's.
 

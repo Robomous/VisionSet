@@ -242,7 +242,8 @@ search narrows them), their images and how much of them is left to annotate - th
 rows say, summed - and how many are in review
 - the one stage waiting on a person. The whole
 row opens the project; the name is the row's one real control for a keyboard; Rename and Delete
-sit behind the row's `⋯`, so neither can be an accidental open.
+sit behind the row's `⋯`, so neither can be an accidental open. A right-click anywhere on the row
+opens the same menu (*Open*, *Rename…*, *Delete…*; [`DESIGN.md`](../../DESIGN.md#context-menus)).
 
 Every number is in the **same request** as the list: each item of `GET /projects` carries a
 `digest` the kernel computes for the whole workspace in one pass
@@ -372,7 +373,10 @@ differ in size. A folder of mixed shapes shows its thumbnails whole rather than 
 source's tiles are a `listbox` whose options are the images; the selected image is the only one
 in the Tab order, so the grid is one Tab stop and Tab moves on to the next source's heading. The
 selection is a 2px ink ring with a gap of page colour; keyboard focus adds a 3px band in the ring
-colour outside it.
+colour outside it. A right-click on a tile selects it and opens its menu: *Focus on image* (not
+while already focused), *Show only* its source (where the page shows several), and *Copy content
+hash*, which says so in a toast because the menu that asked has closed. Nothing on it writes:
+the section is read-only.
 
 *The selected image* sits beside the grid: the image fitted on the stage colour, its facts under
 it — Source, Frame (index and time, for a frame), Size, Format, Added and a short, copyable

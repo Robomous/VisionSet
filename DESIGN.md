@@ -453,6 +453,24 @@ Same as v2   8.9 per asset   Seed 0         Built with 0.0.1b4
 | **Warnings are glyphs, problems are sentences.** What holds nothing back — a lossy format, recipes that could not be read, images without labels — is a warning beside its label (*Warnings*); what blocks — a refusal, the consent a format asks for, a download that failed — is a sentence in the panel, under what it is about, and a stale report never stays under a failed one. | The person finds the reason where the action is (`ui-capabilities`: no swallowed refusal), and a one-line row stays one line. |
 | **The list a thing is picked from is docked, never under what changes.** The facts scroll in the column's top region; the releases sit in a region of their own at its foot, capped (`min(38dvh, 18rem)`) and scrolling inside themselves, so their place is set by their own height and never by the facts. Folding the dock hands its height to the facts. | The facts differ in height from one version to the next; a list under them moves under the pointer every time an entry is opened. |
 
+### Context menus
+
+**A right-click on an item opens that item's menu — the same list as its `⋯`, never a second
+one.** Two anchors, one list (`patterns/ItemMenu.tsx`: `ItemContextMenu` on the item,
+`ItemMenuButton` for the `⋯`, both drawing one `MenuGroups`). A context menu is a second door to
+what the surface already offers, never the only door: nothing reachable only by a right-click,
+because a touch screen long-presses for it and a keyboard needs Shift+F10 or the menu key.
+
+| Rule | Why |
+| --- | --- |
+| **The foundation's menu as it is**: its dark surface, `min-w-52 max-w-72`, an icon at the start of each entry, the shortcut at the end where the surface binds one. It opens at the pointer, enters (fade and 95% scale, 100 ms) and leaves without motion. | One menu look across the product. An exit animation keeps the closing layer mounted, and the right-click meant for the next item would be swallowed by it. |
+| **Groups, split by a separator; the destructive group last.** Navigation first (*Open*), then what changes the item, then what removes it. An empty group leaves no separator behind. | Position is a promise: the dangerous entry is always at the bottom, a long travel from where the menu opened. |
+| **Withheld stays, saying why under its name.** An action meaningful here that the item does not declare stays in its place, disabled, its reason on a second line at full contrast — not a tooltip, which a disabled entry cannot open. A withheld destructive entry is drawn plain, not red. | `ui-capabilities`: disabled with its reason over hidden. Red on a thing that cannot happen is an alarm about nothing. |
+| **Absent when the whole mode forbids it.** A read-only frame leaves its writes out rather than greying them; the page states the mode once, where it is seen. | A menu full of greyed verbs only repeats the mode, entry by entry. |
+| **A right-click selects what it lands on**, as a press would, so the menu is always about the selected item. | One rule for what "the selected item" means. |
+| **Non-modal.** A right-click on another item while a menu is open opens that item's menu at once. Closing puts focus back where the keys were working — the row, or the annotator's stage. | Walking down a list, one right-click per row, should not cost a dismissing click each time. |
+| **No new verbs.** An entry is an action the surface already has, a navigation one hop away, or a copy. A batch row's menu holds its pointers into the panel, never the lifecycle action itself (`docs/content/ui/navigation.md`). | The menu is a faster door, not a second place where rules live. |
+
 ### Detail panels
 
 **The detail of a selected item is a panel at the right of the screen's row — never a sheet over
@@ -537,6 +555,7 @@ and this section move together or not at all.
 | `frontend/ui-core/src/screens/dataset.test.tsx`, `preprocessing.test.tsx` | The working copy reads as four KPIs with their warnings named and described; a release's export is a panel of its facts — open, last, holding the model, the recipe and the button — and Publish is the project bar's on the working copy only; a folded section's heading says its answer and its fields stay mounted but inert; the export's answer is the job's state, open or folded, and the job keeps going while the section is folded; verify and download failures are sentences, and a stale report leaves; the recipe is a select with the "+" that writes one, the chosen one's Edit recipe and Delete are behind its "⋯", its writer opens as a single modal, and a delete asks first and falls back to no recipe. How a heading, a field's icon and its action are laid out is held by review |
 | `frontend/ui-core/src/screens/ingest.test.tsx`, `videoImport.test.tsx` | Add images walks one step at a time on its track — a reached step behind the one shown walks back, nothing walks back past a launched run; a selection is one card headed by its count, size and ✕; approving the batch is the last step's own content, never a dialog over it; closing keeps a run in flight and reopens on it, and a settled walk starts over |
 | `frontend/ui-core/src/screens/screens.test.tsx` | The Dataset keeps one filled control: Publish release in the bar on the working copy, and on a release none in the bar — its export's button in the column |
+| `frontend/ui-core/src/patterns/itemMenu.test.tsx`, `annotator/canvasShapeMenu.test.tsx` | A right-click and the `⋯` open one list; a withheld entry stays, says why and refuses the press, drawn plain; an empty group leaves no separator; disabled, the browser's own menu comes back. A shape's menu leaves out Class and Delete on a read-only frame and lands each entry through its other door's path |
 | `frontend/ui-core/src/screens/overview.test.tsx` (*auto-label over the batches*) | The offer's line says the waiting count only where batches declare `pre_label` and leaves out a batch being drafted; *Not now* puts it into the band, is remembered per project and returns when the count grows; a run starting closes it; both places open the dialog; on load nothing animates; *Not now* flies the wand onto the band's icon and shrinks the button's copy into it, cleans up on landing or unmount, and under reduced motion only fades |
 
 The foundation's own token and palette gates run in `Robomous/ui-core`. A rule no gate holds is a rule under review, not an exemption.

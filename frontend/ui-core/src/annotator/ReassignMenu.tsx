@@ -4,10 +4,13 @@
  * ## Why this file exists
  *
  * The picker is anchored to an object row in `AnnotatorPanel` and to the shape
- * itself on the canvas, and the whole point is that it is the *same* picker. So
- * the part that decides anything lives here and both mounts
- * render it: the class list, the legality rendering, the hotkey, and the call that
- * applies the change.
+ * itself on the canvas — its tag button, and the **Class** submenu of the shape's
+ * right-click menu — and the whole point is that it is the *same* picker. So the
+ * part that decides anything lives in `reassignChoices.ts` and every mount draws
+ * it: the class list, the legality rendering, the hotkey, and the call that
+ * applies the change. The rows are the product's one menu-item spelling
+ * (`patterns/ItemMenu.tsx`), so a refused class reads exactly like any other
+ * withheld action.
  *
  * What is **not** here is the trigger or where the menu opens. Those are the only
  * two things that legitimately differ between a row in a list and a shape on a
@@ -44,26 +47,19 @@
  *
  * ## The hotkey is shown only where it works
  *
- * A disabled row spends its right-hand slot on the reason instead. A key chip on a
- * row that refuses the key is a lie, and the reason is the actionable half — which
- * is the same argument the disabled rows exist for, applied one column over.
+ * A disabled row drops its key chip and says its reason under the class name
+ * instead. A key chip on a row that refuses the key is a lie, and the reason is
+ * the actionable half — which is the same argument the disabled rows exist for.
  */
 
-import { hotkeyForClass } from "@visionset/annotator";
-import { digitFromCode } from "@visionset/annotator/react";
-import type { Annotation, AnnotationSchema, LabelClass } from "@visionset/annotator";
-import { Check } from "lucide-react";
-import type { JSX, KeyboardEvent } from "react";
+import type { Annotation, AnnotationSchema } from "@visionset/annotator";
+import type { JSX } from "react";
 
-import { formatGeometries } from "../data/geometryCategory";
-import { DropdownMenuContent, DropdownMenuItem } from "@robomous/ui-core";
-import { classColor } from "../palette";
+import { DropdownMenuContent } from "@robomous/ui-core";
+import { ItemMenuBody } from "../patterns/ItemMenu";
+import { reassignChoices, type ClassLock } from "./reassignChoices";
 
-/** The class a track keeps an object to, and the track's name where this page can name it. */
-export interface ClassLock {
-  readonly labelClass: string;
-  readonly track: string | null;
-}
+export type { ClassLock } from "./reassignChoices";
 
 export interface ReassignMenuProps {
   /** The object whose class is being changed. Its geometry decides what fits. */
@@ -75,13 +71,13 @@ export interface ReassignMenuProps {
    */
   readonly schema: AnnotationSchema;
   /**
-   * What each item's `data-testid` is built from, so the two mounts address
+   * What each item's `data-testid` is built from, so the mounts address
    * distinctly. The panel numbers by row (`reclass-0-…`); the canvas has one
    * subject and says so (`canvas-reclass-…`).
    */
   readonly idPrefix: string;
   /**
-   * Apply. Both mounts route this to `replaceAnnotationCommand`, so a
+   * Apply. Every mount routes this to `replaceAnnotationCommand`, so a
    * reassignment lands in the history and undo takes it back like anything else.
    */
   readonly onReassign: (labelClass: string) => void;
@@ -95,92 +91,11 @@ export interface ReassignMenuProps {
   readonly lock?: ClassLock | undefined;
 }
 
-export function ReassignMenu({
-  annotation,
-  schema,
-  idPrefix,
-  onReassign,
-  onClose,
-  align = "end",
-  lock,
-}: ReassignMenuProps): JSX.Element {
-  const geometry = annotation.geometry.type;
-
-  // Membership, not equality: a class accepting boxes *and* polygons can take
-  // either, so the menu offers it for both — which is the whole reason a class
-  // holds a set. A shape can only ever be reclassed to a class that accepts the
-  // shape it already is; reassignment never converts one geometry into another.
-  function fits(declared: LabelClass): boolean {
-    return declared.geometries.includes(geometry);
-  }
-
-  function refusal(declared: LabelClass): string | null {
-    if (lock !== undefined && declared.name !== lock.labelClass) {
-      return lock.track === null ? `on a track of “${lock.labelClass}”` : `on track ${lock.track}`;
-    }
-    // Named in full rather than "does not take a {geometry}": the question somebody
-    // has is what this class *does* take, and a refusal that only repeats what they
-    // already selected answers nothing.
-    return fits(declared) ? null : `needs ${formatGeometries(declared.geometries)}`;
-  }
-
-  function byHotkey(event: KeyboardEvent<HTMLDivElement>): void {
-    // A chord belongs to the engine's own table, not to this menu — `mod+z` while
-    // a menu is open is still undo.
-    if (event.ctrlKey || event.metaKey || event.altKey) return;
-    const digit = digitFromCode(event.code) ?? event.key;
-    const declared = schema.classes.find(
-      (candidate) => hotkeyForClass(schema, candidate.name) === digit,
-    );
-    if (declared === undefined) return;
-    // Claimed either way — see the docstring. `preventDefault` is also what stops
-    // Radix's typeahead, whose handler is composed with this one and skipped once
-    // the event is defaulted.
-    event.preventDefault();
-    if (refusal(declared) !== null) return;
-    onReassign(declared.name);
-    onClose();
-  }
-
+export function ReassignMenu({ annotation, schema, idPrefix, onReassign, onClose, align = "end", lock }: ReassignMenuProps): JSX.Element {
+  const { choices, onKeyDown } = reassignChoices({ annotation, schema, idPrefix, lock, onReassign, onClose });
   return (
-    <DropdownMenuContent align={align} className="max-w-64" onKeyDown={byHotkey}>
-      {schema.classes.map((declared) => {
-        const reason = refusal(declared);
-        const ok = reason === null;
-        const current = declared.name === annotation.label_class;
-        const hotkey = hotkeyForClass(schema, declared.name);
-        return (
-          <DropdownMenuItem
-            key={declared.name}
-            disabled={!ok}
-            data-testid={`${idPrefix}-${declared.name}`}
-            // Radix does not fire this for a disabled item, which is what makes
-            // "pressing a refused class changes nothing" structural rather than a
-            // second guard in every caller.
-            onSelect={() => onReassign(declared.name)}
-          >
-            <span
-              aria-hidden="true"
-              className="size-2.5 shrink-0 rounded-sm"
-              // The schema's colour, which no utility could name — the one
-              // sanctioned inline colour, and the same `classColor` the canvas
-              // draws the shape with.
-              style={{ background: classColor(declared, declared.name) }}
-            />
-            <span className="min-w-0 flex-1 truncate">{declared.name}</span>
-            {current && <Check className="size-3.5 shrink-0" aria-label="current class" />}
-            {ok ? (
-              hotkey !== null && (
-                <kbd className="shrink-0 rounded-sm border border-border px-1 font-mono text-xs text-muted-foreground">
-                  {hotkey}
-                </kbd>
-              )
-            ) : (
-              <span className="shrink-0 text-xs text-muted-foreground">{reason}</span>
-            )}
-          </DropdownMenuItem>
-        );
-      })}
+    <DropdownMenuContent align={align} className="min-w-52 max-w-64" onKeyDown={onKeyDown}>
+      <ItemMenuBody as="dropdown" groups={[choices]} />
     </DropdownMenuContent>
   );
 }
