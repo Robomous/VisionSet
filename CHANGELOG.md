@@ -31,14 +31,18 @@ nothing was being distributed. This is the first version that is.
   plans, another Pillow or driver version) or `unrecorded`; plans missing, repeated or naming an unwritten file are
   a mismatch. The CLI's and MCP's export result carry `sources`, `drivers`, `steps` and a `plan_count`, with the
   plans themselves only in the report file. The built-in drivers declare a `version` (#1247).
-- **Settings edits and deletes an open project.** Settings gains a Project group in its column with one entry per
-  project open as a tab (`/settings/projects/:id`). **General** saves the name and description together with
-  `PATCH /projects/{id}`, sending only what changed, with Cancel and the rename dialog's refusal text. **Delete
-  project** opens the overflow's confirmation, with its counts, and asks for the project's name to be typed first;
-  the kernel's refusal is shown as it comes back, and a delete closes the project's tab and returns to Projects. The
-  toolbar's Rename and Delete are unchanged. `useRenameProject` is replaced by `useUpdateProject`, which takes the
-  fields to change, and `SettingsScreen` takes `openProjects`, `onProjectDeleted` and `notFound` from its host
-  (#1296).
+- **Settings is one page, in the app's sheet language.** Every section is on one full-bleed page under the 48px
+  header band — *This browser* (Appearance, Layout and tips) and *Workspace* (Integrations, Server, About), what each
+  scope means said once in an info card beside its name in the index, each section a 48px band of fields: an icon, a
+  label column, the value and the row's action. An index column at the left follows the reading and scrolls to a section on a press; each section keeps its
+  address (`/settings/<section>`), which opens the page there and follows the scroll with `replace`. The theme is a
+  segmented control; a variable's name is copied from its row. `SettingsScreen` no longer takes `openProjects`,
+  `onProjectDeleted` or `notFound`, and `SettingsPage`, `ProjectSettingsPage` and `isProjectSettingsPage` are gone.
+- **A project's details are edited from its menu.** *Edit details…* — in the project's own menu and its row's menu on
+  the project list — edits the name and the description in one dialog (`ProjectDetailsDialog`), sending only what
+  changed with `PATCH /projects/{id}`; an emptied description clears it. It replaces Rename, which edited the name
+  alone, and the project pages Settings had: `/settings/projects/:id` redirects to the project. `useRenameProject`
+  is replaced by `useUpdateProject`, which takes the fields to change (#1296).
 - **Two spatial augmentations: `vflip` and `rotate`.** `vflip` mirrors each variant top to bottom, losslessly, over
   every 2D geometry. `rotate` turns each variant about the image centre by an angle drawn from `[-max_degrees,
   max_degrees]` (its one parameter, 0.01 to 45, default 15), never 0, on a canvas of the same size whose
@@ -671,6 +675,10 @@ nothing was being distributed. This is the first version that is.
 
 ### Changed
 
+- **An empty project's Overview leads with the classes.** Its three steps now run *Define classes*, *Add images*,
+  *Label the first batch*: the classes are the step a new project is on, and Add images, still open from the start,
+  says both orders work and becomes the current step once the classes are in. The invitation `ingest-first` is
+  renamed `schema-first`.
 - **A recipe is written on one page, beside what it makes.** The recipe dialog's three steps (*Name and model*,
   *Resize*, *Augmentation*) with Previous and Next are now one 47.5 rem page: the name and model in a strip, the
   controls on the left — the fit as cards that draw what they do, the size, one row per augmentation with its switch

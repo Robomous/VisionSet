@@ -453,6 +453,35 @@ Same as v2   8.9 per asset   Seed 0         Built with 0.0.1b4
 | **Warnings are glyphs, problems are sentences.** What holds nothing back — a lossy format, recipes that could not be read, images without labels — is a warning beside its label (*Warnings*); what blocks — a refusal, the consent a format asks for, a download that failed — is a sentence in the panel, under what it is about, and a stale report never stays under a failed one. | The person finds the reason where the action is (`ui-capabilities`: no swallowed refusal), and a one-line row stays one line. |
 | **The list a thing is picked from is docked, never under what changes.** The facts scroll in the column's top region; the releases sit in a region of their own at its foot, capped (`min(38dvh, 18rem)`) and scrolling inside themselves, so their place is set by their own height and never by the facts. Folding the dock hands its height to the facts. | The facts differ in height from one version to the next; a list under them moves under the pointer every time an entry is opened. |
 
+### Settings
+
+**Settings is one page of bands, read top to bottom, with its index in a column at the
+left** (`screens/SettingsScreen.tsx`, `screens/settings/`). It speaks the sheet language of
+Models, Projects and the Dataset rather than a form's: full-bleed, the 48px header band
+with the page's icon, and no cards.
+
+```text
+⚙ Settings
+┌ index ──────────┐┌──────────────────────────────────────────────────────────────┐
+│ This browser ⓘ  ││ ◐ Appearance                                                 │  a 48px band per section
+│▌◐ Appearance    ││   ◐ Theme          [▣ System][☼ Light][☾ Dark]  Follows …     │  icon · label column · value · action
+│  ▤ Layout & tips││ ▤ Layout and tips                                            │
+│ Workspace ⓘ     ││   ▤ Layout         Panel widths return to …   [Reset layout] │
+│  ⚲ Integrations ││ ⚲ Integrations                                               │
+│  ⚙ Server       ││ ⚙ Server                                                     │
+│  ⓘ About        ││   ☺ Workers        1 · default  VISIONSET_JOB_WORKERS     ⧉  │
+└─────────────────┘└──────────────────────────────────────────────────────────────┘
+  ⓘ the scope's meaning, said once in an info card
+```
+
+| Rule | Why |
+| --- | --- |
+| **Two separations, one per level**: a full-width hairline between sections, a fainter one between fields. The sections are grouped by scope — *This browser*, *Workspace* — named in the index, and what a scope means (kept here only; read-only, a change takes a restart) is said once, in the info card (`InfoTip`) beside its name there, and is the button's description. | The page carries the settings, not a banner per group; whose a setting is stays one hover or one Tab away, and never repeated on every section. |
+| **A field is the icon that names it, its label on one 11rem column, the value with what it means quieter after it, and its action at the row's end**, on a column no wider than `max-w-4xl` while the bands run edge to edge. | The Dataset's field, widened for settings' longer labels: the column is scanned by shape, and the values start on one edge. |
+| **The index follows the reading, marked as the Dataset marks its open release**: a muted fill and a 2px ink edge, moved without motion — the scroll already moves. A press scrolls there, smoothly unless reduced motion is asked for; an address opens the page on its section and holds it there while the sections fill in, until the person scrolls, types or presses. | One page reads faster than five, and the index still says where one is and lets one jump. |
+| **Row actions are quiet**: outline or ghost, 28px, pressed to 97% in 100 ms, nothing on hover; a variable's name is copied by an icon button with a 40px hit area whose icon cross-fades to a check. | They sit in a list the pointer sweeps; the press is the feedback. |
+| **Nothing workspace-scoped is an input.** A fact names the variable that sets it, and the Workspace info card says a change takes a restart. | The page says where a value is set instead of pretending it can set it. |
+
 ### Context menus
 
 **A right-click on an item opens that item's menu — the same list as its `⋯`, never a second

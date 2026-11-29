@@ -16,20 +16,18 @@ section or nav entry, or changes an entry point updates this block in the same p
 /projects                          Projects list (rail destination)
 /models                            Models — model connections as cards (workspace-scoped)
 /settings                          → redirects to /settings/appearance, replacing the history entry
-/settings/<section>                Settings (rail destination) — what belongs to the workspace or
-                                   to this browser, then the projects open as tabs; sections as
-                                   path segments in a column beside the page's groups:
+/settings/<section>                Settings (rail destination) — one page: what this browser keeps,
+                                   then what the workspace runs with; each section is a path
+                                   segment and a place on the page, named in the index column:
     appearance                       Appearance — the theme: System, Light or Dark (this browser)
-    browser                          This browser — Reset layout and Show dismissed tips again
-                                     under the column's Workspace label:
+    browser                          Layout and tips — Reset layout and Show dismissed tips again
+                                     under Workspace, read-only:
     integrations                     Integrations — MLflow tracking status (GET /settings) and a
                                      link to Models, read-only
     server                           Server — the job executor's variables and defaults, read-only
     about                            About — the version the server reports (GET /health)
-/settings/projects/:id             Settings, under the column's Project label: one entry per project
-                                   open as a tab, named for it — name and description
-                                   (PATCH /projects/:id) and Delete project; no group when no tab
-                                   is open, and an unknown id is a 404
+/settings/projects/:id             → redirects to /projects/:id/overview, replacing the history entry:
+                                   a project's details are its menu's Edit details… now
 /projects/:id                      → redirects to /projects/:id/overview
 /projects/:id/<section>            Project — sections as path segments, drawn as a section
                                    toolbar across the pane at ≥lg and a tab strip below, in
@@ -378,16 +376,18 @@ instead, so the Overview never loses its way to it.
   (#1285), so a preference never needs a rail control of its own. The Models entry is named for the
   noun it lists — the models a workspace can run — rather than for one use of them, and its
   route is `/models`; `/inference`, the address it had before, redirects there.
-- **Settings is one entry with sections in the URL.** The rail links to `/settings`, which
-  redirects to the first section with `replace`, as a bare project URL does; the entry is
-  current (`aria-current="page"`) on `/settings` and every path under it. A section joins the
-  page's column only when it has content, so the page never links to an empty one; an
-  unknown section segment is a 404. The sections today are Appearance and This browser, then
-  Integrations, Server and About under a Workspace label, so a workspace fact is never read as a
-  preference this browser keeps, then one entry per open project tab under a Project label
-  (`/settings/projects/:id`), absent when no tab is open. The host hands the open tabs to
-  `SettingsScreen` (`openProjects`); a project the server does not know is a 404, and deleting
-  one from its page closes its tab and lands on `/projects`.
+- **Settings is one entry, one page, with its sections in the URL.** The rail links to
+  `/settings`, which redirects to the first section with `replace`, as a bare project URL
+  does; the entry is current (`aria-current="page"`) on `/settings` and every path under it.
+  Every section is on the one page; its segment is a place on it. Opening an address puts
+  the page on that section; as the person scrolls, the index marks the section being read
+  (`aria-current="location"`) and the address follows with `replace`, so it can be shared
+  and Back leaves Settings rather than walking the scroll; a press on the index scrolls
+  there. A section joins the page only when it has content; an unknown segment is a 404.
+  The sections are Appearance and Layout and tips under *This browser*, then Integrations,
+  Server and About under *Workspace*, so a workspace fact is never read as a preference
+  this browser keeps. Projects are not in Settings: `/settings/projects/:id` redirects to
+  the project, whose menu edits its details.
 - **The rail collapses and expands**: 48px collapsed (`--spacing-rail`, the default), 208px
   expanded (`--spacing-rail-expanded`), toggled with ⌘B / Ctrl+B or from the rail's top row,
   and remembered per browser (`app/src/shell/railState.ts`). Collapsed, the mark is the
