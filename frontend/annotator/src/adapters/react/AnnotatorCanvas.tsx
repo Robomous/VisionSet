@@ -243,6 +243,12 @@ const FIT_PADDING_PX = 16;
  */
 const MULTI_TOUCH = "touch";
 
+/** Where a context-menu request was made, in client (viewport) pixels. */
+export interface MenuPoint {
+  readonly clientX: number;
+  readonly clientY: number;
+}
+
 export interface AnnotatorCanvasProps {
   /**
    * The engine. Built by the host — `useAnnotatorStore` is the one-liner — so
@@ -350,14 +356,16 @@ export interface AnnotatorCanvasProps {
    */
   readonly onHostAction?: (name: string) => boolean;
   /**
-   * A context-menu request that landed on a shape: which shape.
+   * A context-menu request that landed on a shape: which shape, and where the
+   * pointer was, in client pixels, so the host can open its menu there.
    *
    * A **report, not an action.** What a right-click on an annotation should open
    * is entirely the host's business — this component owns no menus and no chrome
    * — but *which* annotation is under a client position is not something a host
    * can answer without re-deriving the transform and the hit test that already
    * live here. So the adapter answers the question it is uniquely able to answer
-   * and hands over an id.
+   * and hands over an id — with the press's client point, which only this
+   * component's event still carries.
    *
    * It rides the browser's own `contextmenu` rather than a secondary
    * `pointer-down`, and that is deliberate on both sides. A secondary press is a
@@ -375,7 +383,7 @@ export interface AnnotatorCanvasProps {
    * host that offers writes on the back of it enforces its own mode, once, where
    * the person can see it.
    */
-  readonly onAnnotationMenu?: (annotationId: string) => void;
+  readonly onAnnotationMenu?: (annotationId: string, at: MenuPoint) => void;
   /** Folded after the defaults and the class hotkeys, so a row here wins. */
   readonly bindings?: readonly Binding[];
   /**
@@ -1407,7 +1415,7 @@ export function AnnotatorCanvas({
       point,
       assetTolerances(viewNow.current.zoom).shape,
     );
-    if (hit !== null) onAnnotationMenu(hit.id);
+    if (hit !== null) onAnnotationMenu(hit.id, { clientX: event.clientX, clientY: event.clientY });
   }
 
   function handleDoubleClick(event: ReactMouseEvent<HTMLDivElement>): void {
