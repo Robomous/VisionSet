@@ -13,6 +13,13 @@ nothing was being distributed. This is the first version that is.
 
 ### Added
 
+- **A right-click opens an item's menu.** Project rows, batch rows, image tiles and shapes on the annotator's
+  canvas open a context menu at the pointer: the same list as the row's `⋯` where it has one, drawn by one
+  pattern (`ItemContextMenu` / `ItemMenuButton` in `@visionset/ui-core`). It holds only what each surface already
+  offers: a project's Open, Rename and Delete; a batch's pointers into its panel; an image's Focus, Show only its
+  source and Copy content hash; a shape's Class (the class picker's rows), Copy, Hide and Delete, with the writes
+  absent on a read-only frame. A right-click selects what it lands on; on rows and tiles, Shift+F10, the menu key
+  and a long press open it too. The annotator's `onAnnotationMenu` now also reports the pointer's client point.
 - **The export report records how each variant was made, and can be read back and replayed.**
   `visionset-export-report.json` gains `report_version` (2; a report without it is version 1) and four lists in
   `preprocessing`: `plans`, the plan of draws each written variant was transformed by; `sources`, the manifest asset

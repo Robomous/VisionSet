@@ -447,12 +447,22 @@ refuses them on save (`UnknownAttribute`).
 
 **Class picker, second anchor**: the same menu, on the shape. With exactly one shape
 selected a small tag button rides above its top-right corner — above rather than on it,
-because that corner belongs to the resize grip — and a right-click on the shape opens it
-there too, selecting the shape on the way. Same component, so the class list, the
-disabled-with-reason rendering, the hotkeys and the apply are one spelling and cannot drift
-between the two anchors. It is **absent**, not disabled, when the frame is read-only, when
+because that corner belongs to the resize grip. Same rows (`reassignChoices`), so the class
+list, the disabled-with-reason rendering, the hotkeys and the apply are one spelling and cannot
+drift between the anchors. It is **absent**, not disabled, when the frame is read-only, when
 nothing or more than one thing is selected, and for a classification tag, which the canvas
 draws nowhere.
+
+**A right-click on a shape** selects it and opens its menu at the pointer
+([`DESIGN.md`](../../../DESIGN.md#context-menus)): **Class ▸** (the class picker's rows again,
+digits included), **Copy** (`⌘C`, the annotator's clipboard), **Hide** (the panel row's eye) and
+**Delete**. Nothing on it is new — each entry lands through the path its other door uses, so
+undo takes it back. On a read-only frame Class and Delete are absent and Copy and Hide stay,
+since neither writes. There is no Show: a hidden shape is out of the hit test, so it cannot be
+right-clicked, and the panel's eye brings it back. A right-click on the empty picture opens
+nothing; the browser's menu stays suppressed there, because a secondary press is a pan
+([`annotations.md`](../annotations.md)). The menu closes back onto the stage, so the keys keep
+working.
 
 ## The pinned version, and adding a class
 
