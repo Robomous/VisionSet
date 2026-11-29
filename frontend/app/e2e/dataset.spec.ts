@@ -224,7 +224,7 @@ function assessment(body: Wire["RecipeSpecBody"], target: string | null): Wire["
     target,
     format: "openlane",
     resolution,
-    counts: refused ? null : { source_files: 3, augmented_files: 0, train_images: null, val_images: null, test_images: null, dropped_labels: 0, clipped_labels: 0 },
+    counts: refused ? null : { source_files: 3, augmented_files: 0, train_images: null, val_images: null, test_images: null, dropped_labels: 0, clipped_labels: 0, augment_dropped_labels: 0, augment_clipped_labels: 0 },
     refusal: refused ? { code: "AUGMENTATION_INCOMPATIBLE", message: "rot90 cannot move polyline labels." } : null,
   };
 }
@@ -663,6 +663,9 @@ for (const viewport of [
     await expect(rotate).toHaveAttribute("data-refused", "true");
     const reason = rotate.getByTestId("augment-rot90-reason");
     await expect(reason).toHaveText("Can't be used with polyline labels (class 'lane').");
+    // At a phone's height the dialog's body scrolls and Rotate sits below the fold:
+    // scrolled to, as anybody would, the reason is there to read, not clipped away.
+    await reason.scrollIntoViewIfNeeded();
     await expect(reason).toBeInViewport();
     const toggle = dialog.getByRole("switch", { name: "Rotate" });
     await expect(toggle).toBeDisabled();
