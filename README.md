@@ -49,6 +49,8 @@ release. See the [interface comparison](docs/content/surfaces.md) for the full l
 | **Auto-label** | Configure a model for [interactive suggestions or batch pre-labeling](docs/content/inference.md). Accepted suggestions record model provenance. |
 | **Automate** | Use the Python SDK, REST API, CLI, or MCP server to manage the workflow. |
 
+The [proposed release acceptance matrix](docs/content/support-matrix.md) rates each labeling task, surface, and platform and names the evidence behind each rating. It awaits maintainer scope decisions.
+
 ## Quickstart
 
 ```bash

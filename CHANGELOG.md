@@ -13,6 +13,13 @@ nothing was being distributed. This is the first version that is.
 
 ### Added
 
+- **A proposed release acceptance matrix rates each task, surface and platform.** `docs/content/support-matrix.md` is
+  versioned and pinned to a commit. It rates fourteen labeling tasks Stable, Conditional or Unsupported across geometry,
+  authoring, import, export, pre-processing, validation and inference assist, sets each against its trainer vocabulary
+  and its independent reader, names the test or end-to-end spec that owns each row, and lists the surface asymmetries,
+  the platforms and the scope decisions still awaited. It links the generated format verification matrix rather than
+  repeating it, and `tests/formats/test_support_matrix_doc.py` fails when a cited test, format or status does not
+  exist or contradicts `verification.json` or the page's own definitions.
 - **A right-click opens an item's menu.** Project rows, batch rows, image tiles and shapes on the annotator's
   canvas open a context menu at the pointer: the same list as the row's `⋯` where it has one, drawn by one
   pattern (`ItemContextMenu` / `ItemMenuButton` in `@visionset/ui-core`). It holds only what each surface already

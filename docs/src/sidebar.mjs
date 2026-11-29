@@ -29,6 +29,7 @@ export const sidebar = [
       { slug: "install" },
       { slug: "tutorial" },
       { slug: "examples" },
+      { slug: "support-matrix" },
     ],
   },
   {

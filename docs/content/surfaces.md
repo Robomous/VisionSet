@@ -45,6 +45,8 @@ surface, and a dash means the step does not exist on that surface. The CLI and M
 
 ## Scope for 0.0.1: intended limits
 
+The [support matrix](support-matrix.md#surfaces) names the asymmetries a release is judged on.
+
 Use the following routes when an operation is available through a different surface.
 
 | Gap | Why it is a limit | What to do instead |

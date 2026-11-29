@@ -30,6 +30,7 @@ These screenshots show a local workspace with labeled traffic frames and point-c
 | Set up a workspace and project | [Workspaces](workspaces.md), [projects](projects.md), and [schemas](schemas.md) |
 | Assign annotation work and review labels | [Batches](batches.md), [annotation jobs](jobs.md), [annotations](annotations.md), and [model-assisted labeling](inference.md) |
 | Publish and export training data | [Datasets](datasets.md), [releases and export targets](releases.md), [preprocessing](preprocessing.md), and [MLflow tracking](tracking.md) |
+| See the proposed release acceptance ratings for tasks, surfaces and platforms | [Support matrix (proposed)](support-matrix.md) |
 | Look up a term | [Glossary](glossary.md) |
 
 ## Choose an interface

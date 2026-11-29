@@ -1,0 +1,214 @@
+# Support matrix
+
+The proposed release acceptance matrix: what each kind of labeling task supports today, on which
+surface and platform, and what each claim rests on. It is the page a release candidate is judged
+against.
+
+| | |
+| --- | --- |
+| Matrix version | 1 |
+| Pinned commit | `486494cf` |
+| Status | Proposed, pending maintainer scope decisions |
+
+Every row is a proposal. Nothing here changes what the software does, and a status is not a
+promise until a maintainer accepts it. A cell that could not be checked against code or a test
+says `unverified` instead of guessing.
+
+## Categories
+
+| Category | Used as a status | Meaning |
+| --- | --- | --- |
+| Stable | yes | Required for 1.0.0. The task has a complete path from data in to an export, an independent reader of that export runs in CI, and a test owns the row. A limit may be named in the row, but it does not remove the path. |
+| Conditional | yes | It works, but the path is incomplete or no independent reader has checked its output. It may ship, described by its limit. |
+| Unsupported | yes | Nothing implements it. It is listed so that its absence reads as a decision rather than an omission. |
+| Unverified | yes | No test or CI job exercises it, so no claim is made either way. |
+| Approved future work | no | Unsupported today and accepted by a maintainer for a later release. None is recorded yet. |
+| Intentionally asymmetric | no | A surface that does not offer what another does, on purpose. See [Surfaces](#surfaces). |
+
+An **independent reader** is code that is not VisionSet's own plugin: a third-party library such
+as `pycocotools` or `ultralytics`, or a test-local parser of a layout someone else published. The
+[verification matrix](architecture/backend/formats.md#verification-matrix) records which formats
+have one. A round trip through VisionSet's own importer does not count, because it shows only that
+the two halves agree with each other.
+
+## Tasks
+
+Formats are not listed here a second time. The import and export columns name the format plugins
+that carry the task, and the full, generated list of what each one reads and writes, with the
+evidence behind it, is the verification matrix. The same join is `visionset format matrix`.
+Pre-processing verdicts come from the
+[augmentation matrix](preprocessing.md#which-step-serves-which-label), which is also generated.
+`rotate` is conditional wherever it is listed: it runs only with the export's lossy consent.
+
+### What each task does
+
+| Task | Domain geometry | Authoring UI | Import | Export | Pre-processing | QA and validation | Inference assist |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Classification, single and multi-label | `classification_tag` | Tag controls in the objects panel | `classification`, `classification-dir`, `ultralytics`, `cvat-images` | `classification`, `classification-dir`, `ultralytics`, `cvat-images` | Every operation supported | Write-time refusal of a second tag of one class on an asset | None |
+| Bounding-box detection | `bbox` | Box tool | `coco`, `ultralytics`, `voc`, `labelme`, `createml`, `darknet`, `yolov5-yaml`, `open-images`, `tfrecord`, `cvat-images` | `coco`, `ultralytics`, `voc`, `labelme`, `createml`, `darknet`, `yolov5-yaml`, `open-images`, `tfrecord`, `cvat-images` | Supported; `rotate` conditional | Write-time geometry and frame-bounds validation | Text detection and point suggestion answer in boxes |
+| Oriented boxes | `obb` | Oriented-box tool | `dota`, `yolo-obb`, `cvat-images`, `cvat-video` | `dota`, `yolo-obb`, `cvat-images`, `cvat-video` | Flips, 90-degree turns and brightness supported; `rotate` conditional; a stretch resize and any cropping resize refuse it | Write-time validation | None |
+| Instance segmentation | `polygon`, `mask` | Polygon tool only | `coco`, `ultralytics`, `labelme`, `cvat-images`, `darknet`, `yolov5-yaml` | `coco`, `ultralytics`, `labelme`, `cvat-images` | Polygons supported, `rotate` conditional; a mask is never resized | Write-time validation; a mask must match its picture | Point suggestion answers in polygons; text detection, on a model served over an HTTP connection, may answer in polygons too |
+| Semantic segmentation | `mask` | No mask tool. Polygons drawn in the browser are rasterized into the class-index PNG on export, and the format declares that degraded | `segmentation-png` | `segmentation-png` | Flips, 90-degree turns and brightness supported; `rotate` conditional; no resize | Write-time validation; a mask must match its picture | None |
+| Panoptic segmentation | `mask`, with `polygon` rasterized | None: no mask tool | `coco-panoptic` | `coco-panoptic` | See the note below | A pixel claimed by two segments is refused on export | None |
+| Keypoints and pose | `keypoints` | Drawn read-only; no tool to place or move points | `coco`, `ultralytics` | `coco`, `ultralytics` | Supported without a pose target, `rotate` conditional; under a pose target `hflip`, `vflip`, `rot90` and `rotate` are refused (`task_unsupported`); a cropping resize refuses it | Point count checked against the class's keypoint spec | None |
+| 2D lanes | `polyline` | Polyline tool | `openlane-2d` | `openlane-2d`, `culane`, `curvelanes`, `tusimple`, `bdd100k-lane` | `rot90` and `rotate` refuse it, as does a cropping resize | Per-vertex visibility validated | None |
+| 3D lanes | `polyline_3d` | Edited on a scan; drawn read-only on a calibrated image | None | None | On a scan every operation is refused (modality). On a calibrated image it falls under the image-3D row: brightness and contrast supported, every other operation refused | Needs a declared frame or a calibration that fits | None |
+| Video tracking | Tracks over frame occurrences of a sequence | Tracks region in the annotator; video import in the browser | `mot`, `cvat-video`, `openlane-2d` | `mot`, `cvat-video`, `openlane-2d` | `unverified` | Track writes are refused when they break the sequence's rules | None |
+| Point-cloud 3D cuboids | `cuboid_3d` on a scan | Cuboid tool and 3D view | `kitti`, `nuscenes` | `kitti` | Refused: modality not supported | Declared frame required; size and yaw range checked | None |
+| Point-cloud 3D polylines | `polyline_3d` on a scan | 3D view; a path drawn on the ground | None | None | Refused: modality not supported | Declared frame required | None |
+| Calibrated image 3D cuboids | `cuboid_3d` on an image, with a calibration | Drawn read-only through the calibration | None: an import cannot create the calibration a 3D label needs | None | Brightness and contrast only | Calibration must exist and match the asset's size | None |
+| Depth | None | None | None | None | Refused by every operation | None | None |
+
+**Panoptic and pre-processing.** The pre-processing compatibility code has a `panoptic` label
+kind, and it is gated: every operation refuses it with `unknown_combination`. That row is a
+placeholder in the published table, because no geometry carries a panoptic label. A recipe over a
+`coco-panoptic` export is judged over the export's `mask` labels instead, so flips, 90-degree
+turns and brightness are accepted, `rotate` is conditional and a resize is refused. No test
+combines a recipe with `coco-panoptic`, so that path is `unverified` end to end.
+
+**QA and validation.** The column names what is checked when a label is written or exported. It
+is the kernel's validation of each geometry plus the export compatibility report. No dedicated
+dataset-review or label-quality tooling is claimed for any task.
+
+**Inference assist.** What a connection can produce is in
+[inference](inference.md#what-a-connection-can-be-asked-for): boxes and polygons today. Tests:
+`tests/inference/test_detections.py`, `tests/inference/test_sam_provider.py`,
+`tests/inference/test_http_provider.py` and `frontend/app/e2e/browserSuggestion.spec.ts`.
+
+### Evidence and status
+
+**Trainer vocabulary against actual export.** A training target lists the tasks its trainer
+knows (`Task` in `kernel/domain/export_target.py`: `detect`, `segment`, `classify`, `pose`, `obb`,
+`semantic`, `depth`). That is a vocabulary, not a capability: an export carries only the
+geometries its format writes, and a task with no geometry behind it is absence rather than a drop.
+
+| Task | Required baseline | Trainer vocabulary against actual export | Independent reader | Proposed status | Validation owner | Limitation |
+| --- | --- | --- | --- | --- | --- | --- |
+| Classification, single and multi-label | yes | `classify` on the YOLO targets, carried by `ultralytics` as a class tree | `ultralytics` (the library loads the class tree) | Stable | `tests/formats/test_classification.py`, `tests/formats/test_classification_dir.py`, `frontend/app/e2e/tags.spec.ts` | Single-label is the `classification-dir` dialect, not a domain rule: it keeps the first tag by name and reports the rest dropped |
+| Bounding-box detection | yes | `detect` on every YOLO target and the Darknet targets, carried as boxes | `coco` (`pycocotools`), `ultralytics` | Stable | `tests/formats/test_coco.py`, `tests/formats/test_ultralytics_roundtrip.py`, `frontend/app/e2e/bbox.spec.ts` | None recorded |
+| Oriented boxes | yes | `obb` is a trainer task on the YOLOv8, 11, 12 and 26 targets, but those targets carry no `obb` geometry: boxes reach an OBB trainer through the `yolo-obb` and `dota` formats | none | Conditional | `tests/formats/test_dota.py`, `tests/formats/test_obb_export.py`, `frontend/app/e2e/obb.spec.ts` | Fixtures and round trips only. `voc`, `darknet` and `yolov5-yaml` accept it only as a degraded box |
+| Instance segmentation | yes | `segment` on the YOLO targets that have it, carried as polygons | `coco` (`pycocotools`) | Stable | `tests/formats/test_coco.py`, `tests/formats/test_ultralytics.py`, `frontend/app/e2e/polygon.spec.ts` | The browser draws polygons. A stored mask is kept but cannot be drawn or edited there |
+| Semantic segmentation | yes | `semantic` is a trainer task on the `yolo26` target only, which carries no `mask` geometry. The kernel maps `mask` to the segment and semantic tasks, and `segmentation-png` writes it | `segmentation-png` (a test-local PNG decoder over VisionSet's own descriptor, no third-party consumer) | Conditional | `tests/formats/test_segmentation_png.py`, `tests/server/test_mask_routes.py` | Masks are written through REST, MCP or an importer; the browser draws none |
+| Panoptic segmentation | no | No trainer task | none | Conditional | `tests/formats/test_coco_panoptic.py` | No thing or stuff distinction (every category is a thing), no `iscrowd`, and no reader such as `panopticapi` has been run against the output |
+| Keypoints and pose | yes | `pose` on the YOLOv8, 11, 12 and 26 targets, carried as keypoints | `coco` (`pycocotools` and `COCOeval`), `ultralytics` (the library reads the pose rows) | Stable | `tests/formats/test_coco_keypoints.py`, `tests/formats/test_yolo_pose.py`, `tests/kernel/test_keypoints.py` | Keypoints arrive through REST, MCP or an importer; the browser only draws them |
+| 2D lanes | yes | No trainer task: a lane feeds nothing | none | Conditional | `tests/formats/test_lanes.py`, `tests/formats/test_openlane_import.py`, `frontend/app/e2e/polyline.spec.ts` | One importer for five exporters. The `tusimple` writer resamples lanes onto fixed rows |
+| 3D lanes | no | No trainer task | none | Conditional | `tests/kernel/test_polyline_3d.py`, `frontend/app/e2e/pointCloud.spec.ts` | A generic 3D path, not a lane task: no lane-specific 3D format or category model exists, and `kitti` reports the path dropped |
+| Video tracking | yes | No trainer task | `mot` (test-local reader of the MOTChallenge layout), `cvat-video` (test-local reader of CVAT for video 1.1) | Stable | `tests/formats/test_mot.py`, `tests/kernel/test_track_service.py`, `frontend/app/e2e/tracks.spec.ts` | `mot` carries boxes only. Mask tracking (MOTS) is not supported: the decision record says it waits on raster masks |
+| Point-cloud 3D cuboids | yes | No trainer task | `kitti` on import only (a test-local projection from the devkit's conventions); the export has none | Conditional | `tests/formats/test_kitti_import.py`, `tests/formats/test_nuscenes_import.py`, `frontend/app/e2e/pointCloud.spec.ts` | Evidence against real KITTI and nuScenes data is opt-in and does not run in CI. `nuscenes` is import-only. Full nuScenes fidelity is not claimed |
+| Point-cloud 3D polylines | no | No trainer task | none | Conditional | `tests/kernel/test_polyline_3d.py`, `frontend/app/e2e/pointCloud.spec.ts` | No format reads or writes it |
+| Calibrated image 3D cuboids | no | No trainer task | none | Conditional | `tests/kernel/test_cuboid_3d.py`, `tests/server/test_cuboid_3d_routes.py`, `frontend/app/e2e/overlay3d.spec.ts` | Written through REST, MCP or the SDK. Neither the browser nor any format creates them |
+| Depth | no | `depth` is listed on the `yolo26` target only; no geometry carries a depth map | none | Unsupported | none | Nothing implements it |
+
+### Minimum complete workflow for each Stable task
+
+Each path starts from a constructed fixture, ends at an export, and is read back by the
+independent reader. The named test is the one that runs it.
+
+| Task | Path | Test |
+| --- | --- | --- |
+| Classification, single and multi-label | Tag assets, publish, export for a YOLO classify target, load the class tree with `ultralytics` | `tests/formats/test_ultralytics_roundtrip.py::test_ultralytics_reads_the_class_tree_a_tags_only_release_becomes` |
+| Bounding-box detection | Import or draw boxes, publish, export `coco`, load every fold with `pycocotools` | `tests/formats/test_coco_smoke.py::test_pycocotools_loads_every_fold_and_resolves_every_category` |
+| Instance segmentation | Import or draw polygons or masks, publish, export `coco`, decode them with `pycocotools` | `tests/formats/test_coco_smoke.py::test_pycocotools_decodes_an_exported_mask_pixel_for_pixel` |
+| Keypoints and pose | Import `coco` or `ultralytics` keypoints, publish, export `coco`, score them with `COCOeval` | `tests/formats/test_coco_smoke.py::test_cocoeval_scores_the_keypoints_against_themselves_perfectly` |
+| Video tracking | Import a MOTChallenge sequence, publish, export `mot`, parse the layout with a reader that is not the plugin | `tests/formats/test_mot.py::test_an_export_is_a_mot_layout_an_independent_reader_takes` |
+
+The `pycocotools` and `ultralytics` tests run in CI's `format-smoke` job, which installs the
+`coco` and `yolo` dependency groups. Locally they skip without them; in CI a skip is an error.
+
+**Panoptic, calibrated image 3D, 3D lanes, MOTS, depth and full nuScenes fidelity** are claimed
+for no task above. Each needs task-specific evidence, not an inference from a geometry, a format
+or a model name.
+
+## Surfaces
+
+The browser, REST, CLI and MCP are thin clients of one SDK. They differ where the transport or
+the person at the other end makes a step meaningless, and those differences are listed in
+[surfaces](surfaces.md). This table keeps the ones a release should name.
+
+| Capability | SDK | REST | CLI | MCP | Browser | Status | Why | Validation owner |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Import a video clip | yes | yes | no | no | yes | Intentionally asymmetric | Only the browser decodes video | `tests/server/test_video_imports.py`, `frontend/app/cycle/video-import.spec.ts` |
+| Import a labeled dataset | yes | no | yes | yes | no | Intentionally asymmetric | The importer reads a directory on the server's machine, and a route taking a path would be an arbitrary file read | `tests/cli/test_import_commands.py`, `tests/mcp/test_import_tools.py` |
+| Upload media | no | yes | no | no | yes | Intentionally asymmetric | The SDK registers and ingests a directory; staging uploaded bytes is the REST route's job, and `ingest` on the CLI and MCP reads a directory instead | `tests/server/test_uploads.py` |
+| Create and edit annotations | yes | yes | no | yes | yes | Intentionally asymmetric | Drawing a label is a judgement; the CLI records progress only | `tests/mcp/test_annotation_tools.py`, `tests/server/test_annotations.py` |
+| Camera calibration | yes | yes | yes | yes | no | Intentionally asymmetric | No screen exists for it | `tests/server/test_calibration.py`, `tests/cli/test_calibration_commands.py` |
+| Point-click suggestion | yes | yes | no | no | yes | Intentionally asymmetric | An interactive gesture | `tests/server/test_suggest.py` |
+| Create a workspace, mint a token | yes | no | yes | no | no | Intentionally asymmetric | They act on this machine's files and credentials | `tests/cli/test_init.py`, `tests/cli/test_tokens.py` |
+
+The SDK column means a kernel service exists for the step. It is not separately exercised on
+every row.
+
+## Platforms and runtimes
+
+| Item | Status | Source |
+| --- | --- | --- |
+| Python, the interpreter the full test suite runs on | Stable | The `python` job in `.github/workflows/ci.yml` pins none: it runs the interpreter `uv` selects for the locked environment, and which one that is `unverified` |
+| Python 3.11 to 3.14, other interpreters | Conditional | `pyproject.toml`: `requires-python` is `>=3.11` and the classifiers list 3.11 to 3.14. These get the packaging tests only, plus the tracking smoke on 3.11 and 3.14. The server tests are not run on them: they crash on CPython 3.14 teardown, a note in `ci.yml` |
+| Python 3.15 | Conditional | Built and installed in CI's wheel matrix, but absent from the classifiers; the `mlflow` extra does not install on it yet. The README badges list it |
+| Linux | Stable | Every CI job runs `ubuntu-latest` |
+| macOS and Windows | Unverified | No CI job runs on either: the wheel matrix lists `ubuntu-latest` only, although its comment says every OS |
+| Node 24 | Stable | `.nvmrc` and the CI frontend jobs |
+| Chromium | Stable | The only browser CI drives: the app, cycle, media and browser-inference suites run in Chromium |
+| Firefox and Safari | Unverified | No CI suite drives either. Video import needs WebCodecs, `OffscreenCanvas` and module workers, and refuses a browser without them ([ingest](ingest.md#in-the-browser)) |
+| WebCodecs video import | Stable | `frontend/media/browser/inspect.spec.ts` and `frontend/app/cycle/video-import.spec.ts`, in Chromium; the codecs available depend on the browser and platform |
+| Local inference on `cpu` | Stable | The `inference-smoke` job runs torch on cpu |
+| Local inference on `cuda` | Unverified | The runner has no GPU. Device choice and CPU fallback are tested against a stub: `tests/inference/test_device.py` |
+| Local inference on `mps` | Unverified | No macOS runner and no GPU. Device choice and CPU fallback are tested against a stub: `tests/inference/test_device.py` |
+| `local-inference` extra | Stable | `pyproject.toml`; the `inference-smoke` job |
+| `mlflow` extra | Conditional | `pyproject.toml`; the `tracking-smoke` job runs it on Python 3.11 and 3.14 |
+| Browser inference | Conditional | A frontend package, not a pip extra: `@visionset/browser-inference`, verified in Chromium by `frontend/browser-inference/browser/efficientSam.spec.ts`. It runs one model, and WebGPU is used only where the browser offers it |
+
+## Scope freezes and deferrals
+
+Outside the mandatory 1.0.0 scope, as set by epic #1310:
+
+- ROS 2 and MCAP
+- synchronized multimodal robotics data
+- VLA, LeRobot and RLDS formats
+- new foundation models
+- embeddings
+- advanced 3D segmentation
+
+They do not appear as Approved future work until a maintainer says so.
+
+### Awaiting a maintainer decision
+
+None of these is decided. The first four rows are the required baseline tasks that this page
+proposes to ship as Conditional rather than Stable. Issue #1311 requires a documented maintainer
+decision for any omission from the baseline, and the evidence gap is what each decision weighs.
+
+| Item | Status | Evidence gap |
+| --- | --- | --- |
+| Oriented boxes as Conditional for 1.0.0 | Decision needed | No independent reader of `dota` or `yolo-obb` output; fixtures and round trips only |
+| Semantic segmentation as Conditional for 1.0.0 | Decision needed | The only independent reader is a test-local PNG decoder over VisionSet's own layout; no mask tool in the browser |
+| 2D lanes as Conditional for 1.0.0 | Decision needed | No independent reader for any lane format; one importer for five exporters |
+| Point-cloud 3D cuboids as Conditional for 1.0.0 | Decision needed | No independent reader of the `kitti` export; real-data evidence is opt-in and does not run in CI |
+| Mosaic augmentation (#1250) | Decision needed | Not applicable |
+| MixUp, CutMix and Copy-Paste (#1251) | Decision needed | Not applicable |
+| Advanced geometric augmentation packs (#1252) | Decision needed | Not applicable |
+| Plugin directory submissions (#1269) | Decision needed | Not applicable |
+| Copilot integration (#1264) | Decision needed | Not applicable |
+| Gemini integration (#1265) | Decision needed | Not applicable |
+
+## How the matrix stays honest
+
+[`tests/formats/test_support_matrix_doc.py`](../../tests/formats/test_support_matrix_doc.py)
+reads this page's tables and fails when:
+
+- a test, test function or end-to-end spec it cites does not exist, or a cited path is a
+  directory;
+- a format named in an Import or Export cell is not in `verification.json`, lacks that direction,
+  or does not carry a geometry the task uses, or a cell is neither `None` nor a list of formats;
+- a `None` cell sits beside a format that writes the task's geometry on the task's modality;
+- a status is not one the Categories table marks as a status, a task or platform row has no owner
+  or source, or a surface row has an unknown status;
+- a Stable task lacks an export, an independent reader that `verification.json` records, or a
+  workflow row;
+- a required baseline task rated below Stable is missing from the decisions table;
+- the pinned commit is not a hash, or is not in the repository (checked only in a full clone).
+
+The test checks that the page cites real things. It does not run them, and it cannot tell
+whether a claim is true. That is the release candidate's job: before each RC, every row is
+reconciled against the build, the pinned commit and matrix version are advanced together, and a
+row whose evidence no longer holds changes its status or its limit rather than waiting for the
+next pass.
