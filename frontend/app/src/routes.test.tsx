@@ -249,41 +249,17 @@ describe("the Settings page's addresses", () => {
     document.documentElement.classList.remove("dark");
   });
 
-  it("opens an open project's settings at its own address, listed under Project", async () => {
-    localStorage.setItem(OPEN_PROJECTS_KEY, JSON.stringify([PROJECT]));
+  it("sends a project's old settings address to the project, whose menu edits its details now", async () => {
     open(`/settings/projects/${PROJECT}`);
-    expect(await screen.findByTestId("settings-project-name")).toHaveProperty("value", "Highway cameras");
-    const entry = await screen.findByTestId(`settings-nav-project-${PROJECT}`);
-    expect(entry.getAttribute("href")).toBe(`/settings/projects/${PROJECT}`);
-    expect(entry.getAttribute("aria-current")).toBe("page");
-    expect(screen.getByTestId("rail-settings").getAttribute("aria-current")).toBe("page");
+    await waitFor(() => expect(screen.getByTestId("location").textContent).toBe(`/projects/${PROJECT}/overview`));
   });
 
-  it("draws no Project group while no project is open", async () => {
+  it("lights the rail's Settings entry on a section's address, and marks that section in the index", async () => {
     open("/settings/about");
     await screen.findByTestId("settings-version");
-    expect(screen.queryByTestId("settings-nav-projects")).toBeNull();
-  });
-
-  it("says not found for a project the server does not know", async () => {
-    projectGone = true;
-    open(`/settings/projects/${PROJECT}`);
-    // The app's cache retries a failed read twice before it answers.
-    await screen.findByText("No such page", undefined, { timeout: 6_000 });
-    expect(screen.getByTestId("location").textContent).toBe(`/settings/projects/${PROJECT}`);
-  }, 10_000);
-
-  it("closes a deleted project's tab and lands on the project list", async () => {
-    const user = userEvent.setup();
-    localStorage.setItem(OPEN_PROJECTS_KEY, JSON.stringify([PROJECT]));
-    open(`/settings/projects/${PROJECT}`);
-    await user.click(await screen.findByTestId("settings-project-delete-button"));
-    await user.type(await screen.findByTestId("delete-confirm-input"), "Highway cameras");
-    await waitFor(() => expect(screen.getByTestId("delete-submit")).toHaveProperty("disabled", false));
-    await user.click(screen.getByTestId("delete-submit"));
-    await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/projects"));
-    expect(deleted).toEqual(["?confirm=true"]);
-    await waitFor(() => expect(JSON.parse(localStorage.getItem(OPEN_PROJECTS_KEY) ?? "[]")).toEqual([]));
+    expect(screen.getByTestId("rail-settings").getAttribute("aria-current")).toBe("page");
+    expect(screen.getByTestId("settings-nav-about").getAttribute("aria-current")).toBe("location");
+    expect(screen.getByTestId("settings-nav-about").getAttribute("href")).toBe("/settings/about");
   });
 
   it("redirects /settings to its first section", async () => {
@@ -320,7 +296,8 @@ describe("the Settings page's addresses", () => {
 
   it("opens Server at its own address", async () => {
     open("/settings/server");
-    expect((await screen.findByTestId("settings-executor-VISIONSET_JOB_WORKERS")).textContent).toMatch(/^1 · default/);
+    // The row is the field: its label, then the value beside its default.
+    expect((await screen.findByTestId("settings-executor-VISIONSET_JOB_WORKERS")).textContent).toMatch(/^Workers1 · default/);
   });
 
   it("links Integrations to the Models page through the router", async () => {
@@ -379,7 +356,6 @@ describe("the Settings page's addresses", () => {
     expect(PARENT.settingsSection("about")).toBe("/settings/about");
     expect(PARENT.settingsSection("integrations")).toBe("/settings/integrations");
     expect(PARENT.settingsSection("server")).toBe("/settings/server");
-    expect(PARENT.settingsSection({ projectId: PROJECT })).toBe(`/settings/projects/${PROJECT}`);
   });
 });
 

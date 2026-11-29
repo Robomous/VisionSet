@@ -47,7 +47,6 @@ import {
   DEFAULT_SETTINGS_SECTION,
   ModelsScreen,
   isProjectSection,
-  isProjectSettingsPage,
   isSettingsSection,
   resolveProjectTab,
   ProjectScreen,
@@ -56,7 +55,7 @@ import {
   setThemePreference,
   useThemePreference,
   type ProjectSection,
-  type SettingsPage,
+  type SettingsSection,
 } from "@visionset/ui-core";
 import { Navigate, Route, Routes, useNavigate, useParams, useSearchParams } from "react-router";
 import type { JSX } from "react";
@@ -68,7 +67,6 @@ import { ShowcaseFrame } from "./demo/ShowcaseFrame";
 import { AppShell, FullBleedPane, ListPane, PaddedPane, ProjectPane } from "./shell/AppShell";
 import { Gated } from "./shell/Gated";
 import { NotFound } from "./shell/NotFound";
-import { useOpenProjects } from "./shell/ProjectTabs";
 import { Styleguide } from "./styleguide/Styleguide";
 
 export function AppRoutes(): JSX.Element {
@@ -90,6 +88,10 @@ export function AppRoutes(): JSX.Element {
               noun it catalogues; a bookmarked URL is a promise, so it redirects.
             */}
             <Route path="models" element={<ModelsScreen />} />
+            {/* One page of bands, full-bleed like the lists; each section is a place on it. */}
+            <Route path="settings/:section" element={<Settings />} />
+            {/* Projects left Settings: a project's details are its own menu's now. */}
+            <Route path="settings/projects/:projectId" element={<ProjectSettingsRedirect />} />
           </Route>
 
           {/* Forms and everything else: the padded, centred column. */}
@@ -103,8 +105,6 @@ export function AppRoutes(): JSX.Element {
             <Route path="inference" element={<Navigate to={PARENT.models} replace />} />
             {/* `replace`, as for a bare project URL: Back should not walk into a bounce. */}
             <Route path="settings" element={<Navigate to={PARENT.settings} replace />} />
-            <Route path="settings/:section" element={<Settings />} />
-            <Route path="settings/projects/:projectId" element={<Settings />} />
             <Route path="*" element={<NotFound />} />
           </Route>
 
@@ -212,11 +212,10 @@ export const PARENT = {
   //: is exactly the drift this table exists to prevent. Its own way out is the rail.
   models: "/models",
   //: A rail destination too. Its sections are path segments, like a project's, and
-  //: `settings` spells the first one outright so a link lands in one hop. An open
-  //: project's settings sit one level down, under `projects/`.
+  //: `settings` spells the first one outright so a link lands in one hop; each
+  //: section is a place on the one page.
   settings: `/settings/${DEFAULT_SETTINGS_SECTION}`,
-  settingsSection: (page: SettingsPage) =>
-    isProjectSettingsPage(page) ? `/settings/projects/${page.projectId}` : `/settings/${page}`,
+  settingsSection: (section: SettingsSection) => `/settings/${section}`,
   section: (projectId: string, section: ProjectSection) => `/projects/${projectId}/${section}`,
   project: (projectId: string) => PARENT.section(projectId, DEFAULT_PROJECT_SECTION),
   dataset: (projectId: string) => PARENT.section(projectId, "dataset"),
@@ -381,23 +380,15 @@ function Project(): JSX.Element {
  * closes its tab and lands on the project list.
  */
 function Settings(): JSX.Element {
-  const { section, projectId } = useParams();
+  const { section } = useParams();
   const navigate = useNavigate();
   const theme = useThemePreference();
-  const { open, forget } = useOpenProjects();
-  const page: SettingsPage | null =
-    projectId !== undefined ? { projectId } : isSettingsSection(section) ? section : null;
-  if (page === null) return <NotFound />;
+  if (!isSettingsSection(section)) return <NotFound />;
   return (
     <SettingsScreen
-      section={page}
-      openProjects={open}
-      notFound={<NotFound />}
-      onProjectDeleted={(id) => {
-        forget(id);
-        void navigate(PARENT.projects, { replace: true });
-      }}
+      section={section}
       hrefFor={PARENT.settingsSection}
+      // The section being read: the address follows it, without a history entry per scroll.
       onSectionChange={(next) => void navigate(PARENT.settingsSection(next), { replace: true })}
       theme={theme}
       onThemeChange={setThemePreference}
@@ -405,6 +396,16 @@ function Settings(): JSX.Element {
       onOpenModels={() => void navigate(PARENT.models)}
     />
   );
+}
+
+/**
+ * A project's old settings address. Its name and description are edited from
+ * the project's own menu now (*Edit details…*); a bookmarked link lands on the
+ * project, where that menu is.
+ */
+function ProjectSettingsRedirect(): JSX.Element {
+  const { projectId } = useParams();
+  return <Navigate to={projectId === undefined ? PARENT.projects : PARENT.project(projectId)} replace />;
 }
 
 /**

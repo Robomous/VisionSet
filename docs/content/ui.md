@@ -22,8 +22,8 @@ annotation, promotion, publication, verification, and export.
 | `/projects`, `/projects/:id/overview\|images\|schema\|dataset` | Projects, Overview, Assets, Classes, and Dataset | yes |
 | `/projects/:id/batches`, `/projects/:id/batches/:batchId`, `/projects/:id/ingest` | Redirects to Overview, opening the batch panel or Add images dialog where applicable | yes |
 | `/models` | model connections, workspace-scoped; `/inference` redirects here | yes |
-| `/settings/appearance\|browser\|integrations\|server\|about`; `/settings` redirects to the first section | the workspace's Settings page; an unknown section is a 404 | yes |
-| `/settings/projects/:id` | an open project's settings: name, description, Delete project; an unknown project is a 404 | yes |
+| `/settings/appearance\|browser\|integrations\|server\|about`; `/settings` redirects to the first section | the workspace's Settings page, one page with each section a place on it; an unknown section is a 404 | yes |
+| `/settings/projects/:id` | redirects to the project's Overview: a project's name and description are edited from its own menu (*Edit details…*) | yes |
 | `/jobs/:jobId` (`?asset=<id>`) | the annotation page, outside the shell: the whole viewport, no main rail | yes |
 | `/demo` | the annotator showcase (`?scene=bench` for #49's benchmark) | **no** |
 | `/styleguide` | the rendered design system | **no** |
@@ -416,10 +416,11 @@ never scrolls; the batch table and the images scroll inside their own cells - wi
 which the page scrolls rather than crushing the table.
 
 **A project with nothing in it has no console yet: its Overview is the way in, as three steps**
-(`screens/firstRun/FirstRunSteps.tsx`). Down a rail, *Add images* is the step you are on;
-*Define classes* can be done any time, so it says both orders work, or, once the project has
-classes, is done, names them and offers to edit them; *Label the first batch* says it opens once a
-batch of images is approved and offers nothing. Every step's way on is a **link** under its
+(`screens/firstRun/FirstRunSteps.tsx`), in the order the work takes. Down a rail, *Define
+classes* comes first and is the step you are on, or, once the project has classes, is done, names
+them and offers to edit them; *Add images* comes second, open from the start and saying both orders
+work, and becomes the step you are on once the classes are in; *Label the first batch* comes last,
+says it opens once a batch of images is approved and offers nothing. Every step's way on is a **link** under its
 sentence - *Add images* to the Add images dialog's address (`?add=images`), *Define classes* and
 *Edit classes* to the Classes section - so it opens in a new tab like any link, and a plain click
 is routed in place; the view fills no button. The steps stand alone in one column, with room
@@ -2363,10 +2364,10 @@ of to a blank page.
 
 Light and dark are one stylesheet: every token has a counterpart under `.dark` on
 `<html>`, and a screen follows that class through `useTheme` and never sets it. The
-standalone app sets it from the **System / Light / Dark** tiles in Settings >
+standalone app sets it from the **System / Light / Dark** choice in Settings >
 Appearance (`/settings/appearance`; [navigation.md](ui/navigation.md#the-rail)), which
-replaced the rail's theme menu in #1285. Each tile draws a small preview of its theme
-in either page theme, System half light and half dark. System follows
+replaced the rail's theme menu in #1285 — one segmented control on the Theme row, the
+choice's icon beside each name. System follows
 `prefers-color-scheme`, light when the system says nothing, and keeps following it
 live; Light and Dark pin it.
 
@@ -2387,7 +2388,7 @@ that mounts the screens passes its own state and calls `startTheme` and
 
 ### What this browser remembers, and the resets
 
-Settings > This browser holds two resets. Each clears only its own `visionset.prefs.*`
+Settings > Layout and tips, under *This browser*, holds two resets. Each clears only its own `visionset.prefs.*`
 keys, through `data/prefs.ts`, and says whether there was anything to clear:
 
 | Button | Clears | Written by |
@@ -2403,50 +2404,42 @@ and suggest target: those are choices made where they take effect, not leftovers
 
 ### What the workspace runs with: Integrations and Server
 
-The page's column puts Integrations, Server and About under a **Workspace** label, apart
-from the two sections kept in this browser. Integrations and Server read `GET /settings`
-(`useWorkspaceSettings`), the object `visionset settings --json` and the MCP tool publish
-too, and show it as facts: nothing on either section is an input, and each card's footer
-says that the values come from the environment the server started with, so a change takes
-a restart. A loading read draws skeleton rows and a failed one the error state, as every
-other read does.
+Integrations, Server and About sit under **Workspace** in the index, apart from the two
+sections kept in this browser; the info card beside that name says once that they are
+read-only, set where the server starts, and that a change takes a restart (*This
+browser*'s says that nothing there reaches the server). Integrations and Server read
+`GET /settings` (`useWorkspaceSettings`), the object `visionset settings --json` and the
+MCP tool publish too, and show it as fields: nothing on either section is an input. A
+loading read draws skeleton rows and a failed one the error state, as every other read
+does.
 
-- **MLflow tracking** (Integrations) shows an *Enabled* or *Off* badge beside the scope,
-  then the tracking server as `scheme://host:port` (or the scheme and "local store" when
-  the URI names no host), the experiment, the authentication mode ("Token,
-  configured"), whether a CA bundle and a client certificate are configured, and whether
-  the client is installed. A `problem` is a warning above the facts, worded as the server
-  words it. With tracking off, only the client row is drawn, because nothing else is read.
-  The footer links to the tracking guide. What the status may carry, and why it never
-  carries a secret, is [tracking.md](tracking.md#reading-the-status).
-- **Models and connections** (Integrations) holds no copy of the connection form. It
-  counts the connections the Models page's own read returns, with how many are not set up
+- **MLflow tracking** (Integrations) says *Enabled* or *Off* on its row, with a *Setup
+  guide* link to the tracking guide at the row's end; with tracking off, the row says
+  that runs are not logged and names `VISIONSET_MLFLOW_ENABLED`. Enabled, rows follow for
+  the tracking server as `scheme://host:port` (or the scheme and "local store" when the
+  URI names no host), the experiment, the authentication mode ("Token, configured"), and
+  whether a CA bundle and a client certificate are configured; whether the client is
+  installed is always drawn. A `problem` is a warning above the rows, worded as the
+  server words it. What the status may carry, and why it never carries a secret, is
+  [tracking.md](tracking.md#reading-the-status).
+- **Model connections** (Integrations) holds no copy of the connection form. It counts
+  the connections the Models page's own read returns, with how many are not set up
   (`setup_state`), and links to `/models`; the host spells that URL as `modelsHref` and
   navigates through `onOpenModels`.
-- **Job executor** (Server) lists each `VISIONSET_JOB_*` variable under a short label,
-  with its value here, its default, and the variable's name. When the server refuses a
-  value, the values are withheld and the refusal is shown instead.
+- **Server** lists each `VISIONSET_JOB_*` variable under a short label, with its value
+  here, its default, the variable's name, and a button that copies the name. When the
+  server refuses a value, the values are withheld and the refusal is shown instead.
 
-### A project's settings
+### A project's details
 
-Below Workspace, a **Project** label lists each project open as a tab, by name and in tab
-order, at `/settings/projects/:id`. The app passes its open tabs as `openProjects`; the
-screen reads no tab state itself, and with no tab open the group is not drawn. A project
-the server answers `PROJECT_NOT_FOUND` for draws the host's not-found state (`notFound`).
-
-- **General** edits the name and description and saves them together with
-  `PATCH /projects/{id}` (`useUpdateProject`), sending only the fields that changed, so an
-  unchanged one is left alone; an emptied description clears it. Save is disabled until
-  something changed and while the name is blank; Cancel puts the saved values back. A
-  refusal, such as a name another project holds, renders as prose under the fields and
-  keeps what was typed, as the rename dialog does; a save says *Changes saved.*
-- **Delete project** opens the same confirmation as the project's overflow
-  (`DeleteProjectDialog`): it counts the assets and annotations the delete takes, says the
-  stored files stay, and here also asks for the project's name to be typed before the
-  button enables. The request is `DELETE /projects/{id}?confirm=true`, and the kernel's
-  refusal is shown in the dialog rather than predicted. Once it succeeds, the project's
-  cached reads are dropped, its tab closes (`onProjectDeleted`), and the app lands on
-  `/projects`.
+Projects are not in Settings. A project's name and description are edited in one dialog,
+*Edit details…*, from the project's own menu and from its row's menu on the project list
+(`ProjectDetailsDialog`). It saves with `PATCH /projects/{id}` (`useUpdateProject`),
+sending only the fields that changed — a trimmed name, a description as typed, an emptied
+one being how it is cleared. Save is disabled until something changed and while the name
+is blank; a refusal, such as a name another project holds, renders as prose under the
+fields and keeps what was typed. Deleting a project is the menu's *Delete…*.
+`/settings/projects/:id`, the address a project's settings had, redirects to the project.
 
 The overflow's Rename and Delete stay where they are; both surfaces use the same mutation
 and the same refusal text.

@@ -967,7 +967,7 @@ function Tile({ asset, projectId, onOpen }: { readonly asset: Asset; readonly pr
  * The one invitation, drawn.
  *
  * Over a project with nothing in it, the way in as steps (`FirstRunSteps`):
- * Add images open, classes any time, labelling once a batch is approved —
+ * classes first, then images (either order works), labelling once a batch is approved —
  * each step's way on a link under its sentence. Over one whose images are in and classes are not, an
  * `EmptyState` above the dashboard: a drawing, a headline naming the space,
  * one line of body, and a verb-first action — `DESIGN.md`'s shape for exactly

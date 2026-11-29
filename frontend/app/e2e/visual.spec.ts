@@ -69,6 +69,7 @@ test.describe("the Settings page", () => {
       await page.setViewportSize(DESKTOP);
       await openVisual(page, "/settings/appearance");
       await expect(page.getByRole("radiogroup", { name: "Theme" })).toBeVisible();
+      await expect(page.getByTestId("settings-version")).toBeVisible();
       if (theme === "dark") await useDark(page);
       await readyForCapture(page);
       // The window: the rail's current entry is half of what this reference is for.
@@ -85,18 +86,6 @@ test.describe("the Settings page", () => {
       await expect(page.getByTestId("settings-screen")).toHaveScreenshot(`settings-integrations-desktop-${theme}.png`);
     });
 
-    test(`Settings > a project, desktop, ${theme}`, async ({ page }) => {
-      await page.setViewportSize(DESKTOP);
-      // Visiting the project opens its tab, which is what lists it under Project.
-      await openVisual(page, `/projects/${VISUAL.project}/schema`);
-      await expect(page.getByTestId("project-screen")).toBeVisible();
-      await page.getByTestId("rail-settings").click();
-      await page.getByTestId(`settings-nav-project-${VISUAL.project}`).click();
-      await expect(page.getByTestId("settings-project-name")).toHaveValue("highway-perception");
-      if (theme === "dark") await useDark(page);
-      await readyForCapture(page);
-      await expect(page.getByTestId("settings-screen")).toHaveScreenshot(`settings-project-desktop-${theme}.png`);
-    });
   }
 });
 

@@ -25,7 +25,7 @@ import { ErrorLink, ErrorPage } from "../patterns/ErrorPage";
 import type { RoutedLink } from "../patterns/routed";
 import { withheldSections, type ProjectSection } from "../patterns/projectSections";
 import { ProjectShell, type ProjectNavData } from "../patterns/ProjectShell";
-import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle, Input, Label, FieldError } from "@robomous/ui-core";
+import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle, FieldDescription, FieldError, Input, Label, Textarea } from "@robomous/ui-core";
 import {
   useActiveSchema,
   useDatasetStats,
@@ -92,19 +92,8 @@ export function ProjectFrame({
   const [renaming, setRenaming] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
-  const nav: ProjectNavData = {
-    sections,
-    active,
-    onNavigate,
-    ...(counts === undefined ? {} : { counts }),
-    withheld,
-    ...(meta === undefined ? {} : { meta }),
-    ...(cta?.ingest === undefined ? {} : { ingest: cta.ingest }),
-    ...(hrefFor === undefined ? {} : { hrefFor }),
-    ...(cta?.onIngest === undefined ? {} : { onIngest: cta.onIngest }),
-    onRename: () => setRenaming(true),
-    onDelete: () => setDeleting(true),
-  };
+  const nav = navData({ sections, active, onNavigate, counts, withheld, meta, cta, hrefFor }, () => setRenaming(true), () => setDeleting(true));
+  const saved = project.data;
 
 
   // A project that is not on record has no sections to show and nothing to
@@ -144,12 +133,18 @@ export function ProjectFrame({
         </div>
       </ProjectShell>
 
-      <RenameProjectDialog
-        projectId={projectId}
-        current={project.data?.name ?? ""}
-        open={renaming}
-        onClose={() => setRenaming(false)}
-      />
+      {/* Mounted while open, so its fields start from what is saved now — a
+          dialog mounted with the frame would have seeded them before the
+          project's read answered. */}
+      {renaming && saved !== undefined && (
+        <ProjectDetailsDialog
+          projectId={projectId}
+          name={saved.name}
+          description={saved.description}
+          open
+          onClose={() => setRenaming(false)}
+        />
+      )}
 
       {/* Mounted only while it is open. Radix portals its content when open, but
           the children of `DialogContent` are an *argument* and are therefore
@@ -159,13 +154,38 @@ export function ProjectFrame({
       {deleting && (
         <DeleteProjectDialog
           projectId={projectId}
-          name={project.data?.name ?? ""}
+          name={saved?.name ?? ""}
           onClose={() => setDeleting(false)}
           {...(onDeleted === undefined ? {} : { onDeleted })}
         />
       )}
     </div>
   );
+}
+
+/** The frame's navigation, with only the parts the host handed over. */
+function navData(
+  parts: Pick<ProjectFrameProps, "sections" | "active" | "onNavigate" | "meta" | "cta" | "hrefFor"> & {
+    readonly counts: ProjectNavData["counts"] | undefined;
+    readonly withheld: ProjectNavData["withheld"];
+  },
+  onRename: () => void,
+  onDelete: () => void,
+): ProjectNavData {
+  const { sections, active, onNavigate, counts, withheld, meta, cta, hrefFor } = parts;
+  return {
+    sections,
+    active,
+    onNavigate,
+    ...(counts === undefined ? {} : { counts }),
+    withheld,
+    ...(meta === undefined ? {} : { meta }),
+    ...(cta?.ingest === undefined ? {} : { ingest: cta.ingest }),
+    ...(hrefFor === undefined ? {} : { hrefFor }),
+    ...(cta?.onIngest === undefined ? {} : { onIngest: cta.onIngest }),
+    onRename,
+    onDelete,
+  };
 }
 
 /**
@@ -305,42 +325,58 @@ export function DeleteProjectDialog({
 }
 
 /**
- * Rename, as a dialog. Exported so the project list's row menu offers the same
- * one — one component, so a rename reads and refuses identically wherever it
- * starts.
+ * A project's details — its name and its description — as one dialog. Exported
+ * so the project list's row menu offers the same one: one component, so an edit
+ * reads and refuses identically wherever it starts. It is the only place the
+ * description is edited.
+ *
+ * Only what changed is sent: a name alone, trimmed; a description alone, as
+ * typed, and an emptied one is how it is cleared. A blank name is refused
+ * before it is sent, and a refusal is said in the dialog with what was typed
+ * kept.
  */
-export function RenameProjectDialog({
+export function ProjectDetailsDialog({
   projectId,
-  current,
+  name: savedName,
+  description: savedDescription,
   open,
   onClose,
 }: {
   readonly projectId: string;
-  readonly current: string;
+  readonly name: string;
+  readonly description: string | null;
   readonly open: boolean;
   readonly onClose: () => void;
 }): JSX.Element {
-  const rename = useUpdateProject(projectId);
-  const [name, setName] = useState(current);
+  const update = useUpdateProject(projectId);
+  const [name, setName] = useState(savedName);
+  const [description, setDescription] = useState(savedDescription ?? "");
+  const nameChanged = name.trim() !== savedName;
+  const descriptionChanged = description !== (savedDescription ?? "");
 
   function submit(event: FormEvent): void {
     event.preventDefault();
-    rename.mutate({ name: name.trim() }, { onSuccess: onClose });
+    update.mutate(
+      {
+        ...(nameChanged ? { name: name.trim() } : {}),
+        ...(descriptionChanged ? { description } : {}),
+      },
+      { onSuccess: onClose },
+    );
   }
 
   return (
     <Dialog
       open={open}
       onOpenChange={(next) => {
+        // The fields are the draft, seeded when the dialog mounts: an edit that
+        // failed keeps what was typed. Hosts mount it only while it is open.
         if (!next) onClose();
-        // Seeded on open rather than held in sync: the field is the draft, and a
-        // rename that failed should keep what was typed.
-        else setName(current);
       }}
     >
       <DialogContent data-testid="rename-dialog">
-        <DialogTitle>Rename project</DialogTitle>
-        <form className="flex flex-col gap-3" onSubmit={submit}>
+        <DialogTitle>Edit project details</DialogTitle>
+        <form className="flex flex-col gap-4" onSubmit={submit}>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="rename-input">Name</Label>
             <Input
@@ -348,14 +384,22 @@ export function RenameProjectDialog({
               data-testid="rename-input"
               value={name}
               onChange={(event) => setName(event.target.value)}
+              aria-invalid={name.trim() === "" ? true : undefined}
               autoFocus
             />
           </div>
-          {rename.isError && (
-            <FieldError data-testid="rename-error">
-              {refusalProse(rename.error)}
-            </FieldError>
-          )}
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="rename-description">Description</Label>
+            <Textarea
+              id="rename-description"
+              data-testid="rename-description"
+              value={description}
+              onChange={(event) => setDescription(event.target.value)}
+              aria-describedby="rename-description-hint"
+            />
+            <FieldDescription id="rename-description-hint">Shown on the project’s Overview.</FieldDescription>
+          </div>
+          {update.isError && <FieldError data-testid="rename-error">{refusalProse(update.error)}</FieldError>}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>
               Cancel
@@ -364,9 +408,9 @@ export function RenameProjectDialog({
               type="submit"
               variant="default"
               data-testid="rename-submit"
-              disabled={name.trim() === "" || rename.isPending}
+              disabled={!(nameChanged || descriptionChanged) || name.trim() === "" || update.isPending}
             >
-              {rename.isPending ? "Renaming…" : "Rename"}
+              {update.isPending ? "Saving…" : "Save changes"}
             </Button>
           </DialogFooter>
         </form>

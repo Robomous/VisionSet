@@ -1,12 +1,13 @@
 /**
  * An empty project's Overview: the way in, as three steps down a rail.
  *
- * The steps are the invitation itself, not a checklist beside one: the step
- * you are on — Add images — is open; defining classes can be done any time,
- * so its step says both orders work, and once the project has classes it is
- * done and offers to edit them; labelling opens with the first approved batch,
- * and its step says so rather than offering anything. It guides and never
- * gates (`firstRunInvitation.ts`).
+ * The steps are the invitation itself, not a checklist beside one, in the
+ * order the work takes: the classes first — the step you are on until the
+ * project has some, then done, naming them and offering to edit them; the
+ * images second — open from the start, and its step says both orders work,
+ * then the step you are on once the classes are in; labelling last, opening
+ * with the first approved batch, and its step says so rather than offering
+ * anything. It guides and never gates (`firstRunInvitation.ts`).
  *
  * ## Each step's way on is a link, under its sentence
  *
@@ -91,27 +92,29 @@ export interface FirstRunStepsProps {
   readonly schemaHref?: string | undefined;
 }
 
-function imagesStep(href: string | undefined, onIngest: (() => void) | undefined): Step {
-  return {
-    stage: "images",
-    standing: "current",
-    title: "Add images",
-    line: "Images or a video are what you will label. Add a few to see counts, batches and classes here.",
-    action: { label: "Add images", testId: "overview-ingest", href, onNavigate: onIngest },
-  };
-}
-
 function classesStep(defined: boolean, classes: readonly LabelClassBody[], href: string | undefined, onOpenSchema: (() => void) | undefined): Step {
   const count = classes.length;
   const named = count === 0 ? "Classes defined" : `${count} ${count === 1 ? "class" : "classes"} defined`;
   return {
     stage: "classes",
-    standing: defined ? "done" : "open",
+    standing: defined ? "done" : "current",
     title: defined ? named : "Define classes",
-    line: defined ? namesOf(classes) : "Name what you will draw. Before the images or after — both orders work.",
+    line: defined ? namesOf(classes) : "Name what you will draw. Every image is labeled with these classes.",
     action: defined
       ? { label: "Edit classes", testId: "first-run-edit-classes", href, onNavigate: onOpenSchema }
-      : { label: "Define classes", testId: "first-run-alt", href, onNavigate: onOpenSchema },
+      : { label: "Define classes", testId: "first-run-classes", href, onNavigate: onOpenSchema },
+  };
+}
+
+function imagesStep(classesDefined: boolean, href: string | undefined, onIngest: (() => void) | undefined): Step {
+  return {
+    stage: "images",
+    standing: classesDefined ? "current" : "open",
+    title: "Add images",
+    line: classesDefined
+      ? "Images or a video are what you will label. Add a few to see counts, batches and classes here."
+      : "Images or a video are what you will label. Before the classes or after — both orders work.",
+    action: { label: "Add images", testId: "overview-ingest", href, onNavigate: onIngest },
   };
 }
 
@@ -142,7 +145,7 @@ function StepRow({ step: s, index, last }: { readonly step: Step; readonly index
 
 export function FirstRunSteps({ invitation, classes = [], onIngest, ingestHref, onOpenSchema, schemaHref }: FirstRunStepsProps): JSX.Element {
   const defined = invitation === "ingest";
-  const steps: readonly Step[] = [imagesStep(ingestHref, onIngest), classesStep(defined, classes, schemaHref, onOpenSchema), LABEL_STEP];
+  const steps: readonly Step[] = [classesStep(defined, classes, schemaHref, onOpenSchema), imagesStep(defined, ingestHref, onIngest), LABEL_STEP];
   const done = steps.filter((s) => s.standing === "done").length;
 
   return (
