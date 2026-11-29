@@ -1142,6 +1142,11 @@ class ExportCompatibility(BaseModel):
     #: The format's own blanket declaration, carried so a reader of the report
     #: alone can tell "this release is clean" from "this format loses nothing".
     format_is_lossy: bool
+    #: ``export_release`` refuses this export unless ``allow_lossy`` is passed:
+    #: the format declares itself lossy, or this release is not ``compatible``.
+    #: The one rule behind both ``check`` and the gate, so they cannot disagree;
+    #: ``compatible`` stays the release verdict and never absorbs the declaration.
+    consent_required: bool
     #: Annotations that will be **absent** from the output.
     #:
     #: Dropped only. Counting degraded annotations here too would make it the

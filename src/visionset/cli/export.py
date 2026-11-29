@@ -186,15 +186,11 @@ def export(
                 drivers=None if spec is None else preprocessing_registry.drivers(),
             )
             _report(report, json_out=json_out)
-            # **The same predicate `ReleaseService.export` gates on**, and not
-            # `report.compatible` alone: a format that declares itself lossy asks
-            # for consent even over a release whose every class it can carry,
-            # because the declaration covers attributes, confidence and
-            # provenance — none of which is a class and none of which the
-            # per-class table can show. Exiting 0 there would make
-            # `--check && export` promise something the export then refuses,
-            # which is the one thing this flag exists to prevent.
-            if plugin.lossy or not report.compatible:
+            # `consent_required` is what `ReleaseService.export` gates on, and not
+            # `compatible` alone: a format that declares itself lossy asks for
+            # consent over a release it carries whole, and `--check && export`
+            # must not promise what the export then refuses.
+            if report.consent_required:
                 raise typer.Exit(code=EXIT_ANSWER_IS_NO)
             return
         # `out` is not None here — the guard above is what makes that true, and
@@ -335,7 +331,7 @@ def _report(report: ExportCompatibility, *, json_out: bool) -> None:
     # gets. Both numbers, always, and never added together: "gone" and "coarser"
     # are different things to consent to, and one total covering both is a
     # sentence that is wrong about half of what it counts.
-    if report.compatible and not report.format_is_lossy:
+    if not report.consent_required:
         note(f"{report.format_name} carries everything this release holds.")
         return
     if not report.compatible:

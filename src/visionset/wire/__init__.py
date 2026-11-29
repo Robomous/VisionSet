@@ -1120,6 +1120,7 @@ def export_compatibility(value: ExportCompatibility) -> shapes.ExportCompatibili
         "target": value.target,
         "compatible": value.compatible,
         "format_is_lossy": value.format_is_lossy,
+        "consent_required": value.consent_required,
         "excluded_annotations": value.excluded_annotations,
         "excluded_assets": value.excluded_assets,
         "degraded_annotations": value.degraded_annotations,
