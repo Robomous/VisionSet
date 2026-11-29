@@ -20,8 +20,8 @@ person's to apply.
 
 ## Steps
 
-1. When the tools answer, `get_workspace_settings` says which version is serving, and
-   `list_projects` shows what the opened workspace holds. If those are the projects the person
+1. When the tools answer, `get_workspace_settings()` says which version is serving, and
+   `list_projects()` shows what the opened workspace holds. If those are the projects the person
    expects, the plugin is working.
 2. When the tools are missing, ask the person to run the launcher themselves, from the
    installed plugin's directory, with `python3 -I runtime/launch.py --prepare`. It finds or
@@ -48,8 +48,8 @@ names it. A
 because no client tells the plugin that a project is trusted. A person working inside a
 VisionSet checkout uses a user install or the override.
 
-`VISIONSET_PLUGIN_NO_BOOTSTRAP` set to any value but `0`, `false`, `no` or `off` turns step 5
-off; the launcher then prints the manual `pipx install` command instead. The codes a failed
+`VISIONSET_PLUGIN_NO_BOOTSTRAP` set to any value but an empty one, `0`, `false`, `no` or `off`
+turns step 5 off; the launcher then prints the manual `pipx install` command instead. The codes a failed
 build reports are listed in [references/runtime-errors.md](references/runtime-errors.md).
 
 ## Startup timeouts
@@ -57,12 +57,14 @@ build reports are listed in [references/runtime-errors.md](references/runtime-er
 A first build can take longer than a client waits. Claude Code waits `MCP_TIMEOUT`
 milliseconds, 30 seconds by default, which only the person can raise.
 
-A build is kept in the plugin's data directory and reused by later starts. Codex gives the
-server no data directory, so a `--prepare` run in a terminal builds where Codex looks. Claude
-Code gives the server its own `CLAUDE_PLUGIN_DATA`, which a terminal does not have, so for
-Claude Code a terminal build is reused only when `VISIONSET_PLUGIN_DATA` names the same
-absolute directory, outside the project, both in the terminal and in the environment Claude
-Code starts from, and the terminal runs the same `python3` Claude Code finds. A user install made with the `pipx install` command a failed start
+A build is kept in the plugin's data directory, and later starts reuse any runtime found
+there. A `--prepare` run in a terminal therefore helps only when the terminal and the client
+use the same data directory. Claude Code gives the server its own `CLAUDE_PLUGIN_DATA`, which
+a terminal does not have. Codex gives none, so the server falls back to the user's data
+directory, but the plugin's Codex declaration does not pass `XDG_DATA_HOME` on, so a terminal
+that sets it builds elsewhere. For either client, `VISIONSET_PLUGIN_DATA` set to the same
+absolute directory, outside the project, in the terminal and in the client's environment makes
+the two agree; the Codex declaration passes it on. A user install made with the `pipx install` command a failed start
 prints needs no build at all.
 
 ## Which workspace opens
@@ -86,9 +88,15 @@ Only Linux and macOS are started. On Windows the launcher refuses and suggests r
 
 ## Deletion
 
-Deletion tools are deliberately not offered through this plugin; a person who wants them registers their own `visionset mcp --allow-destructive` server outside the plugin, as the section "Destructive tools are not offered unless you ask" of the MCP server guide explains.
+`delete_project`, `delete_batch`, `delete_inference_connection` and
+`delete_preprocessing_recipe` are deliberately not offered through this plugin; a person who
+wants them registers their own `visionset mcp --allow-destructive` server outside the plugin,
+as the section "Destructive tools are not offered unless you ask" of the MCP server guide
+explains.
 
-Tell the person this when they ask to delete something; never set it up for them.
+Tell the person this when they ask to delete a project, a batch, a model connection or a
+pre-processing recipe; never set it up for them. Removing a label, a track or an asset from a
+draft batch is ordinary editing, offered as usual, and the annotate skill covers labels.
 
 The rules behind the plugin are owned by its decision record and the MCP server guide:
 https://github.com/Robomous/VisionSet/blob/main/docs/content/architecture/decisions/an-agent-plugin-wraps-the-installed-cli.md

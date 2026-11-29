@@ -22,20 +22,22 @@ annotate, release or export.
 
 ## Steps
 
-1. `list_projects` for what the workspace holds.
-2. `get_project` for one project, its dataset and how far its work has got, then `get_schema`
-   for its classes, the geometries each class accepts, and its versions.
-3. `list_batches` for outstanding work, then `get_batch` for one batch's state, the schema
-   version it is pinned to, its progress and its jobs. `list_batch_assets` lists what is in it,
-   and `get_job` reads one job.
-4. `list_project_assets` for every asset of the project. `get_asset_image` shows one, and
-   `list_asset_annotations` lists the labels on it.
-5. `dataset_stats` for what the dataset holds: annotations and the assets carrying them, per
+1. `list_projects()` for what the workspace holds.
+2. `get_project(project)` for one project, its dataset and how far its work has got, then
+   `get_schema(project)` for its classes, the geometries each class accepts, and its versions.
+3. `list_batches(project)` for outstanding work, then `get_batch(batch_id)` for one batch's
+   state, the schema version it is pinned to, its progress and its jobs.
+   `list_batch_assets(batch_id)` lists what is in it, and `get_job(job_id)` reads one job.
+4. `list_project_assets(project)` for every asset of the project.
+   `get_asset_image(project, asset_id)` shows one, and `list_asset_annotations(job_id, asset_id)`
+   lists the labels on it.
+5. `dataset_stats(project)` for what the dataset holds: annotations and the assets carrying them, per
    class. A class the schema declares that nobody used is absent here, not zero.
-6. `list_releases` for what has been published, and `verify_release` to re-check that every
+6. `list_releases(project)` for what has been published, and `verify_release(project, tag)` to
+   re-check that every
    file a release names is still intact.
-7. `list_export_targets` and `list_formats` for what this installation can write, and
-   `check_export` for what one target or format would drop from a release.
+7. `list_export_targets()` and `list_formats()` for what this installation can write, and
+   `check_export(project, tag, format)` for what one format would drop from a release.
 
 ## When to stop
 

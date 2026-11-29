@@ -6,25 +6,67 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 
 import _support
 from validate_skills import (
     DESCRIPTION_LIMIT,
     DESTRUCTIVE_SENTENCE,
+    HIDDEN,
+    MISSING,
     MUTATING_RULES,
     SKILLS,
     SkillError,
+    accepts,
+    calls,
     check_identifiers,
     frontmatter,
     identifiers,
+    normalize,
     ordered_tools,
+    parse_call,
     served,
     validate,
 )
 
 SKILL_NAMES = ["annotate", "explore", "export", "ingest", "release", "setup"]
-TOOLS = {"list_projects", "next_pending_assets", "add_annotations", "ingest", "get_batch"}
-VOCABULARY = {"job_id", "allow_lossy", "retry_with", "skipped", "pre_labeled"}
+LISTING: list[dict[str, Any]] = [
+    {
+        "name": "next_pending_assets",
+        "inputSchema": {"properties": {"job_id": {"type": "string"}, "count": {"type": "integer"}}},
+    },
+    {
+        "name": "set_asset_progress",
+        "inputSchema": {
+            "properties": {
+                "job_id": {"type": "string"},
+                "progress": {"$ref": "#/$defs/P"},
+            },
+            "$defs": {"P": {"enum": ["skipped", "annotated"], "type": "string"}},
+        },
+        "outputSchema": {"properties": {"job_started": {"type": "boolean"}}},
+    },
+    {
+        "name": "export_release",
+        "inputSchema": {
+            "properties": {
+                "dest": {"type": "string"},
+                "allow_lossy": {"anyOf": [{"type": "boolean"}, {"type": "null"}]},
+            }
+        },
+        "outputSchema": {"properties": {"retry_with": {"type": "string"}}},
+    },
+    {
+        "name": "import_dataset",
+        "inputSchema": {"properties": {"consent_lossy": {"type": "array"}}},
+    },
+    {"name": "list_projects", "inputSchema": {}},
+    {"name": "add_annotations", "inputSchema": {"properties": {"job_id": {}}}},
+    {"name": "ingest", "inputSchema": {"properties": {"path": {"type": "string"}}}},
+    {"name": "get_batch", "inputSchema": {"properties": {"batch_id": {"type": "string"}}}},
+]
+CONTRACT = served(LISTING)
+TOOLS = CONTRACT.tools
 
 
 class CommittedSkillsTest(unittest.TestCase):
@@ -95,6 +137,7 @@ class FixtureTest(unittest.TestCase):
             ("description: Use when", 'description: "Use when'),
             ("description: Use when", "description: Use: when"),
             ("description: Use when", "description: Use #when"),
+            ("description: Use when", "description: Use when:"),
         ):
             with self.subTest(new=new):
                 self.setUp()
@@ -152,7 +195,15 @@ class FixtureTest(unittest.TestCase):
         self.assertRefused("empty: no SKILL.md")
 
     def test_a_count_of_tools_is_refused(self) -> None:
-        for text in ("It has 84 tools.", "Thirty-three tools.", "the two MCP tools"):
+        for text in (
+            "It has 84 tools.",
+            "Thirty-three tools.",
+            "the two MCP tools",
+            "84 read-only tools",
+            "84 VisionSet MCP tools",
+            "dozens of tools",
+            "many VisionSet tools",
+        ):
             with self.subTest(text=text):
                 self.setUp()
                 self.append("explore", f"\n{text}\n")
@@ -163,24 +214,43 @@ class FixtureTest(unittest.TestCase):
         self.assertRefused("version or dotted number")
 
     def test_an_absolute_path_is_refused(self) -> None:
-        for text in ("Open /home/someone/data first.", "Use `~/datasets`.", "Run C:\\x."):
+        for text in (
+            "Open /home/someone/data first.",
+            "Use `~/datasets`.",
+            "Run C:\\x.",
+            "Open $HOME/data.",
+            "Open ${HOME}/data.",
+        ):
             with self.subTest(text=text):
                 self.setUp()
                 self.append("explore", f"\n{text}\n")
                 self.assertRefused("absolute path")
 
-    def test_a_delete_tool_is_refused_anywhere(self) -> None:
-        for skill, text in (("annotate", "`delete_annotations`"), ("setup", "delete_project")):
-            with self.subTest(skill=skill):
+    def test_a_hidden_tool_is_refused_anywhere(self) -> None:
+        for skill, text in (
+            ("annotate", "`delete_project`"),
+            ("setup", "delete\\_batch"),
+            ("export", "`delete_inference_\nconnection`"),
+            ("release", "**delete_preprocessing_recipe**"),
+        ):
+            with self.subTest(skill=skill, text=text):
                 self.setUp()
                 self.append(skill, f"\nCall {text}.\n")
-                self.assertRefused("names a delete_ tool")
+                self.assertRefused("offered only with --allow-destructive")
+
+    def test_ordinary_removal_tools_may_be_named(self) -> None:
+        self.append("annotate", "\n`delete_track` and `remove_batch_assets` are editing.\n")
+        self.assertEqual(validate(self.skills), [])
 
     def test_the_destructive_flag_is_refused_outside_its_sentence(self) -> None:
         for skill, text in (
             ("setup", "Restart it with `--allow-destructive`."),
             ("export", "Restart it with `--Allow-Destructive`."),
             ("export", "Set `VISIONSET_MCP_ALLOW_DESTRUCTIVE`."),
+            ("export", "Restart it with --allow\\-destructive."),
+            ("export", "Restart it with --allow\u2011destructive."),
+            ("export", "Restart it with --allow-\ndestructive."),
+            ("export", "Restart it with --allow\u200b-destructive."),
             ("export", DESTRUCTIVE_SENTENCE),
             ("setup", DESTRUCTIVE_SENTENCE),
         ):
@@ -215,8 +285,48 @@ class FixtureTest(unittest.TestCase):
         self.assertRefused("'next_pending_assets' outside a code span")
 
     def test_a_fenced_block_is_refused(self) -> None:
-        self.append("explore", "\n```\nls\n```\n")
-        self.assertRefused("fenced code block")
+        for fence in ("```", "~~~"):
+            with self.subTest(fence=fence):
+                self.setUp()
+                self.append("explore", f"\n{fence}\nls\n{fence}\n")
+                self.assertRefused("fenced code block")
+
+    def test_an_indented_block_is_refused(self) -> None:
+        self.append("explore", "\n    ls -la\n")
+        self.assertRefused("indented code block")
+
+    def test_a_link_outside_the_repository_is_refused(self) -> None:
+        for text in (
+            "[x](file:///etc/passwd)",
+            "See //example.com/x",
+            "See www.example.com",
+            '<img src="x.png">',
+            "ftp://example.com/x",
+        ):
+            with self.subTest(text=text):
+                self.setUp()
+                self.append("explore", f"\n{text}\n")
+                errors = validate(self.skills)
+                self.assertTrue(
+                    any("outside this repository" in e or "not a page" in e for e in errors),
+                    errors,
+                )
+
+    def test_a_relative_anchor_must_be_a_heading(self) -> None:
+        self.edit("setup", "(references/runtime-errors.md)", "(references/runtime-errors.md#nope)")
+        self.assertRefused("names no heading")
+        self.setUp()
+        self.append("setup", "\nSee [timeouts](#startup-timeouts) and [x](#nowhere).\n")
+        self.assertRefused("'#nowhere' names no heading")
+
+    def test_a_crlf_file_is_refused(self) -> None:
+        path = self.skills / "explore" / "SKILL.md"
+        path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n"))
+        self.assertRefused("carriage return")
+
+    def test_annotate_states_the_scale_rule(self) -> None:
+        self.strike("annotate", "multiplied by `scale` before it is written")
+        self.assertRefused("does not state 'multiplied by `scale`")
 
     def test_every_skill_says_data_is_data(self) -> None:
         for skill in SKILL_NAMES:
@@ -240,7 +350,7 @@ class FixtureTest(unittest.TestCase):
 
     def test_setup_must_carry_the_deletion_sentence(self) -> None:
         self.strike("setup", DESTRUCTIVE_SENTENCE)
-        self.assertRefused("does not state 'Deletion tools are deliberately")
+        self.assertRefused("does not state '`delete_project`, `delete_batch`")
 
 
 class FrontmatterTest(unittest.TestCase):
@@ -263,27 +373,61 @@ class IdentifierTest(unittest.TestCase):
     """What counts as a tool or parameter name, from both sides."""
 
     def test_served_names_and_vocabulary_pass(self) -> None:
-        text = "`next_pending_assets` with `job_id`, then `add_annotations`; `allow_lossy=true`."
-        self.assertEqual(identifiers(text, TOOLS, VOCABULARY), [])
+        text = (
+            "`next_pending_assets(job_id, count=10)`, then `add_annotations`; `job_started`, "
+            '`set_asset_progress(job_id, progress="skipped")`, '
+            "`export_release(dest, allow_lossy=true)`."
+        )
+        self.assertEqual(identifiers(text, CONTRACT), [])
 
-    def test_a_misspelled_tool_or_parameter_is_caught(self) -> None:
+    def test_a_misspelled_tool_or_word_is_caught(self) -> None:
         for word in ("next_pending_asset", "get_batches", "allow_loss", "retry_width"):
             with self.subTest(word=word):
-                errors = identifiers(f"Call `{word}`.", TOOLS, VOCABULARY)
+                errors = identifiers(f"Call `{word}`.", CONTRACT)
                 self.assertEqual(
                     errors, [f"`{word}` is not a served tool, parameter, field or value"]
                 )
 
-    def test_a_snake_word_inside_a_longer_span_is_caught(self) -> None:
-        errors = identifiers("`approve_batch(start=true)`", TOOLS, VOCABULARY)
-        self.assertEqual(len(errors), 1)
+    def test_a_misspelled_one_word_tool_is_caught(self) -> None:
+        for word in ("ingets", "ingests", "ingst"):
+            with self.subTest(word=word):
+                self.assertEqual(len(identifiers(f"`{word}`", CONTRACT)), 1)
 
     def test_ordinary_code_is_not_a_tool(self) -> None:
         text = (
             "`python3 -I runtime/launch.py --prepare`, `VISIONSET_WORKSPACE`, `LOCK_TIMEOUT`, "
-            "`ready:`, `scale`, `full: true`, `ingest`, `0`"
+            "`ready:`, `scale`, `full: true`, `ingest`, `0`, `model`, `dest`"
         )
-        self.assertEqual(identifiers(text, TOOLS, VOCABULARY), [])
+        self.assertEqual(identifiers(text, CONTRACT), [])
+
+    def test_a_call_names_only_its_own_parameters(self) -> None:
+        for span, fragment in (
+            ("export_release(dst)", "takes no parameter 'dst'"),
+            ("export_release(consent_lossy)", "takes no parameter 'consent_lossy'"),
+            ("import_dataset(allow_lossy)", "takes no parameter 'allow_lossy'"),
+            ('set_asset_progress(progress="done")', "does not accept progress='done'"),
+            ("export_release(allow_lossy=1)", "does not accept allow_lossy=1"),
+            ("export_release(dest=true)", "does not accept dest=True"),
+            ("export_relase(dest)", "is not a served tool"),
+            ("export_release(dest=yes)", "is not a JSON literal"),
+            ("export_release(dest, -x)", "is not `name` or `name=value`"),
+        ):
+            with self.subTest(span=span):
+                errors = identifiers(f"`{span}`", CONTRACT)
+                self.assertTrue(any(fragment in error for error in errors), errors)
+
+    def test_a_literal_is_checked_against_its_schema(self) -> None:
+        schema = LISTING[1]["inputSchema"]
+        progress = schema["properties"]["progress"]
+        self.assertTrue(accepts(progress, "skipped", schema))
+        self.assertFalse(accepts(progress, "done", schema))
+        self.assertFalse(accepts({"type": "integer"}, True, {}))
+        self.assertTrue(accepts({"anyOf": [{"type": "null"}, {"type": "boolean"}]}, None, {}))
+
+    def test_parse_call(self) -> None:
+        self.assertEqual(parse_call("list_projects()"), ("list_projects", {}))
+        self.assertEqual(parse_call("f(a, b=true)"), ("f", {"a": MISSING, "b": True}))
+        self.assertIsNone(parse_call("f"))
 
     def test_served_reads_names_properties_enums_consts_and_mappings(self) -> None:
         tools = [
@@ -299,25 +443,47 @@ class IdentifierTest(unittest.TestCase):
                 },
             }
         ]
-        names, vocabulary = served(tools)
-        self.assertEqual(names, {"get_batch"})
+        contract = served(tools)
+        self.assertEqual(contract.tools, {"get_batch"})
         self.assertEqual(
-            vocabulary,
+            contract.vocabulary,
             {"batch_id", "state", "in_annotation", "type", "classification_tag", "cuboid_3d"},
         )
 
     def test_the_committed_skills_fail_against_a_listing_missing_a_tool(self) -> None:
-        names = {"list_projects"}
-        errors = check_identifiers(names, set())
-        self.assertTrue(any("`get_batch`" in error for error in errors), errors)
+        errors = check_identifiers(served([{"name": "list_projects", "inputSchema": {}}]))
+        self.assertTrue(
+            any("'get_batch' is not a served tool" in error for error in errors), errors
+        )
+
+    def test_a_step_tool_must_be_written_as_a_call(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            skills = Path(scratch) / "skills"
+            shutil.copytree(SKILLS, skills)
+            path = skills / "release" / "SKILL.md"
+            text = path.read_text(encoding="utf-8")
+            path.write_text(
+                text.replace("`finish_batch(batch_id, promote=true)`", "`finish_batch`")
+            )
+            listing = [{"name": name, "inputSchema": {}} for name in ("finish_batch",)]
+            errors = check_identifiers(served(listing), skills)
+            self.assertTrue(any("never writes it as a call" in e for e in errors), errors)
+
+    def test_the_deletion_sentence_names_exactly_the_hidden_tools(self) -> None:
+        import re as _re
+
+        self.assertEqual(set(_re.findall(r"`(delete_\w+)`", DESTRUCTIVE_SENTENCE)), set(HIDDEN))
+
+    def test_normalize_resolves_what_a_reader_sees(self) -> None:
+        self.assertEqual(normalize("a\\_b \u2011x\u200b \u00a0"), "a_b -x  ")
 
 
 class OrderTest(unittest.TestCase):
     TEXT = (
         "## Steps\n\n"
-        "1. `list_projects`, then `get_batch`.\n"
+        "1. `list_projects()`, then `get_batch(batch_id)`.\n"
         "   Continued: `ingest` and `job_id`.\n"
-        "2. `get_batch` again, then `next_pending_assets`.\n\n"
+        "2. `get_batch` again, then `next_pending_assets(job_id, count=10)`.\n\n"
         "Not a step: `add_annotations`.\n\n"
         "## Other\n\n1. `add_annotations`\n"
     )
@@ -328,6 +494,21 @@ class OrderTest(unittest.TestCase):
             ["list_projects", "get_batch", "ingest", "next_pending_assets"],
         )
         self.assertEqual(ordered_tools(self.TEXT, TOOLS, "Other"), ["add_annotations"])
+
+    def test_calls_merge_each_tools_parameters(self) -> None:
+        self.assertEqual(
+            calls(self.TEXT, TOOLS, "Steps"),
+            {
+                "list_projects": {},
+                "get_batch": {"batch_id": MISSING},
+                "next_pending_assets": {"job_id": MISSING, "count": 10},
+            },
+        )
+
+    def test_two_values_for_one_parameter_is_an_error(self) -> None:
+        text = "## S\n\n1. `ingest(path=1)` then `ingest(path=2)`\n"
+        with self.assertRaises(SkillError):
+            calls(text, TOOLS, "S")
 
     def test_a_missing_section_is_an_error(self) -> None:
         with self.assertRaises(SkillError):
