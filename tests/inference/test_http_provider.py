@@ -5,9 +5,14 @@ and the one sentence every failure becomes."""
 from __future__ import annotations
 
 import base64
+import os
+import socket
+import subprocess
+import sys
 import time
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -26,6 +31,8 @@ from visionset.inference.http_provider import (
     describe,
 )
 from visionset.kernel.domain import (
+    ALLOWED_HOSTS_ENV_VAR,
+    CREDENTIAL_ENVS_ENV_VAR,
     BboxGeometry,
     ConnectionType,
     InferenceConnection,
@@ -473,3 +480,231 @@ def test_a_local_connection_has_no_endpoint_to_ask(workspace: WorkspaceService) 
     )
     with pytest.raises(InferenceConnectionNotTestable):
         ask_endpoint(workspace, made.id)
+
+
+# --- the host policy at call time (#1331) -----------------------------------------
+
+
+@pytest.fixture()
+def no_operator_policy(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(ALLOWED_HOSTS_ENV_VAR, raising=False)
+    monkeypatch.delenv(CREDENTIAL_ENVS_ENV_VAR, raising=False)
+
+
+def resolving(monkeypatch: pytest.MonkeyPatch, names: dict[str, str]) -> list[str]:
+    """``getaddrinfo`` answering ``names`` from a table and the rest as usual."""
+    real = socket.getaddrinfo
+    asked: list[str] = []
+
+    def fake(host: Any, port: Any, *args: Any, **kwargs: Any) -> Any:
+        asked.append(host)
+        return real(names.get(host, host), port, *args, **kwargs)
+
+    monkeypatch.setattr(socket, "getaddrinfo", fake)
+    return asked
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://169.254.169.254/latest/meta-data",
+        "http://[fe80::1]/predict",
+        "http://[::ffff:169.254.169.254]/predict",
+        "http://0.0.0.0:9/predict",
+    ],
+)
+@pytest.mark.usefixtures("no_operator_policy")
+def test_a_stored_row_that_predates_the_policy_is_refused_and_never_contacted(
+    url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    opened: list[object] = []
+    monkeypatch.setattr(http_provider._OPENER, "open", lambda *a, **k: opened.append(a))
+    with pytest.raises(InferenceEndpointUnavailable, match="hosted"):
+        describe(hosted(url))
+    assert opened == []
+
+
+@pytest.mark.usefixtures("no_operator_policy")
+def test_a_name_resolving_to_link_local_is_refused_at_call_time(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asked = resolving(monkeypatch, {"metadata.test": "169.254.169.254"})
+    opened: list[object] = []
+    monkeypatch.setattr(http_provider._OPENER, "open", lambda *a, **k: opened.append(a))
+    with pytest.raises(InferenceEndpointUnavailable, match="resolves to .*link-local"):
+        describe(hosted("https://metadata.test/predict"))
+    assert asked == ["metadata.test"]
+    assert opened == []
+
+
+@pytest.mark.usefixtures("no_operator_policy")
+def test_a_name_that_does_not_resolve_fails_as_unreachable_not_as_policy() -> None:
+    with pytest.raises(InferenceEndpointUnavailable, match="could not be reached"):
+        describe(hosted("https://example.invalid/predict"))
+
+
+@pytest.mark.usefixtures("no_operator_policy")
+def test_a_credential_over_plain_http_to_another_host_is_refused_unless_allowed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    resolving(monkeypatch, {"endpoint.test": "127.0.0.1"})
+    monkeypatch.setenv("ACME_TOKEN", "s3cret")
+    with serving_endpoint() as endpoint:
+        url = endpoint.url.replace("127.0.0.1", "endpoint.test")
+        connection = hosted(url, credential_env="ACME_TOKEN")
+        with pytest.raises(InferenceEndpointUnavailable, match="https") as refused:
+            describe(connection)
+        assert "s3cret" not in str(refused.value)
+        assert endpoint.authorizations == []
+
+        monkeypatch.setenv(ALLOWED_HOSTS_ENV_VAR, "endpoint.test")
+        describe(connection)
+        assert endpoint.authorizations == ["Bearer s3cret"]
+
+
+@pytest.mark.usefixtures("no_operator_policy")
+def test_an_allowed_host_is_not_resolved_or_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked = resolving(monkeypatch, {})
+    monkeypatch.setenv(ALLOWED_HOSTS_ENV_VAR, "169.254.169.254,metadata.test")
+    assert http_provider._url_of(hosted("http://169.254.169.254/x")) == "http://169.254.169.254/x"
+    assert http_provider._url_of(hosted("http://metadata.test/x")) == "http://metadata.test/x"
+    assert asked == []
+
+
+@pytest.mark.usefixtures("no_operator_policy")
+def test_a_malformed_allow_list_refuses_the_call(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(ALLOWED_HOSTS_ENV_VAR, "*.example.com")
+    with serving_endpoint() as endpoint:
+        with pytest.raises(InferenceEndpointUnavailable, match=ALLOWED_HOSTS_ENV_VAR):
+            describe(hosted(endpoint.url))
+        assert endpoint.authorizations == []
+
+
+@pytest.fixture()
+def no_metadata_connections(monkeypatch: pytest.MonkeyPatch) -> list[object]:
+    """Connections to anything but loopback are recorded and refused, so a
+    regression cannot reach a real metadata service."""
+    real = socket.create_connection
+    attempted: list[object] = []
+
+    def guarded(address: Any, *args: Any, **kwargs: Any) -> Any:
+        if address[0] not in ("127.0.0.1", "localhost", "::1"):
+            attempted.append(address)
+            raise OSError("test stub: only loopback is reachable")
+        return real(address, *args, **kwargs)
+
+    monkeypatch.setattr(socket, "create_connection", guarded)
+    return attempted
+
+
+@pytest.mark.parametrize(
+    "location",
+    [
+        "http://169.254.169.254/latest/meta-data",
+        "http://%31%36%39.254.169.254/latest/meta-data",
+        "http://metadat%61.google.internal/",
+        "http://100.100.100.200/latest/meta-data",
+    ],
+)
+@pytest.mark.usefixtures("no_operator_policy")
+def test_a_redirect_to_a_refused_host_is_not_followed(
+    location: str, no_metadata_connections: list[object]
+) -> None:
+    with serving_endpoint() as endpoint:
+        endpoint.describe_status = 302
+        endpoint.describe_location = location
+        with pytest.raises(InferenceEndpointUnavailable, match="answered 302"):
+            describe(hosted(endpoint.url))
+    assert no_metadata_connections == []
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://%31%36%39.254.169.254/latest/meta-data",
+        "http://metadat%61.google.internal/",
+        "http://[64:ff9b::a9fe:a9fe]/",
+        "http://[2002:a9fe:a9fe::]/",
+        "http://[fd00:ec2::254]/",
+        "http://100.100.100.200/",
+    ],
+)
+@pytest.mark.usefixtures("no_operator_policy")
+def test_a_stored_row_the_widened_policy_refuses_is_never_contacted(
+    url: str, no_metadata_connections: list[object]
+) -> None:
+    with pytest.raises(InferenceEndpointUnavailable, match="hosted"):
+        describe(hosted(url))
+    assert no_metadata_connections == []
+
+
+@pytest.mark.usefixtures("no_operator_policy")
+def test_a_percent_encoded_loopback_port_trick_is_refused_at_call_time() -> None:
+    with serving_endpoint() as endpoint:
+        port = urlsplit(endpoint.url).port
+        with pytest.raises(InferenceEndpointUnavailable, match="percent-encoded"):
+            describe(hosted(f"http://%30.0.0.0:{port}/predict"))
+        assert endpoint.authorizations == []
+
+
+def test_a_proxy_in_the_environment_is_not_used() -> None:
+    """In a fresh process, because urllib reads the proxy variables when the
+    opener is built at import."""
+    with serving_endpoint() as proxy, serving_endpoint() as endpoint:
+        env = {
+            key: value
+            for key, value in os.environ.items()
+            if not key.lower().endswith("_proxy") and not key.startswith("VISIONSET_INFERENCE_")
+        }
+        proxy_url = proxy.url.removesuffix("/predict")
+        env |= {"http_proxy": proxy_url, "HTTPS_PROXY": proxy_url, "ACME_TOKEN": "s3cret"}
+        script = (
+            "import sys\n"
+            "from visionset.inference.http_provider import describe\n"
+            "from visionset.kernel.domain import ConnectionType, InferenceConnection\n"
+            "describe(InferenceConnection(name='h', connection_type=ConnectionType.HTTP,"
+            " model_id='a/b', model_revision='v1', endpoint_url=sys.argv[1],"
+            " credential_env='ACME_TOKEN'))\n"
+        )
+        url = endpoint.url.replace("127.0.0.1", "localhost")
+        done = subprocess.run(
+            [sys.executable, "-c", script, url],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert done.returncode == 0, done.stderr
+        assert proxy.authorizations == []
+        assert endpoint.authorizations == ["Bearer s3cret"]
+
+
+@pytest.mark.usefixtures("no_operator_policy")
+def test_a_process_variable_is_refused_before_it_is_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with serving_endpoint() as endpoint:
+        connection = hosted(endpoint.url, credential_env="HOME")
+        with pytest.raises(InferenceEndpointUnavailable, match="is reserved") as refused:
+            describe(connection)
+        assert str(Path.home()) not in str(refused.value)
+        with pytest.raises(InferenceEndpointUnavailable, match="is reserved"):
+            list(RemoteDetector(connection).predict(a_request(tmp_path, WORDS)))
+        assert endpoint.authorizations == []
+
+
+@pytest.mark.usefixtures("no_operator_policy")
+def test_the_operator_list_of_credential_variables_holds_at_call_time(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("ACME_TOKEN", "s3cret")
+    monkeypatch.setenv("STRAY_TOKEN", "s3cret")
+    monkeypatch.setenv(CREDENTIAL_ENVS_ENV_VAR, "ACME_TOKEN")
+    with serving_endpoint() as endpoint:
+        with pytest.raises(InferenceEndpointUnavailable, match=CREDENTIAL_ENVS_ENV_VAR):
+            describe(hosted(endpoint.url, credential_env="STRAY_TOKEN"))
+        describe(hosted(endpoint.url, credential_env="ACME_TOKEN"))
+        assert endpoint.authorizations == ["Bearer s3cret"]
+        monkeypatch.setenv(CREDENTIAL_ENVS_ENV_VAR, "ACME_TOKEN,not valid")
+        with pytest.raises(InferenceEndpointUnavailable, match=CREDENTIAL_ENVS_ENV_VAR):
+            describe(hosted(endpoint.url, credential_env="ACME_TOKEN"))

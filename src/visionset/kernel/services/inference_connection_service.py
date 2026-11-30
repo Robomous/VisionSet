@@ -27,6 +27,7 @@ Composition follows ``docs/content/workspaces.md``: this service takes an open
 
 from __future__ import annotations
 
+import os
 from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import TypeVar
@@ -35,7 +36,9 @@ from uuid import UUID
 from pydantic import ValidationError
 
 from visionset.kernel.domain import (
+    ALLOWED_HOSTS_ENV_VAR,
     CONNECTION_JOB_KEY,
+    CREDENTIAL_ENVS_ENV_VAR,
     INTEGRITY_CHECK_JOB_TYPE,
     LIVE_JOB_STATES,
     MOVING_REVISIONS,
@@ -52,8 +55,12 @@ from visionset.kernel.domain import (
     ModelOrigin,
     WeightDownload,
     connection_actions,
+    credential_env_problem,
+    endpoint_host_problem,
     endpoint_url_problem,
     normalize_name,
+    parse_allowed_hosts,
+    parse_credential_envs,
 )
 from visionset.kernel.errors import (
     ConstraintViolated,
@@ -227,8 +234,10 @@ class InferenceConnectionService:
             InferenceConnectionNameTaken: another connection holds that name.
             InferenceConnectionInvalid: the parameters do not match the kind, or
                 the device or precision is outside what this build offers, the
-                revision is a moving pointer, or the endpoint is not an http(s) URL
-                or carries a credential.
+                revision is a moving pointer, the endpoint is not an http(s) URL
+                or carries a credential, the endpoint's host or the credential
+                variable is refused by the host policy, or an operator policy
+                variable is malformed.
 
         ``origin`` absent means the one the kind implies (``default_origin``);
         a caller that knows better — a registry, a path that brings its own
@@ -244,6 +253,8 @@ class InferenceConnectionService:
         _refuse_new_values(
             connection_type, model_revision=model_revision, endpoint_url=endpoint_url
         )
+        if connection_type is ConnectionType.HTTP and endpoint_url is not None:
+            _refuse_endpoint_policy(endpoint_url, credential_env or None, check_credential=True)
         try:
             with self._workspace.unit_of_work() as uow:
                 resolved = self._require_name_free(uow, name)
@@ -313,8 +324,8 @@ class InferenceConnectionService:
             InferenceConnectionNameTaken: another connection holds that name.
             InferenceConnectionInvalid: the result would not match the kind, or
                 the device or precision is outside what this build offers, or a
-                revision or endpoint this edit moves breaks the rules ``create``
-                applies.
+                revision, endpoint or credential variable this edit moves breaks
+                the rules ``create`` applies.
             InferenceConnectionModelFixed: the model or revision would change on
                 a connection that does not declare ``update_model``.
         """
@@ -385,6 +396,20 @@ class InferenceConnectionService:
                     model_revision=_moved(changes, current, "model_revision"),
                     endpoint_url=_moved(changes, current, "endpoint_url"),
                 )
+                credential_moved = (
+                    "credential_env" in changes
+                    and changes["credential_env"] is not None
+                    and changes["credential_env"] != current.credential_env
+                )
+                if current.connection_type is ConnectionType.HTTP and (
+                    credential_moved or _moved(changes, current, "endpoint_url") is not None
+                ):
+                    resulting = current.model_dump() | changes
+                    _refuse_endpoint_policy(
+                        resulting["endpoint_url"] or "",
+                        resulting["credential_env"],
+                        check_credential=credential_moved,
+                    )
                 # Rebuilt rather than mutated, so the cross-field rule runs on the
                 # result: ``model_copy`` does not validate, which is the whole
                 # reason ``Source`` had to turn on ``validate_assignment``.
@@ -815,6 +840,30 @@ def _refuse_new_values(
         problem = endpoint_url_problem(endpoint_url)
         if problem is not None:
             raise InferenceConnectionInvalid(problem)
+
+
+def _refuse_endpoint_policy(
+    endpoint_url: str, credential_env: str | None, *, check_credential: bool
+) -> None:
+    """The host policy and the credential-variable policy, read from this
+    process's environment now.
+
+    Raises:
+        InferenceConnectionInvalid: the endpoint's host or the credential
+            variable is refused, or an operator variable is malformed.
+    """
+    try:
+        allowed_hosts = parse_allowed_hosts(os.environ.get(ALLOWED_HOSTS_ENV_VAR))
+        credential_envs = parse_credential_envs(os.environ.get(CREDENTIAL_ENVS_ENV_VAR))
+    except ValueError as exc:
+        raise InferenceConnectionInvalid(str(exc)) from exc
+    problem = endpoint_url_problem(endpoint_url) or endpoint_host_problem(
+        endpoint_url, carries_credential=credential_env is not None, allowed_hosts=allowed_hosts
+    )
+    if problem is None and check_credential and credential_env is not None:
+        problem = credential_env_problem(credential_env, allowed=credential_envs)
+    if problem is not None:
+        raise InferenceConnectionInvalid(problem)
 
 
 def _born_in(connection_type: ConnectionType) -> ConnectionSetupState:

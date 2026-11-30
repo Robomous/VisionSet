@@ -123,14 +123,31 @@ A connection of type `http` posts images to an operator-named URL. The credentia
 of an environment variable, read at request time and never stored
 ([inference.md](inference.md#authenticating-to-an-endpoint)).
 
-- **Threats.** The bearer sent to the wrong host; an endpoint returning hostile or malformed
-  answers.
-- **Controls.** A redirect that leaves `http(s)`, or that would carry an `Authorization` header to
-  another origin, is refused (`src/visionset/inference/http_provider.py`); the response shape is
-  validated and `minimum_confidence` is re-applied locally.
-- **Residual.** The endpoint host is **not restricted**. A caller who can create a connection can
-  point it at any host, including internal addresses, and the configured credential goes with it
-  (authenticated SSRF; table below).
+- **Threats.** The bearer sent to the wrong host or in the clear; a connection aimed at a cloud
+  metadata service (SSRF); an endpoint returning hostile or malformed answers.
+- **Controls.** A host policy, checked when the endpoint or the credential variable is stored and
+  again before every request and every redirect hop
+  ([inference.md](inference.md#which-hosts-an-endpoint-may-be)): unspecified and link-local
+  addresses and the well-known cloud metadata addresses (`fd00:ec2::254`, `100.100.100.200`) are
+  refused in every numeric spelling the resolver accepts; a percent-encoded host, a zone id and a
+  host that is not an IP literal or an ASCII name are refused outright; a name that resolves to a
+  refused address is refused at call time; and a credential goes over plain `http` only to
+  loopback. `VISIONSET_INFERENCE_ALLOWED_HOSTS` exempts named hosts, and a malformed entry refuses
+  rather than allows (`endpoint_host_problem`, `src/visionset/kernel/domain/inference.py`).
+  Proxies from the environment are ignored, so the host judged is the host contacted. A redirect
+  that leaves `http(s)` or would carry an `Authorization` header to another origin is not followed
+  (`src/visionset/inference/http_provider.py`). `credential_env` refuses process settings and
+  every `VISIONSET_`, `MLFLOW_` and `AWS_` name. The response shape is validated and
+  `minimum_confidence` is re-applied locally.
+- **Residual.** Closed: reaching an unspecified, link-local or listed metadata address by any
+  spelling, redirect or proxy, and sending a credential in cleartext off the machine. Not closed:
+  a caller who can create a connection still reaches loopback, the private ranges and any DNS
+  name, including any `https` host on the internet, and can name **any process variable outside
+  the reserved list** (`HF_TOKEN`, a database password) as the credential, whose value is then
+  sent to that host. `VISIONSET_INFERENCE_CREDENTIAL_ENVS` closes that and should be set on a
+  shared server. A metadata service at an address not listed is not refused. The resolved address
+  is checked and the request then resolves again, so DNS rebinding between the two is narrowed,
+  not closed (table below).
 
 ### Hugging Face downloads (optional)
 
@@ -241,7 +258,7 @@ routes; see the known limits below.
 | --- | --- |
 | API token | shown once, stored as a SHA-256 digest |
 | Session secret | `<workspace>/.ui-session`, mode `0600`; deleting it invalidates cookies |
-| Inference credential | environment variable name only; value never stored or logged |
+| Inference credential | environment variable name only; value never stored or logged; process settings such as `PATH` and every `VISIONSET_`, `MLFLOW_` and `AWS_` name are refused as the name, but any other variable the process holds can be named unless `VISIONSET_INFERENCE_CREDENTIAL_ENVS` narrows the names to a list; never sent over plain `http` to a non-loopback host unless that host is operator-allowed |
 | Tracking address and credentials | `MLFLOW_*` environment only; a URI with userinfo is refused; cleartext `http://` to a non-local host is refused while a credential is set; log filter redacts the address |
 | Credential and redirects | an `Authorization` header is never carried to another origin |
 
@@ -278,7 +295,7 @@ with an owner; S3 findings are tracked.
 
 | Limit | Severity | Owner |
 | --- | --- | --- |
-| The inference endpoint host is unrestricted: an authenticated caller can aim a connection, and its credential, at any host (authenticated SSRF) | S2 | maintainers, [#1331](https://github.com/Robomous/VisionSet/issues/1331) |
+| An authenticated caller can aim an inference connection at loopback, a private range or any DNS name, including any `https` host on the internet, and name any process variable outside the reserved list as its credential, so that variable's value is sent there. Unspecified, link-local and the listed metadata addresses are refused, and a credential goes over plain `http` only to loopback, unless `VISIONSET_INFERENCE_ALLOWED_HOSTS` says otherwise; `VISIONSET_INFERENCE_CREDENTIAL_ENVS` closes the variable half. The resolved address is checked before the request resolves again, so DNS rebinding between the two is narrowed, not closed | S2 | maintainers, operator, [#1331](https://github.com/Robomous/VisionSet/issues/1331) |
 | `POST /video-imports/{id}/frames` has no byte cap on its body, chunked or declared: Starlette spools the whole request before each frame's size is checked, so only a reverse proxy bounds it | S3 | maintainers, reverse proxy, [#1320](https://github.com/Robomous/VisionSet/issues/1320) |
 | The plugin launcher's `pip install` pins `visionset` only: dependencies are unpinned and no hashes are required | S3 | maintainers, [#1334](https://github.com/Robomous/VisionSet/issues/1334), with [#1266](https://github.com/Robomous/VisionSet/issues/1266) |
 | The recorded model digest is taken, at download time, from the hub that serves the file | S3 | maintainers, [#1320](https://github.com/Robomous/VisionSet/issues/1320) |
@@ -294,6 +311,7 @@ with an owner; S3 findings are tracked.
 uv run pytest tests/security -q
 uv run pytest tests/formats/test_reading_contained.py tests/kernel/test_ingest_service.py tests/cli/test_server.py tests/tracking/test_tracking_settings.py -q
 uv run pytest tests/inference/test_integrity.py tests/formats/test_open_images.py tests/server/test_uploads.py -q
+uv run pytest tests/inference/test_http_provider.py tests/kernel/test_inference_connections.py -q
 uv run pytest tests/packaging/test_wheel.py -q   # needs a built wheel, see CONTRIBUTING.md
 uv run pytest tests/architecture -q
 ```

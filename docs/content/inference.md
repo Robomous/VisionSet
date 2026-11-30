@@ -544,8 +544,9 @@ the endpoint itself judged worth reporting.
 never promised to open is not one it will silently trust because the endpoint pointed at it.
 
 **A redirect to another origin is refused when the request carries a credential**: the bearer is
-never forwarded to a different scheme, host or port. There is no allow-list of endpoint hosts, so a
-connection reaches whatever URL its operator names; see the [threat model](security.md).
+never forwarded to a different scheme, host or port. **A redirect to a host the
+[host policy](#which-hosts-an-endpoint-may-be) refuses is not followed either**, credential or
+not; see the [threat model](security.md).
 
 **Both requests carry `Authorization: Bearer <value>`** when the connection names a
 `credential_env`, and no `Authorization` header at all when it does not - the next section says
@@ -609,6 +610,76 @@ about an endpoint prints only its host and port, never its path or query.
 **Clearing it.** On an edit, `null` leaves the field alone as it does every other; the **empty
 string** clears it, so an endpoint that stops wanting a credential can be told so. An emptied
 field in the form sends exactly that.
+
+**Which variables may be named.** Some names are reserved, refused when they are stored and again
+before they are read, as `INFERENCE_CONNECTION_INVALID` and `INFERENCE_ENDPOINT_UNAVAILABLE`
+respectively, compared without regard to case:
+
+- process settings that are never a credential: `PATH`, `HOME`, `USER`, `USERNAME`, `LOGNAME`,
+  `SHELL`, `PWD`, `OLDPWD`, `LANG`, `LANGUAGE`, `LC_ALL`, `TERM`, `TMPDIR`, `TMP`, `TEMP`,
+  `HOSTNAME`, `DISPLAY`, `SSH_AUTH_SOCK`, `SSH_AGENT_PID`, `XDG_RUNTIME_DIR`, `LD_PRELOAD`,
+  `LD_LIBRARY_PATH`, `PYTHONPATH` and `VIRTUAL_ENV` (`NON_CREDENTIAL_ENV_NAMES`);
+- every name starting `VISIONSET_`, `MLFLOW_` or `AWS_` - VisionSet's own settings, the tracking
+  server's credentials and the cloud account's (`NON_CREDENTIAL_ENV_PREFIXES`, both in
+  `src/visionset/kernel/domain/inference.py`).
+
+**Any other variable in the process can still be named**, and its value is sent to the endpoint
+as a bearer: `HF_TOKEN` is deliberately not reserved, because a Hugging Face endpoint wants it,
+and the same is true of every other secret the process happens to hold. A caller who can create a
+connection can therefore hand such a value to an `https` host of their choosing. **On a server
+others can reach, set `VISIONSET_INFERENCE_CREDENTIAL_ENVS`** (below): when it is set, **only**
+the names it lists are accepted.
+
+## Which hosts an endpoint may be
+
+The endpoint is the one place VisionSet sends a request to an address a caller chose, and the
+credential goes with it, so the host is checked **when the endpoint or the credential variable is
+stored, and again before every request**. The default is local-first and needs no setup:
+
+- **Allowed:** loopback (`127.0.0.0/8`, `::1`, `localhost`), the private ranges (`10.0.0.0/8`,
+  `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`) and any DNS name - a model on this machine or on
+  the LAN is the ordinary case.
+- **Refused:** unspecified addresses (`0.0.0.0/8`, `::`), which Linux connects to this machine;
+  link-local ones (`169.254.0.0/16`, `fe80::/10`), where most clouds' metadata services answer;
+  and the well-known cloud metadata addresses outside those ranges, AWS's `fd00:ec2::254` and
+  Alibaba Cloud's `100.100.100.200`. A metadata service at any other address is not known to
+  this rule. Every numeric spelling the system resolver accepts is read as the address it
+  names: an IPv4 address embedded in IPv6 (`::ffff:169.254.169.254`, `::169.254.169.254`, NAT64
+  `64:ff9b::a9fe:a9fe`, 6to4 `2002:a9fe:a9fe::`), the decimal, hexadecimal and octal forms
+  (`2852039166`, `0xA9FEA9FE`, `0251.0376.0251.0376`) and a trailing dot. Only the IPv4-mapped
+  form counts as loopback for the rule below; `::127.0.0.1` does not.
+- **Refused in any form:** a host that is percent-encoded or carries an IPv6 zone id, and one
+  that is neither an IP address nor an ASCII name of letters, digits, hyphens, underscores and
+  dots. The HTTP client decodes such a host before connecting, so the policy would judge one host
+  and reach another. An international name is written in its `xn--` form.
+- **Refused when a credential is set:** a plain `http://` URL to any host other than loopback,
+  because the bearer would cross the network in the clear. `https://` is accepted anywhere the
+  rule above does not refuse.
+
+**Before a request, the name is resolved too.** A DNS name that resolves to an address the rule
+above refuses is refused as `INFERENCE_ENDPOINT_UNAVAILABLE`, so a name pointed at a metadata
+service is caught as well as the literal. Only a plain name reaches this step - every other form
+was refused above - so a name that does not resolve is not a refusal: the connection that follows
+fails on its own, naming the host. The answer is checked and the request then resolves again, so
+a resolver that answers differently a moment later (DNS rebinding) is narrowed, not closed.
+
+**Every redirect is judged the same way**, before it is followed, and **proxies from the
+environment are ignored**: `HTTP_PROXY`, `HTTPS_PROXY` and `ALL_PROXY` do not apply to an
+inference endpoint, so the host the policy judged is the host that is contacted.
+
+**A refused row stays editable.** A connection stored before this rule, or while an operator
+allowed its host, still loads, can still be renamed, and is refused - naming the connection, not
+the URL - when it is asked or predicts. An edit that moves its endpoint or its credential variable
+is held to the rule.
+
+| Variable | Default | Effect |
+| --- | --- | --- |
+| `VISIONSET_INFERENCE_ALLOWED_HOSTS` | unset | Comma-separated hostnames or IP addresses that are exempt from both host rules - an endpoint that really is link-local, or a LAN endpoint spoken to with a credential over `http`. Matched exactly and without regard to case; an IPv6 address may be bracketed, and any spelling of a listed address matches it. No wildcards, ports, schemes or paths: an entry that is not a bare host refuses every `http` connection's writes and requests, naming the entry, rather than being ignored. |
+| `VISIONSET_INFERENCE_CREDENTIAL_ENVS` | unset | Comma-separated variable names. When set, a connection may name only these as its `credential_env`; an entry that is not a variable name, or a value that names none (such as `,`), is refused the same way. Unset or blank, any name that is not reserved is accepted. |
+
+Both are read from the environment of the process doing the work, each time it is needed - the
+server, the worker a pre-label run spawns, the CLI and the MCP server - so set them where
+VisionSet starts, as with the credential itself.
 
 ## Suggesting a shape from a click
 
@@ -1100,14 +1171,14 @@ workspace, compared without regard to case, so `local` and `Local` cannot name t
 | `INFERENCE_CONNECTION_NOT_TESTABLE` | 409 | A local connection has no endpoint to ask |
 | `WEIGHTS_DAMAGED` | 409 | An integrity check found files that do not match; they were removed and the connection stood down |
 | `INFERENCE_CONNECTION_NOT_SET_UP` | 409 | Asked to predict before it was set up - a local one before `download`, an `http` one before `test-endpoint` |
-| `INFERENCE_CONNECTION_INVALID` | 422 | The parameters do not describe a usable connection of that kind |
+| `INFERENCE_CONNECTION_INVALID` | 422 | The parameters do not describe a usable connection of that kind - including an endpoint host or credential variable the [host policy](#which-hosts-an-endpoint-may-be) refuses, or a malformed operator policy variable |
 | `INVALID_NAME` | 422 | The name is blank once stripped |
 | `UNSUPPORTED_PROMPT` | 422 | The model does not answer that way of asking |
 | `PROMPT_POINT_OUT_OF_BOUNDS` | 422 | A suggest point falls outside the asset; the message names the coordinate and the size |
 | `LOCAL_INFERENCE_UNAVAILABLE` | 500 | The `local-inference` extra is not installed; the message carries the command |
 | `INFERENCE_CONNECTION_NOT_RUNNABLE` | 500 | Nothing installed here runs that connection - a model family no installed driver serves; a recorded provider that is not installed here; or one that does not serve the family the downloaded config declares. The message names what is served or installed instead |
 | `INFERENCE_OUT_OF_MEMORY` | 500 | The device ran out of memory loading or running the model; the message names the device and what to do about it |
-| `INFERENCE_ENDPOINT_UNAVAILABLE` | 502 | The endpoint named by an `http` connection could not be reached, did not answer in time, or answered outside the contract - or the environment variable the connection names for its credential is not set where VisionSet runs, refused before anything is sent; the message names it and what happened |
+| `INFERENCE_ENDPOINT_UNAVAILABLE` | 502 | The endpoint named by an `http` connection could not be reached, did not answer in time, or answered outside the contract - or the environment variable the connection names for its credential is not set where VisionSet runs, or the [host policy](#which-hosts-an-endpoint-may-be) refuses the endpoint or the variable, each refused before anything is sent; the message names it and what happened |
 
 The 5xx rows are conditions of the *machine* or of the *other end* rather than of the request.
 `LOCAL_INFERENCE_UNAVAILABLE` and `INFERENCE_CONNECTION_NOT_RUNNABLE` never succeed until

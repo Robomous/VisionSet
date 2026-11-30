@@ -719,3 +719,66 @@ def test_providers_needs_no_local_inference_extra() -> None:
     result = sized("inference", "providers")
     assert result.exit_code == 0, result.output
     assert "sam" in result.stdout
+
+
+# --- the endpoint host policy (#1331) ------------------------------------------
+
+
+@pytest.fixture()
+def no_operator_policy(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("VISIONSET_INFERENCE_ALLOWED_HOSTS", raising=False)
+    monkeypatch.delenv("VISIONSET_INFERENCE_CREDENTIAL_ENVS", raising=False)
+
+
+@pytest.mark.parametrize(
+    ("extra", "said"),
+    [
+        (("--endpoint", "http://169.254.169.254/latest"), "link-local"),
+        (("--endpoint", "http://[fe80::1]/p"), "link-local"),
+        (("--endpoint", "http://[::ffff:169.254.169.254]/p"), "link-local"),
+        (("--endpoint", "http://0.0.0.0/p"), "unspecified"),
+        (("--credential-env", "PATH"), "is reserved"),
+        (("--credential-env", "MLFLOW_TRACKING_PASSWORD"), "is reserved"),
+        (("--endpoint", "http://metadat%61.google.internal/"), "percent-encoded"),
+        (("--endpoint", "http://[fd00:ec2::254]/p"), "metadata"),
+        (("--endpoint", "http://[2002:a9fe:a9fe::]/p"), "link-local"),
+    ],
+)
+@pytest.mark.usefixtures("no_operator_policy")
+def test_the_host_policy_refuses_create_and_update_with_exit_one(
+    root: Path, extra: tuple[str, str], said: str
+) -> None:
+    created = run(root, *_hosted_at(extra[1]) if extra[0] == "--endpoint" else (*HTTP, *extra))
+    assert created.exit_code == 1, created.output
+    assert said in created.stderr
+    assert _stored(root) == []
+    ok(root, *HTTP)
+    edited = run(root, "inference", "update", "remote", *extra)
+    assert edited.exit_code == 1, edited.output
+    assert said in edited.stderr
+
+
+@pytest.mark.usefixtures("no_operator_policy")
+def test_a_credential_over_plain_http_to_the_lan_exits_one_unless_allowed(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lan = _hosted_at("http://192.168.1.20/p")
+    refused = run(root, *lan, "--credential-env", "ACME_TOKEN")
+    assert refused.exit_code == 1, refused.output
+    assert "https" in refused.stderr
+    ok(root, *lan)
+    assert payload(root, "inference", "show", "remote")["endpoint_url"] == "http://192.168.1.20/p"
+    monkeypatch.setenv("VISIONSET_INFERENCE_ALLOWED_HOSTS", "192.168.1.20")
+    ok(root, "inference", "update", "remote", "--credential-env", "ACME_TOKEN")
+
+
+@pytest.mark.usefixtures("no_operator_policy")
+def test_test_endpoint_refuses_a_row_that_predates_the_policy(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("VISIONSET_INFERENCE_ALLOWED_HOSTS", "169.254.169.254")
+    ok(root, *_hosted_at("http://169.254.169.254/latest"))
+    monkeypatch.delenv("VISIONSET_INFERENCE_ALLOWED_HOSTS")
+    result = run(root, "inference", "test-endpoint", "remote")
+    assert result.exit_code == 1, result.output
+    assert "link-local" in result.stderr
