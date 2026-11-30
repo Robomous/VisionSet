@@ -293,7 +293,7 @@ def test_a_package_planted_in_the_working_directory_is_not_imported(
 def test_launcher_residual_a_relative_pythonpath_imports_a_planted_visionset(
     tmp_path: Path, pythonpath: str
 ) -> None:
-    """A known limit of #1308, pinned so the fix (#1335) flips it deliberately.
+    """A known limit of #1308, pinned so a fix flips it deliberately (see docs/content/security.md).
 
     The launcher imports `visionset` before our code can drop the relative entry,
     so planted code runs and the launcher dies on the missing submodule.

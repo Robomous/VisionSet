@@ -376,12 +376,12 @@ def test_packages_planted_in_an_untrusted_cwd_are_not_imported(
 def test_launcher_residual_a_relative_pythonpath_imports_a_planted_visionset(
     installed: Path, tmp_path: Path, workspace: Path, pythonpath: str
 ) -> None:
-    """A known limit of #1308, pinned so the fix (#1335) flips it deliberately.
+    """A known limit of #1308, pinned so a fix flips it deliberately (see docs/content/security.md).
 
     The `visionset` console launcher imports `visionset` itself, and
     `PYTHONPATH=.` puts the hostile cwd ahead of site-packages before any of our
     code can drop the entry. Planted code runs and the launcher then dies on the
-    missing submodule. When #1335 lands, replace this with the matrix case above.
+    missing submodule. When it is fixed, replace this with the matrix case above.
     """
     hostile = tmp_path / "untrusted-project"
     marker = tmp_path / "planted-code-ran"

@@ -620,7 +620,7 @@ def test_dataset_change_timestamp_stays_utc_aware(tmp_path: Path) -> None:
             DatasetChange(
                 dataset_id=_seed(uow)[11][1],
                 operation="remove_asset",
-                actor="anaya",
+                actor="operator",
                 occurred_at=written_at,
             )
         )
