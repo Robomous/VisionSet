@@ -169,6 +169,10 @@ from visionset.kernel.domain import (
     ProjectStage,
     ProjectStats,
     ProjectSummary,
+    QualityIssue,
+    QualityReport,
+    QualityScope,
+    QualitySeverity,
     ReasonCode,
     RecipeAssessment,
     RecipeCounts,
@@ -3311,6 +3315,96 @@ class ReleaseVerificationOut(BaseModel):
             missing=list(verification.missing),
             corrupt=list(verification.corrupt),
             cache_mismatches=list(verification.cache_mismatches),
+        )
+
+
+# ``code`` is a plain string rather than an enum: the vocabulary is open, and a
+# client must tolerate a code a later build raises. ``severity`` and ``scope`` are
+# closed, and what the UI branches on.
+class QualityIssueOut(BaseModel):
+    """One finding of a quality report, and who enforces it."""
+
+    code: str
+    severity: QualitySeverity
+    scope: QualityScope
+    message: str
+    remedy: str
+    count: int
+    # At most `limits.evidence_per_issue` stable ids, sorted; `evidence_total` is the true count.
+    evidence: list[str]
+    evidence_total: int
+    truncated: bool
+    # Whether a hard guard refuses on this today. False means only the report says so.
+    enforced: bool
+    guard: str | None
+    # The flag that lets the guarded action proceed, when one does.
+    consent: str | None
+
+    @classmethod
+    def of(cls, issue: QualityIssue) -> Self:
+        return cls(
+            code=issue.code,
+            severity=issue.severity,
+            scope=issue.scope,
+            message=issue.message,
+            remedy=issue.remedy,
+            count=issue.count,
+            evidence=list(issue.evidence),
+            evidence_total=issue.evidence_total,
+            truncated=issue.truncated,
+            enforced=issue.enforced,
+            guard=issue.guard,
+            consent=issue.consent,
+        )
+
+
+class QualityCountsOut(BaseModel):
+    """Issues per severity."""
+
+    blocking: int
+    warning: int
+    info: int
+
+
+class QualityLimitsOut(BaseModel):
+    """What bounds the report."""
+
+    evidence_per_issue: int
+
+
+class QualityReportOut(BaseModel):
+    """A versioned, deterministic quality report. It never mutates data and carries no time."""
+
+    version: int
+    scope: QualityScope
+    subject_id: str
+    format: str | None
+    target: str | None
+    assets: int
+    issues: list[QualityIssueOut]
+    counts: QualityCountsOut
+    class_counts: list[ClassCountOut]
+    truncated: bool
+    limits: QualityLimitsOut
+
+    @classmethod
+    def of(cls, report: QualityReport) -> Self:
+        return cls(
+            version=report.version,
+            scope=report.scope,
+            subject_id=report.subject_id,
+            format=report.format,
+            target=report.target,
+            assets=report.assets,
+            issues=[QualityIssueOut.of(one) for one in report.issues],
+            counts=QualityCountsOut(
+                blocking=report.counts.blocking,
+                warning=report.counts.warning,
+                info=report.counts.info,
+            ),
+            class_counts=[ClassCountOut.of(one) for one in report.class_counts],
+            truncated=report.truncated,
+            limits=QualityLimitsOut(evidence_per_issue=report.limits.evidence_per_issue),
         )
 
 

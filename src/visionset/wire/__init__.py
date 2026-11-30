@@ -130,6 +130,8 @@ from visionset.kernel.domain import (
     PreprocessingRecipe,
     Project,
     ProjectPreview,
+    QualityIssue,
+    QualityReport,
     RecipeAssessment,
     RecipeCounts,
     RecipeSpec,
@@ -996,6 +998,44 @@ def release_verification(value: ReleaseVerification) -> shapes.ReleaseVerificati
         "missing": list(value.missing),
         "corrupt": list(value.corrupt),
         "cache_mismatches": list(value.cache_mismatches),
+    }
+
+
+def quality_report(value: QualityReport) -> shapes.QualityReport:
+    """The quality report for a dataset, a release or a release for one target."""
+
+    def issue(one: QualityIssue) -> shapes.QualityIssue:
+        return {
+            "code": one.code,
+            "severity": one.severity.value,
+            "scope": one.scope.value,
+            "message": one.message,
+            "remedy": one.remedy,
+            "count": one.count,
+            "evidence": list(one.evidence),
+            "evidence_total": one.evidence_total,
+            "truncated": one.truncated,
+            "enforced": one.enforced,
+            "guard": one.guard,
+            "consent": one.consent,
+        }
+
+    return {
+        "version": value.version,
+        "scope": value.scope.value,
+        "subject_id": value.subject_id,
+        "format": value.format,
+        "target": value.target,
+        "assets": value.assets,
+        "issues": [issue(one) for one in value.issues],
+        "counts": {
+            "blocking": value.counts.blocking,
+            "warning": value.counts.warning,
+            "info": value.counts.info,
+        },
+        "class_counts": [class_count(one) for one in value.class_counts],
+        "truncated": value.truncated,
+        "limits": {"evidence_per_issue": value.limits.evidence_per_issue},
     }
 
 

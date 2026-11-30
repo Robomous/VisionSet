@@ -894,6 +894,19 @@
         "update": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "str | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "name"}, {"annotation": "str | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "description"}], "returns": "Project"}
       }
     },
+    "QualityService": {
+      "bases": [
+        "object"
+      ],
+      "constructor": {
+        "parameters": [{"annotation": "WorkspaceService", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "workspace"}],
+        "returns": "None"
+      },
+      "members": {
+        "assess_dataset": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "dataset_id"}], "returns": "QualityReport"},
+        "assess_release": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "release_id"}, {"annotation": "Exporter | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "exporter"}, {"annotation": "ExportTarget | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "target"}], "returns": "QualityReport"}
+      }
+    },
     "ReleaseService": {
       "bases": [
         "object"

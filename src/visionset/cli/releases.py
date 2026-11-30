@@ -1,8 +1,8 @@
 # usage: from visionset.cli.releases import release_app
 """``visionset release`` — freezing a dataset, and proving it is still frozen.
 
-Four commands: ``publish``, ``list``, ``verify``, ``split-report``. A release is the one truly
-immutable artifact here, so there is no ``edit`` and no ``delete`` — the fix for
+Five commands: ``publish``, ``list``, ``verify``, ``quality``, ``split-report``. A release is the
+one truly immutable artifact here, so there is no ``edit`` and no ``delete`` — the fix for
 a wrong release is another release under another tag.
 
 ``--split "0.7,0.15,0.15"`` is **one** option rather than three, because a split
@@ -32,11 +32,15 @@ from pydantic import ValidationError
 from visionset import wire
 from visionset.cli._errors import EXIT_ANSWER_IS_NO, validation_summary
 from visionset.cli._output import JsonOption, document, moment, note, table
+from visionset.cli._quality import print_quality
 from visionset.cli._resolve import ProjectOption
 from visionset.cli._workspace import WorkspaceOption, opened_workspace
+from visionset.formats import registry
 from visionset.kernel.domain import SplitGrouping, SplitRecipe, SplitWarning
+from visionset.kernel.ports import resolve_target
 from visionset.kernel.services import (
     ProjectService,
+    QualityService,
     ReleaseService,
 )
 
@@ -245,6 +249,44 @@ def release_verify(
                 note(f"  {label}: {value}")
     if not report.ok:
         raise typer.Exit(code=EXIT_ANSWER_IS_NO)
+
+
+@release_app.command("quality")
+def release_quality(
+    tag: Annotated[str, typer.Argument(help="The release tag, case-sensitively.")],
+    project: ProjectOption,
+    format_name: Annotated[
+        str | None,
+        typer.Option("--format", help="Also judge the release for this export format."),
+    ] = None,
+    target: Annotated[
+        str | None,
+        typer.Option("--target", help="Also judge the release for this trainer target."),
+    ] = None,
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """Report the quality of a frozen release, and its export loss for a format or target.
+
+    Re-reads every blob, as `verify` does, and never changes the release. With
+    `--format` or `--target` the known export loss is added; give at most one.
+    Exits 0 whenever the report was produced; the counts are the answer.
+    """
+    if format_name is not None and target is not None:
+        raise typer.BadParameter("give at most one of --format and --target")
+    with opened_workspace(workspace) as service:
+        installed = registry.exporters()
+        exporter = None
+        resolved_target = None
+        if target is not None:
+            exporter, resolved_target = resolve_target(installed, target)
+        elif format_name is not None:
+            exporter = registry.pick(installed, format_name)[0]
+        release = ReleaseService(service).resolve(project, tag)
+        report = QualityService(service).assess_release(
+            release.id, exporter=exporter, target=resolved_target
+        )
+    print_quality(report, json_out=json_out)
 
 
 @release_app.command("split-report")

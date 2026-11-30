@@ -823,6 +823,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/datasets/{dataset_id}/quality": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Dataset Quality
+         * @description The quality report for what a publish of this dataset would freeze, as it stands now.
+         *
+         *     Read-only and best-effort under concurrent writes. Codes, severities, guards and what it cannot
+         *     detect are in the quality report guide (`docs/content/quality.md`).
+         */
+        get: operations["dataset_quality"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/datasets/{dataset_id}/releases": {
         parameters: {
             query?: never;
@@ -3658,6 +3681,32 @@ export interface paths {
          *     so these bytes cannot change. The `ETag` is that digest.
          */
         get: operations["get_release_manifest"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/releases/{release_id}/quality": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Release Quality
+         * @description The quality report for this frozen release, and for one export context when named.
+         *
+         *     `target` or `format` (at most one, both is 422) makes it a `target` report with the known export
+         *     loss. It re-reads every blob and never changes the release; its review-state findings read
+         *     current batch records. An unknown release is 404 `RELEASE_NOT_FOUND`, an unknown format or
+         *     target 404 `EXPORT_FORMAT_NOT_FOUND` or `EXPORT_TARGET_NOT_FOUND`.
+         *     Codes and limits are in the quality report guide (`docs/content/quality.md`).
+         */
+        get: operations["get_release_quality"];
         put?: never;
         post?: never;
         delete?: never;
@@ -7520,6 +7569,91 @@ export interface components {
             total: number;
         };
         /**
+         * QualityCountsOut
+         * @description Issues per severity.
+         */
+        QualityCountsOut: {
+            /** Blocking */
+            blocking: number;
+            /** Info */
+            info: number;
+            /** Warning */
+            warning: number;
+        };
+        /**
+         * QualityIssueOut
+         * @description One finding of a quality report, and who enforces it.
+         */
+        QualityIssueOut: {
+            /** Code */
+            code: string;
+            /** Consent */
+            consent: string | null;
+            /** Count */
+            count: number;
+            /** Enforced */
+            enforced: boolean;
+            /** Evidence */
+            evidence: string[];
+            /** Evidence Total */
+            evidence_total: number;
+            /** Guard */
+            guard: string | null;
+            /** Message */
+            message: string;
+            /** Remedy */
+            remedy: string;
+            scope: components["schemas"]["QualityScope"];
+            severity: components["schemas"]["QualitySeverity"];
+            /** Truncated */
+            truncated: boolean;
+        };
+        /**
+         * QualityLimitsOut
+         * @description What bounds the report.
+         */
+        QualityLimitsOut: {
+            /** Evidence Per Issue */
+            evidence_per_issue: number;
+        };
+        /**
+         * QualityReportOut
+         * @description A versioned, deterministic quality report. It never mutates data and carries no time.
+         */
+        QualityReportOut: {
+            /** Assets */
+            assets: number;
+            /** Class Counts */
+            class_counts: components["schemas"]["ClassCountOut"][];
+            counts: components["schemas"]["QualityCountsOut"];
+            /** Format */
+            format: string | null;
+            /** Issues */
+            issues: components["schemas"]["QualityIssueOut"][];
+            limits: components["schemas"]["QualityLimitsOut"];
+            scope: components["schemas"]["QualityScope"];
+            /** Subject Id */
+            subject_id: string;
+            /** Target */
+            target: string | null;
+            /** Truncated */
+            truncated: boolean;
+            /** Version */
+            version: number;
+        };
+        /**
+         * QualityScope
+         * @description Which artifact was judged, and where an issue was found.
+         * @enum {string}
+         */
+        QualityScope: "draft" | "release" | "target";
+        /**
+         * QualitySeverity
+         * @description What an issue means for publishing and exporting.
+         * @enum {string}
+         */
+        QualitySeverity: "blocking" | "warning" | "info";
+        /**
          * ReasonCode
          * @description Why a step is conditional or refused for a label. A new reason is a new member.
          *
@@ -10623,6 +10757,73 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DatasetChangePage"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    dataset_quality: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dataset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QualityReportOut"];
                 };
             };
             /** @description Missing or invalid bearer token */
@@ -17120,6 +17321,87 @@ export interface operations {
             };
             /** @description No such resource */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_release_quality: {
+        parameters: {
+            query?: {
+                /** @description An export target's name. `GET /export-targets` lists them. */
+                target?: string | null;
+                /** @description An installed format's name. `GET /formats` lists them. */
+                format?: string | null;
+            };
+            header?: never;
+            path: {
+                release_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QualityReportOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The resource's state refuses this request */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

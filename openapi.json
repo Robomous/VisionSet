@@ -7069,6 +7069,229 @@
         "title": "ProviderPage",
         "type": "object"
       },
+      "QualityCountsOut": {
+        "description": "Issues per severity.",
+        "properties": {
+          "blocking": {
+            "title": "Blocking",
+            "type": "integer"
+          },
+          "info": {
+            "title": "Info",
+            "type": "integer"
+          },
+          "warning": {
+            "title": "Warning",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "blocking",
+          "warning",
+          "info"
+        ],
+        "title": "QualityCountsOut",
+        "type": "object"
+      },
+      "QualityIssueOut": {
+        "description": "One finding of a quality report, and who enforces it.",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "consent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Consent"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "enforced": {
+            "title": "Enforced",
+            "type": "boolean"
+          },
+          "evidence": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "evidence_total": {
+            "title": "Evidence Total",
+            "type": "integer"
+          },
+          "guard": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Guard"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "remedy": {
+            "title": "Remedy",
+            "type": "string"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/QualityScope"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/QualitySeverity"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "severity",
+          "scope",
+          "message",
+          "remedy",
+          "count",
+          "evidence",
+          "evidence_total",
+          "truncated",
+          "enforced",
+          "guard",
+          "consent"
+        ],
+        "title": "QualityIssueOut",
+        "type": "object"
+      },
+      "QualityLimitsOut": {
+        "description": "What bounds the report.",
+        "properties": {
+          "evidence_per_issue": {
+            "title": "Evidence Per Issue",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "evidence_per_issue"
+        ],
+        "title": "QualityLimitsOut",
+        "type": "object"
+      },
+      "QualityReportOut": {
+        "description": "A versioned, deterministic quality report. It never mutates data and carries no time.",
+        "properties": {
+          "assets": {
+            "title": "Assets",
+            "type": "integer"
+          },
+          "class_counts": {
+            "items": {
+              "$ref": "#/components/schemas/ClassCountOut"
+            },
+            "title": "Class Counts",
+            "type": "array"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/QualityCountsOut"
+          },
+          "format": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Format"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/QualityIssueOut"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/QualityLimitsOut"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/QualityScope"
+          },
+          "subject_id": {
+            "title": "Subject Id",
+            "type": "string"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "scope",
+          "subject_id",
+          "format",
+          "target",
+          "assets",
+          "issues",
+          "counts",
+          "class_counts",
+          "truncated",
+          "limits"
+        ],
+        "title": "QualityReportOut",
+        "type": "object"
+      },
+      "QualityScope": {
+        "description": "Which artifact was judged, and where an issue was found.",
+        "enum": [
+          "draft",
+          "release",
+          "target"
+        ],
+        "title": "QualityScope",
+        "type": "string"
+      },
+      "QualitySeverity": {
+        "description": "What an issue means for publishing and exporting.",
+        "enum": [
+          "blocking",
+          "warning",
+          "info"
+        ],
+        "title": "QualitySeverity",
+        "type": "string"
+      },
       "ReasonCode": {
         "description": "Why a step is conditional or refused for a label. A new reason is a new member.\n\nOpen on the wire because it travels only as an entry's list of reasons, which\na client renders member by member: a reason an older client never compiled\nagainst must not cost it the whole assessment.",
         "enum": [
@@ -12307,6 +12530,95 @@
           }
         ],
         "summary": "List Dataset Changes",
+        "tags": [
+          "datasets"
+        ]
+      }
+    },
+    "/datasets/{dataset_id}/quality": {
+      "get": {
+        "description": "The quality report for what a publish of this dataset would freeze, as it stands now.\n\nRead-only and best-effort under concurrent writes. Codes, severities, guards and what it cannot\ndetect are in the quality report guide (`docs/content/quality.md`).",
+        "operationId": "dataset_quality",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dataset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dataset Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QualityReportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such resource"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Dataset Quality",
         "tags": [
           "datasets"
         ]
@@ -21281,6 +21593,141 @@
           }
         ],
         "summary": "Get Release Manifest",
+        "tags": [
+          "releases"
+        ]
+      }
+    },
+    "/releases/{release_id}/quality": {
+      "get": {
+        "description": "The quality report for this frozen release, and for one export context when named.\n\n`target` or `format` (at most one, both is 422) makes it a `target` report with the known export\nloss. It re-reads every blob and never changes the release; its review-state findings read\ncurrent batch records. An unknown release is 404 `RELEASE_NOT_FOUND`, an unknown format or\ntarget 404 `EXPORT_FORMAT_NOT_FOUND` or `EXPORT_TARGET_NOT_FOUND`.\nCodes and limits are in the quality report guide (`docs/content/quality.md`).",
+        "operationId": "get_release_quality",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "release_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Release Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "An export target's name. `GET /export-targets` lists them.",
+            "in": "query",
+            "name": "target",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "An export target's name. `GET /export-targets` lists them.",
+              "title": "Target"
+            }
+          },
+          {
+            "description": "An installed format's name. `GET /formats` lists them.",
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "An installed format's name. `GET /formats` lists them.",
+              "title": "Format"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QualityReportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such resource"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The resource's state refuses this request"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Release Quality",
         "tags": [
           "releases"
         ]

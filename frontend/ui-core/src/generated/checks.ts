@@ -468,6 +468,24 @@ export const checkProviderOut: Check<Schemas["ProviderOut"]> =
 export const checkProviderPage: Check<Schemas["ProviderPage"]> =
   /*#__PURE__*/ object({ "items": [true, arrayOf(checkProviderOut)], "total": [true, isInteger] } as const);
 
+export const checkQualityCountsOut: Check<Schemas["QualityCountsOut"]> =
+  /*#__PURE__*/ object({ "blocking": [true, isInteger], "info": [true, isInteger], "warning": [true, isInteger] } as const);
+
+export const checkQualityScope: Check<Schemas["QualityScope"]> =
+  /*#__PURE__*/ oneOf(["draft", "release", "target"] as const);
+
+export const checkQualitySeverity: Check<Schemas["QualitySeverity"]> =
+  /*#__PURE__*/ oneOf(["blocking", "warning", "info"] as const);
+
+export const checkQualityIssueOut: Check<Schemas["QualityIssueOut"]> =
+  /*#__PURE__*/ object({ "code": [true, isString], "consent": [true, either([isString, isNull] as const)], "count": [true, isInteger], "enforced": [true, isBoolean], "evidence": [true, arrayOf(isString)], "evidence_total": [true, isInteger], "guard": [true, either([isString, isNull] as const)], "message": [true, isString], "remedy": [true, isString], "scope": [true, checkQualityScope], "severity": [true, checkQualitySeverity], "truncated": [true, isBoolean] } as const);
+
+export const checkQualityLimitsOut: Check<Schemas["QualityLimitsOut"]> =
+  /*#__PURE__*/ object({ "evidence_per_issue": [true, isInteger] } as const);
+
+export const checkQualityReportOut: Check<Schemas["QualityReportOut"]> =
+  /*#__PURE__*/ object({ "assets": [true, isInteger], "class_counts": [true, arrayOf(checkClassCountOut)], "counts": [true, checkQualityCountsOut], "format": [true, either([isString, isNull] as const)], "issues": [true, arrayOf(checkQualityIssueOut)], "limits": [true, checkQualityLimitsOut], "scope": [true, checkQualityScope], "subject_id": [true, isString], "target": [true, either([isString, isNull] as const)], "truncated": [true, isBoolean], "version": [true, isInteger] } as const);
+
 export const checkRecipeCountsOut: Check<Schemas["RecipeCountsOut"]> =
   /*#__PURE__*/ object({ "augment_clipped_labels": [true, isInteger], "augment_dropped_labels": [true, isInteger], "augmented_files": [true, isInteger], "clipped_labels": [true, isInteger], "dropped_labels": [true, isInteger], "source_files": [true, isInteger], "test_images": [true, either([isInteger, isNull] as const)], "train_images": [true, either([isInteger, isNull] as const)], "val_images": [true, either([isInteger, isNull] as const)] } as const);
 
@@ -656,6 +674,7 @@ export const checkCreatePreprocessingRecipe = checkPreprocessingRecipeOut;
 export const checkCreateProject = checkProjectOut;
 export const checkCreateSchemaVersion = checkSchemaPublicationOut;
 export const checkCreateTrack = checkTrackOut;
+export const checkDatasetQuality = checkQualityReportOut;
 export const checkDatasetStats = checkDatasetStatsOut;
 export const checkDeleteAnnotations = checkNoContent;
 export const checkDeleteBatch = checkNoContent;
@@ -692,6 +711,7 @@ export const checkGetProjectStats = checkProjectStatsOut;
 export const checkGetRelease = checkReleaseOut;
 export const checkGetReleaseAssignment = checkSplitAssignmentOut;
 export const checkGetReleaseManifest = checkBlob;
+export const checkGetReleaseQuality = checkQualityReportOut;
 export const checkGetReleaseSplitReport = checkSplitReportOut;
 export const checkGetSchemaDraft = checkSchemaDraftOut;
 export const checkGetSchemaVersion = checkSchemaVersionOut;

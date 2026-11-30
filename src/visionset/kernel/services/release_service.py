@@ -44,7 +44,7 @@ import inspect
 import json
 import os
 import tempfile
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from io import BytesIO
@@ -286,7 +286,7 @@ class ReleaseService:
                         f"into it before publishing a release of it"
                     )
 
-                manifest_assets = _manifest_assets(uow, assets)
+                manifest_assets = frozen_assets(uow, assets)
                 blockers = _release_schema_blockers(active, manifest_assets)
                 if blockers:
                     raise ReleaseContentWouldViolateSchema(
@@ -1105,7 +1105,7 @@ def _require_intact_blobs(blobs: BlobStore, manifest: Manifest) -> None:
             )
 
 
-def _manifest_assets(uow: UnitOfWork, assets: list[Asset]) -> tuple[ManifestAsset, ...]:
+def frozen_assets(uow: UnitOfWork, assets: list[Asset]) -> tuple[ManifestAsset, ...]:
     """The frozen inventory: every asset in the trunk, with its labels copied in.
 
     One read per asset for its annotations, because the port has no cross-table
@@ -1261,9 +1261,20 @@ def _batch_name(uow: UnitOfWork, batch_id: UUID) -> str:
 
 
 def _require_no_unreviewed_work(uow: UnitOfWork, dataset_id: UUID) -> None:
+    refusal = unreviewed_work_refusal(uow, dataset_id)
+    if refusal is not None:
+        raise refusal
+
+
+def unreviewed_work_refusal(uow: UnitOfWork, dataset_id: UUID) -> ReleaseHasUnreviewedWork | None:
+    """The refusal a publish would raise for unreviewed open-batch work, or None.
+
+    The one place the rule is evaluated: ``publish`` raises what this returns and
+    the quality report reads the same value, so the two cannot disagree.
+    """
     work = uow.open_batch_work_on_members(dataset_id)
     if not work:
-        return
+        return None
     by_batch: dict[UUID, set[UUID]] = {}
     for each in work:
         by_batch.setdefault(each.batch_id, set()).add(each.asset_id)
@@ -1281,7 +1292,7 @@ def _require_no_unreviewed_work(uow: UnitOfWork, dataset_id: UUID) -> None:
     names = ", ".join(repr(one.batch_name) for one in batches)
     more = len(ordered) - len(batches)
     listed = f"{names} and {more} more" if more else names
-    raise ReleaseHasUnreviewedWork(
+    return ReleaseHasUnreviewedWork(
         f"cannot publish this release: {total} asset(s) in the dataset have unreviewed work "
         f"in open batch(es) {listed}; finish and promote the work, or "
         f"publish with allow_unreviewed to snapshot it as it stands",
@@ -1294,11 +1305,22 @@ def _require_no_unreviewed_work(uow: UnitOfWork, dataset_id: UUID) -> None:
 def _release_schema_blockers(
     schema: AnnotationSchema, assets: tuple[ManifestAsset, ...]
 ) -> tuple[ClassCount, ...]:
-    """Count candidate annotations that the active release schema would reject."""
+    return schema_blockers(schema, ((asset.asset_id, asset.annotations) for asset in assets))
+
+
+def schema_blockers(
+    schema: AnnotationSchema,
+    labelled: Iterable[tuple[UUID, Sequence[ManifestAnnotation]]],
+) -> tuple[ClassCount, ...]:
+    """Count candidate annotations that the schema would reject, per class.
+
+    The one place a release's labels are judged against its schema: ``publish``
+    refuses on what this returns and the quality report reads the same counts.
+    """
     annotations: dict[str, int] = {}
     affected_assets: dict[str, set[UUID]] = {}
-    for asset in assets:
-        for annotation in asset.annotations:
+    for asset_id, items in labelled:
+        for annotation in items:
             try:
                 validate_schema_annotation(
                     label_class=annotation.label_class,
@@ -1308,7 +1330,7 @@ def _release_schema_blockers(
                 )
             except InvalidAnnotation:
                 annotations[annotation.label_class] = annotations.get(annotation.label_class, 0) + 1
-                affected_assets.setdefault(annotation.label_class, set()).add(asset.asset_id)
+                affected_assets.setdefault(annotation.label_class, set()).add(asset_id)
     return tuple(
         ClassCount(
             label_class=name,

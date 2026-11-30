@@ -249,7 +249,7 @@ class DatasetService:
         *exist* is a fact about the schema, and reading it off the trunk would be
         reading it off the wrong document.
 
-        One walk per member asset, the N+1 ``ReleaseService._manifest_assets``
+        One walk per member asset, the N+1 ``ReleaseService.frozen_assets``
         and ``JobService.project_progress`` already accept at this scale. The fix
         when it bites is a method on the port (``annotations.list_for_dataset``),
         never a SQLAlchemy import in a service.

@@ -123,6 +123,7 @@ GET    /datasets/{dataset_id}/assets                      paged; q, label_class,
 GET    /datasets/{dataset_id}/assets/{asset_id}/annotations  the trunk's view of one member
 DELETE /datasets/{dataset_id}/assets/{asset_id}           curation, not deletion
 GET    /datasets/{dataset_id}/changes
+GET    /datasets/{dataset_id}/quality                     the quality report for what a publish would freeze
 POST   /batches/{batch_id}/promote                        the one gate into the trunk
 POST   /datasets/{dataset_id}/releases
 GET    /datasets/{dataset_id}/releases
@@ -131,6 +132,7 @@ GET    /releases/{release_id}/manifest                    bytes
 GET    /releases/{release_id}/verify
 GET    /releases/{release_id}/assignment
 GET    /releases/{release_id}/split-report                what the recipe cut: per fold, classes, warnings
+GET    /releases/{release_id}/quality                     ?target=|format=, at most one; the quality report
 GET    /releases/{release_id}/export-compatibility        ?target=|format=, exactly one; &recipe=
 POST   /releases/{release_id}/recipe-assessment           ?target=|format=, exactly one; a draft spec as the body, read-only
 POST   /releases/{release_id}/export                      ?target=|format=&allow_lossy=&recipe=, launch

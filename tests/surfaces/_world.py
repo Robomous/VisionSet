@@ -18,6 +18,7 @@ from tests.fixtures.media import write_image
 
 from visionset.kernel.domain import (
     Annotation,
+    AssetProgress,
     BackgroundJobSpec,
     BboxGeometry,
     LabelClass,
@@ -46,7 +47,7 @@ SIGN: Final[dict[str, Any]] = {
 }
 LANE: Final[dict[str, Any]] = {"name": "lane", "geometries": ["polygon"]}
 
-STAGES: Final = ("empty", "project", "schema", "open", "promoted", "released")
+STAGES: Final = ("empty", "project", "schema", "open", "promoted", "released", "messy")
 
 
 @dataclass
@@ -85,6 +86,8 @@ def build(root: Path, stage: str) -> World:
             assert world.dataset_id is not None
             release = ReleaseService(workspace).publish(world.dataset_id, TAG)
             world.release_id = release.id
+        if _reached(stage, "messy"):
+            _messy(workspace, world)
     finally:
         workspace.close()
     return world
@@ -132,6 +135,18 @@ def _promote(workspace: WorkspaceService, world: World) -> None:
     JobService(workspace).complete(world.job_id)
     BatchService(workspace).complete(world.batch_id)
     DatasetService(workspace).promote(world.batch_id)
+
+
+def _messy(workspace: WorkspaceService, world: World) -> None:
+    """An open correction in which one asset has been skipped: unreviewed work on a member."""
+    assert world.batch_id is not None
+    batches = BatchService(workspace)
+    correction = batches.create_correction(world.batch_id, "fix", [])
+    batches.approve(correction.id)
+    (job,) = batches.jobs(correction.id)
+    batches.start(correction.id)
+    JobService(workspace).start(job.id)
+    JobService(workspace).mark(job.id, world.assets[0], AssetProgress.SKIPPED)
 
 
 def queue_job(world: World) -> None:

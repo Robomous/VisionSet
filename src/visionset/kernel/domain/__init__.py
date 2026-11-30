@@ -401,6 +401,17 @@ from visionset.kernel.domain.project import (
     ProjectStats,
     ReleaseDigest,
 )
+from visionset.kernel.domain.quality import (
+    EVIDENCE_CAP,
+    QUALITY_REPORT_VERSION,
+    QualityCode,
+    QualityCounts,
+    QualityIssue,
+    QualityLimits,
+    QualityReport,
+    QualityScope,
+    QualitySeverity,
+)
 from visionset.kernel.domain.raster_mask import (
     ClassMapComposition,
     TracedRegion,
@@ -907,6 +918,15 @@ __all__ = [
     "EXPORT_RECIPE_NAME_KEY",
     "EXPORT_RECIPE_SPEC_KEY",
     "export_job_payload",
+    "EVIDENCE_CAP",
+    "QUALITY_REPORT_VERSION",
+    "QualityCode",
+    "QualityCounts",
+    "QualityIssue",
+    "QualityLimits",
+    "QualityReport",
+    "QualityScope",
+    "QualitySeverity",
     "RecipeSpec",
     "ResizeStep",
     "Step",

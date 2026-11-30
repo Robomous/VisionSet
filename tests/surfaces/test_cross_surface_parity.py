@@ -245,6 +245,24 @@ SCENARIOS: Final = (
         ALL,
         expected={"file_count": 4, "format": "cvat-images"},
     ),
+    Scenario("quality-clean-draft", "promoted", "quality_dataset", {}, ALL),
+    Scenario("quality-draft-with-open-work", "messy", "quality_dataset", {}, ALL),
+    Scenario("quality-release", "messy", "quality_release", {"format_name": None}, ALL),
+    Scenario(
+        "quality-release-for-a-lossy-format",
+        "messy",
+        "quality_release",
+        {"format_name": "cvat-images"},
+        ALL,
+    ),
+    Scenario(
+        "quality-release-unknown-format",
+        "messy",
+        "quality_release",
+        {"format_name": "no-such-format"},
+        ALL,
+        refusal="EXPORT_FORMAT_NOT_FOUND",
+    ),
     Scenario(
         "cancel-queued-job",
         "empty",
@@ -262,6 +280,14 @@ SCENARIOS: Final = (
         refusal="BACKGROUND_JOB_NOT_FOUND",
     ),
 )
+
+
+QUALITY_BLOCKING: Final = {
+    "quality-clean-draft": 0,
+    "quality-draft-with-open-work": 1,
+    "quality-release": 0,
+    "quality-release-for-a-lossy-format": 0,
+}
 
 
 def _surface(
@@ -304,6 +330,10 @@ def test_every_offering_surface_answers_the_same(
         assert outcome == reference, f"{name} differs from sdk"
     if scenario.refusal is None:
         assert "ok" in reference, reference
+        if scenario.verb.startswith("quality_"):
+            report = reference["ok"]["report"]
+            assert report["version"] == 1
+            assert report["counts"]["blocking"] == QUALITY_BLOCKING[scenario.name]
         for key, value in scenario.expected.items():
             assert reference["ok"][key] == value, (key, reference)
     else:

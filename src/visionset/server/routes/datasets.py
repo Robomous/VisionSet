@@ -28,7 +28,12 @@ from uuid import UUID
 from fastapi import Response, status
 
 from visionset.kernel.domain import DatasetActor
-from visionset.kernel.services import DatasetService, ProjectService, ReleaseService
+from visionset.kernel.services import (
+    DatasetService,
+    ProjectService,
+    QualityService,
+    ReleaseService,
+)
 from visionset.server.dependencies import WorkspaceDep, protected_router
 from visionset.server.errors import documented
 from visionset.server.models import (
@@ -44,6 +49,7 @@ from visionset.server.models import (
     LabelClassQuery,
     LimitQuery,
     OffsetQuery,
+    QualityReportOut,
     ReleaseFilterQuery,
 )
 
@@ -86,6 +92,16 @@ def dataset_stats(workspace: WorkspaceDep, dataset_id: UUID) -> DatasetStatsOut:
     only a release of *zero* assets is refused.
     """
     return DatasetStatsOut.of(DatasetService(workspace).stats(dataset_id))
+
+
+@router.get("/{dataset_id}/quality", responses=documented(404))
+def dataset_quality(workspace: WorkspaceDep, dataset_id: UUID) -> QualityReportOut:
+    """The quality report for what a publish of this dataset would freeze, as it stands now.
+
+    Read-only and best-effort under concurrent writes. Codes, severities, guards and what it cannot
+    detect are in the quality report guide (`docs/content/quality.md`).
+    """
+    return QualityReportOut.of(QualityService(workspace).assess_dataset(dataset_id))
 
 
 @router.get("/{dataset_id}/assets", responses=documented(404))

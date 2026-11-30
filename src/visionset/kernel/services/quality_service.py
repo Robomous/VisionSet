@@ -1,0 +1,534 @@
+# usage: from visionset.kernel.services import QualityService
+"""Assess a dataset, a release, or a release for one export target. Reads only; mutates nothing.
+
+Every verdict here is borrowed. The publish guard, the schema check, ``verify``,
+the export compatibility rows and the split report are each computed by the code
+that enforces them and mapped to an issue; the one thing this module decides is
+which reviewed-empty assets are not defects. See
+:mod:`visionset.kernel.domain.quality` for the vocabulary.
+
+Draft scope reads metadata only: one annotation read per member (the same N + 1
+``DatasetService.stats`` accepts) and one ``exists`` per blob, never a blob's
+bytes. Release scope reads blobs exactly as ``ReleaseService.verify`` does.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Collection, Sequence
+from itertools import islice
+from typing import Final
+from uuid import UUID
+
+from visionset.kernel.domain import (
+    PROMOTABLE_PROGRESS,
+    ClassCount,
+    ExportCompatibility,
+    ExportTarget,
+    ManifestAsset,
+    QualityCode,
+    QualityIssue,
+    QualityReport,
+    QualityScope,
+    QualitySeverity,
+    UnreviewedBatch,
+)
+from visionset.kernel.domain.quality import assemble, capped
+from visionset.kernel.errors import (
+    CalibrationMissing,
+    CalibrationResolutionMismatch,
+    ReleaseHasUnreviewedWork,
+    WorkspaceCorrupt,
+)
+from visionset.kernel.ports import Exporter, UnitOfWork
+from visionset.kernel.services.dataset_service import DatasetService, assets_of
+from visionset.kernel.services.release_service import (
+    ReleaseService,
+    frozen_assets,
+    schema_blockers,
+    unreviewed_work_refusal,
+)
+from visionset.kernel.services.schema_service import SchemaService
+from visionset.kernel.services.workspace_service import WorkspaceService
+
+_B: Final = QualitySeverity.BLOCKING
+_W: Final = QualitySeverity.WARNING
+_I: Final = QualitySeverity.INFO
+_NO_BATCH: Final = UUID(int=0)
+_CHUNK: Final = 500
+
+
+class QualityService:
+    """The quality report over the live trunk, a frozen release, or a release for a target."""
+
+    def __init__(self, workspace: WorkspaceService) -> None:
+        self._workspace = workspace
+        self._datasets = DatasetService(workspace)
+        self._releases = ReleaseService(workspace)
+        self._schemas = SchemaService(workspace)
+
+    def assess_dataset(self, dataset_id: UUID) -> QualityReport:
+        """What a publish of this dataset's trunk, as it stands, would freeze and refuse.
+
+        ``UNREVIEWED_WORK``, ``ANNOTATION_SCHEMA_VIOLATION`` and ``DATASET_EMPTY``
+        are evaluated by the functions ``ReleaseService.publish`` calls, so the
+        report names a blocking issue exactly when publish would refuse.
+
+        Best-effort under concurrent writes: one transaction, but no write lock, so a
+        write landing mid-report can leave it mixing two states. Publish re-checks
+        under its own lock.
+
+        Raises:
+            DatasetNotFound: no such dataset in this workspace.
+            WorkspaceCorrupt: a member names an asset that is not stored.
+        """
+        blobs = self._workspace.blob_store
+        with self._workspace.unit_of_work() as uow:
+            dataset = self._datasets.require_dataset(uow, dataset_id)
+            members = assets_of(uow, dataset)
+            issues: list[QualityIssue] = []
+            scope = QualityScope.DRAFT
+
+            if not members:
+                issues.append(_issue(scope, QualityCode.DATASET_EMPTY, 0, guard="EMPTY_RELEASE"))
+
+            refusal = unreviewed_work_refusal(uow, dataset.id)
+            if refusal is not None:
+                issues.append(_unreviewed(scope, refusal))
+
+            built: list[ManifestAsset] = []
+            uncalibrated: list[str] = []
+            mismatched: list[str] = []
+            for asset in members:
+                try:
+                    built.extend(frozen_assets(uow, [asset]))
+                except CalibrationMissing:
+                    uncalibrated.append(str(asset.id))
+                except CalibrationResolutionMismatch:
+                    mismatched.append(str(asset.id))
+            issues.extend(
+                _listed(scope, code, ids, guard=guard)
+                for code, ids, guard in (
+                    (QualityCode.CALIBRATION_MISSING, uncalibrated, "CALIBRATION_MISSING"),
+                    (
+                        QualityCode.CALIBRATION_RESOLUTION_MISMATCH,
+                        mismatched,
+                        "CALIBRATION_RESOLUTION_MISMATCH",
+                    ),
+                )
+                if ids
+            )
+
+            schema = self._schemas.active(uow, dataset.project_id)
+            if schema is None:
+                issues.append(
+                    _issue(scope, QualityCode.SCHEMA_MISSING, 0, guard="SCHEMA_NOT_FOUND")
+                )
+                declared: tuple[str, ...] = ()
+            else:
+                declared = tuple(one.name for one in schema.classes)
+                blockers = schema_blockers(
+                    schema, ((one.asset_id, one.annotations) for one in built)
+                )
+                if blockers:
+                    issues.append(
+                        _issue(
+                            scope,
+                            QualityCode.ANNOTATION_SCHEMA_VIOLATION,
+                            sum(one.annotations for one in blockers),
+                            evidence=[one.label_class for one in blockers],
+                            guard="RELEASE_CONTENT_WOULD_VIOLATE_SCHEMA",
+                        )
+                    )
+
+            missing = [str(one.id) for one in members if not blobs.exists(one.content_hash)]
+            if missing:
+                issues.append(_listed(scope, QualityCode.MEDIA_MISSING, missing))
+
+            issues.extend(self._content(uow, scope, built, declared))
+            counts = _class_counts(built)
+        return assemble(
+            scope=scope,
+            subject_id=str(dataset.id),
+            assets=len(members),
+            issues=issues,
+            class_counts=counts,
+        )
+
+    def assess_release(
+        self,
+        release_id: UUID,
+        *,
+        exporter: Exporter | None = None,
+        target: ExportTarget | None = None,
+    ) -> QualityReport:
+        """What this frozen release holds and, given a format or target, what exporting it loses.
+
+        Read-only: the release, its manifest and its blobs are only read. A
+        release whose manifest blob is gone or no longer matches its hash is
+        reported as ``MANIFEST_ALTERED`` alone, since an altered inventory is not
+        worth walking.
+
+        Raises:
+            ReleaseNotFound: no such release in this workspace.
+        """
+        release = self._releases.get(release_id)
+        scope = QualityScope.TARGET if exporter is not None else QualityScope.RELEASE
+        issues: list[QualityIssue] = []
+        label = QualityScope.RELEASE
+
+        def done(assets: int, counts: tuple[ClassCount, ...] = ()) -> QualityReport:
+            return assemble(
+                scope=scope,
+                subject_id=str(release.id),
+                assets=assets,
+                issues=issues,
+                class_counts=counts,
+                format=None if exporter is None else exporter.format_name,
+                target=None if target is None else target.name,
+            )
+
+        try:
+            verification = self._releases.verify(release.id)
+        except WorkspaceCorrupt:
+            issues.append(_issue(label, QualityCode.MANIFEST_ALTERED, 1))
+            return done(release.asset_count)
+        if not verification.manifest_intact:
+            issues.append(_issue(label, QualityCode.MANIFEST_ALTERED, 1))
+            return done(release.asset_count)
+
+        manifest = self._releases.manifest(release.id)
+        by_hash: dict[str, list[str]] = {}
+        for asset in manifest.assets:
+            by_hash.setdefault(asset.content_hash, []).append(str(asset.asset_id))
+        for code, hashes in (
+            (QualityCode.MEDIA_MISSING, verification.missing),
+            (QualityCode.MEDIA_CORRUPT, verification.corrupt),
+        ):
+            if hashes:
+                affected = [one for each in hashes for one in by_hash.get(each, [])]
+                issues.append(_listed(label, code, affected))
+        if verification.cache_mismatches:
+            issues.append(
+                _issue(
+                    label,
+                    QualityCode.RELEASE_CACHE_MISMATCH,
+                    len(verification.cache_mismatches),
+                    evidence=list(verification.cache_mismatches),
+                )
+            )
+
+        if release.split is None and manifest.split is None:
+            issues.append(_issue(label, QualityCode.SPLIT_NOT_DEFINED, 1))
+        else:
+            cut = self._releases.split_report(release.id)
+            grouped: dict[str, list[str]] = {}
+            for warning in cut.warnings:
+                grouped.setdefault(warning.code, []).append(warning.message)
+            empty = [
+                name
+                for name in ("train", "val", "test")
+                if getattr(cut, name).assets == 0 and getattr(cut, name).requested > 0
+            ]
+            for code, messages in grouped.items():
+                issues.append(
+                    _issue(
+                        label,
+                        f"SPLIT_{code.upper()}",
+                        len(messages),
+                        evidence=empty if code == "empty_fold" else None,
+                        message="; ".join(messages),
+                        remedy=_SPLIT_REMEDY,
+                        severity=_W,
+                    )
+                )
+
+        with self._workspace.unit_of_work() as uow:
+            issues.extend(
+                self._content(
+                    uow,
+                    label,
+                    manifest.assets,
+                    tuple(one.name for one in manifest.classes),
+                )
+            )
+
+        if exporter is not None:
+            issues.extend(
+                _export_issues(self._releases.check_export(release.id, exporter, target=target))
+            )
+        return done(len(manifest.assets), _class_counts(manifest.assets))
+
+    def _content(
+        self,
+        uow: UnitOfWork,
+        scope: QualityScope,
+        assets: Sequence[ManifestAsset],
+        declared: Collection[str],
+    ) -> list[QualityIssue]:
+        issues: list[QualityIssue] = []
+        counts = {one.label_class: one.annotations for one in _class_counts(assets)}
+        total = sum(counts.values())
+        if assets and total == 0:
+            issues.append(_issue(scope, QualityCode.NO_ANNOTATIONS, len(assets)))
+        unused = [name for name in declared if name not in counts]
+        if assets and total and unused:
+            issues.append(_listed(scope, QualityCode.CLASS_WITHOUT_EXAMPLES, unused))
+
+        unlabeled = [one.asset_id for one in assets if not one.annotations]
+        if unlabeled:
+            reviewed = _reviewed(uow, unlabeled)
+            ids = [str(one) for one in unlabeled if one not in reviewed]
+            if ids:
+                issues.append(_listed(scope, QualityCode.UNLABELED_ASSET, ids))
+
+        sizeless = [str(one.asset_id) for one in assets if _lacks_size(one)]
+        if sizeless:
+            issues.append(_listed(scope, QualityCode.ASSET_SIZE_MISSING, sizeless))
+
+        by_hash: dict[str, int] = {}
+        for one in assets:
+            by_hash[one.content_hash] = by_hash.get(one.content_hash, 0) + 1
+        repeated = [content for content, seen in by_hash.items() if seen > 1]
+        if repeated:
+            issues.append(
+                _issue(
+                    scope,
+                    QualityCode.DUPLICATE_CONTENT,
+                    sum(by_hash[one] - 1 for one in repeated),
+                    evidence=repeated,
+                )
+            )
+        return issues
+
+
+def _lacks_size(asset: ManifestAsset) -> bool:
+    return asset.modality == "image" and (asset.width is None or asset.height is None)
+
+
+def _reviewed(uow: UnitOfWork, asset_ids: Sequence[UUID]) -> frozenset[UUID]:
+    """Assets some job settled as annotated or accepted: an empty one of these is a negative."""
+    found: set[UUID] = set()
+    iterator = iter(asset_ids)
+    while chunk := list(islice(iterator, _CHUNK)):
+        found.update(
+            held.asset_id
+            for held in uow.progress_held(
+                chunk, progress=PROMOTABLE_PROGRESS, outside_batch=_NO_BATCH
+            )
+        )
+    return frozenset(found)
+
+
+def _class_counts(assets: Sequence[ManifestAsset]) -> tuple[ClassCount, ...]:
+    annotations: dict[str, int] = {}
+    holders: dict[str, set[UUID]] = {}
+    for asset in assets:
+        for annotation in asset.annotations:
+            name = annotation.label_class
+            annotations[name] = annotations.get(name, 0) + 1
+            holders.setdefault(name, set()).add(asset.asset_id)
+    return tuple(
+        ClassCount(label_class=name, annotations=count, assets=len(holders[name]))
+        for name, count in annotations.items()
+    )
+
+
+def _export_issues(compatibility: ExportCompatibility) -> list[QualityIssue]:
+    scope = QualityScope.TARGET
+    issues: list[QualityIssue] = []
+    for code, rows in (
+        (QualityCode.EXPORT_CLASS_DROPPED, compatibility.excluded),
+        (QualityCode.EXPORT_CLASS_DEGRADED, compatibility.degraded),
+    ):
+        if rows:
+            issues.append(
+                _issue(
+                    scope,
+                    code,
+                    sum(one.annotations for one in rows),
+                    evidence=[f"{one.label_class}:{one.geometry.value}" for one in rows],
+                    message=" ".join(one.reason or "" for one in rows[:3]).strip() or None,
+                    guard="LOSSY_EXPORT_NOT_CONSENTED",
+                    consent="allow_lossy",
+                )
+            )
+    if compatibility.dropped_modalities:
+        modalities = compatibility.dropped_modalities
+        issues.append(
+            _issue(
+                scope,
+                QualityCode.EXPORT_MODALITY_DROPPED,
+                sum(one.assets for one in modalities),
+                evidence=[one.modality for one in modalities],
+                guard="LOSSY_EXPORT_NOT_CONSENTED",
+                consent="allow_lossy",
+            )
+        )
+    if compatibility.untagged_assets:
+        issues.append(
+            _issue(scope, QualityCode.EXPORT_ASSETS_UNTAGGED, compatibility.untagged_assets)
+        )
+    return issues
+
+
+def _unreviewed(scope: QualityScope, refusal: ReleaseHasUnreviewedWork) -> QualityIssue:
+    batches: tuple[UnreviewedBatch, ...] = refusal.batches  # type: ignore[assignment]
+    ids = [str(asset) for each in batches for asset in each.asset_ids]
+    evidence, _ = capped(ids)
+    total = refusal.asset_total
+    return QualityIssue(
+        code=QualityCode.UNREVIEWED_WORK,
+        severity=_B,
+        scope=scope,
+        message=(
+            f"{total} asset(s) in the dataset have saved work in "
+            f"{refusal.batch_total} open batch(es) that nobody has finished"
+        ),
+        remedy=_TABLE[QualityCode.UNREVIEWED_WORK][2],
+        count=total,
+        evidence=evidence,
+        evidence_total=total,
+        guard="RELEASE_HAS_UNREVIEWED_WORK",
+        consent="allow_unreviewed",
+    )
+
+
+_SPLIT_REMEDY: Final = "Publish again with a different split recipe, or accept the cut as it is."
+
+# code -> (severity, message, remedy)
+_TABLE: Final[dict[str, tuple[QualitySeverity, str, str]]] = {
+    QualityCode.DATASET_EMPTY: (
+        _B,
+        "The dataset has no assets, so there is nothing to publish.",
+        "Promote a completed batch into the dataset.",
+    ),
+    QualityCode.SCHEMA_MISSING: (
+        _B,
+        "The project has no annotation schema to pin a release to.",
+        "Publish a schema version for the project.",
+    ),
+    QualityCode.ANNOTATION_SCHEMA_VIOLATION: (
+        _B,
+        "Annotations in the dataset are rejected by the active schema.",
+        "Correct or remove those classes' annotations, or publish a schema that describes them.",
+    ),
+    QualityCode.UNREVIEWED_WORK: (
+        _B,
+        "Open batches hold saved work on assets the dataset contains.",
+        "Finish and promote the open batches, or publish with allow_unreviewed to snapshot as is.",
+    ),
+    QualityCode.CALIBRATION_MISSING: (
+        _B,
+        "Assets carrying 3D labels have no calibration.",
+        "Add a calibration to the asset or its source.",
+    ),
+    QualityCode.CALIBRATION_RESOLUTION_MISMATCH: (
+        _B,
+        "Assets carrying 3D labels have a calibration measured at another size.",
+        "Replace the calibration with one measured at the asset's size.",
+    ),
+    QualityCode.MEDIA_MISSING: (
+        _B,
+        "The media of some assets is not in the workspace.",
+        "Restore the blobs from a backup or re-ingest the source.",
+    ),
+    QualityCode.MEDIA_CORRUPT: (
+        _B,
+        "The media of some assets no longer matches its content hash.",
+        "Restore the blobs from a backup; a release cannot be repaired in place.",
+    ),
+    QualityCode.MANIFEST_ALTERED: (
+        _B,
+        "The release's manifest is missing or no longer matches its hash.",
+        "Restore the workspace from a backup, or publish a new release.",
+    ),
+    QualityCode.RELEASE_CACHE_MISMATCH: (
+        _W,
+        "The release row disagrees with the manifest it names.",
+        "Report this as a defect in the build that wrote the release.",
+    ),
+    QualityCode.UNLABELED_ASSET: (
+        _W,
+        "Assets have no annotations and no batch records them as reviewed empty.",
+        "Review them: confirm an empty frame in a batch, or label them.",
+    ),
+    QualityCode.NO_ANNOTATIONS: (
+        _W,
+        "No asset carries any annotation.",
+        "Label the assets before publishing.",
+    ),
+    QualityCode.CLASS_WITHOUT_EXAMPLES: (
+        _W,
+        "Schema classes have no annotations.",
+        "Label examples of the listed classes, or remove them from the schema.",
+    ),
+    QualityCode.DUPLICATE_CONTENT: (
+        _W,
+        "Several assets hold identical bytes.",
+        "Remove the extra copies from the dataset; a split keeps them in one fold.",
+    ),
+    QualityCode.ASSET_SIZE_MISSING: (
+        _W,
+        "Image assets have no recorded width or height.",
+        "Re-ingest the images so their size is recorded.",
+    ),
+    QualityCode.EXPORT_CLASS_DROPPED: (
+        _W,
+        "Annotations of some classes are absent from this export.",
+        "Choose a format or target that writes these geometries, or export with allow_lossy.",
+    ),
+    QualityCode.EXPORT_CLASS_DEGRADED: (
+        _W,
+        "Annotations of some classes are written in a reduced form.",
+        "Choose a format that writes these geometries, or export with allow_lossy.",
+    ),
+    QualityCode.EXPORT_MODALITY_DROPPED: (
+        _W,
+        "Assets of some modalities are absent from this export.",
+        "Choose a format that writes these modalities.",
+    ),
+    QualityCode.EXPORT_ASSETS_UNTAGGED: (
+        _W,
+        "Assets without a classification tag arrive without a class in this format.",
+        "Tag the assets before publishing, or choose a format that does not need a tag.",
+    ),
+    QualityCode.SPLIT_NOT_DEFINED: (
+        _I,
+        "The release was published without a split recipe.",
+        "Publish with a split recipe if a trainer needs folds.",
+    ),
+}
+
+
+def _issue(
+    scope: QualityScope,
+    code: str,
+    count: int,
+    *,
+    evidence: list[str] | None = None,
+    message: str | None = None,
+    remedy: str | None = None,
+    severity: QualitySeverity | None = None,
+    guard: str | None = None,
+    consent: str | None = None,
+) -> QualityIssue:
+    default = _TABLE.get(code)
+    shown, total = capped(evidence or [])
+    return QualityIssue(
+        code=code,
+        severity=severity or (default[0] if default else _W),
+        scope=scope,
+        message=message or (default[1] if default else code),
+        remedy=remedy or (default[2] if default else ""),
+        count=count,
+        evidence=shown,
+        evidence_total=total,
+        guard=guard,
+        consent=consent,
+    )
+
+
+def _listed(
+    scope: QualityScope, code: str, ids: list[str], *, guard: str | None = None
+) -> QualityIssue:
+    return _issue(scope, code, len(set(ids)), evidence=ids, guard=guard)

@@ -38,6 +38,7 @@ from visionset.kernel.error_codes import error_code, error_detail
 from visionset.kernel.services import (
     AnnotationService,
     BatchService,
+    QualityService,
     ReleaseService,
     SchemaService,
     TokenService,
@@ -255,6 +256,23 @@ class Sdk(Surface):
 
         return self._try(act)
 
+    def quality_dataset(self) -> Outcome:
+        def act(ws: WorkspaceService) -> Outcome:
+            report = QualityService(ws).assess_dataset(self.world.dataset_id)
+            return ok(report=self._scrub(plain(wire.quality_report(report))))
+
+        return self._try(act)
+
+    def quality_release(self, format_name: str | None) -> Outcome:
+        def act(ws: WorkspaceService) -> Outcome:
+            exporter = (
+                None if format_name is None else registry.pick(registry.exporters(), format_name)[0]
+            )
+            report = QualityService(ws).assess_release(self.world.release_id, exporter=exporter)
+            return ok(report=self._scrub(plain(wire.quality_report(report))))
+
+        return self._try(act)
+
     def export(self, format_name: str, *, allow_lossy: bool) -> Outcome:
         def act(ws: WorkspaceService) -> Outcome:
             dest = self._dest()
@@ -344,6 +362,17 @@ class Rest(Surface):
         )
         return self._fold(self._answer(response, 200), lambda body: ok(report=self._scrub(body)))
 
+    def quality_dataset(self) -> Outcome:
+        response = self.client.get(f"/datasets/{self.world.dataset_id}/quality")
+        return self._fold(self._answer(response, 200), lambda body: ok(report=self._scrub(body)))
+
+    def quality_release(self, format_name: str | None) -> Outcome:
+        response = self.client.get(
+            f"/releases/{self.world.release_id}/quality",
+            params={} if format_name is None else {"format": format_name},
+        )
+        return self._fold(self._answer(response, 200), lambda body: ok(report=self._scrub(body)))
+
     def export(self, format_name: str, *, allow_lossy: bool) -> Outcome:
         queued = self.client.post(
             f"/releases/{self.world.release_id}/export",
@@ -398,6 +427,15 @@ class Cli(Surface):
         )
         if code == 1 and "error" not in body:
             return ok(report=self._scrub(body))
+        return self._fold(code, body, lambda document: ok(report=self._scrub(document)))
+
+    def quality_dataset(self) -> Outcome:
+        code, body = self._run("dataset", "quality", "--project", PROJECT)
+        return self._fold(code, body, lambda document: ok(report=self._scrub(document)))
+
+    def quality_release(self, format_name: str | None) -> Outcome:
+        argv = ["release", "quality", TAG, "--project", PROJECT]
+        code, body = self._run(*argv, *([] if format_name is None else ["--format", format_name]))
         return self._fold(code, body, lambda document: ok(report=self._scrub(document)))
 
     def export(self, format_name: str, *, allow_lossy: bool) -> Outcome:
@@ -470,6 +508,23 @@ class Mcp(Surface):
             project=PROJECT,
             tag=TAG,
             format=format_name,
+        )
+
+    def quality_dataset(self) -> Outcome:
+        return self._fold(
+            "get_quality_report",
+            lambda body: ok(report=self._scrub(body)),
+            project=PROJECT,
+        )
+
+    def quality_release(self, format_name: str | None) -> Outcome:
+        extra = {} if format_name is None else {"format": format_name}
+        return self._fold(
+            "get_quality_report",
+            lambda body: ok(report=self._scrub(body)),
+            project=PROJECT,
+            tag=TAG,
+            **extra,
         )
 
     def export(self, format_name: str, *, allow_lossy: bool) -> Outcome:

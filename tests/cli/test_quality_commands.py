@@ -1,0 +1,71 @@
+"""`visionset dataset quality` and `release quality`: text, JSON, and the exit code."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from tests.cli._flow import payload, promoted_project, published_release, run, workspace
+
+
+@pytest.fixture()
+def root(tmp_path: Path) -> Path:
+    return workspace(tmp_path)
+
+
+def test_dataset_quality_json_is_the_wire_shape_and_deterministic(
+    root: Path, tmp_path: Path
+) -> None:
+    name = promoted_project(root, tmp_path)
+    first = run(root, "dataset", "quality", "-p", name, "--json")
+    second = run(root, "dataset", "quality", "-p", name, "--json")
+
+    assert first.exit_code == 0, first.output
+    assert first.stdout == second.stdout
+    document = json.loads(first.stdout)
+    assert document["version"] == 1
+    assert document["scope"] == "draft"
+    assert document["counts"]["blocking"] == 0
+
+
+def test_dataset_quality_text_summarises_counts_and_exits_zero(root: Path, tmp_path: Path) -> None:
+    name = promoted_project(root, tmp_path)
+
+    result = run(root, "dataset", "quality", "-p", name)
+
+    assert result.exit_code == 0, result.output
+    assert "0 blocking" in result.stdout
+    assert "Quality report v1, draft" in result.stdout
+
+
+def test_a_blocking_finding_still_exits_zero(root: Path, tmp_path: Path) -> None:
+    name = published_release(root, tmp_path)
+    document = payload(root, "release", "quality", "v1.0", "-p", name, "--format", "coco")
+
+    assert document["scope"] == "target"
+    assert document["format"] == "coco"
+    assert document["counts"]["blocking"] == 0
+    result = run(root, "release", "quality", "v1.0", "-p", name)
+    assert result.exit_code == 0, result.output
+    assert "SPLIT_NOT_DEFINED" in result.stdout
+    assert "report only" in result.stdout
+
+
+def test_a_format_and_a_target_together_are_a_usage_error(root: Path, tmp_path: Path) -> None:
+    name = published_release(root, tmp_path)
+
+    result = run(
+        root, "release", "quality", "v1.0", "-p", name, "--format", "coco", "--target", "yolov10"
+    )
+
+    assert result.exit_code == 2, result.output
+
+
+def test_an_unknown_release_exits_one_with_its_code(root: Path, tmp_path: Path) -> None:
+    name = published_release(root, tmp_path)
+
+    result = run(root, "release", "quality", "nope", "-p", name, "--json")
+
+    assert result.exit_code == 1, result.output
+    assert json.loads(result.stdout)["error"]["code"] == "RELEASE_NOT_FOUND"

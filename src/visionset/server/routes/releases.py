@@ -38,7 +38,12 @@ from visionset.jobs.export import JOB_TYPE as export_job_type
 from visionset.jobs.export import payload_for as export_payload_for
 from visionset.kernel.domain import BackgroundJobSpec, ExportTarget, RecipeSpec
 from visionset.kernel.ports import Exporter, resolve_target
-from visionset.kernel.services import PreprocessingRecipeService, ReleaseService, WorkspaceService
+from visionset.kernel.services import (
+    PreprocessingRecipeService,
+    QualityService,
+    ReleaseService,
+    WorkspaceService,
+)
 from visionset.server.dependencies import (
     DriversDep,
     ExportersDep,
@@ -50,6 +55,7 @@ from visionset.server.errors import documented
 from visionset.server.models import (
     BackgroundJobOut,
     ExportCompatibilityOut,
+    QualityReportOut,
     RecipeAssessmentOut,
     RecipeSpecBody,
     ReleaseCreate,
@@ -115,7 +121,24 @@ def _address(target: TargetQuery = None, format: FormatQuery = None) -> ExportAd
     return ExportAddress(target=target, format=format)
 
 
+def _optional_address(target: TargetQuery = None, format: FormatQuery = None) -> ExportAddress:
+    """The pair, refused as a 422 ``VALIDATION_ERROR`` when both are given; neither is allowed."""
+    if target is not None and format is not None:
+        raise RequestValidationError(
+            [
+                {
+                    "type": "value_error",
+                    "loc": ("query",),
+                    "msg": "give at most one of target and format",
+                    "input": {"target": target, "format": format},
+                }
+            ]
+        )
+    return ExportAddress(target=target, format=format)
+
+
 AddressQuery = Annotated[ExportAddress, Depends(_address)]
+OptionalAddressQuery = Annotated[ExportAddress, Depends(_optional_address)]
 
 RecipeQuery = Annotated[
     str | None,
@@ -328,6 +351,30 @@ def get_release_split_report(workspace: WorkspaceDep, release_id: UUID) -> Split
     release is 404 `RELEASE_NOT_FOUND`.
     """
     return SplitReportOut.of(ReleaseService(workspace).split_report(release_id))
+
+
+@router.get("/{release_id}/quality", responses=documented(404, 409))
+def get_release_quality(
+    workspace: WorkspaceDep,
+    exporters: ExportersDep,
+    release_id: UUID,
+    address: OptionalAddressQuery,
+) -> QualityReportOut:
+    """The quality report for this frozen release, and for one export context when named.
+
+    `target` or `format` (at most one, both is 422) makes it a `target` report with the known export
+    loss. It re-reads every blob and never changes the release; its review-state findings read
+    current batch records. An unknown release is 404 `RELEASE_NOT_FOUND`, an unknown format or
+    target 404 `EXPORT_FORMAT_NOT_FOUND` or `EXPORT_TARGET_NOT_FOUND`.
+    Codes and limits are in the quality report guide (`docs/content/quality.md`).
+    """
+    exporter = None
+    target = None
+    if address.target is not None or address.format is not None:
+        exporter, target = _addressed(exporters, address)
+    return QualityReportOut.of(
+        QualityService(workspace).assess_release(release_id, exporter=exporter, target=target)
+    )
 
 
 @router.get("/{release_id}/export-compatibility", responses=documented(404, 409))
