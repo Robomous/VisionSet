@@ -64,9 +64,13 @@ the CLI cannot create or edit annotations. The list, with the reason and the rou
 - **A declared family is not a verified model.** See [inference](inference.md#what-a-connection-can-be-asked-for).
   CI runs the adapters without downloading weights.
 - **Local inference runs in CI only on CPU, with stand-in models and no real forward pass.**
-  `cuda` and `mps` are unverified: device choice and CPU fallback are tested against a stub.
+  `cuda` and `mps` are unverified: device choice and CPU fallback are tested against a stub, and a
+  device the machine lacks falls back to the CPU with a log warning rather than an error.
 - **Browser inference runs one model**, in Chromium, and uses WebGPU only where the browser offers
-  it.
+  it. CI runs its runtime on a generated graph; the real EfficientSAM-Ti specs skip unless the
+  git-ignored model artifacts are built locally.
+- **No CI job runs real model weights or a real hosted endpoint.** The full matrix is in
+  [inference](inference.md#tested-and-not-tested).
 
 ## Platforms
 

@@ -278,7 +278,19 @@ def _authorization_of(connection: InferenceConnection) -> str | None:
             f"connection {connection.name!r} reads its credential from the environment variable "
             f"{name}, which is not set where VisionSet is running; set it there and ask again"
         )
+    if value != value.strip() or any(ord(char) < 32 or ord(char) == 127 for char in value):
+        raise InferenceEndpointUnavailable(
+            f"connection {connection.name!r}: the environment variable {name} holds whitespace "
+            "or a control character at its edges or inside it, which cannot go in a header; "
+            "set it to the bare token and ask again"
+        )
     return f"Bearer {value}"
+
+
+def _scrubbed(text: str, authorization: str | None) -> str:
+    if authorization is None:
+        return text
+    return text.replace(authorization.removeprefix("Bearer "), "[redacted]")
 
 
 def _exchange(
@@ -299,16 +311,18 @@ def _exchange(
             raw = response.read(MAX_RESPONSE_BYTES + 1)
     except error.HTTPError as exc:
         try:
-            detail = exc.read().decode("utf-8", "replace").strip()[:200]
+            detail = exc.read().decode("utf-8", "replace").strip()
         except (http.client.HTTPException, OSError):
             detail = ""
+        # An endpoint may echo the token it refused; the sentence is stored and shown.
+        detail = _scrubbed(detail, authorization)[:200]
         raise InferenceEndpointUnavailable(
             f"endpoint {_shown(url)} answered {exc.code}" + (f": {detail}" if detail else "")
         ) from exc
     except (error.URLError, TimeoutError, OSError, http.client.HTTPException, ValueError) as exc:
         reason = exc.reason if isinstance(exc, error.URLError) else exc
         raise InferenceEndpointUnavailable(
-            f"endpoint {_shown(url)} could not be reached: {reason}"
+            f"endpoint {_shown(url)} could not be reached: {_scrubbed(str(reason), authorization)}"
         ) from exc
     if len(raw) > MAX_RESPONSE_BYTES:
         raise InferenceEndpointUnavailable(

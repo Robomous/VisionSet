@@ -9,7 +9,11 @@ never accepted from one, and the worker never holds more than one at a time.
 ## What the two graphs actually cost
 
 EfficientSAM-Ti is two ONNX graphs of deliberately unequal cost, and the numbers, not the
-architecture diagram, are the argument for everything below. In a headless Chromium running
+architecture diagram, are the argument for everything below. The timings are a one-time measurement
+taken while the decision was made, on one development machine; no committed script or test reproduces
+them, so read them as an order of magnitude, not a benchmark. The tensor size is arithmetic
+(1 x 256 x 64 x 64 float32 elements at 4 bytes), and the six-point limit is asserted by
+`frontend/browser-inference/browser/efficientSam.spec.ts`. In a headless Chromium running
 `onnxruntime-web` on WASM, single-threaded: the first `prepareImage` - model load and encode,
 fused - takes 6,546.8 ms; the first decode takes 135.7 ms; five further refinements each decode
 in roughly 110-112 ms, flat. Model load and encode against a warm decode is a ratio of about 60x.

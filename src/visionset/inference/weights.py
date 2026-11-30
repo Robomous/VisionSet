@@ -74,6 +74,7 @@ from visionset.kernel.domain import (
 )
 from visionset.kernel.errors import (
     InferenceConnectionNotDownloadable,
+    InferenceConnectionNotSetUp,
     LocalInferenceUnavailable,
     ModelNotFound,
     VisionSetError,
@@ -448,6 +449,23 @@ def _model_missing(hub: Any, exc: BaseException) -> bool:
         cls for cls in (getattr(errors, name, None) for name in names) if isinstance(cls, type)
     )
     return bool(missing) and isinstance(exc, missing)
+
+
+def not_cached(
+    connection_name: str, model_ref: str, cause: OSError | None = None
+) -> InferenceConnectionNotSetUp:
+    """What a load that reads only the cache says when the cache cannot serve it.
+
+    The library's own text is dropped: offline by design, its advice to check the
+    internet connection points at the wrong remedy. Only the operating system's
+    ``strerror`` is kept, when there is one, since it names the file problem.
+    """
+    reason = f" ({cause.strerror})" if cause is not None and cause.strerror else ""
+    return InferenceConnectionNotSetUp(
+        f"connection {connection_name!r} cannot load {model_ref}: its files are missing or "
+        f"unreadable in this workspace's weights cache{reason}; "
+        "run its download_weights action again"
+    )
 
 
 def _missing_remedy(model_id: str, revision: str) -> str:

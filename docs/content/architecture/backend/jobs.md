@@ -40,6 +40,36 @@ payload: an export is launched from `POST /releases/{id}/export`, an ingest from
 surface with a token in front of it, and the payloads are internal contracts that
 would become public the day one shipped.
 
+## Pre-label cancellation and restart
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Q as JobQueue (SQLite)
+    participant W as worker process
+    participant P as pre_label loop
+    participant A as annotations (one frame per transaction)
+
+    W->>P: run row 1
+    loop each unannotated frame
+        P->>P: should_stop?
+        P->>A: enter_unreviewed (frame becomes pre_labeled)
+    end
+    C->>Q: request_cancel(row 1)
+    P->>Q: should_stop reads cancel
+    P-->>W: stopped between frames
+    W->>Q: row 1 cancelled
+    Note over A: frames written so far stay,<br/>the rest are untouched
+    Note over W,Q: or the process dies: row 1 stays running
+    Q->>Q: sweep_orphans at next start: row 1 failed,<br/>idempotent so row 2 queued
+    W->>P: run row 2
+    P->>A: only frames still unannotated with no labels
+    P-->>W: succeeded; reviewed frames never touched
+```
+
+Cancel is read between frames, never inside a forward pass, so a frame is either written whole
+or not at all. A restart is a new row, not the old one resumed.
+
 ## Where it sits
 
 `visionset.jobs` may not import `visionset.server`, `visionset.cli`,
