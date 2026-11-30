@@ -209,7 +209,7 @@ class FixtureTest(unittest.TestCase):
                 self.assertRefused("count of tools")
 
     def test_a_version_is_refused(self) -> None:
-        self.append("explore", "\nNeeds VisionSet 0.0.1b4.\n")
+        self.append("explore", "\nNeeds VisionSet 0.0.1b5.\n")
         self.assertRefused("version or dotted number")
 
     def test_an_absolute_path_is_refused(self) -> None:

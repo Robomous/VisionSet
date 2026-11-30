@@ -41,7 +41,7 @@ class VersionTest(unittest.TestCase):
         cases = {
             "0.0.1.dev0": "0.0.1-dev.0",
             "0.0.1a2": "0.0.1-alpha.2",
-            "0.0.1b4": "0.0.1-beta.4",
+            "0.0.1b5": "0.0.1-beta.5",
             "0.0.1rc1": "0.0.1-rc.1",
             "0.0.1": "0.0.1",
             "1.2.3": "1.2.3",
@@ -93,7 +93,7 @@ class MetadataSchemaTest(unittest.TestCase):
     def test_unknown_keys_and_ranges_are_refused(self) -> None:
         mutations: list[Callable[[dict[str, Any]], object]] = [
             lambda data: data.update(version="1.0.0"),
-            lambda data: data.update(compatibility="==0.0.1b4"),
+            lambda data: data.update(compatibility="==0.0.1b5"),
             lambda data: data.update(compatibility="~={VERSION}"),
             lambda data: data.update(name="VisionSet"),
             lambda data: data.pop("license"),
