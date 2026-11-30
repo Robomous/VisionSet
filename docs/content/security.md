@@ -257,15 +257,15 @@ with an owner; S3 findings are tracked.
 
 | Limit | Severity | Owner |
 | --- | --- | --- |
-| The inference endpoint host is unrestricted: an authenticated caller can aim a connection, and its credential, at any host (authenticated SSRF). Follow-up planned | S2 | maintainers |
-| An oversize upload is answered `422`, not `413` | S3 | maintainers |
-| A chunked upload body has no server-side size limit, and Starlette spools a body before the caps apply | S3 | maintainers, reverse proxy |
-| The Open Images CSV reader holds every row in memory | S3 | maintainers |
-| The plugin launcher's `pip install` pins `visionset` only: dependencies are unpinned and no hashes are required | S3 | maintainers, with [#1266](https://github.com/Robomous/VisionSet/issues/1266) |
-| The model digest comes from the hub that serves the file | S3 | maintainers |
-| No CI vulnerability, license or secret scanning (proposed) | S3 | maintainers |
-| Time-of-check to time-of-use gaps remain: a path is resolved and then opened, so a link swapped in between by a local writer is not caught | S3 | maintainers |
-| Uploaded files under `uploads/` are never deleted | S3 | maintainers |
+| The inference endpoint host is unrestricted: an authenticated caller can aim a connection, and its credential, at any host (authenticated SSRF) | S2 | maintainers, [#1331](https://github.com/Robomous/VisionSet/issues/1331) |
+| An oversize upload is answered `422`, not `413` | S3 | maintainers, [#1332](https://github.com/Robomous/VisionSet/issues/1332) |
+| A chunked upload body has no server-side size limit, and Starlette spools a body before the caps apply | S3 | maintainers, reverse proxy, [#1332](https://github.com/Robomous/VisionSet/issues/1332) |
+| The Open Images CSV reader holds every row in memory | S3 | maintainers, [#1335](https://github.com/Robomous/VisionSet/issues/1335) |
+| The plugin launcher's `pip install` pins `visionset` only: dependencies are unpinned and no hashes are required | S3 | maintainers, [#1334](https://github.com/Robomous/VisionSet/issues/1334), with [#1266](https://github.com/Robomous/VisionSet/issues/1266) |
+| The model digest comes from the hub that serves the file | S3 | maintainers, [#1335](https://github.com/Robomous/VisionSet/issues/1335) |
+| No CI vulnerability, license or secret scanning | S3 | maintainers, [#1333](https://github.com/Robomous/VisionSet/issues/1333) |
+| Time-of-check to time-of-use gaps remain: a path is resolved and then opened, so a link swapped in between by a local writer is not caught | S3 | maintainers, [#1335](https://github.com/Robomous/VisionSet/issues/1335) |
+| Uploaded files under `uploads/` are never deleted | S3 | maintainers, [#1335](https://github.com/Robomous/VisionSet/issues/1335) |
 | `VISIONSET_UI_SESSION=always` and non-loopback binds rely on the operator's front door | S3 | operator |
 
 ## Reproducing the checks
