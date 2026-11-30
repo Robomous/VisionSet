@@ -11,6 +11,15 @@ nothing was being distributed. This is the first version that is.
 
 ## [Unreleased]
 
+### Added
+
+- **CI now drives the installed wheel from a directory outside the repository.** `tests/packaging`, which runs in
+  the `wheel` job and on Python 3.11 to 3.15, imports the documented SDK entry points under `python -I`, runs the
+  `visionset` command, and runs the SDK, ingest, HTTP, CLI and MCP examples against the wheel. It also starts
+  `visionset mcp` as a stdio subprocess and checks that stdout carries only JSON-RPC frames, that the delete tools
+  appear only with `--allow-destructive` (or `VISIONSET_MCP_ALLOW_DESTRUCTIVE=1` for the module form), and that
+  `mcp/` or `visionset/` packages planted in the working directory are not imported (#1308). Part of #1318.
+
 ### Fixed
 
 - **Navigation links in the browser app now carry the `/app` base.** The project tabs, the Settings sections and the
