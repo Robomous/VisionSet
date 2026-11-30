@@ -54,7 +54,7 @@ RELEASED_TAGS = (
 )
 
 _PRE_BASELINE = (
-    "its format_version 12 belongs to the numbering the #247 baseline replaced, so "
+    "its format_version 12 belongs to the numbering the 0.0.1b3 baseline replaced, so "
     "migration 13 finds no inference_connection table"
 )
 UNUPGRADABLE: dict[str, str] = {
@@ -283,7 +283,7 @@ def test_a_failed_pre_migration_backup_leaves_the_beta_unmigrated(
     with pytest.raises(BackupDestinationRefused) as refused:
         WorkspaceService.open(root)
     assert "that backup failed, so the workspace was left unchanged" in str(refused.value)
-    assert "is in the way and is not a directory" in str(refused.value)
+    assert "a file is where a directory" in str(refused.value)
     assert _stamp(root) == fixture.format_version
     assert _dump(root) == before
 

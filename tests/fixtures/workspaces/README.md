@@ -35,8 +35,8 @@ Two things were not left to the tag's defaults:
   manifests record name no developer's machine.
 
 The only API difference between the tags was `LabelClass(geometry=...)` in beta.1 and beta.2
-against `geometries=(...)` from beta.3. beta.1 and beta.2 stamp 12 of the numbering the #247
-baseline replaced; beta.3 stamps 18, beta.4 20, beta.5 26.
+against `geometries=(...)` from beta.3. beta.1 and beta.2 stamp 12 of the numbering the generation-1
+baseline replaced before 0.0.1b3; beta.3 stamps 18, beta.4 20, beta.5 26.
 
 Never regenerate a fixture to make a failing test pass: the point of each one is that a
 released build wrote it.
