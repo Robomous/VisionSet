@@ -1,5 +1,7 @@
 # Browser inference is host-injected
 
+Status: **accepted** ([#870](https://github.com/Robomous/VisionSet/issues/870)). Implemented and in force.
+
 [`@visionset/ui-core`](../frontend/ui-core.md) declares a narrow port for running a model in
 the browser and carries it through a React provider. It never selects an implementation, never
 imports one, and works unchanged when no host supplies one.

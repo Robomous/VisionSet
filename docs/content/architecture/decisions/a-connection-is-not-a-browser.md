@@ -1,5 +1,7 @@
 # A connection is not a browser
 
+Status: **accepted** ([#870](https://github.com/Robomous/VisionSet/issues/870)). Implemented and in force.
+
 An [`InferenceConnection`](../backend/inference.md) describes a model **the VisionSet server
 machine can run**. `ConnectionType.LOCAL` means local to that machine, and it never means local
 to a browser. A model that runs in someone's browser is not represented as a connection row, is

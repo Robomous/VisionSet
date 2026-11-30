@@ -1,5 +1,7 @@
 # Asking is not sending
 
+Status: **accepted** ([#870](https://github.com/Robomous/VisionSet/issues/870)). Implemented and in force.
+
 Requesting a suggestion and posting one to a route are separate concerns. The editor owns the
 first and knows nothing about the second, and every answer arrives in one shape regardless of
 what produced it.

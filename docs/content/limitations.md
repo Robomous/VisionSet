@@ -1,0 +1,87 @@
+# Limitations and possible future work
+
+What VisionSet does not do, does only in part, or has not been checked on. The page to read first
+is the [support matrix](support-matrix.md): it rates each labeling task, surface and platform and
+names the evidence behind each rating, and it is the single list of what is supported. This page
+collects the limits that cut across those rows, so that an absence reads as a stated boundary
+and not as an omission.
+
+The ratings in the support matrix are proposals until a maintainer accepts them, and so is
+anything here that restates one. Nothing on this page is a promise.
+
+## Scope
+
+- **One local workspace per server.** A workspace is a SQLite database and a directory of media. A
+  valid token or browser session is the whole workspace, and multi-tenant hosting is not
+  supported. See [security](security.md#authentication-bind-address-and-cors) and
+  [workspaces](workspaces.md).
+- **Two servers on one workspace are unsupported.** See [workspaces](workspaces.md).
+- **VisionSet prepares data for training; it does not train.** A training target names the tasks
+  a trainer knows and the layout it reads. That is a vocabulary, not a capability: an export
+  carries only the geometries its format writes. VisionSet makes no claim about the accuracy of a
+  model trained on an export, and it does not control robots or other hardware.
+
+## Surfaces
+
+The browser, REST, the CLI and MCP differ on purpose where a step is meaningless on one of them:
+there is no video import on the CLI or MCP, no dataset import over REST or in the browser, and
+the CLI cannot create or edit annotations. The list, with the reason and the route around each, is in
+[surfaces](surfaces.md#intended-limits). The quality report has no browser screen.
+
+## Labels
+
+- **No mask tool and no keypoint tool in the browser.** Masks and keypoints arrive through an
+  import, REST, MCP or the SDK. The browser draws keypoints read-only and keeps stored masks as
+  they are. See [annotator](ui/annotator.md).
+- **3D labels on calibrated images are drawn read-only.** They are created through REST, MCP or
+  the SDK, and no format reads or writes them.
+- **3D paths on point-cloud scans are a generic path, not a lane task.** No format reads or writes
+  them; `kitti` reports one dropped.
+- **Panoptic segmentation is rated conditional.** Every category is a thing, there is no
+  `iscrowd`, and no panoptic reader has been run against the output.
+- **Depth is not implemented.** The `depth` task appears in a target's vocabulary only.
+
+## Fidelity of import and export
+
+- **Import-only is not round trip.** `nuscenes` is import-only. `kitti` is written and read, but
+  evidence against real KITTI and nuScenes data is opt-in and does not run in CI, so full
+  fidelity to either dataset is not claimed. See [import](import.md#formats).
+- **Lane formats.** The `tusimple` writer resamples lanes onto fixed rows, and the `openlane-2d`
+  writer's `uv` layout differs from upstream OpenLane's. No lane dataset's own tool (TuSimple, CULane,
+  CurveLanes, BDD100K, OpenLane) has read an export.
+- **Video tracking carries 2D boxes in `mot`.** Mask tracking (MOTS) is not supported, and no
+  CLEAR-MOT or IDF1 figure is claimed for an export.
+- **Every export format that loses something says so before it writes.** Run
+  `visionset export --check`, or call `check_export`, to read what would be dropped or degraded.
+  Writing then needs a deliberate `--allow-lossy` or `allow_lossy`. See
+  [releases](releases.md#exporting).
+- **A format is not an independent check.** A round trip through VisionSet's own importer shows
+  that the two halves agree. The [verification matrix](architecture/backend/formats.md#verification-matrix)
+  records which formats a third-party reader has loaded.
+
+## Models
+
+- **A declared family is not a verified model.** See [inference](inference.md#what-a-connection-can-be-asked-for).
+  CI runs the adapters without downloading weights.
+- **Local inference runs in CI only on CPU, with stand-in models and no real forward pass.**
+  `cuda` and `mps` are unverified: device choice and CPU fallback are tested against a stub.
+- **Browser inference runs one model**, in Chromium, and uses WebGPU only where the browser offers
+  it.
+
+## Platforms
+
+CI runs on Linux and drives Chromium. macOS, Windows, Firefox and Safari are unverified. Python
+3.11 to 3.14 are in the package classifiers, and 3.15 is built and installed by the wheel job
+only. See [platforms and runtimes](support-matrix.md#platforms-and-runtimes).
+
+## Possible future work
+
+Outside the 1.0.0 scope, and not committed to any release:
+
+- ROS 2 and MCAP
+- synchronized multisensor data
+- LeRobot, RLDS and VLA formats
+- dataset embeddings for similarity search and curation
+- advanced 3D segmentation
+
+Each is absent today. Listing one here says only that it is not supported.

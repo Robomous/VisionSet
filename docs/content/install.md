@@ -2,7 +2,10 @@
 
 A VisionSet wheel includes the Python SDK, REST API, CLI, MCP server, and compiled browser app. The
 base install needs Python 3.11 or newer and disk space for the workspace database and stored copies
-of your assets. Use a browser to open the app or import video.
+of your assets. Use a browser to open the app or import video. The package classifiers list
+Python 3.11 to 3.14. Python 3.15 is built and installed by CI's wheel job only. The full test suite runs on
+one interpreter, and the `mlflow` extra does not install on 3.15; see the
+[support matrix](support-matrix.md#platforms-and-runtimes).
 
 ## Install
 
@@ -89,7 +92,7 @@ time a newer VisionSet opens a workspace written by an older one, it checks on a
 that the workspace can be upgraded, backs it up into
 `backups/pre-migration-v<old>-to-v<new>-<time>-<suffix>/`, and then migrates it in place; the older
 VisionSet can no longer open the migrated workspace, but it can open that backup once restored.
-Workspaces written by every published beta, 0.0.1b1 to 0.0.1b5, are tested to upgrade.
+Workspaces written by 0.0.1b1 to 0.0.1b5 are tested to upgrade.
 
 To keep a copy on another disk as well, run `visionset workspace backup DEST` after installing the
 new version and before anything opens the workspace: `workspace backup` does not open or migrate

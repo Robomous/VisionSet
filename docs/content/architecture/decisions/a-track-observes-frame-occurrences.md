@@ -1,6 +1,6 @@
 # A track observes frame occurrences
 
-Status: **proposed** (#364). The direction was approved on 2026-11-26: keep content-addressed
+Status: **accepted** (#364). The direction was approved on 2026-11-26: keep content-addressed
 media, model ordered frame occurrences separately, and give persistent sequence-scoped tracks
 explicit observations. This page settles the details that approval left open. Slice 1, the
 occurrence model, migration and importer writes, slice 2, the track and observation kernel

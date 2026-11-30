@@ -722,8 +722,11 @@ The catalog this build ships, generated from the declarations by
 
 `tasks` is the trainer's whole vocabulary, pose and depth included; `geometries` is what an export
 addressed to the target carries, which is never wider than the format writes and narrower where
-the trainer has no task for a shape. A geometry VisionSet cannot produce - pose, obb, semantic,
-depth - is absence rather than a drop, and is never a row of the compatibility report.
+the trainer has no task for a shape. A trainer task with no geometry behind it on that target is
+absence rather than a drop, and is never a row of the compatibility report: `semantic` and `depth`
+have no geometry on any target, and `obb` is a task of the Ultralytics targets that list no `obb`
+geometry, because VisionSet writes rotated boxes through [`yolo-obb`](#the-rotated-box-formats) and
+`dota`. `mask` has no trainer task but is exportable: `segmentation-png` writes it, so semantic masks leave through that format. Keypoints, and so `pose`, are written by the targets that list `keypoints`.
 
 **A target narrows its format.** `check_export`, `require_export_consent` and `export` each take
 an optional `target`, and a geometry the format writes whole but the target's trainer has no task

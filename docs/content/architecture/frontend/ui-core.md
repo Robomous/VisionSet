@@ -10,7 +10,7 @@ they read data against. Everything except routing and the transport itself.
 flowchart TB
     Screens["screens/ + annotator/\nthe domain surfaces"]
     Patterns["patterns/\nasync states, back link, class fields, data display,\nproject/ — the Overview's project components"]
-    Primitives["primitives/\nButton, Dialog, Select, Table, Tabs, Badge…"]
+    Primitives["@robomous/ui-core\nthe design system: Button, Dialog, Select, Table, Tabs, Badge…"]
     Data["data/\nport, VisionSetDataProvider, check, refusals"]
     Generated["generated/\napi.ts + checks.ts — from openapi.json"]
     Tokens["styles.css + tokens.ts\nthe @theme block"]
@@ -202,34 +202,21 @@ may forget - and the ones that forgot would be the ones that broke. That the
 `tests/scripts/checks_wiring.test.mjs`, because a type predicate is assignable
 whenever its asserted type is and `tsc` cannot see the mismatch.
 
-## The design system is a shadcn preset
+## The design system is a dependency
 
-`styles.css` is the shadcn preset `b2iH` (style `nova` on the Radix base, base
-colour `neutral`, chart palette `neutral`, icons `lucide`, Geist throughout with
-the heading face inheriting the body's, radius `medium`, menu
-`inverted`/`subtle`, pointer cursor on pressable controls) - the CLI's own
-generated output, transcribed verbatim, plus three VisionSet extension roles
-(`stage`, `brand`, `origin-*`) added through shadcn's own
-extension convention. `components.json` (`style: "radix-nova"`,
-`iconLibrary: "lucide"`, `menuColor: "inverted"`, `menuAccent: "subtle"`) holds
-the preset properties shadcn's own tools read - the fields its config schema
-defines, and no others. The schema is strict, so the properties it has no field
-for - the radius, the fonts, the chart palette, every colour - are values
-carried by `styles.css` instead; see [`DESIGN.md`](../../../../DESIGN.md)'s
-Source of Truth for the three layers. `tokens.ts` is the TypeScript mirror for a caller that
-cannot read CSS. Both themes - light and dark - are declared in full from the
-preset, so `bg-primary` in a component here and `bg-primary` in a screen mean
-the same colour by construction. There is no `tailwind.config.js` in this
-repository and there must not be one - the tokens would acquire a second home.
+The primitives, the foundation tokens and the shadcn preset live in
+[Robomous/ui-core](https://github.com/Robomous/ui-core), consumed as `@robomous/ui-core`, which
+this package re-exports whole. [`DESIGN.md`](../../../../DESIGN.md) says what stays here: the
+three extension roles `stage`, `origin-custom` and `progress` in `styles.css`, mirrored by
+`tokens.ts`, and the interaction patterns VisionSet's screens share. There is no
+`tailwind.config.js` in this repository and there must not be one - the tokens would acquire a
+second home.
 
-Four gates hold this: `tokens.test.ts` asserts `styles.css` and `tokens.ts`
-agree, declaration for declaration, and that no retired token has returned;
-`tests/scripts/design_tokens.test.mjs` scans every tracked frontend file for a
-raw colour in a class string, refuses a second `tailwind.config.js`, confines
-`brand` to its two identity sites, and holds `components.json` to the
-schema-supported field set; `tests/scripts/shadcn_canonical.test.mjs` holds
-every primitive to its CLI snapshot; `tests/scripts/docs_links.test.mjs`
-keeps [`DESIGN.md`](../../../../DESIGN.md)'s own cross-references honest.
+Three gates hold this: `tokens.test.ts` asserts `styles.css` and `tokens.ts` agree, declaration
+for declaration; `tests/scripts/design_tokens.test.mjs` scans every tracked frontend file for a
+raw colour in a class string, refuses a second `tailwind.config.js` and confines `brand` to its
+identity sites; and `tests/scripts/docs_links.test.mjs` keeps `DESIGN.md`'s own cross-references
+honest.
 
 ## Libraries
 
@@ -238,10 +225,10 @@ visual-design rule. The current choices:
 
 | Concern | Choice |
 | --- | --- |
-| UI primitives | Radix (+ shadcn-style composition with `cva` and `cn`) - the open-code shadcn maintenance model is the direction: a primitive is VisionSet-owned source in `frontend/ui-core/src/primitives/`, edited directly, not a package dependency upgraded blindly — each file there is the shadcn CLI's own output (snapshot in `shadcn/`), edited only by adding lines. The dependency is the `radix-ui` umbrella package, not the scoped `@radix-ui/react-*` packages it replaces |
+| UI primitives | Radix (with `cva` and `cn`, in the shadcn composition style), supplied by `@robomous/ui-core`; VisionSet owns no primitive source of its own |
 | Icons | `lucide-react`, and nothing else: the primitives, the screens and the annotation workspace all draw from it, and no package declares a second icon library |
-| Styling | Tailwind v4, CSS-first `@theme`, on the shadcn preset `b2iH` - no `tailwind.config.js`, ever |
-| Toasts | sonner, themed by a framework adapter in `sonner.tsx` (marked `SHADCN FRAMEWORK ADAPTER`) that reads VisionSet's one theme source — `.dark` on `<html>` — instead of shadcn's canonical `next-themes` hook, which has no provider to read here |
+| Styling | Tailwind v4, CSS-first `@theme`, on the shadcn preset carried by `@robomous/ui-core` - no `tailwind.config.js`, ever |
+| Toasts | sonner, themed by `@robomous/ui-core` |
 | Component tests | vitest + jsdom + @testing-library/react |
 | Server state | TanStack Query v5 |
 
