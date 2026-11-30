@@ -23,6 +23,11 @@ without one.
   workspace's `format_version`, `created_at` and every file; it is written last, and the
   directory is renamed into place after it. A directory without a manifest was never a finished
   backup.
+- **A backup is never opened as a workspace.** `open` and `init` refuse a directory holding a
+  manifest, and the upward search for a workspace stops at one, because opening would change its
+  database and break the manifest.
+- **Nothing is skipped silently.** A symbolic link under `blobs/` or `exports/` refuses the backup,
+  and so does a blob that does not match its name.
 - **Only workspace content is in it.** `uploads/`, `models/`, `.ui-session`, `backups/` and the
   temporaries a killed writer leaves are not.
 - **A backup and a restore write only into a fresh directory.** Neither merges into, nor
@@ -30,7 +35,8 @@ without one.
 - **A restore is verified before it writes.** Any mismatch refuses it, and a backup from a later
   VisionSet is refused. An older one is restored as it is and migrates on its next open.
 - **`open` backs up before it migrates, and does not migrate without the backup.** The backup goes
-  into `backups/pre-migration-v<old>-to-v<new>-<UTC time>/` with blobs hard-linked, and is never
+  into `backups/pre-migration-v<old>-to-v<new>-<UTC time>-<suffix>/` with blobs and published
+  exports hard-linked, and is never
   deleted automatically.
 
 ## What this forbids
@@ -48,5 +54,5 @@ without one.
 There is no downgrade path, so an in-place migration is one-way: the only way back is a copy of the
 file from before it. A copy that can be checked without the tool that wrote it is one a user can
 trust when that tool is the thing that broke. Hard links keep the pre-migration backup cheap,
-because blobs are immutable and are most of a workspace; they also mean that backup lives and dies
+because blobs and published exports are never rewritten in place and are most of a workspace; they also mean that backup lives and dies
 with the disk, which is what `visionset workspace backup` to another disk is for.

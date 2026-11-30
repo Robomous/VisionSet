@@ -37,12 +37,13 @@ nothing was being distributed. This is the first version that is.
   server), every blob, the `exports/` tree, and `backup-manifest.json` naming each file's size and SHA-256.
   `uploads/`, `models/`, `.ui-session`, `backups/` and writer temporaries are left out. CLI `workspace backup DEST`,
   `workspace verify [PATH]` and `workspace restore BACKUP DEST`; MCP `backup_workspace`, `verify_workspace` and
-  `restore_workspace`; SDK `BackupService`. No REST route: it is a host-level operation. `verify` re-hashes a backup
+  `restore_workspace`; SDK `WorkspaceService.backups()`. No REST route: it is a host-level operation. `verify` re-hashes a backup
   against its manifest, or a workspace's blobs and database, without migrating or writing, and reports damage rather
   than refusing; the CLI exits 1 when anything does not match. `restore` verifies first and writes only into a fresh
   directory, so it never overwrites a workspace, and refuses a backup from a later VisionSet. Opening a workspace
-  stamped at an older generation now backs it up into `backups/pre-migration-v<old>-to-v<new>-<UTC time>/` first,
-  with blobs hard-linked where the file system allows, and refuses to migrate when that backup cannot be written.
+  stamped at an older generation now backs it up into `backups/pre-migration-v<old>-to-v<new>-<UTC time>-<suffix>/` first,
+  with blobs and exports hard-linked where the file system allows, and refuses to migrate when that backup fails. A
+  backup directory is never opened as a workspace.
   Those backups are never deleted automatically. New codes `BACKUP_DESTINATION_REFUSED`, `BACKUP_VERIFICATION_FAILED`
   and `RESTORE_DESTINATION_REFUSED` (#1319).
 - **A release's split report says what the cut came to.** `ReleaseService.split_report` (REST `GET
