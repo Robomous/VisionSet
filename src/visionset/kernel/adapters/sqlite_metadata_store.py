@@ -246,6 +246,16 @@ def _stored_format_version(connection: Connection) -> int | None:
     return connection.execute(select(MetaRow.format_version)).scalar_one_or_none()
 
 
+def _refuse_if_too_new(stored: int | None) -> None:
+    if stored is not None and stored > FORMAT_VERSION:
+        raise WorkspaceFormatTooNew(
+            f"workspace format_version {stored} is newer than this VisionSet "
+            f"understands (max {FORMAT_VERSION}); it was written either by a "
+            f"later VisionSet, which opening it needs, or by one whose "
+            f"generations were numbered differently, which no build will open"
+        )
+
+
 def _stamp(connection: Connection, version: int) -> None:
     connection.execute(delete(MetaRow))
     connection.execute(insert(MetaRow).values(id=1, format_version=version))
@@ -1023,6 +1033,10 @@ class SqliteMetadataStore:
         open and turns that into ``WorkspaceSchemaMismatch`` here, rather than
         an opaque 500 out of whichever route reaches the column first.
 
+        The stamp is read, and a too-new file refused, **before** the journal mode
+        is touched: reading changes nothing, while switching to WAL rewrites the
+        header, and a refusal must leave the file as it found it.
+
         Journal mode is set here rather than on every connection, and the reason
         is an invariant one file up: ``WorkspaceService.open`` creates nothing
         when it refuses. Switching a database to WAL *writes its header* — an
@@ -1035,16 +1049,12 @@ class SqliteMetadataStore:
         migration transaction: SQLite refuses to change journal mode inside one.
         """
         with _readable(self._db_path), self._engine.connect() as connection:
+            _refuse_if_too_new(_stored_format_version(connection))
+        with _readable(self._db_path), self._engine.connect() as connection:
             connection.exec_driver_sql("PRAGMA journal_mode = WAL")
         with _readable(self._db_path), self._engine.begin() as connection:
             stored = _stored_format_version(connection)
-            if stored is not None and stored > FORMAT_VERSION:
-                raise WorkspaceFormatTooNew(
-                    f"workspace format_version {stored} is newer than this VisionSet "
-                    f"understands (max {FORMAT_VERSION}); it was written either by a "
-                    f"later VisionSet, which opening it needs, or by one whose "
-                    f"generations were numbered differently, which no build will open"
-                )
+            _refuse_if_too_new(stored)
             pending = [mig for mig in MIGRATIONS if stored is None or mig.version > stored]
             if pending:
                 # pysqlite opens a transaction only before DML, so DDL would run in

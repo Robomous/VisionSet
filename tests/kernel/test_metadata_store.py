@@ -7,6 +7,7 @@ in the blob store, which this file has no business owning — its `manifest_hash
 here names nothing, deliberately.
 """
 
+import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -957,3 +958,25 @@ def test_deleting_a_parent_cascades_to_its_children(tmp_path: Path) -> None:
         assert uow.batches.list(project_id) == []
         assert uow.datasets.list(project_id) == []
     store.close()
+
+
+def test_refusing_a_workspace_from_the_future_leaves_the_file_untouched(tmp_path: Path) -> None:
+    db_path = tmp_path / "visionset.db"
+    raw = sqlite3.connect(db_path)
+    raw.execute("PRAGMA journal_mode = DELETE")
+    raw.execute("create table _visionset_meta (id integer primary key, format_version integer)")
+    raw.execute("insert into _visionset_meta values (1, 99)")
+    raw.commit()
+    raw.close()
+    before = db_path.read_bytes()
+
+    store = SqliteMetadataStore(db_path)
+    with pytest.raises(WorkspaceFormatTooNew, match="99"):
+        store.initialize()
+    store.close()
+
+    assert db_path.read_bytes() == before
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["visionset.db"]
+    raw = sqlite3.connect(db_path)
+    assert raw.execute("PRAGMA journal_mode").fetchone() == ("delete",)
+    raw.close()
