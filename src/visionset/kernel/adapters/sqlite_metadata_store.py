@@ -16,6 +16,7 @@ place rather than a habit spread across several.
 
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import datetime
@@ -44,11 +45,20 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.engine import URL, CursorResult
 from sqlalchemy.exc import DatabaseError, IntegrityError, NoSuchTableError, OperationalError
 from sqlalchemy.orm import Session
+from sqlalchemy.pool import StaticPool
 
 from visionset.kernel.adapters import _mappers as m
 from visionset.kernel.adapters import _tables as t
 from visionset.kernel.adapters._tables import META_TABLE, Base, MetaRow
-from visionset.kernel.adapters.migrations import FORMAT_VERSION, MIGRATIONS, Migration
+from visionset.kernel.adapters.migrations import (
+    BASELINE_VERSION,
+    FORMAT_VERSION,
+    MIGRATIONS,
+    Migration,
+    convert_pre_baseline,
+    is_pre_baseline,
+    verify_pre_baseline_conversion,
+)
 from visionset.kernel.adapters.storage_faults import disk_full, not_writable
 from visionset.kernel.domain import (
     AnnotationJobState,
@@ -281,11 +291,6 @@ def _refuse_if_too_new(stored: int | None) -> None:
         )
 
 
-#: The highest stamp of the numbering that the generation-1 baseline replaced before
-#: 0.0.1b3. 0.0.1b1 and 0.0.1b2 wrote 12 of it, which this build reads as its own 12.
-_LAST_PRE_BASELINE_GENERATION: Final = 14
-
-
 def _run(migration: Migration, connection: Connection, stored: int | None, db_path: Path) -> None:
     """Run one migration, refusing a file whose tables are not the ones its stamp implies.
 
@@ -301,21 +306,44 @@ def _run(migration: Migration, connection: Connection, stored: int | None, db_pa
             missing = str(exc.orig)
         else:
             raise
-        earlier = (
-            " A workspace written by VisionSet 0.0.1b1 or 0.0.1b2 fails this way: their "
-            "format_version 12 belongs to a numbering of the schema this build does not "
-            "continue, and no build upgrades it."
-            if stored is not None and stored <= _LAST_PRE_BASELINE_GENERATION
-            else ""
-        )
         raise WorkspaceSchemaMismatch(
             f"{db_path} is stamped at format_version {stored}, but migration "
             f"{migration.version} ({migration.name}) failed on it ({missing}), so it was "
             f"written by a build that numbered its schema differently. Nothing was "
             f"migrated: it still holds format_version {stored} and its data as they "
-            f"were.{earlier} Keep using the VisionSet that wrote it, or create a new "
-            f"workspace and import the data again"
+            f"were. Keep using the VisionSet that wrote it, or create a new workspace "
+            f"and import the data again"
         ) from exc
+
+
+def _upgrade(connection: Connection, db_path: Path) -> None:
+    """Migrate the file behind ``connection`` and stamp it, in one transaction."""
+    stored = _stored_format_version(connection)
+    _refuse_if_too_new(stored)
+    converting = is_pre_baseline(connection, stored)
+    reached = BASELINE_VERSION if converting else stored
+    pending = [mig for mig in MIGRATIONS if reached is None or mig.version > reached]
+    if not pending:
+        return
+    # pysqlite opens a transaction only before DML, so DDL would run in
+    # autocommit and a failed migration could not roll its schema back.
+    connection.exec_driver_sql("BEGIN")
+    before = convert_pre_baseline(connection) if converting else None
+    for migration in pending:
+        _run(migration, connection, stored, db_path)
+    if before is not None:
+        verify_pre_baseline_conversion(connection, before)
+    _stamp(connection, FORMAT_VERSION)
+
+
+def _refuse_a_gap(connection: Connection, db_path: Path) -> None:
+    gap = _first_gap(connection)
+    if gap is not None:
+        raise WorkspaceSchemaMismatch(
+            f"{db_path} is stamped at format_version {FORMAT_VERSION}, which this "
+            f"VisionSet understands, but {gap}. It was written by a different build. "
+            f"Recreate the workspace, or use the build that wrote it"
+        )
 
 
 def _stamp(connection: Connection, version: int) -> None:
@@ -1117,28 +1145,34 @@ class SqliteMetadataStore:
         with _readable(self._db_path), self._engine.connect() as connection:
             connection.exec_driver_sql("PRAGMA journal_mode = WAL")
         with _readable(self._db_path), self._engine.begin() as connection:
-            stored = _stored_format_version(connection)
-            _refuse_if_too_new(stored)
-            pending = [mig for mig in MIGRATIONS if stored is None or mig.version > stored]
-            if pending:
-                # pysqlite opens a transaction only before DML, so DDL would run in
-                # autocommit and a failed migration could not roll its schema back.
-                connection.exec_driver_sql("BEGIN")
-            for migration in pending:
-                _run(migration, connection, stored, self._db_path)
-            if pending:
-                _stamp(connection, FORMAT_VERSION)
+            _upgrade(connection, self._db_path)
         # Its own connection, after the migrations have committed: a gap found
         # here raises, and inside that block the raise would roll back the very
         # schema a fresh file had just been given.
         with _readable(self._db_path), self._engine.connect() as connection:
-            gap = _first_gap(connection)
-        if gap is not None:
-            raise WorkspaceSchemaMismatch(
-                f"{self._db_path} is stamped at format_version {FORMAT_VERSION}, which this "
-                f"VisionSet understands, but {gap}. It was written by a different build. "
-                f"Recreate the workspace, or use the build that wrote it"
-            )
+            _refuse_a_gap(connection, self._db_path)
+
+    def check_upgrade(self) -> None:
+        """Raise what :meth:`initialize` would raise for this file, writing nothing.
+
+        The migration runs against an in-memory copy of the database, which is
+        then thrown away.
+        """
+        memory = sqlite3.connect(":memory:")
+        try:
+            with _readable(self._db_path), self._engine.connect() as connection:
+                cast(sqlite3.Connection, connection.connection.dbapi_connection).backup(memory)
+            memory.execute("PRAGMA foreign_keys = ON")
+            engine = create_engine("sqlite://", creator=lambda: memory, poolclass=StaticPool)
+            try:
+                with _readable(self._db_path), engine.begin() as connection:
+                    _upgrade(connection, self._db_path)
+                with _readable(self._db_path), engine.connect() as connection:
+                    _refuse_a_gap(connection, self._db_path)
+            finally:
+                engine.dispose()
+        finally:
+            memory.close()
 
     @contextmanager
     def unit_of_work(self) -> Iterator[UnitOfWork]:

@@ -1,16 +1,15 @@
 """The upgrade matrix: a workspace each published beta wrote, opened by this build.
 
 The fixtures were written by each tag's own code (``tests/fixtures/workspaces/README.md``);
-this module only reads them. A beta this build cannot upgrade is named in
-``UNUPGRADABLE`` with the reason, and is still tested — for a refusal that says what to do
-and leaves the workspace and its pre-migration backup intact.
+this module only reads them. beta.1 and beta.2 stamp 12 of the numbering 0.0.1b3 replaced
+and are converted on the way; ``tests/kernel/test_pre_baseline_conversion.py`` holds the
+converter's own tests.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
-import os
 import sqlite3
 from collections.abc import Callable
 from pathlib import Path
@@ -53,23 +52,9 @@ RELEASED_TAGS = (
     "v0.0.1-beta.5",
 )
 
-_PRE_BASELINE = (
-    "its format_version 12 belongs to the numbering the 0.0.1b3 baseline replaced, so "
-    "migration 13 finds no inference_connection table"
-)
-UNUPGRADABLE: dict[str, str] = {
-    "v0.0.1-beta.1": _PRE_BASELINE,
-    "v0.0.1-beta.2": _PRE_BASELINE,
-}
-"""Betas whose workspaces no build upgrades, and why. Open decision, not a policy."""
-
 FIXTURES = {fixture.tag: fixture for fixture in released_workspaces()}
-UPGRADABLE = [
-    pytest.param(FIXTURES[tag], id=tag) for tag in RELEASED_TAGS if tag not in UNUPGRADABLE
-]
-BEHIND = [param for param in UPGRADABLE if param.values[0].format_version < FORMAT_VERSION]
-REFUSED = [pytest.param(FIXTURES[tag], id=tag) for tag in UNUPGRADABLE]
 EVERY = [pytest.param(FIXTURES[tag], id=tag) for tag in RELEASED_TAGS]
+BEHIND = [param for param in EVERY if param.values[0].format_version < FORMAT_VERSION]
 
 
 @pytest.fixture(autouse=True)
@@ -189,7 +174,7 @@ def test_a_fixture_is_stamped_as_its_beta_wrote_it(
 # --- a beta this build upgrades ------------------------------------------------------
 
 
-@pytest.mark.parametrize("fixture", UPGRADABLE)
+@pytest.mark.parametrize("fixture", EVERY)
 def test_a_beta_workspace_opens_current_with_its_data_intact(
     fixture: ReleasedWorkspace, materialize: Materialize
 ) -> None:
@@ -206,7 +191,7 @@ def test_a_beta_workspace_opens_current_with_its_data_intact(
     assert report.ok, report
 
 
-@pytest.mark.parametrize("fixture", UPGRADABLE)
+@pytest.mark.parametrize("fixture", EVERY)
 def test_a_pre_migration_backup_is_taken_exactly_when_the_beta_is_behind(
     fixture: ReleasedWorkspace, materialize: Materialize
 ) -> None:
@@ -245,7 +230,7 @@ def test_the_pre_migration_backup_restores_the_beta_workspace(
     assert len(_backups(restored)) == 1
 
 
-@pytest.mark.parametrize("fixture", UPGRADABLE)
+@pytest.mark.parametrize("fixture", EVERY)
 def test_an_upgraded_beta_takes_new_writes_and_reopens_without_another_backup(
     fixture: ReleasedWorkspace, materialize: Materialize, tmp_path: Path
 ) -> None:
@@ -309,49 +294,40 @@ def test_a_workspace_stamped_ahead_is_refused_unchanged_and_unbacked_up(
     assert not (root / BACKUPS_DIRNAME).exists()
 
 
-# --- a beta this build does not upgrade -------------------------------------------------
+# --- a workspace this build cannot upgrade ------------------------------------------------
 
 
-@pytest.mark.parametrize("fixture", REFUSED)
-def test_an_unupgradable_beta_is_refused_with_what_to_do_and_left_as_it_was(
-    fixture: ReleasedWorkspace, materialize: Materialize, tmp_path: Path
-) -> None:
-    root = materialize(fixture)
-    before = _dump(root)
-    blobs = _blob_hashes(root)
-
-    with pytest.raises(WorkspaceSchemaMismatch) as refused:
-        WorkspaceService.open(root)
-    message = str(refused.value)
-    assert f"stamped at format_version {fixture.format_version}" in message
-    assert "migration 13 (credential_env)" in message
-    assert "0.0.1b1 or 0.0.1b2" in message
-    assert "create a new workspace" in message
-    assert _stamp(root) == fixture.format_version
-    assert _dump(root) == before
-    assert _blob_hashes(root) == blobs
-
-    (taken,) = _backups(root)
-    report = WorkspaceService.backups().verify(taken)
-    assert report.ok, report
-    restored = tmp_path / "restored"
-    WorkspaceService.backups().restore(taken, restored)
-    assert _dump(restored) == before
-
-
-def test_a_missing_table_a_raw_statement_names_is_a_schema_mismatch(
-    materialize: Materialize,
-) -> None:
-    root = materialize(FIXTURES["v0.0.1-beta.3"])
+def _drop(root: Path, statement: str) -> None:
     connection = sqlite3.connect(root / "visionset.db")
     with connection:
-        connection.execute("DROP TABLE ingest_job")
+        connection.execute(statement)
     connection.close()
 
-    with pytest.raises(WorkspaceSchemaMismatch, match="no such table: ingest_job") as refused:
-        WorkspaceService.open(root)
-    assert "0.0.1b1" not in str(refused.value)
-    assert _stamp(root) == 18
+
+@pytest.mark.parametrize(
+    ("tag", "statement", "named"),
+    [
+        pytest.param("v0.0.1-beta.1", "DROP TABLE token", "missing table token", id="pre-baseline"),
+        pytest.param(
+            "v0.0.1-beta.3", "DROP TABLE ingest_job", "no such table: ingest_job", id="baseline"
+        ),
+    ],
+)
+def test_a_workspace_that_cannot_be_upgraded_is_refused_before_any_backup(
+    materialize: Materialize, tag: str, statement: str, named: str
+) -> None:
+    fixture = FIXTURES[tag]
+    root = materialize(fixture)
+    _drop(root, statement)
+    before = _dump(root)
+
+    for _ in range(2):
+        with pytest.raises(WorkspaceSchemaMismatch, match=named) as refused:
+            WorkspaceService.open(root)
+        assert "Nothing was" in str(refused.value)
+    assert not (root / BACKUPS_DIRNAME).exists()
+    assert _stamp(root) == fixture.format_version
+    assert _dump(root) == before
 
 
 # --- through the CLI --------------------------------------------------------------------
@@ -375,11 +351,12 @@ def test_the_cli_upgrades_a_beta_and_verifies_its_pre_migration_backup(
     assert document["format_version"] == fixture.format_version
 
 
-def test_the_cli_names_the_refusal_of_an_unupgradable_beta(materialize: Materialize) -> None:
+def test_the_cli_names_the_refusal_of_a_damaged_beta(materialize: Materialize) -> None:
     root = materialize(FIXTURES["v0.0.1-beta.1"])
+    _drop(root, "DROP TABLE token")
     result = run(root, "project", "list", "--json")
     assert result.exit_code == 1
     error = json.loads(result.stdout)["error"]
     assert error["code"] == "WORKSPACE_SCHEMA_MISMATCH"
-    assert "0.0.1b1 or 0.0.1b2" in error["message"]
-    assert os.path.exists(root / "visionset.db")
+    assert "0.0.1b1 and 0.0.1b2" in error["message"]
+    assert not (root / BACKUPS_DIRNAME).exists()

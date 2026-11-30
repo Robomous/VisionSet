@@ -733,6 +733,14 @@ class MetadataStore(Protocol):
         """
         ...
 
+    def check_upgrade(self) -> None:
+        """Raise what ``initialize`` would raise for this store, changing nothing.
+
+        Lets a caller refuse a file it cannot upgrade before writing anything
+        else on its behalf, such as a pre-migration backup.
+        """
+        ...
+
     def unit_of_work(self) -> AbstractContextManager[UnitOfWork]:
         """Open a transaction; commit on clean exit, roll back on any exception."""
         ...
