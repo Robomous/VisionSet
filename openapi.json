@@ -21580,7 +21580,7 @@
     },
     "/releases/{release_id}/quality": {
       "get": {
-        "description": "The quality report for this frozen release, and for one export context when named.\n\n`target` or `format` (at most one, both is 422) makes it a `target` report with the known export\nloss. It re-reads every blob and never changes the release; its review-state findings read\ncurrent batch records. An unknown release is 404 `RELEASE_NOT_FOUND`, an unknown format or\ntarget 404 `EXPORT_FORMAT_NOT_FOUND` or `EXPORT_TARGET_NOT_FOUND`. Codes and limits are in the quality report guide (`docs/content/quality.md`).",
+        "description": "The quality report for this frozen release, and for one export context when named.\n\n`target` or `format` (at most one, both is 422) makes it a `target` report with the known export\nloss. It re-reads every blob and never changes the release; its review-state findings read\ncurrent batch records. An unknown release is 404 `RELEASE_NOT_FOUND`, an unknown format or\ntarget 404 `EXPORT_FORMAT_NOT_FOUND` or `EXPORT_TARGET_NOT_FOUND`.\nCodes and limits are in the quality report guide (`docs/content/quality.md`).",
         "operationId": "get_release_quality",
         "parameters": [
           {

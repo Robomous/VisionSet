@@ -365,7 +365,8 @@ def get_release_quality(
     `target` or `format` (at most one, both is 422) makes it a `target` report with the known export
     loss. It re-reads every blob and never changes the release; its review-state findings read
     current batch records. An unknown release is 404 `RELEASE_NOT_FOUND`, an unknown format or
-    target 404 `EXPORT_FORMAT_NOT_FOUND` or `EXPORT_TARGET_NOT_FOUND`. Codes and limits are in the quality report guide (`docs/content/quality.md`).
+    target 404 `EXPORT_FORMAT_NOT_FOUND` or `EXPORT_TARGET_NOT_FOUND`.
+    Codes and limits are in the quality report guide (`docs/content/quality.md`).
     """
     exporter = None
     target = None
