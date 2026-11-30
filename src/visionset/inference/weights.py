@@ -62,6 +62,7 @@ from uuid import UUID
 
 from visionset.inference._extra import imported
 from visionset.inference.cache import BoundedCache
+from visionset.inference.digests import listed_digests, record_digests
 from visionset.inference.families import family_of
 from visionset.inference.registry import recorded, registered, serving
 from visionset.inference.stub_provider import STUB_FAMILY, STUB_MODEL_ID
@@ -505,6 +506,9 @@ def download(
     part-way resumes from what it had. So a re-run repairs a snapshot that is
     incomplete and cannot detect one that is complete but damaged.
 
+    A completed download also records the per-file digests the hub publishes for
+    that commit, once, so ``check_integrity`` can compare against them offline.
+
     ``on_bytes`` is called with how many bytes of this repository are on the disk,
     about once a second, from a thread that lives exactly as long as the transfer
     — see :func:`_watching_bytes` for why the progress is measured rather than
@@ -527,7 +531,7 @@ def download(
     _logger.info("fetching %s at %s into %s", connection.model_id, connection.model_revision, into)
     try:
         with _watching_bytes(connection.model_id, cache_dir=into, on_bytes=on_bytes):
-            return Path(
+            snapshot = Path(
                 hub.snapshot_download(
                     repo_id=connection.model_id,
                     revision=connection.model_revision,
@@ -555,6 +559,31 @@ def download(
         raise LocalInferenceUnavailable(
             f"could not fetch {connection.model_id} at {connection.model_revision}: {exc}"
         ) from exc
+    _record_published_digests(hub, connection, into=into)
+    return snapshot
+
+
+def _record_published_digests(hub: Any, connection: InferenceConnection, *, into: Path) -> None:
+    """Keep what the hub publishes for this commit, for ``check_integrity`` to compare against.
+
+    A failure here does not undo a download that worked; the check then falls back to
+    the hub's live listing (see ``visionset.inference.digests``).
+    """
+    try:
+        info = hub.model_info(
+            connection.model_id, revision=connection.model_revision, files_metadata=True
+        )
+        commit = str(getattr(info, "sha", None) or connection.model_revision)
+        digests = listed_digests(info, connection.model_id, connection.model_revision)
+        if record_digests(into, connection.model_id, commit, digests) is None:
+            _logger.info("no digest record for %s at %r", connection.model_id, commit)
+    except Exception as exc:  # noqa: BLE001 — a courtesy record, never a reason to fail
+        _logger.warning(
+            "could not record the published digests of %s at %s: %s",
+            connection.model_id,
+            connection.model_revision,
+            exc,
+        )
 
 
 @contextmanager

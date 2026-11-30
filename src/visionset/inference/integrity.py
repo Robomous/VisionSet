@@ -71,9 +71,15 @@ at which a reader finds a third.
 before the first unlink, so a run that dies while hashing leaves the connection
 ``ready`` and the cache exactly as it found it.
 
+## Where the expected digests come from
+
+From the record the download wrote (``visionset.inference.digests``), so a check
+reads no network and compares against what was published when the files arrived.
+A snapshot with no usable record falls back to the hub's live listing.
+
 ## What is not a verdict
 
-A metadata fetch needs the network, and a network that is not there is not
+On the fallback, a metadata fetch needs the network, and a network that is not there is not
 evidence about the files. So a failed lookup raises before anything is read, and
 raises the same way a missing extra does: no purge, no state change, and a
 sentence naming what happened and what to do. Answering "damaged" because a
@@ -88,12 +94,17 @@ import logging
 import os
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from enum import StrEnum
 from pathlib import Path
 from typing import Any, Final
 from uuid import UUID
 
 from visionset.inference._extra import imported
+from visionset.inference.digests import (
+    Digest,
+    PublishedDigest,
+    listed_digests,
+    recorded_digests,
+)
 from visionset.inference.weights import cache_root
 from visionset.kernel.domain import InferenceConnection
 from visionset.kernel.errors import LocalInferenceUnavailable, WeightsDamaged
@@ -108,41 +119,6 @@ A megabyte, because the files at the large end of this are measured in
 gigabytes and reading one into memory to hash it would make the check's cost a
 function of the model rather than of the disk.
 """
-
-
-class Digest(StrEnum):
-    """Which of the hub's two published digest kinds a file is checked against.
-
-    A closed vocabulary rather than a string, for ``Precision``'s reason: the
-    set is small, this module is what decides which member applies to a file,
-    and a third kind arriving would be a deliberate change here rather than a
-    value that flowed in and was ignored.
-    """
-
-    SHA256 = "sha256"
-    """A plain SHA-256 over the file's contents. What LFS-tracked files carry."""
-
-    GIT_OID = "git_oid"
-    """SHA-1 over ``b"blob <len>\\0"`` and then the contents — a git object id.
-
-    The digest git itself would compute, which is why small files carry it: they
-    are stored as ordinary git objects rather than through LFS, so the object id
-    is the only digest the hub has for them.
-    """
-
-
-@dataclass(frozen=True, slots=True)
-class PublishedDigest:
-    """What the hub says one file of a pinned revision should hash to."""
-
-    path: str
-    """The file's name relative to the repository root, as the hub spells it."""
-
-    digest: Digest
-    """Which kind :attr:`value` is — see :class:`Digest`."""
-
-    value: str
-    """The digest itself, lowercase hexadecimal."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -199,9 +175,10 @@ def check_integrity(
         InferenceConnectionNotFound: no such connection in this workspace.
         InferenceConnectionNotCheckable: it has no weights of its own, or they
             are not here yet.
-        LocalInferenceUnavailable: the optional runtime is not installed, or the
-            hub's metadata could not be read — neither of which is evidence
-            about the files, so neither purges or changes any state.
+        LocalInferenceUnavailable: the optional runtime is not installed, or
+            there is no local record and the hub's metadata could not be read —
+            neither of which is evidence about the files, so neither purges or
+            changes any state.
         WeightsDamaged: at least one file did not match. The connection is
             ``not_set_up`` and the offending blobs are gone by the time this is
             raised; the message names the files.
@@ -209,18 +186,26 @@ def check_integrity(
     connections = InferenceConnectionService(workspace)
     connection = connections.require_checkable(connection_id)
     say = on_progress or (lambda _: None)
+    cache = cache_root(workspace.root)
 
-    say(f"reading what the hub publishes for {connection.model_id}")
-    published = published_digests(connection.model_id, connection.model_revision)
-    commit = resolved_commit(connection.model_id, connection.model_revision)
+    record = recorded_digests(cache, connection.model_id, connection.model_revision)
+    published: tuple[PublishedDigest, ...]
+    if record is not None:
+        say("reading the digests recorded when the weights were downloaded")
+        published, commit = record.files, record.commit
+    else:
+        say(
+            f"no digests were recorded for {connection.model_id} at download; "
+            "reading what the hub publishes"
+        )
+        published = published_digests(connection.model_id, connection.model_revision)
+        commit = resolved_commit(connection.model_id, connection.model_revision)
 
     say(f"re-reading {len(published)} files")
     damaged: list[tuple[str, Path | None]] = []
     bytes_read = 0
     for done, expected in enumerate(published, start=1):
-        found = cached_file(
-            connection, expected.path, commit=commit, into=cache_root(workspace.root)
-        )
+        found = cached_file(connection, expected.path, commit=commit, into=cache)
         if found is None:
             # A file the revision names and the disk does not hold. Damage
             # rather than a separate outcome: the snapshot cannot load either
@@ -244,7 +229,7 @@ def check_integrity(
             on_file(done, len(published))
 
     if not damaged:
-        say("every file matched what the hub published")
+        say("every file matched its published digest")
         return IntegrityReport(files_checked=len(published), bytes_read=bytes_read)
 
     # Purge first, then stand the connection down. The module docstring is why
@@ -283,32 +268,7 @@ def published_digests(model_id: str, model_revision: str) -> tuple[PublishedDige
         LocalInferenceUnavailable: the runtime is absent, the revision could not
             be read, or the listing did not digest every file.
     """
-    info = _repository(model_id, model_revision)
-    files = tuple(getattr(info, "siblings", None) or ())
-    if not files:
-        raise LocalInferenceUnavailable(
-            f"the hub listed no files for {model_id} at {model_revision}, so there is "
-            "nothing to check against; check the model id and the revision"
-        )
-    published: list[PublishedDigest] = []
-    undigested: list[str] = []
-    for one in files:
-        name = str(getattr(one, "rfilename", "?"))
-        sha256 = _lfs_sha256(getattr(one, "lfs", None))
-        oid = getattr(one, "blob_id", None)
-        if sha256:
-            published.append(PublishedDigest(path=name, digest=Digest.SHA256, value=sha256))
-        elif oid:
-            published.append(PublishedDigest(path=name, digest=Digest.GIT_OID, value=str(oid)))
-        else:
-            undigested.append(name)
-    if undigested:
-        raise LocalInferenceUnavailable(
-            f"the hub published no digest for {len(undigested)} of {len(files)} files in "
-            f"{model_id} at {model_revision} (for example {undigested[0]!r}), so those "
-            "files cannot be checked and the snapshot cannot be called intact"
-        )
-    return tuple(published)
+    return listed_digests(_repository(model_id, model_revision), model_id, model_revision)
 
 
 def digest_of(path: Path, digest: Digest) -> tuple[str, int]:
@@ -419,20 +379,6 @@ def _repository(model_id: str, model_revision: str) -> Any:
             "published digests to compare against, so this is not an answer about the "
             "files on this machine"
         ) from exc
-
-
-def _lfs_sha256(lfs: Any) -> str | None:
-    """The SHA-256 inside a sibling's LFS metadata, however that object spells it.
-
-    ``BlobLfsInfo`` is a dataclass that also updates itself into a ``dict``, so
-    both an attribute and a key are correct at the locked version. Reading both
-    is not defensive clutter: it is the one shape in this file that belongs to a
-    library rather than to us, and the fallback costs a line.
-    """
-    if lfs is None:
-        return None
-    found = lfs.get("sha256") if isinstance(lfs, dict) else getattr(lfs, "sha256", None)
-    return str(found) if found else None
 
 
 def _why_damaged(connection: InferenceConnection, files: list[str]) -> str:

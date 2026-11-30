@@ -720,7 +720,7 @@ Two commands beside it read rather than fetch. `size` says what a download would
 anybody agrees to it, from the hub's own file listing, and is the one command in this group that
 opens no workspace — it asks about a published model rather than a configured row.
 `check-integrity` re-reads a `ready` connection's weights in full and compares each digest
-against the published one, which is the question `download` cannot answer: a file already in the
+against the published one recorded at download, which is the question `download` cannot answer: a file already in the
 cache is returned unread, so a truncated or rotted copy passes the completeness check for ever.
 
 `test-endpoint` asks an `http` connection's endpoint what it answers — one request to the URL the

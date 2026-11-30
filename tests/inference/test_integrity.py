@@ -17,6 +17,7 @@ file is the mechanism.
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 from collections.abc import Iterator
 from pathlib import Path
@@ -27,6 +28,7 @@ import pytest
 
 from visionset.inference import cache_root, check_integrity
 from visionset.inference import integrity as integrity_module
+from visionset.inference.digests import record_digests, record_path, recorded_digests
 from visionset.inference.integrity import Digest, digest_of, published_digests, purge
 from visionset.kernel.domain import ConnectionSetupState, ConnectionType
 from visionset.kernel.errors import (
@@ -452,6 +454,78 @@ def test_a_hub_that_cannot_be_reached_changes_nothing_and_removes_nothing(
     assert connections.get(made.id).setup_state is ConnectionSetupState.READY
     assert (cached / "model.safetensors").exists()
     assert (cached / "config.json").exists()
+
+
+# --- the digests recorded at download -----------------------------------------
+
+
+def _record(workspace: WorkspaceService, hub: FakeHub) -> Path | None:
+    return record_digests(
+        cache_root(workspace.root), "acme/sam", COMMIT, published_digests("acme/sam", COMMIT)
+    )
+
+
+def test_a_recorded_snapshot_is_checked_without_the_hub(
+    connections: InferenceConnectionService, workspace: WorkspaceService, hub: FakeHub, cached: Path
+) -> None:
+    made = a_ready_local(connections)
+    assert _record(workspace, hub) is not None
+    hub.lookups = 0
+    hub.fail = RuntimeError("offline")
+
+    report = check_integrity(workspace, made.id)
+
+    assert report.files_checked == 2
+    assert hub.lookups == 0
+
+
+def test_the_recorded_digest_wins_over_what_the_hub_lists_later(
+    connections: InferenceConnectionService, workspace: WorkspaceService, hub: FakeHub, cached: Path
+) -> None:
+    made = a_ready_local(connections)
+    _record(workspace, hub)
+    swapped = WEIGHTS[:-1] + b"\xff"
+    Path(os.path.realpath(cached / "model.safetensors")).write_bytes(swapped)
+    hub.files["model.safetensors"] = FakeSibling("model.safetensors", swapped, lfs=True)
+
+    with pytest.raises(WeightsDamaged, match="model.safetensors"):
+        check_integrity(workspace, made.id)
+
+
+def test_a_record_is_written_once(workspace: WorkspaceService, hub: FakeHub) -> None:
+    target = _record(workspace, hub)
+    assert target is not None
+    before = target.read_bytes()
+    hub.files["config.json"] = FakeSibling("config.json", b"{}", lfs=False)
+    assert _record(workspace, hub) == target
+    assert target.read_bytes() == before
+
+
+@pytest.mark.parametrize("path", ["../escape.bin", "/etc/passwd", "a\\b"])
+def test_a_record_naming_a_path_outside_the_repository_is_ignored(
+    connections: InferenceConnectionService,
+    workspace: WorkspaceService,
+    hub: FakeHub,
+    cached: Path,
+    path: str,
+) -> None:
+    made = a_ready_local(connections)
+    target = _record(workspace, hub)
+    assert target is not None
+    raw = json.loads(target.read_text())
+    raw["files"][0]["path"] = path
+    target.write_text(json.dumps(raw))
+    assert recorded_digests(cache_root(workspace.root), "acme/sam", COMMIT) is None
+
+    hub.lookups = 0
+    check_integrity(workspace, made.id)
+    assert hub.lookups > 0, "an unusable record should fall back to the hub"
+
+
+def test_no_record_for_a_revision_that_is_not_a_commit(tmp_path: Path) -> None:
+    assert record_path(tmp_path, "acme/sam", "main") is None
+    assert record_path(tmp_path, "../acme", COMMIT) is None
+    assert record_digests(tmp_path, "acme/sam", "main", ()) is None
 
 
 # --- the gate -----------------------------------------------------------------

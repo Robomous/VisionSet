@@ -79,6 +79,11 @@ nothing was being distributed. This is the first version that is.
 
 ### Fixed
 
+- **A model integrity check compares against digests recorded at download, without the network.** A download
+  only checked each file's size, and `check-integrity` fetched the expected digests from the hub on every run. A
+  completed download now records the per-file digests the hub publishes for that commit under `models/.digests/`,
+  once, and the check reads them from there. A snapshot with no usable record is checked against the hub as before;
+  downloading again writes the record. Part of #1335.
 - **An oversized upload is refused with 413 `UPLOAD_TOO_LARGE`, chunked or not.** A body sent without a
   `Content-Length` was spooled in full before any cap applied, so only a reverse proxy bounded it. The two
   source-upload routes now count the body as it arrives and refuse it once it passes 16 GiB, leaving nothing under

@@ -134,11 +134,19 @@ of an environment variable, read at request time and never stored
 
 ### Hugging Face downloads (optional)
 
-- **Controls.** A connection must name a whole 40-character commit hash
-  (`COMMIT_PATTERN`, `src/visionset/kernel/domain/inference.py`); downloads are checked for size
-  and against the hub's published per-file digest (`src/visionset/inference/integrity.py`).
-- **Residual.** The digest is read from the same hub that serves the file, so it detects
-  corruption and truncation, not a compromised hub.
+- **Controls.** A curated model names a whole 40-character commit hash (`COMMIT_PATTERN`,
+  `src/visionset/kernel/domain/inference.py`); a typed connection's revision is passed to the hub
+  as given. The hub client checks each file's size as it arrives. A completed download then
+  records the per-file digests the hub publishes for that commit under `models/.digests/` in the
+  workspace, once, and never replaces an existing record (`src/visionset/inference/digests.py`).
+  An integrity check re-reads every file against that record without the network
+  (`src/visionset/inference/integrity.py`). A snapshot with no usable record (downloaded before
+  records existed, pinned to a revision that is not a whole commit hash, or whose record does not
+  parse or names a path outside the repository) is checked against the hub's live listing
+  instead; downloading the weights again writes the missing record.
+- **Residual.** The record is taken from the hub at download time, so it detects corruption,
+  truncation and a hub that changes afterwards, not a hub that served bad files with matching
+  digests when they were downloaded. A local writer can edit the record along with the weights.
 
 ### Remote MLflow (optional)
 
@@ -272,7 +280,7 @@ with an owner; S3 findings are tracked.
 | `POST /video-imports/{id}/frames` has no byte cap on its body, chunked or declared: Starlette spools the whole request before each frame's size is checked, so only a reverse proxy bounds it | S3 | maintainers, reverse proxy, [#1320](https://github.com/Robomous/VisionSet/issues/1320) |
 | The Open Images CSV reader holds every row in memory | S3 | maintainers, [#1335](https://github.com/Robomous/VisionSet/issues/1335) |
 | The plugin launcher's `pip install` pins `visionset` only: dependencies are unpinned and no hashes are required | S3 | maintainers, [#1334](https://github.com/Robomous/VisionSet/issues/1334), with [#1266](https://github.com/Robomous/VisionSet/issues/1266) |
-| The model digest comes from the hub that serves the file | S3 | maintainers, [#1335](https://github.com/Robomous/VisionSet/issues/1335) |
+| The recorded model digest is taken, at download time, from the hub that serves the file | S3 | maintainers, [#1320](https://github.com/Robomous/VisionSet/issues/1320) |
 | No CI vulnerability, license or secret scanning | S3 | maintainers, [#1333](https://github.com/Robomous/VisionSet/issues/1333) |
 | Time-of-check to time-of-use gaps remain: a path is resolved and then opened, so a link swapped in between by a local writer is not caught | S3 | maintainers, [#1335](https://github.com/Robomous/VisionSet/issues/1335) |
 | Uploaded files under `uploads/` are never deleted | S3 | maintainers, [#1335](https://github.com/Robomous/VisionSet/issues/1335) |
