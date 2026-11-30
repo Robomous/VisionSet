@@ -224,6 +224,8 @@ cannot be added and quietly skipped.
 
 ## Verification matrix
 
+The [support matrix](../../support-matrix.md) rates each labeling task and cites this table for its formats.
+
 A plugin's declarations say what it is built to carry, and discovery says only that it is
 installed. Neither says whether anything has checked it. That is recorded separately, in
 [`verification.json`](../../../../src/visionset/formats/verification.json), a versioned
