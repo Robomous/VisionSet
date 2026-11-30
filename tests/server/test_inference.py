@@ -1649,3 +1649,85 @@ def test_an_endpoint_that_does_not_answer_is_a_502_naming_it(client: TestClient)
     assert response.json()["code"] == "INFERENCE_ENDPOINT_UNAVAILABLE"
     assert urlsplit(url).netloc in response.json()["message"]
     assert client.get(f"/inference/connections/{made['id']}").json()["capabilities"] == []
+
+
+# --- the endpoint host policy (#1331) ------------------------------------------
+
+METADATA = "http://169.254.169.254/latest/meta-data"
+
+
+@pytest.fixture()
+def no_operator_policy(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("VISIONSET_INFERENCE_ALLOWED_HOSTS", raising=False)
+    monkeypatch.delenv("VISIONSET_INFERENCE_CREDENTIAL_ENVS", raising=False)
+
+
+@pytest.mark.parametrize(
+    ("fields", "said"),
+    [
+        ({"endpoint_url": METADATA}, "link-local"),
+        ({"endpoint_url": "http://[fe80::1]/p"}, "link-local"),
+        ({"endpoint_url": "http://[::ffff:169.254.169.254]/p"}, "link-local"),
+        ({"endpoint_url": "http://0.0.0.0:8000/p"}, "unspecified"),
+        ({"credential_env": "HOME"}, "not a credential"),
+    ],
+)
+@pytest.mark.usefixtures("no_operator_policy")
+def test_the_host_policy_refuses_a_create_and_an_edit_as_a_422(
+    client: TestClient, fields: dict[str, str], said: str
+) -> None:
+    response = client.post("/inference/connections", json=HTTP | fields)
+    assert response.status_code == 422, response.text
+    assert response.json()["code"] == "INFERENCE_CONNECTION_INVALID"
+    assert said in response.json()["message"]
+    made = created(client, HTTP)
+    edited = client.patch(f"/inference/connections/{made['id']}", json=fields)
+    assert edited.status_code == 422, edited.text
+    assert said in edited.json()["message"]
+
+
+@pytest.mark.usefixtures("no_operator_policy")
+def test_a_credential_over_plain_http_to_the_lan_is_a_422_whichever_write_brings_it(
+    client: TestClient,
+) -> None:
+    lan = HTTP | {"endpoint_url": "http://192.168.1.20/p"}
+    response = client.post("/inference/connections", json=lan | {"credential_env": "ACME_TOKEN"})
+    assert response.status_code == 422, response.text
+    assert "https" in response.json()["message"]
+    made = created(client, lan)
+    edited = client.patch(
+        f"/inference/connections/{made['id']}", json={"credential_env": "ACME_TOKEN"}
+    )
+    assert edited.status_code == 422, edited.text
+    assert "https" in edited.json()["message"]
+
+
+@pytest.mark.usefixtures("no_operator_policy")
+def test_loopback_and_private_lan_endpoints_are_created_with_no_setup(client: TestClient) -> None:
+    for name, url in (("here", "http://127.0.0.1:8000/p"), ("lan", "http://192.168.1.20/p")):
+        assert created(client, HTTP | {"name": name, "endpoint_url": url})["endpoint_url"] == url
+
+
+@pytest.mark.usefixtures("no_operator_policy")
+def test_an_operator_allowed_host_is_created_and_a_malformed_list_refuses(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("VISIONSET_INFERENCE_ALLOWED_HOSTS", "169.254.169.254")
+    assert created(client, HTTP | {"endpoint_url": METADATA})["endpoint_url"] == METADATA
+    monkeypatch.setenv("VISIONSET_INFERENCE_ALLOWED_HOSTS", "*.example.com")
+    response = client.post("/inference/connections", json=HTTP | {"name": "other"})
+    assert response.status_code == 422, response.text
+    assert "VISIONSET_INFERENCE_ALLOWED_HOSTS" in response.json()["message"]
+
+
+@pytest.mark.usefixtures("no_operator_policy")
+def test_testing_a_row_that_predates_the_policy_is_a_502_and_contacts_nothing(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("VISIONSET_INFERENCE_ALLOWED_HOSTS", "169.254.169.254")
+    made = created(client, HTTP | {"endpoint_url": METADATA})
+    monkeypatch.delenv("VISIONSET_INFERENCE_ALLOWED_HOSTS")
+    response = client.post(f"/inference/connections/{made['id']}/test-endpoint")
+    assert response.status_code == 502, response.text
+    assert response.json()["code"] == "INFERENCE_ENDPOINT_UNAVAILABLE"
+    assert "link-local" in response.json()["message"]

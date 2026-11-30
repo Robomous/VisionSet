@@ -498,3 +498,63 @@ def test_an_http_connection_not_set_up_is_told_to_call_the_test_tool() -> None:
     assert "run its test_endpoint action" in kernel
     assert "call `test_inference_connection` first" in spoken
     assert "test_endpoint" not in spoken
+
+
+# --- the endpoint host policy (#1331) ------------------------------------------
+
+
+@pytest.fixture()
+def no_operator_policy(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("VISIONSET_INFERENCE_ALLOWED_HOSTS", raising=False)
+    monkeypatch.delenv("VISIONSET_INFERENCE_CREDENTIAL_ENVS", raising=False)
+
+
+@pytest.mark.parametrize(
+    ("fields", "said"),
+    [
+        ({"endpoint_url": "http://169.254.169.254/latest"}, "link-local"),
+        ({"endpoint_url": "http://[fe80::1]/p"}, "link-local"),
+        ({"endpoint_url": "http://[::ffff:169.254.169.254]/p"}, "link-local"),
+        ({"endpoint_url": "http://0.0.0.0/p"}, "unspecified"),
+        ({"credential_env": "SSH_AUTH_SOCK"}, "not a credential"),
+    ],
+)
+@pytest.mark.usefixtures("no_operator_policy")
+def test_the_host_policy_refuses_create_and_update(
+    root: Path, fields: dict[str, str], said: str
+) -> None:
+    refusal = error(call("create_inference_connection", **{**HTTP, **fields}))
+    assert refusal["code"] == "INFERENCE_CONNECTION_INVALID"
+    assert said in refusal["message"]
+    payload(call("create_inference_connection", **HTTP))
+    refusal = error(call("update_inference_connection", connection="remote", **fields))
+    assert said in refusal["message"]
+
+
+@pytest.mark.usefixtures("no_operator_policy")
+def test_a_credential_over_plain_http_to_the_lan_is_refused_unless_allowed(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lan = {**HTTP, "endpoint_url": "http://192.168.1.20/p"}
+    refusal = error(call("create_inference_connection", **lan, credential_env="ACME_TOKEN"))
+    assert "https" in refusal["message"]
+    monkeypatch.setenv("VISIONSET_INFERENCE_ALLOWED_HOSTS", "192.168.1.20")
+    made = payload(call("create_inference_connection", **lan, credential_env="ACME_TOKEN"))
+    assert made["credential_env"] == "ACME_TOKEN"
+
+
+@pytest.mark.usefixtures("no_operator_policy")
+def test_test_inference_connection_refuses_a_row_that_predates_the_policy(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("VISIONSET_INFERENCE_ALLOWED_HOSTS", "169.254.169.254")
+    payload(
+        call(
+            "create_inference_connection",
+            **{**HTTP, "endpoint_url": "http://169.254.169.254/latest"},
+        )
+    )
+    monkeypatch.delenv("VISIONSET_INFERENCE_ALLOWED_HOSTS")
+    refusal = error(call("test_inference_connection", connection="remote"))
+    assert refusal["code"] == "INFERENCE_ENDPOINT_UNAVAILABLE"
+    assert "link-local" in refusal["message"]

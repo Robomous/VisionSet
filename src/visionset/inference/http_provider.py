@@ -43,6 +43,7 @@ import base64
 import http.client
 import json
 import os
+import socket
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from io import BytesIO
@@ -57,6 +58,8 @@ from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from visionset.kernel.domain import (
+    ALLOWED_HOSTS_ENV_VAR,
+    CREDENTIAL_ENVS_ENV_VAR,
     AssetPrediction,
     AssetSegmentation,
     CuratedModel,
@@ -71,7 +74,13 @@ from visionset.kernel.domain import (
     SegmentedMask,
     ServedFamily,
     TextPrompt,
+    address_problem,
+    credential_env_problem,
+    endpoint_host_allowed,
+    endpoint_host_problem,
     endpoint_url_problem,
+    parse_allowed_hosts,
+    parse_credential_envs,
 )
 from visionset.kernel.errors import (
     InferenceConnectionNotRunnable,
@@ -146,11 +155,48 @@ class _RemoteSegmentation(BaseModel):
     segments: tuple[_RemoteSegment, ...] = ()
 
 
+def _allowed_hosts() -> frozenset[str]:
+    try:
+        return parse_allowed_hosts(os.environ.get(ALLOWED_HOSTS_ENV_VAR))
+    except ValueError as exc:
+        raise InferenceEndpointUnavailable(str(exc)) from exc
+
+
+def _resolved_problem(url: str) -> str | None:
+    """Why the addresses ``url``'s host resolves to may not be contacted.
+
+    Covers a DNS name pointing at a metadata service. A name that does not
+    resolve is not refused here: the connect that follows fails on its own
+    and says so. The resolver can answer differently a moment later, so this
+    narrows rebinding rather than closing it.
+    """
+    parts = urlsplit(url)
+    try:
+        answers = socket.getaddrinfo(parts.hostname or "", parts.port, type=socket.SOCK_STREAM)
+    except (OSError, UnicodeError, ValueError):
+        return None
+    for *_, address in answers:
+        problem = address_problem(str(address[0]))
+        if problem is not None:
+            return f"its host resolves to an address it may not reach: {problem}"
+    return None
+
+
+def _host_problem(url: str, *, carries_credential: bool) -> str | None:
+    allowed = _allowed_hosts()
+    problem = endpoint_url_problem(url) or endpoint_host_problem(
+        url, carries_credential=carries_credential, allowed_hosts=allowed
+    )
+    if problem is not None or endpoint_host_allowed(url, allowed):
+        return problem
+    return _resolved_problem(url)
+
+
 def _url_of(connection: InferenceConnection) -> str:
     url = connection.endpoint_url or ""
-    # A row stored before the write-time rule can still hold such a URL; the
+    # A row stored before the write-time rules can still hold such a URL; the
     # refusal names the connection and never the URL, which may carry a credential.
-    problem = endpoint_url_problem(url)
+    problem = _host_problem(url, carries_credential=connection.credential_env is not None)
     if problem is not None:
         raise InferenceEndpointUnavailable(f"connection {connection.name!r}: {problem}")
     return url
@@ -197,6 +243,8 @@ class _NoForeignRedirects(urllib_request.HTTPRedirectHandler):
             return None
         if req.has_header("Authorization") and _origin(req.full_url) != _origin(newurl):
             return None
+        if _host_problem(newurl, carries_credential=req.has_header("Authorization")) is not None:
+            return None
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
@@ -214,6 +262,13 @@ def _authorization_of(connection: InferenceConnection) -> str | None:
     name = connection.credential_env
     if name is None:
         return None
+    try:
+        allowed = parse_credential_envs(os.environ.get(CREDENTIAL_ENVS_ENV_VAR))
+    except ValueError as exc:
+        raise InferenceEndpointUnavailable(str(exc)) from exc
+    problem = credential_env_problem(name, allowed=allowed)
+    if problem is not None:
+        raise InferenceEndpointUnavailable(f"connection {connection.name!r}: {problem}")
     value = os.environ.get(name)
     if not value:
         raise InferenceEndpointUnavailable(
