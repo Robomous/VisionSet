@@ -216,9 +216,14 @@ the three rules below are in force for every entry appended after it. 0.0.1b1 an
 released on that earlier numbering and stamp its generation 12, which is not this chain's 12.
 Opening one converts it: a file stamped 12 that has neither `asset.ingested_at` nor the tables
 this chain had by its own 12 is checked for damage, required to hold exactly the tables and
-columns those builds wrote, given the three nullable columns that numbering added on its way to
-generation 1, and then migrated from generation 1 like any other file, with its rows, ids and
-blob names checked again before the stamp is written in the same transaction.
+columns those builds wrote, given the four nullable columns that numbering added on its way to
+generation 1 (`asset.ingested_at`, `annotation_schema.description`, `annotation_schema.created_at`
+and `source.display_name`, none backfilled), and then migrated from generation 1 like any other file, with its rows, ids and
+blob names checked again before the stamp is written in the same transaction. A file that fails
+SQLite's quick check or a foreign key is `WorkspaceCorrupt`; one whose tables differ from what
+those builds wrote is `WorkspaceSchemaMismatch`, its message listing what is missing and what
+would not be carried; a conversion that lost a row, an id or a blob name is
+`WorkspaceSchemaMismatch` too. Each leaves the file exactly as it was.
 
 **A column-adding migration must also be undone in `_at_generation_one`**, the helper in
 `tests/kernel/test_migrations.py` that builds an old-looking file. The failure is the silent
@@ -290,7 +295,20 @@ Without a downgrade path, the way back from a migration is a copy of the file fr
 `WorkspaceService.open` takes one: when the stored version is lower than `FORMAT_VERSION` - an
 upgrade, not a fresh file and not a current one - it writes a backup into
 `backups/pre-migration-v<old>-to-v<new>-<UTC time>-<suffix>/` **before** `initialize()` runs, reading the
-stamp the same way the too-new refusal does, without migrating. It is an ordinary backup (see
+stamp the same way the too-new refusal does, without migrating.
+
+**The migration is rehearsed before the backup.** `MetadataStore.check_upgrade()` copies the
+database and its write-ahead log, under a read lock and the store's busy timeout, into a
+temporary directory outside the workspace (`visionset-upgrade-check-*` in the system's temporary
+directory), runs `initialize()` on the copy and deletes it. Whatever the real migration would
+raise - `WorkspaceSchemaMismatch`, `WorkspaceCorrupt` for a damaged 0.0.1b1 or 0.0.1b2 file,
+`WorkspaceBusy` - is raised there, so a workspace this build cannot upgrade is refused before
+anything is written to it, and retrying such an open never fills `backups/`. The copy needs room
+in the temporary directory; without it the open is refused with `WorkspaceDiskFull` naming that
+directory, not the workspace's disk. The sequence is drawn in
+[workspaces.md](workspaces.md#what-open-writes-and-in-what-order).
+
+The backup itself is an ordinary one (see
 [workspaces.md](workspaces.md#backup-verify-and-restore)): a snapshot of `visionset.db`, `blobs/`
 and `exports/`, and a manifest, with `uploads/`, `models/`, `.ui-session`, writer temporaries and
 `backups/` itself left out. Blobs and published exports are hard-linked rather than copied where
@@ -312,7 +330,8 @@ missing:
 | --- | --- |
 | absent | every migration runs; the file is stamped at `FORMAT_VERSION` |
 | equal to `FORMAT_VERSION` | nothing - `initialize()` is idempotent |
-| lower | the pending migrations run; the file is restamped |
+| lower | the pending migrations run in one transaction, after a 0.0.1b1 or 0.0.1b2 file is converted; the file is restamped |
+| lower, and a migration finds a table or declared column missing | `WorkspaceSchemaMismatch` naming the migration and what is missing; the transaction rolls back and the file keeps its old stamp |
 | higher | `WorkspaceFormatTooNew` - migrations only run forward |
 | not a readable database | `WorkspaceCorrupt` |
 | held by another writer past the timeout | `WorkspaceBusy` |
@@ -455,3 +474,11 @@ its file. If a kill between an export's two renames left the previous export onl
 `.tmp-<format>-<token>.old` and no `<format>/` directory exists, the sweep renames the newest one
 back instead of deleting it. Final blobs, `uploads/` and published exports are never candidates, and the CLI
 and MCP surfaces do not sweep: a read-only command writes nothing.
+
+Three other writers leave temporaries that **nothing sweeps**: a backup or restore builds in a
+hidden `.<name>.tmp-<32 hex>` sibling of its destination (including the pre-migration backup's
+under `backups/`), an upload is staged in `uploads/.staging-<32 hex>` and `uploads/.parts-<32 hex>`,
+and the upgrade rehearsal copies the database into `visionset-upgrade-check-*` in the system's
+temporary directory. Each is removed when its writer fails normally; only a killed process leaves
+one. [Recovering a workspace](recovery.md#leftovers-nothing-removes) says when they are safe to
+delete by hand.

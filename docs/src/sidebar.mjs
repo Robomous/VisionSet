@@ -93,6 +93,7 @@ export const sidebar = [
     items: [
       { slug: "glossary" },
       { slug: "workspaces" },
+      { slug: "recovery" },
       { slug: "projects" },
       { slug: "sources" },
       { slug: "ingest" },

@@ -79,6 +79,14 @@ single caller changing. Until then, **a subscriber must not be the only thing th
 something**. Anything load-bearing is derived from the store, the way batch completion and
 annotation progress already are.
 
+Crashes are where that rule is visible. A job the server's start-up sweep settles as failed
+announces nothing - the sweep publishes no `BackgroundJobFailed` - and an ingest left at
+`running` by a killed process never publishes `IngestCompleted`. The record of both is in the
+store: the `job` row reads `failed` with the sweep's reason, and the `ingest_job` row stays at
+`running`. `BackgroundJobFailed` carries the message and not the classified `error_code`
+(`WORKSPACE_DISK_FULL`, `WORKSPACE_NOT_WRITABLE`, ...); a subscriber that needs the code reads the
+job row. See [Background jobs](background-jobs.md#after-a-crash).
+
 ## The events
 
 Every event carries `id`, `name`, and `occurred_at`. The timestamp is normalized to UTC and
