@@ -115,6 +115,42 @@ def write_corrupt_image(
     return path
 
 
+TRUNCATIONS = ("header", "mid-scan", "half")
+"""Where `write_truncated_image` cuts: before the first pixel data, just into it, or at half."""
+
+
+def write_truncated_image(
+    path: Path,
+    *,
+    at: str,
+    size: tuple[int, int] = (600, 400),
+    seed: int = 0,
+) -> Path:
+    """An image cut at one of `TRUNCATIONS`, located from its own structure.
+
+    The pixel data starts at the JPEG start-of-scan marker or the first PNG `IDAT` chunk, so
+    `header` lands among the markers or chunks before it and `mid-scan` a quarter of the way
+    into the compressed pixels. Large by default so the three cuts are far apart.
+    """
+    write_image(path, size=size, seed=seed)
+    whole = path.read_bytes()
+    scan = whole.index(b"\xff\xda" if image_format_for(path) == "JPEG" else b"IDAT")
+    cuts = {
+        "header": scan // 2,
+        "mid-scan": scan + (len(whole) - scan) // 4,
+        "half": len(whole) // 2,
+    }
+    path.write_bytes(whole[: cuts[at]])
+    return path
+
+
+def write_empty_file(path: Path) -> Path:
+    """Zero bytes: a copy that never happened, under a name that promises an image."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"")
+    return path
+
+
 def write_unsupported_file(path: Path) -> Path:
     """Not an image at all — the other half of the per-file error path."""
     path.parent.mkdir(parents=True, exist_ok=True)

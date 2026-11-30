@@ -11,6 +11,7 @@ counted on disk because that is the acceptance criterion in the issue, and "the
 same asset" compares ids rather than row counts.
 """
 
+import hashlib
 import os
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
@@ -23,9 +24,13 @@ import pytest
 from PIL import Image
 from pydantic import ValidationError
 from tests.fixtures.media import (
+    TRUNCATIONS,
     write_corrupt_image,
+    write_empty_file,
+    write_exif_rotated_image,
     write_image,
     write_images,
+    write_truncated_image,
     write_unsupported_file,
 )
 
@@ -2519,4 +2524,136 @@ def test_a_truncated_animation_leaves_no_assets_and_no_blobs(tmp_path: Path) -> 
     assert failure.kind is IngestFailureKind.CORRUPT
     assert fixture.assets() == []
     assert fixture.blob_count() == 0
+    fixture.close()
+
+
+# --- refusals leave nothing behind, and a fatal run converges (#1312) ------
+
+
+def _referenced_blobs(fixture: Fixture) -> set[str]:
+    """Every blob an asset row names, content and preview alike."""
+    return {asset.content_hash for asset in fixture.assets()} | {
+        asset.thumbnail_hash for asset in fixture.assets() if asset.thumbnail_hash is not None
+    }
+
+
+def _batched(fixture: Fixture) -> set[UUID]:
+    return {
+        asset_id
+        for batch in fixture.batches.list(fixture.project.id)
+        for asset_id in batch.asset_ids
+    }
+
+
+def test_an_empty_file_is_reported_as_empty_and_stores_nothing(tmp_path: Path) -> None:
+    fixture = Fixture(tmp_path)
+    write_empty_file(fixture.stills / "frame.jpg")
+    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
+
+    result = fixture.ingest.ingest(source.id)
+
+    (failure,) = result.failures
+    assert (failure.name, failure.kind) == ("frame.jpg", IngestFailureKind.UNSUPPORTED)
+    assert failure.reason == "the file is empty (0 bytes)"
+    assert result.batch_id is None
+    assert fixture.assets() == []
+    assert fixture.blob_count() == 0
+    fixture.close()
+
+
+def test_every_truncation_shape_is_refused_with_no_asset_and_no_blob(tmp_path: Path) -> None:
+    fixture = Fixture(tmp_path)
+    for suffix in (".jpg", ".png"):
+        for at in TRUNCATIONS:
+            write_truncated_image(fixture.stills / f"{at}{suffix}", at=at)
+    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
+
+    result = fixture.ingest.ingest(source.id)
+
+    assert (result.read, result.failed) == (0, 6)
+    assert {failure.kind for failure in result.failures if "header" not in failure.name} == {
+        IngestFailureKind.CORRUPT
+    }
+    assert result.batch_id is None
+    assert fixture.assets() == []
+    assert fixture.blob_count() == 0
+    fixture.close()
+
+
+def test_a_mixed_folder_keeps_exactly_the_good_files_and_reports_each_refusal(
+    tmp_path: Path,
+) -> None:
+    fixture = Fixture(tmp_path)
+    write_image(fixture.stills / "a.png", seed=1)
+    write_image(fixture.stills / "b.jpg", seed=2)
+    write_exif_rotated_image(fixture.stills / "c.jpg", seed=3)
+    write_corrupt_image(fixture.stills / "d-corrupt.png", size=(600, 400))
+    write_empty_file(fixture.stills / "e-empty.jpg")
+    write_unsupported_file(fixture.stills / "f-notes.txt")
+    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
+
+    result = fixture.ingest.ingest(source.id)
+
+    good = ["a.png", "b.jpg", "c.jpg"]
+    assert [Path(asset.uri).name for asset in result.assets] == good
+    assert {asset.id for asset in fixture.assets()} == set(result.asset_ids)
+    assert result.batch_id is not None
+    assert tuple(fixture.batches.get(result.batch_id).asset_ids) == result.asset_ids
+    assert {failure.name: failure.kind for failure in result.failures} == {
+        "d-corrupt.png": IngestFailureKind.CORRUPT,
+        "e-empty.jpg": IngestFailureKind.UNSUPPORTED,
+        "f-notes.txt": IngestFailureKind.UNSUPPORTED,
+    }
+    assert fixture.blob_hashes() == _referenced_blobs(fixture)
+
+    job = fixture.ingest.get(result.job_id)
+    assert job.state is IngestState.COMPLETED
+    assert (job.processed, job.total, job.error) == (6, 6, None)
+    assert job.failures == result.failures
+    assert (result.created, result.failed) == (3, 3)
+    fixture.close()
+
+
+def test_a_fatal_error_mid_run_leaves_blobs_but_no_rows_and_a_resume_converges(
+    tmp_path: Path,
+) -> None:
+    """What `ingest.md` promises of a run that dies in its decode phase.
+
+    The two stills read before the failure are stored as blobs, which nothing
+    names until a later run does; no asset row and no batch exist, because both
+    are written after the decode. Resuming the same row writes every asset once,
+    puts all of them in one batch, and leaves no blob unreferenced.
+    """
+    fixture = Fixture(tmp_path)
+    fixture.workspace.close()
+    fixture.workspace = WorkspaceService.open(
+        fixture.root, image_processor_factory=lambda: _FailsOnNthFile(3)
+    )
+    fixture.sources = SourceService(fixture.workspace)
+    fixture.batches = BatchService(fixture.workspace)
+    fixture.ingest = IngestService(fixture.workspace)
+    paths = write_images(fixture.stills, count=4)
+    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
+
+    with pytest.raises(OSError, match="the disk went away"):
+        fixture.ingest.ingest(source.id)
+
+    failed = fixture.ingest.list(source.id)[0]
+    assert failed.state is IngestState.FAILED
+    assert (failed.processed, failed.total, failed.batch_id) == (2, 4, None)
+    assert fixture.assets() == []
+    assert fixture.batches.list(fixture.project.id) == []
+    orphaned = fixture.blob_hashes()
+    first_two = {hashlib.sha256(path.read_bytes()).hexdigest() for path in paths[:2]}
+    assert first_two <= orphaned
+    assert len(orphaned) == 4  # two contents and their two previews
+
+    resumed = fixture.ingest.resume(failed.id)
+
+    assert resumed.created == 4
+    assert fixture.ingest.get(failed.id).state is IngestState.COMPLETED
+    assert {asset.id for asset in fixture.assets()} == _batched(fixture) == set(resumed.asset_ids)
+    assert len(fixture.batches.list(fixture.project.id)) == 1
+    assert fixture.blob_hashes() == _referenced_blobs(fixture)
+    assert orphaned <= fixture.blob_hashes()
     fixture.close()

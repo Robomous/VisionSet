@@ -735,6 +735,14 @@ nothing was being distributed. This is the first version that is.
 
 ### Changed
 
+- **An empty file is refused as empty.** A 0-byte still is still `UnsupportedMedia` (`unsupported` in an ingest
+  report), now with the reason `the file is empty (0 bytes)` instead of `not a recognizable image`. New tests hold that
+  a JPEG or PNG cut in its header, in its pixel data or at half is refused with no asset and no blob; that a folder of
+  good, corrupt, empty and unsupported files keeps exactly the good ones; what a run that fails partway leaves, and
+  that resuming it converges; that an asset's content hash names its stored bytes through release and export; and
+  that REST, the CLI and MCP report the same refusals. [Ingest](docs/content/ingest.md#what-a-run-that-fails-partway-leaves)
+  now states what each interrupted step leaves, and [the threat model](docs/content/security.md#untrusted-imports-and-media)
+  states the pixel cap and that a chunked upload's spool has no server-side cap.
 - **A split keeps identical bytes in one fold, and the manifest carries the recipe.** Assets holding the same content
   now always share a fold, with or without `group_by`, and with it duplicates join labelled groups transitively: a
   copy of one scene's frame under another scene's label makes the two scenes one unit. The fractions count these units.

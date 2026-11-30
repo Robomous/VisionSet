@@ -37,11 +37,14 @@ from PIL import Image
 from pydantic import ValidationError
 from tests.fixtures.media import (
     DEFAULT_IMAGE_SIZE,
+    TRUNCATIONS,
     write_corrupt_image,
+    write_empty_file,
     write_exif_rotated_image,
     write_image,
     write_image_in_unsupported_format,
     write_multi_picture_jpeg,
+    write_truncated_image,
     write_unsupported_file,
 )
 
@@ -291,6 +294,38 @@ def test_a_corrupt_image_is_refused_by_the_thumbnail_too(tmp_path: Path) -> None
 
     with pytest.raises(CorruptMedia):
         _thumbnail(path)
+
+
+@pytest.mark.parametrize("call", ["probe", "thumbnail", "stills"])
+def test_an_empty_file_is_refused_as_empty(tmp_path: Path, call: str) -> None:
+    """Not "not a recognizable image": that sends the operator after a format problem."""
+    path = write_empty_file(tmp_path / "frame.jpg")
+    processor = PillowImageProcessor()
+
+    calls: dict[str, Callable[[io.BufferedReader], object]] = {
+        "probe": processor.probe,
+        "thumbnail": processor.thumbnail,
+        "stills": lambda handle: list(processor.stills(handle)),
+    }
+
+    with path.open("rb") as handle, pytest.raises(UnsupportedMedia) as caught:
+        calls[call](handle)
+
+    assert caught.value.reason == "the file is empty (0 bytes)"
+    assert caught.value.name == str(path)
+
+
+@pytest.mark.parametrize("suffix", [".jpg", ".png"], ids=["jpg", "png"])
+@pytest.mark.parametrize("at", TRUNCATIONS)
+def test_every_truncation_shape_is_refused(tmp_path: Path, suffix: str, at: str) -> None:
+    """Never half an image: ``stills`` is what ingest calls, and it decodes the whole file."""
+    path = write_truncated_image(tmp_path / f"cut{suffix}", at=at)
+
+    with path.open("rb") as handle, pytest.raises(MediaError) as caught:
+        list(PillowImageProcessor().stills(handle))
+
+    if at != "header":
+        assert isinstance(caught.value, CorruptMedia)
 
 
 # --- orientation --------------------------------------------------------------
