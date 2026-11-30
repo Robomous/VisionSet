@@ -1669,7 +1669,11 @@ def no_operator_policy(monkeypatch: pytest.MonkeyPatch) -> None:
         ({"endpoint_url": "http://[fe80::1]/p"}, "link-local"),
         ({"endpoint_url": "http://[::ffff:169.254.169.254]/p"}, "link-local"),
         ({"endpoint_url": "http://0.0.0.0:8000/p"}, "unspecified"),
-        ({"credential_env": "HOME"}, "not a credential"),
+        ({"credential_env": "HOME"}, "is reserved"),
+        ({"credential_env": "AWS_SECRET_ACCESS_KEY"}, "is reserved"),
+        ({"endpoint_url": "http://%31%36%39.254.169.254/latest"}, "percent-encoded"),
+        ({"endpoint_url": "http://100.100.100.200/latest"}, "metadata"),
+        ({"endpoint_url": "http://[64:ff9b::a9fe:a9fe]/p"}, "link-local"),
     ],
 )
 @pytest.mark.usefixtures("no_operator_policy")

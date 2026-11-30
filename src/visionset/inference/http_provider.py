@@ -165,9 +165,10 @@ def _allowed_hosts() -> frozenset[str]:
 def _resolved_problem(url: str) -> str | None:
     """Why the addresses ``url``'s host resolves to may not be contacted.
 
-    Covers a DNS name pointing at a metadata service. A name that does not
-    resolve is not refused here: the connect that follows fails on its own
-    and says so. The resolver can answer differently a moment later, so this
+    Covers a DNS name pointing at a metadata service. Only a plain host gets
+    here (:func:`endpoint_url_problem` refuses the rest), so a name that does
+    not resolve is not refused: the connect that follows fails on its own and
+    says so. The resolver can answer differently a moment later, so this
     narrows rebinding rather than closing it.
     """
     parts = urlsplit(url)
@@ -248,7 +249,9 @@ class _NoForeignRedirects(urllib_request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-_OPENER: Final = urllib_request.build_opener(_NoForeignRedirects)
+# No proxy from the environment: the host policy judges the host the request is
+# actually sent to, and a proxy would be a different one.
+_OPENER: Final = urllib_request.build_opener(urllib_request.ProxyHandler({}), _NoForeignRedirects)
 
 
 def _authorization_of(connection: InferenceConnection) -> str | None:

@@ -516,7 +516,10 @@ def no_operator_policy(monkeypatch: pytest.MonkeyPatch) -> None:
         ({"endpoint_url": "http://[fe80::1]/p"}, "link-local"),
         ({"endpoint_url": "http://[::ffff:169.254.169.254]/p"}, "link-local"),
         ({"endpoint_url": "http://0.0.0.0/p"}, "unspecified"),
-        ({"credential_env": "SSH_AUTH_SOCK"}, "not a credential"),
+        ({"credential_env": "SSH_AUTH_SOCK"}, "is reserved"),
+        ({"credential_env": "VISIONSET_INFERENCE_ALLOWED_HOSTS"}, "is reserved"),
+        ({"endpoint_url": "http://%30.0.0.0:8000/p"}, "percent-encoded"),
+        ({"endpoint_url": "http://100.100.100.200/p"}, "metadata"),
     ],
 )
 @pytest.mark.usefixtures("no_operator_policy")

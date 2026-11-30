@@ -47,6 +47,7 @@ from visionset.kernel.domain import (
     connection_actions,
     credential_env_problem,
     endpoint_host_problem,
+    endpoint_url_problem,
     parse_allowed_hosts,
     parse_credential_envs,
     pre_label_job_payload,
@@ -992,6 +993,10 @@ def test_loopback_private_ranges_and_names_are_endpoints_by_default(url: str) ->
         ("http://[::169.254.169.254]/predict", "link-local"),
         ("http://[::]:8000/predict", "unspecified"),
         ("http://[::ffff:0.0.0.0]/predict", "unspecified"),
+        ("http://[64:ff9b::a9fe:a9fe]/predict", "link-local"),
+        ("http://[2002:a9fe:a9fe::1]/predict", "link-local"),
+        ("http://[fd00:ec2::254]/predict", "metadata"),
+        ("http://100.100.100.200/latest/meta-data", "metadata"),
     ],
 )
 def test_unspecified_and_link_local_hosts_are_refused_in_every_spelling(
@@ -1059,7 +1064,74 @@ def test_an_unset_or_blank_allow_list_allows_nothing_extra() -> None:
 def test_a_process_variable_is_never_a_credential(name: str) -> None:
     assert name.upper() in NON_CREDENTIAL_ENV_NAMES
     problem = credential_env_problem(name, allowed=None)
-    assert problem is not None and "not a credential" in problem
+    assert problem is not None and "is reserved" in problem
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "MLFLOW_TRACKING_PASSWORD",
+        "AWS_SECRET_ACCESS_KEY",
+        "aws_session_token",
+        "VISIONSET_INFERENCE_ALLOWED_HOSTS",
+        "Mlflow_Tracking_Token",
+    ],
+)
+def test_another_services_secret_is_never_an_endpoints_credential(name: str) -> None:
+    problem = credential_env_problem(name, allowed=None)
+    assert problem is not None and "is reserved" in problem
+
+
+@pytest.mark.parametrize("name", ["HF_TOKEN", "ACME_TOKEN", "AWSOME_TOKEN", "MY_AWS_TOKEN"])
+def test_a_name_outside_the_reserved_list_is_accepted(name: str) -> None:
+    assert credential_env_problem(name, allowed=None) is None
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://%31%36%39.254.169.254/latest/meta-data",
+        "http://169.254.169.254%2e/",
+        "http://metadat%61.google.internal/",
+        "http://%30.0.0.0:8000/",
+        "http://[fe80::1%25eth0]/predict",
+    ],
+)
+def test_a_percent_encoded_host_is_refused_before_it_is_judged(url: str) -> None:
+    problem = endpoint_url_problem(url)
+    assert problem is not None and "percent-encoded" in problem
+
+
+@pytest.mark.parametrize("url", ["http://münchen.example/p", "http://a*b.example/p"])
+def test_a_host_that_is_not_plain_ascii_is_refused(url: str) -> None:
+    problem = endpoint_url_problem(url)
+    assert problem is not None and "xn--" in problem
+
+
+@pytest.mark.parametrize(
+    "url", ["http://xn--mnchen-3ya.example/p", "http://model_server.lan/p", "http://[fd00::5]/p"]
+)
+def test_a_plain_host_passes_the_url_check(url: str) -> None:
+    assert endpoint_url_problem(url) is None
+
+
+def test_an_ipv4_compatible_spelling_of_loopback_is_not_loopback() -> None:
+    """``::127.0.0.1`` is not routed to this machine, so a credential over
+    ``http`` to it would cross the network."""
+    assert endpoint_host_problem(
+        "http://[::127.0.0.1]/p", carries_credential=True, allowed_hosts=frozenset()
+    )
+    assert (
+        endpoint_host_problem(
+            "http://[::ffff:127.0.0.1]/p", carries_credential=True, allowed_hosts=frozenset()
+        )
+        is None
+    )
+
+
+def test_an_operator_list_that_names_nothing_fails_loudly() -> None:
+    with pytest.raises(ValueError, match="names no variable"):
+        parse_credential_envs(" , ")
 
 
 def test_the_operator_list_is_the_only_names_accepted_when_set() -> None:
@@ -1133,10 +1205,10 @@ def test_the_credential_variable_rules_are_applied_on_write(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.delenv(CREDENTIAL_ENVS_ENV_VAR, raising=False)
-    with pytest.raises(InferenceConnectionInvalid, match="not a credential"):
+    with pytest.raises(InferenceConnectionInvalid, match="is reserved"):
         connections.create("remote", **HTTP, credential_env="HOME")
     made = connections.create("remote", **HTTP)
-    with pytest.raises(InferenceConnectionInvalid, match="not a credential"):
+    with pytest.raises(InferenceConnectionInvalid, match="is reserved"):
         connections.update(made.id, credential_env="PATH")
 
     monkeypatch.setenv(CREDENTIAL_ENVS_ENV_VAR, "ACME_TOKEN")

@@ -737,7 +737,11 @@ def no_operator_policy(monkeypatch: pytest.MonkeyPatch) -> None:
         (("--endpoint", "http://[fe80::1]/p"), "link-local"),
         (("--endpoint", "http://[::ffff:169.254.169.254]/p"), "link-local"),
         (("--endpoint", "http://0.0.0.0/p"), "unspecified"),
-        (("--credential-env", "PATH"), "not a credential"),
+        (("--credential-env", "PATH"), "is reserved"),
+        (("--credential-env", "MLFLOW_TRACKING_PASSWORD"), "is reserved"),
+        (("--endpoint", "http://metadat%61.google.internal/"), "percent-encoded"),
+        (("--endpoint", "http://[fd00:ec2::254]/p"), "metadata"),
+        (("--endpoint", "http://[2002:a9fe:a9fe::]/p"), "link-local"),
     ],
 )
 @pytest.mark.usefixtures("no_operator_policy")

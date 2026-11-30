@@ -577,13 +577,87 @@ def test_a_malformed_allow_list_refuses_the_call(monkeypatch: pytest.MonkeyPatch
         assert endpoint.authorizations == []
 
 
+@pytest.fixture()
+def no_metadata_connections(monkeypatch: pytest.MonkeyPatch) -> list[object]:
+    """Connections to anything but loopback are recorded and refused, so a
+    regression cannot reach a real metadata service."""
+    real = socket.create_connection
+    attempted: list[object] = []
+
+    def guarded(address: Any, *args: Any, **kwargs: Any) -> Any:
+        if address[0] not in ("127.0.0.1", "localhost", "::1"):
+            attempted.append(address)
+            raise OSError("test stub: only loopback is reachable")
+        return real(address, *args, **kwargs)
+
+    monkeypatch.setattr(socket, "create_connection", guarded)
+    return attempted
+
+
+@pytest.mark.parametrize(
+    "location",
+    [
+        "http://169.254.169.254/latest/meta-data",
+        "http://%31%36%39.254.169.254/latest/meta-data",
+        "http://metadat%61.google.internal/",
+        "http://100.100.100.200/latest/meta-data",
+    ],
+)
 @pytest.mark.usefixtures("no_operator_policy")
-def test_a_redirect_to_a_refused_host_is_not_followed() -> None:
+def test_a_redirect_to_a_refused_host_is_not_followed(
+    location: str, no_metadata_connections: list[object]
+) -> None:
     with serving_endpoint() as endpoint:
         endpoint.describe_status = 302
-        endpoint.describe_location = "http://169.254.169.254/latest/meta-data"
+        endpoint.describe_location = location
         with pytest.raises(InferenceEndpointUnavailable, match="answered 302"):
             describe(hosted(endpoint.url))
+    assert no_metadata_connections == []
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://%31%36%39.254.169.254/latest/meta-data",
+        "http://metadat%61.google.internal/",
+        "http://[64:ff9b::a9fe:a9fe]/",
+        "http://[2002:a9fe:a9fe::]/",
+        "http://[fd00:ec2::254]/",
+        "http://100.100.100.200/",
+    ],
+)
+@pytest.mark.usefixtures("no_operator_policy")
+def test_a_stored_row_the_widened_policy_refuses_is_never_contacted(
+    url: str, no_metadata_connections: list[object]
+) -> None:
+    with pytest.raises(InferenceEndpointUnavailable, match="hosted"):
+        describe(hosted(url))
+    assert no_metadata_connections == []
+
+
+@pytest.mark.usefixtures("no_operator_policy")
+def test_a_percent_encoded_loopback_port_trick_is_refused_at_call_time() -> None:
+    with serving_endpoint() as endpoint:
+        port = urlsplit(endpoint.url).port
+        with pytest.raises(InferenceEndpointUnavailable, match="percent-encoded"):
+            describe(hosted(f"http://%30.0.0.0:{port}/predict"))
+        assert endpoint.authorizations == []
+
+
+@pytest.mark.usefixtures("no_operator_policy")
+def test_a_proxy_in_the_environment_is_not_used(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ACME_TOKEN", "s3cret")
+    with serving_endpoint() as proxy, serving_endpoint() as endpoint:
+        proxy_url = proxy.url.removesuffix("/predict")
+        for name in ("http_proxy", "HTTP_PROXY", "https_proxy", "HTTPS_PROXY", "all_proxy"):
+            monkeypatch.setenv(name, proxy_url)
+        for name in ("no_proxy", "NO_PROXY"):
+            monkeypatch.delenv(name, raising=False)
+        describe(
+            hosted(endpoint.url.replace("127.0.0.1", "localhost"), credential_env="ACME_TOKEN")
+        )
+        assert proxy.authorizations == []
+        assert endpoint.authorizations == ["Bearer s3cret"]
 
 
 @pytest.mark.usefixtures("no_operator_policy")
@@ -592,10 +666,10 @@ def test_a_process_variable_is_refused_before_it_is_read(
 ) -> None:
     with serving_endpoint() as endpoint:
         connection = hosted(endpoint.url, credential_env="HOME")
-        with pytest.raises(InferenceEndpointUnavailable, match="not a credential") as refused:
+        with pytest.raises(InferenceEndpointUnavailable, match="is reserved") as refused:
             describe(connection)
         assert str(Path.home()) not in str(refused.value)
-        with pytest.raises(InferenceEndpointUnavailable, match="not a credential"):
+        with pytest.raises(InferenceEndpointUnavailable, match="is reserved"):
             list(RemoteDetector(connection).predict(a_request(tmp_path, WORDS)))
         assert endpoint.authorizations == []
 
