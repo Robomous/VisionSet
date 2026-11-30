@@ -46,7 +46,7 @@ flowchart LR
     Launcher --> Operator
     Server --> Kernel
     Kernel --> Workspace
-    Kernel -.->|"optional, bearer by env var name"| Endpoint
+    Kernel -.->|"optional, host policy, bearer by env var name"| Endpoint
     Kernel -.->|"optional, pinned commit"| Hub
     Kernel -.->|"optional, off by default"| Mlflow
     Browser -.->|"optional, runtime model fetch"| Cdn
@@ -94,8 +94,8 @@ MCP is therefore as trusted as the user who launched the server. Its tools take 
   ([#1308](https://github.com/Robomous/VisionSet/issues/1308), fixed: `visionset mcp`'s child no
   longer imports from the working directory, `src/visionset/cli/mcp.py`). CI plants `mcp/` and
   `visionset/` packages in the working directory of the installed wheel's `visionset mcp`, with
-  and without an empty or relative `PYTHONPATH`, and checks they are not imported
-  (`tests/packaging/test_installed_conformance.py`).
+  and without an empty or relative `PYTHONPATH`, and checks the server child does not import
+  them (`tests/packaging/test_installed_conformance.py`).
 - **Controls.** Destructive tools are absent from the tool list unless the server starts with
   `--allow-destructive` or `VISIONSET_MCP_ALLOW_DESTRUCTIVE=1`; token administration is not
   offered to an agent (`src/visionset/mcp/_surface.py`).
@@ -363,13 +363,63 @@ with an owner; S3 findings are tracked.
 | --- | --- | --- |
 | An authenticated caller can aim an inference connection at loopback, a private range or any DNS name, including any `https` host on the internet, and name any process variable outside the reserved list as its credential, so that variable's value is sent there. Unspecified, link-local and the listed metadata addresses are refused, and a credential goes over plain `http` only to loopback, unless `VISIONSET_INFERENCE_ALLOWED_HOSTS` says otherwise; `VISIONSET_INFERENCE_CREDENTIAL_ENVS` closes the variable half. The resolved address is checked before the request resolves again, so DNS rebinding between the two is narrowed, not closed | S2 | maintainers, operator, [#1331](https://github.com/Robomous/VisionSet/issues/1331) |
 | `POST /video-imports/{id}/frames` has no byte cap on its body, chunked or declared: Starlette spools the whole request before each frame's size is checked, so only a reverse proxy bounds it | S3 | maintainers, reverse proxy, [#1320](https://github.com/Robomous/VisionSet/issues/1320) |
+| The parent `visionset` process runs with the caller's environment: with a relative `PYTHONPATH` entry set by the caller, a `visionset/` package planted in the working directory shadows the installed one there and runs. The server child is not affected (`python -P`). The precondition is the caller's own relative `PYTHONPATH`, which already makes every Python started there import the working directory, so it is rated S3 | S3 | maintainers, [#1320](https://github.com/Robomous/VisionSet/issues/1320) |
 | The plugin launcher's `pip install` pins `visionset` only: its dependency closure is unpinned and unhashed, by decision ([#1334](https://github.com/Robomous/VisionSet/issues/1334)); a hashed lock is the remaining work | S3 | maintainers, [#1266](https://github.com/Robomous/VisionSet/issues/1266) |
 | The recorded model digest is taken, at download time, from the hub that serves the file | S3 | maintainers, [#1320](https://github.com/Robomous/VisionSet/issues/1320) |
-| Twelve licence exceptions and four reviewed secret-scan false positives are carried in `security/exceptions.toml`, each with an expiry: the NVIDIA CUDA libraries the optional `local-inference` extra pulls in on Linux are proprietary, `fsspec` declares no licence and nine packages declare only the generic "BSD License" classifier | S3 | maintainers, [#1333](https://github.com/Robomous/VisionSet/issues/1333) |
+| The source distribution ships the whole repository tree (tests, CI workflows, docker files, lockfiles, docs, frontend source) because the sdist excludes only `/agent-plugins` (`[tool.hatch.build.targets.sdist]`). It carries no secret and no workspace data (`workspace-data/` holds only a `.gitkeep`); the wheel holds only `visionset/` and its `dist-info` | S3 | maintainers, [#1320](https://github.com/Robomous/VisionSet/issues/1320) |
+| The four npm packages (`@visionset/annotator`, `@visionset/media`, `@visionset/browser-inference`, `@visionset/ui-core`) ship source maps with `sourcesContent` and relative pnpm `node_modules` paths; no home-directory path of a developer is in them. Accepted for an open-source project | S3 | maintainers, [#1320](https://github.com/Robomous/VisionSet/issues/1320) |
+| Twelve licence exceptions and six reviewed secret-scan false positives are carried in `security/exceptions.toml`, each with an expiry: the NVIDIA CUDA libraries the optional `local-inference` extra pulls in on Linux are proprietary, `fsspec` declares no licence and nine packages declare only the generic "BSD License" classifier; the six secret-scan entries are gitleaks `generic-api-key` hits in history (test fixtures with made-up tokens, a `TokenRow` mapping entry, and this file's own quoted reason text), checked by hand | S3 | maintainers, [#1333](https://github.com/Robomous/VisionSet/issues/1333) |
 | Time-of-check to time-of-use gaps remain: a format reader resolves a path and checks it against the source, and the reader or the import later opens it by name, so a link swapped in between by a local writer to the source directory is not caught. Closing it needs descriptor-based opens through every reader, the importer contract and the media copy, plus a per-platform check of what the descriptor names, so it is not done | S3 | maintainers, [#1320](https://github.com/Robomous/VisionSet/issues/1320) |
 | A source directory that changes during an import or ingest is read as it is at each moment: a file added, removed or replaced mid-run is seen or missed, and nothing takes a snapshot first. Each file is still checked against the source when it is reached | S3 | maintainers, [#1320](https://github.com/Robomous/VisionSet/issues/1320) |
 | Staged uploads under `uploads/<digest>/` are never deleted, by the decision in [workspaces.md](workspaces.md); only the `.staging-` and `.parts-` directories a killed request leaves are removed, at the next server start once 24 hours old | S3 | maintainers, [#1320](https://github.com/Robomous/VisionSet/issues/1320) |
 | `VISIONSET_UI_SESSION=always` and non-loopback binds rely on the operator's front door | S3 | operator |
+
+## Release audit record
+
+Audited base: `516e49ce` (`main` after [#1369](https://github.com/Robomous/VisionSet/pull/1369), which
+added only a benchmark script, its test and docs, after the artifact audit at `c01635de`, the
+commit of [#1372](https://github.com/Robomous/VisionSet/pull/1372)). The wheel is unaffected by it.
+
+**Scope.** What the slices [#1332](https://github.com/Robomous/VisionSet/issues/1332), [#1335](https://github.com/Robomous/VisionSet/issues/1335), [#1331](https://github.com/Robomous/VisionSet/issues/1331), [#1333](https://github.com/Robomous/VisionSet/issues/1333) and [#1334](https://github.com/Robomous/VisionSet/issues/1334) shipped, plus an audit of the built
+artifacts. The threat models behind them are [#1308](https://github.com/Robomous/VisionSet/issues/1308)
+(the `visionset mcp` child imports from the working directory), [#1266](https://github.com/Robomous/VisionSet/issues/1266)
+(plugin conformance and security CI, which also carries the hashed-lock follow-up) and [#1173](https://github.com/Robomous/VisionSet/issues/1173)
+(optional MLflow tracking).
+
+**Artifact audit.** Method and result:
+
+- The wheel built from that commit has 330 files: `visionset/` (324) and its `dist-info` (6). It
+  has no `.map` file, tests, fixtures, `.env`, key material, workspace data or personal path. Two
+  bundled browser files contain `/home/web_user`, the Emscripten default home, not a developer path.
+- `METADATA` declares `Apache-2.0`. The `local-inference` and `mlflow` extras are not required by
+  default.
+- In a clean virtual environment with only the wheel installed, `python -I` imports `visionset`,
+  `visionset.cli`, `visionset.server`, `visionset.mcp`, `visionset.formats` and
+  `visionset.inference`, and none of `torch`, `torchvision`, `transformers`, `accelerate`,
+  `huggingface_hub`, `mlflow`, `numpy`, `ultralytics` or `pycocotools` is in `sys.modules`.
+- The four npm packages' packed contents were listed (`pnpm pack`) and their source maps
+  read: built output, `package.json`, notices and licences, one stylesheet; no model weights or
+  secrets. The tracked plugin bundle (`agent-plugins/`) holds the launcher runtime, manifests and skills; no weights or credentials.
+
+**Severity triage.** No known S1. Every S2 has an owner row in
+[Known limits and accepted risks](#known-limits-and-accepted-risks).
+
+**Docs reviewed, no change needed.** `auth.md`, `workspaces.md` (apart from the sweeper wording),
+`tracking.md`, `mcp.md`, `cli.md`, `install.md`, `inference.md` and the decision
+[an agent plugin wraps the installed CLI](architecture/decisions/an-agent-plugin-wraps-the-installed-cli.md)
+were read against this page; each either links here for its threat model or states controls that
+match it, and none contradicts the host and credential policy ([#1331](https://github.com/Robomous/VisionSet/issues/1331))
+or the bootstrap and child-isolation decisions ([#1334](https://github.com/Robomous/VisionSet/issues/1334)).
+The trust-boundary diagram was checked against the same: its inference-endpoint edge now says the host
+policy applies.
+
+**Limits of this review.**
+
+- It is a self-review with reproducible checks (below). There was no external penetration test and
+  there is no certification.
+- The scans report; they are not merge blockers until the `main` ruleset requires them.
+- No tool validates Mermaid syntax: `tests/docs/test_doc_snippets.py` ignores `mermaid` fences, and
+  only the documentation site build renders them.
 
 ## Reproducing the checks
 

@@ -59,8 +59,10 @@ they already hold real paths. Like blobs, staged uploads and finished exports ar
 deleted: a workspace grows with what was offered to it and with what was asked of it, not only
 with what it kept.
 
-**That "never" is a decision, not an unwritten TODO.** There is no TTL, no size cap and no
-sweeper for any of the three, and none is planned for the OSS product: the disk belongs to the
+**That "never" is a decision, not an unwritten TODO.** Finished staged uploads, finished exports and
+blobs have no TTL, no size cap and no sweeper, and none is planned for the OSS product. Only the
+leftovers of a killed process are swept, once 24 hours old: the `.staging-` and `.parts-` directories
+of an upload, the `.tmp-` leftovers of an export and the `.put-` temporaries of a blob write. The disk belongs to the
 user, and a local-first tool that deleted their staged uploads or their exported training set on
 a schedule they never chose would be taking an action they cannot undo. What that costs is
 honest - a workspace only grows - and the remedy is `rm`, which is safe for `uploads/` and
