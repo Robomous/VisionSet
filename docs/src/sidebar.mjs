@@ -120,6 +120,7 @@ export const sidebar = [
       { slug: "surfaces" },
       { slug: "api" },
       { slug: "error-codes" },
+      { slug: "compatibility" },
       { slug: "auth" },
       { slug: "security" },
       { slug: "cli" },
