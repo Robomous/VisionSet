@@ -56,14 +56,15 @@ def test_every_registered_handler_pickles_and_resolves() -> None:
         assert callable(load(ref))
 
 
-def test_every_shipped_handler_is_idempotent_and_says_so() -> None:
-    """All of today's are, and each had to argue it — see their modules.
+def test_every_shipped_handler_but_ingest_is_idempotent_and_says_so() -> None:
+    """Each had to argue it — see their modules.
 
-    Not a rule for all time: a handler that is not idempotent declares `False`
-    and is never retried automatically. This pins what today's three claim, so
-    adding a fourth is a deliberate answer rather than a default nobody read.
+    A handler that is not idempotent declares `False` and is never retried
+    automatically. `ingest.resume` is the one: a crashed run stays at `running`
+    and is refused by `resume`, so a re-queued job could only fail. This pins the
+    set, so adding a handler is a deliberate answer rather than a default nobody read.
     """
-    assert all(ref.idempotent for ref in shipped_refs())
+    assert {ref.type for ref in shipped_refs() if not ref.idempotent} == {"ingest.resume"}
 
 
 def test_a_ref_names_a_module_and_an_attribute() -> None:

@@ -19,11 +19,14 @@ duplicating that here would give a poller two numbers that could disagree.
 
 What the reporter *is* used for is the cancel check — see below.
 
-**Idempotent, and this is the type where that word was earned.** Registration is
-idempotent on ``(kind, path, extraction_fps)``, blobs are content-addressed and
-assets deduplicate by content, so a second run of the same source creates nothing.
-That is exactly why ``resume``'s docstring calls itself a redo rather than a skip,
-and it is what makes re-queueing an orphan after a crash safe.
+**Not idempotent in the queue's sense, though the work is repeatable.** Registration
+is idempotent on ``(kind, path, extraction_fps)``, blobs are content-addressed and
+assets deduplicate by content, so ingesting the same source again creates nothing.
+But the orphan sweep must not re-queue this job: a run left at ``running`` is not
+resumable (``INGEST_TRANSITIONS`` has no ``running -> running``, so the crash
+evidence is never overwritten), and a re-queued job would only fail on that
+refusal. After a crash there is one failed job row and the run stays at
+``running``; the remedy is to ingest the source again.
 """
 
 from __future__ import annotations
@@ -42,7 +45,7 @@ from visionset.kernel.services import IngestService
 JOB_TYPE = "ingest.resume"
 INGEST_JOB_KEY = "ingest_job_id"
 
-HANDLER = register(HandlerRef(type=JOB_TYPE, func=f"{__name__}:run", idempotent=True))
+HANDLER = register(HandlerRef(type=JOB_TYPE, func=f"{__name__}:run", idempotent=False))
 
 
 def payload_for(ingest_job_id: UUID) -> dict[str, JsonValue]:

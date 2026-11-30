@@ -68,7 +68,9 @@ def resume_ingest(
     # to tell a redo from a no-op. It reads the same table the run will.
     job = IngestService(workspace).resumable(job_id)
     workspace.job_queue.enqueue(
-        BackgroundJobSpec(type=ingest_job_type, payload=ingest_payload_for(job.id), idempotent=True)
+        BackgroundJobSpec(
+            type=ingest_job_type, payload=ingest_payload_for(job.id), idempotent=False
+        )
     )
     runner.wake()
     response.headers["Location"] = f"/ingest-jobs/{job.id}"

@@ -282,7 +282,7 @@ def start_ingest(
         BackgroundJobSpec(
             type=ingest_job_type,
             payload=ingest_payload_for(job.id),
-            idempotent=True,
+            idempotent=False,
         )
     )
     runner.wake()

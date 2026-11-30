@@ -104,6 +104,12 @@ here `attempt` on one row would have to mean two different things, and a list of
 jobs would hide a history behind a single line. So the orphan sweep re-enqueues
 an idempotent job as a fresh one, and a list shows the crash *and* the recovery.
 
+**`ingest.resume` is not idempotent, and is not re-queued.** A run left at `running` is
+not resumable (`running → running` is absent from `INGEST_TRANSITIONS`, so the crash
+evidence is never overwritten), and a re-queued job would only fail on that refusal. After a
+crash there is one failed `job` row carrying the sweep's reason and the ingest run still at
+`running`; the remedy is to ingest the source again.
+
 **The `job` table has no `project_id`, and no foreign key at all.** Settled, not
 outstanding - it is the thing about this schema most likely to read as an
 oversight, so: do not add one.
@@ -185,8 +191,10 @@ inside a pool with no job id in the traceback.
    route, deliberately.
 
 `idempotent` is the whole retry policy, and it is one boolean because the only
-decision is whether running the work twice is safe. All five of today's are, and
-each had to argue it in its own module.
+decision is whether the orphan sweep may run the work again. Every handler but
+`ingest.resume` is, and each had to argue it in its own module. The export handler's claim
+rests on atomic publication: it builds into a `.tmp-` sibling and renames the directory and the
+zip into place, so a re-run after a crash replaces a complete export with a complete export.
 
 ## Why `visionset.jobs` is not in the kernel
 

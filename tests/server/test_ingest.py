@@ -406,6 +406,34 @@ def test_a_resume_that_is_allowed_answers_202_and_says_where_to_poll(
         assert client.get(f"/batches/{settled['batch_id']}/assets").json()["total"] == 1
 
 
+def test_an_orphaned_ingest_is_failed_and_never_re_queued(tmp_path: Path) -> None:
+    """A crashed run stays at `running`, and `resume` refuses it, so a retry could only fail.
+
+    Both routes that queue `ingest.resume` are covered: the launch and the resume.
+    """
+    root = tmp_path / "orphaned"
+    gated = ManualDispatcher()
+    with api_client(root, dispatcher=gated) as client:
+        made = client.post("/projects", json={"name": "orphaned"}).json()["id"]
+        source = registered_images(client, made, png_part(tmp_path))
+        job = launch(client, source).json()
+        assert client.post(f"/ingest-jobs/{job['id']}/resume").status_code == 202
+
+    with WorkspaceService.open(root) as workspace:
+        queue = workspace.job_queue
+        launched = queue.list()
+        assert len(launched) == 2
+        assert not any(one.idempotent for one in launched)
+        while queue.claim("crashed") is not None:
+            pass
+
+        queue.sweep_orphans(reason="the server stopped")
+
+        after = queue.list()
+        assert len(after) == 2
+        assert {one.state.value for one in after} == {"failed"}
+
+
 def test_polling_is_answered_while_another_writer_holds_the_workspace(
     client: TestClient, project: str, tmp_path: Path, runner: InlineDispatcher
 ) -> None:
