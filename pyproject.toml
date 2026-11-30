@@ -265,6 +265,10 @@ browser-models = [
     "onnxscript>=0.7.2",
     "torch>=2.14.0",
 ]
+mot = [
+    "motmetrics>=1.4",
+    "scipy>=1.17.1,<1.18",
+]
 
 # --- Version: single source of truth is the repo-root VERSION file ---
 [tool.hatch.version]
