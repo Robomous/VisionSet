@@ -15,6 +15,7 @@ from uuid import UUID, uuid4
 import pytest
 from pydantic import ValidationError
 from sqlalchemy import event, text
+from sqlalchemy.exc import OperationalError
 from tests.fixtures.store_reads import executed_statements
 
 from visionset.kernel import (
@@ -994,11 +995,36 @@ def test_a_read_only_database_is_a_not_writable_error_not_corruption(tmp_path: P
     )
 
     with (
-        pytest.raises(WorkspaceNotWritable, match="database"),
+        pytest.raises(WorkspaceNotWritable, match="database") as caught,
         event_store.unit_of_work() as uow,
     ):
         uow.workspaces.add(Workspace(name="w", root_dir="/tmp/w"))
+    assert caught.value.__cause__.orig.sqlite_errorname == "SQLITE_READONLY"  # type: ignore[union-attr]
     event_store.close()
+
+
+class _Orig(Exception):
+    def __init__(self, name: str) -> None:
+        super().__init__("sqlite refused")
+        self.sqlite_errorname = name
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("SQLITE_READONLY", WorkspaceNotWritable),
+        ("SQLITE_READONLY_DIRECTORY", WorkspaceNotWritable),
+        ("SQLITE_READONLY_DBMOVED", WorkspaceCorrupt),
+        ("SQLITE_FULL", WorkspaceDiskFull),
+        ("SQLITE_IOERR_WRITE", WorkspaceCorrupt),
+    ],
+)
+def test_only_the_matching_result_codes_are_storage_faults(
+    name: str, expected: type[Exception]
+) -> None:
+    exc = OperationalError("stmt", {}, _Orig(name))  # type: ignore[arg-type]
+
+    assert type(sqlite_metadata_store._translated(exc, Path("db"))) is expected
 
 
 def test_refusing_a_workspace_from_the_future_leaves_the_file_untouched(tmp_path: Path) -> None:

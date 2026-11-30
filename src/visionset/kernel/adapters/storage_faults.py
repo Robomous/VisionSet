@@ -30,8 +30,8 @@ def disk_full(action: str) -> WorkspaceDiskFull:
 
 def not_writable(action: str, where: str) -> WorkspaceNotWritable:
     return WorkspaceNotWritable(
-        f"The workspace's {where} refused a write while {action}: permission denied or "
-        f"the file system is read-only. Make sure the user running VisionSet can write "
+        f"The workspace's {where} could not be written while {action}: permission denied "
+        f"or the file system is read-only. Make sure the user running VisionSet can write "
         f"to the workspace directory, then try again."
     )
 

@@ -752,7 +752,9 @@ class ReleaseService:
                 ``allow_non_empty`` is false.
             WorkspaceCorrupt: the manifest blob is gone, or is not a manifest.
             WorkspaceDiskFull: the disk filled while an export inside the workspace was written.
-            WorkspaceNotWritable: the operating system refused such an export a write.
+            WorkspaceNotWritable: the operating system refused such an export a write. An
+                ``OSError`` raised by the exporter plugin itself is attributed to the
+                workspace too.
         """
         release = self.get(release_id)
         manifest = self._read_manifest(release)

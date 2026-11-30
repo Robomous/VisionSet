@@ -6,16 +6,19 @@ import os
 import time
 from pathlib import Path
 
-from visionset.jobs.sweep import STALE_AFTER_S, sweep_stale_temporaries
+import pytest
+
+from visionset.jobs import sweep as sweep_module
+from visionset.jobs.sweep import sweep_stale_temporaries
 from visionset.kernel.adapters.filesystem_blob_store import TEMP_PREFIX
 from visionset.kernel.services import WorkspaceService
+from visionset.server import dependencies
 from visionset.server.dependencies import DispatcherHandle, WorkspaceHandle
 
-_OLD = 3 * STALE_AFTER_S
+LATER = time.time() + 5 * 86400
 
 
-def _age(path: Path, seconds: float) -> None:
-    moment = time.time() - seconds
+def _touch_at(path: Path, moment: float) -> None:
     os.utime(path, (moment, moment))
 
 
@@ -44,17 +47,15 @@ def _populate(root: Path) -> dict[str, Path]:
     for key in ("stale_export_tmp", "fresh_export_tmp", "upload_staging"):
         entries[key].mkdir(parents=True)
     entries["stale_export_zip"].write_bytes(b"x")
-    for key in ("final_blob", "stale_blob_tmp", "stale_export_tmp", "stale_export_zip"):
-        _age(entries[key], _OLD)
-    _age(entries["final_zip"], _OLD)
-    _age(entries["upload_staging"], _OLD)
+    _touch_at(entries["fresh_blob_tmp"], LATER)
+    _touch_at(entries["fresh_export_tmp"], LATER)
     return entries
 
 
 def test_stale_temporaries_go_and_everything_else_stays(tmp_path: Path) -> None:
     entries = _populate(tmp_path)
 
-    removed = sweep_stale_temporaries(tmp_path)
+    removed = sweep_stale_temporaries(tmp_path, now=LATER)
 
     assert removed == 3
     gone = {"stale_blob_tmp", "stale_export_tmp", "stale_export_zip"}
@@ -65,13 +66,17 @@ def test_stale_temporaries_go_and_everything_else_stays(tmp_path: Path) -> None:
 def test_a_workspace_without_exports_or_blobs_is_not_an_error(tmp_path: Path) -> None:
     (tmp_path / "blobs").mkdir()
 
-    assert sweep_stale_temporaries(tmp_path) == 0
+    assert sweep_stale_temporaries(tmp_path, now=LATER) == 0
 
 
-def test_starting_the_dispatcher_sweeps_the_workspace(tmp_path: Path) -> None:
+def test_starting_the_dispatcher_sweeps_the_workspace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     root = tmp_path / "ws"
     WorkspaceService.init(root).close()
     entries = _populate(root)
+    later = lambda root: sweep_module.sweep_stale_temporaries(root, now=LATER)  # noqa: E731
+    monkeypatch.setattr(dependencies, "sweep_stale_temporaries", later)
     handle = WorkspaceHandle(lambda: WorkspaceService.open(root))
     dispatcher = DispatcherHandle(handle)
 
@@ -84,3 +89,28 @@ def test_starting_the_dispatcher_sweeps_the_workspace(tmp_path: Path) -> None:
     finally:
         dispatcher.stop()
         handle.close()
+
+
+def test_a_missing_blob_directory_does_not_stop_the_export_sweep(tmp_path: Path) -> None:
+    stale = tmp_path / "exports" / "r1" / f".tmp-yolo-{'a' * 32}.zip"
+    stale.parent.mkdir(parents=True)
+    stale.write_bytes(b"x")
+
+    assert sweep_stale_temporaries(tmp_path, now=LATER) == 1
+    assert not stale.exists()
+
+
+def test_a_failing_blob_sweep_does_not_stop_the_export_sweep(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stale = tmp_path / "exports" / "r1" / f".tmp-yolo-{'a' * 32}.zip"
+    stale.parent.mkdir(parents=True)
+    stale.write_bytes(b"x")
+
+    def broken(*args: object, **kwargs: object) -> int:
+        raise PermissionError("denied")
+
+    monkeypatch.setattr(sweep_module, "blob_sweep", broken)
+
+    assert sweep_stale_temporaries(tmp_path, now=LATER) == 1
+    assert not stale.exists()

@@ -93,7 +93,13 @@ DEFAULT_BUSY_TIMEOUT_MS: Final = 5_000
 _BUSY_ERROR_NAMES: Final = ("SQLITE_BUSY", "SQLITE_LOCKED")
 
 _FULL_ERROR_NAMES: Final = ("SQLITE_FULL",)
-_READONLY_ERROR_NAMES: Final = ("SQLITE_READONLY",)
+#: Exact names, not a prefix: ``SQLITE_READONLY_DBMOVED`` means the file was moved or
+#: deleted under an open connection, which is not a permission problem.
+_READONLY_ERROR_NAMES: Final = (
+    "SQLITE_READONLY",
+    "SQLITE_READONLY_CANTLOCK",
+    "SQLITE_READONLY_DIRECTORY",
+)
 
 
 def _constraint_violated(exc: IntegrityError) -> ConstraintViolated:
@@ -121,10 +127,10 @@ def _storage_fault(exc: OperationalError) -> VisionSetError | None:
     """Full disk or read-only database, by result code; the wording only as a fallback."""
     name = getattr(exc.orig, "sqlite_errorname", "")
     message = str(exc.orig)
-    action = "saving to the workspace database"
+    action = "saving a change"
     if name.startswith(_FULL_ERROR_NAMES) or (not name and "disk is full" in message):
         return disk_full(action)
-    if name.startswith(_READONLY_ERROR_NAMES) or (not name and "readonly database" in message):
+    if name in _READONLY_ERROR_NAMES or (not name and "readonly database" in message):
         return not_writable(action, "database")
     return None
 
@@ -1054,7 +1060,9 @@ class SqliteMetadataStore:
 
         The stamp is read, and a too-new file refused, **before** the journal mode
         is touched: reading changes nothing, while switching to WAL rewrites the
-        header, and a refusal must leave the file as it found it.
+        header, so a too-new file still in rollback-journal mode is refused
+        unchanged. A too-new file already in WAL mode may have leftover ``-wal``
+        content, which the read itself checkpoints.
 
         Journal mode is set here rather than on every connection, and the reason
         is an invariant one file up: ``WorkspaceService.open`` creates nothing
