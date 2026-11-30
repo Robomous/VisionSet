@@ -24,7 +24,7 @@ which is the point of writing the exception list here rather than skipping
 unauthenticated routes in the walk.
 """
 
-BEARER_SECURITY: Final = [{"HTTPBearer": []}]
+BEARER_SECURITY: Final[list[dict[str, list[str]]]] = [{"HTTPBearer": []}]
 """What FastAPI emits on an operation guarded by ``protected_router()``."""
 
 
