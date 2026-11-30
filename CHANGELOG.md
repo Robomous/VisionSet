@@ -14,6 +14,13 @@ nothing was being distributed. This is the first version that is.
 ### Added
 
 - **A quality report says what is wrong with a dataset, a release or a release for one export target.** `QualityService.assess_dataset` and `assess_release` return a versioned, deterministic report of issues with a code, a `blocking`, `warning` or `info` severity, a remedy, a count and capped evidence ids, each naming the hard guard that enforces it or marked report-only. It reads the publish guards, `verify`, the export compatibility rows and the split report instead of re-implementing them, never flags a reviewed-empty negative sample, and never changes data. Available as `GET /datasets/{id}/quality`, `GET /releases/{id}/quality`, `visionset dataset quality`, `visionset release quality` and the MCP tool `get_quality_report`; there is no browser view yet. Part of #1314.
+- **Every code snippet in the README and the documentation pages is now checked against the code.**
+  `tests/docs/test_doc_snippets.py` extracts the fenced blocks of `README.md` and the tracked `docs/content` pages
+  (`tests/docs/_fences.py`, with `~~~`, longer and indented fences, and an unterminated fence as a failure). Python
+  blocks must parse and every `visionset` import must resolve, JSON blocks must parse, and every `visionset ...`
+  shell command must name a real subcommand and real options in the CLI tree, without running anything. Blocks that
+  are fragments on purpose are listed with a reason, a stale entry fails, and a new fence language forces a
+  decision. Part of #1318.
 - **REST contract claims from the API and authentication pages are now pinned by tests.**
   `tests/server/test_rest_contract_claims.py` checks that the committed `openapi.json` equals what the application
   generates, that the public surface answers without a token and every other documented operation answers 401, that
