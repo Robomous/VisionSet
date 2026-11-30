@@ -59,7 +59,7 @@ class SchemaTest(unittest.TestCase):
         good = json.loads((PLUGIN_ROOT / CODEX_MANIFEST).read_text(encoding="utf-8"))
         self.assertEqual(check(good, codex, codex), [])
         bad = [
-            dict(good, version="0.0.1b4"),
+            dict(good, version="0.0.1b5"),
             dict(good, name="VisionSet"),
             dict(good, mcpServers="../codex.mcp.json"),
             dict(good, unexpected=True),

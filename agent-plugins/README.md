@@ -37,7 +37,7 @@ Python distribution.
 ## Working on it
 
 The version is never written here. It is the repository `VERSION`, mapped to semver the
-way the frontend packages map it (`0.0.1b4` is `0.0.1-beta.4`).
+way the frontend packages map it (`0.0.1b5` is `0.0.1-beta.5`).
 
 ```bash
 python3 agent-plugins/tools/render_manifests.py          # after editing metadata.json or VERSION
