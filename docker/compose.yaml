@@ -137,7 +137,7 @@ services:
   # Neither is wired to anything yet; somewhere to point a future adapter.
   postgres:
     profiles: ["postgres"]
-    image: postgres:18
+    image: postgres:19
     environment:
       POSTGRES_DB: visionset
       POSTGRES_USER: visionset
