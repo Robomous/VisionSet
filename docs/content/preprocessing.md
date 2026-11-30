@@ -551,6 +551,17 @@ the kernel spells the fixed draws as one sentinel seed (`SHOWCASE_SEED`) that ev
 recognises, sampled into a plan with `showcase` set, so the pixel driver and the geometry
 transform still agree through the same code.
 
+## Measured cost
+
+On the [recorded baseline](performance.md#the-recorded-baseline), exporting a 5,000-image release
+with `letterbox` 640x640, `hflip` and `brightness_contrast` at two variants wrote 12,000 images in
+93 s, about 31 ms per source image and flat from 500 to 5,000. With the zip the background export
+adds, it took 153 s and peaked at 4.1 GiB of extra disk for a 594 MB release. Nothing estimates or
+bounds that size before the export runs; bounding it is
+[#1248](https://github.com/Robomous/VisionSet/issues/1248). A recipe assessment of the same release
+took 1.7 s, and asking again took as long, because nothing is cached
+([#1293](https://github.com/Robomous/VisionSet/issues/1293)).
+
 ## Refusals
 
 | Error | When |

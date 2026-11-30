@@ -67,4 +67,5 @@ a worker is the tracking settings, not a client. See
 [`docs/content/background-jobs.md`](../../background-jobs.md) is the executor itself: the
 `JobQueue` port, the SQLite queue, the dispatcher, and the handler contract. It is
 a different thing from [`docs/content/jobs.md`](../../jobs.md), which is *human* annotation
-work.
+work. [`docs/content/performance.md`](../../performance.md) measures what the ingest and export
+handlers cost, and what recovering from a killed worker costs.

@@ -109,6 +109,7 @@ export const sidebar = [
       { slug: "background-jobs" },
       { slug: "tracking" },
       { slug: "persistence" },
+      { slug: "performance" },
     ],
   },
   {

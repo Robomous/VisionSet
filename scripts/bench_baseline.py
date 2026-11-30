@@ -1,0 +1,1214 @@
+"""Measure VisionSet's SDK services against synthetic datasets of a chosen size.
+
+Generates every byte it reads at run time under a work directory, drives the
+kernel services the REST, CLI and MCP surfaces call, and writes a JSON report
+and a Markdown table. Each scenario runs in a fresh child process, so its peak
+RSS is its own rather than the high-water mark of everything before it.
+
+Usage:
+    uv run python scripts/bench_baseline.py --profile quick
+    uv run python scripts/bench_baseline.py --profile baseline --workdir /path/on/disk
+    uv run python scripts/bench_baseline.py --compare old/report.json --headroom 3
+
+See docs/content/performance.md for what is measured, the recorded baseline and
+the thresholds derived from it.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import platform
+import random
+import resource
+import shlex
+import shutil
+import signal
+import sqlite3
+import statistics
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from array import array
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from dataclasses import asdict, dataclass, field
+from functools import partial
+from pathlib import Path
+from typing import Any
+
+REPORT_SCHEMA = 1
+SCRIPT = Path(__file__).resolve()
+REPO_ROOT = SCRIPT.parent.parent
+DISK_SAMPLE_INTERVAL_S = 0.25
+# The sampler waits this many times its own last walk, so walking a large blob tree
+# never takes more than about 5% of the GIL from the work being timed.
+DISK_SAMPLE_BACKOFF = 20
+SPLIT_FOLDS = (0.7, 0.2, 0.1)
+SPLIT_SEED = 1321
+BOXES_PER_IMAGE = 3
+ANNOTATE_SAMPLES = 50
+BROWSE_PAGE = 100
+BROWSE_MAX_PAGES = 50
+BROWSE_FILTERED_SAMPLES = 5
+CHILD_TIMEOUT_S = 3600
+
+
+@dataclass(frozen=True)
+class Profile:
+    images: tuple[int, ...]
+    image_size: tuple[int, int]
+    sequence_frames: int
+    sequence_tracks: int
+    sequence_size: tuple[int, int]
+    scans: int
+    scan_points: int
+    recipe_variants: int
+
+
+PROFILES: dict[str, Profile] = {
+    "quick": Profile(
+        images=(12,),
+        image_size=(96, 72),
+        sequence_frames=24,
+        sequence_tracks=3,
+        sequence_size=(96, 54),
+        scans=3,
+        scan_points=2_000,
+        recipe_variants=1,
+    ),
+    "baseline": Profile(
+        images=(500, 2_000, 5_000),
+        image_size=(640, 480),
+        sequence_frames=3_000,
+        sequence_tracks=12,
+        sequence_size=(640, 360),
+        scans=60,
+        scan_points=120_000,
+        recipe_variants=2,
+    ),
+}
+
+TIER_NAMES = ("small", "medium", "large")
+
+IMAGE_SCENARIOS = (
+    "ingest",
+    "import",
+    "curate",
+    "browse",
+    "publish",
+    "verify",
+    "assess",
+    "export",
+    "export-recipe",
+    "recovery",
+)
+SEQUENCE_SCENARIOS = ("import", "curate", "publish", "verify", "export")
+SCAN_SCENARIOS = ("ingest", "points", "curate", "publish", "verify")
+
+
+# --- synthetic data --------------------------------------------------------
+
+
+def _boxes(rng: random.Random, width: int, height: int) -> list[tuple[int, int, int, int]]:
+    boxes = []
+    for _ in range(BOXES_PER_IMAGE):
+        w = rng.randint(max(4, width // 10), max(5, width // 3))
+        h = rng.randint(max(4, height // 10), max(5, height // 3))
+        boxes.append((rng.randint(0, width - w - 1), rng.randint(0, height - h - 1), w, h))
+    return boxes
+
+
+def _picture(size: tuple[int, int], seed: int, boxes: list[tuple[int, int, int, int]]) -> bytes:
+    from io import BytesIO
+
+    from PIL import Image, ImageDraw
+
+    width, height = size
+    rng = random.Random(seed)
+    base = Image.linear_gradient("L").resize(size)
+    shifted = base.rotate(rng.randint(0, 359), expand=False)
+    image = Image.merge("RGB", (base, shifted, base.transpose(Image.Transpose.FLIP_LEFT_RIGHT)))
+    draw = ImageDraw.Draw(image)
+    for _ in range(12):
+        x, y = rng.randint(0, width - 1), rng.randint(0, height - 1)
+        r = rng.randint(2, max(3, width // 8))
+        draw.ellipse((x - r, y - r, x + r, y + r), fill=_colour(rng))
+    for x, y, w, h in boxes:
+        draw.rectangle((x, y, x + w, y + h), fill=_colour(rng), outline=(0, 0, 0))
+    grain = Image.frombytes("L", size, rng.randbytes(width * height)).convert("RGB")
+    image = Image.blend(image, grain, 0.2)
+    out = BytesIO()
+    image.save(out, format="JPEG", quality=85)
+    return out.getvalue()
+
+
+def _colour(rng: random.Random) -> tuple[int, int, int]:
+    return (rng.randint(0, 255), rng.randint(0, 255), rng.randint(0, 255))
+
+
+def generate_images(root: Path, count: int, size: tuple[int, int]) -> dict[str, Any]:
+    """A COCO-instances source: ``images/`` beside ``annotations/instances_default.json``."""
+    images_dir = root / "images"
+    images_dir.mkdir(parents=True, exist_ok=True)
+    (root / "annotations").mkdir(exist_ok=True)
+    width, height = size
+    images: list[dict[str, Any]] = []
+    annotations: list[dict[str, Any]] = []
+    for index in range(count):
+        rng = random.Random(index)
+        boxes = _boxes(rng, width, height)
+        name = f"img-{index:06d}.jpg"
+        (images_dir / name).write_bytes(_picture(size, index, boxes))
+        images.append({"id": index + 1, "file_name": name, "width": width, "height": height})
+        for box_index, (x, y, w, h) in enumerate(boxes):
+            annotations.append(
+                {
+                    "id": len(annotations) + 1,
+                    "image_id": index + 1,
+                    "category_id": 1 + box_index % 2,
+                    "bbox": [x, y, w, h],
+                    "area": w * h,
+                    "iscrowd": 0,
+                }
+            )
+    document = {
+        "images": images,
+        "annotations": annotations,
+        "categories": [{"id": 1, "name": "vehicle"}, {"id": 2, "name": "person"}],
+    }
+    (root / "annotations" / "instances_default.json").write_text(json.dumps(document))
+    return {
+        "items": count,
+        "width": width,
+        "height": height,
+        "encoding": "JPEG q85",
+        "labels": len(annotations),
+        "bytes": tree_bytes([root]),
+    }
+
+
+def generate_sequence(
+    root: Path, frames: int, tracks: int, size: tuple[int, int]
+) -> dict[str, Any]:
+    """One MOTChallenge sequence: ``tracks`` boxes moving across every frame."""
+    width, height = size
+    seq = root / "BENCH-01"
+    (seq / "img1").mkdir(parents=True, exist_ok=True)
+    (seq / "gt").mkdir(exist_ok=True)
+    (seq / "seqinfo.ini").write_text(
+        "[Sequence]\nname=BENCH-01\nimDir=img1\nframeRate=30\n"
+        f"seqLength={frames}\nimWidth={width}\nimHeight={height}\nimExt=.jpg\n"
+    )
+    (seq / "gt" / "labels.txt").write_text("pedestrian\n")
+    rng = random.Random(1321)
+    starts = [
+        (rng.randint(0, width // 2), rng.randint(0, height // 2), rng.uniform(-1, 1))
+        for _ in range(tracks)
+    ]
+    box_w, box_h = max(4, width // 12), max(4, height // 6)
+    rows = []
+    for frame in range(1, frames + 1):
+        boxes = []
+        for track, (x0, y0, dx) in enumerate(starts, start=1):
+            x = int(x0 + dx * frame) % (width - box_w - 1)
+            boxes.append((x, y0, box_w, box_h))
+            rows.append(f"{frame},{track},{x},{y0},{box_w},{box_h},1,1,-1")
+        (seq / "img1" / f"{frame:06d}.jpg").write_bytes(_picture(size, frame, boxes))
+    (seq / "gt" / "gt.txt").write_text("\n".join(rows) + "\n")
+    return {
+        "items": frames,
+        "width": width,
+        "height": height,
+        "encoding": "JPEG q85",
+        "tracks": tracks,
+        "labels": len(rows),
+        "bytes": tree_bytes([root]),
+    }
+
+
+def generate_scans(root: Path, count: int, points: int) -> dict[str, Any]:
+    """Binary PCD scans of ``x y z intensity`` float32 points; each one distinct."""
+    root.mkdir(parents=True, exist_ok=True)
+    rng = random.Random(1321)
+    base = array("f")
+    for _ in range(points):
+        base.extend((rng.uniform(-60, 60), rng.uniform(-60, 60), rng.uniform(-2, 4), rng.random()))
+    header = (
+        "# .PCD v0.7 - Point Cloud Data file format\n"
+        "VERSION 0.7\nFIELDS x y z intensity\nSIZE 4 4 4 4\nTYPE F F F F\nCOUNT 1 1 1 1\n"
+        f"WIDTH {points}\nHEIGHT 1\nVIEWPOINT 0 0 0 1 0 0 0\nPOINTS {points}\nDATA binary\n"
+    ).encode("ascii")
+    for index in range(count):
+        scan = array("f", base)
+        scan[0], scan[1], scan[2] = float(index), float(-index), 0.5
+        (root / f"scan-{index:05d}.pcd").write_bytes(header + scan.tobytes())
+    return {
+        "items": count,
+        "points_per_scan": points,
+        "encoding": "PCD binary xyzi float32",
+        "bytes": tree_bytes([root]),
+    }
+
+
+# --- measurement -----------------------------------------------------------
+
+
+def tree_bytes(roots: list[Path]) -> int:
+    total = 0
+    stack = [r for r in roots if r.exists()]
+    while stack:
+        current = stack.pop()
+        try:
+            with os.scandir(current) as entries:
+                for entry in entries:
+                    try:
+                        if entry.is_dir(follow_symlinks=False):
+                            stack.append(Path(entry.path))
+                        else:
+                            total += entry.stat(follow_symlinks=False).st_size
+                    except FileNotFoundError:
+                        continue
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+    return total
+
+
+def _maxrss_bytes() -> int:
+    # ru_maxrss survives fork+exec, so it would report the parent's high-water mark.
+    # VmHWM belongs to the new address space.
+    try:
+        for line in Path("/proc/self/status").read_text().splitlines():
+            if line.startswith("VmHWM:"):
+                return int(line.split()[1]) * 1024
+    except (OSError, ValueError, IndexError):
+        pass
+    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    return peak if sys.platform == "darwin" else peak * 1024
+
+
+class Meter:
+    """Times one region and samples the disk under ``roots`` while it runs."""
+
+    def __init__(self, roots: list[Path]) -> None:
+        self.roots = roots
+        self.wall_s = 0.0
+        self.base_bytes = 0
+        self.peak_bytes = 0
+        self.final_bytes = 0
+        self._stop = threading.Event()
+
+    def _sample(self) -> None:
+        interval = DISK_SAMPLE_INTERVAL_S
+        while not self._stop.wait(interval):
+            started = time.perf_counter()
+            self.peak_bytes = max(self.peak_bytes, tree_bytes(self.roots))
+            walk = time.perf_counter() - started
+            interval = max(DISK_SAMPLE_INTERVAL_S, DISK_SAMPLE_BACKOFF * walk)
+
+    def __enter__(self) -> Meter:
+        self.base_bytes = tree_bytes(self.roots)
+        self.peak_bytes = self.base_bytes
+        self._thread = threading.Thread(target=self._sample, daemon=True)
+        self._thread.start()
+        self._started = time.perf_counter()
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.wall_s = time.perf_counter() - self._started
+        self._stop.set()
+        self._thread.join()
+        self.final_bytes = tree_bytes(self.roots)
+        self.peak_bytes = max(self.peak_bytes, self.final_bytes)
+
+
+def _percentiles(samples_ms: list[float]) -> dict[str, float]:
+    ordered = sorted(samples_ms)
+    p95 = ordered[min(len(ordered) - 1, max(0, round(0.95 * len(ordered)) - 1))]
+    return {
+        "p50_ms": round(statistics.median(ordered), 2),
+        "p95_ms": round(p95, 2),
+        "max_ms": round(ordered[-1], 2),
+        "samples": len(ordered),
+    }
+
+
+# --- scenarios (run inside a child process) ---------------------------------
+
+
+@dataclass
+class Ctx:
+    kind: str
+    data: Path
+    workspace: Path
+    scratch: Path
+    state: dict[str, Any]
+    variants: int
+
+
+Scenario = Callable[[Ctx, Meter], dict[str, Any]]
+
+
+@contextmanager
+def _open(ctx: Ctx) -> Iterator[Any]:
+    from visionset.kernel.services import WorkspaceService
+
+    with WorkspaceService.open(ctx.workspace) as workspace:
+        yield workspace
+
+
+def _recipe(variants: int) -> Any:
+    from visionset.kernel.domain import (
+        AugmentOp,
+        AugmentStep,
+        RecipeSpec,
+        ResizeStep,
+        ResizeStrategy,
+    )
+
+    return RecipeSpec(
+        target=None,
+        steps=(
+            ResizeStep(strategy=ResizeStrategy.LETTERBOX, width=640, height=640),
+            AugmentStep(op=AugmentOp.HFLIP),
+            AugmentStep(op=AugmentOp.BRIGHTNESS_CONTRAST, amount=0.2),
+        ),
+        variants_per_asset=variants,
+    )
+
+
+def _check(condition: bool, message: str) -> None:
+    if not condition:
+        raise AssertionError(message)
+
+
+def sc_ingest(ctx: Ctx, meter: Meter) -> dict[str, Any]:
+    from visionset.kernel.domain import GeometryType, LabelClass, ScanFrame
+    from visionset.kernel.services import (
+        IngestService,
+        ProjectService,
+        SchemaService,
+        SourceService,
+        WorkspaceService,
+    )
+
+    with WorkspaceService.init(ctx.workspace, name="bench") as workspace:
+        project = ProjectService(workspace).create("bench")
+        sources = SourceService(workspace)
+        if ctx.kind == "scans":
+            cuboid = LabelClass(name="car", geometries=(GeometryType.CUBOID_3D,))
+            SchemaService(workspace).create_version(project.id, (cuboid,))
+            source = sources.register_point_clouds(project.id, ctx.data, frame=ScanFrame.LIDAR_FLU)
+        else:
+            source = sources.register_images(project.id, ctx.data / "images")
+        with meter:
+            result = IngestService(workspace).ingest(source.id, batch_name="bench")
+    expected = ctx.state["items"]
+    _check(result.created == expected and result.failed == 0, f"ingest created {result.created}")
+    return {
+        "details": {"created": result.created, "failed": result.failed},
+        "state": {"project_id": str(project.id), "batch_id": str(result.batch_id)},
+    }
+
+
+def sc_import(ctx: Ctx, meter: Meter) -> dict[str, Any]:
+    from visionset.formats.registry import importer
+    from visionset.kernel.domain import ImportConsent
+    from visionset.kernel.services import ImportService, ProjectService, WorkspaceService
+
+    plugin = importer("coco" if ctx.kind == "images" else "mot")
+    with WorkspaceService.init(ctx.workspace, name="bench") as workspace:
+        project = ProjectService(workspace).create("bench")
+        imports = ImportService(workspace)
+        with meter:
+            started = time.perf_counter()
+            plan = imports.inspect(project.id, plugin, ctx.data)
+            inspect_s = time.perf_counter() - started
+            consent = ImportConsent(kinds=frozenset(loss.kind for loss in plan.losses))
+            run = imports.commit(project.id, plugin, ctx.data, consent=consent)
+        dataset = ProjectService(workspace).get_dataset(project.id)
+    _check(len(run.asset_ids) == ctx.state["items"], f"imported {len(run.asset_ids)} assets")
+    _check(run.annotations_written == ctx.state["labels"], f"wrote {run.annotations_written}")
+    return {
+        "details": {
+            "inspect_s": round(inspect_s, 3),
+            "commit_s": round(meter.wall_s - inspect_s, 3),
+            "assets": len(run.asset_ids),
+            "annotations": run.annotations_written,
+            "losses": len(run.losses),
+            "tracks": plan.tracks,
+        },
+        "state": {
+            "project_id": str(project.id),
+            "dataset_id": str(dataset.id),
+            "batch_id": str(run.batch_id),
+        },
+    }
+
+
+def sc_curate(ctx: Ctx, meter: Meter) -> dict[str, Any]:
+    from uuid import UUID
+
+    from visionset.kernel.domain import Annotation, AssetProgress, BboxGeometry
+    from visionset.kernel.services import (
+        AnnotationService,
+        BatchService,
+        DatasetService,
+        JobService,
+        ProjectService,
+    )
+
+    batch_id = UUID(ctx.state["batch_id"])
+    annotate: list[float] = []
+    with _open(ctx) as workspace:
+        batches, jobs = BatchService(workspace), JobService(workspace)
+        annotations = AnnotationService(workspace)
+        project_id = UUID(ctx.state["project_id"])
+        dataset = ProjectService(workspace).get_dataset(project_id)
+        with meter:
+            if batches.get(batch_id).state.value == "draft":
+                batches.approve(batch_id)
+            batches.start(batch_id)
+            for job in batches.jobs(batch_id):
+                jobs.start(job.id)
+                for asset_id, progress in jobs.get(job.id).progress.items():
+                    if ctx.kind == "images" and len(annotate) < ANNOTATE_SAMPLES:
+                        box = Annotation(
+                            asset_id=asset_id,
+                            label_class="vehicle",
+                            schema_version=1,
+                            geometry=BboxGeometry(x=1.0, y=1.0, width=8.0, height=8.0),
+                            provenance="human",
+                        )
+                        started = time.perf_counter()
+                        annotations.add(job.id, [box])
+                        annotate.append((time.perf_counter() - started) * 1000)
+                    elif progress is not AssetProgress.ANNOTATED:
+                        jobs.mark(job.id, asset_id, AssetProgress.ANNOTATED)
+                jobs.complete(job.id)
+            batches.complete(batch_id)
+            promoted = DatasetService(workspace).promote(batch_id, actor="bench")
+    _check(len(promoted) == ctx.state["items"], f"promoted {len(promoted)}")
+    details: dict[str, Any] = {"promoted": len(promoted)}
+    if annotate:
+        details["annotate_write"] = _percentiles(annotate)
+    return {"details": details, "state": {"dataset_id": str(dataset.id)}}
+
+
+def sc_browse(ctx: Ctx, meter: Meter) -> dict[str, Any]:
+    from uuid import UUID
+
+    from visionset.kernel.services import DatasetService
+
+    dataset_id = UUID(ctx.state["dataset_id"])
+    pages: list[float] = []
+    with _open(ctx) as workspace:
+        datasets = DatasetService(workspace)
+        total = ctx.state["items"]
+        offsets = list(range(0, total, BROWSE_PAGE))
+        step = max(1, len(offsets) // BROWSE_MAX_PAGES)
+        with meter:
+            for offset in offsets[::step]:
+                started = time.perf_counter()
+                window, size = datasets.asset_page(dataset_id, limit=BROWSE_PAGE, offset=offset)
+                pages.append((time.perf_counter() - started) * 1000)
+                _check(size == total and len(window) > 0, f"page at {offset} held {len(window)}")
+        filtered: list[float] = []
+        for _ in range(BROWSE_FILTERED_SAMPLES):
+            started = time.perf_counter()
+            datasets.asset_page(dataset_id, limit=BROWSE_PAGE, label_classes=("person",))
+            filtered.append((time.perf_counter() - started) * 1000)
+    return {
+        "details": {
+            "page_size": BROWSE_PAGE,
+            "asset_page": _percentiles(pages),
+            "asset_page_by_class": _percentiles(filtered),
+        },
+        "state": {},
+    }
+
+
+def sc_publish(ctx: Ctx, meter: Meter) -> dict[str, Any]:
+    from uuid import UUID
+
+    from visionset.kernel.domain import SplitRecipe
+    from visionset.kernel.services import ReleaseService
+
+    with _open(ctx) as workspace, meter:
+        release = ReleaseService(workspace).publish(
+            UUID(ctx.state["dataset_id"]),
+            "bench-v1",
+            split=SplitRecipe(
+                train=SPLIT_FOLDS[0], val=SPLIT_FOLDS[1], test=SPLIT_FOLDS[2], seed=SPLIT_SEED
+            ),
+        )
+    _check(release.asset_count == ctx.state["items"], f"released {release.asset_count}")
+    return {
+        "details": {"assets": release.asset_count, "annotations": release.annotation_count},
+        "state": {"release_id": str(release.id)},
+    }
+
+
+def sc_verify(ctx: Ctx, meter: Meter) -> dict[str, Any]:
+    from uuid import UUID
+
+    from visionset.kernel.services import ReleaseService
+
+    release_id = UUID(ctx.state["release_id"])
+    with _open(ctx) as workspace:
+        releases = ReleaseService(workspace)
+        with meter:
+            verification = releases.verify(release_id)
+            started = time.perf_counter()
+            folds = releases.assignment(release_id)
+            split_s = time.perf_counter() - started
+    sizes = (len(folds.train), len(folds.val), len(folds.test))
+    _check(verification.ok, "verification failed")
+    _check(sum(sizes) == ctx.state["items"], f"folds {sizes}")
+    return {
+        "details": {
+            "blobs_checked": verification.checked,
+            "split_s": round(split_s, 3),
+            "folds": sizes,
+        },
+        "state": {},
+    }
+
+
+def sc_assess(ctx: Ctx, meter: Meter) -> dict[str, Any]:
+    from uuid import UUID
+
+    from visionset.formats.registry import exporter
+    from visionset.kernel.services import ReleaseService
+    from visionset.preprocessing.registry import drivers
+
+    release_id = UUID(ctx.state["release_id"])
+    recipe = _recipe(ctx.variants)
+    plugin = exporter("ultralytics")
+    installed = drivers()
+    with _open(ctx) as workspace:
+        releases = ReleaseService(workspace)
+        with meter:
+            first = releases.assess_recipe(release_id, plugin, recipe, drivers=installed)
+        started = time.perf_counter()
+        releases.assess_recipe(release_id, plugin, recipe, drivers=installed)
+        repeat_s = time.perf_counter() - started
+    if first.counts is None:
+        raise AssertionError(f"assessment refused: {first.refusal}")
+    return {
+        "details": {
+            "repeat_s": round(repeat_s, 3),
+            "source_files": first.counts.source_files,
+            "augmented_files": first.counts.augmented_files,
+        },
+        "state": {"augmented_files": first.counts.augmented_files},
+    }
+
+
+def _export(ctx: Ctx, meter: Meter, *, recipe: bool) -> dict[str, Any]:
+    from uuid import UUID
+
+    from visionset.formats.registry import exporter
+    from visionset.kernel.services import ReleaseService
+    from visionset.preprocessing.registry import drivers
+
+    release_id = UUID(ctx.state["release_id"])
+    fmt = "ultralytics" if ctx.kind == "images" else "mot"
+    dest = ctx.scratch / ("export-recipe" if recipe else "export")
+    shutil.rmtree(dest, ignore_errors=True)
+    dest.with_suffix(".zip").unlink(missing_ok=True)
+    with _open(ctx) as workspace, meter:
+        started = time.perf_counter()
+        result = ReleaseService(workspace).export(
+            release_id,
+            exporter(fmt),
+            dest,
+            allow_lossy=True,
+            recipe=_recipe(ctx.variants) if recipe else None,
+            drivers=drivers() if recipe else None,
+        )
+        write_s = time.perf_counter() - started
+        shutil.make_archive(str(dest), "zip", root_dir=dest)
+    expected = ctx.state["items"] + (ctx.state.get("augmented_files", 0) if recipe else 0)
+    written = result.source_file_count + result.augmented_file_count
+    _check(written == expected, f"exported {written} images, expected {expected}")
+    details = {
+        "format": fmt,
+        "write_s": round(write_s, 3),
+        "archive_s": round(meter.wall_s - write_s, 3),
+        "files": result.file_count,
+        "images": written,
+    }
+    shutil.rmtree(dest, ignore_errors=True)
+    dest.with_suffix(".zip").unlink(missing_ok=True)
+    return {"details": details, "state": {}}
+
+
+def sc_export(ctx: Ctx, meter: Meter) -> dict[str, Any]:
+    return _export(ctx, meter, recipe=False)
+
+
+def sc_export_recipe(ctx: Ctx, meter: Meter) -> dict[str, Any]:
+    return _export(ctx, meter, recipe=True)
+
+
+def sc_points(ctx: Ctx, meter: Meter) -> dict[str, Any]:
+    from uuid import UUID
+
+    from visionset.kernel.services import IngestService
+
+    project_id = UUID(ctx.state["project_id"])
+    cold: list[float] = []
+    with _open(ctx) as workspace:
+        ingest = IngestService(workspace)
+        assets = ingest.assets(project_id)
+        with meter:
+            for asset in assets:
+                started = time.perf_counter()
+                sample = ingest.points(project_id, asset.id)
+                cold.append((time.perf_counter() - started) * 1000)
+        warm: list[float] = []
+        for _ in range(20):
+            started = time.perf_counter()
+            ingest.points(project_id, assets[0].id)
+            warm.append((time.perf_counter() - started) * 1000)
+    _check(len(sample.encode()) > 0, "empty point sample")
+    return {
+        "details": {"cold": _percentiles(cold), "cached": _percentiles(warm)},
+        "state": {},
+    }
+
+
+class _DiesHalfway:
+    """An image processor that SIGKILLs its own process on the ``fatal``-th decode."""
+
+    def __init__(self, inner: Any, fatal: int) -> None:
+        self._inner = inner
+        self._fatal = fatal
+        self._calls = 0
+
+    def stills(self, *args: Any, **kwargs: Any) -> Any:
+        self._calls += 1
+        if self._calls == self._fatal:
+            os.kill(os.getpid(), signal.SIGKILL)
+        return self._inner.stills(*args, **kwargs)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._inner, name)
+
+
+def crash_child(ctx: Ctx) -> None:
+    """Claim an ingest job as the runner does, run it as its handler does, and die halfway."""
+    from visionset.jobs.ingest import JOB_TYPE, payload_for
+    from visionset.kernel.adapters import PillowImageProcessor
+    from visionset.kernel.domain import BackgroundJobSpec
+    from visionset.kernel.services import (
+        IngestService,
+        ProjectService,
+        SourceService,
+        WorkspaceService,
+    )
+
+    fatal = max(2, ctx.state["items"] // 2 + 1)
+    with WorkspaceService.init(
+        ctx.workspace,
+        name="bench",
+        image_processor_factory=lambda: _DiesHalfway(PillowImageProcessor(), fatal),
+    ) as workspace:
+        project = ProjectService(workspace).create("bench")
+        source = SourceService(workspace).register_images(project.id, ctx.data / "images")
+        ingest = IngestService(workspace)
+        ingest_job = ingest.enqueue(source.id, batch_name="bench")
+        workspace.job_queue.enqueue(
+            BackgroundJobSpec(type=JOB_TYPE, payload=payload_for(ingest_job.id))
+        )
+        assert workspace.job_queue.claim("bench-crash") is not None
+        (ctx.scratch / "crash.json").write_text(
+            json.dumps({"source_id": str(source.id), "ingest_job_id": str(ingest_job.id)})
+        )
+        ingest.resume(ingest_job.id)
+
+
+def sc_recovery(ctx: Ctx, meter: Meter) -> dict[str, Any]:
+    from uuid import UUID
+
+    from visionset.jobs.runner import ORPHAN_REASON
+    from visionset.kernel.services import IngestService, WorkspaceService
+
+    crash = json.loads((ctx.scratch / "crash.json").read_text())
+    started = time.perf_counter()
+    with WorkspaceService.open(ctx.workspace) as workspace:
+        open_s = time.perf_counter() - started
+        ingest = IngestService(workspace)
+        with meter:
+            started = time.perf_counter()
+            orphans = workspace.job_queue.sweep_orphans(reason=ORPHAN_REASON)
+            sweep_s = time.perf_counter() - started
+            stuck = ingest.get(UUID(crash["ingest_job_id"]))
+            started = time.perf_counter()
+            result = ingest.ingest(UUID(crash["source_id"]), batch_name="bench")
+            reingest_s = time.perf_counter() - started
+    strays = [path for path in (ctx.workspace / "blobs").iterdir() if path.is_file()]
+    _check(len(orphans) == 1, f"swept {len(orphans)} orphans")
+    _check(stuck.state.value == "running", f"crashed ingest job is {stuck.state.value}")
+    _check(len(result.assets) == ctx.state["items"], f"recovered {len(result.assets)} assets")
+    return {
+        "details": {
+            "open_s": round(open_s, 3),
+            "sweep_s": round(sweep_s, 3),
+            "reingest_s": round(reingest_s, 3),
+            "orphans": len(orphans),
+            "crashed_at_processed": stuck.processed,
+            "recovered_assets": len(result.assets),
+            "created_on_reingest": result.created,
+            "workspace_bytes": tree_bytes([ctx.workspace]),
+            "stray_temp_files": len(strays),
+            "stray_temp_bytes": sum(path.stat().st_size for path in strays),
+        },
+        "state": {},
+    }
+
+
+SCENARIOS: dict[str, Scenario] = {
+    "ingest": sc_ingest,
+    "import": sc_import,
+    "curate": sc_curate,
+    "browse": sc_browse,
+    "publish": sc_publish,
+    "verify": sc_verify,
+    "assess": sc_assess,
+    "export": sc_export,
+    "export-recipe": sc_export_recipe,
+    "points": sc_points,
+    "recovery": sc_recovery,
+}
+
+
+def child_main(scenario: str, ctx_path: Path, result_path: Path) -> None:
+    raw = json.loads(ctx_path.read_text())
+    ctx = Ctx(
+        kind=raw["kind"],
+        data=Path(raw["data"]),
+        workspace=Path(raw["workspace"]),
+        scratch=Path(raw["scratch"]),
+        state=raw["state"],
+        variants=raw["variants"],
+    )
+    if scenario == "crash":
+        crash_child(ctx)
+        return
+    startup_rss = _maxrss_bytes()
+    meter = Meter([ctx.workspace, ctx.scratch])
+    outcome = SCENARIOS[scenario](ctx, meter)
+    result = {
+        "wall_s": round(meter.wall_s, 3),
+        "peak_rss_mb": round(_maxrss_bytes() / 2**20, 1),
+        "startup_rss_mb": round(startup_rss / 2**20, 1),
+        "peak_disk_mb": round((meter.peak_bytes - meter.base_bytes) / 2**20, 1),
+        "final_disk_mb": round((meter.final_bytes - meter.base_bytes) / 2**20, 1),
+        "details": outcome["details"],
+        "state": outcome["state"],
+    }
+    result_path.write_text(json.dumps(result))
+
+
+# --- orchestration (the parent process) ------------------------------------
+
+
+@dataclass
+class Dataset:
+    name: str
+    kind: str
+    data: Path
+    workspace: Path
+    scratch: Path
+    characteristics: dict[str, Any]
+    scenarios: tuple[str, ...]
+    state: dict[str, Any] = field(default_factory=dict)
+
+
+def _ctx_file(dataset: Dataset, variants: int, workspace: Path | None = None) -> Path:
+    path = dataset.scratch / "ctx.json"
+    path.write_text(
+        json.dumps(
+            {
+                "kind": dataset.kind,
+                "data": str(dataset.data),
+                "workspace": str(workspace or dataset.workspace),
+                "scratch": str(dataset.scratch),
+                "state": dataset.state,
+                "variants": variants,
+            }
+        )
+    )
+    return path
+
+
+def _run_child(args: list[str]) -> int:
+    process = subprocess.Popen([sys.executable, str(SCRIPT), *args], cwd=REPO_ROOT)
+    try:
+        return process.wait(timeout=CHILD_TIMEOUT_S)
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait()
+
+
+def run_scenario(dataset: Dataset, scenario: str, variants: int) -> dict[str, Any]:
+    workspace = dataset.workspace
+    crash: dict[str, Any] = {}
+    if scenario == "ingest":
+        workspace = dataset.workspace.with_name(dataset.workspace.name + "-ingest")
+    elif scenario == "recovery":
+        workspace = dataset.workspace.with_name(dataset.workspace.name + "-crash")
+        crash = _crash(dataset, workspace, variants)
+    if scenario in ("ingest", "import"):
+        shutil.rmtree(workspace, ignore_errors=True)
+    ctx_path = _ctx_file(dataset, variants, workspace)
+    result_path = dataset.scratch / f"result-{scenario}.json"
+    result_path.unlink(missing_ok=True)
+    code = _run_child(["--child", scenario, "--ctx", str(ctx_path), "--result", str(result_path)])
+    if code != 0 or not result_path.exists():
+        raise SystemExit(f"{dataset.name}/{scenario} failed with exit code {code}")
+    result = json.loads(result_path.read_text())
+    if scenario == "ingest":
+        if dataset.kind == "scans":
+            dataset.workspace = workspace
+        else:
+            shutil.rmtree(workspace, ignore_errors=True)
+    if scenario == "recovery":
+        result["details"].update(crash)
+        shutil.rmtree(workspace, ignore_errors=True)
+    dataset.state.update(result.pop("state"))
+    return result
+
+
+def _crash(dataset: Dataset, workspace: Path, variants: int) -> dict[str, Any]:
+    shutil.rmtree(workspace, ignore_errors=True)
+    (dataset.scratch / "crash.json").unlink(missing_ok=True)
+    ctx_path = _ctx_file(dataset, variants, workspace)
+    started = time.perf_counter()
+    code = _run_child(["--child", "crash", "--ctx", str(ctx_path)])
+    if code != -signal.SIGKILL:
+        raise SystemExit(f"{dataset.name}/recovery: the crash child exited {code}, not SIGKILL")
+    return {
+        "killed_after_s": round(time.perf_counter() - started, 3),
+        "killed_at_processed": _ingest_progress(workspace / "visionset.db"),
+    }
+
+
+def _ingest_progress(db: Path) -> int:
+    if not db.exists():
+        return 0
+    try:
+        with sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=0.1) as connection:
+            row = connection.execute("SELECT max(processed) FROM ingest_job").fetchone()
+    except sqlite3.Error:
+        return 0
+    return int(row[0] or 0) if row else 0
+
+
+def _git(*args: str) -> str | None:
+    try:
+        return subprocess.run(
+            ["git", *args], cwd=REPO_ROOT, capture_output=True, text=True, check=True
+        ).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+
+
+def _cpu_model() -> str:
+    try:
+        for line in Path("/proc/cpuinfo").read_text().splitlines():
+            if line.startswith("model name"):
+                return line.split(":", 1)[1].strip()
+    except OSError:
+        pass
+    return platform.processor() or platform.machine()
+
+
+def _memory_gib() -> float | None:
+    try:
+        pages = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
+    except (ValueError, OSError, AttributeError):
+        return None
+    return round(pages / 2**30, 1)
+
+
+def _filesystem(path: Path) -> str | None:
+    try:
+        mounts = Path("/proc/mounts").read_text().splitlines()
+    except OSError:
+        return None
+    best, kind = "", None
+    resolved = str(path.resolve())
+    for line in mounts:
+        parts = line.split()
+        if len(parts) > 2 and resolved.startswith(parts[1]) and len(parts[1]) > len(best):
+            best, kind = parts[1], parts[2]
+    return kind
+
+
+def environment(workdir: Path) -> dict[str, Any]:
+    from visionset import __version__
+
+    commit = _git("rev-parse", "HEAD")
+    dirty = _git("status", "--porcelain")
+    return {
+        "visionset": __version__,
+        "commit": commit,
+        "dirty": bool(dirty) if dirty is not None else None,
+        "python": platform.python_version(),
+        "implementation": platform.python_implementation(),
+        "os": f"{platform.system()} {platform.release()}",
+        "machine": platform.machine(),
+        "cpu": _cpu_model(),
+        "logical_cpus": os.cpu_count(),
+        "memory_gib": _memory_gib(),
+        "workdir_filesystem": _filesystem(workdir),
+    }
+
+
+def build_datasets(profile: Profile, data_root: Path, only: set[str]) -> list[Dataset]:
+    datasets: list[Dataset] = []
+
+    def make(
+        name: str, kind: str, scenarios: tuple[str, ...], generate: Callable[[Path], dict[str, Any]]
+    ) -> None:
+        if not only & {kind, name}:
+            return
+        base = data_root / name
+        shutil.rmtree(base, ignore_errors=True)
+        data = base / "source"
+        (base / "scratch").mkdir(parents=True)
+        started = time.perf_counter()
+        characteristics = generate(data)
+        characteristics["generate_s"] = round(time.perf_counter() - started, 2)
+        print(f"generated {name}: {characteristics}", flush=True)
+        datasets.append(
+            Dataset(
+                name=name,
+                kind=kind,
+                data=data,
+                workspace=base / "workspace",
+                scratch=base / "scratch",
+                characteristics=characteristics,
+                scenarios=scenarios,
+                state={
+                    "items": characteristics["items"],
+                    "labels": characteristics.get("labels", 0),
+                },
+            )
+        )
+
+    largest = max(profile.images) if profile.images else 0
+    for index, count in enumerate(profile.images):
+        tier = TIER_NAMES[index] if index < len(TIER_NAMES) else f"tier{index + 1}"
+        scenarios = IMAGE_SCENARIOS if count == largest else IMAGE_SCENARIOS[:-1]
+        make(
+            f"images-{tier}",
+            "images",
+            scenarios,
+            partial(generate_images, count=count, size=profile.image_size),
+        )
+    make(
+        "sequence",
+        "sequence",
+        SEQUENCE_SCENARIOS,
+        lambda root: generate_sequence(
+            root, profile.sequence_frames, profile.sequence_tracks, profile.sequence_size
+        ),
+    )
+    make(
+        "scans",
+        "scans",
+        SCAN_SCENARIOS,
+        lambda root: generate_scans(root, profile.scans, profile.scan_points),
+    )
+    return datasets
+
+
+def markdown(report: dict[str, Any]) -> str:
+    env = report["environment"]
+    lines = [
+        f"# VisionSet benchmark - profile `{report['profile']}`",
+        "",
+        f"- commit `{env['commit']}`{' (dirty)' if env['dirty'] else ''}, "
+        f"VisionSet {env['visionset']}",
+        f"- {env['cpu']}, {env['logical_cpus']} logical CPUs, {env['memory_gib']} GiB RAM",
+        f"- {env['os']} {env['machine']}, Python {env['python']}, "
+        f"workdir on {env['workdir_filesystem']}",
+        "",
+        "| Dataset | Items | Scenario | Wall (s) | Peak RSS (MiB) | Peak extra disk (MiB) "
+        "| Notes |",
+        "| --- | ---: | --- | ---: | ---: | ---: | --- |",
+    ]
+    for row in report["results"]:
+        lines.append(
+            f"| {row['dataset']} | {row['items']} | {row['scenario']} | {row['wall_s']:.2f} "
+            f"| {row['peak_rss_mb']:.0f} | {row['peak_disk_mb']:.1f} | {_notes(row['details'])} |"
+        )
+    lines += ["", "Reproduce:", "", "```", report["command"], "```", ""]
+    return "\n".join(lines)
+
+
+def _notes(details: dict[str, Any]) -> str:
+    parts = []
+    for key, value in details.items():
+        if isinstance(value, dict) and "p50_ms" in value:
+            parts.append(f"{key} p50 {value['p50_ms']} / p95 {value['p95_ms']} ms")
+        elif key.endswith("_s"):
+            parts.append(f"{key} {value}")
+    return "; ".join(parts)
+
+
+def compare(
+    report: dict[str, Any],
+    baseline_path: Path,
+    headroom: float,
+    scenarios: set[str] | None = None,
+) -> list[str]:
+    """Breaches of ``headroom`` against a baseline, and baseline rows the new run lacks.
+
+    A baseline row is expected again when its dataset ran at the same size and its
+    scenario was not excluded by ``scenarios``; datasets left out by ``--only`` are not.
+    """
+    baseline = json.loads(baseline_path.read_text())
+    current = {(row["dataset"], row["scenario"]): row for row in report["results"]}
+    sizes = {d["name"]: d["items"] for d in report.get("datasets", [])}
+    breaches = []
+    for old in baseline["results"]:
+        key = (old["dataset"], old["scenario"])
+        row = current.get(key)
+        if row is None:
+            if sizes.get(old["dataset"]) == old["items"] and (
+                scenarios is None or old["scenario"] in scenarios
+            ):
+                breaches.append(f"{key[0]}/{key[1]} is in the baseline and missing from this run")
+            continue
+        if old["items"] != row["items"]:
+            continue
+        for metric in ("wall_s", "peak_rss_mb"):
+            if old[metric] > 0 and row[metric] > headroom * old[metric]:
+                breaches.append(
+                    f"{key[0]}/{key[1]} {metric} {row[metric]} > {headroom} x {old[metric]}"
+                )
+    return breaches
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument("--profile", choices=sorted(PROFILES), default="quick")
+    parser.add_argument("--images", help="comma-separated image collection sizes, e.g. 500,2000")
+    parser.add_argument("--sequence-frames", type=int)
+    parser.add_argument("--scans", type=int)
+    parser.add_argument("--scan-points", type=int)
+    parser.add_argument(
+        "--only",
+        default="images,sequence,scans",
+        help="datasets to run: kinds (images, sequence, scans) or names (images-small, ...)",
+    )
+    parser.add_argument("--scenarios", help="comma-separated scenario names to keep")
+    parser.add_argument(
+        "--workdir", type=Path, help="where data and workspaces go (default: a temp dir)"
+    )
+    parser.add_argument("--report", type=Path, help="report path stem (default: <workdir>/report)")
+    parser.add_argument("--keep", action="store_true", help="keep generated data and workspaces")
+    parser.add_argument("--compare", type=Path, help="a previous report.json to compare against")
+    parser.add_argument("--headroom", type=float, default=3.0)
+    parser.add_argument("--child", help=argparse.SUPPRESS)
+    parser.add_argument("--ctx", type=Path, help=argparse.SUPPRESS)
+    parser.add_argument("--result", type=Path, help=argparse.SUPPRESS)
+    args = parser.parse_args(argv)
+
+    if args.child:
+        child_main(args.child, args.ctx, args.result)
+        return 0
+
+    base = PROFILES[args.profile]
+    profile = Profile(
+        images=tuple(int(n) for n in args.images.split(",")) if args.images else base.images,
+        image_size=base.image_size,
+        sequence_frames=args.sequence_frames or base.sequence_frames,
+        sequence_tracks=base.sequence_tracks,
+        sequence_size=base.sequence_size,
+        scans=args.scans or base.scans,
+        scan_points=args.scan_points or base.scan_points,
+        recipe_variants=base.recipe_variants,
+    )
+    workdir = (args.workdir or Path(tempfile.mkdtemp(prefix="visionset-bench-"))).resolve()
+    workdir.mkdir(parents=True, exist_ok=True)
+    data_root = workdir / "data"
+    if _filesystem(workdir) == "tmpfs":
+        print(
+            f"warning: {workdir} is on tmpfs; disk timings will not reflect a real disk", flush=True
+        )
+    keep = set(args.scenarios.split(",")) if args.scenarios else None
+    stem = args.report or workdir / "report"
+    if args.compare and not args.compare.is_file():
+        parser.error(f"--compare: no such file {args.compare}")
+    if args.compare and args.compare.resolve() == stem.with_suffix(".json").resolve():
+        parser.error("--compare names the file --report would overwrite")
+
+    started = time.perf_counter()
+    datasets = build_datasets(profile, data_root, set(args.only.split(",")))
+    results = []
+    for dataset in datasets:
+        for scenario in dataset.scenarios:
+            if keep is not None and scenario not in keep:
+                continue
+            outcome = run_scenario(dataset, scenario, profile.recipe_variants)
+            row = {
+                "dataset": dataset.name,
+                "items": dataset.state["items"],
+                "scenario": scenario,
+                **outcome,
+            }
+            results.append(row)
+            print(
+                f"{dataset.name:>14} {scenario:<14} {row['wall_s']:>8.2f}s "
+                f"rss {row['peak_rss_mb']:>7.1f} MiB disk +{row['peak_disk_mb']:.1f} MiB",
+                flush=True,
+            )
+
+    command = shlex.join(
+        [
+            "uv",
+            "run",
+            "python",
+            "scripts/bench_baseline.py",
+            *(argv if argv is not None else sys.argv[1:]),
+        ]
+    )
+    report = {
+        "schema": REPORT_SCHEMA,
+        "profile": args.profile,
+        "parameters": asdict(profile),
+        "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        "total_s": round(time.perf_counter() - started, 1),
+        "environment": environment(workdir),
+        "datasets": [{"name": d.name, "kind": d.kind, **d.characteristics} for d in datasets],
+        "results": results,
+        "command": command,
+    }
+    breaches = compare(report, args.compare, args.headroom, keep) if args.compare else []
+    stem.parent.mkdir(parents=True, exist_ok=True)
+    stem.with_suffix(".json").write_text(json.dumps(report, indent=2) + "\n")
+    stem.with_suffix(".md").write_text(markdown(report))
+    print(markdown(report))
+    print(f"report: {stem.with_suffix('.json')} and {stem.with_suffix('.md')}")
+    if not args.keep:
+        shutil.rmtree(data_root, ignore_errors=True)
+
+    for breach in breaches:
+        print(f"over budget: {breach}")
+    return 1 if breaches else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

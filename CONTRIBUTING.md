@@ -238,7 +238,7 @@ above. No `-q` on that command: `pyproject.toml` sets one already, and a second 
 to `-qq`, which drops the very summary line you redirected the output to read.
 
 The table below is the full list, and it is still wider than the script: the wheel build,
-the 30-minute flow, the two smoke suites and the annotator benchmark are left to CI or to
+the 30-minute flow, the two smoke suites and the two benchmarks are left to CI or to
 a deliberate manual run, because each costs minutes or needs its own install.
 
 | Check | Command | In `check.sh` |
@@ -255,6 +255,7 @@ a deliberate manual run, because each costs minutes or needs its own install.
 | Annotator end-to-end (chromium) | `pnpm --filter @visionset/app e2e` (needs `playwright install chromium` once) | `browser` |
 | Browser cycle (chromium) | `pnpm --filter @visionset/app cycle` — the whole product against a real `visionset server`; needs `uv sync` and `playwright install chromium`. Repeatable in one workspace: `--repeat-each=N` costs one build rather than N | `browser` |
 | Annotator benchmark (manual) | `pnpm --filter @visionset/app bench` — frame times, recorded not gated | — manual |
+| Dataset-scale benchmark (manual) | `uv run python scripts/bench_baseline.py --profile baseline --workdir <a directory on a real disk>` — wall time, peak RSS and peak extra disk for each SDK scenario over generated data, recorded not gated; `--compare <an earlier report.json>` exits 1 past 3x. About ten minutes; the `quick` profile's image scenarios run in the default suite as `tests/scripts/test_bench_baseline.py`. See [performance.md](docs/content/performance.md) | — manual |
 | Browser client | part of `pnpm test` — `ui-core`'s `data/` suite drives the 401 flow, the token form and the error envelope with a stubbed `fetch`, no server | part of `frontend` |
 | Design tokens | part of `pnpm test` — `tests/scripts/design_tokens.test.mjs` refuses a colour inside a class name, and `ui-core`'s `tokens.test.ts` gates the stylesheet against its TypeScript mirror | part of `frontend` |
 | Wire action rosters | part of `pnpm test` — `tests/scripts/wire_rosters.test.mjs` holds the two transcriptions of `allowed_actions` (`ui-core`'s `testing/wire.fixtures.ts` and the e2e suite's `_wire.ts`) against the kernel's own answer, `tests/fixtures/wire_capabilities.json`, and against each other, in both directions. Both are typed against the generated union, which catches a withdrawn member and nothing else: the rows are hand-written, and comparing them only to each other once let a member both lacked pass green | part of `frontend` |

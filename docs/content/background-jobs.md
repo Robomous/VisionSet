@@ -247,6 +247,10 @@ answered them.
 
 ## Limits, stated
 
+- **Measured, not budgeted.** Nothing bounds a job's time, memory or disk. What ingest, export and
+  recovery after a killed worker actually cost at 5,000 images is in
+  [performance.md](performance.md#crash-recovery), with how cancellation and progress behave
+  per operation.
 - **No priorities.** The queue is oldest-first. Nobody has asked, and adding a
   column now would mean every future caller choosing a number for no reason.
 - **No scheduled or recurring jobs.** A job exists because a request made one.
