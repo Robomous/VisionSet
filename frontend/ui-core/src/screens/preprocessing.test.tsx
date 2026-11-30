@@ -168,6 +168,7 @@ function assetRow(id: string) {
     project_id: PROJECT,
     modality: "image",
     point_cloud: null,
+    group_label: null,
     content_hash: id.slice(-12).padStart(64, "0"),
     width: 640,
     height: 480,

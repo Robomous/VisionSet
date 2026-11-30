@@ -21,6 +21,16 @@ nothing was being distributed. This is the first version that is.
   `security/exceptions.toml`, each with an owner, a reason and an expiry that fails the scan when it
   lapses. The scans are reproducible evidence, not a certification; `docs/content/security.md` lists
   what they do not cover and how to run each one locally.
+- **An ingest can declare its run one capture group.** `IngestService.ingest` and `enqueue` take an optional
+  `group_label` (`visionset ingest --group-label`, the MCP `ingest` tool's `group_label`, and `group_label` on the body
+  of `POST /sources/{source_id}/ingest-jobs`); every asset the run creates, images and scans alike, carries it, so a
+  release split with `group_by: "group_label"` keeps a clip, scene or session in one fold. One ingest call is one
+  group. The label is normalized as a name is and a blank one, or one holding a control character, is refused with
+  `INVALID_NAME` before the job row exists. It is provenance: an asset the project already held keeps the label it
+  arrived with, none included, and the CLI `--json`, MCP and SDK results count those as `kept_other_label`. A label
+  cannot be edited after ingest yet. `group_label` is now on every asset read model (REST `AssetOut` and its
+  subclasses, CLI and MCP listings) and on `IngestJobOut`. Workspace migration 27 appends a nullable
+  `ingest_job.group_label`; no manifest version change. Part of #1315.
 - **The split report flags a partly labelled grouped cut and a cut with too few units, and counts groups per fold.**
   Two new warning codes: `partial_group_labels` when a grouped recipe finds some assets labelled and some unlabelled
   ones sharing no bytes with a labelled asset (the message counts both; those are cut one by one), and `too_few_units`

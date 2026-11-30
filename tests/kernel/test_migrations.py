@@ -228,6 +228,7 @@ def _at_generation_one(path: Path) -> None:
         connection.execute(text("ALTER TABLE source DROP COLUMN frame"))
         connection.execute(text("ALTER TABLE asset DROP COLUMN point_cloud"))
         connection.execute(text("ALTER TABLE asset DROP COLUMN group_label"))
+        connection.execute(text("ALTER TABLE ingest_job DROP COLUMN group_label"))
         connection.execute(text("DROP INDEX uq_source_project_kind_path_fps_ranges_scale"))
         connection.execute(
             text(
@@ -535,6 +536,54 @@ def test_a_generation_22_file_gains_group_labels_and_keeps_its_rows(tmp_path: Pa
     migrated.close()
 
 
+def test_a_generation_26_file_gains_ingest_group_labels_and_keeps_its_rows(
+    tmp_path: Path,
+) -> None:
+    """Migration 27: an ingest job written at 26 reads back with no declared group."""
+    fresh = SqliteMetadataStore(tmp_path / "fresh.db")
+    fresh.initialize()
+    expected = _schema(fresh)
+    fresh.close()
+
+    old = tmp_path / "old.db"
+    store = SqliteMetadataStore(old)
+    store.initialize()
+    workspace_id, project_id, source_id, job_id = uuid4(), uuid4(), uuid4(), uuid4()
+    ids = {"w": workspace_id.hex, "p": project_id.hex, "s": source_id.hex, "j": job_id.hex}
+    with store.engine.begin() as connection:
+        connection.execute(text("ALTER TABLE ingest_job DROP COLUMN group_label"))
+        connection.execute(text(f"UPDATE {META_TABLE} SET format_version = 26"))
+        connection.execute(text("insert into workspace (id, name) values (:w, 'ws')"), ids)
+        connection.execute(
+            text("insert into project (id, workspace_id, name) values (:p, :w, 'rig')"), ids
+        )
+        connection.execute(
+            text(
+                "insert into source (id, project_id, kind, path, registered_at, capture_params)"
+                " values (:s, :p, 'image_directory', '/rig', '2026-01-01T00:00:00+00:00', '{}')"
+            ),
+            ids,
+        )
+        connection.execute(
+            text(
+                "insert into ingest_job (id, source_id, state, batch_name)"
+                " values (:j, :s, 'completed', 'day one')"
+            ),
+            ids,
+        )
+    store.close()
+
+    migrated = SqliteMetadataStore(old)
+    migrated.initialize()
+    assert migrated.format_version == FORMAT_VERSION
+    assert MIGRATIONS[26].name == "ingest_group_labels"
+    assert _schema(migrated) == expected
+    with migrated.unit_of_work() as uow:
+        job = uow.ingest_jobs.get(job_id)
+    assert job is not None and job.group_label is None and job.batch_name == "day one"
+    migrated.close()
+
+
 def test_the_reshaped_source_index_still_refuses_a_duplicate_origin(tmp_path: Path) -> None:
     """Migration 16 exercised for real: the index it creates has teeth on an old file.
 
@@ -666,6 +715,7 @@ _DECLARED_TAILS = {
     "inference_connection": ["model_family", "provider_id", "credential_env", "origin"],
     "job": ["error_code"],
     "project": ["created_at"],
+    "ingest_job": ["failures", "group_label"],
 }
 
 

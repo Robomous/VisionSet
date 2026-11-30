@@ -92,6 +92,7 @@ function scanAsset(lifecycle: Lifecycle, id = "asset-1"): Wire["BatchAssetOut"] 
       fields: ["x", "y", "z", "intensity"],
       bounds: { minimum: [-30, -20, -0.8], maximum: [30, 20, 0.8] },
     },
+    group_label: null,
     content_hash: "1".repeat(8) + "abcdef",
     width: null,
     height: null,

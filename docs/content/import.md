@@ -69,7 +69,9 @@ frame declared again while the scans were being stored refuses the import rather
 label in axes its source no longer declares. A scan label has no image to fall outside of, so
 none is dropped for its position. The plan counts `scans` and names the `frame`. A scan may name
 a `group_label` - the set the source says it belongs to, such as a nuScenes scene - and a new
-asset keeps it as provenance; an asset already in the project keeps whatever it arrived with.
+asset keeps it as provenance; an asset already in the project keeps whatever it arrived with. A
+directory ingest declares the same label for everything it creates - see
+[sources.md](sources.md#declaring-a-capture-group).
 
 An existing schema is never changed by an import. A label whose class or geometry the active
 schema cannot accept refuses the whole import, as does a label that would land on an asset already

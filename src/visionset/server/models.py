@@ -1515,6 +1515,7 @@ class IngestJobOut(BaseModel):
     processed: int
     total: int | None
     failures: tuple[IngestFailureOut, ...]
+    group_label: str | None
 
     @classmethod
     def of(cls, job: IngestJob) -> Self:
@@ -1528,6 +1529,7 @@ class IngestJobOut(BaseModel):
             processed=job.processed,
             total=job.total,
             failures=tuple(IngestFailureOut.of(failure) for failure in job.failures),
+            group_label=job.group_label,
         )
 
 
@@ -1555,6 +1557,7 @@ class IngestStart(BaseModel):
 
     batch_id: UUID | None = None
     batch_name: WireText | None = None
+    group_label: WireText | None = None
 
 
 # --- background jobs ----------------------------------------------------------
@@ -1693,6 +1696,9 @@ class AssetOut(BaseModel):
     # from it has to render that third state rather than treating null as zero.
     ingested_at: datetime | None
     point_cloud: PointCloudMetadataOut | None
+    # The capture group the asset arrived in — declared at ingest or read from
+    # an imported dataset — written once and never rewritten. Null for none.
+    group_label: str | None
 
     @classmethod
     def of(cls, asset: Asset) -> Self:
@@ -1712,6 +1718,7 @@ class AssetOut(BaseModel):
             point_cloud=(
                 None if asset.point_cloud is None else PointCloudMetadataOut.of(asset.point_cloud)
             ),
+            group_label=asset.group_label,
         )
 
 

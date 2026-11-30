@@ -3974,6 +3974,14 @@ export interface paths {
          *     255 characters 422 `VALIDATION_ERROR`; passing neither uses the source's own name,
          *     and then a run that finds nothing new creates no batch. A run that read nothing
          *     never creates one. Either way the completed job's `batch_id` stays null.
+         *
+         *     `group_label` declares the run one capture group - a clip, a scene, a
+         *     session - and every asset the run creates carries it, so a release split
+         *     with `group_by: "group_label"` keeps them in one fold. An asset the project
+         *     already held keeps the group it arrived with, none included; a label cannot
+         *     be changed after ingest. A blank one, or one holding a control character, is
+         *     422 `INVALID_NAME`, before the row is written; one longer than 255 characters
+         *     is 422 `VALIDATION_ERROR`.
          */
         post: operations["start_ingest"];
         delete?: never;
@@ -4466,6 +4474,8 @@ export interface components {
             frame_index: number | null;
             /** Frame Timestamp */
             frame_timestamp: number | null;
+            /** Group Label */
+            group_label: string | null;
             /** Height */
             height: number | null;
             /**
@@ -4803,6 +4813,8 @@ export interface components {
             frame_index: number | null;
             /** Frame Timestamp */
             frame_timestamp: number | null;
+            /** Group Label */
+            group_label: string | null;
             /** Height */
             height: number | null;
             /**
@@ -5506,6 +5518,8 @@ export interface components {
             frame_index: number | null;
             /** Frame Timestamp */
             frame_timestamp: number | null;
+            /** Group Label */
+            group_label: string | null;
             /** Height */
             height: number | null;
             /**
@@ -6229,6 +6243,8 @@ export interface components {
             error: string | null;
             /** Failures */
             failures: components["schemas"]["IngestFailureOut"][];
+            /** Group Label */
+            group_label: string | null;
             /**
              * Id
              * Format: uuid
@@ -6264,6 +6280,8 @@ export interface components {
             batch_id?: string | null;
             /** Batch Name */
             batch_name?: string | null;
+            /** Group Label */
+            group_label?: string | null;
         };
         /**
          * IngestState

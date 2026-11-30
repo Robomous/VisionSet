@@ -51,6 +51,7 @@ const ASSET = {
   project_id: PROJECT,
   modality: "image",
   point_cloud: null,
+  group_label: null,
   content_hash: "abcdef01abcdef01",
   width: 640,
   height: 480,

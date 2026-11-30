@@ -160,6 +160,7 @@ function assetRow(id: string, hash: string): Record<string, unknown> {
     project_id: PROJECT,
     modality: "image",
     point_cloud: null,
+    group_label: null,
     content_hash: hash.padEnd(64, "0"),
     ...assetSize,
     format: "png",

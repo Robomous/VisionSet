@@ -291,6 +291,7 @@ INGEST_JOB = IngestJob(
     processed=2,
     total=3,
     failures=(INGEST_FAILURE, CORRUPT_FAILURE),
+    group_label="drive-01",
 )
 
 ASSET = Asset(
@@ -309,6 +310,7 @@ ASSET = Asset(
     # (`_output.moment` is human, `wire._moment` is parity) are exactly the pair
     # a key-set comparison cannot tell apart.
     ingested_at=datetime(2026, 8, 3, 12, 30, 45, 123456, tzinfo=UTC),
+    group_label="drive-01",
 )
 
 BLOCKING_ASSET = BlockingAsset(

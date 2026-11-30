@@ -277,6 +277,9 @@ class IngestJobRow(Base):
     #: ``source.video`` follows. ``server_default`` on
     #: ``AnnotationRow.attributes``' terms.
     failures: Mapped[list[Any]] = mapped_column(JSON, nullable=False, server_default=text("'[]'"))
+    #: The capture group the run writes onto every asset it creates. Migration 27
+    #: appends it, so it is declared last.
+    group_label: Mapped[str | None] = mapped_column(String, nullable=True)
 
 
 class AssetRow(Base):

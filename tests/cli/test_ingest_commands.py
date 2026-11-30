@@ -85,6 +85,56 @@ def test_batch_name_overrides_it(root: Path, tmp_path: Path) -> None:
     assert rows[1].split()[1] == "day-one"
 
 
+def _group_labels(root: Path) -> set[str | None]:
+    with WorkspaceService.open(root) as service:
+        project = ProjectService(service).get_by_name("road-signs")
+        with service.unit_of_work() as uow:
+            return {asset.group_label for asset in uow.assets.list(project.id)}
+
+
+def test_group_label_declares_the_run_one_capture_group(root: Path, tmp_path: Path) -> None:
+    document = payload(
+        root, "ingest", str(stills(tmp_path)), "-p", "road-signs", "--group-label", "drive-01"
+    )
+    assert document["group_label"] == "drive-01"
+    assert document["kept_other_label"] == 0
+    assert _group_labels(root) == {"drive-01"}
+
+
+def test_without_group_label_the_assets_carry_none(root: Path, tmp_path: Path) -> None:
+    document = payload(root, "ingest", str(stills(tmp_path)), "-p", "road-signs")
+    assert document["group_label"] is None
+    assert _group_labels(root) == {None}
+
+
+def test_a_known_asset_keeps_its_group_and_the_report_says_so(root: Path, tmp_path: Path) -> None:
+    directory = stills(tmp_path)
+    ok(root, "ingest", str(directory), "-p", "road-signs", "--group-label", "drive-01")
+
+    result = run(
+        root,
+        "ingest",
+        str(directory),
+        "-p",
+        "road-signs",
+        "--group-label",
+        "drive-02",
+        "--batch-name",
+        "again",
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "keep the capture group they arrived with rather than 'drive-02'" in result.stderr
+    assert _group_labels(root) == {"drive-01"}
+
+
+def test_a_blank_group_label_exits_one_before_any_asset(root: Path, tmp_path: Path) -> None:
+    result = run(root, "ingest", str(stills(tmp_path)), "-p", "road-signs", "--group-label", " ")
+    assert result.exit_code == 1, result.output
+    assert "capture group" in result.stderr
+    assert _group_labels(root) == set()
+
+
 def test_a_file_that_is_not_an_image_is_reported_and_the_run_carries_on(
     root: Path, tmp_path: Path
 ) -> None:

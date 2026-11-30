@@ -51,6 +51,7 @@ function asset(id: string, hash: string): unknown {
     project_id: PROJECT,
     modality: "image",
     point_cloud: null,
+    group_label: null,
     content_hash: hash.padEnd(64, "0"),
     width: 640,
     height: 480,

@@ -302,8 +302,12 @@ set - never on the order assets are passed in, on how many there are, or on the 
 implementation.
 
 **Identical bytes are one unit.** Two assets holding the same content are the classic train/test
-contamination, and nothing stops a project ingesting the same image twice, so every asset sharing a
-content hash lands in one fold, with or without grouping. A unit is keyed as its first member is, so
+contamination, so every asset sharing a content hash lands in one fold, with or without grouping.
+A manifest that `publish` writes never holds two: a project stores one asset per content hash
+(`uq_asset_project_content_hash`), and ingesting the same bytes again reuses that asset - see
+[ingest.md](ingest.md#identity-is-content-origin-is-provenance). The rule guards a manifest built
+any other way, by hand or by a tool reading the format, and the split depends on the document
+alone. A unit is keyed as its first member is, so
 a duplicate adds no unit and moves no other asset - without grouping, or for a copy that carries no
 label. Under `group_by`, a copy that brings a label to an unlabelled asset re-keys that unit by the
 group, and one carrying an existing label merges units, so either can move other assets of its unit.
@@ -312,9 +316,10 @@ means a re-ingest into a fresh project reproduces the split, every id being new.
 
 **Releases cut before this changed can re-cut differently.** Until #1315 a duplicate was only placed
 next to its twin, so a fold boundary could separate them. A release published before that, whose
-manifest is older than version 13, is cut by its row's recipe under the current rules, and a dataset
-holding exact duplicates can come out with other folds than an export written back then. Publish a
-new release to pin the folds; the old one keeps its manifest and its hash.
+manifest is older than version 13, is cut by its row's recipe under the current rules, so a
+manifest holding exact duplicates can come out with other folds than an export written back then.
+A published manifest holds none, for the reason above, so this reaches only one built another way.
+Publish a new release to pin the folds; the old one keeps its manifest and its hash.
 
 Counts come from largest-remainder apportionment over **units**, with the last fold taking the tail
 of the ordering outright. One asset under a `0.8/0.1/0.1` recipe is one training asset, not a rounding
@@ -333,10 +338,13 @@ A recipe can therefore ask for grouping:
 SplitRecipe(train=0.8, val=0.1, test=0.1, seed=42, group_by="group_label")
 ```
 
-`group_label` is a name an importer writes on an asset at first arrival - the
-[nuScenes import](import.md#formats) writes the scene's name. It is provenance, like a source:
-never rewritten by a later import, and taken from the source's own content rather than from an id,
-so a re-ingest into a fresh project carries the same label and reproduces the split. The manifest
+`group_label` is a name written on an asset at first arrival. It comes from one of two places: a
+directory ingest that [declares a capture group](sources.md#declaring-a-capture-group) - one
+ingest call is one group, so ingest each clip, scene or session on its own - or an importer whose
+format names one, as the [nuScenes import](import.md#formats) writes the scene's name. Nothing
+else writes it, and nothing infers it. It is provenance, like a source:
+never rewritten by a later ingest or import, and a name rather than an id,
+so a re-ingest into a fresh project under the same label reproduces the split. The manifest
 carries it, so the folds are cut from the document alone. With `group_by`:
 
 - Every asset sharing one label is a single unit, keyed by `sha256(seed:group:label)`. An asset
@@ -358,9 +366,11 @@ bytes and the same folds it always was.
 
 **Frames cut from a video clip are still split per asset.** Their natural key is the clip, and a
 clip's `source_id` is a per-project id, so a re-ingest would not reproduce a split keyed on it; a
-stable key for clips needs its own design. Until then a grouped recipe treats extracted frames as
-unlabelled. An asset imported before group labels existed carries none either, and importing the
-same bytes again does not add one - import into a fresh project to have them.
+stable key for clips needs its own design. A browser video import takes no declared label, so a
+grouped recipe treats extracted frames as unlabelled; frames exported to a directory can be
+ingested under one. An asset ingested or imported with no label carries none, and ingesting or
+importing the same bytes again does not add one - ingest into a fresh project with
+`group_label` to have them.
 
 ### What the cut came to
 
@@ -405,10 +415,12 @@ per-project id. A clean report means no exact duplicate straddles a fold, not th
 
 What keeping correlated data together needs from the user, today:
 
-- **A group label on every correlated asset.** The [nuScenes import](import.md#formats) writes one;
-  other importers do not, and a label is only written at an asset's first arrival. For other data,
-  import it into a fresh project with an importer that writes the label. `partial_group_labels`
-  says how many assets were cut alone.
+- **A group label on every correlated asset.** Declare one when ingesting each clip, scene or
+  session ([sources.md](sources.md#declaring-a-capture-group)); the
+  [nuScenes import](import.md#formats) writes one, other importers do not. A label is only written
+  at an asset's first arrival and cannot be edited afterwards, so for data already in a project
+  without one, ingest it into a fresh project with the label. `partial_group_labels` says how many
+  assets were cut alone.
 - **One label for everything that shares a scene.** Two clips of one place are one group only when
   they carry one label; under two labels they are two groups unless identical bytes bridge them.
 - **Enough groups for the folds.** The fractions apply to groups, so three folds need at least

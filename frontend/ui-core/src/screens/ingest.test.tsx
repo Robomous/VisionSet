@@ -144,6 +144,7 @@ function job(overrides: Record<string, unknown> = {}): Record<string, unknown> {
     processed: 25,
     total: 25,
     failures: [],
+    group_label: null,
     ...overrides,
   };
 }

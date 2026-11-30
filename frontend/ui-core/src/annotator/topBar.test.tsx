@@ -159,6 +159,7 @@ function answer(path: string): unknown {
       project_id: PROJECT,
       modality,
       point_cloud: null,
+      group_label: null,
       content_hash: `abcdef0${index}`.padEnd(64, "0"),
       width: 640,
       height: 480,

@@ -170,6 +170,7 @@ class Asset(TypedDict):
     thumbnail_hash: str | None
     ingested_at: str | None
     point_cloud: PointCloudMetadata | None
+    group_label: str | None
 
 
 @closed
@@ -276,6 +277,7 @@ class IngestJob(TypedDict):
     processed: int
     total: int | None
     failures: list[IngestFailure]
+    group_label: str | None
 
 
 @closed

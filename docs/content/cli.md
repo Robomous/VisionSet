@@ -36,7 +36,7 @@ visionset schema draft set FILE --project P [--kind K] [--note TEXT] [--revision
 visionset schema draft clear --project P [--kind K]
 visionset schema draft publish --project P [--kind K] [--revision N] [--allow-destructive]
 
-visionset ingest DIRECTORY --project P [--batch-name NAME] [--point-clouds FRAME] [--start]
+visionset ingest DIRECTORY --project P [--batch-name NAME] [--group-label NAME] [--point-clouds FRAME] [--start]
 visionset import FORMAT PATH --project P [--consent-lossy KIND]... [--dry-run]
 visionset calibration show|clear --project P --source SOURCE_ID|--asset ASSET_ID
 visionset calibration set FILE --project P --source SOURCE_ID|--asset ASSET_ID
@@ -421,6 +421,12 @@ created before, which is the remedy for an interrupted run. The batch id goes to
 that finds nothing new creates **no batch** unless `--batch-name` asks for one, and a run that
 read nothing never creates one: stdout is then empty, stderr says so, `--json` carries
 `"batch_id": null`, and `--start` has nothing to start and says that too.
+
+`--group-label NAME` declares the run one capture group: every asset it creates carries the
+label, so a release split with `--group-by group_label` keeps them in one fold. An asset the
+project already held keeps the label it arrived with, none included; stderr counts those, and
+`--json` carries `group_label` and `kept_other_label`. A blank label exits 1 with
+`INVALID_NAME`. See [sources.md](sources.md#declaring-a-capture-group).
 
 `--point-clouds FRAME` reads the directory as PCD and PLY scans instead, through
 `SourceService.register_point_clouds`, each scan one point-cloud asset; `FRAME` is the axis

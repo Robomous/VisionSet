@@ -636,6 +636,15 @@ def _allow_unknown_frame_timing(connection: Connection) -> None:
         _restore(connection, table.name)
 
 
+def _add_ingest_group_labels(connection: Connection) -> None:
+    """``ingest_job.group_label``: the capture group a run declared for what it creates.
+
+    **Nothing to backfill.** No run could declare a group before this column, so
+    NULL is the truth for every existing row.
+    """
+    _add_column(connection, "ingest_job", "group_label")
+
+
 def _restore(connection: Connection, name: str) -> None:
     listed = ", ".join(Base.metadata.tables[name].columns.keys())
     connection.execute(
@@ -675,6 +684,7 @@ MIGRATIONS: list[Migration] = [
     Migration(version=24, name="frame_occurrences", upgrade=_add_frame_occurrences),
     Migration(version=25, name="tracks", upgrade=_add_tracks),
     Migration(version=26, name="unknown_frame_timing", upgrade=_allow_unknown_frame_timing),
+    Migration(version=27, name="ingest_group_labels", upgrade=_add_ingest_group_labels),
 ]
 
 FORMAT_VERSION: int = MIGRATIONS[-1].version

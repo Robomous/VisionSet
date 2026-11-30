@@ -245,6 +245,7 @@ def _ingest_job_to_row(entity: IngestJob) -> t.Base:
         processed=entity.processed,
         total=entity.total,
         failures=[failure.model_dump(mode="json") for failure in entity.failures],
+        group_label=entity.group_label,
     )
 
 
@@ -259,6 +260,7 @@ def _ingest_job_to_domain(_: Session, row: Any) -> IngestJob:
         processed=row.processed,
         total=row.total,
         failures=tuple(IngestFailure.model_validate(f) for f in row.failures),
+        group_label=row.group_label,
     )
 
 
