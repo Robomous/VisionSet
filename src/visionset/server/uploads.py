@@ -52,9 +52,8 @@ from uuid import uuid4
 from fastapi import Request, Response, UploadFile
 from fastapi.routing import APIRoute
 
-from visionset.kernel.errors import UnsupportedMedia
-
 from visionset.kernel.adapters.storage_faults import storage_faults
+from visionset.kernel.errors import UnsupportedMedia
 
 #: Staging root, relative to the workspace directory. Server-owned: the kernel
 #: neither writes nor reads it, and `WorkspaceService.open` simply tolerates it
