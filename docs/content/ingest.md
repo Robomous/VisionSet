@@ -236,6 +236,23 @@ that is the remedy rather than a resume.
 Within a run, each file is **probed before it is stored**, so a file that is going to be refused
 never leaves a blob behind.
 
+### What a run that fails partway leaves
+
+A per-file refusal never fails the run: the job ends `completed`, its batch holds exactly the
+files that decoded, and every refused file is one line in `failures` with its kind. Only a
+failure that is not about one file - the machine, the store, the source directory - fails the
+job, and what it leaves depends on the step it interrupts. The counters and the per-file report
+stay where the run stopped in every case.
+
+| Interrupted in | Left behind | What a resume or a re-run does |
+| --- | --- | --- |
+| step 2, the decode | blobs for the files read so far, which no row names; no asset row, no batch | reads the whole source again, writes every asset once and batches them; those blobs are then named |
+| between steps 3 and 4 | asset rows in no batch | puts them in a batch, because an asset in no batch makes a run create one |
+| step 4, after the batch is written | the assets in their batch, and a `failed` job whose `batch_id` is NULL | completes the job without pointing it at that batch; a run given a `batch_name` creates a second draft batch of that name over the same assets |
+
+No row ever names bytes that were not stored, and no failed run leaves an asset that a resume
+or a re-run of the same source does not put in a batch.
+
 ## Failure splits by remedy, not by severity
 
 A file that is not an image, or one whose bytes will not decode, is *reported*: one

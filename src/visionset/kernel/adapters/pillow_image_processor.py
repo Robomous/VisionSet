@@ -202,7 +202,7 @@ class PillowImageProcessor:
         """What this image is, at the dimensions a viewer would show.
 
         Raises:
-            UnsupportedMedia: not an image, not an accepted format, or too large.
+            UnsupportedMedia: empty, not an image, not an accepted format, or too large.
             CorruptMedia: an accepted format whose pixels will not decode.
         """
         image, image_format = self._decode(content, _stream_name(content, name))
@@ -226,7 +226,7 @@ class PillowImageProcessor:
         Raises:
             ValueError: ``max_edge`` is below 1. A programming error rather than a
                 media one, so it is not translated into the ``MediaError`` family.
-            UnsupportedMedia: not an image, not an accepted format, or too large.
+            UnsupportedMedia: empty, not an image, not an accepted format, or too large.
             CorruptMedia: an accepted format whose pixels will not decode.
         """
         if max_edge < 1:
@@ -248,7 +248,7 @@ class PillowImageProcessor:
         burst photo instead of passing its primary frame through.
         """
         source = _stream_name(content, name)
-        image = self._open(io.BytesIO(_read_all(content)), source)
+        image = self._open(_read_all(content), source)
 
         native = _FORMAT_BY_PILLOW_NAME.get(image.format or "")
         if native is not None:
@@ -323,7 +323,7 @@ class PillowImageProcessor:
         bytes; the decode comes before the dimensions, so a truncated file is
         refused rather than measured.
         """
-        image = self._open(io.BytesIO(_read_all(content)), source)
+        image = self._open(_read_all(content), source)
 
         # Read off the ImageFile before anything transforms it: convert() and the
         # copying form of exif_transpose() both hand back a format of None.
@@ -339,9 +339,14 @@ class PillowImageProcessor:
         self._load(image, source)
         return image, image_format
 
-    def _open(self, buffer: io.BytesIO, source: str | None) -> Image.Image:
+    def _open(self, data: bytes, source: str | None) -> Image.Image:
+        if not data:
+            # Otherwise "not a recognizable image", which reads as a format
+            # problem. Unsupported, not corrupt: no header claims a format, and
+            # the point-cloud reader refuses an empty scan the same way.
+            raise UnsupportedMedia("the file is empty (0 bytes)", name=source)
         try:
-            return Image.open(buffer)
+            return Image.open(io.BytesIO(data))
         except UnidentifiedImageError as exc:
             # Before the OSError clause, which this subclasses: the other way
             # round, every file that is not an image reads as a corrupt one.

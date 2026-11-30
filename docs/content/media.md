@@ -158,8 +158,20 @@ failure against the item it was reading, and carry on with the next file.
 
 | Error | Means | Remedy |
 | --- | --- | --- |
-| `UnsupportedMedia` | not an image at all, an image in a format outside `ImageFormat`, one declaring more pixels than the decoder will take, or - for a staged video frame - a declared width/height that disagrees with what the bytes decode to | filter the input, convert the file, or ask for the format to be accepted |
+| `UnsupportedMedia` | an empty (0-byte) file, not an image at all, an image in a format outside `ImageFormat`, one declaring more pixels than the decoder will take, or - for a staged video frame - a declared width/height that disagrees with what the bytes decode to | filter the input, convert the file, or ask for the format to be accepted |
 | `CorruptMedia` | an accepted format whose bytes will not decode | re-fetch, re-export, or re-materialize the frame |
+
+An **empty file** is refused with the reason `the file is empty (0 bytes)` rather than as an
+unrecognizable image, so the report does not send anyone looking for a format problem. It is
+`UnsupportedMedia` because no header claims an accepted format, the same answer the
+point-cloud reader gives an empty scan, even though the usual remedy is to copy the file again.
+
+A **truncated** JPEG or PNG is refused wherever the cut lands: inside the header, just into the
+compressed pixel data, or at half the file. A cut among the header's markers or chunks can
+come back as either error, depending on whether enough survives for Pillow to identify the
+format; a cut anywhere in the pixel data is `CorruptMedia`. A refused file becomes no asset and
+leaves no blob. One cut is not refused: a PNG missing only its last few bytes (the zlib and
+chunk checksums and the `IEND` trailer) still decodes to every pixel, and is stored as it is.
 
 The split is by **remedy**, which is the only thing an error hierarchy should branch on. "Your
 input folder contains a README" and "one of your JPEGs is truncated" have opposite answers, and

@@ -77,9 +77,10 @@ class ImageProcessor(Protocol):
     damaged file raises before a caller has stored anything.
 
     Raises:
-        UnsupportedMedia: the bytes are not an image the decoder reads (for
-            ``probe``, not one of the formats in ``ImageFormat``), or declare
-            more pixels than the decoder will take.
+        UnsupportedMedia: there are no bytes at all, the bytes are not an image
+            the decoder reads (for ``probe``, not one of the formats in
+            ``ImageFormat``), or they declare more pixels than the decoder will
+            take.
         CorruptMedia: the bytes are an image we read, and they will not decode.
     """
 

@@ -183,8 +183,9 @@ Datasets and media arrive from outside the trust boundary through ingest, import
 | All gzip TFRecord files one importer decompresses | 16 GiB total | `MAX_TOTAL_DECOMPRESSED_BYTES`, `formats/tfrecord/reader.py` |
 | One uploaded part | 4 GiB, bounds the staged copy | `MAX_PART_BYTES`, `server/uploads.py` |
 | One upload request | 16 GiB, bounds the staged copy; a declared `Content-Length` over it is refused with `422` before the body is parsed | `MAX_REQUEST_BYTES`, `server/uploads.py` |
-| Chunked upload body (no `Content-Length`) | none in the server; bounded only by the reverse proxy | |
-| Image dimensions | Pillow's default `MAX_IMAGE_PIXELS` | left untouched in `pillow_image_processor.py` |
+| Chunked upload body (no `Content-Length`) | none on the spool: Starlette writes the whole body to a temporary file before the handler runs, so only a reverse proxy bounds it. The staged copy is still capped per part and per request as above | `CappedUploadRoute` reads only a declared `Content-Length`; `_write` counts the bytes it copies, `server/uploads.py` |
+| Image dimensions | Pillow's default `MAX_IMAGE_PIXELS`, 89,478,485 pixels: a still declaring more than twice that (178,956,970) is refused as `UnsupportedMedia` before it is decoded; between the two, Pillow only warns | left untouched in `pillow_image_processor.py` |
+| One still's bytes in a directory ingest | none; a file is read whole into memory before it is decoded | `_read_all`, `pillow_image_processor.py` |
 
 Whole-file readers read through `read_capped`, which stops after the cap rather than trusting
 `stat`, so a FIFO or a growing file cannot exceed it. Starlette parses and spools a multipart body before a handler runs, so the
