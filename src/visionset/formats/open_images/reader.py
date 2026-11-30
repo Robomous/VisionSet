@@ -30,8 +30,9 @@ An ``ImageID`` with no picture is an ``image`` loss and its boxes ``label``
 losses. A malformed row, a non-finite or non-numeric coordinate, a box whose
 maximum does not exceed its minimum, a ``LabelName`` the class file does not
 describe, two used ``LabelName`` sharing one ``DisplayName``, a ``LabelName``
-described twice, an ``ImageID`` in two splits or matching two pictures, and an
-unreadable picture refuse the source.
+described twice, an ``ImageID`` in two splits or matching two pictures, an
+unreadable picture, a box file over :data:`MAX_BOXES_BYTES` and a class file over
+``MAX_TEXT_BYTES`` refuse the source.
 """
 
 from __future__ import annotations
@@ -45,11 +46,13 @@ from typing import Final
 
 from visionset.formats._reading import (
     IMAGE_SUFFIXES,
+    MAX_TEXT_BYTES,
     Losses,
     contained,
     files_under,
     measure,
     number,
+    open_capped_text,
     relative,
     to_dataset,
 )
@@ -87,6 +90,9 @@ COLUMNS: Final = (
 FLAGS: Final = ("IsOccluded", "IsTruncated", "IsGroupOf", "IsDepiction", "IsInside")
 DESCRIPTION_COLUMNS: Final = ("LabelName", "DisplayName")
 BOXES_SUFFIX: Final = "-annotations-bbox.csv"
+#: Above this a box file is refused; every box it holds stays in memory until the
+#: dataset is returned, so the file's size is what bounds the reader's memory.
+MAX_BOXES_BYTES: Final = 512 * 1024 * 1024
 
 _LABEL: Final = "Open Images"
 _REQUIRED: Final = ("ImageID", "LabelName", "XMin", "XMax", "YMin", "YMax")
@@ -215,7 +221,7 @@ def _descriptions(src: Path, root: Path) -> dict[str, str]:
         raise ImportSourceUnreadable(f"the Open Images source holds {listed}; keep one class file")
     path = found[0]
     names: dict[str, str] = {}
-    for line, fields in _csv(path, path.name):
+    for line, fields in _csv(path, path.name, MAX_TEXT_BYTES):
         at = f"{path.name} line {line}"
         if not fields:
             continue
@@ -258,9 +264,9 @@ def _pictures(src: Path, split: str) -> dict[str, list[Path]]:
     return by_stem
 
 
-def _csv(path: Path, where: str) -> Iterator[tuple[int, list[str]]]:
+def _csv(path: Path, where: str, limit: int) -> Iterator[tuple[int, list[str]]]:
     try:
-        with path.open(encoding="utf-8-sig", newline="") as handle:
+        with open_capped_text(path, limit, where) as handle:
             reader = csv.reader(handle, strict=True)
             for fields in reader:
                 yield reader.line_num, fields
@@ -270,7 +276,7 @@ def _csv(path: Path, where: str) -> Iterator[tuple[int, list[str]]]:
 
 def _rows(path: Path, where: str) -> Iterator[tuple[int, dict[str, str]]]:
     header: list[str] | None = None
-    for line, fields in _csv(path, where):
+    for line, fields in _csv(path, where, MAX_BOXES_BYTES):
         if not fields:
             continue
         if header is None:
@@ -397,4 +403,4 @@ def _size(
     return size
 
 
-__all__ = ["COLUMNS", "FLAGS", "PRECISION", "OpenImagesImporter"]
+__all__ = ["COLUMNS", "FLAGS", "MAX_BOXES_BYTES", "PRECISION", "OpenImagesImporter"]

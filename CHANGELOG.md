@@ -84,6 +84,10 @@ nothing was being distributed. This is the first version that is.
   completed download now records the per-file digests the hub publishes for that commit under `models/.digests/`,
   once, and the check reads them from there. A snapshot with no usable record is checked against the hub as before;
   downloading again writes the record. Part of #1335.
+- **An Open Images box file is capped at 512 MiB, and its class file at 128 MiB.** The reader streamed the CSV
+  but kept every box until the import returned, with no cap, so memory grew with the file. Both files are now
+  counted as they are read and refused with `IMPORT_SOURCE_UNREADABLE` once they pass the cap, which also bounds a
+  line with no end. Imports under the caps are unchanged. Part of #1335.
 - **An oversized upload is refused with 413 `UPLOAD_TOO_LARGE`, chunked or not.** A body sent without a
   `Content-Length` was spooled in full before any cap applied, so only a reverse proxy bounded it. The two
   source-upload routes now count the body as it arrives and refuse it once it passes 16 GiB, leaving nothing under

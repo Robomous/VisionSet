@@ -19,6 +19,7 @@ from visionset.formats.open_images import (
     OpenImagesExporter,
     OpenImagesImporter,
 )
+from visionset.formats.open_images import reader as reader_module
 from visionset.formats.open_images.reader import COLUMNS
 from visionset.formats.registry import exporters, importers
 from visionset.kernel import ImportSourceUnreadable
@@ -380,6 +381,59 @@ def test_a_source_without_a_class_file_or_a_box_file_is_refused(tmp_path: Path) 
     (tmp_path / DESCRIPTIONS_FILENAME).write_text("/m/0k4j,Car\n", encoding="utf-8")
     with pytest.raises(ImportSourceUnreadable, match="holds no <split>-annotations-bbox.csv"):
         OpenImagesImporter().read(tmp_path)
+
+
+def _many_rows(count: int) -> list[dict[str, str]]:
+    labels = [mid for mid, _ in DESCRIBED]
+    return [
+        _row(
+            image_id="abc"[n % 3],
+            label=labels[n % len(labels)],
+            XMin=f"{(n % 50) / 100:.4f}",
+            XMax=f"{(n % 50) / 100 + 0.25:.4f}",
+            IsOccluded=("0", "1", "-1")[n % 3],
+        )
+        for n in range(count)
+    ]
+
+
+def test_a_box_file_over_its_cap_is_refused_while_it_streams(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    src = _write(tmp_path / "src", _many_rows(20_000), pictures=("a.png", "b.png", "c.png"))
+    boxes = src / "train-annotations-bbox.csv"
+    size = boxes.stat().st_size
+    unbounded = OpenImagesImporter().read(src)
+    assert sum(len(image.labels) for image in unbounded.images) == 20_000
+
+    monkeypatch.setattr(reader_module, "MAX_BOXES_BYTES", size)
+    assert OpenImagesImporter().read(src) == unbounded
+
+    monkeypatch.setattr(reader_module, "MAX_BOXES_BYTES", size - 1)
+    with pytest.raises(
+        ImportSourceUnreadable, match=f"train-annotations-bbox.csv is over the {size - 1}"
+    ):
+        OpenImagesImporter().read(src)
+
+
+def test_a_line_without_an_end_is_refused_at_the_cap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    src = _write(tmp_path / "src", [_row()])
+    with (src / "train-annotations-bbox.csv").open("a", encoding="utf-8") as handle:
+        handle.write("a" * 200_000)
+    monkeypatch.setattr(reader_module, "MAX_BOXES_BYTES", 4096)
+    with pytest.raises(ImportSourceUnreadable, match="over the 4096 bytes"):
+        OpenImagesImporter().read(src)
+
+
+def test_a_class_file_over_its_cap_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    src = _write(tmp_path / "src", [_row()])
+    monkeypatch.setattr(reader_module, "MAX_TEXT_BYTES", 8)
+    with pytest.raises(ImportSourceUnreadable, match=f"{DESCRIPTIONS_FILENAME} is over the 8"):
+        OpenImagesImporter().read(src)
 
 
 def test_an_unreadable_picture_is_refused(tmp_path: Path) -> None:

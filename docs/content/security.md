@@ -190,7 +190,8 @@ Datasets and media arrive from outside the trust boundary through ingest, import
 | One document (COCO, COCO panoptic, CVAT, OpenLane, nuScenes) | 512 MiB | `MAX_DOCUMENT_BYTES` in each reader |
 | One Create ML document | 256 MiB | `MAX_DOCUMENT_BYTES`, `formats/createml/reader.py` |
 | One Pascal VOC XML or LabelMe JSON file | 128 MiB | `MAX_DOCUMENT_BYTES` in each reader |
-| Any other text annotation file (YOLO, KITTI, DOTA, MOT, Darknet, classification, label maps, the segmentation descriptor) | 128 MiB | `MAX_TEXT_BYTES`, `formats/_reading.py` |
+| One Open Images box CSV, read a row at a time | 512 MiB, counted as it is read; every box it holds stays in memory until the import returns, so this cap is what bounds the reader's memory | `MAX_BOXES_BYTES`, `formats/open_images/reader.py` |
+| Any other text annotation file (YOLO, KITTI, DOTA, MOT, Darknet, classification, label maps, the segmentation descriptor, the Open Images class file) | 128 MiB | `MAX_TEXT_BYTES`, `formats/_reading.py` |
 | A TFRecord record | 512 MiB | `MAX_RECORD`, `formats/tfrecord/_wire.py` |
 | A gzip TFRecord file, decompressed | 4 GiB per file | `MAX_DECOMPRESSED_BYTES`, `formats/tfrecord/reader.py` |
 | All gzip TFRecord files one importer decompresses | 16 GiB total | `MAX_TOTAL_DECOMPRESSED_BYTES`, `formats/tfrecord/reader.py` |
@@ -212,8 +213,8 @@ routes; see the known limits below.
 - **Parsers.** JSON readers refuse non-finite numbers; the CVAT reader refuses a `DOCTYPE` or
   entity declaration.
 - **Residual.** Caps bound a single file, not the disk; an authenticated client can still fill it.
-  The Open Images CSV reader streams the file but holds every parsed row in memory, so a very
-  large CSV can exhaust memory (S3).
+  Every reader returns the whole dataset at once, so peak memory follows the size of what is
+  imported, up to the caps above.
 
 ## Authentication, bind address and CORS
 
@@ -278,7 +279,6 @@ with an owner; S3 findings are tracked.
 | --- | --- | --- |
 | The inference endpoint host is unrestricted: an authenticated caller can aim a connection, and its credential, at any host (authenticated SSRF) | S2 | maintainers, [#1331](https://github.com/Robomous/VisionSet/issues/1331) |
 | `POST /video-imports/{id}/frames` has no byte cap on its body, chunked or declared: Starlette spools the whole request before each frame's size is checked, so only a reverse proxy bounds it | S3 | maintainers, reverse proxy, [#1320](https://github.com/Robomous/VisionSet/issues/1320) |
-| The Open Images CSV reader holds every row in memory | S3 | maintainers, [#1335](https://github.com/Robomous/VisionSet/issues/1335) |
 | The plugin launcher's `pip install` pins `visionset` only: dependencies are unpinned and no hashes are required | S3 | maintainers, [#1334](https://github.com/Robomous/VisionSet/issues/1334), with [#1266](https://github.com/Robomous/VisionSet/issues/1266) |
 | The recorded model digest is taken, at download time, from the hub that serves the file | S3 | maintainers, [#1320](https://github.com/Robomous/VisionSet/issues/1320) |
 | No CI vulnerability, license or secret scanning | S3 | maintainers, [#1333](https://github.com/Robomous/VisionSet/issues/1333) |

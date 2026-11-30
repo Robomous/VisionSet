@@ -8,12 +8,14 @@ of the ``Importer`` contract. Nothing here touches a workspace.
 from __future__ import annotations
 
 import functools
+import io
 import math
 import re
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
-from typing import BinaryIO, Final
+from typing import Any, BinaryIO, Final, TextIO
 
 from pydantic import ValidationError
 
@@ -111,6 +113,41 @@ def read_capped(path: Path, limit: int, where: str) -> bytes:
     if len(data) > limit:
         raise ImportSourceUnreadable(f"{where} is over the {limit} bytes a document may hold")
     return data
+
+
+class _Capped(io.RawIOBase):
+    """A binary stream that refuses to yield more than ``limit`` bytes."""
+
+    def __init__(self, raw: io.RawIOBase, limit: int, where: str) -> None:
+        self._raw = raw
+        self._left = limit
+        self._limit = limit
+        self._where = where
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, buffer: Any) -> int:
+        count = self._raw.readinto(buffer) or 0
+        if count > self._left:
+            raise ImportSourceUnreadable(
+                f"{self._where} is over the {self._limit} bytes a document may hold"
+            )
+        self._left -= count
+        return count
+
+
+@contextmanager
+def open_capped_text(path: Path, limit: int, where: str) -> Iterator[TextIO]:
+    """``path`` as UTF-8 text for streaming, refused once more than ``limit`` bytes arrive.
+
+    ``read_capped``'s bound for a file read incrementally: the count is of bytes
+    read, so a FIFO, a growing file or a line with no end cannot exceed it.
+    """
+    with path.open("rb", buffering=0) as raw:
+        capped = io.BufferedReader(_Capped(raw, limit, where))
+        with io.TextIOWrapper(capped, encoding="utf-8-sig", newline="") as text:
+            yield text
 
 
 def read_text(path: Path, where: str) -> str:
