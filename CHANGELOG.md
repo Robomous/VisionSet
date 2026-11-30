@@ -13,6 +13,12 @@ nothing was being distributed. This is the first version that is.
 
 ### Added
 
+- **3D scan annotation is covered against the real server.** `frontend/app/cycle/point-cloud-annotation.spec.ts` runs in the
+  browser cycle job and checks three things the stubbed `pointCloud.spec.ts` cannot: a cuboid drawn on an uploaded binary PCD
+  scan is stored as drawn, with `human` provenance, and is still there after a reload; a cuboid brought in by
+  `visionset import kitti`, moved and resized in the editor, keeps `import` provenance with the new geometry; and a cuboid
+  drawn on a scan thinned by the points route's default budget is stored in scan coordinates while the full scan the
+  route serves is unchanged. The scans are generated in the spec. Part of #1316.
 - **CI now scans for known vulnerabilities, licences and secrets, and produces SBOMs (#1333).**
   `.github/workflows/security-scans.yml` runs `pip-audit` over the locked Python set, `pnpm audit
   --prod` over the pnpm workspace, a licence check of both against `security/licences.toml`,
