@@ -53,6 +53,7 @@ BOXES_PER_IMAGE = 3
 ANNOTATE_SAMPLES = 50
 BROWSE_PAGE = 100
 BROWSE_MAX_PAGES = 50
+BROWSE_FILTERED_SAMPLES = 5
 CHILD_TIMEOUT_S = 3600
 
 
@@ -507,7 +508,19 @@ def sc_browse(ctx: Ctx, meter: Meter) -> dict[str, Any]:
                 window, size = datasets.asset_page(dataset_id, limit=BROWSE_PAGE, offset=offset)
                 pages.append((time.perf_counter() - started) * 1000)
                 _check(size == total and len(window) > 0, f"page at {offset} held {len(window)}")
-    return {"details": {"page_size": BROWSE_PAGE, "asset_page": _percentiles(pages)}, "state": {}}
+        filtered: list[float] = []
+        for _ in range(BROWSE_FILTERED_SAMPLES):
+            started = time.perf_counter()
+            datasets.asset_page(dataset_id, limit=BROWSE_PAGE, label_classes=("person",))
+            filtered.append((time.perf_counter() - started) * 1000)
+    return {
+        "details": {
+            "page_size": BROWSE_PAGE,
+            "asset_page": _percentiles(pages),
+            "asset_page_by_class": _percentiles(filtered),
+        },
+        "state": {},
+    }
 
 
 def sc_publish(ctx: Ctx, meter: Meter) -> dict[str, Any]:
