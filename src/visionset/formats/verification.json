@@ -333,6 +333,7 @@
         "evidence": [
           {"kind": "fixture", "test": "tests/formats/test_kitti_export.py::test_a_label_line_has_kittis_fifteen_columns_and_a_score_when_there_is_one", "gate": "python"},
           {"kind": "fixture", "test": "tests/formats/test_kitti_export.py::test_the_calibration_file_is_kittis_seven_lines_with_the_canonical_transform", "gate": "python"},
+          {"kind": "independent_reader", "test": "tests/formats/test_kitti_independent_reader.py::test_a_cuboid_is_written_as_the_camera_frame_box_the_devkit_conventions_give", "gate": "python", "reader": "test-local parser of the written velodyne, label_2 and calib files, with expected values worked out by hand from the KITTI devkit conventions", "external": false},
           {"kind": "round_trip", "test": "tests/formats/test_kitti_export.py::test_a_release_round_trips_through_export_and_import", "gate": "python"},
           {"kind": "round_trip", "test": "tests/formats/test_kitti_export.py::test_non_round_boxes_come_back_within_the_stated_bound", "gate": "python"},
           {"kind": "round_trip", "test": "tests/formats/test_kitti_samples.py::test_the_split_survives_a_kitti_export_and_reimport", "gate": "opt-in"}

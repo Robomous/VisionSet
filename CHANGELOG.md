@@ -13,6 +13,14 @@ nothing was being distributed. This is the first version that is.
 
 ### Added
 
+- **The `kitti` export is now read back by a reader written from the KITTI devkit's published conventions.**
+  `tests/formats/test_kitti_independent_reader.py` parses the exported `velodyne`, `label_2` and `calib` files with
+  `struct` alone, imports nothing from `visionset.formats.kitti`, and holds hand-computed camera-frame `location`,
+  `h w l` and `rotation_y` for a yaw of 0, pi/2, a negative yaw and a wrapping yaw, the points, and the declared
+  placeholders (identity projections, zero 2D box, truncation 0, occlusion 3). Two kernel tests pin that a sampling
+  budget never changes a stored cuboid or the scan's point count, and that PCD ascii, binary and `binary_compressed`
+  and PLY ascii and both byte orders yield the same finite points with coordinates passed through unscaled (metres is the documented assumption), with the export refusing PLY and
+  `binary_compressed` by asset. The support matrix cites them; the point-cloud cuboid status stays Conditional. Part of #1316.
 - **A quality report says what is wrong with a dataset, a release or a release for one export target.** `QualityService.assess_dataset` and `assess_release` return a versioned, deterministic report of issues with a code, a `blocking`, `warning` or `info` severity, a remedy, a count and capped evidence ids, each naming the hard guard that enforces it or marked report-only. It reads the publish guards, `verify`, the export compatibility rows and the split report instead of re-implementing them, never flags a reviewed-empty negative sample, and never changes data. Available as `GET /datasets/{id}/quality`, `GET /releases/{id}/quality`, `visionset dataset quality`, `visionset release quality` and the MCP tool `get_quality_report`; there is no browser view yet. Part of #1314.
 - **Every code snippet in the README and the documentation pages is now checked against the code.**
   `tests/docs/test_doc_snippets.py` extracts the fenced blocks of `README.md` and the tracked `docs/content` pages
