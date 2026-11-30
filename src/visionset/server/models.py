@@ -194,8 +194,11 @@ from visionset.kernel.domain import (
     Source,
     SourceKind,
     SplitAssignment,
+    SplitFoldReport,
     SplitGrouping,
     SplitRecipe,
+    SplitReport,
+    SplitWarning,
     Step,
     StepCompatibility,
     SuggestParameter,
@@ -3199,7 +3202,8 @@ class SplitRecipeBody(BaseModel):
     `group_by: "group_label"` keeps every asset sharing an import's group label —
     a nuScenes scene — in one fold. The fractions then count groups, not assets,
     so fold sizes are approximate; an asset with no label is cut on its own.
-    Omitted or `null`, the split is per asset.
+    Omitted or `null`, the split is per asset. Either way, assets holding
+    identical bytes always share a fold, and join their groups if they have any.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -3434,6 +3438,74 @@ class SplitAssignmentOut(BaseModel):
             train=list(assignment.train),
             val=list(assignment.val),
             test=list(assignment.test),
+        )
+
+
+class SplitFoldReportOut(BaseModel):
+    """One fold of a cut: how much it holds, and what is labelled in it."""
+
+    assets: int
+    units: int
+    # Every class the release labels, zero included, so folds compare key for key.
+    annotations: dict[str, int]
+    requested: float
+    actual: float
+
+    @classmethod
+    def of(cls, fold: SplitFoldReport) -> Self:
+        return cls(
+            assets=fold.assets,
+            units=fold.units,
+            annotations=dict(fold.annotations),
+            requested=fold.requested,
+            actual=fold.actual,
+        )
+
+
+# ``code`` is a plain string rather than an enum: the vocabulary is open, and a
+# client must tolerate a code a later build raises.
+class SplitWarningOut(BaseModel):
+    """Something about a cut worth a person's attention; it never refuses a publish."""
+
+    code: str
+    message: str
+
+    @classmethod
+    def of(cls, warning: SplitWarning) -> Self:
+        return cls(code=warning.code, message=warning.message)
+
+
+class SplitReportOut(BaseModel):
+    """What a release's recipe cut, per fold, and what to watch for in it."""
+
+    recipe: SplitRecipeBody
+    assets: int
+    train: SplitFoldReportOut
+    val: SplitFoldReportOut
+    test: SplitFoldReportOut
+    merged_by_content: int
+    bridged_labels: int
+    unlabelled_assets: int
+    warnings: list[SplitWarningOut]
+
+    @classmethod
+    def of(cls, report: SplitReport) -> Self:
+        return cls(
+            recipe=SplitRecipeBody(
+                train=report.recipe.train,
+                val=report.recipe.val,
+                test=report.recipe.test,
+                seed=report.recipe.seed,
+                group_by=report.recipe.group_by,
+            ),
+            assets=report.assets,
+            train=SplitFoldReportOut.of(report.train),
+            val=SplitFoldReportOut.of(report.val),
+            test=SplitFoldReportOut.of(report.test),
+            merged_by_content=report.merged_by_content,
+            bridged_labels=report.bridged_labels,
+            unlabelled_assets=report.unlabelled_assets,
+            warnings=[SplitWarningOut.of(one) for one in report.warnings],
         )
 
 

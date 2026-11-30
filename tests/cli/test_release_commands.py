@@ -334,3 +334,101 @@ def test_publishing_a_dataset_with_no_annotations_warns_on_stderr_and_still_prin
     assert result.exit_code == 0, result.output
     assert "no annotations" in result.stderr
     assert re.fullmatch(r"[0-9a-f-]{36}", result.stdout.strip())
+
+
+def test_split_report_prints_the_folds_and_their_classes(root: Path, tmp_path: Path) -> None:
+    name = published_release(root, tmp_path)
+    ok(root, "release", "publish", "--tag", "cut", "-p", name, "--split", "0.5,0.25,0.25")
+    result = run(root, "release", "split-report", "cut", "-p", name)
+    assert result.exit_code == 0, result.output
+    assert "FOLD" in result.stdout and "REQUESTED" in result.stdout
+    for fold in ("train", "val", "test"):
+        assert fold in result.stdout
+
+
+def test_split_report_json_is_the_wire_shape(root: Path, tmp_path: Path) -> None:
+    name = promoted_project(root, tmp_path)
+    ok(root, "release", "publish", "--tag", "cut", "-p", name, "--split", "0.5,0.25,0.25")
+    document = payload(root, "release", "split-report", "cut", "-p", name)
+    assert document["recipe"]["train"] == 0.5
+    assert document["assets"] == 6
+    assert sum(document[fold]["assets"] for fold in ("train", "val", "test")) == 6
+    assert document["warnings"] == []
+
+
+def test_split_report_of_a_release_without_a_recipe_exits_one(root: Path, tmp_path: Path) -> None:
+    name = published_release(root, tmp_path)
+    result = run(root, "release", "split-report", "v1.0", "-p", name)
+    assert result.exit_code == 1, result.output
+    assert "split recipe" in result.stderr
+
+
+def test_publishing_a_cut_with_a_warning_prints_it_on_stderr_and_still_publishes(
+    root: Path, tmp_path: Path
+) -> None:
+    name = promoted_project(root, tmp_path)
+    result = run(
+        root,
+        "release",
+        "publish",
+        "--tag",
+        "grouped",
+        "-p",
+        name,
+        "--split",
+        "0.5,0.25,0.25",
+        "--group-by",
+        "group_label",
+    )
+    assert result.exit_code == 0, result.output
+    assert "[no_group_labels]" in result.stderr
+    assert re.fullmatch(r"[0-9a-f-]{36}", result.stdout.strip())
+
+
+def test_publishing_a_clean_cut_prints_no_split_warning(root: Path, tmp_path: Path) -> None:
+    name = promoted_project(root, tmp_path)
+    result = run(
+        root, "release", "publish", "--tag", "clean", "-p", name, "--split", "0.5,0.25,0.25"
+    )
+    assert result.exit_code == 0, result.output
+    assert "split" not in result.stderr.lower() and "[" not in result.stderr
+
+
+def test_a_failing_split_report_never_fails_a_committed_publish(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    name = promoted_project(root, tmp_path)
+
+    def broken(self: ReleaseService, release_id: object) -> None:
+        raise RuntimeError("report exploded")
+
+    monkeypatch.setattr(ReleaseService, "split_report", broken)
+    result = run(
+        root, "release", "publish", "--tag", "late", "-p", name, "--split", "0.5,0.25,0.25"
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "report exploded" in result.stderr
+    assert re.fullmatch(r"[0-9a-f-]{36}", result.stdout.strip())
+    monkeypatch.undo()
+    assert payload(root, "release", "list", "-p", name)["items"][0]["tag"] == "late"
+
+
+def test_publishing_with_json_prints_no_split_warning(root: Path, tmp_path: Path) -> None:
+    name = promoted_project(root, tmp_path)
+    result = run(
+        root,
+        "release",
+        "publish",
+        "--tag",
+        "j",
+        "-p",
+        name,
+        "--split",
+        "0.5,0.25,0.25",
+        "--group-by",
+        "group_label",
+        "--json",
+    )
+    assert result.exit_code == 0, result.output
+    assert "no_group_labels" not in result.stderr

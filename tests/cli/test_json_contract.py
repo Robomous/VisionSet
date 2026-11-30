@@ -72,6 +72,7 @@ from tests.fixtures.samples import (
     SCHEMA_VERSION,
     SOURCE,
     SPLIT,
+    SPLIT_REPORT,
     THUMBNAIL_BACKFILL,
     VERIFICATION,
 )
@@ -373,6 +374,7 @@ PAIRS: list[tuple[str, Mapping[str, Any], type[BaseModel]]] = [
         wire.release_verification(VERIFICATION),
         models.ReleaseVerificationOut,
     ),
+    ("split_report", wire.split_report(SPLIT_REPORT), models.SplitReportOut),
     ("export_format", wire.export_format(DummyExporter()), models.FormatOut),
     # Every installed plugin, so both directions, an external and a test-local
     # reader, and the third-party `dummy` with no evidence at all are all present.
@@ -758,6 +760,7 @@ SHAPES: dict[str, Any] = {
     "release": shapes.Release,
     "split_recipe": shapes.SplitRecipe,
     "release_verification": shapes.ReleaseVerification,
+    "split_report": shapes.SplitReport,
     "export_format": shapes.ExportFormat,
     "format_matrix": shapes.FormatMatrix,
     "format_matrix_row_export": shapes.FormatMatrixRow,

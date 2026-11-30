@@ -1,7 +1,7 @@
 # usage: from visionset.cli.releases import release_app
 """``visionset release`` — freezing a dataset, and proving it is still frozen.
 
-Three commands: ``publish``, ``list``, ``verify``. A release is the one truly
+Four commands: ``publish``, ``list``, ``verify``, ``split-report``. A release is the one truly
 immutable artifact here, so there is no ``edit`` and no ``delete`` — the fix for
 a wrong release is another release under another tag.
 
@@ -24,6 +24,7 @@ kernel beside the index that enforces them, and neither is restated here.
 from __future__ import annotations
 
 from typing import Annotated, Final
+from uuid import UUID
 
 import typer
 from pydantic import ValidationError
@@ -33,7 +34,7 @@ from visionset.cli._errors import EXIT_ANSWER_IS_NO, validation_summary
 from visionset.cli._output import JsonOption, document, moment, note, table
 from visionset.cli._resolve import ProjectOption
 from visionset.cli._workspace import WorkspaceOption, opened_workspace
-from visionset.kernel.domain import SplitGrouping, SplitRecipe
+from visionset.kernel.domain import SplitGrouping, SplitRecipe, SplitWarning
 from visionset.kernel.services import (
     ProjectService,
     ReleaseService,
@@ -42,6 +43,8 @@ from visionset.kernel.services import (
 release_app = typer.Typer(help="Publish and verify releases.", no_args_is_help=True)
 
 _COLUMNS: Final = ("ID", "TAG", "ASSETS", "ANNOTATIONS", "SCHEMA", "CREATED")
+
+_FOLDS: Final = ("train", "val", "test")
 
 _SPLIT_PARTS: Final = 3
 """``--split`` is train, val and test — exactly three numbers, in that order."""
@@ -84,6 +87,15 @@ def _split_of(
         raise typer.BadParameter(f"--split {value!r}: {exc}") from exc
 
 
+def _split_warnings(releases: ReleaseService, release_id: UUID) -> tuple[SplitWarning, ...]:
+    """The cut's warnings, or none: they are advice, and the release is already committed."""
+    try:
+        return releases.split_report(release_id).warnings
+    except Exception as exc:  # noqa: BLE001
+        note(f"Warning: the split report could not be computed ({exc}); run release split-report.")
+        return ()
+
+
 @release_app.command("publish")
 def release_publish(
     tag: Annotated[str, typer.Option("--tag", help="The release's name in this dataset.")],
@@ -106,7 +118,8 @@ def release_publish(
             "--group-by",
             help=(
                 "Keep every asset sharing an import's group label (a nuScenes scene) in "
-                "one fold; the fractions then count groups. Needs --split."
+                "one fold; the fractions then count groups. Needs --split. Identical "
+                "bytes share a fold with or without it."
             ),
         ),
     ] = None,
@@ -119,13 +132,19 @@ def release_publish(
     those assets copied rather than referenced, and the active schema version.
     What is not: the time, the tag and the release id, which live on the row —
     so publishing twice from an unchanged dataset produces byte-identical
-    manifests that share one blob.
+    manifests whose hash is the same.
+
+    With ``--split``, what the cut turned out to be is warned about here (not
+    under ``--json``) and shown in full by ``release split-report``; a warning
+    never stops a publish.
     """
     recipe = _split_of(split, seed, group_by)
     with opened_workspace(workspace) as service:
         resolved = ProjectService(service).resolve(project)
         dataset = ProjectService(service).get_dataset(resolved.id)
-        published = ReleaseService(service).publish(dataset.id, tag, split=recipe)
+        releases = ReleaseService(service)
+        published = releases.publish(dataset.id, tag, split=recipe)
+        warnings = _split_warnings(releases, published.id) if recipe is not None else ()
     if json_out:
         document(wire.release(published))
         return
@@ -139,6 +158,8 @@ def release_publish(
             "Warning: this release has no annotations. The dataset's assets are in it, "
             "but nothing was confirmed on them."
         )
+    for warning in warnings:
+        note(f"Warning: {warning.message} [{warning.code}]")
     typer.echo(str(published.id))
 
 
@@ -209,3 +230,51 @@ def release_verify(
                 note(f"  {label}: {value}")
     if not report.ok:
         raise typer.Exit(code=EXIT_ANSWER_IS_NO)
+
+
+@release_app.command("split-report")
+def release_split_report(
+    tag: Annotated[str, typer.Argument(help="The release tag, case-sensitively.")],
+    project: ProjectOption,
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """Show what a release's split recipe cut: assets, units and classes per fold.
+
+    Lists no asset id. Fractions apply to units (groups and sets of identical
+    bytes), so the actual share of assets can differ from the requested one;
+    warnings say where. A release published without a recipe is refused with
+    `NO_SPLIT_RECIPE`.
+    """
+    with opened_workspace(workspace) as service:
+        release = ReleaseService(service).resolve(project, tag)
+        report = ReleaseService(service).split_report(release.id)
+    if json_out:
+        document(wire.split_report(report))
+        return
+    folds = {"train": report.train, "val": report.val, "test": report.test}
+    table(
+        ("FOLD", "ASSETS", "UNITS", "REQUESTED", "ACTUAL"),
+        [
+            (
+                name,
+                str(fold.assets),
+                str(fold.units),
+                f"{fold.requested:.1%}",
+                f"{fold.actual:.1%}",
+            )
+            for name, fold in folds.items()
+        ],
+    )
+    classes = list(report.train.annotations)
+    if classes:
+        typer.echo("")
+        table(
+            ("CLASS", *(name.upper() for name in _FOLDS)),
+            [
+                (label, *(str(folds[name].annotations[label]) for name in _FOLDS))
+                for label in classes
+            ],
+        )
+    for warning in report.warnings:
+        note(f"Warning: {warning.message} [{warning.code}]")

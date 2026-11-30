@@ -570,6 +570,15 @@ export const checkSourcePage: Check<Schemas["SourcePage"]> =
 export const checkSplitAssignmentOut: Check<Schemas["SplitAssignmentOut"]> =
   /*#__PURE__*/ object({ "test": [true, arrayOf(isString)], "train": [true, arrayOf(isString)], "val": [true, arrayOf(isString)] } as const);
 
+export const checkSplitFoldReportOut: Check<Schemas["SplitFoldReportOut"]> =
+  /*#__PURE__*/ object({ "actual": [true, isNumber], "annotations": [true, mapOf(isInteger)], "assets": [true, isInteger], "requested": [true, isNumber], "units": [true, isInteger] } as const);
+
+export const checkSplitWarningOut: Check<Schemas["SplitWarningOut"]> =
+  /*#__PURE__*/ object({ "code": [true, isString], "message": [true, isString] } as const);
+
+export const checkSplitReportOut: Check<Schemas["SplitReportOut"]> =
+  /*#__PURE__*/ object({ "assets": [true, isInteger], "bridged_labels": [true, isInteger], "merged_by_content": [true, isInteger], "recipe": [true, checkSplitRecipeBody], "test": [true, checkSplitFoldReportOut], "train": [true, checkSplitFoldReportOut], "unlabelled_assets": [true, isInteger], "val": [true, checkSplitFoldReportOut], "warnings": [true, arrayOf(checkSplitWarningOut)] } as const);
+
 export const checkAppliedParameters: Check<Schemas["AppliedParameters"]> =
   /*#__PURE__*/ object({ "tolerance": [true, isNumber] } as const);
 
@@ -683,6 +692,7 @@ export const checkGetProjectStats = checkProjectStatsOut;
 export const checkGetRelease = checkReleaseOut;
 export const checkGetReleaseAssignment = checkSplitAssignmentOut;
 export const checkGetReleaseManifest = checkBlob;
+export const checkGetReleaseSplitReport = checkSplitReportOut;
 export const checkGetSchemaDraft = checkSchemaDraftOut;
 export const checkGetSchemaVersion = checkSchemaVersionOut;
 export const checkGetSource = checkSourceOut;

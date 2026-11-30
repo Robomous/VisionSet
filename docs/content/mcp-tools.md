@@ -11,7 +11,7 @@ error envelope, and the three gate words.
 
 ## Always offered
 
-84 tools, in the order an agent meets them: make a project, give it a schema, put images in it, work through them, promote, publish, export.
+85 tools, in the order an agent meets them: make a project, give it a schema, put images in it, work through them, promote, publish, export.
 
 | Tool | Takes | What it does |
 | --- | --- | --- |
@@ -79,6 +79,7 @@ error envelope, and the three gate words.
 | `publish_release` | `project`, `tag`, `split`? | Freeze the project's dataset as an immutable, tagged release. |
 | `list_releases` | `project` | List a project's releases, newest last, with everything each one publishes. |
 | `verify_release` | `project`, `tag` | Re-read and re-hash everything a release names, and report what is wrong. |
+| `get_split_report` | `project`, `tag` | Say what a release's split recipe cut: assets, units and class counts per fold. |
 | `list_formats` | — | List the export formats installed in this VisionSet, and whether each is lossy. |
 | `list_export_targets` | — | List the models a release can be exported for, each with the format that writes for it. |
 | `format_matrix` | — | List every installed format once per direction, with the tests that back it. |

@@ -142,7 +142,10 @@ from visionset.kernel.domain import (
     SchemaDraft,
     SchemaPublication,
     Source,
+    SplitFoldReport,
     SplitRecipe,
+    SplitReport,
+    SplitWarning,
     Step,
     StepCompatibility,
     ThumbnailBackfill,
@@ -923,6 +926,34 @@ def split_recipe(value: SplitRecipe) -> shapes.SplitRecipe:
         "test": value.test,
         "seed": value.seed,
         "group_by": None if value.group_by is None else value.group_by.value,
+    }
+
+
+def split_report(value: SplitReport) -> shapes.SplitReport:
+    """What a release's recipe cut: per fold, and the warnings that go with it."""
+
+    def fold(one: SplitFoldReport) -> shapes.SplitFoldReport:
+        return {
+            "assets": one.assets,
+            "units": one.units,
+            "annotations": dict(one.annotations),
+            "requested": one.requested,
+            "actual": one.actual,
+        }
+
+    def warning(one: SplitWarning) -> shapes.SplitWarning:
+        return {"code": one.code, "message": one.message}
+
+    return {
+        "recipe": split_recipe(value.recipe),
+        "assets": value.assets,
+        "train": fold(value.train),
+        "val": fold(value.val),
+        "test": fold(value.test),
+        "merged_by_content": value.merged_by_content,
+        "bridged_labels": value.bridged_labels,
+        "unlabelled_assets": value.unlabelled_assets,
+        "warnings": [warning(one) for one in value.warnings],
     }
 
 

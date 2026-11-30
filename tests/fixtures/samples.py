@@ -91,7 +91,10 @@ from visionset.kernel.domain import (
     SchemaPublication,
     Source,
     SourceKind,
+    SplitFoldReport,
     SplitRecipe,
+    SplitReport,
+    SplitWarning,
     StepCompatibility,
     StepSkipReason,
     ThumbnailBackfill,
@@ -688,5 +691,27 @@ RECIPE_ASSESSMENT_REFUSED = RecipeAssessment(
     resolution=RECIPE_RESOLUTION,
     refusal=RecipeRefusal(
         code="AUGMENTATION_REQUIRES_SPLIT", message="the release has no split recipe"
+    ),
+)
+
+
+SPLIT_REPORT = SplitReport(
+    recipe=SplitRecipe(train=0.7, val=0.15, test=0.15, seed=42, group_by="group_label"),
+    assets=10,
+    train=SplitFoldReport(
+        assets=7, units=3, annotations={"car": 4, "sign": 2}, requested=0.7, actual=0.7
+    ),
+    val=SplitFoldReport(
+        assets=2, units=1, annotations={"car": 0, "sign": 1}, requested=0.15, actual=0.2
+    ),
+    test=SplitFoldReport(
+        assets=1, units=1, annotations={"car": 1, "sign": 0}, requested=0.15, actual=0.1
+    ),
+    merged_by_content=2,
+    bridged_labels=2,
+    unlabelled_assets=1,
+    warnings=(
+        SplitWarning(code="labels_bridged", message="identical bytes joined 2 group labels"),
+        SplitWarning(code="a_code_a_later_build_adds", message="open vocabulary"),
     ),
 )

@@ -212,6 +212,50 @@ def test_verification_of_an_untouched_release_is_ok(
     assert report["missing"] == report["corrupt"] == report["cache_mismatches"] == []
 
 
+def test_the_split_report_matches_the_published_recipe(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    named = promoted(monkeypatch, tmp_path, count=4)
+    payload(
+        call(
+            "publish_release",
+            project=named,
+            tag="v1.0",
+            split={"train": 0.5, "val": 0.25, "test": 0.25, "seed": 3},
+        )
+    )
+    report = payload(call("get_split_report", project=named, tag="v1.0"))
+    assert report["recipe"]["seed"] == 3
+    assert report["assets"] == 4
+    assert sum(report[fold]["assets"] for fold in ("train", "val", "test")) == 4
+    assert sum(report[fold]["annotations"]["sign"] for fold in ("train", "val", "test")) == 4
+    assert report["train"]["requested"] == 0.5
+
+
+def test_the_split_report_carries_warnings_with_stable_codes(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    named = promoted(monkeypatch, tmp_path, count=2)
+    payload(
+        call(
+            "publish_release",
+            project=named,
+            tag="v1.0",
+            split={"train": 0.8, "val": 0.1, "test": 0.1},
+        )
+    )
+    report = payload(call("get_split_report", project=named, tag="v1.0"))
+    assert [warning["code"] for warning in report["warnings"]] == ["empty_fold", "empty_fold"]
+
+
+def test_a_release_without_a_recipe_has_no_split_report(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    named = promoted(monkeypatch, tmp_path, count=1)
+    payload(call("publish_release", project=named, tag="v1.0"))
+    assert "split recipe" in error(call("get_split_report", project=named, tag="v1.0"))["message"]
+
+
 def test_the_installed_exporters_declare_what_they_can_carry() -> None:
     assert payload(call("list_formats")) == {
         "items": [

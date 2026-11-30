@@ -37,6 +37,7 @@ from visionset.formats.registry import importer, importers
 from visionset.kernel import CalibrationInUse, ImportSourceUnreadable
 from visionset.kernel.domain import (
     SCAN_SEQUENCE_MANIFEST_VERSION,
+    SPLIT_MANIFEST_VERSION,
     AssetProgress,
     BatchState,
     Cuboid3DGeometry,
@@ -547,7 +548,14 @@ def test_a_grouped_release_split_keeps_each_scene_in_one_fold(
     assert set().union(*scenes_in) == set(scene_of.values())
     assert sum(len(members) for members in (folds.train, folds.val, folds.test)) == 20
     manifest = releases.manifest(grouped.id)
-    assert manifest.manifest_version == SCAN_SEQUENCE_MANIFEST_VERSION
+    assert manifest.manifest_version == SPLIT_MANIFEST_VERSION
     assert {asset.group_label for asset in manifest.assets} == set(scene_of.values())
     assert releases.verify(grouped.id).ok
-    assert grouped.manifest_hash == releases.get(published.release_id).manifest_hash
+    undivided = releases.manifest(published.release_id)
+    assert undivided.manifest_version == SCAN_SEQUENCE_MANIFEST_VERSION
+    assert (
+        manifest.model_copy(
+            update={"split": None, "manifest_version": SCAN_SEQUENCE_MANIFEST_VERSION}
+        )
+        == undivided
+    )

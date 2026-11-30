@@ -31,6 +31,13 @@ nothing was being distributed. This is the first version that is.
 
 ### Added
 
+- **A release's split report says what the cut came to.** `ReleaseService.split_report` (REST `GET
+  /releases/{id}/split-report`, CLI `release split-report TAG`, MCP `get_split_report`) answers, per fold, the assets,
+  the units the fractions were applied to, the annotations per class name, and the requested and actual share of
+  assets, with `warnings` of stable codes and messages: `empty_fold`, `no_group_labels`, `labels_bridged`,
+  `duplicates_merged` and `class_missing_from_fold`. The set of codes is open. A warning never refuses a publish;
+  `release publish --split` prints them on stderr (not under `--json`). Near-duplicates and ungrouped correlated assets are not detected,
+  so a clean report is not a guarantee of no leakage (#1315).
 - **A proposed release acceptance matrix rates each task, surface and platform.** `docs/content/support-matrix.md` is
   versioned and pinned to a commit. It rates fourteen labeling tasks Stable, Conditional or Unsupported across geometry,
   authoring, import, export, pre-processing, validation and inference assist, sets each against its trainer vocabulary
@@ -700,6 +707,17 @@ nothing was being distributed. This is the first version that is.
 
 ### Changed
 
+- **A split keeps identical bytes in one fold, and the manifest carries the recipe.** Assets holding the same content
+  now always share a fold, with or without `group_by`, and with it duplicates join labelled groups transitively: a
+  copy of one scene's frame under another scene's label makes the two scenes one unit. The fractions count these units.
+  A release published with a recipe is written as manifest version 13 with `split` inside it, so the hash pins the
+  folds; a release without one keeps the version and the hash it had, and a build that predates 13 refuses the new
+  documents. `assignment`, `split_report` and exports cut by the manifest's recipe, so a row edited afterwards moves no
+  fold, and `verify` reports a row whose recipe disagrees in `cache_mismatches`. That check covers only a release
+  published with a recipe under this build: a release published without one keeps its older manifest, so a recipe
+  written onto its row afterwards is not detected and is used by `assignment` and exports. Two releases of one dataset under two
+  recipes no longer share a manifest. A dataset holding exact duplicates, re-cut from a manifest published before
+  version 13, can come out with other folds than it did then; publish a new release to pin them (#1315).
 - **An empty project's Overview leads with the classes.** Its three steps now run *Define classes*, *Add images*,
   *Label the first batch*: the classes are the step a new project is on, and Add images, still open from the start,
   says both orders work and becomes the current step once the classes are in. The invitation `ingest-first` is

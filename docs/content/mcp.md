@@ -233,6 +233,7 @@ annotation write already did. There is no `get_track`; every write answers the w
 | `publish_release` | Freeze it under a tag, immutably. `split` takes `group_by: "group_label"` to keep each import group, such as a nuScenes scene, in one fold. |
 | `list_releases` | Everything published, with counts and hashes. |
 | `verify_release` | Re-hash every blob a release names. |
+| `get_split_report` | What a release's split recipe cut: assets, units and annotations per class for each fold, the requested and actual share, and `warnings` (stable `code` and `message`, an open set). No asset ids. A release with no recipe is refused with `NO_SPLIT_RECIPE`. |
 | `list_formats` | Installed exporters, which are lossy, what each can write, and the targets it writes for. |
 | `list_export_targets` | The models a release can be exported for, each with the format it resolves to and its hints. |
 | `format_matrix` | Every installed importer and exporter once per direction, with its geometries, lossiness and the tests recorded for it ([verification matrix](architecture/backend/formats.md#verification-matrix)). |
@@ -520,7 +521,7 @@ trunk), `list_dataset_changes` (an audit record a person reads), `remove_dataset
 `get_release_manifest` (the whole frozen document is a token bill an agent cannot afford;
 `verify_release` answers "is it intact" and `export_release` writes the contents somewhere
 usable), `get_release_assignment` (`export_release` puts the folds on disk in the form anything
-downstream actually consumes), `rename_project`.
+downstream actually consumes; `get_split_report` is the counts without the ids), `rename_project`.
 
 **Never offered**: anything to do with tokens, and workspace creation - `init` is a CLI command
 only (`visionset init`); every tool assumes the workspace it was started on exists.

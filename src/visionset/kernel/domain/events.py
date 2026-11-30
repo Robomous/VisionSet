@@ -137,7 +137,8 @@ class ReleasePublished(DomainEvent):
 
     ``manifest_hash`` names the document in the blob store, so a subscriber can
     read the whole snapshot without being handed it — and two publications of an
-    unchanged dataset carry the same hash here, exactly as they share one blob.
+    unchanged dataset under one split recipe carry the same hash here, exactly as
+    they share one blob.
     """
 
     name: Literal["release_published"] = "release_published"

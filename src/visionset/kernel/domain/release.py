@@ -30,7 +30,8 @@ The split recipe is stored, not materialized: ``{train, val, test, seed}`` is
 three fractions and a number, plus an optional ``group_by``, and
 :func:`assign_split` turns it into folds on demand. Keeping the recipe rather
 than the assignment is what lets a release stay small and an export stay
-reproducible from it.
+reproducible from it. The manifest carries the recipe too, so the folds are
+pinned by the hash rather than by a row that could be edited.
 """
 
 from __future__ import annotations
@@ -41,7 +42,7 @@ import math
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import BinaryIO, Literal
+from typing import BinaryIO, Literal, NamedTuple
 from uuid import UUID, uuid4
 
 from pydantic import (
@@ -150,7 +151,14 @@ from visionset.kernel.errors import UnserializableManifest
 #: optional ``keypoints`` spec to a class. A release holding neither a keypoints
 #: label nor a class with a spec keeps the version, the bytes and the hash it had
 #: before, and only one holding either is one a version-11 build refuses.
-MANIFEST_VERSION: int = 12
+#:
+#: **13** since the split recipe entered the manifest as ``split``, so a recipe
+#: altered on the release row after publication is something ``verify`` can see.
+#: The key is omitted when a release was published without a recipe, so such a
+#: release keeps the version, the bytes and the hash it had before, and only a
+#: release published with one is one a version-12 build refuses. Two releases of
+#: one content under two recipes are, from this version on, two documents.
+MANIFEST_VERSION: int = 13
 
 CALIBRATED_MANIFEST_VERSION: int = 4
 """The first manifest version that can carry a calibration, and so a 3D label."""
@@ -178,6 +186,9 @@ SCAN_SEQUENCE_MANIFEST_VERSION: int = 11
 
 KEYPOINTS_MANIFEST_VERSION: int = 12
 """The first manifest version that can carry keypoints or a class's keypoint spec."""
+
+SPLIT_MANIFEST_VERSION: int = 13
+"""The first manifest version that can carry the split recipe it was published with."""
 
 
 class ManifestAnnotation(BaseModel):
@@ -458,6 +469,9 @@ class Manifest(BaseModel):
     document holds, and an observation in a listed source agrees with the
     occurrence listed at its position.
 
+    ``split`` is the recipe the release was published with, and is **omitted**
+    when there was none, so the hash pins the folds as well as the content.
+
     ``classes`` is **not** sorted, unlike the two collections around it. A
     schema's class order is authored — it drives how a labeling surface lists
     them — so it is part of the frozen contract rather than incidental, and it
@@ -472,6 +486,7 @@ class Manifest(BaseModel):
     assets: tuple[ManifestAsset, ...] = ()
     tracks: tuple[ManifestTrack, ...] = Field(default=(), exclude_if=lambda value: not value)
     sources: tuple[ManifestSource, ...] = Field(default=(), exclude_if=lambda value: not value)
+    split: SplitRecipe | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @field_validator("assets")
     @classmethod
@@ -611,6 +626,11 @@ class Manifest(BaseModel):
                 f"a version-{self.manifest_version} manifest carries no keypoints; a keypoints "
                 f"label or a class's keypoint spec needs version {KEYPOINTS_MANIFEST_VERSION}"
             )
+        if self.manifest_version < SPLIT_MANIFEST_VERSION and self.split is not None:
+            raise ValueError(
+                f"a version-{self.manifest_version} manifest carries no split recipe; "
+                f"a release published with one needs version {SPLIT_MANIFEST_VERSION}"
+            )
         return self
 
     @property
@@ -628,12 +648,16 @@ def manifest_version_for(
     tracks: Sequence[ManifestTrack] = (),
     sources: Sequence[ManifestSource] = (),
     classes: Sequence[LabelClass] = (),
+    *,
+    split: SplitRecipe | None = None,
 ) -> int:
-    """The lowest manifest version that can express these assets, tracks, sources and classes.
+    """The lowest manifest version that can express this content and this split recipe.
 
     Publishing writes this rather than :data:`MANIFEST_VERSION`, so content a
     version-3 build can read is still written as version 3 and keeps its hash.
     """
+    if split is not None:
+        return SPLIT_MANIFEST_VERSION
     if _uses_keypoints(assets, classes):
         return KEYPOINTS_MANIFEST_VERSION
     if _scan_sequenced(assets, tracks, sources):
@@ -797,6 +821,108 @@ class SplitAssignment(BaseModel):
     test: tuple[UUID, ...] = ()
 
 
+SplitFold = Literal["train", "val", "test"]
+
+
+class SplitFoldSize(BaseModel):
+    """How much of a release one fold holds, in assets and in the units cut."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    assets: int = Field(default=0, ge=0)
+    units: int = Field(default=0, ge=0)
+
+
+class SplitDiagnostics(BaseModel):
+    """The structure behind one cut, so a caller can say what the folds really are.
+
+    ``merged_by_content`` is how many units identical bytes removed: the units
+    the cut would have had if only declared groups were kept together, minus the
+    units it has. ``bridged_labels`` counts the labels sharing a unit with
+    another label, which only identical bytes can cause. ``unlabelled_assets`` is
+    how many assets a grouped recipe found no label on, and is zero for a recipe
+    that does not group. ``empty_folds`` names each fold the recipe gave a
+    positive fraction that received no asset.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    train: SplitFoldSize = SplitFoldSize()
+    val: SplitFoldSize = SplitFoldSize()
+    test: SplitFoldSize = SplitFoldSize()
+    merged_by_content: int = Field(default=0, ge=0)
+    bridged_labels: int = Field(default=0, ge=0)
+    unlabelled_assets: int = Field(default=0, ge=0)
+    empty_folds: tuple[SplitFold, ...] = ()
+
+
+class SplitFoldReport(BaseModel):
+    """One fold as a training run would meet it.
+
+    ``annotations`` counts the frozen labels per class name, sorted by name, and
+    carries every class the release's annotations name, zero included, so two
+    folds can be compared key for key. ``requested`` is the recipe's fraction and
+    ``actual`` the fraction of the release's assets the fold received.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    assets: int = Field(default=0, ge=0)
+    units: int = Field(default=0, ge=0)
+    annotations: dict[str, int] = Field(default_factory=dict)
+    requested: float = Field(ge=0.0, le=1.0)
+    actual: float = Field(ge=0.0, le=1.0)
+
+
+class SplitWarning(BaseModel):
+    """Something about a cut worth a person's attention, never a reason to refuse it.
+
+    ``code`` is stable and machine-readable, and an open vocabulary: a client
+    must tolerate a code it does not know. ``message`` is for people.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    code: str
+    message: str
+
+
+class SplitReport(BaseModel):
+    """What a release's recipe cut, per fold, with the cut's warnings.
+
+    The warning codes, in the order they are raised:
+
+    * ``empty_fold`` - a fold with a positive fraction received no asset.
+    * ``no_group_labels`` - the recipe groups, and no asset carries a label, so
+      it cut exactly as an ungrouped recipe would.
+    * ``labels_bridged`` - identical bytes under different labels joined labelled
+      groups into one unit, so those groups share a fold.
+    * ``duplicates_merged`` - identical bytes removed units from the cut; the
+      fractions apply to fewer units than there are assets or declared groups.
+    * ``class_missing_from_fold`` - a class labelled in more units than there are
+      folds with a positive fraction is absent from a non-empty one of them, so
+      a different cut could have placed it there.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    recipe: SplitRecipe
+    assets: int = Field(ge=0)
+    train: SplitFoldReport
+    val: SplitFoldReport
+    test: SplitFoldReport
+    merged_by_content: int = Field(ge=0)
+    bridged_labels: int = Field(ge=0)
+    unlabelled_assets: int = Field(ge=0)
+    warnings: tuple[SplitWarning, ...] = ()
+
+
+class _SplitUnit(NamedTuple):
+    key: tuple[str, int, str]
+    members: tuple[ManifestAsset, ...]
+    labels: tuple[str, ...]
+
+
 def assign_split(recipe: SplitRecipe, assets: Sequence[ManifestAsset]) -> SplitAssignment:
     """Cut a manifest's assets into folds, the same way every time.
 
@@ -806,16 +932,19 @@ def assign_split(recipe: SplitRecipe, assets: Sequence[ManifestAsset]) -> SplitA
     passed in, on how many there are, or on the Python implementation. Seeding
     ``random`` and shuffling would give the first of those and none of the rest.
 
-    The key is the **content hash**, not the asset id, and that is a training
-    decision rather than a stylistic one. Two assets holding identical bytes are
-    the classic train/test contamination, and nothing stops a project ingesting
-    the same image twice; keying on content puts the duplicates next to each
-    other, so at most one such pair can straddle a fold boundary. It also means a
-    re-ingest into a fresh project reproduces the split, every id being new. The
-    asset id breaks ties, so the ordering is total.
+    **Identical bytes are one unit.** Two assets holding the same content are the
+    classic train/test contamination, and nothing stops a project ingesting the
+    same image twice, so every asset sharing a content hash lands in one fold,
+    with or without ``group_by``. Without grouping, or for a copy carrying no
+    label, a unit is keyed as its first member is, so a duplicate adds no unit and
+    moves no other asset; under ``group_by`` a copy that brings a label can change
+    its unit's key or merge units, and so move other assets of that unit. Keying on the content hash
+    rather than the asset id also means a re-ingest into a fresh project
+    reproduces the split, every id being new. The asset id breaks ties, so the
+    ordering is total.
 
     Counts come from largest-remainder apportionment, which is the honest answer
-    for a small dataset: three fractions of five assets do not land on integers,
+    for a small dataset: three fractions of five units do not land on integers,
     so each fold takes its floor and the leftovers go to whoever came closest,
     train first. One asset under a 0.8/0.1/0.1 recipe is one training asset, not
     a rounding error that loses it — and the last fold takes the tail of the
@@ -823,38 +952,205 @@ def assign_split(recipe: SplitRecipe, assets: Sequence[ManifestAsset]) -> SplitA
 
     **With ``group_by``, the unit is a group, not an asset.** Every asset
     carrying one ``group_label`` is a single unit keyed by
-    ``sha256(seed:group:label)``, and an asset with no label stays a unit of its
-    own, keyed exactly as above. The units are ordered and apportioned as assets
-    are without grouping, so the fractions apply to *groups*: a group never
-    straddles a fold, and fold sizes in assets are only as close to the
-    fractions as the groups are equal in size. A single group lands whole in one
-    fold, the one with the largest fraction. Every other guarantee holds
-    unchanged — no asset goes missing, and the result depends only on the seed
-    and the set. Over assets that carry no label, a grouped recipe cuts exactly
-    the folds an ungrouped one does.
+    ``sha256(seed:group:label)``, and identical bytes join units transitively: a
+    copy of one scene's frame filed under another scene's label makes the two
+    scenes one unit, keyed by the smallest of its labels, and an unlabelled copy
+    of a labelled frame joins that frame's group without changing its key. The
+    units are ordered and apportioned as assets are without grouping, so the
+    fractions apply to *units*: no unit straddles a fold, and fold sizes in
+    assets are only as close to the fractions as the units are equal in size. A
+    single unit lands whole in one fold, the one with the largest fraction. Over
+    assets that carry no label, a grouped recipe cuts exactly the folds an
+    ungrouped one does. :func:`split_diagnostics` reports the structure.
     """
-    grouped = recipe.group_by is not None
-    groups: dict[str, list[ManifestAsset]] = {}
-    units: list[tuple[tuple[str, int, str], tuple[ManifestAsset, ...]]] = []
-    for asset in assets:
-        if grouped and asset.group_label is not None:
-            groups.setdefault(asset.group_label, []).append(asset)
-        else:
-            units.append((_asset_key(recipe.seed, asset), (asset,)))
-    for label, members in groups.items():
-        key = (sha256_hex(f"{recipe.seed}:group:{label}".encode()), 0, label)
-        units.append((key, tuple(sorted(members, key=lambda one: _asset_key(recipe.seed, one)))))
-    ordered = [members for _, members in sorted(units, key=lambda unit: unit[0])]
-    train, val = _apportion(len(ordered), (recipe.train, recipe.val, recipe.test))
+    units, train, val = _cut(recipe, assets)
 
-    def fold(chosen: Sequence[tuple[ManifestAsset, ...]]) -> tuple[UUID, ...]:
-        return tuple(asset.asset_id for members in chosen for asset in members)
+    def fold(chosen: Sequence[_SplitUnit]) -> tuple[UUID, ...]:
+        return tuple(asset.asset_id for unit in chosen for asset in unit.members)
 
     return SplitAssignment(
-        train=fold(ordered[:train]),
-        val=fold(ordered[train : train + val]),
-        test=fold(ordered[train + val :]),
+        train=fold(units[:train]),
+        val=fold(units[train : train + val]),
+        test=fold(units[train + val :]),
     )
+
+
+def split_diagnostics(recipe: SplitRecipe, assets: Sequence[ManifestAsset]) -> SplitDiagnostics:
+    """What :func:`assign_split` would cut, described rather than listed."""
+    units, train, val = _cut(recipe, assets)
+    grouped = recipe.group_by is not None
+    labels = {asset.group_label for asset in assets if asset.group_label is not None}
+    unlabelled = sum(1 for asset in assets if asset.group_label is None) if grouped else 0
+    declared_units = len(labels) + unlabelled if grouped else len(assets)
+    sizes = {
+        name: SplitFoldSize(assets=sum(len(unit.members) for unit in chosen), units=len(chosen))
+        for name, chosen in (
+            ("train", units[:train]),
+            ("val", units[train : train + val]),
+            ("test", units[train + val :]),
+        )
+    }
+    fractions = {"train": recipe.train, "val": recipe.val, "test": recipe.test}
+    empty: tuple[SplitFold, ...] = tuple(
+        name for name in ("train", "val", "test") if fractions[name] > 0 and not sizes[name].assets
+    )
+    return SplitDiagnostics(
+        train=sizes["train"],
+        val=sizes["val"],
+        test=sizes["test"],
+        merged_by_content=declared_units - len(units),
+        bridged_labels=sum(len(unit.labels) for unit in units if len(unit.labels) > 1),
+        unlabelled_assets=unlabelled,
+        empty_folds=empty,
+    )
+
+
+def split_report(recipe: SplitRecipe, assets: Sequence[ManifestAsset]) -> SplitReport:
+    """Describe the cut ``recipe`` makes over ``assets``: per fold, and what to watch for.
+
+    Computed from the same units :func:`assign_split` cuts, so the report and the
+    folds cannot disagree. Warnings never change the cut; they say where the
+    requested fractions or the fold contents are not what a reader would assume.
+    """
+    units, train, val = _cut(recipe, assets)
+    diagnostics = split_diagnostics(recipe, assets)
+    chosen = {
+        "train": units[:train],
+        "val": units[train : train + val],
+        "test": units[train + val :],
+    }
+    fractions = {"train": recipe.train, "val": recipe.val, "test": recipe.test}
+    classes = sorted({one.label_class for asset in assets for one in asset.annotations})
+    units_per_class = dict.fromkeys(classes, 0)
+    folds: dict[str, SplitFoldReport] = {}
+    for name, members in chosen.items():
+        counts = dict.fromkeys(classes, 0)
+        for unit in members:
+            present: set[str] = set()
+            for member in unit.members:
+                for one in member.annotations:
+                    counts[one.label_class] += 1
+                    present.add(one.label_class)
+            for label in present:
+                units_per_class[label] += 1
+        held = sum(len(unit.members) for unit in members)
+        folds[name] = SplitFoldReport(
+            assets=held,
+            units=len(members),
+            annotations=counts,
+            requested=fractions[name],
+            actual=held / len(assets) if assets else 0.0,
+        )
+
+    warnings: list[SplitWarning] = [
+        SplitWarning(
+            code="empty_fold",
+            message=f"the {name} fold asked for {fractions[name] * 100:.3g}% of the release "
+            f"and got no asset; there are too few units to give every fold one",
+        )
+        for name in diagnostics.empty_folds
+    ]
+    if recipe.group_by is not None and assets and diagnostics.unlabelled_assets == len(assets):
+        warnings.append(
+            SplitWarning(
+                code="no_group_labels",
+                message="the recipe groups by group label but no asset carries one, so every "
+                "asset was cut on its own",
+            )
+        )
+    if diagnostics.bridged_labels:
+        warnings.append(
+            SplitWarning(
+                code="labels_bridged",
+                message=f"identical bytes joined {diagnostics.bridged_labels} group labels "
+                f"into shared units, so those groups sit in one fold",
+            )
+        )
+    if diagnostics.merged_by_content:
+        warnings.append(
+            SplitWarning(
+                code="duplicates_merged",
+                message=f"identical bytes merged {diagnostics.merged_by_content} unit(s) into "
+                f"others, so the fractions count fewer units than there are assets or groups",
+            )
+        )
+    judged = [name for name, report in folds.items() if fractions[name] > 0 and report.assets]
+    reachable = sum(1 for name in folds if fractions[name] > 0)
+    for label in classes:
+        if units_per_class[label] <= reachable:
+            continue
+        absent = [name for name in judged if not folds[name].annotations[label]]
+        if absent:
+            holding = [name for name in folds if folds[name].annotations[label]]
+            warnings.append(
+                SplitWarning(
+                    code="class_missing_from_fold",
+                    message=f"{label!r} is labelled in {units_per_class[label]} units but "
+                    f"absent from the {', '.join(absent)} fold(s); only "
+                    f"{', '.join(holding)} hold it",
+                )
+            )
+    return SplitReport(
+        recipe=recipe,
+        assets=len(assets),
+        merged_by_content=diagnostics.merged_by_content,
+        bridged_labels=diagnostics.bridged_labels,
+        unlabelled_assets=diagnostics.unlabelled_assets,
+        warnings=tuple(warnings),
+        **folds,
+    )
+
+
+def _cut(recipe: SplitRecipe, assets: Sequence[ManifestAsset]) -> tuple[list[_SplitUnit], int, int]:
+    units = _split_units(recipe, assets)
+    train, val = _apportion(len(units), (recipe.train, recipe.val, recipe.test))
+    return units, train, val
+
+
+def _split_units(recipe: SplitRecipe, assets: Sequence[ManifestAsset]) -> list[_SplitUnit]:
+    """The units a recipe cuts, in cut order: connected by shared bytes and shared labels.
+
+    A union-find over content hashes and, when grouping, labels. Only the
+    partition it finds is used, and each unit is keyed and ordered from its
+    members alone, so neither the input order nor the union order reaches the cut.
+    """
+    grouped = recipe.group_by is not None
+    parent: dict[tuple[str, str], tuple[str, str]] = {}
+
+    def find(node: tuple[str, str]) -> tuple[str, str]:
+        root = node
+        while parent.setdefault(root, root) != root:
+            root = parent[root]
+        while node != root:
+            parent[node], node = root, parent[node]
+        return root
+
+    for asset in assets:
+        content = find(("content", asset.content_hash))
+        if grouped and asset.group_label is not None:
+            label = find(("label", asset.group_label))
+            if label != content:
+                parent[max(label, content)] = min(label, content)
+
+    gathered: dict[tuple[str, str], list[ManifestAsset]] = {}
+    for asset in assets:
+        gathered.setdefault(find(("content", asset.content_hash)), []).append(asset)
+
+    units = []
+    for members in gathered.values():
+        ordered = tuple(sorted(members, key=lambda one: _asset_key(recipe.seed, one)))
+        labels = tuple(
+            sorted({one.group_label for one in members if one.group_label is not None})
+            if grouped
+            else ()
+        )
+        key = _group_key(recipe.seed, labels[0]) if labels else _asset_key(recipe.seed, ordered[0])
+        units.append(_SplitUnit(key, ordered, labels))
+    return sorted(units, key=lambda unit: unit.key)
+
+
+def _group_key(seed: int, label: str) -> tuple[str, int, str]:
+    return sha256_hex(f"{seed}:group:{label}".encode()), 0, label
 
 
 def _asset_key(seed: int, asset: ManifestAsset) -> tuple[str, int, str]:
@@ -867,7 +1163,7 @@ def _asset_key(seed: int, asset: ManifestAsset) -> tuple[str, int, str]:
 
 
 def _apportion(total: int, fractions: tuple[float, float, float]) -> tuple[int, int]:
-    """How many assets the first two folds take; the third gets what is left.
+    """How many units the first two folds take; the third gets what is left.
 
     Largest remainder: floor every share, then hand the shortfall out one at a
     time to the folds with the largest fractional parts, ties going to the

@@ -8392,6 +8392,43 @@
         "title": "SplitAssignmentOut",
         "type": "object"
       },
+      "SplitFoldReportOut": {
+        "description": "One fold of a cut: how much it holds, and what is labelled in it.",
+        "properties": {
+          "actual": {
+            "title": "Actual",
+            "type": "number"
+          },
+          "annotations": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Annotations",
+            "type": "object"
+          },
+          "assets": {
+            "title": "Assets",
+            "type": "integer"
+          },
+          "requested": {
+            "title": "Requested",
+            "type": "number"
+          },
+          "units": {
+            "title": "Units",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "assets",
+          "units",
+          "annotations",
+          "requested",
+          "actual"
+        ],
+        "title": "SplitFoldReportOut",
+        "type": "object"
+      },
       "SplitGrouping": {
         "description": "What a split recipe may keep together in one fold.\n\n``group_label`` is the label an importer wrote on each asset \u2014 a nuScenes\nscene's name \u2014 so every keyframe of one scene lands in one fold.",
         "enum": [
@@ -8402,7 +8439,7 @@
       },
       "SplitRecipeBody": {
         "additionalProperties": false,
-        "description": "Train/val/test fractions and the seed that makes the cut reproducible.\n\n`group_by: \"group_label\"` keeps every asset sharing an import's group label \u2014\na nuScenes scene \u2014 in one fold. The fractions then count groups, not assets,\nso fold sizes are approximate; an asset with no label is cut on its own.\nOmitted or `null`, the split is per asset.",
+        "description": "Train/val/test fractions and the seed that makes the cut reproducible.\n\n`group_by: \"group_label\"` keeps every asset sharing an import's group label \u2014\na nuScenes scene \u2014 in one fold. The fractions then count groups, not assets,\nso fold sizes are approximate; an asset with no label is cut on its own.\nOmitted or `null`, the split is per asset. Either way, assets holding\nidentical bytes always share a fold, and join their groups if they have any.",
         "properties": {
           "group_by": {
             "anyOf": [
@@ -8438,6 +8475,78 @@
           "test"
         ],
         "title": "SplitRecipeBody",
+        "type": "object"
+      },
+      "SplitReportOut": {
+        "description": "What a release's recipe cut, per fold, and what to watch for in it.",
+        "properties": {
+          "assets": {
+            "title": "Assets",
+            "type": "integer"
+          },
+          "bridged_labels": {
+            "title": "Bridged Labels",
+            "type": "integer"
+          },
+          "merged_by_content": {
+            "title": "Merged By Content",
+            "type": "integer"
+          },
+          "recipe": {
+            "$ref": "#/components/schemas/SplitRecipeBody"
+          },
+          "test": {
+            "$ref": "#/components/schemas/SplitFoldReportOut"
+          },
+          "train": {
+            "$ref": "#/components/schemas/SplitFoldReportOut"
+          },
+          "unlabelled_assets": {
+            "title": "Unlabelled Assets",
+            "type": "integer"
+          },
+          "val": {
+            "$ref": "#/components/schemas/SplitFoldReportOut"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/SplitWarningOut"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "recipe",
+          "assets",
+          "train",
+          "val",
+          "test",
+          "merged_by_content",
+          "bridged_labels",
+          "unlabelled_assets",
+          "warnings"
+        ],
+        "title": "SplitReportOut",
+        "type": "object"
+      },
+      "SplitWarningOut": {
+        "description": "Something about a cut worth a person's attention; it never refuses a publish.",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "SplitWarningOut",
         "type": "object"
       },
       "StepCompatibilityOut": {
@@ -20660,7 +20769,7 @@
     },
     "/releases/{release_id}/assignment": {
       "get": {
-        "description": "Materialize the release's split recipe into train/val/test folds.\n\nComputed from the frozen manifest, never from the dataset as it stands today \u2014\nreading live membership would let a curator change a published release's folds\nby editing the trunk afterwards.\n\nDeterministic, and keyed on each asset's *content hash* rather than its id, so\nidentical bytes land in the same fold and cannot straddle a train/test\nboundary. Nothing is stored; asking twice gives the same answer.\n\nA release published without a recipe is 404 `NO_SPLIT_RECIPE`. That is not a\ndefect in the release: no recipe means one undivided set, and answering\nall-train would be indistinguishable from a real recipe that said so. An\nunknown release is the other 404, `RELEASE_NOT_FOUND` \u2014 the code is what\ntells \"there is no such release\" from \"that release divides into one fold\".",
+        "description": "Materialize the release's split recipe into train/val/test folds.\n\nComputed from the frozen manifest, never from the dataset as it stands today \u2014\nreading live membership would let a curator change a published release's folds\nby editing the trunk afterwards.\n\nDeterministic, and keyed on each asset's *content hash* rather than its id, so\nidentical bytes land in the same fold and cannot straddle a train/test\nboundary, and, when the recipe groups, identical bytes under two group labels\njoin the two groups. The recipe is the manifest's own where the manifest\ncarries one, so editing the release row cannot move a fold. Nothing is\nstored; asking twice gives the same answer.\n\nA release published without a recipe is 404 `NO_SPLIT_RECIPE`. That is not a\ndefect in the release: no recipe means one undivided set, and answering\nall-train would be indistinguishable from a real recipe that said so. An\nunknown release is the other 404, `RELEASE_NOT_FOUND` \u2014 the code is what\ntells \"there is no such release\" from \"that release divides into one fold\".",
         "operationId": "get_release_assignment",
         "parameters": [
           {
@@ -21282,6 +21391,95 @@
           }
         ],
         "summary": "Assess Recipe",
+        "tags": [
+          "releases"
+        ]
+      }
+    },
+    "/releases/{release_id}/split-report": {
+      "get": {
+        "description": "Say what the release's split recipe cut, per fold, without listing any asset.\n\nEach of `train`, `val` and `test` reports its `assets`, its `units` (the\ngroups and duplicate sets the recipe cut, which the requested fractions\napply to), its `annotations` per class name and the `requested` and `actual`\nfraction of assets. `actual` differs from `requested` whenever units are\nunequal in size.\n\n`warnings` are stable `code`s with a message, and never refuse anything: an\n`empty_fold`, a grouped recipe with `no_group_labels`, `labels_bridged` or\n`duplicates_merged` by identical bytes, and a `class_missing_from_fold`. The\nvocabulary is open, so a client must tolerate a code it does not know.\n\nComputed from the frozen manifest, over the same units as `assignment`.\nNear-duplicates, and correlated assets nobody declared a group for, cannot be\ndetected and are not reported.\n\nA release published without a recipe is 404 `NO_SPLIT_RECIPE`; an unknown\nrelease is 404 `RELEASE_NOT_FOUND`.",
+        "operationId": "get_release_split_report",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "release_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Release Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SplitReportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such resource"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Release Split Report",
         "tags": [
           "releases"
         ]
