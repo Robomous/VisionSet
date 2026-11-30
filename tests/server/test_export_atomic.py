@@ -349,8 +349,12 @@ def test_a_job_that_runs_out_of_disk_settles_failed_with_a_readable_reason(
     assert "Errno" not in settled["error"]
 
 
-def _stale(path: Path, age_s: float) -> None:
-    moment = time.time() - age_s
+LATER = time.time() + 5 * 86400
+"""The sweep's clock; see ``tests/kernel/test_blob_store.py``. A change time cannot be
+set backwards, so entries are swept at a time well after they were made."""
+
+
+def _touch_at(path: Path, moment: float) -> None:
     for inside in (*path.rglob("*"), path):
         os.utime(inside, (moment, moment), follow_symlinks=False)
 
@@ -378,14 +382,12 @@ def test_the_sweep_removes_only_stale_export_temporaries(
     (busy / "deep" / "now.txt").write_text("being written")
     lookalike = release_dir / ".tmp-notours"
     lookalike.mkdir()
-    for old in (old_dir, old_zip, old_retired, busy, lookalike):
-        _stale(old, 3 * 86400)
-    (busy / "deep" / "now.txt").write_text("still being written")
     uploads = root / "uploads" / ".staging-old"
     uploads.mkdir(parents=True)
-    _stale(uploads, 3 * 86400)
+    _touch_at(fresh, LATER)
+    os.utime(busy / "deep" / "now.txt", (LATER, LATER))
 
-    removed = export_job.sweep_stale_temporaries(root, 86400)
+    removed = export_job.sweep_stale_temporaries(root, 86400, now=LATER)
 
     assert removed == 3
     assert not old_dir.exists()
@@ -397,3 +399,81 @@ def test_the_sweep_removes_only_stale_export_temporaries(
     assert uploads.exists()
     assert _tree(final)["run.txt"] == b"kept"
     assert _zipped(archive) == _tree(final)
+
+
+def _killed_between_the_renames(
+    client: TestClient, root: Path, release: str
+) -> tuple[Path, Path, dict[str, bytes]]:
+    """The state a kill leaves between the swap's two renames: the old export only as ``.old``."""
+    with_exporters(client.app, _Tagged("previous"))
+    _run(root, release)
+    final, _ = _paths(root, release)
+    before = _tree(final)
+    for inside in (*final.rglob("*"), final):
+        os.utime(inside, (1_000_000_000, 1_000_000_000))
+    retired = final.with_name(f"{export_job.TEMP_PREFIX}writing-{'d' * 32}.old")
+    final.rename(retired)
+    return final, retired, before
+
+
+def test_a_retired_export_directory_is_restored_not_swept(
+    client: TestClient, tmp_path: Path, release: str
+) -> None:
+    root = tmp_path / "ws"
+    final, retired, before = _killed_between_the_renames(client, root, release)
+
+    removed = export_job.sweep_stale_temporaries(root, 86400, now=LATER)
+
+    assert removed == 0
+    assert not retired.exists()
+    assert _tree(final) == before
+
+
+def test_a_retired_export_directory_is_not_restored_over_a_published_one(
+    client: TestClient, tmp_path: Path, release: str
+) -> None:
+    root = tmp_path / "ws"
+    final, retired, _ = _killed_between_the_renames(client, root, release)
+    final.mkdir()
+    (final / "run.txt").write_text("newer")
+
+    export_job.sweep_stale_temporaries(root, 86400, now=LATER)
+
+    assert (final / "run.txt").read_text() == "newer"
+    assert not retired.exists()
+
+
+def test_a_renamed_directory_with_old_contents_is_fresh_to_the_sweep(
+    client: TestClient, tmp_path: Path, release: str
+) -> None:
+    root = tmp_path / "ws"
+    final, retired, _ = _killed_between_the_renames(client, root, release)
+    final.mkdir()
+
+    assert export_job.sweep_stale_temporaries(root, 86400) == 0
+    assert retired.is_dir()
+
+
+def test_one_entry_that_cannot_be_removed_does_not_stop_the_export_sweep(
+    client: TestClient, tmp_path: Path, release: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "ws"
+    with_exporters(client.app, _Tagged("kept"))
+    _run(root, release)
+    release_dir = _paths(root, release)[0].parent
+    stuck = release_dir / f"{export_job.TEMP_PREFIX}writing-{'e' * 32}"
+    other = release_dir / f"{export_job.TEMP_PREFIX}writing-{'f' * 32}.zip"
+    stuck.mkdir()
+    other.write_bytes(b"x")
+    real = export_job.shutil.rmtree
+
+    def rmtree(path: Any, *args: Any, **kwargs: Any) -> None:
+        if Path(path) == stuck:
+            raise PermissionError(errno.EACCES, "denied")
+        real(path, *args, **kwargs)
+
+    monkeypatch.setattr(export_job.shutil, "rmtree", rmtree)
+
+    assert export_job.sweep_stale_temporaries(root, 86400, now=LATER) == 1
+    assert stuck.exists()
+    assert not other.exists()

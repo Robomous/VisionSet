@@ -128,8 +128,9 @@ it only ever needs setting once - but turning it on *grows an empty file to a fu
 at all. A connect-time pragma would therefore leave a 4 KB mark on any stranger's file merely
 inspected, breaking the invariant that **`open` creates nothing when it refuses**. For the same
 reason `initialize()` reads the version stamp and refuses a file from a later VisionSet *before*
-it touches the journal mode: reading changes nothing, and a refused file is left byte for byte as
-it was found. Setting it
+it touches the journal mode: reading changes nothing, so a too-new file still in
+rollback-journal mode is refused unchanged. A too-new file already in WAL mode may carry
+leftover `-wal` content, which the read itself checkpoints. Setting it
 in `initialize()` puts it exactly where the caller has already established the file is ours to
 write to, and re-running it there is how a workspace written before WAL converts on its next
 open. It also has to sit outside the migration transaction: SQLite refuses to change journal
@@ -408,6 +409,12 @@ store, exports or uploads) and never a path. Make sure the user running VisionSe
 workspace directory and everything under it, and that its volume is not mounted read-only, then
 repeat the operation.
 
+Two limits on the classification. A quota failure (`EDQUOT`) on the database file surfaces from
+SQLite as `SQLITE_IOERR_WRITE` and still lands as `WORKSPACE_CORRUPT`; `ENOSPC` is recognised on
+all the file seams. And under an export inside the workspace, an `OSError` raised by the format
+plugin itself is attributed to the workspace, since the kernel cannot tell the plugin's own
+file access from the export's.
+
 Both are published over REST as `500` with their real message, because the message is the
 remedy; the CLI prints it as its one-line error and exits 1, and MCP returns it in the error
 envelope under the same code.
@@ -419,6 +426,9 @@ A blob is written to a temp file in `blobs/` and renamed into place; an export i
 `visionset server` removes them when it starts: only entries whose names are exactly what those
 writers create (`blobs/.put-*`, the older `blobs/tmp*`, and `.tmp-<format>-<token>`,
 `.tmp-<format>-<token>.zip` and `.tmp-<format>-<token>.old` under `exports/<release_id>/`), and
-only when nothing inside has been written for 24 hours, so a writer that is alive right now never
-loses its file. Final blobs, `uploads/` and published exports are never candidates, and the CLI
+only when nothing inside has changed for 24 hours (the later of modification and change time,
+since renaming a directory moves only the second), so a writer that is alive right now never loses
+its file. If a kill between an export's two renames left the previous export only as
+`.tmp-<format>-<token>.old` and no `<format>/` directory exists, the sweep renames the newest one
+back instead of deleting it. Final blobs, `uploads/` and published exports are never candidates, and the CLI
 and MCP surfaces do not sweep: a read-only command writes nothing.

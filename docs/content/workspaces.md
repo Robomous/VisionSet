@@ -45,7 +45,7 @@ rename wins, and when they differ in target or recipe the directory and the zip 
 different runs, each whole. A process killed between the directory's two renames leaves no
 directory at the final path, the old one surviving as `.tmp-<format>-<token>.old`; any kill
 leaves `.tmp-` entries that nothing lists or serves; a server removes those a day after their
-last write when it starts (see [persistence.md](persistence.md#temporary-files-a-killed-process-leaves-behind)).
+last change when it starts, restoring a retired export directory instead when it is the only copy (see [persistence.md](persistence.md#temporary-files-a-killed-process-leaves-behind)).
 Replacing the directory is safe precisely because the path is built out of the workspace root,
 a release id and a format name.
 

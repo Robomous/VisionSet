@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import contextlib
 import errno
+import logging
 import os
 import re
 import shutil
@@ -105,18 +106,50 @@ TEMP_PREFIX = ".tmp-"
 _SWAP_ATTEMPTS = 5
 
 _TEMP_NAME = re.compile(rf"^{re.escape(TEMP_PREFIX)}.+-[0-9a-f]{{32}}(?:\.zip|\.old)?$")
+_RETIRED_NAME = re.compile(rf"^{re.escape(TEMP_PREFIX)}(?P<format>.+)-[0-9a-f]{{32}}\.old$")
+
+_logger = logging.getLogger(__name__)
 
 
-def _newest_write(path: Path) -> float:
-    """The latest modification time at or below ``path``.
+def _changed_at(status: os.stat_result) -> float:
+    """The later of the two times; renaming an entry moves ``st_ctime`` and not ``st_mtime``."""
+    return max(status.st_mtime, status.st_ctime)
 
-    A directory's own time moves only when its direct entries do."""
-    newest = path.lstat().st_mtime
+
+def _newest_change(path: Path) -> float:
+    """The latest change time at or below ``path``.
+
+    A directory's own times move only when its direct entries do, so the walk matters.
+    """
+    newest = _changed_at(path.lstat())
     for base, dirs, files in os.walk(path):
         for name in (*dirs, *files):
             with contextlib.suppress(FileNotFoundError):
-                newest = max(newest, os.lstat(os.path.join(base, name)).st_mtime)
+                newest = max(newest, _changed_at(os.lstat(os.path.join(base, name))))
     return newest
+
+
+def _restore_retired(release: Path) -> None:
+    """Put a retired directory back when a kill left no directory at its final path.
+
+    A kill between the swap's two renames leaves the previous export only as
+    ``.tmp-<format>-<token>.old``. That is the sole copy, so it is renamed back rather
+    than swept; the newest one wins when several exist.
+    """
+    retired: dict[str, list[Path]] = {}
+    for entry in release.iterdir():
+        match = _RETIRED_NAME.match(entry.name)
+        if match and entry.is_dir() and not entry.is_symlink():
+            retired.setdefault(match["format"], []).append(entry)
+    for format_name, candidates in retired.items():
+        destination = release / format_name
+        if destination.exists():
+            continue
+        newest = max(candidates, key=lambda path: path.lstat().st_ctime)
+        try:
+            os.replace(newest, destination)
+        except OSError:
+            _logger.warning("could not restore a retired export directory", exc_info=True)
 
 
 def sweep_stale_temporaries(
@@ -125,8 +158,11 @@ def sweep_stale_temporaries(
     """Remove ``.tmp-`` staging directories, archives and retired directories nobody has touched.
 
     Looks only at the direct children of each ``exports/<release>/`` directory, so a
-    published ``<format>/`` and ``<format>.zip`` are never examined. Returns how many
-    entries were removed.
+    published ``<format>/`` and ``<format>.zip`` are never examined. Before anything is
+    removed, a retired ``.old`` directory whose ``<format>/`` is missing is renamed back:
+    it is the only copy of that export. Age is the latest change time of the entry or
+    anything inside it. An entry that cannot be removed is logged and skipped. Returns
+    how many entries were removed.
     """
     exports = workspace_root / EXPORTS_DIRNAME
     if not exports.is_dir():
@@ -136,11 +172,12 @@ def sweep_stale_temporaries(
     for release in exports.iterdir():
         if release.is_symlink() or not release.is_dir():
             continue
+        _restore_retired(release)
         for entry in release.iterdir():
             if not _TEMP_NAME.match(entry.name) or entry.is_symlink():
                 continue
             try:
-                if _newest_write(entry) >= cutoff:
+                if _newest_change(entry) >= cutoff:
                     continue
                 if entry.is_dir():
                     shutil.rmtree(entry)
@@ -149,6 +186,8 @@ def sweep_stale_temporaries(
                 removed += 1
             except FileNotFoundError:
                 continue
+            except OSError:
+                _logger.warning("could not remove a stale export temporary", exc_info=True)
     return removed
 
 

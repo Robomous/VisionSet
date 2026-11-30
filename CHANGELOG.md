@@ -809,11 +809,12 @@ nothing was being distributed. This is the first version that is.
   error envelope in MCP, and a job that hits one ends `failed` with that reason instead of a raw errno.
   `docs/content/persistence.md` no longer says disk full is corruption and gains the recovery steps.
 - **Opening a workspace from a later VisionSet no longer writes to it before refusing.** `initialize()` now reads the
-  version stamp and raises `WORKSPACE_FORMAT_TOO_NEW` before it switches the journal mode, so a refused file is left
-  byte for byte as it was found.
+  version stamp and raises `WORKSPACE_FORMAT_TOO_NEW` before it switches the journal mode, so a too-new file still in rollback-journal mode is
+  refused unchanged. A file already in WAL mode with leftover `-wal` content is checkpointed by the stamp read.
 - **A server removes the temporary files a killed process left behind.** At startup it deletes stale blob temp files
   and `.tmp-` export staging directories, archives and retired directories, only those whose names are exactly what
-  the writers create and only after 24 hours without a write. Final blobs, uploads and published exports are never
+  the writers create and only after 24 hours without a change. A `.old` directory left by a kill between an export's
+  two renames, with no directory at the final path, is renamed back instead of deleted. Final blobs, uploads and published exports are never
   touched.
 - **The docs now say a workspace is served by one server process.** A second server's startup fails the first one's
   running jobs; `docs/content/workspaces.md` states this and what to do. No lock was added.
