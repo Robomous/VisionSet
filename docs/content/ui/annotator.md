@@ -517,9 +517,10 @@ the shortcut ("Select (V)", "Box (B)", "Polygon (P)"). Only tools the schema's g
 allow — and, **with a class selected, only that class's own**: offering a polygon button
 under a boxes-only class would answer *what can I draw here* with a lie. With no class
 selected it is the schema's union. A `mask` class can be declared, and the strip lists a disabled
-Mask button carrying the reason, because the annotator has no tool to draw or edit one; stored masks
-are kept as they are. A `keypoints` class gets a disabled Keypoints button likewise: the annotator
-draws its labels read-only and has no tool to place or move their points yet. A visible keypoint is
+Mask button carrying the reason, because the annotator has no tool to draw or edit one - masks are import- and SDK-only for 1.0,
+and that is the stable support - and stored masks are kept as they are. A `keypoints` class gets a disabled Keypoints button likewise: the annotator
+draws its labels read-only and has no tool to place or move their points - keypoints are
+import- and SDK-only for 1.0, and that is the stable support. A visible keypoint is
 a filled dot in the class colour, an occluded one a hollow dot whose outline is six even dashes,
 and an unlabeled one is not drawn; the class's skeleton edges join drawn points at full opacity,
 dashed where an end is occluded, and no edge reaches an unlabeled point. Every point and edge sits
