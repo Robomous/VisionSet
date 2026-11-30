@@ -171,6 +171,13 @@ def publish_release(workspace: WorkspaceDep, dataset_id: UUID, body: ReleaseCrea
     writing it as `NaN` would produce a manifest no other tool can read. The
     remedy is to correct the annotation and publish again.
 
+    An open correction batch (one with a parent, not yet `completed`) that has saved work -
+    an edit, a confirmation, a skip, a deletion or a model's proposal - on an asset the
+    dataset holds is 409 `RELEASE_HAS_UNREVIEWED_CORRECTIONS`, with the batches and affected
+    asset ids in `detail`: the release would freeze labels nobody has reviewed. Complete and
+    promote the correction, or send `allow_unreviewed: true` to snapshot that work as it
+    stands. Draft, approved and untouched corrections, and completed ones, never block.
+
     The active schema must also describe every annotation the release would
     freeze. Otherwise publishing is 409
     `RELEASE_CONTENT_WOULD_VIOLATE_SCHEMA`, with per-class blockers in `detail`.
@@ -195,7 +202,10 @@ def publish_release(workspace: WorkspaceDep, dataset_id: UUID, body: ReleaseCrea
     track on a scan does. A release holding no sequenced asset omits `sources`.
     """
     release = ReleaseService(workspace).publish(
-        dataset_id, body.tag, split=None if body.split is None else body.split.to_domain()
+        dataset_id,
+        body.tag,
+        split=None if body.split is None else body.split.to_domain(),
+        allow_unreviewed=body.allow_unreviewed,
     )
     return ReleaseOut.of(release)
 

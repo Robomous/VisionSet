@@ -341,15 +341,9 @@ def test_promoting_in_one_project_never_touches_another_and_foreign_assets_canno
     assert len(_log(client, dataset_id)) == len(mine_log) + 1
 
 
-def test_current_behavior_a_release_during_an_open_correction_snapshots_its_unreviewed_edits(
+def test_a_release_during_an_open_correction_with_saved_work_is_refused_unless_consented(
     client: TestClient, working: tuple[str, str], assets: list[str]
 ) -> None:
-    """Pins CURRENT behavior, not a decision: no guard, no refusal and no warning.
-
-    Publishing reads the live annotations of every member with no progress filter, so labels
-    changed inside a still-open correction batch land in the release. If a maintainer approves a
-    guard, this test should flip: the publish should be refused, or exclude the unreviewed work.
-    """
     batch_id, job_id = working
     edited, deleted, third = assets
     dataset_id = dataset_of(client, _project_of(client, batch_id))
@@ -370,11 +364,24 @@ def test_current_behavior_a_release_during_an_open_correction_snapshots_its_unre
     assert gone.status_code == 204
     assert client.get(f"/batches/{fix_id}").json()["state"] == "in_annotation"
 
-    response = client.post(f"/datasets/{dataset_id}/releases", json={"tag": "during"})
+    refused = client.post(f"/datasets/{dataset_id}/releases", json={"tag": "during"})
 
-    assert response.status_code == 201, response.text
-    assert "warning" not in response.text.lower()
-    during = response.json()
+    assert refused.status_code == 409, refused.text
+    body = refused.json()
+    assert body["code"] == "RELEASE_HAS_UNREVIEWED_CORRECTIONS"
+    assert body["detail"]["asset_total"] == 2
+    (listed,) = body["detail"]["corrections"]
+    assert listed["batch_id"] == fix_id
+    assert listed["batch_name"] == "fix"
+    assert sorted(listed["asset_ids"]) == sorted([edited, deleted])
+    tags = [item["tag"] for item in client.get(f"/datasets/{dataset_id}/releases").json()["items"]]
+    assert tags == ["reviewed"]
+
+    consented = client.post(
+        f"/datasets/{dataset_id}/releases", json={"tag": "during", "allow_unreviewed": True}
+    )
+    assert consented.status_code == 201, consented.text
+    during = consented.json()
     assert _labels(client, during["id"]) == {
         edited: [("sign", {"tier": "b"})],
         deleted: [],
@@ -385,14 +392,12 @@ def test_current_behavior_a_release_during_an_open_correction_snapshots_its_unre
     }
 
     before = _snapshot(client, during)
-    _post(client, fix_job, [payload(edited, "lane")])
     _mark(client, fix_job, deleted, "annotated")
     _finish(client, fix_id, fix_job)
     _promote(client, fix_id)
     after = _publish(client, dataset_id, "after")
 
-    assert after["manifest_hash"] != during["manifest_hash"]
-    assert after["annotation_count"] == during["annotation_count"] + 1
+    assert after["manifest_hash"] == during["manifest_hash"]
     _assert_frozen(client, during, before)
     assert client.get(f"/releases/{reviewed['id']}/verify").json()["ok"] is True
 
@@ -499,7 +504,7 @@ def test_promotion_is_refused_until_the_batch_is_completed(
     assert _trunk(client, dataset_id) == set()
 
 
-def test_current_behavior_an_open_correction_job_does_not_block_remove_promote_or_publish(
+def test_an_untouched_open_correction_job_does_not_block_remove_promote_or_publish(
     client: TestClient, working: tuple[str, str], assets: list[str]
 ) -> None:
     batch_id, job_id = working

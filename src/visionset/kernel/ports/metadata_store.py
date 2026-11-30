@@ -25,6 +25,7 @@ from visionset.kernel.domain import (
     BackgroundJob,
     Batch,
     BatchState,
+    CorrectionWork,
     Dataset,
     DatasetChange,
     DatasetMember,
@@ -440,6 +441,17 @@ class UnitOfWork(Protocol):
         walk from each asset to its batches and from each batch to its jobs: a
         replacing pre-label run asks this for every frame it would supersede,
         under the write lock (#1212). Unordered.
+        """
+        ...
+
+    def correction_work_on_members(self, dataset_id: UUID) -> list[CorrectionWork]:
+        """Members of this dataset somebody has worked in an open correction batch.
+
+        One read: the dataset's members joined to the jobs of every batch in the
+        dataset's project that has a parent and is not ``completed``, keeping the
+        rows whose ``touched_at`` is set. Seeding never writes ``touched_at``, so
+        a correction nobody has worked, and a draft with no jobs, return nothing.
+        One row per (batch, asset); unordered.
         """
         ...
 

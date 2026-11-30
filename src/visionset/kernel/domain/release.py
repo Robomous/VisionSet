@@ -1225,6 +1225,20 @@ class Release(BaseModel):
         return value.astimezone(UTC)
 
 
+class UnreviewedCorrection(BaseModel):
+    """One open correction batch holding unreviewed work on assets a release would snapshot.
+
+    ``asset_ids`` is capped by the service; ``asset_count`` is the true total.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    batch_id: UUID
+    batch_name: str
+    asset_count: int = Field(ge=1)
+    asset_ids: tuple[UUID, ...]
+
+
 class ReleaseVerification(BaseModel):
     """What ``ReleaseService.verify`` found, blob by blob.
 

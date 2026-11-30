@@ -138,25 +138,34 @@ read through REST or the SDK.
 
 ### What a release sees of the trunk
 
-Publishing reads the trunk as it is at that moment and nothing else. It does not consult batch
-state, job state or asset progress, so a release taken while a correction batch is still open
-contains:
+Publishing freezes the live labels of every member, so a release taken while a correction batch
+is open could contain labels nobody has reviewed: an edited box as edited, a deleted box as gone,
+a model's proposal as it stands, and a member whose last label was deleted with an empty label
+list. Publishing therefore **refuses** in that case, with 409 `RELEASE_HAS_UNREVIEWED_CORRECTIONS`
+(CLI exit 1, MCP error envelope), unless the caller consents.
 
-- the labels the correction has saved so far, reviewed or not - an edited box as edited, a
-  deleted box as gone, a model's proposal as it stands;
-- a member whose last label was deleted in the correction, with an empty label list. The asset
-  is still a member; deleting its labels is not removing it.
+The rule. A correction is a batch with a `parent_batch_id` that is not `completed`, in the
+dataset's project. It blocks when one of its jobs holds a current member of the dataset with a
+recorded move: `annotation_job_asset.touched_at` is set, which every save, deletion, model
+proposal, skip or progress change writes and approval seeding never does. Nothing else is
+read. A draft correction (no jobs yet), an approved or started one nobody has worked, a
+completed one, one in another project, and no correction at all block nothing. A member
+removed from the dataset does not count. A correction that has been worked and then put back
+as it was still blocks, because the record of work is what is read, not the labels. A move
+recorded before that column existed (before 0.0.1b3) reads as untouched.
 
-Nothing refuses or warns about this. A release published later, after the correction is
-completed and promoted, is a different release with a different manifest hash; the earlier one
-does not change.
+The refusal's `detail` lists each blocking batch (`batch_id`, `batch_name`, `asset_count`, and up
+to 20 `asset_ids`) and `asset_total`, the distinct assets across all of them. Nothing is written:
+no release row, no tag, no manifest blob.
 
-**Before publishing**, check what is still open over the trunk:
-
-- batches that are not `completed` and whose `parent_batch_id` is set are corrections still in
-  progress (`visionset batch list --project P`, `GET /projects/{id}/batches`);
-- each job's asset progress says which assets are `annotated`, `pre_labeled` or `unannotated`
-  and so which labels nobody has settled.
+**Remedy:** complete the correction and promote it, then publish again; or leave it untouched.
+To snapshot the saved work as it stands anyway, consent: `allow_unreviewed: true` on `POST
+/datasets/{id}/releases`, `--allow-unreviewed` on `visionset release publish`, `allow_unreviewed`
+on the MCP `publish_release` tool. It is the responsible person's decision, not an agent's. Consent
+changes nothing about the release: the manifest and its hash are what publishing would have
+produced without the guard, and the manifest records no sign that consent was given. A release
+published later, after the correction is completed and promoted, is a different release with a
+different manifest hash when the labels differ; the earlier one does not change.
 
 ## Curating: `remove_asset`
 

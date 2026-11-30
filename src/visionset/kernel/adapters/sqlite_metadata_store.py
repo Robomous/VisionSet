@@ -59,6 +59,7 @@ from visionset.kernel.domain import (
     BackgroundJob,
     BackgroundJobState,
     BatchState,
+    CorrectionWork,
     FrameOccurrence,
     Modality,
     ObservedLabel,
@@ -705,6 +706,29 @@ class SqlUnitOfWork:
             )
             for asset_id, job_id, state, batch_state, stamped in rows
         ]
+
+    def correction_work_on_members(self, dataset_id: UUID) -> list[CorrectionWork]:
+        held = t.AnnotationJobAssetRow
+        rows = self._session.execute(
+            select(t.BatchRow.id, held.asset_id)
+            .distinct()
+            .join(t.TaskGroupRow, t.TaskGroupRow.batch_id == t.BatchRow.id)
+            .join(t.AnnotationJobRow, t.AnnotationJobRow.task_group_id == t.TaskGroupRow.id)
+            .join(held, held.job_id == t.AnnotationJobRow.id)
+            .join(
+                t.DatasetMemberRow,
+                and_(
+                    t.DatasetMemberRow.asset_id == held.asset_id,
+                    t.DatasetMemberRow.dataset_id == dataset_id,
+                ),
+            )
+            .join(t.DatasetRow, t.DatasetRow.id == dataset_id)
+            .where(t.BatchRow.project_id == t.DatasetRow.project_id)
+            .where(t.BatchRow.parent_batch_id.is_not(None))
+            .where(t.BatchRow.state != BatchState.COMPLETED.value)
+            .where(held.touched_at.is_not(None))
+        ).all()
+        return [CorrectionWork(batch_id=batch_id, asset_id=asset_id) for batch_id, asset_id in rows]
 
     def add_batch_assets(self, batch_id: UUID, asset_ids: Sequence[UUID]) -> list[UUID]:
         """One ``INSERT ... SELECT`` per asset — see the port's docstring for why.

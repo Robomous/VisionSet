@@ -3,7 +3,7 @@
 `test_annotation_conformance.py` already proves that skipped and pre-labeled assets stay out of the
 trunk and that a reviewed-empty asset survives to an export; this adds the curation side: the
 membership log, remove and re-promote, what a published release keeps, corrections over promoted
-assets, project isolation, tracks, and the one boundary a maintainer has not ruled on.
+assets, project isolation, tracks, and the release guard over unreviewed correction work.
 
 Everything runs through the real services over a real workspace with real ingested images.
 """
@@ -30,7 +30,12 @@ from tests.kernel.test_annotation_conformance import (
 from tests.kernel.test_track_service import World
 
 from visionset.formats.coco import CocoExporter
-from visionset.kernel import AssetNotFound, AssetNotInBatch, BatchNotComplete
+from visionset.kernel import (
+    AssetNotFound,
+    AssetNotInBatch,
+    BatchNotComplete,
+    ReleaseHasUnreviewedCorrections,
+)
 from visionset.kernel.domain import (
     AnnotationJob,
     Batch,
@@ -39,6 +44,7 @@ from visionset.kernel.domain import (
     Release,
     canonical_bytes,
 )
+from visionset.kernel.error_codes import error_code, error_detail
 from visionset.kernel.services import (
     DatasetService,
     IngestService,
@@ -46,6 +52,7 @@ from visionset.kernel.services import (
     ReleaseService,
     SourceService,
 )
+from visionset.kernel.services.release_service import _UNREVIEWED_ASSET_ID_CAP
 
 
 def _operations(fixture: Fixture) -> list[str]:
@@ -474,28 +481,21 @@ def test_a_removed_and_re_promoted_member_keeps_its_track_and_annotation_consist
     world.workspace.close()
 
 
-# --- THE BOUNDARY: a release snapshots the live projection of an open correction ---
+# --- THE GUARD: a release refuses unreviewed work in an open correction unless consented ---
 
 
-def test_current_behavior_a_release_during_an_open_correction_snapshots_its_unreviewed_edits(
-    tmp_path: Path,
-) -> None:
-    """Pins CURRENT behavior, not a decision: no guard, no refusal and no warning.
-
-    `release_service.publish` reads the live annotations of every member with no progress filter,
-    so labels changed inside a still-open correction batch land in the release. If a maintainer
-    approves a guard (refuse or warn while a correction over promoted assets is open), this test
-    should flip: the publish should be refused, or the manifest should exclude the unreviewed work.
-    """
+def _promoted_pair(tmp_path: Path) -> Fixture:
     fixture = Fixture(tmp_path, images=3)
     job = fixture.working()
     edited, deleted, third = fixture.assets
     fixture.annotations.add(job.id, [_valid(edited, "sign"), _valid(deleted, "sign")])
     fixture.jobs.mark(job.id, third, ANNOTATED)
     fixture.close_out(job)
-    dataset_id = fixture.dataset_id
-    reviewed = fixture.releases.publish(dataset_id, "reviewed")
+    return fixture
 
+
+def _work_in_correction(fixture: Fixture) -> tuple[Batch, AnnotationJob]:
+    edited, deleted, third = fixture.assets
     correction, fix_job = _correct(fixture)
     (sign,) = fixture.annotations.for_asset(fix_job.id, edited)
     fixture.annotations.update(fix_job.id, [sign.model_copy(update={"attributes": {"tier": "b"}})])
@@ -503,11 +503,81 @@ def test_current_behavior_a_release_during_an_open_correction_snapshots_its_unre
     fixture.annotations.delete(fix_job.id, [victim.id])
     fixture.annotations.enter_unreviewed(fix_job.id, [_model_label(third)])
     assert fixture.progress_of(fix_job, third) is PRE_LABELED
+    return correction, fix_job
+
+
+def test_a_release_during_an_open_correction_with_saved_work_is_refused_and_writes_nothing(
+    tmp_path: Path,
+) -> None:
+    fixture = _promoted_pair(tmp_path)
+    dataset_id = fixture.dataset_id
+    reviewed = fixture.releases.publish(dataset_id, "reviewed")
+    correction, _ = _work_in_correction(fixture)
     assert fixture.batches.get(correction.id).state.value == "in_annotation"
+
+    with pytest.raises(ReleaseHasUnreviewedCorrections) as refused:
+        fixture.releases.publish(dataset_id, "during")
+
+    detail = error_detail(refused.value)
+    assert error_code(refused.value) == "RELEASE_HAS_UNREVIEWED_CORRECTIONS"
+    assert detail is not None
+    assert detail["asset_total"] == 3
+    (listed,) = detail["corrections"]
+    assert listed["batch_id"] == str(correction.id)
+    assert listed["batch_name"] == "fix"
+    assert listed["asset_count"] == 3
+    assert sorted(listed["asset_ids"]) == sorted(str(asset) for asset in fixture.assets)
+    assert [release.tag for release in fixture.releases.list(dataset_id)] == ["reviewed"]
+    fixture.releases.publish(dataset_id, "again", allow_unreviewed=True)
+    assert fixture.releases.verify(reviewed.id).ok
+    fixture.close()
+
+
+def test_the_unreviewed_asset_list_is_capped_and_the_total_is_not(tmp_path: Path) -> None:
+    count = _UNREVIEWED_ASSET_ID_CAP + 3
+    fixture = Fixture(tmp_path, images=count)
+    job = fixture.working()
+    for asset in fixture.assets:
+        fixture.annotations.add(job.id, [_valid(asset, "sign")])
+    fixture.close_out(job)
+    _, fix_job = _correct(fixture)
+    for asset in fixture.assets:
+        fixture.jobs.mark(fix_job.id, asset, SKIPPED)
+
+    with pytest.raises(ReleaseHasUnreviewedCorrections) as refused:
+        fixture.releases.publish(fixture.dataset_id, "during")
+
+    detail = error_detail(refused.value)
+    assert detail is not None
+    assert detail["asset_total"] == count
+    (listed,) = detail["corrections"]
+    assert listed["asset_count"] == count
+    assert len(listed["asset_ids"]) == _UNREVIEWED_ASSET_ID_CAP
+    fixture.close()
+
+
+def test_a_skip_alone_in_an_open_correction_blocks(tmp_path: Path) -> None:
+    fixture = _promoted_pair(tmp_path)
+    _, fix_job = _correct(fixture)
+    fixture.jobs.mark(fix_job.id, fixture.assets[0], SKIPPED)
+
+    with pytest.raises(ReleaseHasUnreviewedCorrections):
+        fixture.releases.publish(fixture.dataset_id, "during")
+    fixture.close()
+
+
+def test_consent_snapshots_the_saved_work_byte_identically_to_the_pre_guard_release(
+    tmp_path: Path,
+) -> None:
+    fixture = _promoted_pair(tmp_path)
+    dataset_id = fixture.dataset_id
+    edited, deleted, third = fixture.assets
+    reviewed = fixture.releases.publish(dataset_id, "reviewed")
+    correction, fix_job = _work_in_correction(fixture)
 
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        during = fixture.releases.publish(dataset_id, "during")
+        during = fixture.releases.publish(dataset_id, "during", allow_unreviewed=True)
 
     during_labels = _labels(fixture, during)
     assert during_labels[edited] == [{"class": "sign", "attributes": {"tier": "b"}}]
@@ -523,9 +593,8 @@ def test_current_behavior_a_release_during_an_open_correction_snapshots_its_unre
         deleted: [{"class": "sign", "attributes": {"tier": "a"}}],
         third: [],
     }
-
     during_frozen = _Frozen(fixture, during, tmp_path / "during")
-    fixture.annotations.add(fix_job.id, [_valid(edited, "lane")])
+
     fixture.jobs.mark(fix_job.id, deleted, ANNOTATED)
     fixture.jobs.mark(fix_job.id, third, ANNOTATED)
     fixture.jobs.complete(fix_job.id)
@@ -533,17 +602,80 @@ def test_current_behavior_a_release_during_an_open_correction_snapshots_its_unre
     fixture.datasets.promote(correction.id)
     after = fixture.releases.publish(dataset_id, "after")
 
-    assert after.manifest_hash != during.manifest_hash
-    assert after.annotation_count == during.annotation_count + 1
+    assert after.manifest_hash == during.manifest_hash
     during_frozen.assert_unchanged(tmp_path / "during-again")
     assert fixture.releases.verify(reviewed.id).ok
+    fixture.close()
+
+
+def test_completing_the_correction_lifts_the_refusal_without_consent(tmp_path: Path) -> None:
+    fixture = _promoted_pair(tmp_path)
+    dataset_id = fixture.dataset_id
+    edited, deleted, third = fixture.assets
+    correction, fix_job = _work_in_correction(fixture)
+    with pytest.raises(ReleaseHasUnreviewedCorrections):
+        fixture.releases.publish(dataset_id, "during")
+
+    fixture.annotations.add(fix_job.id, [_valid(edited, "lane")])
+    fixture.jobs.mark(fix_job.id, deleted, ANNOTATED)
+    fixture.jobs.mark(fix_job.id, third, ANNOTATED)
+    fixture.jobs.complete(fix_job.id)
+    fixture.batches.complete(correction.id)
+    after = fixture.releases.publish(dataset_id, "after")
+
+    assert after.annotation_count == 3
+    fixture.close()
+
+
+def test_a_draft_an_untouched_approved_correction_and_no_correction_do_not_block(
+    tmp_path: Path,
+) -> None:
+    fixture = _promoted_pair(tmp_path)
+    dataset_id = fixture.dataset_id
+    fixture.releases.publish(dataset_id, "none")
+
+    draft = fixture.batches.create_correction(fixture.batch_id, "draft")
+    fixture.releases.publish(dataset_id, "draft")
+
+    fixture.batches.approve(draft.id)
+    fixture.releases.publish(dataset_id, "approved")
+
+    fixture.batches.start(draft.id)
+    (job,) = fixture.batches.jobs(draft.id)
+    fixture.jobs.start(job.id)
+    fixture.jobs.mark(job.id, fixture.assets[0], ANNOTATED)
+    fixture.releases.publish(dataset_id, "restated")
+    fixture.close()
+
+
+def test_another_projects_open_correction_does_not_block(tmp_path: Path) -> None:
+    fixture = _promoted_pair(tmp_path)
+    other = fixture.projects.create("other")
+    fixture.schemas.create_version(other.id, [LabelClass.model_validate(c) for c in CLASSES])
+    incoming = tmp_path / "other-incoming"
+    incoming.mkdir()
+    write_image(incoming / "o.png", seed=200)
+    source = SourceService(fixture.workspace).register_images(other.id, incoming)
+    run = IngestService(fixture.workspace).ingest(source.id, batch_name="other")
+    assert run.batch_id is not None
+    (theirs,) = [asset.id for asset in fixture.batches.assets(run.batch_id)]
+    their_job = fixture.working(run.batch_id)
+    fixture.annotations.add(their_job.id, [_valid(theirs, "sign")])
+    fixture.close_out(their_job, run.batch_id)
+    their_fix = fixture.batches.create_correction(run.batch_id, "their-fix")
+    their_fix_job = fixture.working(their_fix.id)
+    fixture.jobs.mark(their_fix_job.id, theirs, SKIPPED)
+
+    release = fixture.releases.publish(fixture.dataset_id, "mine")
+
+    assert release.asset_count == 3
     fixture.close()
 
 
 # --- an open job over a promoted asset gates nothing about the trunk or releases ---
 
 
-def test_current_behavior_an_open_correction_job_does_not_block_remove_promote_or_publish(
+def test_an_untouched_open_correction_job_does_not_block_remove_promote_or_publish(
     tmp_path: Path,
 ) -> None:
     fixture = Fixture(tmp_path, images=2)

@@ -71,6 +71,16 @@ def publish_release(
             )
         ),
     ] = None,
+    allow_unreviewed: Annotated[
+        bool,
+        Field(
+            description=(
+                "Consent to snapshot work an open correction batch has saved but nobody has "
+                "reviewed. This is the human's decision: leave it false and ask them when "
+                "the publish is refused with RELEASE_HAS_UNREVIEWED_CORRECTIONS."
+            )
+        ),
+    ] = False,
 ) -> shapes.Release:
     """Freeze the project's dataset as an immutable, tagged release.
 
@@ -91,11 +101,17 @@ def publish_release(
     Refuses if the dataset is empty, if the tag is blank, or if the tag is
     already used in this dataset — tags are compared case-sensitively, so `v1.0`
     and `V1.0` are two different releases.
+
+    Refuses (`RELEASE_HAS_UNREVIEWED_CORRECTIONS`) while an open correction batch has
+    saved work on an asset the dataset holds: the release would freeze unreviewed labels.
+    Finish and promote the correction; `allow_unreviewed=true` only with the human's consent.
     """
     with opened_workspace() as workspace:
         resolved = ProjectService(workspace).resolve(project)
         dataset = ProjectService(workspace).get_dataset(resolved.id)
-        published = ReleaseService(workspace).publish(dataset.id, tag, split=split)
+        published = ReleaseService(workspace).publish(
+            dataset.id, tag, split=split, allow_unreviewed=allow_unreviewed
+        )
     return wire.release(published)
 
 

@@ -11,6 +11,16 @@ nothing was being distributed. This is the first version that is.
 
 ## [Unreleased]
 
+### Changed
+
+- **Publishing a release is refused while an open correction holds unreviewed work.** A correction batch that is not
+  `completed` and has saved work (an edit, confirmation, skip, deletion or model proposal) on an asset the dataset
+  holds now makes `publish` fail with 409 `RELEASE_HAS_UNREVIEWED_CORRECTIONS`, listing the batches and assets in
+  `detail`; nothing is written. Complete and promote the correction, or consent with `allow_unreviewed` (REST body,
+  MCP `publish_release`) or `release publish --allow-unreviewed`. Drafts, untouched corrections and other projects
+  never block, and consent leaves the manifest and its hash unchanged. The SDK's `ReleaseService.publish` takes the
+  same `allow_unreviewed` keyword.
+
 ### Fixed
 
 - **Navigation links in the browser app now carry the `/app` base.** The project tabs, the Settings sections and the

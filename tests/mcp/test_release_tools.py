@@ -945,3 +945,50 @@ def test_an_export_carries_the_report_it_was_consented_to(
         "preprocessing": result["preprocessing"],
         "report_version": REPORT_VERSION,
     }
+
+
+def test_publishing_refuses_unreviewed_correction_work_until_the_human_consents(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _, batch_id, job_id = open_batch(monkeypatch, tmp_path, count=1)
+    asset_id = payload(call("next_pending_assets", job_id=job_id, count=1))["items"][0]["id"]
+    payload(
+        call(
+            "add_annotations",
+            job_id=job_id,
+            annotations=[
+                {
+                    "asset_id": asset_id,
+                    "label_class": "sign",
+                    "geometry": BBOX,
+                    "provenance": "human",
+                }
+            ],
+        )
+    )
+    payload(call("complete_job", job_id=job_id))
+    payload(call("complete_batch", batch_id=batch_id))
+    payload(call("promote_batch", batch_id=batch_id))
+    project = payload(call("get_batch", batch_id=batch_id))["project_id"]
+    correction = str(
+        payload(call("create_correction_batch", batch_id=batch_id, name="fixes"))["id"]
+    )
+    fix_job = str(payload(call("approve_batch", batch_id=correction))["jobs"][0]["id"])
+    payload(call("start_batch", batch_id=correction))
+    payload(call("publish_release", project=project, tag="untouched"))
+    payload(call("set_asset_progress", job_id=fix_job, asset_id=asset_id, progress="skipped"))
+
+    refused = error(call("publish_release", project=project, tag="during"))
+
+    assert refused["code"] == "RELEASE_HAS_UNREVIEWED_CORRECTIONS"
+    assert refused["retry_with"] == "allow_unreviewed"
+    assert "human" in refused["hint"]
+    assert refused["detail"]["asset_total"] == 1
+    assert refused["detail"]["corrections"][0]["batch_name"] == "fixes"
+    releases = payload(call("list_releases", project=project))["items"]
+    assert [release["tag"] for release in releases] == ["untouched"]
+
+    consented = payload(
+        call("publish_release", project=project, tag="during", allow_unreviewed=True)
+    )
+    assert consented["tag"] == "during"

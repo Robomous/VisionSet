@@ -117,6 +117,7 @@ EXPECTED: dict[str, tuple[int, str]] = {
     # 409 — well-formed request, the resource's state refuses it
     "ProjectNameTaken": (409, "PROJECT_NAME_TAKEN"),
     "ReleaseTagTaken": (409, "RELEASE_TAG_TAKEN"),
+    "ReleaseHasUnreviewedCorrections": (409, "RELEASE_HAS_UNREVIEWED_CORRECTIONS"),
     "PreprocessingRecipeNameTaken": (409, "PREPROCESSING_RECIPE_NAME_TAKEN"),
     "TokenNameTaken": (409, "TOKEN_NAME_TAKEN"),
     "InferenceConnectionNameTaken": (409, "INFERENCE_CONNECTION_NAME_TAKEN"),

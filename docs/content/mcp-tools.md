@@ -76,7 +76,7 @@ error envelope, and the three gate words.
 | `promote_batch` | `batch_id` | Move a completed batch's finished assets into the project's dataset. |
 | `create_correction_batch` | `batch_id`, `name`, `asset_ids`? | Start a draft batch that corrects a completed one. |
 | `dataset_stats` | `project` | Count what is in a project's dataset, class by class. |
-| `publish_release` | `project`, `tag`, `split`? | Freeze the project's dataset as an immutable, tagged release. |
+| `publish_release` | `project`, `tag`, `split`?, `allow_unreviewed`? | Freeze the project's dataset as an immutable, tagged release. |
 | `list_releases` | `project` | List a project's releases, newest last, with everything each one publishes. |
 | `verify_release` | `project`, `tag` | Re-read and re-hash everything a release names, and report what is wrong. |
 | `get_split_report` | `project`, `tag` | Say what a release's split recipe cut: assets, units and class counts per fold. |
