@@ -73,6 +73,9 @@ from visionset.kernel.domain import (
     PreprocessingRecipe,
     Project,
     ProjectPreview,
+    QualityIssue,
+    QualityScope,
+    QualitySeverity,
     ReasonCode,
     RecipeAssessment,
     RecipeCounts,
@@ -107,6 +110,7 @@ from visionset.kernel.domain import (
     rasterize_rings,
     sample_plan,
 )
+from visionset.kernel.domain.quality import assemble
 
 _HASH = "0" * 64
 _WHEN = datetime(2026, 7, 28, 12, 34, 56, 789012, tzinfo=UTC)
@@ -714,4 +718,36 @@ SPLIT_REPORT = SplitReport(
         SplitWarning(code="labels_bridged", message="identical bytes joined 2 group labels"),
         SplitWarning(code="a_code_a_later_build_adds", message="open vocabulary"),
     ),
+)
+
+
+QUALITY_REPORT = assemble(
+    scope=QualityScope.TARGET,
+    subject_id="4a0e4f9e-8b9b-4a39-bb6f-4d54c7bb1d11",
+    format="coco",
+    target=None,
+    assets=3,
+    issues=[
+        QualityIssue(
+            code="UNREVIEWED_WORK",
+            severity=QualitySeverity.BLOCKING,
+            scope=QualityScope.DRAFT,
+            message="saved work in an open batch",
+            remedy="finish the batch",
+            count=2,
+            evidence=("a", "b"),
+            evidence_total=22,
+            guard="RELEASE_HAS_UNREVIEWED_WORK",
+            consent="allow_unreviewed",
+        ),
+        QualityIssue(
+            code="A_CODE_A_LATER_BUILD_ADDS",
+            severity=QualitySeverity.INFO,
+            scope=QualityScope.TARGET,
+            message="open vocabulary",
+            remedy="",
+            count=0,
+        ),
+    ],
+    class_counts=(ClassCount(label_class="sign", annotations=2, assets=1),),
 )

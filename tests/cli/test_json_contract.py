@@ -61,6 +61,7 @@ from tests.fixtures.samples import (
     PREPROCESSING_SPEC,
     PROJECT,
     PROJECT_PREVIEW,
+    QUALITY_REPORT,
     RECIPE_ASSESSMENT,
     RECIPE_ASSESSMENT_REFUSED,
     RECIPE_USAGE,
@@ -379,6 +380,7 @@ PAIRS: list[tuple[str, Mapping[str, Any], type[BaseModel]]] = [
         models.ReleaseVerificationOut,
     ),
     ("split_report", wire.split_report(SPLIT_REPORT), models.SplitReportOut),
+    ("quality_report", wire.quality_report(QUALITY_REPORT), models.QualityReportOut),
     ("export_format", wire.export_format(DummyExporter()), models.FormatOut),
     # Every installed plugin, so both directions, an external and a test-local
     # reader, and the third-party `dummy` with no evidence at all are all present.
@@ -790,6 +792,7 @@ SHAPES: dict[str, Any] = {
     "split_recipe": shapes.SplitRecipe,
     "release_verification": shapes.ReleaseVerification,
     "split_report": shapes.SplitReport,
+    "quality_report": shapes.QualityReport,
     "export_format": shapes.ExportFormat,
     "format_matrix": shapes.FormatMatrix,
     "format_matrix_row_export": shapes.FormatMatrixRow,

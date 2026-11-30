@@ -639,6 +639,49 @@ class ReleaseVerification(TypedDict):
 
 
 @closed
+class QualityIssue(TypedDict):
+    code: str
+    severity: str
+    scope: str
+    message: str
+    remedy: str
+    count: int
+    evidence: list[str]
+    evidence_total: int
+    truncated: bool
+    enforced: bool
+    guard: str | None
+    consent: str | None
+
+
+@closed
+class QualityCounts(TypedDict):
+    blocking: int
+    warning: int
+    info: int
+
+
+@closed
+class QualityLimits(TypedDict):
+    evidence_per_issue: int
+
+
+@closed
+class QualityReport(TypedDict):
+    version: int
+    scope: str
+    subject_id: str
+    format: str | None
+    target: str | None
+    assets: int
+    issues: list[QualityIssue]
+    counts: QualityCounts
+    class_counts: list[ClassCount]
+    truncated: bool
+    limits: QualityLimits
+
+
+@closed
 class ExportFormat(TypedDict):
     name: str
     lossy: bool

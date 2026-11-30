@@ -47,6 +47,7 @@ from visionset.kernel.ports import Exporter, resolve_target
 from visionset.kernel.services import (
     PreprocessingRecipeService,
     ProjectService,
+    QualityService,
     ReleaseService,
 )
 from visionset.mcp._errors import Refusal, refused
@@ -269,6 +270,55 @@ def check_export(
             drivers=None if spec is None else preprocessing_registry.drivers(),
         )
     return wire.export_compatibility(report)
+
+
+def get_quality_report(
+    project: ProjectRef,
+    tag: Annotated[
+        str | None,
+        Field(
+            description=(
+                "A release tag, compared case-sensitively. Omit to judge the dataset's live "
+                "trunk, i.e. what `publish_release` would freeze right now."
+            )
+        ),
+    ] = None,
+    target: TargetRef = None,
+    format: FormatRef = None,
+) -> shapes.QualityReport | Refusal:
+    """Report what is wrong with a dataset, or with a release for one export target.
+
+    Without `tag` it judges the trunk a publish would freeze (scope `draft`); with a
+    `tag`, that frozen release (scope `release`), and with `target` or `format` as
+    well, the known export loss too (scope `target`; at most one of the two).
+
+    Each issue has a `severity` (`blocking`, `warning`, `info`), a stable `code`, a
+    `remedy`, a `count`, sorted `evidence` ids capped by `limits.evidence_per_issue`
+    (`evidence_total` is the true count) and `guard`: the error code that refuses on it
+    today, or null for a check only this report makes. `consent` names the flag
+    (`allow_unreviewed`, `allow_lossy`) that is the human's call, never yours. It reads
+    and never fixes. A release scope re-reads every blob, so expect it to take a while.
+
+    It cannot tell whether a label is right, find near-duplicates or label noise, or
+    say whether content is safe; a clean report is not evidence of any of those.
+    """
+    if tag is None and (target is not None or format is not None):
+        return refused("a target or format needs a release tag")
+    if target is not None and format is not None:
+        return refused("give at most one of target and format")
+    with opened_workspace() as workspace:
+        resolved = ProjectService(workspace).resolve(project)
+        quality = QualityService(workspace)
+        if tag is None:
+            dataset = ProjectService(workspace).get_dataset(resolved.id)
+            report = quality.assess_dataset(dataset.id)
+        else:
+            release = ReleaseService(workspace).resolve(project, tag)
+            plugin, addressed = (
+                (None, None) if target is None and format is None else _addressed(target, format)
+            )
+            report = quality.assess_release(release.id, exporter=plugin, target=addressed)
+    return wire.quality_report(report)
 
 
 def assess_recipe(
