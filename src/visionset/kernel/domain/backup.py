@@ -15,9 +15,16 @@ from enum import StrEnum
 from pathlib import PurePosixPath
 from typing import Final
 
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 
-BACKUP_MANIFEST_FILENAME: Final = "backup-manifest.json"
+from visionset.kernel.domain.layout import BACKUP_MANIFEST_FILENAME as BACKUP_MANIFEST_FILENAME
+from visionset.kernel.domain.layout import (
+    BLOBS_DIRNAME,
+    DB_FILENAME,
+    EXPORTS_DIRNAME,
+    blob_digest_at,
+)
+
 BACKUP_MANIFEST_VERSION: Final = 1
 
 #: What ``PRAGMA integrity_check`` answers for a sound database.
@@ -35,13 +42,29 @@ class BackupEntry(BaseModel):
 
     @field_validator("path")
     @classmethod
-    def _stays_inside(cls, value: str) -> str:
-        # A manifest is read from a directory somebody handed us; a path that
-        # escapes it would make restore read, or verify hash, a file outside.
-        pure = PurePosixPath(value)
-        if pure.is_absolute() or not pure.parts or ".." in pure.parts or "\\" in value:
-            raise ValueError(f"{value!r} is not a relative path inside the backup")
+    def _is_workspace_content(cls, value: str) -> str:
+        # A manifest is read from a directory somebody handed us, and restore
+        # writes every path it names: only the three places a backup holds are
+        # accepted, spelled one way, so it can write nothing else.
+        if not _allowed(value):
+            raise ValueError(
+                f"{value!r} is not {DB_FILENAME}, a blob at its sharded path, or a file "
+                f"under {EXPORTS_DIRNAME}/"
+            )
         return value
+
+
+def _allowed(path: str) -> bool:
+    if path == DB_FILENAME:
+        return True
+    if "\\" in path or path != PurePosixPath(path).as_posix():
+        return False
+    parts = path.split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        return False
+    if parts[0] == BLOBS_DIRNAME:
+        return blob_digest_at("/".join(parts[1:])) is not None
+    return parts[0] == EXPORTS_DIRNAME and len(parts) > 1
 
 
 class BackupManifest(BaseModel):
@@ -54,6 +77,15 @@ class BackupManifest(BaseModel):
     format_version: int
     created_at: datetime
     files: tuple[BackupEntry, ...]
+
+    @model_validator(mode="after")
+    def _each_path_once(self) -> BackupManifest:
+        seen: set[str] = set()
+        for entry in self.files:
+            if entry.path in seen:
+                raise ValueError(f"{entry.path!r} is listed twice")
+            seen.add(entry.path)
+        return self
 
 
 class BackupSummary(BaseModel):

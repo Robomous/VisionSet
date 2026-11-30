@@ -22,7 +22,7 @@ from visionset import wire
 from visionset.cli._errors import EXIT_ANSWER_IS_NO, domain_errors
 from visionset.cli._output import JsonOption, document, note
 from visionset.cli._workspace import WorkspaceOption
-from visionset.kernel.services import BackupService, resolve_workspace_root
+from visionset.kernel.services import WorkspaceService, resolve_workspace_root
 
 workspace_app = typer.Typer(help="Back up, verify and restore a workspace.", no_args_is_help=True)
 
@@ -54,7 +54,7 @@ def workspace_backup(
     earlier backups are left out. Nothing is migrated.
     """
     with domain_errors():
-        summary = BackupService().backup(resolve_workspace_root(workspace), destination)
+        summary = WorkspaceService.backups().backup(resolve_workspace_root(workspace), destination)
     note(
         f"Backed up {summary.files} file(s), {_size(summary.bytes)}, "
         f"at format_version {summary.format_version}."
@@ -83,7 +83,7 @@ def workspace_verify(
     """
     target = path if path is not None else resolve_workspace_root(workspace)
     with domain_errors():
-        report = BackupService().verify(target)
+        report = WorkspaceService.backups().verify(target)
     if json_out:
         document(wire.workspace_verification(report))
     elif report.ok:
@@ -117,7 +117,7 @@ def workspace_restore(
     manifest. Never overwrites a workspace: restore beside it, then swap.
     """
     with domain_errors():
-        summary = BackupService().restore(backup, destination)
+        summary = WorkspaceService.backups().restore(backup, destination)
     note(f"Restored {summary.files} file(s), {_size(summary.bytes)}.")
     if summary.migrates_on_open:
         note(

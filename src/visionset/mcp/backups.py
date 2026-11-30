@@ -18,7 +18,7 @@ from typing import Annotated
 from pydantic import Field
 
 from visionset import wire
-from visionset.kernel.services import BackupService, resolve_workspace_root
+from visionset.kernel.services import WorkspaceService, resolve_workspace_root
 from visionset.mcp._errors import Refusal, refused
 from visionset.wire import shapes
 
@@ -52,7 +52,7 @@ def backup_workspace(
     """
     if (refusal := _relative(destination)) is not None:
         return refusal
-    summary = BackupService().backup(resolve_workspace_root(), Path(destination))
+    summary = WorkspaceService.backups().backup(resolve_workspace_root(), Path(destination))
     return wire.backup_summary(summary)
 
 
@@ -78,7 +78,7 @@ def verify_workspace(
     if (refusal := _relative(path)) is not None:
         return refusal
     target = Path(path) if path is not None else resolve_workspace_root()
-    return wire.workspace_verification(BackupService().verify(target))
+    return wire.workspace_verification(WorkspaceService.backups().verify(target))
 
 
 def restore_workspace(
@@ -105,4 +105,4 @@ def restore_workspace(
     """
     if (refusal := _relative(backup, destination)) is not None:
         return refusal
-    return wire.restore_summary(BackupService().restore(Path(backup), Path(destination)))
+    return wire.restore_summary(WorkspaceService.backups().restore(Path(backup), Path(destination)))

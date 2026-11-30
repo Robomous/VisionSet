@@ -1,4 +1,4 @@
-# usage: from visionset.kernel.services import BackupService
+# usage: from visionset.kernel.services import WorkspaceService; WorkspaceService.backups()
 """Back up, verify and restore a workspace directory.
 
 A backup is a directory: a consistent snapshot of ``visionset.db``, every blob,
@@ -9,7 +9,8 @@ out. See ``docs/content/architecture/decisions/a-workspace-backup-is-a-verified-
 
 Nothing here opens a ``WorkspaceService``: opening migrates, and a backup has to
 be takeable of a workspace this build would migrate — that is when it matters
-most. The database is read through the ``DatabaseArchive`` port instead.
+most. The database is read through the ``DatabaseArchive`` port instead, and
+``WorkspaceService.backups()`` is where the default one is composed.
 
 Both writes build into a hidden sibling of the destination and rename it into
 place last, so an interrupted backup or restore never leaves a directory that
@@ -21,7 +22,6 @@ from __future__ import annotations
 import errno
 import hashlib
 import os
-import re
 import shutil
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -33,7 +33,6 @@ from uuid import uuid4
 from pydantic import ValidationError
 
 from visionset import __version__
-from visionset.kernel.adapters.filesystem_blob_store import is_temporary_name
 from visionset.kernel.adapters.storage_faults import storage_faults, translate
 from visionset.kernel.domain import (
     BACKUP_MANIFEST_FILENAME,
@@ -46,6 +45,16 @@ from visionset.kernel.domain import (
     VerificationSubject,
     WorkspaceVerification,
 )
+from visionset.kernel.domain.layout import (
+    BLOBS_DIRNAME,
+    DB_FILENAME,
+    EXPORT_TEMP_PREFIX,
+    EXPORTS_DIRNAME,
+    RETIRED_EXPORT_NAME,
+    blob_digest_at,
+    blob_path,
+    is_blob_temporary_name,
+)
 from visionset.kernel.errors import (
     BackupDestinationRefused,
     BackupVerificationFailed,
@@ -56,19 +65,12 @@ from visionset.kernel.errors import (
     WorkspaceFormatTooNew,
 )
 from visionset.kernel.ports import DatabaseArchive
-from visionset.kernel.services.workspace_service import (
-    BLOBS_DIRNAME,
-    DB_FILENAME,
-    EXPORTS_DIRNAME,
-    default_database_archive,
-)
 
 _CHUNK: Final = 1024 * 1024
-_BLOB_NAME: Final = re.compile(r"^[0-9a-f]{64}$")
-#: ``visionset.jobs.export.TEMP_PREFIX``, which the kernel cannot import.
-_EXPORT_TEMP_PREFIX: Final = ".tmp-"
 #: A hard link that cannot be made for one of these reasons is a copy instead.
 _NO_LINK: Final = frozenset({errno.EXDEV, errno.EPERM, errno.EMLINK, errno.ENOTSUP})
+#: A destination that something else filled between the check and the rename.
+_TAKEN: Final = frozenset({errno.ENOTEMPTY, errno.EEXIST, errno.EISDIR, errno.ENOTDIR})
 
 _BACKUP_ACTION: Final = "writing a backup"
 _RESTORE_ACTION: Final = "restoring a backup"
@@ -120,15 +122,6 @@ def _list(base: Path) -> _Listing:
     return listing
 
 
-def _blob_digest(relative: str) -> str | None:
-    """The digest a file under ``blobs/`` is named for, when it sits where a blob does."""
-    parts = relative.split("/")
-    if len(parts) != 3 or not _BLOB_NAME.match(parts[2]):
-        return None
-    name = parts[2]
-    return name if parts[0] == name[:2] and parts[1] == name[2:4] else None
-
-
 def _hash(path: Path) -> tuple[int, str]:
     digest = hashlib.sha256()
     size = 0
@@ -159,12 +152,20 @@ def _copy(source: Path, target: Path, relative: str, writes: _Writes) -> BackupE
     return BackupEntry(path=relative, size=size, sha256=digest.hexdigest())
 
 
-def _link(source: Path, target: Path, relative: str, digest: str, writes: _Writes) -> BackupEntry:
-    """Hard-link one blob. A blob is immutable, so the link is as good as a copy."""
+def _link(
+    source: Path, target: Path, relative: str, digest: str | None, writes: _Writes
+) -> BackupEntry:
+    """Hard-link one file that is never rewritten in place: a blob, or a published export.
+
+    Falls back to a copy where a link cannot be made. A source that vanished
+    raises ``FileNotFoundError``, before anything is written.
+    """
     with storage_faults(writes.action, writes.where, outside=writes.outside):
         target.parent.mkdir(parents=True, exist_ok=True)
     try:
         os.link(source, target)
+    except FileNotFoundError:
+        raise
     except OSError as exc:
         if exc.errno in _NO_LINK:
             return _copy(source, target, relative, writes)
@@ -172,9 +173,12 @@ def _link(source: Path, target: Path, relative: str, digest: str, writes: _Write
         if fault is not None:
             raise fault from exc
         raise
-    # Recorded by name rather than re-read: the point of linking is not reading
-    # every blob before a migration. A blob that no longer matches its name is
-    # reported by ``verify`` as mismatched, which is the truth about it.
+    if digest is None:
+        size, digest = _hash(target)
+        return BackupEntry(path=relative, size=size, sha256=digest)
+    # A blob is recorded by its name rather than re-read: the point of linking
+    # is not reading every blob before a migration. One that no longer matches
+    # its name is reported by ``verify`` as mismatched, which is the truth.
     return BackupEntry(path=relative, size=target.stat().st_size, sha256=digest)
 
 
@@ -196,11 +200,55 @@ def _staging_for(destination: Path, writes: _Writes) -> Path:
     return staging
 
 
-def _publish(staging: Path, destination: Path, writes: _Writes) -> None:
-    with storage_faults(writes.action, writes.where, outside=writes.outside):
-        if destination.is_dir():
-            destination.rmdir()
-        staging.rename(destination)
+def _publish(
+    staging: Path, destination: Path, writes: _Writes, refusal: Callable[[str], VisionSetError]
+) -> None:
+    try:
+        with storage_faults(writes.action, writes.where, outside=writes.outside):
+            if destination.is_dir():
+                destination.rmdir()
+            staging.rename(destination)
+    except OSError as exc:
+        if exc.errno not in _TAKEN:
+            raise
+        raise refusal(
+            f"{destination} was filled by something else while this was being written; "
+            f"nothing was put there. Choose another path"
+        ) from exc
+
+
+def _refuse_links(root: Path) -> None:
+    """A symbolic link under ``blobs/`` or ``exports/`` would be left out, silently."""
+    for part in (BLOBS_DIRNAME, EXPORTS_DIRNAME):
+        links = _list(root / part).links
+        if links:
+            raise WorkspaceCorrupt(
+                f"{root / part} holds a symbolic link ({part}/{links[0]}), which a backup "
+                f"neither follows nor copies; replace it with the files it points at, "
+                f"then try again"
+            )
+
+
+def _export_files(exports: Path) -> list[tuple[str, Path]]:
+    """The published exports, and a retired export directory that is the only copy.
+
+    An export job's other ``.tmp-`` entries are half-built and left out. A
+    retired ``.tmp-<format>-<token>.old`` is kept only when no ``<format>/`` sits
+    beside it: then a kill between the job's two renames left it as the sole copy
+    of that export, which the server's start-up sweep renames back.
+    """
+    found = []
+    for relative, path in sorted(_list(exports).files.items()):
+        parts = relative.split("/")
+        temporary = [i for i, part in enumerate(parts) if part.startswith(EXPORT_TEMP_PREFIX)]
+        if temporary:
+            retired = RETIRED_EXPORT_NAME.match(parts[1]) if len(parts) > 2 else None
+            if temporary != [1] or retired is None:
+                continue
+            if (exports / parts[0] / retired.group("format")).exists():
+                continue
+        found.append((relative, path))
+    return found
 
 
 def _read_manifest(backup: Path) -> BackupManifest:
@@ -234,8 +282,8 @@ def _findings(report: WorkspaceVerification) -> str:
 class BackupService:
     """Backup, verify and restore, for a workspace that is open, closed or out of date."""
 
-    def __init__(self, database_archive: DatabaseArchive | None = None) -> None:
-        self._archive = database_archive or default_database_archive()
+    def __init__(self, database_archive: DatabaseArchive) -> None:
+        self._archive = database_archive
 
     def backup(
         self, workspace_root: Path | str, destination: Path | str, *, link_blobs: bool = False
@@ -243,16 +291,21 @@ class BackupService:
         """Write a backup of the workspace at ``workspace_root`` to ``destination``.
 
         The workspace may be open in another process; the database is copied as
-        one consistent snapshot. ``link_blobs`` hard-links blobs instead of
-        copying them, falling back to a copy across file systems — a backup on
-        the same disk then shares the blobs' storage, and does not survive that
-        disk.
+        one consistent snapshot. ``link_blobs`` hard-links blobs and published
+        exports instead of copying them, falling back to a copy across file
+        systems — a backup on the same disk then shares their storage, and does
+        not survive that disk. An export file that is replaced while the backup
+        runs is left out rather than failing it.
 
         Raises:
-            NotAWorkspace: there is no workspace at ``workspace_root``.
-            WorkspaceCorrupt: its database carries no VisionSet schema, or cannot be read.
+            NotAWorkspace: there is no workspace at ``workspace_root``, or it is a backup.
+            WorkspaceCorrupt: its database carries no VisionSet schema or cannot be
+                read, or ``blobs/`` or ``exports/`` holds a symbolic link.
             BackupDestinationRefused: ``destination`` holds something, is a file,
                 or lies inside the workspace.
+            BackupVerificationFailed: a blob does not match its name, or the
+                database snapshot fails SQLite's quick check.
+            WorkspaceBusy: another connection held the database too long to snapshot.
             WorkspaceDiskFull: the destination's disk filled.
             WorkspaceNotWritable: the destination could not be written.
         """
@@ -270,7 +323,10 @@ class BackupService:
 
         Raises:
             BackupDestinationRefused: ``destination`` already holds something.
-            WorkspaceCorrupt: the database cannot be read.
+            WorkspaceCorrupt: the database cannot be read, or ``blobs/`` or
+                ``exports/`` holds a symbolic link.
+            BackupVerificationFailed: the database snapshot fails SQLite's quick check.
+            WorkspaceBusy: another connection held the database too long to snapshot.
             WorkspaceDiskFull: the workspace's disk filled.
             WorkspaceNotWritable: ``backups/`` could not be written.
         """
@@ -350,7 +406,7 @@ class BackupService:
                         f"{entry.path} changed while the backup was being restored; "
                         f"nothing was restored"
                     )
-            _publish(staging, target, _TO_RESTORE)
+            _publish(staging, target, _TO_RESTORE, RestoreDestinationRefused)
         except BaseException:
             shutil.rmtree(staging, ignore_errors=True)
             raise
@@ -366,6 +422,11 @@ class BackupService:
 
     def _workspace_root(self, path: Path | str) -> Path:
         root = _resolved(path)
+        if (root / BACKUP_MANIFEST_FILENAME).is_file():
+            raise NotAWorkspace(
+                f"{root} is a VisionSet backup, not a workspace; restore it first, then back "
+                f"up the restored workspace"
+            )
         if not (root / DB_FILENAME).is_file():
             raise NotAWorkspace(f"{root} is not a VisionSet workspace (no {DB_FILENAME})")
         return root
@@ -378,9 +439,16 @@ class BackupService:
             raise WorkspaceCorrupt(
                 f"{root / DB_FILENAME} carries no VisionSet schema; there is nothing to back up"
             )
+        _refuse_links(root)
         staging = _staging_for(destination, writes)
         try:
             entries = self._fill(root, staging, link_blobs=link_blobs, writes=writes)
+            checked = self._archive.integrity(staging / DB_FILENAME, quick=True)
+            if checked != DATABASE_OK:
+                raise BackupVerificationFailed(
+                    f"the snapshot of {root / DB_FILENAME} fails SQLite's quick check "
+                    f"({checked}); no backup was kept. Run verify on the workspace"
+                )
             format_version = self._archive.format_version(staging / DB_FILENAME)
             if format_version is None:
                 raise WorkspaceCorrupt(f"the snapshot of {root / DB_FILENAME} carries no schema")
@@ -395,7 +463,7 @@ class BackupService:
                 (staging / BACKUP_MANIFEST_FILENAME).write_text(
                     manifest.model_dump_json(indent=2) + "\n", encoding="utf-8"
                 )
-            _publish(staging, destination, writes)
+            _publish(staging, destination, writes, BackupDestinationRefused)
         except BaseException:
             shutil.rmtree(staging, ignore_errors=True)
             raise
@@ -411,23 +479,37 @@ class BackupService:
     def _fill(
         self, root: Path, staging: Path, *, link_blobs: bool, writes: _Writes
     ) -> list[BackupEntry]:
-        self._archive.snapshot(root / DB_FILENAME, staging / DB_FILENAME)
+        self._archive.snapshot(
+            root / DB_FILENAME, staging / DB_FILENAME, where=writes.where, outside=writes.outside
+        )
         size, digest = _hash(staging / DB_FILENAME)
         entries = [BackupEntry(path=DB_FILENAME, size=size, sha256=digest)]
         for relative, path in sorted(_list(root / BLOBS_DIRNAME).files.items()):
-            blob = _blob_digest(relative)
+            blob = blob_digest_at(relative)
             if blob is None:
                 continue
             name = f"{BLOBS_DIRNAME}/{relative}"
             if link_blobs:
                 entries.append(_link(path, staging / name, name, blob, writes))
-            else:
-                entries.append(_copy(path, staging / name, name, writes))
-        for relative, path in sorted(_list(root / EXPORTS_DIRNAME).files.items()):
-            if any(part.startswith(_EXPORT_TEMP_PREFIX) for part in relative.split("/")):
                 continue
+            entry = _copy(path, staging / name, name, writes)
+            if entry.sha256 != blob:
+                raise BackupVerificationFailed(
+                    f"the blob {name} no longer matches its name, so it is damaged; no backup "
+                    f"was kept. Run verify on the workspace to see every damaged blob"
+                )
+            entries.append(entry)
+        for relative, path in _export_files(root / EXPORTS_DIRNAME):
             name = f"{EXPORTS_DIRNAME}/{relative}"
-            entries.append(_copy(path, staging / name, name, writes))
+            try:
+                if link_blobs:
+                    entries.append(_link(path, staging / name, name, None, writes))
+                else:
+                    entries.append(_copy(path, staging / name, name, writes))
+            except FileNotFoundError:
+                # An export job swapped this directory out while the backup ran;
+                # what it replaced is no longer part of the workspace.
+                continue
         return entries
 
     def _verify_backup(
@@ -441,19 +523,22 @@ class BackupService:
         mismatched = [path for path in listing.links if path in listed]
         unexpected = [path for path in listing.links if path not in listed]
         unexpected += [path for path in on_disk if path not in listed]
-        missing = [path for path in listed if path not in on_disk and path not in listing.links]
+        missing = {path for path in listed if path not in on_disk and path not in listing.links}
+        db = backup / DB_FILENAME
+        if db.is_file():
+            referenced = {blob_path(blob) for blob in self._archive.referenced_blobs(db)}
+            missing |= referenced - listed.keys()
         for path, entry in listed.items():
             if path not in on_disk:
                 continue
             found = self._digest_of(on_disk[path])
             named = (
-                _blob_digest(path.removeprefix(f"{BLOBS_DIRNAME}/"))
+                blob_digest_at(path.removeprefix(f"{BLOBS_DIRNAME}/"))
                 if path.startswith(f"{BLOBS_DIRNAME}/")
                 else None
             )
             if found != (entry.size, entry.sha256) or named not in (None, entry.sha256):
                 mismatched.append(path)
-        db = backup / DB_FILENAME
         return WorkspaceVerification(
             subject=VerificationSubject.BACKUP,
             format_version=manifest.format_version,
@@ -472,19 +557,16 @@ class BackupService:
         unexpected = [f"{BLOBS_DIRNAME}/{path}" for path in listing.links]
         for relative, path in listing.files.items():
             name = f"{BLOBS_DIRNAME}/{relative}"
-            blob = _blob_digest(relative)
+            blob = blob_digest_at(relative)
             if blob is None:
-                if "/" in relative or not is_temporary_name(relative):
+                if "/" in relative or not is_blob_temporary_name(relative):
                     unexpected.append(name)
                 continue
             present.add(blob)
             found = self._digest_of(path)
             if found is None or found[1] != blob:
                 mismatched.append(name)
-        missing = [
-            f"{BLOBS_DIRNAME}/{blob[:2]}/{blob[2:4]}/{blob}"
-            for blob in self._archive.referenced_blobs(db) - present
-        ]
+        missing = [blob_path(blob) for blob in self._archive.referenced_blobs(db) - present]
         return WorkspaceVerification(
             subject=VerificationSubject.WORKSPACE,
             format_version=self._archive.format_version(db),

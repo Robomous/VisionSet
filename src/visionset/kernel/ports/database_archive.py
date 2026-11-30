@@ -9,8 +9,9 @@ from typing import Protocol, runtime_checkable
 class DatabaseArchive(Protocol):
     """What a backup needs from the metadata store's file, without opening a workspace.
 
-    Every read leaves the file as it found it: nothing is migrated, stamped or
-    switched to another journal mode.
+    Nothing here migrates, stamps or re-journals the file. The inspecting reads
+    (``format_version``, ``integrity``, ``referenced_blobs``) write nothing at all;
+    ``snapshot`` takes SQLite's locks and may briefly create the WAL sidecars.
     """
 
     @property
@@ -22,16 +23,20 @@ class DatabaseArchive(Protocol):
         """The generation stamped in the file, or ``None`` when it carries none."""
         ...
 
-    def snapshot(self, db_path: Path, target: Path) -> None:
+    def snapshot(self, db_path: Path, target: Path, *, where: str, outside: bool) -> None:
         """Write a consistent copy of a possibly live database to a new file ``target``.
 
         The copy is self-contained: no write-ahead log or shared-memory file
-        beside it.
+        beside it. ``where`` and ``outside`` name the target in a full-disk or
+        permission error, as ``storage_faults`` does.
         """
         ...
 
-    def integrity(self, db_path: Path) -> str:
-        """``"ok"``, or what the database's own integrity check found wrong."""
+    def integrity(self, db_path: Path, *, quick: bool = False) -> str:
+        """``"ok"``, or what the database's own integrity check found wrong.
+
+        ``quick`` runs SQLite's cheaper ``quick_check`` instead.
+        """
         ...
 
     def referenced_blobs(self, db_path: Path) -> frozenset[str]:

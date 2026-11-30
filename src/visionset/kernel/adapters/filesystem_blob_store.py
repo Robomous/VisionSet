@@ -5,29 +5,20 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import logging
-import re
 import tempfile
 import time
 from pathlib import Path
 from typing import IO, BinaryIO, Final
 
 from visionset.kernel.adapters.storage_faults import storage_faults
+from visionset.kernel.domain.layout import BLOB_TEMP_PREFIX, is_blob_temporary_name
 
 _CHUNK = 1024 * 1024
 
 _logger = logging.getLogger(__name__)
 
-TEMP_PREFIX: Final = ".put-"
+TEMP_PREFIX: Final = BLOB_TEMP_PREFIX
 """What a blob's temp file is called while it is being written."""
-
-_TEMP_NAME: Final = re.compile(r"^(?:\.put-|tmp)[a-z0-9_]{8}$")
-"""``TEMP_PREFIX`` plus ``tempfile``'s eight characters, or the bare ``tmp`` form earlier
-builds left. Final blobs live two directories down, so nothing else in the root matches."""
-
-
-def is_temporary_name(name: str) -> bool:
-    """Whether a file directly in the blob root is a ``put`` in progress, or one a kill left."""
-    return _TEMP_NAME.match(name) is not None
 
 
 class FilesystemBlobStore:
@@ -107,7 +98,7 @@ def sweep_stale_temporaries(root: Path, older_than_s: float, *, now: float | Non
     cutoff = (time.time() if now is None else now) - older_than_s
     removed = 0
     for entry in root.iterdir():
-        if not _TEMP_NAME.match(entry.name):
+        if not is_blob_temporary_name(entry.name):
             continue
         try:
             if entry.is_symlink() or not entry.is_file():

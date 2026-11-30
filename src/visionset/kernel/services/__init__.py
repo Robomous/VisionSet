@@ -7,6 +7,12 @@ them, and one place is better than every place. Every public surface it exposes
 is port-typed, so nothing above it can reach SQLAlchemy by accident.
 """
 
+from visionset.kernel.domain.layout import (
+    BACKUPS_DIRNAME,
+    BLOBS_DIRNAME,
+    DB_FILENAME,
+    EXPORTS_DIRNAME,
+)
 from visionset.kernel.services.annotation_service import AnnotationService
 from visionset.kernel.services.backup_service import BackupService
 from visionset.kernel.services.batch_service import BatchService, FinishedBatch
@@ -31,10 +37,6 @@ from visionset.kernel.services.token_service import TokenService
 from visionset.kernel.services.track_service import TrackService
 from visionset.kernel.services.video_import_service import VideoImportService
 from visionset.kernel.services.workspace_service import (
-    BACKUPS_DIRNAME,
-    BLOBS_DIRNAME,
-    DB_FILENAME,
-    EXPORTS_DIRNAME,
     WORKSPACE_ENV_VAR,
     WorkspaceService,
     resolve_workspace_root,
