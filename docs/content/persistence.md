@@ -282,6 +282,25 @@ to somebody: it comes back when there is a published release whose files this bu
 to keep opening, and not before. That is the trigger to watch for - the first tagged
 release that a user's workspace can outlive.
 
+### The backup before a migration
+
+Without a downgrade path, the way back from a migration is a copy of the file from before it.
+`WorkspaceService.open` takes one: when the stored version is lower than `FORMAT_VERSION` - an
+upgrade, not a fresh file and not a current one - it writes a backup into
+`backups/pre-migration-v<old>-to-v<new>-<UTC time>/` **before** `initialize()` runs, reading the
+stamp the same way the too-new refusal does, without migrating. It is an ordinary backup (see
+[workspaces.md](workspaces.md#backup-verify-and-restore)): a snapshot of `visionset.db`, `blobs/`
+and `exports/`, and a manifest, with `uploads/`, `models/`, `.ui-session`, writer temporaries and
+`backups/` itself left out. Blobs are hard-linked rather than copied where the file system allows,
+falling back to a copy across devices, because blobs are immutable and copying every one before
+every upgrade would make an upgrade cost the size of the dataset.
+
+If the backup cannot be written - a full disk, a refused write, a destination that already exists -
+`open` raises the error and the migration does not run: the workspace is left at its old
+generation, untouched, rather than upgraded without a way back. These backups are never deleted
+automatically. To go back, `visionset workspace restore` the backup into a fresh directory and open
+it with the build that wrote it.
+
 `initialize()` reads the version stamped in `_visionset_meta` and runs whatever is
 missing:
 

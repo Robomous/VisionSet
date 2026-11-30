@@ -82,6 +82,15 @@ content-addressed media. VisionSet creates additional directories for uploads, e
 weights as needed. See [workspaces](workspaces.md) for the full layout and how VisionSet resolves
 `--workspace`, `VISIONSET_WORKSPACE`, and the working directory.
 
+## Upgrading
+
+Upgrade with `python -m pip install --pre --upgrade visionset`. The first time a newer VisionSet
+opens a workspace written by an older one, it backs the workspace up into
+`backups/pre-migration-v<old>-to-v<new>-<time>/` and then migrates it in place; the older
+VisionSet can no longer open the migrated workspace, but it can open that backup once restored.
+To keep a copy on another disk as well, run `visionset workspace backup DEST` before upgrading.
+See [backup, verify and restore](workspaces.md#backup-verify-and-restore).
+
 ## Next
 
 - [Create your first dataset](tutorial.md).

@@ -278,6 +278,18 @@ ask and is refused with `INFERENCE_CONNECTION_NOT_TESTABLE`.
 The same document as `GET /settings` and `visionset settings --json`, describing the MCP server's
 own process. See [experiment tracking](tracking.md#reading-the-status).
 
+### Workspace backups
+
+| | |
+| --- | --- |
+| `backup_workspace` | Write a verifiable backup of this workspace to an absolute directory outside it that does not exist or is empty. Safe while a server runs on the workspace. |
+| `verify_workspace` | Re-hash a backup against its manifest, or check a workspace's blobs and database. Read-only; reports damage rather than refusing. |
+| `restore_workspace` | Restore a backup into a fresh directory. `WRITES`, not destructive: it never writes into a directory that holds anything, so it cannot overwrite the live workspace. |
+
+None of the three opens the workspace, so none migrates it. Every path must be absolute, because
+a relative one would resolve against wherever the client started this server. The format, and what
+is left out of a backup, are in [workspaces.md](workspaces.md#backup-verify-and-restore).
+
 ### Offered only with `--allow-destructive`
 
 | | |
@@ -558,6 +570,8 @@ writes into one. REST reaches the same kernel work through uploaded sources
 (`POST /projects/{id}/sources/images` or `/sources/point-clouds`, then an ingest job) and a release export job whose archive
 is downloaded. `backfill_thumbnails` takes only a project, so REST has it as a
 background job, `POST /projects/{id}/thumbnail-backfill-jobs`. `init` and `token` are CLI-only, as stated above.
+`backup_workspace`, `verify_workspace` and `restore_workspace` have no REST route at all: a backup
+is a host-level operation on directories of this machine.
 
 ### Per-surface names and shapes
 

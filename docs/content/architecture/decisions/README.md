@@ -65,3 +65,9 @@ browser runs. They were written together, and they are easiest to read in this o
 | Page | The rule |
 | --- | --- |
 | [An agent plugin wraps the installed CLI](an-agent-plugin-wraps-the-installed-cli.md) | A plugin is a generated adapter around one bundle that finds or provisions a compatible `visionset` and runs `visionset mcp`; it adds no logic, never mutates an environment it did not create, and claims a client only with evidence. |
+
+## Workspaces on disk
+
+| Page | The rule |
+| --- | --- |
+| [A workspace backup is a verified directory](a-workspace-backup-is-a-verified-directory.md) | A backup is a plain directory with a manifest of every file's SHA-256, written only into a fresh directory and verified before a restore; `open` takes one before it migrates, and refuses to migrate without it. |

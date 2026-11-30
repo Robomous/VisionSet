@@ -13,10 +13,12 @@ connect to its database and blob store.
   uploads/          written only by the REST server — see below
   exports/          likewise
   models/           the model cache, written only when somebody fetches weights
+  backups/          the backups `open` takes before a migration - never deleted
 ```
 
-Nothing the kernel writes is outside the first four entries. The other three all belong to
-somebody else. `uploads/` and `exports/` belong to the [REST API](api.md), for the same
+Nothing the kernel writes is outside the first four entries and `backups/`, which `open` fills
+before it migrates a workspace (see [Backup, verify and restore](#backup-verify-and-restore)).
+The other three all belong to somebody else. `uploads/` and `exports/` belong to the [REST API](api.md), for the same
 underlying reason: HTTP has bytes where the kernel has paths. `models/` belongs to
 `visionset.inference`, which the kernel may not import at all — see
 [inference.md](inference.md) — and it appears only after somebody has run
@@ -68,8 +70,9 @@ workspace at rest is still just the database and the blobs - but a workspace tha
 or one whose process was killed, is all four entries.
 
 **Copying a workspace that is open loses committed data** if you take only `visionset.db`.
-Everything written since the last checkpoint lives in `visionset.db-wal` until then. Close the
-workspace first, or copy all three files together.
+Everything written since the last checkpoint lives in `visionset.db-wal` until then. Use
+`visionset workspace backup`, which takes a consistent snapshot of an open workspace; or close
+the workspace first, or copy all three files together.
 
 Four of the six ports have no line in that layout, and that is the point: the [event
 bus](events.md) is in-process, the [media processor](media.md) is a decoder, and the
@@ -97,7 +100,8 @@ after it.
 
 `WorkspaceService` is the only place in the kernel that names `SqliteMetadataStore`,
 `FilesystemBlobStore`, `InProcessEventBus`, `PillowImageProcessor`,
-`StoredTokenAuthProvider` or `SqliteJobQueue`.
+`StoredTokenAuthProvider`, `SqliteJobQueue` or `SqliteDatabaseArchive` (the read-only view of
+the database file that `BackupService` and the pre-migration backup use).
 Everything above it — later
 surface, the CLI, MCP — gets an open service and reaches the ports through it, so swapping
 an adapter is a change to two functions and to nowhere else.
@@ -164,7 +168,8 @@ a directory that already held something is never touched.
 | the database is not readable as SQLite | `WorkspaceCorrupt` |
 | `format_version` is `UNINITIALIZED` | `WorkspaceCorrupt` - "carries no VisionSet schema" |
 | stored version > `FORMAT_VERSION` | `WorkspaceFormatTooNew` |
-| stored version < `FORMAT_VERSION` | migrated forward in place, restamped, then opened |
+| stored version < `FORMAT_VERSION` | backed up into `backups/`, then migrated forward in place, restamped and opened |
+| that backup cannot be written | `WorkspaceDiskFull` / `WorkspaceNotWritable`, and nothing is migrated |
 | `workspace` rows ≠ 1 | `WorkspaceCorrupt` - "expected exactly one" |
 | `blobs/` missing | recreated; not an error |
 
@@ -182,12 +187,16 @@ directories, so its absence says nothing about the workspace's health.
 
 **Older workspaces are migrated, not refused** — that is what the migration list is for. It
 holds eight entries today: the baseline, and seven that have appended a column or a table since.
-A workspace stamped below `FORMAT_VERSION` runs whatever is pending and is restamped, in place
-and on the way in. See [persistence.md](persistence.md#migrations-and-format_version) for the
-list itself and for the rules a new entry has to satisfy. The honest cost of an in-place
-upgrade — a workspace the older build can no longer open, with no backup — is the price of
-that convenience. A `migrate=False` flag is keyword-only and source-compatible to add later;
-backup-before-migrate belongs with the CLI.
+A workspace stamped below `FORMAT_VERSION` is first backed up, then runs whatever is pending
+and is restamped, in place and on the way in. See
+[persistence.md](persistence.md#migrations-and-format_version) for the list itself and for the
+rules a new entry has to satisfy. An in-place upgrade leaves a workspace the older build can no
+longer open, so `open` keeps the old generation in
+`backups/pre-migration-v<old>-to-v<new>-<UTC time>/` and refuses to migrate when it cannot. The
+backup is taken in `open` rather than by one surface, because the browser, REST, the CLI and MCP
+all open workspaces the same way - see
+[A workspace backup is a verified directory](architecture/decisions/a-workspace-backup-is-a-verified-directory.md).
+A fresh `init` and a workspace that is already current take no backup.
 
 ### `root` is authoritative, `root_dir` is advisory
 
@@ -405,6 +414,65 @@ dispatcher, so they never settle another process's jobs.
 A full disk is `WORKSPACE_DISK_FULL` and a refused write is `WORKSPACE_NOT_WRITABLE`; neither is
 corruption, and the recovery steps are in
 [persistence.md](persistence.md#when-a-write-fails-disk-full-and-permissions).
+
+## Backup, verify and restore
+
+A backup is a directory, and nothing but files:
+
+```
+<backup>/
+  visionset.db           a consistent snapshot, without -wal or -shm
+  blobs/                 every blob, at the same sharded paths
+  exports/               the exports tree
+  backup-manifest.json   written last: manifest_version, the VisionSet version, the
+                         workspace's format_version, created_at (UTC), and every file's
+                         relative path, size and SHA-256
+```
+
+| | CLI | MCP |
+| --- | --- | --- |
+| Back up the workspace | `visionset workspace backup DEST` | `backup_workspace` |
+| Check a backup, or a workspace | `visionset workspace verify [PATH]` | `verify_workspace` |
+| Restore into a fresh directory | `visionset workspace restore BACKUP DEST` | `restore_workspace` |
+
+SDK callers use `BackupService`. There is no REST route: a backup reads and writes directories
+on the machine that holds the workspace, which is a host-level operation (see
+[surfaces.md](surfaces.md#scope-for-001-intended-limits)).
+
+**Backup.** Safe while a server is running: the database is copied with SQLite's online backup
+API from a read-only connection, so the snapshot includes what the write-ahead log holds. The
+workspace is not opened and not migrated, so a workspace this build would migrate can be backed
+up as it is. Left out, because none of it is workspace content: `uploads/` (staging, reproducible
+from the upload), `models/` (weights the cache fetches again), `.ui-session`, `backups/`, and the
+temporaries a killed writer leaves (`blobs/.put-*` and `exports/**/.tmp-*`). The destination must
+not exist or must be an empty directory, and must not be inside the workspace. The backup is
+built in a hidden sibling of the destination and renamed into place last, so an interrupted
+backup never leaves something that looks complete. A full disk or a refused write at the
+destination is `WORKSPACE_DISK_FULL` or `WORKSPACE_NOT_WRITABLE`, naming the destination; any
+other refusal of the destination is `BACKUP_DESTINATION_REFUSED`.
+
+**Verify.** Given a backup, every file is re-hashed against the manifest. Given a workspace,
+every blob is re-hashed against the digest it is named for, every blob the database names is
+looked for, and the database runs `PRAGMA integrity_check` - on a read-only connection, so the
+workspace is neither migrated nor written, and a closed workspace gains no `-wal` or `-shm`.
+The answer is a report - `missing`, `mismatched`, `unexpected`, `database` and a derived `ok` -
+never a refusal; `visionset workspace verify` exits 1 when `ok` is false. Only input that
+cannot be read at all refuses: a path that is neither (`NOT_A_WORKSPACE`), or a manifest that is
+not one (`BACKUP_VERIFICATION_FAILED`).
+
+**Restore.** The backup is verified first, and any finding refuses the restore with
+`BACKUP_VERIFICATION_FAILED` before anything is written. A backup taken by a later VisionSet is
+`WORKSPACE_FORMAT_TOO_NEW`. The destination must not exist or must be empty
+(`RESTORE_DESTINATION_REFUSED`): a restore never overwrites a workspace, including the one the
+backup came from - restore beside it, then swap the directories yourself. Each file is
+re-hashed as it is copied, and the result is renamed into place last. An older backup is
+restored as it is, and migrates the first time it is opened, after its own pre-migration backup.
+
+**`backups/` is never pruned.** Like blobs and exports, nothing deletes a pre-migration backup:
+whether an old generation is still needed is the user's call. In those backups, blobs are hard
+links to the workspace's own files where the file system allows, so they cost the disk almost
+nothing - and they share that disk's fate. A pre-migration backup protects against a migration;
+`visionset workspace backup` to another disk protects against losing the disk.
 
 ## How later services are composed
 
