@@ -112,6 +112,9 @@ SHIPPED = {
     "test_inference_connection",
     "update_inference_connection",
     "get_workspace_settings",
+    "backup_workspace",
+    "verify_workspace",
+    "restore_workspace",
 }
 """Every tool this server offers by default.
 

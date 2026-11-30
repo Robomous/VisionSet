@@ -29,6 +29,7 @@ from visionset.cli.settings import settings
 from visionset.cli.targets import target_app
 from visionset.cli.tokens import token_app
 from visionset.cli.tracks import track_app
+from visionset.cli.workspaces import workspace_app
 
 
 class _Root(TyperGroup):
@@ -97,6 +98,7 @@ app.add_typer(target_app, name="target")
 app.add_typer(recipe_app, name="recipe")
 app.command("backfill-thumbnails")(backfill_thumbnails)
 app.add_typer(token_app, name="token")
+app.add_typer(workspace_app, name="workspace")
 app.add_typer(inference_app, name="inference")
 app.command("settings")(settings)
 app.command()(server)

@@ -529,6 +529,37 @@ class TrackDeletion(TypedDict):
 
 
 @closed
+class BackupSummary(TypedDict):
+    path: str
+    format_version: int
+    visionset_version: str
+    created_at: str
+    files: int
+    bytes: int
+
+
+@closed
+class WorkspaceVerification(TypedDict):
+    subject: Literal["backup", "workspace"]
+    ok: bool
+    format_version: int | None
+    files_checked: int
+    missing: list[str]
+    mismatched: list[str]
+    unexpected: list[str]
+    database: str
+
+
+@closed
+class RestoreSummary(TypedDict):
+    path: str
+    format_version: int
+    files: int
+    bytes: int
+    migrates_on_open: bool
+
+
+@closed
 class DatasetStats(TypedDict):
     dataset_id: str
     asset_count: int

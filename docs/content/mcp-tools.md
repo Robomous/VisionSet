@@ -11,7 +11,7 @@ error envelope, and the three gate words.
 
 ## Always offered
 
-85 tools, in the order an agent meets them: make a project, give it a schema, put images in it, work through them, promote, publish, export.
+88 tools, in the order an agent meets them: make a project, give it a schema, put images in it, work through them, promote, publish, export.
 
 | Tool | Takes | What it does |
 | --- | --- | --- |
@@ -100,6 +100,9 @@ error envelope, and the three gate words.
 | `test_inference_connection` | `connection` | Ask an http connection's endpoint what it answers, and record the answer. |
 | `update_inference_connection` | `connection`, `name`?, `model_id`?, `model_revision`?, `device`?, `precision`?, `endpoint_url`?, `provider_id`?, `credential_env`? | Edit a connection. Parameters you omit are left alone; the type cannot change. |
 | `get_workspace_settings` | — | Read the version, MLflow tracking status and job executor values. No secrets. |
+| `backup_workspace` | `destination` | Write a verifiable backup of this workspace to a local directory. |
+| `verify_workspace` | `path`? | Check a backup, or a workspace, for missing, changed and unexpected files. |
+| `restore_workspace` | `backup`, `destination` | Restore a backup into a fresh directory, as a workspace of its own. |
 
 ## Offered only with `--allow-destructive`
 
