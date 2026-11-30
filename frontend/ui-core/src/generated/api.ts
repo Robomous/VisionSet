@@ -3269,6 +3269,10 @@ export interface paths {
          *     already refuses with a mapped error, so no wire validator restates it. One
          *     longer than 255 characters is 422 `VALIDATION_ERROR`, a bound the domain
          *     does not have.
+         *
+         *     A body over 16 GiB, or a part over 4 GiB, is 413 `UPLOAD_TOO_LARGE`, and
+         *     nothing is staged. A body sent without a `Content-Length` is counted as it
+         *     arrives and refused once it passes the cap, not read to its end first.
          */
         post: operations["register_image_source"];
         delete?: never;
@@ -3301,7 +3305,8 @@ export interface paths {
          *
          *     A missing `frame`, or one that is not `lidar_flu`, `camera_rdf` or
          *     `lidar_rfu`, is 422 `VALIDATION_ERROR`, as is a `name` longer than 255 characters; a blank
-         *     `name` is 422 `INVALID_NAME`. An unknown project is 404 `PROJECT_NOT_FOUND`.
+         *     `name` is 422 `INVALID_NAME`. An unknown project is 404 `PROJECT_NOT_FOUND`. An
+         *     upload over the size caps is 413 `UPLOAD_TOO_LARGE`, as it is for images.
          */
         post: operations["register_point_cloud_source"];
         delete?: never;
@@ -16441,6 +16446,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description The upload is over the size a request may hold */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
             /** @description The request payload is not processable */
             422: {
                 headers: {
@@ -16514,6 +16528,15 @@ export interface operations {
             };
             /** @description The resource's state refuses this request */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The upload is over the size a request may hold */
+            413: {
                 headers: {
                     [name: string]: unknown;
                 };
