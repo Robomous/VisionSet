@@ -388,7 +388,7 @@ def _clear_previous_run(dest: Path) -> None:
 
 
 if __name__ == "__main__":
-    destination = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("thirty-minute-flow")
+    destination = Path(sys.argv[1] if len(sys.argv) > 1 else "thirty-minute-flow").resolve()
     destination.mkdir(parents=True, exist_ok=True)
     _clear_previous_run(destination)
     summary = main(destination)
