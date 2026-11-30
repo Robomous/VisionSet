@@ -31,6 +31,7 @@ nothing was being distributed. This is the first version that is.
 
 ### Added
 
+- **Tracking and lane exports now have a reader that is not VisionSet's own.** The `format smoke` job loads a `mot` export with `motmetrics` (a new `mot` dependency group; it loads but cannot score, as 1.4.0 needs NumPy 1). The five 2D lane exporters (`tusimple`, `culane`, `curvelanes`, `bdd100k-lane`, `openlane-2d`) are read back by test-local readers of the published layouts, with a re-implementation of TuSimple's accuracy formula; they are not third-party tools. The `openlane-2d` reader records that its `uv` is `[u, v]` points where upstream OpenLane uses `[[u...], [v...]]`. No status changed (#1322).
 - **CI now trains on the exports it used to only load.** A new `format smoke` test runs one CPU epoch of `ultralytics` at a tiny image size, from yaml-built models with no pretrained weights and no network, on detect, segment, pose, `yolo-obb` and `classification-dir` exports, and asserts finite training and validation losses and the exported class map. The verification matrix records it as the reader `ultralytics trainer`, apart from the `ultralytics` loader; it is a smoke test, not a quality claim.
 - **A release's split report says what the cut came to.** `ReleaseService.split_report` (REST `GET
   /releases/{id}/split-report`, CLI `release split-report TAG`, MCP `get_split_report`) answers, per fold, the assets,

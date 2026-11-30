@@ -13,9 +13,10 @@
         "modalities": ["image"],
         "evidence": [
           {"kind": "fixture", "test": "tests/formats/test_lanes.py::test_bdd100k_writes_an_open_poly2d_with_every_vertex", "gate": "python"},
-          {"kind": "fixture", "test": "tests/formats/test_lanes.py::test_bdd100k_maps_style_and_colour_to_its_own_category", "gate": "python"}
+          {"kind": "fixture", "test": "tests/formats/test_lanes.py::test_bdd100k_maps_style_and_colour_to_its_own_category", "gate": "python"},
+          {"kind": "independent_reader", "test": "tests/formats/test_lane_readers.py::test_bdd100k_labels_are_open_poly2d_with_a_category_per_lane", "gate": "python", "reader": "test-local reader of the BDD100K poly2d lane labels", "external": false}
         ],
-        "notes": "No importer and no independent reader: fixture assertions only."
+        "notes": "No importer. Read back by a test-local reader of the published layout, not by BDD100K's own tools; its category strings are not checked against that toolkit."
       },
       "import": null
     },
@@ -184,9 +185,11 @@
         "modalities": ["image"],
         "evidence": [
           {"kind": "fixture", "test": "tests/formats/test_lanes.py::test_culane_writes_one_line_of_integer_pairs_per_lane", "gate": "python"},
-          {"kind": "fixture", "test": "tests/formats/test_lanes.py::test_culane_writes_a_mask_beside_the_annotations", "gate": "python"}
+          {"kind": "fixture", "test": "tests/formats/test_lanes.py::test_culane_writes_a_mask_beside_the_annotations", "gate": "python"},
+          {"kind": "independent_reader", "test": "tests/formats/test_lane_readers.py::test_culane_lines_read_as_xy_pairs_in_left_to_right_order", "gate": "python", "reader": "test-local reader of the CULane .lines.txt pairs", "external": false},
+          {"kind": "independent_reader", "test": "tests/formats/test_lane_readers.py::test_culane_mask_paints_each_ego_slot_with_its_own_value", "gate": "python", "reader": "test-local Pillow reading of the CULane lane mask", "external": false}
         ],
-        "notes": "No importer and no independent reader: fixture assertions only."
+        "notes": "No importer. Read back by test-local readers of the published layout, not by CULane's own tools."
       },
       "import": null
     },
@@ -202,9 +205,10 @@
         "modalities": ["image"],
         "evidence": [
           {"kind": "fixture", "test": "tests/formats/test_lanes.py::test_curvelanes_writes_lines_of_x_y_objects", "gate": "python"},
-          {"kind": "fixture", "test": "tests/formats/test_lanes.py::test_curvelanes_keeps_every_vertex_it_was_given", "gate": "python"}
+          {"kind": "fixture", "test": "tests/formats/test_lanes.py::test_curvelanes_keeps_every_vertex_it_was_given", "gate": "python"},
+          {"kind": "independent_reader", "test": "tests/formats/test_lane_readers.py::test_curvelanes_lines_are_xy_objects_in_left_to_right_order", "gate": "python", "reader": "test-local reader of the CurveLanes Lines document", "external": false}
         ],
-        "notes": "No importer and no independent reader: fixture assertions only."
+        "notes": "No importer. Read back by a test-local reader of the published layout, not by CurveLanes' own tools."
       },
       "import": null
     },
@@ -387,10 +391,11 @@
         "evidence": [
           {"kind": "fixture", "test": "tests/formats/test_mot.py::test_a_confidence_is_written_as_conf", "gate": "python"},
           {"kind": "independent_reader", "test": "tests/formats/test_mot.py::test_an_export_is_a_mot_layout_an_independent_reader_takes", "gate": "python", "reader": "test-local configparser and csv reading of the MOTChallenge layout", "external": false},
+          {"kind": "independent_reader", "test": "tests/formats/test_mot_motmetrics.py::test_motmetrics_loads_every_exported_track_where_it_was", "gate": "format-smoke", "reader": "motmetrics", "external": true, "requires": "mot"},
           {"kind": "round_trip", "test": "tests/formats/test_mot.py::test_import_release_export_reimport_keeps_every_track_where_it_was", "gate": "python"},
           {"kind": "round_trip", "test": "tests/formats/test_mot.py::test_a_static_sequence_keeps_every_track_through_a_round_trip", "gate": "python"}
         ],
-        "notes": "Writes a box only as an observation of a released track. No check against the MOTChallenge devkit."
+        "notes": "Writes a box only as an observation of a released track. motmetrics loads the export but cannot score it: 1.4.0 needs NumPy 1. No check against the MOTChallenge devkit."
       },
       "import": {
         "geometries": ["bbox"],
@@ -462,9 +467,11 @@
         "evidence": [
           {"kind": "fixture", "test": "tests/formats/test_lanes.py::test_openlane_writes_the_document_s_five_keys", "gate": "python"},
           {"kind": "fixture", "test": "tests/formats/test_lanes.py::test_an_openlane_lane_line_carries_its_five_fields", "gate": "python"},
-          {"kind": "round_trip", "test": "tests/formats/test_openlane_import.py::test_an_openlane_export_with_occluded_vertices_imports_back_without_loss", "gate": "python"}
+          {"kind": "round_trip", "test": "tests/formats/test_openlane_import.py::test_an_openlane_export_with_occluded_vertices_imports_back_without_loss", "gate": "python"},
+          {"kind": "independent_reader", "test": "tests/formats/test_lane_readers.py::test_an_openlane_document_carries_its_keys_categories_and_visibility", "gate": "python", "reader": "test-local reader of the OpenLane 2D lane_lines document", "external": false},
+          {"kind": "independent_reader", "test": "tests/formats/test_lane_readers.py::test_an_openlane_uv_is_point_major_where_upstream_is_column_major", "gate": "python", "reader": "test-local reader of the OpenLane uv layout", "external": false}
         ],
-        "notes": "No check against the OpenLane toolkit: fixture and round trip only."
+        "notes": "No check against the OpenLane toolkit: fixture, round trip and test-local readers only. The exporter writes uv as [u, v] points where upstream OpenLane writes [[u...], [v...]]."
       },
       "import": {
         "geometries": ["polyline"],
@@ -546,9 +553,11 @@
         "modalities": ["image"],
         "evidence": [
           {"kind": "fixture", "test": "tests/formats/test_lanes.py::test_tusimple_writes_one_record_per_image", "gate": "python"},
-          {"kind": "fixture", "test": "tests/formats/test_lanes.py::test_every_tusimple_lane_row_is_as_long_as_h_samples", "gate": "python"}
+          {"kind": "fixture", "test": "tests/formats/test_lanes.py::test_every_tusimple_lane_row_is_as_long_as_h_samples", "gate": "python"},
+          {"kind": "independent_reader", "test": "tests/formats/test_lane_readers.py::test_tusimple_rows_hold_the_x_where_each_lane_crosses_them", "gate": "python", "reader": "test-local reader of the TuSimple JSON Lines layout", "external": false},
+          {"kind": "independent_reader", "test": "tests/formats/test_lane_readers.py::test_the_tusimple_metric_scores_the_export_against_its_source", "gate": "python", "reader": "test-local re-implementation of TuSimple's LaneEval accuracy formula", "external": false}
         ],
-        "notes": "Every lane is resampled to h_samples, so a polyline is always degraded. No importer and no independent reader: fixture assertions only."
+        "notes": "Every lane is resampled to h_samples, so a polyline is always degraded. No importer. Read back by a test-local reader and a re-implementation of the benchmark's accuracy formula, not by TuSimple's own code."
       },
       "import": null
     },

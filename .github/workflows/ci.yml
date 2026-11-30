@@ -1019,7 +1019,7 @@ jobs:
   # feed actually load what they wrote. Its own job because `ultralytics` brings
   # torch — roughly two gigabytes — and putting that in front of every `uv sync`
   # for two tests is a cost nobody in the main job is paying for. The dependency
-  # groups are `yolo` and `coco`, installed only here.
+  # groups are `yolo`, `coco` and `mot`, installed only here.
   #
   # VISIONSET_REQUIRE_ULTRALYTICS turns the local skip into an error, so a broken
   # install goes red rather than quietly shrinking the suite. Same rule, same
@@ -1030,8 +1030,8 @@ jobs:
   # all — which installs into site-packages and shadows this repository's
   # namespace-package `tests/`. A regular package beats a namespace portion
   # wherever it is found, so no path ordering fixes it: in this environment
-  # `import tests.fixtures` raises. Both smoke modules therefore import nothing
-  # from `tests.`, and both docstrings say so.
+  # `import tests.fixtures` raises. Every smoke module therefore imports nothing
+  # from `tests.`, and each docstring says so.
   format-smoke:
     name: format smoke (ultralytics, pycocotools)
     runs-on: ubuntu-latest
@@ -1039,6 +1039,7 @@ jobs:
     env:
       VISIONSET_REQUIRE_ULTRALYTICS: "1"
       VISIONSET_REQUIRE_PYCOCOTOOLS: "1"
+      VISIONSET_REQUIRE_MOTMETRICS: "1"
       # Ultralytics writes a settings file and phones home on first use. Neither
       # is wanted in CI, and the second makes a green build depend on a third
       # party's uptime.
@@ -1060,14 +1061,14 @@ jobs:
 
       - name: Sync environment with the format groups
         if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
-        run: uv sync --locked --group yolo --group coco
+        run: uv sync --locked --group yolo --group coco --group mot
 
       # No `-q`: `addopts` in pyproject.toml already carries one, and a second
       # suppresses the count line — which is the line that would show this job
       # quietly shrinking to nothing.
       - name: The reference readers load the exports, and ultralytics trains on them
         if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
-        run: uv run pytest tests/formats/test_ultralytics_roundtrip.py tests/formats/test_ultralytics_train_smoke.py tests/formats/test_coco_smoke.py
+        run: uv run pytest tests/formats/test_ultralytics_roundtrip.py tests/formats/test_ultralytics_train_smoke.py tests/formats/test_coco_smoke.py tests/formats/test_mot_motmetrics.py
 
   # #49's performance benchmark: frame times during pan, zoom and drag over 200
   # boxes and 20 polygons of 32 vertices on a 4K asset, plus a CPU-throttling
