@@ -49,6 +49,7 @@ from visionset.kernel.adapters import _mappers as m
 from visionset.kernel.adapters import _tables as t
 from visionset.kernel.adapters._tables import META_TABLE, Base, MetaRow
 from visionset.kernel.adapters.migrations import FORMAT_VERSION, MIGRATIONS
+from visionset.kernel.adapters.storage_faults import disk_full, not_writable
 from visionset.kernel.domain import (
     AnnotationJobState,
     AnnotationSchema,
@@ -91,6 +92,15 @@ DEFAULT_BUSY_TIMEOUT_MS: Final = 5_000
 #: contention into ``WorkspaceCorrupt``.
 _BUSY_ERROR_NAMES: Final = ("SQLITE_BUSY", "SQLITE_LOCKED")
 
+_FULL_ERROR_NAMES: Final = ("SQLITE_FULL",)
+#: Exact names, not a prefix: ``SQLITE_READONLY_DBMOVED`` means the file was moved or
+#: deleted under an open connection, which is not a permission problem.
+_READONLY_ERROR_NAMES: Final = (
+    "SQLITE_READONLY",
+    "SQLITE_READONLY_CANTLOCK",
+    "SQLITE_READONLY_DIRECTORY",
+)
+
 
 def _constraint_violated(exc: IntegrityError) -> ConstraintViolated:
     """Translate SQLite's constraint complaint into a domain error.
@@ -113,6 +123,18 @@ def _is_busy(exc: OperationalError) -> bool:
     return "is locked" in str(exc.orig)
 
 
+def _storage_fault(exc: OperationalError) -> VisionSetError | None:
+    """Full disk or read-only database, by result code; the wording only as a fallback."""
+    name = getattr(exc.orig, "sqlite_errorname", "")
+    message = str(exc.orig)
+    action = "saving a change"
+    if name.startswith(_FULL_ERROR_NAMES) or (not name and "disk is full" in message):
+        return disk_full(action)
+    if name in _READONLY_ERROR_NAMES or (not name and "readonly database" in message):
+        return not_writable(action, "database")
+    return None
+
+
 def _translated(exc: DatabaseError, db_path: Path) -> VisionSetError:
     """The adapter's entire exception vocabulary, in one place.
 
@@ -120,7 +142,8 @@ def _translated(exc: DatabaseError, db_path: Path) -> VisionSetError:
     subclasses, so the order of these tests *is* the dispatch. Everything that
     reaches the last line is a database this build cannot work with, which is
     what ``WorkspaceCorrupt`` means — including the environmental failures
-    (cannot open the file, disk I/O error, disk full) that waiting will not fix.
+    (cannot open the file, disk I/O error) that waiting will not fix. A full disk
+    and a read-only database are the exceptions: each has its own remedy.
     """
     if isinstance(exc, IntegrityError):
         return _constraint_violated(exc)
@@ -128,6 +151,8 @@ def _translated(exc: DatabaseError, db_path: Path) -> VisionSetError:
         return WorkspaceBusy(
             f"{db_path} is held by another writer and the wait ran out: {exc.orig}"
         )
+    if isinstance(exc, OperationalError) and (fault := _storage_fault(exc)) is not None:
+        return fault
     return WorkspaceCorrupt(f"{db_path} is not a readable VisionSet metadata store: {exc.orig}")
 
 
@@ -244,6 +269,16 @@ def _stored_format_version(connection: Connection) -> int | None:
     if not inspect(connection).has_table(META_TABLE):
         return None
     return connection.execute(select(MetaRow.format_version)).scalar_one_or_none()
+
+
+def _refuse_if_too_new(stored: int | None) -> None:
+    if stored is not None and stored > FORMAT_VERSION:
+        raise WorkspaceFormatTooNew(
+            f"workspace format_version {stored} is newer than this VisionSet "
+            f"understands (max {FORMAT_VERSION}); it was written either by a "
+            f"later VisionSet, which opening it needs, or by one whose "
+            f"generations were numbered differently, which no build will open"
+        )
 
 
 def _stamp(connection: Connection, version: int) -> None:
@@ -1023,6 +1058,12 @@ class SqliteMetadataStore:
         open and turns that into ``WorkspaceSchemaMismatch`` here, rather than
         an opaque 500 out of whichever route reaches the column first.
 
+        The stamp is read, and a too-new file refused, **before** the journal mode
+        is touched: reading changes nothing, while switching to WAL rewrites the
+        header, so a too-new file still in rollback-journal mode is refused
+        unchanged. A too-new file already in WAL mode may have leftover ``-wal``
+        content, which the read itself checkpoints.
+
         Journal mode is set here rather than on every connection, and the reason
         is an invariant one file up: ``WorkspaceService.open`` creates nothing
         when it refuses. Switching a database to WAL *writes its header* — an
@@ -1035,16 +1076,12 @@ class SqliteMetadataStore:
         migration transaction: SQLite refuses to change journal mode inside one.
         """
         with _readable(self._db_path), self._engine.connect() as connection:
+            _refuse_if_too_new(_stored_format_version(connection))
+        with _readable(self._db_path), self._engine.connect() as connection:
             connection.exec_driver_sql("PRAGMA journal_mode = WAL")
         with _readable(self._db_path), self._engine.begin() as connection:
             stored = _stored_format_version(connection)
-            if stored is not None and stored > FORMAT_VERSION:
-                raise WorkspaceFormatTooNew(
-                    f"workspace format_version {stored} is newer than this VisionSet "
-                    f"understands (max {FORMAT_VERSION}); it was written either by a "
-                    f"later VisionSet, which opening it needs, or by one whose "
-                    f"generations were numbered differently, which no build will open"
-                )
+            _refuse_if_too_new(stored)
             pending = [mig for mig in MIGRATIONS if stored is None or mig.version > stored]
             if pending:
                 # pysqlite opens a transaction only before DML, so DDL would run in

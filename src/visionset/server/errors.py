@@ -172,8 +172,10 @@ from visionset.kernel import (
     WorkspaceAlreadyExists,
     WorkspaceBusy,
     WorkspaceCorrupt,
+    WorkspaceDiskFull,
     WorkspaceFormatTooNew,
     WorkspaceNotEmpty,
+    WorkspaceNotWritable,
     WorkspaceSchemaMismatch,
 )
 from visionset.kernel.error_codes import (
@@ -544,6 +546,13 @@ _HTTP: Final[dict[type[VisionSetError], _Http]] = {
     # WorkspaceCorrupt … where corruption gets a hard failure".
     NotAWorkspace: _Http(500),  # messages embed the server's own path
     WorkspaceFormatTooNew: _Http(500, expose_message=True),
+    # The machine's condition rather than the request's, and the message is the
+    # remedy (free space; ask for write access) in words naming no path. A 500
+    # rather than a 507 or a 503: a new status would have to be documented on
+    # every route, and 503 is WorkspaceBusy's alone — retrying unchanged fails
+    # until the operator has acted.
+    WorkspaceDiskFull: _Http(500, expose_message=True),
+    WorkspaceNotWritable: _Http(500, expose_message=True),
     # Exposed for the reason the two above it are: the message *is* the remedy,
     # and it is one nobody can reconstruct. Opaque, this arrives as a 500 naming
     # no cause on a route with no connection to the real problem, and finding it

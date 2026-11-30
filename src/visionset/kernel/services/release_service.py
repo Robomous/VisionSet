@@ -45,6 +45,7 @@ import json
 import os
 import tempfile
 from collections.abc import Callable, Collection, Mapping
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
@@ -55,6 +56,7 @@ from PIL import __version__ as PILLOW_VERSION
 from pydantic import ValidationError
 
 from visionset import __version__
+from visionset.kernel.adapters.storage_faults import storage_faults, translate
 from visionset.kernel.domain import (
     CROPPING_STRATEGIES,
     IMPLEMENTED_GEOMETRIES,
@@ -749,6 +751,10 @@ class ReleaseService:
             ExportDestinationNotEmpty: ``dest`` holds files and
                 ``allow_non_empty`` is false.
             WorkspaceCorrupt: the manifest blob is gone, or is not a manifest.
+            WorkspaceDiskFull: the disk filled while an export inside the workspace was written.
+            WorkspaceNotWritable: the operating system refused such an export a write. An
+                ``OSError`` raised by the exporter plugin itself is attributed to the
+                workspace too.
         """
         release = self.get(release_id)
         manifest = self._read_manifest(release)
@@ -776,10 +782,15 @@ class ReleaseService:
         try:
             dest.mkdir(parents=True, exist_ok=True)
         except OSError as exc:
+            if owned_by_workspace and (
+                fault := translate(exc, "creating the export", "exports directory")
+            ):
+                raise fault from exc
             raise ExportDestinationRefused(
                 f"cannot create the export directory {dest}: {exc.strerror or exc}"
             ) from exc
-        _hand_over(exporter, release, handed, dest, reader.read, assignment)
+        with _workspace_write_faults(owned_by_workspace):
+            _hand_over(exporter, release, handed, dest, reader.read, assignment)
         # The report is **excluded from the count**, on both sides: it is not
         # written until after the walk, and a report left by an earlier run into
         # the same directory is skipped. Both halves are needed for the same
@@ -810,7 +821,8 @@ class ReleaseService:
                 drivers=reader.drivers(keys),
                 steps=reader.steps(recipe, keys),
             )
-        _write_report(dest, compatibility, preprocessing)
+        with _workspace_write_faults(owned_by_workspace):
+            _write_report(dest, compatibility, preprocessing)
         source_annotations, augmented_annotations = _annotation_counts(handed, view)
         return ExportResult(
             compatibility=compatibility,
@@ -1550,6 +1562,17 @@ def _refuse_unresolved(
         undriven = next(one for one in refused if ReasonCode.DRIVER_UNAVAILABLE in one.reasons)
         raise PreprocessingDriverNotFound(undriven.message, installed=tuple(sorted(drivers or {})))
     raise incompatible(refused)
+
+
+def _workspace_write_faults(owned_by_workspace: bool) -> AbstractContextManager[None]:
+    """Name a full or refused disk only for a destination inside the workspace.
+
+    A destination the caller chose is the caller's own disk and permissions, and
+    saying "the workspace's exports directory" about it would be wrong.
+    """
+    if owned_by_workspace:
+        return storage_faults("writing the export", "exports directory")
+    return nullcontext()
 
 
 def _hand_over(

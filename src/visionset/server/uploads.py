@@ -43,6 +43,7 @@ import hashlib
 import os
 import shutil
 from collections.abc import Callable, Coroutine, Sequence
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any, Final
@@ -51,6 +52,7 @@ from uuid import uuid4
 from fastapi import Request, Response, UploadFile
 from fastapi.routing import APIRoute
 
+from visionset.kernel.adapters.storage_faults import storage_faults
 from visionset.kernel.errors import UnsupportedMedia
 
 #: Staging root, relative to the workspace directory. Server-owned: the kernel
@@ -119,12 +121,13 @@ def stage(root: Path, uploads: Sequence[UploadFile]) -> StagedUpload:
     a source could be registered over.
     """
     uploads_root = root / UPLOADS_DIRNAME
-    uploads_root.mkdir(parents=True, exist_ok=True)
     private = uuid4().hex
     staging = Path(uploads_root / f".staging-{private}")
     parts = Path(uploads_root / f".parts-{private}")
-    staging.mkdir()
-    parts.mkdir()
+    with _faults():
+        uploads_root.mkdir(parents=True, exist_ok=True)
+        staging.mkdir()
+        parts.mkdir()
 
     try:
         budget = [MAX_REQUEST_BYTES]
@@ -142,9 +145,11 @@ def stage(root: Path, uploads: Sequence[UploadFile]) -> StagedUpload:
         taken: set[str] = set()
         for wanted, content, path in sorted(written, key=lambda part: part[:2]):
             name = _unused(wanted, taken)
-            path.rename(staging / name)
+            with _faults():
+                path.rename(staging / name)
             staged.append((name, content))
-        parts.rmdir()
+        with _faults():
+            parts.rmdir()
 
         target = uploads_root / _set_digest(staged)
         if target.exists():
@@ -164,6 +169,11 @@ def stage(root: Path, uploads: Sequence[UploadFile]) -> StagedUpload:
         raise
 
     return StagedUpload(directory=target, names=tuple(name for name, _ in staged))
+
+
+def _faults() -> AbstractContextManager[None]:
+    """Report a full or refused uploads directory; the client's own bytes are not its business."""
+    return storage_faults("staging an upload", "uploads directory")
 
 
 def _unused(name: str, taken: set[str]) -> str:
@@ -194,7 +204,9 @@ def _write(path: Path, upload: UploadFile, budget: list[int]) -> str:
     # is read from wherever it sits, and this one has been looked at before.
     upload.file.seek(0)
     written = 0
-    with path.open("wb") as out:
+    with _faults():
+        out = path.open("wb")
+    try:
         while chunk := upload.file.read(_CHUNK):
             written += len(chunk)
             budget[0] -= len(chunk)
@@ -205,7 +217,12 @@ def _write(path: Path, upload: UploadFile, budget: list[int]) -> str:
                     f"the upload is over the {MAX_REQUEST_BYTES} bytes a request may hold"
                 )
             digest.update(chunk)
-            out.write(chunk)
+            with _faults():
+                out.write(chunk)
+        with _faults():
+            out.close()
+    finally:
+        out.close()
     return digest.hexdigest()
 
 

@@ -8,14 +8,18 @@ routing instead. What a route does with the result is `test_sources.py`.
 from __future__ import annotations
 
 import ast
+import errno
 import hashlib
+import os
 from io import BytesIO
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi import UploadFile
 
 import visionset.server as server_package
+from visionset.kernel import WorkspaceDiskFull, WorkspaceNotWritable
 from visionset.server.uploads import FALLBACK_NAME, UPLOADS_DIRNAME, safe_name, stage
 
 
@@ -236,3 +240,69 @@ def test_no_part_handling_module_reads_a_handle_whole() -> None:
         if (calls := _whole_file_reads(path.read_text(encoding="utf-8")))
     }
     assert offenders == {}
+
+
+class _FullFile:
+    def write(self, data: bytes) -> int:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    def close(self) -> None:
+        pass
+
+
+def test_a_full_disk_while_staging_is_a_disk_full_error_and_leaves_no_staging(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(Path, "open", lambda self, *args, **kwargs: _FullFile())
+
+    with pytest.raises(WorkspaceDiskFull, match="Free up space") as caught:
+        stage(tmp_path, [part("a.png")])
+
+    assert str(tmp_path) not in str(caught.value)
+    assert list((tmp_path / UPLOADS_DIRNAME).iterdir()) == []
+
+
+@pytest.mark.parametrize("code", [errno.EACCES, errno.EPERM, errno.EROFS])
+def test_a_refused_directory_while_staging_is_a_not_writable_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, code: int
+) -> None:
+    def refuse(self: Path, *args: Any, **kwargs: Any) -> None:
+        raise OSError(code, "refused")
+
+    monkeypatch.setattr(Path, "mkdir", refuse)
+
+    with pytest.raises(WorkspaceNotWritable, match="uploads directory"):
+        stage(tmp_path, [part("a.png")])
+
+
+class _UnreadableSource(BytesIO):
+    def __init__(self, code: int) -> None:
+        super().__init__()
+        self._code = code
+
+    def read(self, size: int | None = -1) -> bytes:
+        raise OSError(self._code, "source unreadable")
+
+
+@pytest.mark.parametrize("code", [errno.ENOSPC, errno.EACCES, errno.EPERM])
+def test_an_error_reading_the_clients_bytes_propagates_untranslated(
+    tmp_path: Path, code: int
+) -> None:
+    with pytest.raises(OSError, match="source unreadable") as caught:
+        stage(tmp_path, [UploadFile(file=_UnreadableSource(code), filename="a.png")])
+
+    assert caught.value.errno == code
+    assert not isinstance(caught.value, WorkspaceDiskFull | WorkspaceNotWritable)
+    assert list((tmp_path / UPLOADS_DIRNAME).iterdir()) == []
+
+
+def test_a_refused_write_while_staging_is_a_not_writable_error(tmp_path: Path) -> None:
+    (tmp_path / UPLOADS_DIRNAME).mkdir()
+    (tmp_path / UPLOADS_DIRNAME).chmod(0o500)
+    try:
+        if os.access(tmp_path / UPLOADS_DIRNAME, os.W_OK):
+            pytest.skip("permissions are not enforced for this user")
+        with pytest.raises(WorkspaceNotWritable, match="uploads directory"):
+            stage(tmp_path, [part("a.png")])
+    finally:
+        (tmp_path / UPLOADS_DIRNAME).chmod(0o700)

@@ -44,7 +44,8 @@ Concurrent exports of one release and format use different temp names and need n
 rename wins, and when they differ in target or recipe the directory and the zip may come from
 different runs, each whole. A process killed between the directory's two renames leaves no
 directory at the final path, the old one surviving as `.tmp-<format>-<token>.old`; any kill
-leaves `.tmp-` entries that nothing lists or serves and that are not swept automatically.
+leaves `.tmp-` entries that nothing lists or serves; a server removes those a day after their
+last change when it starts, restoring a retired export directory instead when it is the only copy (see [persistence.md](persistence.md#temporary-files-a-killed-process-leaves-behind)).
 Replacing the directory is safe precisely because the path is built out of the workspace root,
 a release id and a format name.
 
@@ -380,6 +381,30 @@ variant, so an immediate transaction would take the write lock for *every* read 
 exactly the concurrency WAL was adopted for. It stays off unless the unit of work grows a
 read-only form. An advisory lock file, which would turn "single-writer by convention" into
 enforcement, is still open.
+
+### One server per workspace
+
+The supported model is **one server process per workspace**. Nothing enforces it - there is no
+lock file, lease or heartbeat, and adding one is an architectural decision, not an oversight - so
+the consequence of ignoring it is stated here. When a server starts, the job dispatcher settles
+every background job still marked `running` as failed ("left running by a previous process"),
+because in the supported model such a row can only belong to a process that is gone. A second
+server started on the same workspace cannot tell a live job of the first from a dead one, so
+**it fails the first server's running jobs** while those workers carry on; their later writes
+then meet rows already settled. Two servers on one workspace is therefore unsupported, not merely
+slow.
+
+If you started a second one: stop it, then re-run whatever the first server's jobs were doing
+(an export or ingest that reports `failed` after the restart is re-run, not repaired). The CLI
+and MCP surfaces open the workspace directly beside a running server and are fine for short
+reads and writes - the 5 s busy timeout absorbs the contention - but they do not run the
+dispatcher, so they never settle another process's jobs.
+
+## When a write fails
+
+A full disk is `WORKSPACE_DISK_FULL` and a refused write is `WORKSPACE_NOT_WRITABLE`; neither is
+corruption, and the recovery steps are in
+[persistence.md](persistence.md#when-a-write-fails-disk-full-and-permissions).
 
 ## How later services are composed
 

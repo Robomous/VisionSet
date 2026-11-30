@@ -1,10 +1,18 @@
+import errno
 import hashlib
 import io
+import os
+import tempfile
+import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 
+from visionset.kernel import WorkspaceDiskFull, WorkspaceNotWritable
 from visionset.kernel.adapters import FilesystemBlobStore
+from visionset.kernel.adapters import filesystem_blob_store as blob_store_module
+from visionset.kernel.adapters.filesystem_blob_store import TEMP_PREFIX
 
 
 def test_put_get_exists_roundtrip(tmp_path: Path) -> None:
@@ -73,3 +81,142 @@ def test_a_failed_rename_leaves_no_temp_file_in_the_blob_root(
     with pytest.raises(OSError, match="no space"):
         store.put(io.BytesIO(b"doomed"))
     assert not [p for p in root.rglob("*") if p.is_file()]
+
+
+class _Source(io.BytesIO):
+    def __init__(self, error: OSError) -> None:
+        super().__init__()
+        self._error = error
+
+    def read(self, size: int | None = -1) -> bytes:
+        raise self._error
+
+
+def _failing_temp_file(monkeypatch: pytest.MonkeyPatch, error: OSError, *, at: str) -> None:
+    real = tempfile.NamedTemporaryFile
+
+    def factory(*args: Any, **kwargs: Any) -> Any:
+        if at == "create":
+            raise error
+        handle = real(*args, **kwargs)
+
+        def refuse(data: bytes) -> int:
+            raise error
+
+        handle.write = refuse  # type: ignore[method-assign]
+        return handle
+
+    monkeypatch.setattr(blob_store_module.tempfile, "NamedTemporaryFile", factory)
+
+
+@pytest.mark.parametrize("at", ["create", "write"])
+def test_a_full_disk_while_storing_is_a_disk_full_error_and_leaves_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, at: str
+) -> None:
+    root = tmp_path / "blobs"
+    store = FilesystemBlobStore(root)
+    _failing_temp_file(monkeypatch, OSError(errno.ENOSPC, "No space left on device"), at=at)
+
+    with pytest.raises(WorkspaceDiskFull, match="Free up space") as caught:
+        store.put(io.BytesIO(b"payload"))
+
+    assert str(tmp_path) not in str(caught.value)
+    assert list(root.iterdir()) == []
+
+
+@pytest.mark.parametrize("code", [errno.EACCES, errno.EPERM, errno.EROFS])
+def test_a_refused_write_while_storing_is_a_not_writable_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, code: int
+) -> None:
+    store = FilesystemBlobStore(tmp_path / "blobs")
+    _failing_temp_file(monkeypatch, OSError(code, "refused"), at="create")
+
+    with pytest.raises(WorkspaceNotWritable, match="blob store"):
+        store.put(io.BytesIO(b"payload"))
+
+
+@pytest.mark.parametrize("code", [errno.ENOSPC, errno.EACCES, errno.EPERM])
+def test_an_error_reading_the_callers_content_propagates_untranslated(
+    tmp_path: Path, code: int
+) -> None:
+    root = tmp_path / "blobs"
+    store = FilesystemBlobStore(root)
+
+    with pytest.raises(OSError, match="source") as caught:
+        store.put(_Source(OSError(code, "source unreadable")))
+
+    assert caught.value.errno == code
+    assert not isinstance(caught.value, WorkspaceDiskFull | WorkspaceNotWritable)
+    assert list(root.iterdir()) == []
+
+
+def test_another_os_error_while_storing_propagates_unchanged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = FilesystemBlobStore(tmp_path / "blobs")
+    _failing_temp_file(monkeypatch, OSError(errno.EIO, "I/O error"), at="write")
+
+    with pytest.raises(OSError, match="I/O") as caught:
+        store.put(io.BytesIO(b"payload"))
+
+    assert type(caught.value) is OSError
+
+
+LATER = time.time() + 5 * 86400
+"""The sweep's clock. A file's change time cannot be set backwards, so instead of aging
+entries the sweep is run at a time well after they were made, and an entry meant to be
+fresh is given a modification time at that moment."""
+
+
+def _touch_at(path: Path, moment: float) -> None:
+    os.utime(path, (moment, moment))
+
+
+def test_the_sweep_removes_only_stale_temp_files_in_the_blob_root(tmp_path: Path) -> None:
+    root = tmp_path / "blobs"
+    store = FilesystemBlobStore(root)
+    kept = store.put(io.BytesIO(b"final object"))
+    final = root / kept[:2] / kept[2:4] / kept
+    stale = root / f"{TEMP_PREFIX}abcd1234"
+    legacy = root / "tmpabcd1234"
+    fresh = root / f"{TEMP_PREFIX}wxyz9876"
+    stranger = root / "notes.txt"
+    for path in (stale, legacy, fresh, stranger):
+        path.write_bytes(b"x")
+    _touch_at(fresh, LATER)
+
+    removed = store.sweep_stale_temporaries(86400, now=LATER)
+
+    assert removed == 2
+    assert not stale.exists()
+    assert not legacy.exists()
+    assert fresh.exists()
+    assert stranger.exists()
+    assert final.is_file()
+
+
+def test_a_temp_file_that_cannot_be_removed_does_not_stop_the_sweep(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "blobs"
+    store = FilesystemBlobStore(root)
+    first = root / f"{TEMP_PREFIX}aaaaaaaa"
+    second = root / f"{TEMP_PREFIX}bbbbbbbb"
+    for path in (first, second):
+        path.write_bytes(b"x")
+    real_unlink = Path.unlink
+
+    def unlink(self: Path, missing_ok: bool = False) -> None:
+        if self == first:
+            raise PermissionError(errno.EACCES, "denied")
+        real_unlink(self, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", unlink)
+
+    assert store.sweep_stale_temporaries(86400, now=LATER) == 1
+    assert first.exists()
+    assert not second.exists()
+
+
+def test_a_missing_blob_root_sweeps_nothing(tmp_path: Path) -> None:
+    assert blob_store_module.sweep_stale_temporaries(tmp_path / "absent", 86400) == 0

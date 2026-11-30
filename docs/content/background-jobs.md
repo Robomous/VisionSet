@@ -95,7 +95,10 @@ contended datum *is* the state.
 process has started anything - belongs to a process that is gone, so
 `sweep_orphans()` is exact rather than heuristic. That is licensed entirely by
 how VisionSet is deployed: one server process owns every worker. A queue shared
-by several servers needs both, and needs them in *its* adapter.
+by several servers needs both, and needs them in *its* adapter. Nothing enforces
+the deployment: a second server started on the same workspace sweeps the first one's
+live `running` rows as failed. See
+[workspaces.md](workspaces.md#one-server-per-workspace) for what to do.
 
 **A retry is a new row.** `BACKGROUND_JOB_TRANSITIONS` has no `failed → queued`
 edge, which is the one deliberate difference from `INGEST_TRANSITIONS`. An ingest

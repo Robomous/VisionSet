@@ -34,6 +34,7 @@ from visionset.formats.registry import exporters, importers
 from visionset.inference.registry import registered
 from visionset.jobs import JobRunner
 from visionset.jobs.settings import job_settings
+from visionset.jobs.sweep import sweep_stale_temporaries
 from visionset.kernel.errors import TrackingUnavailable, VisionSetError
 from visionset.kernel.ports import (
     AuthProvider,
@@ -222,6 +223,10 @@ class DispatcherHandle:
             error_code=code_for,
             tracking=_job_tracking(),
         )
+        try:
+            sweep_stale_temporaries(workspace.root)
+        except OSError:
+            _logger.warning("could not sweep stale temporary files", exc_info=True)
         runner.start()
         self._runner = runner
 

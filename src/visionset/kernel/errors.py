@@ -88,8 +88,30 @@ class WorkspaceCorrupt(VisionSetError):
 
     "Corrupt" is the widest of these on purpose: it is where the adapter files
     everything it could not open, read or write for a reason the caller cannot
-    fix by waiting. Splitting the causes further would invent errors nobody
-    catches — the remedy for all of them is to look at the file and the disk.
+    fix by waiting. The two environmental failures with a remedy of their own
+    are the exceptions, because their remedy is not "look at the file":
+    ``WorkspaceDiskFull`` and ``WorkspaceNotWritable``.
+    """
+
+
+class WorkspaceDiskFull(VisionSetError):
+    """The disk holding the workspace has no space left for this write.
+
+    Nothing is damaged, and it is not transient the way ``WorkspaceBusy`` is:
+    retrying unchanged fails again until someone frees space. Deliberately not a
+    ``WorkspaceCorrupt``, whose remedy is to inspect the file; here the remedy is
+    to free space on the disk and repeat the operation. The message names what
+    was being written, never a path.
+    """
+
+
+class WorkspaceNotWritable(VisionSetError):
+    """The operating system refused a write into the workspace.
+
+    A permission failure, or a read-only file system. Nothing is damaged: the
+    process that runs VisionSet cannot write where it needs to. The message names
+    the part of the workspace that refused (its database, blob store, exports or
+    uploads) and not a path, because an absolute path is a server-side detail.
     """
 
 
