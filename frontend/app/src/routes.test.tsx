@@ -9,7 +9,7 @@
  * is the address, never the data.
  */
 
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { setThemePreference, THEME_PREF_STORAGE_KEY } from "@visionset/ui-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -70,6 +70,17 @@ function Location(): JSX.Element {
 function open(url: string): void {
   render(
     <MemoryRouter initialEntries={[url]}>
+      <OssSessionProvider baseUrl="http://localhost/api">
+        <AppRoutes />
+        <Location />
+      </OssSessionProvider>
+    </MemoryRouter>,
+  );
+}
+
+function openUnder(basename: string, url: string): void {
+  render(
+    <MemoryRouter basename={basename} initialEntries={[url]}>
       <OssSessionProvider baseUrl="http://localhost/api">
         <AppRoutes />
         <Location />
@@ -198,6 +209,20 @@ describe("the project's addresses", () => {
     expect("batches" in PARENT).toBe(false);
     expect(PARENT.dataset(PROJECT)).toBe(`/projects/${PROJECT}/dataset`);
     expect(PARENT.schema(PROJECT)).toBe(`/projects/${PROJECT}/schema`);
+  });
+
+  it("spells a project's section links with the wheel's /app base, so a new tab reaches the app and not the API", async () => {
+    openUnder("/app", `/app/projects/${PROJECT}/overview`);
+    const nav = await screen.findByRole("navigation", { name: "Project" });
+    const hrefs = within(nav)
+      .getAllByRole("link")
+      .map((link) => link.getAttribute("href"));
+    expect(hrefs).toEqual([
+      `/app/projects/${PROJECT}/overview`,
+      `/app/projects/${PROJECT}/images`,
+      `/app/projects/${PROJECT}/schema`,
+      `/app/projects/${PROJECT}/dataset`,
+    ]);
   });
 });
 
@@ -356,6 +381,12 @@ describe("the Settings page's addresses", () => {
     expect(PARENT.settingsSection("about")).toBe("/settings/about");
     expect(PARENT.settingsSection("integrations")).toBe("/settings/integrations");
     expect(PARENT.settingsSection("server")).toBe("/settings/server");
+  });
+
+  it("spells Settings' section links with the wheel's /app base", async () => {
+    openUnder("/app", "/app/settings/about");
+    await screen.findByTestId("settings-version");
+    expect(screen.getByTestId("settings-nav-about").getAttribute("href")).toBe("/app/settings/about");
   });
 });
 

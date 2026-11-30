@@ -57,7 +57,7 @@ import {
   type ProjectSection,
   type SettingsSection,
 } from "@visionset/ui-core";
-import { Navigate, Route, Routes, useNavigate, useParams, useSearchParams } from "react-router";
+import { Navigate, Route, Routes, useHref, useNavigate, useParams, useSearchParams } from "react-router";
 import type { JSX } from "react";
 
 import { AnnotatorDemo } from "./demo/AnnotatorDemo";
@@ -228,6 +228,17 @@ export const PARENT = {
 } as const;
 
 /**
+ * The router's basename, for an `href` spelled by hand.
+ *
+ * `navigate()` and `<Link>` apply the basename themselves; a raw `href` does not, so under
+ * the wheel's `/app/` base a path from `PARENT` would point at the API, which owns the root.
+ * Asking the router keeps this and `BrowserRouter`'s `basename` one value.
+ */
+function useBasePrefix(): string {
+  return useHref("/").replace(/\/+$/, "");
+}
+
+/**
  * Where a project URL without a section goes: its default section, or the
  * section a `?tab=` named when the address is an old one.
  *
@@ -283,6 +294,7 @@ function Project(): JSX.Element {
   const { projectId, section } = useParams();
   const [query, setQuery] = useSearchParams();
   const navigate = useNavigate();
+  const base = useBasePrefix();
   // The router guarantees the segments exist for this path; the type does not.
   if (projectId === undefined) return <NotFound />;
   // `batches` was a section until its list moved onto the Overview. A link to it
@@ -295,7 +307,7 @@ function Project(): JSX.Element {
       projectId={projectId}
       tab={section}
       onTabChange={(next) => void navigate(PARENT.section(projectId, next), { replace: true })}
-      hrefFor={(next) => PARENT.section(projectId, next)}
+      hrefFor={(next) => base + PARENT.section(projectId, next)}
       // Add images is a dialog over the section, and whether it is open is the
       // URL's (`?add=images`), so a reload or a pasted link — and the old ingest
       // page's address — opens it. `replace` both ways, as for the batch panel:
@@ -304,7 +316,7 @@ function Project(): JSX.Element {
       // navigation, and the destination's address does not carry the flag.
       addImagesOpen={query.get(ADD_IMAGES) === "images"}
       // Its address, so an empty project's Overview offers Add images as a link.
-      addImagesHref={PARENT.addImages(projectId)}
+      addImagesHref={base + PARENT.addImages(projectId)}
       onAddImagesOpenChange={(open) => {
         // The batch panel's guard, for the same reason: a close that lands after
         // a navigation must not put the old address back.
@@ -365,7 +377,7 @@ function Project(): JSX.Element {
       // where to land — and `replace`, because Back should not walk into it.
       onDeleted={() => void navigate(PARENT.projects, { replace: true })}
       // The way on from a project that is not on record.
-      toProjects={{ href: PARENT.projects, onNavigate: () => void navigate(PARENT.projects) }}
+      toProjects={{ href: base + PARENT.projects, onNavigate: () => void navigate(PARENT.projects) }}
     />
   );
 }
@@ -382,17 +394,18 @@ function Project(): JSX.Element {
 function Settings(): JSX.Element {
   const { section } = useParams();
   const navigate = useNavigate();
+  const base = useBasePrefix();
   const theme = useThemePreference();
   if (!isSettingsSection(section)) return <NotFound />;
   return (
     <SettingsScreen
       section={section}
-      hrefFor={PARENT.settingsSection}
+      hrefFor={(next) => base + PARENT.settingsSection(next)}
       // The section being read: the address follows it, without a history entry per scroll.
       onSectionChange={(next) => void navigate(PARENT.settingsSection(next), { replace: true })}
       theme={theme}
       onThemeChange={setThemePreference}
-      modelsHref={PARENT.models}
+      modelsHref={base + PARENT.models}
       onOpenModels={() => void navigate(PARENT.models)}
     />
   );
@@ -451,6 +464,7 @@ function Annotate(): JSX.Element {
   const { jobId } = useParams();
   const [query, setQuery] = useSearchParams();
   const navigate = useNavigate();
+  const base = useBasePrefix();
   if (jobId === undefined) return <NotFound />;
   const asset = query.get("asset");
   return (
@@ -458,7 +472,7 @@ function Annotate(): JSX.Element {
       jobId={jobId}
       {...(asset === null ? {} : { initialAssetId: asset })}
       onOpenGallery={(projectId, batchId) => void navigate(PARENT.batch(projectId, batchId))}
-      batchHref={PARENT.batch}
+      batchHref={(projectId, batchId) => base + PARENT.batch(projectId, batchId)}
       onAssetChange={(showing) => {
         const next = assetParamFor(showing, query.get("asset"));
         if (next !== null) setQuery({ asset: next }, { replace: true });
@@ -467,7 +481,7 @@ function Annotate(): JSX.Element {
       // `ui-core` renders no control when this callback is absent.
       onConfigureInference={() => void navigate(PARENT.models)}
       // The way on from a job that is not on record.
-      toProjects={{ href: PARENT.projects, onNavigate: () => void navigate(PARENT.projects) }}
+      toProjects={{ href: base + PARENT.projects, onNavigate: () => void navigate(PARENT.projects) }}
     />
   );
 }
