@@ -191,7 +191,7 @@ Datasets and media arrive from outside the trust boundary through ingest, import
 | One document (COCO, COCO panoptic, CVAT, OpenLane, nuScenes) | 512 MiB | `MAX_DOCUMENT_BYTES` in each reader |
 | One Create ML document | 256 MiB | `MAX_DOCUMENT_BYTES`, `formats/createml/reader.py` |
 | One Pascal VOC XML or LabelMe JSON file | 128 MiB | `MAX_DOCUMENT_BYTES` in each reader |
-| One Open Images box CSV, read a row at a time | 512 MiB, counted as it is read; every box it holds stays in memory until the import returns, so this cap is what bounds the reader's memory | `MAX_BOXES_BYTES`, `formats/open_images/reader.py` |
+| One Open Images box CSV, read a row at a time | 4 GiB, counted as it is read; every box it holds stays in memory until the import returns, so this cap is what bounds the reader's memory | `MAX_BOXES_BYTES`, `formats/open_images/reader.py` |
 | Any other text annotation file (YOLO, KITTI, DOTA, MOT, Darknet, classification, label maps, the segmentation descriptor, the Open Images class file) | 128 MiB | `MAX_TEXT_BYTES`, `formats/_reading.py` |
 | A TFRecord record | 512 MiB | `MAX_RECORD`, `formats/tfrecord/_wire.py` |
 | A gzip TFRecord file, decompressed | 4 GiB per file | `MAX_DECOMPRESSED_BYTES`, `formats/tfrecord/reader.py` |

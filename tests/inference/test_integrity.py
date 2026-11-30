@@ -518,8 +518,26 @@ def test_a_record_naming_a_path_outside_the_repository_is_ignored(
     assert recorded_digests(cache_root(workspace.root), "acme/sam", COMMIT) is None
 
     hub.lookups = 0
-    check_integrity(workspace, made.id)
+    said: list[str] = []
+    check_integrity(workspace, made.id, on_progress=said.append)
     assert hub.lookups > 0, "an unusable record should fall back to the hub"
+    assert any("could not be used" in line for line in said)
+    assert not any("no digests were recorded" in line for line in said)
+
+
+def test_a_missing_record_says_none_was_recorded(
+    connections: InferenceConnectionService, workspace: WorkspaceService, hub: FakeHub, cached: Path
+) -> None:
+    made = a_ready_local(connections)
+    said: list[str] = []
+    check_integrity(workspace, made.id, on_progress=said.append)
+    assert any("no digests were recorded" in line for line in said)
+
+
+def test_writing_a_record_leaves_no_partial_file(workspace: WorkspaceService, hub: FakeHub) -> None:
+    target = _record(workspace, hub)
+    assert target is not None
+    assert [p.name for p in target.parent.iterdir()] == [target.name]
 
 
 def test_no_record_for_a_revision_that_is_not_a_commit(tmp_path: Path) -> None:

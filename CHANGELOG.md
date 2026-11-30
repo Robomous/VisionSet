@@ -84,9 +84,9 @@ nothing was being distributed. This is the first version that is.
   completed download now records the per-file digests the hub publishes for that commit under `models/.digests/`,
   once, and the check reads them from there. A snapshot with no usable record is checked against the hub as before;
   downloading again writes the record. Part of #1335.
-- **An Open Images box file is capped at 512 MiB, and its class file at 128 MiB.** The reader streamed the CSV
+- **An Open Images box file is capped at 4 GiB, and its class file at 128 MiB.** The reader streamed the CSV
   but kept every box until the import returned, with no cap, so memory grew with the file. Both files are now
-  counted as they are read and refused with `IMPORT_SOURCE_UNREADABLE` once they pass the cap, which also bounds a
+  counted as they are read and refused with `IMPORT_SOURCE_UNREADABLE` once they pass the cap (a box CSV larger than 4 GiB is refused; Google's official train file, about 2 GB, is admitted), which also bounds a
   line with no end. Imports under the caps are unchanged. Part of #1335.
 - **A server start removes the staging directories a killed upload left.** `uploads/.staging-<hex>` and
   `uploads/.parts-<hex>` were left for good when a request died mid-upload. They are now removed when a server

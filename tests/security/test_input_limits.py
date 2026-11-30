@@ -52,7 +52,7 @@ def test_a_json_document_over_the_cap_is_refused_unread(
     monkeypatch.setattr(module, "MAX_DOCUMENT_BYTES", CAP)
     path = _file(tmp_path, b"[" + b" " * CAP + b"]")
 
-    with pytest.raises(ImportSourceUnreadable, match="a document may hold"):
+    with pytest.raises(ImportSourceUnreadable, match="-byte limit"):
         call(path)  # type: ignore[operator]
 
 
@@ -70,7 +70,7 @@ def test_an_xml_document_over_the_cap_is_refused_unread(
     monkeypatch.setattr(module, "MAX_DOCUMENT_BYTES", CAP)
     path = _file(tmp_path, b"<annotation>" + b" " * CAP + b"</annotation>")
 
-    with pytest.raises(ImportSourceUnreadable, match="a document may hold"):
+    with pytest.raises(ImportSourceUnreadable, match="-byte limit"):
         call(path)  # type: ignore[operator]
 
 
@@ -80,7 +80,7 @@ def test_a_json_document_of_exactly_the_cap_is_read_and_one_byte_more_is_refused
     monkeypatch.setattr(coco, "MAX_DOCUMENT_BYTES", CAP)
 
     assert coco._load(_file(tmp_path, b"{}" + b" " * (CAP - 2))) == {}
-    with pytest.raises(ImportSourceUnreadable, match="a document may hold"):
+    with pytest.raises(ImportSourceUnreadable, match="-byte limit"):
         coco._load(_file(tmp_path, b"{}" + b" " * (CAP - 1)))
 
 
@@ -91,7 +91,7 @@ def test_an_xml_document_of_exactly_the_cap_is_read_and_one_byte_more_is_refused
     body = b"<annotation></annotation>"
 
     voc._parse(_file(tmp_path, body + b" " * (CAP - len(body))), "doc")
-    with pytest.raises(ImportSourceUnreadable, match="a document may hold"):
+    with pytest.raises(ImportSourceUnreadable, match="-byte limit"):
         voc._parse(_file(tmp_path, body + b" " * (CAP - len(body) + 1)), "doc")
 
 
@@ -108,7 +108,7 @@ def test_a_fifo_cannot_slip_past_the_document_cap(
 
     writer = threading.Thread(target=feed, daemon=True)
     writer.start()
-    with pytest.raises(ImportSourceUnreadable, match="a document may hold"):
+    with pytest.raises(ImportSourceUnreadable, match="-byte limit"):
         coco._load(fifo)
     writer.join(timeout=5)
 
@@ -119,7 +119,7 @@ def test_a_text_annotation_over_the_cap_is_refused_and_exactly_the_cap_is_read(
     monkeypatch.setattr(_reading, "MAX_TEXT_BYTES", CAP)
 
     assert _reading.read_text(_file(tmp_path, b"a" * CAP), "doc") == "a" * CAP
-    with pytest.raises(ImportSourceUnreadable, match="a document may hold"):
+    with pytest.raises(ImportSourceUnreadable, match="-byte limit"):
         _reading.read_text(_file(tmp_path, b"a" * (CAP + 1)), "doc")
 
 
@@ -129,7 +129,7 @@ def test_a_segmentation_descriptor_over_the_cap_is_refused(
     monkeypatch.setattr(_reading, "MAX_TEXT_BYTES", CAP)
     (tmp_path / segmentation.DESCRIPTOR_FILENAME).write_bytes(b"{" + b" " * CAP + b"}")
 
-    with pytest.raises(ImportSourceUnreadable, match="a document may hold"):
+    with pytest.raises(ImportSourceUnreadable, match="-byte limit"):
         segmentation.read_descriptor(tmp_path)
 
 

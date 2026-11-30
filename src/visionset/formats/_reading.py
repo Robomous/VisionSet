@@ -111,7 +111,7 @@ def read_capped(path: Path, limit: int, where: str) -> bytes:
     with path.open("rb") as handle:
         data = handle.read(limit + 1)
     if len(data) > limit:
-        raise ImportSourceUnreadable(f"{where} is over the {limit} bytes a document may hold")
+        raise ImportSourceUnreadable(f"{where} exceeds the {limit}-byte limit")
     return data
 
 
@@ -130,9 +130,7 @@ class _Capped(io.RawIOBase):
     def readinto(self, buffer: Any) -> int:
         count = self._raw.readinto(buffer) or 0
         if count > self._left:
-            raise ImportSourceUnreadable(
-                f"{self._where} is over the {self._limit} bytes a document may hold"
-            )
+            raise ImportSourceUnreadable(f"{self._where} exceeds the {self._limit}-byte limit")
         self._left -= count
         return count
 

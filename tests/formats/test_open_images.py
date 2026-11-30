@@ -411,7 +411,8 @@ def test_a_box_file_over_its_cap_is_refused_while_it_streams(
 
     monkeypatch.setattr(reader_module, "MAX_BOXES_BYTES", size - 1)
     with pytest.raises(
-        ImportSourceUnreadable, match=f"train-annotations-bbox.csv is over the {size - 1}"
+        ImportSourceUnreadable,
+        match=f"train-annotations-bbox.csv exceeds the {size - 1}-byte limit",
     ):
         OpenImagesImporter().read(src)
 
@@ -423,7 +424,7 @@ def test_a_line_without_an_end_is_refused_at_the_cap(
     with (src / "train-annotations-bbox.csv").open("a", encoding="utf-8") as handle:
         handle.write("a" * 200_000)
     monkeypatch.setattr(reader_module, "MAX_BOXES_BYTES", 4096)
-    with pytest.raises(ImportSourceUnreadable, match="over the 4096 bytes"):
+    with pytest.raises(ImportSourceUnreadable, match="exceeds the 4096-byte limit"):
         OpenImagesImporter().read(src)
 
 
@@ -432,7 +433,9 @@ def test_a_class_file_over_its_cap_is_refused(
 ) -> None:
     src = _write(tmp_path / "src", [_row()])
     monkeypatch.setattr(reader_module, "MAX_TEXT_BYTES", 8)
-    with pytest.raises(ImportSourceUnreadable, match=f"{DESCRIPTIONS_FILENAME} is over the 8"):
+    with pytest.raises(
+        ImportSourceUnreadable, match=f"{DESCRIPTIONS_FILENAME} exceeds the 8-byte limit"
+    ):
         OpenImagesImporter().read(src)
 
 

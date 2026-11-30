@@ -26,6 +26,7 @@ import json
 import logging
 import os
 import re
+import uuid
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path, PurePosixPath
@@ -146,9 +147,13 @@ def record_digests(
         "files": [{"path": d.path, "digest": d.digest.value, "value": d.value} for d in digests],
     }
     target.parent.mkdir(parents=True, exist_ok=True)
-    partial = target.with_suffix(".json.partial")
-    partial.write_text(json.dumps(payload, indent=1, sort_keys=True), encoding="utf-8")
-    os.replace(partial, target)
+    partial = target.with_name(f"{target.name}.{uuid.uuid4().hex}.partial")
+    try:
+        partial.write_text(json.dumps(payload, indent=1, sort_keys=True), encoding="utf-8")
+        os.replace(partial, target)
+    except BaseException:
+        partial.unlink(missing_ok=True)
+        raise
     return target
 
 

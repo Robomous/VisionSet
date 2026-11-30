@@ -103,6 +103,7 @@ from visionset.inference.digests import (
     Digest,
     PublishedDigest,
     listed_digests,
+    record_path,
     recorded_digests,
 )
 from visionset.inference.weights import cache_root
@@ -194,10 +195,13 @@ def check_integrity(
         say("reading the digests recorded when the weights were downloaded")
         published, commit = record.files, record.commit
     else:
-        say(
-            f"no digests were recorded for {connection.model_id} at download; "
-            "reading what the hub publishes"
+        stored = record_path(cache, connection.model_id, connection.model_revision)
+        why = (
+            "the recorded digests could not be used"
+            if stored is not None and stored.exists()
+            else f"no digests were recorded for {connection.model_id} at download"
         )
+        say(f"{why}; reading what the hub publishes")
         published = published_digests(connection.model_id, connection.model_revision)
         commit = resolved_commit(connection.model_id, connection.model_revision)
 

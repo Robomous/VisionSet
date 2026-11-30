@@ -271,7 +271,7 @@ def test_an_oversized_document_is_refused_before_it_is_read(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(createml_reader, "MAX_DOCUMENT_BYTES", 16)
-    with pytest.raises(ImportSourceUnreadable, match="over the 16"):
+    with pytest.raises(ImportSourceUnreadable, match="exceeds the 16-byte"):
         CreatemlImporter().read(_write(tmp_path, [{"image": "a.png", "annotations": [_box()]}]))
 
 

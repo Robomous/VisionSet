@@ -92,7 +92,7 @@ DESCRIPTION_COLUMNS: Final = ("LabelName", "DisplayName")
 BOXES_SUFFIX: Final = "-annotations-bbox.csv"
 #: Above this a box file is refused; every box it holds stays in memory until the
 #: dataset is returned, so the file's size is what bounds the reader's memory.
-MAX_BOXES_BYTES: Final = 512 * 1024 * 1024
+MAX_BOXES_BYTES: Final = 4 * 1024**3
 
 _LABEL: Final = "Open Images"
 _REQUIRED: Final = ("ImageID", "LabelName", "XMin", "XMax", "YMin", "YMax")
