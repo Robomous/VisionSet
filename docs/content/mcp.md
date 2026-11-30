@@ -48,6 +48,19 @@ corresponding deletions.
 
 `visionset mcp` prints which posture it started with, on stderr beside the workspace.
 
+`visionset mcp` sets `VISIONSET_MCP_ALLOW_DESTRUCTIVE` for its server from the flag alone, so a
+`1` already in the client's environment does not offer these tools; the variable arms only the
+module form.
+
+**What CI checks against the installed wheel.** From a working directory outside the repository,
+[`tests/packaging/test_installed_conformance.py`](../../tests/packaging/test_installed_conformance.py)
+starts `visionset mcp` as a real stdio subprocess, sends `initialize` and `tools/list`, and
+asserts that every stdout line is a JSON-RPC frame and the banner is on stderr; that the four
+delete tools are absent by default, present with `--allow-destructive`, absent when only the
+variable is set for `visionset mcp`, and present when it is set for `python -m visionset.mcp.main`;
+and that a `mcp/` or `visionset/` package planted in the working directory is not imported
+([#1308](https://github.com/Robomous/VisionSet/issues/1308)).
+
 `visionset mcp` resolves the workspace with the full precedence documented in
 [workspaces.md](workspaces.md) - `--workspace`, then `$VISIONSET_WORKSPACE`, then the nearest
 workspace at or above the working directory - and then **states** the answer in the environment,

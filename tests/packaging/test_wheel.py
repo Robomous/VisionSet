@@ -31,11 +31,9 @@ nothing goes red rather than quietly shrinking the suite.
 from __future__ import annotations
 
 import json
-import os
 import re
 import socket
 import subprocess
-import sys
 import time
 import zipfile
 from pathlib import Path
@@ -43,22 +41,7 @@ from urllib.error import URLError
 from urllib.request import urlopen
 
 import pytest
-
-WHEEL_REQUIRED_ENV = "VISIONSET_REQUIRE_WHEEL"
-WHEEL_ENV = "VISIONSET_WHEEL"
-
-WHEEL_MISSING_HINT = (
-    f"no wheel to test; run `bash scripts/build_dist.sh` first, or set {WHEEL_ENV} to one."
-)
-
-OPT_IN_HINT = (
-    f"the wheel tests are opt-in: build one and run "
-    f"`{WHEEL_REQUIRED_ENV}=1 uv run pytest tests/packaging`, or set {WHEEL_ENV} to a "
-    f"wheel. They install into a fresh venv and start a server, which is a minute "
-    f"nobody running the unit suite asked for."
-)
-
-REPO_ROOT = Path(__file__).resolve().parents[2]
+from tests.packaging._wheel import VERSION, clean_env, console_script, wheel_path
 
 #: The ceiling the counted part of a wheel may not cross, a guard rather than a
 #: budget. Everything but `ORT_PREFIX` is counted — see `MAX_ORT_BYTES`.
@@ -128,31 +111,7 @@ FORBIDDEN_SUFFIXES = (
 STARTUP_TIMEOUT_SECONDS = 60.0
 
 
-def wheel_path() -> Path:
-    """The wheel under test: named, or the newest in ``dist/``."""
-    named = os.environ.get(WHEEL_ENV)
-    if named:
-        return Path(named)
-    # **Opt-in even when `dist/` holds one.** A developer who built a wheel once
-    # should not silently start paying a minute on every `uv run pytest`; and
-    # `dist/` is git-ignored, so its contents are not a signal anybody chose.
-    if os.environ.get(WHEEL_REQUIRED_ENV) != "1":
-        pytest.skip(OPT_IN_HINT, allow_module_level=True)
-    built = sorted((REPO_ROOT / "dist").glob("visionset-*.whl"))
-    if not built:
-        # The variable means "there is a wheel and you must test it", so its
-        # absence here is an error rather than a skip — CI sets it, and a build
-        # step that silently produced nothing must go red.
-        raise RuntimeError(
-            f"{WHEEL_MISSING_HINT} ({WHEEL_REQUIRED_ENV}=1 is set, so a missing "
-            f"wheel is an error, not a skip.)"
-        )
-    return built[-1]
-
-
 WHEEL = wheel_path()
-
-VERSION = (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip()
 
 
 @pytest.fixture(scope="module")
@@ -309,34 +268,13 @@ def test_the_wheel_metadata_agrees_with_the_version_file(names: list[str]) -> No
 # --- installing it ------------------------------------------------------------
 
 
-@pytest.fixture(scope="module")
-def installed(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """The wheel, in a fresh virtual environment with nothing else in it.
-
-    `--no-cache` so a previously built wheel of the same version cannot be served
-    from uv's cache instead of this one — a version-stamping test that read a
-    cached artifact would pass while testing the wrong bytes.
-    """
-    root = tmp_path_factory.mktemp("clean-venv")
-    venv = root / "venv"
-    subprocess.run(["uv", "venv", str(venv)], check=True, capture_output=True)
-    subprocess.run(
-        ["uv", "pip", "install", "--no-cache", "--python", str(venv), str(WHEEL)],
-        check=True,
-        capture_output=True,
-    )
-    return venv
-
-
-def _clean_env() -> dict[str, str]:
-    """The environment without PYTHONPATH, so nothing outside the venv is importable."""
-    return {key: value for key, value in os.environ.items() if key != "PYTHONPATH"}
-
-
 def _command(venv: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
-    binary = venv / ("Scripts" if sys.platform == "win32" else "bin") / "visionset"
     return subprocess.run(
-        [str(binary), *arguments], capture_output=True, text=True, check=False, env=_clean_env()
+        [str(console_script(venv)), *arguments],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=clean_env(),
     )
 
 
@@ -454,10 +392,9 @@ class _Server:
             raise
 
     def _start(self) -> str:
-        binary = self._venv / ("Scripts" if sys.platform == "win32" else "bin") / "visionset"
         self._process = subprocess.Popen(
             [
-                str(binary),
+                str(console_script(self._venv)),
                 "server",
                 "--workspace",
                 str(self._workspace),
@@ -467,7 +404,7 @@ class _Server:
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
-            env=_clean_env(),
+            env=clean_env(),
         )
         base = f"http://127.0.0.1:{self._port}"
         # Polled against a deadline rather than a fixed number of tries: a

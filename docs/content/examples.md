@@ -38,6 +38,20 @@ The HTTP, CLI and MCP examples assert their outcomes in the CI `e2e` matrix. The
 CI runs [the thirty-minute flow](#the-thirty-minute-flow) from the **installed wheel**, in
 addition to its [source-level smoke test](../../tests/examples/test_thirty_minute_flow.py).
 
+The SDK, ingest, HTTP, CLI and MCP examples also run against the **installed wheel**, from a
+temporary directory outside the repository, in the CI `wheel` job and on every Python version
+`wheel-python-versions` covers
+([`tests/packaging/test_installed_conformance.py`](../../tests/packaging/test_installed_conformance.py)).
+The Python examples run under `python -I`, so neither `examples/` nor the working directory is on
+the import path, and the venv's `bin/` comes first on `PATH`, so `visionset` and `python3` are the
+wheel's. None of the five needs anything from the source tree. To reproduce one:
+
+```bash
+bash scripts/build_dist.sh
+uv venv /tmp/vs && uv pip install --python /tmp/vs dist/*.whl
+cd /tmp && PATH=/tmp/vs/bin:$PATH python -I "$OLDPWD/examples/http_end_to_end.py" /tmp/http-e2e
+```
+
 They overlap by design and none subsumes another. The SDK example walks the whole cycle
 and treats ingest as one stage of thirteen; the ingest example stops at an approved batch and
 spends its length on where assets come from - two sources over one file, dedup, progress and the
