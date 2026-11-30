@@ -16,7 +16,7 @@ tables the surfaces use, so it cannot drift from what they answer.
 The framework's own codes - `VALIDATION_ERROR`, `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `UNAUTHORIZED`
 and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md](api.md).
 
-130 codes, alphabetical.
+132 codes, alphabetical.
 
 | Code | Status | Meaning | Remedy | Retry with |
 | --- | --- | --- | --- | --- |
@@ -147,6 +147,8 @@ and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md
 | `WORKSPACE_ALREADY_EXISTS` | 409 | ``init`` was pointed at a directory that is already a workspace. |  |  |
 | `WORKSPACE_BUSY` | 503 | Another connection holds the workspace and the wait ran out. |  |  |
 | `WORKSPACE_CORRUPT` | 500 | The workspace layout is present but unusable, whatever the cause. |  |  |
+| `WORKSPACE_DISK_FULL` | 500 | The disk holding the workspace has no space left for this write. |  |  |
 | `WORKSPACE_FORMAT_TOO_NEW` | 500 | The stored ``format_version`` is newer than this VisionSet understands. |  |  |
 | `WORKSPACE_NOT_EMPTY` | 409 | ``init`` refused to create a workspace over existing content. |  |  |
+| `WORKSPACE_NOT_WRITABLE` | 500 | The operating system refused a write into the workspace. |  |  |
 | `WORKSPACE_SCHEMA_MISMATCH` | 500 | The stamped generation is one this build knows, and the schema is not. |  |  |

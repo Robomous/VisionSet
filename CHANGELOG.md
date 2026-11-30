@@ -802,6 +802,22 @@ nothing was being distributed. This is the first version that is.
 
 ### Fixed
 
+- **A full disk and a refused write are no longer reported as a corrupt workspace.** Disk full (`SQLITE_FULL`, or
+  `ENOSPC` while storing a blob, writing an export or staging an upload) answers the new `WORKSPACE_DISK_FULL`, and a
+  permission or read-only failure answers `WORKSPACE_NOT_WRITABLE`. Each carries a message that says what to do and
+  names the part of the workspace, never a path; both are a `500` on REST, one line and exit 1 in the CLI, and an
+  error envelope in MCP, and a job that hits one ends `failed` with that reason instead of a raw errno.
+  `docs/content/persistence.md` no longer says disk full is corruption and gains the recovery steps.
+- **Opening a workspace from a later VisionSet no longer writes to it before refusing.** `initialize()` now reads the
+  version stamp and raises `WORKSPACE_FORMAT_TOO_NEW` before it switches the journal mode, so a refused file is left
+  byte for byte as it was found.
+- **A server removes the temporary files a killed process left behind.** At startup it deletes stale blob temp files
+  and `.tmp-` export staging directories, archives and retired directories, only those whose names are exactly what
+  the writers create and only after 24 hours without a write. Final blobs, uploads and published exports are never
+  touched.
+- **The docs now say a workspace is served by one server process.** A second server's startup fails the first one's
+  running jobs; `docs/content/workspaces.md` states this and what to do. No lock was added.
+
 - **`check_export` says when `export_release` will ask for consent.** A format that declares itself lossy answered
   `compatible: true` over a release it carries whole, and `export_release` then refused with
   `LOSSY_EXPORT_NOT_CONSENTED`. The report now carries `consent_required` (`format_is_lossy or not compatible`),

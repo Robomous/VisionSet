@@ -126,7 +126,10 @@ That last row is the interesting one. WAL is recorded in the database header and
 it only ever needs setting once - but turning it on *grows an empty file to a full page*, and
 `WorkspaceService.open` reads `format_version` before it has decided the file is a workspace
 at all. A connect-time pragma would therefore leave a 4 KB mark on any stranger's file merely
-inspected, breaking the invariant that **`open` creates nothing when it refuses**. Setting it
+inspected, breaking the invariant that **`open` creates nothing when it refuses**. For the same
+reason `initialize()` reads the version stamp and refuses a file from a later VisionSet *before*
+it touches the journal mode: reading changes nothing, and a refused file is left byte for byte as
+it was found. Setting it
 in `initialize()` puts it exactly where the caller has already established the file is ours to
 write to, and re-running it there is how a workspace written before WAL converts on its next
 open. It also has to sit outside the migration transaction: SQLite refuses to change journal
@@ -146,13 +149,16 @@ order of its tests is the dispatch:
 | --- | --- | --- |
 | `IntegrityError` | `ConstraintViolated` | A constraint refused the write. Ends the transaction. |
 | `OperationalError` with a `SQLITE_BUSY` / `SQLITE_LOCKED` result code | `WorkspaceBusy` | Contention. Transient - retry. |
-| any other `DatabaseError`, including the rest of `OperationalError` | `WorkspaceCorrupt` | Cannot open the file, disk I/O error, disk full, not a database. Waiting will not fix it. |
+| `OperationalError` with a `SQLITE_FULL` result code | `WorkspaceDiskFull` | The disk is full. Nothing is damaged; free space, then repeat the operation. |
+| `OperationalError` with a `SQLITE_READONLY` result code | `WorkspaceNotWritable` | The file or its directory refuses writes. Nothing is damaged; restore write access. |
+| any other `DatabaseError`, including the rest of `OperationalError` | `WorkspaceCorrupt` | Cannot open the file, disk I/O error, not a database. Waiting will not fix it. |
 
 Contention is told apart from damage by SQLite's **result code** (`sqlite_errorname`), not by
 the wording of the message, so a reworded SQLite release cannot silently reroute a lock into
-`WorkspaceCorrupt`. `WorkspaceCorrupt` is the widest of the three deliberately: it is where
-everything unusable-for-a-reason-you-cannot-wait-out lands, and splitting it further would
-invent errors nobody catches.
+`WorkspaceCorrupt`. `WorkspaceCorrupt` is the widest of these deliberately: it is where
+everything unusable-for-a-reason-you-cannot-wait-out lands. The two environmental failures
+that have a remedy other than "look at the file" are split out, because sending a person with
+a full disk to inspect a healthy database is the wrong instruction.
 
 `CASCADE` is the rule because the child is normally *part of* the parent. `ingest_job.batch_id`
 is the exception and states the other case: a run is a record of work done, not a child of the
@@ -384,3 +390,35 @@ What remains is what a second migration will be judged against:
 - `test_the_newest_columns_are_declared_last_on_their_row_class`, which pins the declared
   tail of `annotation_schema` so that the first migration to append a column there has a
   recorded order to extend rather than a schema only ever compared to itself.
+
+## When a write fails: disk full and permissions
+
+Both failures leave the workspace undamaged, and neither is `WORKSPACE_CORRUPT`.
+
+**`WORKSPACE_DISK_FULL`** - the disk holding the workspace has no space left. The write that hit
+it was abandoned: a database write is rolled back, and a half-written blob, export or upload is
+removed rather than published. To recover, free space on that disk (or move the workspace to a
+larger one while the server is stopped), then repeat the operation. A job that ran into it ends
+`failed` with this message and code; run it again afterwards. Nothing needs repairing, and
+nothing should be deleted from `blobs/`, which is the data.
+
+**`WORKSPACE_NOT_WRITABLE`** - the operating system refused a write: a permission error, or a
+read-only file system. The message names the part of the workspace that refused (database, blob
+store, exports or uploads) and never a path. Make sure the user running VisionSet owns the
+workspace directory and everything under it, and that its volume is not mounted read-only, then
+repeat the operation.
+
+Both are published over REST as `500` with their real message, because the message is the
+remedy; the CLI prints it as its one-line error and exits 1, and MCP returns it in the error
+envelope under the same code.
+
+## Temporary files a killed process leaves behind
+
+A blob is written to a temp file in `blobs/` and renamed into place; an export is built under
+`exports/<release_id>/.tmp-*`. A process killed mid-write leaves those temporaries behind.
+`visionset server` removes them when it starts: only entries whose names are exactly what those
+writers create (`blobs/.put-*`, the older `blobs/tmp*`, and `.tmp-<format>-<token>`,
+`.tmp-<format>-<token>.zip` and `.tmp-<format>-<token>.old` under `exports/<release_id>/`), and
+only when nothing inside has been written for 24 hours, so a writer that is alive right now never
+loses its file. Final blobs, `uploads/` and published exports are never candidates, and the CLI
+and MCP surfaces do not sweep: a read-only command writes nothing.
