@@ -608,7 +608,7 @@ def _large_manifest() -> tuple[Release, Manifest]:
         )
         for index in range(_LARGE_ASSETS)
     )
-    manifest = Manifest(schema_version=1, classes=(sign,), assets=assets)
+    manifest = Manifest(schema_version=1, classes=(sign,), assets=assets, split=SPLIT)
     release = Release(
         dataset_id=uuid4(),
         tag="large",

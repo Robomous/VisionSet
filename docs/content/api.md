@@ -130,6 +130,7 @@ GET    /releases/{release_id}
 GET    /releases/{release_id}/manifest                    bytes
 GET    /releases/{release_id}/verify
 GET    /releases/{release_id}/assignment
+GET    /releases/{release_id}/split-report                what the recipe cut: per fold, classes, warnings
 GET    /releases/{release_id}/export-compatibility        ?target=|format=, exactly one; &recipe=
 POST   /releases/{release_id}/recipe-assessment           ?target=|format=, exactly one; a draft spec as the body, read-only
 POST   /releases/{release_id}/export                      ?target=|format=&allow_lossy=&recipe=, launch

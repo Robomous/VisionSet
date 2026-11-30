@@ -57,6 +57,7 @@ from visionset.server.models import (
     ReleasePage,
     ReleaseVerificationOut,
     SplitAssignmentOut,
+    SplitReportOut,
 )
 
 project_router = protected_router(prefix="/datasets/{dataset_id}/releases", tags=["releases"])
@@ -278,7 +279,10 @@ def get_release_assignment(workspace: WorkspaceDep, release_id: UUID) -> SplitAs
 
     Deterministic, and keyed on each asset's *content hash* rather than its id, so
     identical bytes land in the same fold and cannot straddle a train/test
-    boundary. Nothing is stored; asking twice gives the same answer.
+    boundary, and, when the recipe groups, identical bytes under two group labels
+    join the two groups. The recipe is the manifest's own where the manifest
+    carries one, so editing the release row cannot move a fold. Nothing is
+    stored; asking twice gives the same answer.
 
     A release published without a recipe is 404 `NO_SPLIT_RECIPE`. That is not a
     defect in the release: no recipe means one undivided set, and answering
@@ -287,6 +291,31 @@ def get_release_assignment(workspace: WorkspaceDep, release_id: UUID) -> SplitAs
     tells "there is no such release" from "that release divides into one fold".
     """
     return SplitAssignmentOut.of(ReleaseService(workspace).assignment(release_id))
+
+
+@router.get("/{release_id}/split-report", responses=documented(404))
+def get_release_split_report(workspace: WorkspaceDep, release_id: UUID) -> SplitReportOut:
+    """Say what the release's split recipe cut, per fold, without listing any asset.
+
+    Each of `train`, `val` and `test` reports its `assets`, its `units` (the
+    groups and duplicate sets the recipe cut, which the requested fractions
+    apply to), its `annotations` per class name and the `requested` and `actual`
+    fraction of assets. `actual` differs from `requested` whenever units are
+    unequal in size.
+
+    `warnings` are stable `code`s with a message, and never refuse anything: an
+    `empty_fold`, a grouped recipe with `no_group_labels`, `labels_bridged` or
+    `duplicates_merged` by identical bytes, and a `class_missing_from_fold`. The
+    vocabulary is open, so a client must tolerate a code it does not know.
+
+    Computed from the frozen manifest, over the same units as `assignment`.
+    Near-duplicates, and correlated assets nobody declared a group for, cannot be
+    detected and are not reported.
+
+    A release published without a recipe is 404 `NO_SPLIT_RECIPE`; an unknown
+    release is 404 `RELEASE_NOT_FOUND`.
+    """
+    return SplitReportOut.of(ReleaseService(workspace).split_report(release_id))
 
 
 @router.get("/{release_id}/export-compatibility", responses=documented(404, 409))

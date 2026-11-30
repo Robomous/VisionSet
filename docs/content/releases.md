@@ -17,6 +17,7 @@ with WorkspaceService.open("./road-signs") as workspace:
     releases.manifest(release.id)  # the frozen inventory, read back out of the blob store
     releases.verify(release.id)  # re-read and re-hash everything it names
     releases.assignment(release.id)  # the recipe, materialized over the frozen asset set
+    releases.split_report(release.id)  # what that cut came to, per fold, with its warnings
     releases.list(dataset.id)  # every release of that dataset, oldest first
 ```
 
@@ -26,8 +27,8 @@ with WorkspaceService.open("./road-signs") as workspace:
 | --- | --- |
 | Every asset in the trunk, by content hash, with its `uri` and dimensions | `tag`, `manifest_hash` |
 | Every annotation on those assets, **copied** - geometry, attributes, provenance | `created_at`, `visionset_version` |
-| The project's active schema version and its classes | The split recipe |
-| | `schema_version`, `asset_count`, `annotation_count` - a read cache |
+| The project's active schema version and its classes | `schema_version`, `asset_count`, `annotation_count` - a read cache |
+| The split recipe, when there is one | The split recipe - a read cache, from manifest version 13 |
 
 Curating an asset out of the trunk afterwards, labeling one of those assets again in a later
 batch, or creating a new schema version changes **none** of the manifest. The labels are copies,
@@ -49,7 +50,9 @@ consequences fall out of it:
 
 - The manifest hash is a real fingerprint. Two releases with the same hash contain the same
   assets and the same labels, whoever published them and whenever.
-- They share **one blob**. The store is content-addressed, so the second `put` is a no-op.
+- They share **one blob**. The store is content-addressed, so the second `put` is a no-op. That
+  holds for the same content under the same split recipe: the recipe is part of the document from
+  manifest version 13, so two releases of one dataset under two recipes are two documents.
 
 Ordering is canonical rather than historical: assets sort by content hash and then by id, and an
 asset's labels sort by id. The `Manifest` model applies that itself, on construction - a rule the
@@ -73,7 +76,8 @@ group label, **7** for one that holds an annotation a track observes, **8** for 
 holds a rotated box (`obb`), **9** for one that holds an asset of an image-sequence source or
 an observation whose timing is unknown, **10** for one that holds a `mask`, **11** for one
 that holds an asset of a point-cloud sequence or a track observing a scan, and **12** for one
-that holds a `keypoints` label or whose classes carry a keypoint spec.
+that holds a `keypoints` label or whose classes carry a keypoint spec, and **13** for one
+published with a split recipe.
 
 | Version | Since | What changed |
 | --- | --- | --- |
@@ -89,6 +93,7 @@ that holds a `keypoints` label or whose classes carry a keypoint spec.
 | 10 | #1162 | the `mask` geometry, a run-length encoded raster |
 | 11 | #1189 | a source's `kind`, `point_cloud_sequence` for a point-cloud sequence, and tracks over its scans |
 | 12 | #1158 | the `keypoints` geometry and the class keypoint spec |
+| 13 | #1315 | the release's `split` recipe |
 
 An older document keeps the version it was written with, so its bytes and its hash never move and
 `verify` still passes. Version 3 changes no existing bytes: a polyline with unknown visibility
@@ -121,8 +126,7 @@ manifest holding one under a version below 5 does not load, and neither does a p
 Version 6 changes no existing bytes either. `group_label` is **omitted** when an asset has none,
 so a release of unlabelled assets keeps the version and the hash it had. The label is copied
 whatever the release's split recipe says: the document is a function of content, and a recipe is
-not content, so a grouped and an ungrouped release of one dataset still share one manifest. A
-manifest carrying a group label under a version below 6 does not load.
+not content. A manifest carrying a group label under a version below 6 does not load.
 
 Version 7 changes no existing bytes either. `tracks` is **omitted** when no track observes an
 annotation the release copies, so an untracked release keeps the version and the hash it had. A
@@ -183,6 +187,19 @@ keypoints whole: [`coco`](#the-coco-format) as keypoint rows and [`ultralytics`]
 pose dataset. Every other export reports each such class **dropped**, never degraded, and needs
 lossy consent for it.
 
+Version 13 changes no bytes of a release published without a recipe, which keeps the version and the
+hash it had: `split` is **omitted** when there is none. A release published with one is written as
+version 13 and carries the recipe as it was given, so the hash pins the folds as well as the content,
+and a build that predates it refuses the manifest. The row keeps its copy as a cache, and `verify`
+reports a row whose recipe disagrees with the document in `cache_mismatches`. **The manifest is the
+authority for the folds**: `assignment`, `split_report` and every export cut by the manifest's recipe,
+so a row edited after publication moves no fold. A manifest older than 13 cannot vouch for the row
+either way, so for those the row is taken at its word. That includes every release published
+**without** a recipe: its manifest is below 13, so a recipe written onto its row afterwards is not
+detected by `verify`, and `assignment` and exports would use it. The recipe is tamper-evident only
+for a release published with one under this build. `ReleaseOut.split` serves the row's recorded copy
+of the recipe, so the API and the UI show that copy; `verify` is the check that the manifest agrees.
+
 Publishing content that needs a newer version than an older build wrote still produces a
 different manifest hash, because the version number is part of the document.
 
@@ -237,7 +254,8 @@ says `manifest_intact=False`, `checked=0`, and the walk stops: a document that h
 is not an inventory worth trusting, and reporting assets missing on the strength of a tampered
 list would be worse than saying nothing.
 
-The row's cached `schema_version` and two counts are checked against the parsed document as well.
+The row's cached `schema_version`, its two counts and, for a manifest of version 13 or later, its
+split recipe are checked against the parsed document as well.
 Anything in `cache_mismatches` is a bug in the build that wrote the row, not damage to the
 workspace - a cache nobody checks is a fact nobody can trust.
 
@@ -263,14 +281,23 @@ The assignment is deterministic without a random number generator. Each asset is
 set - never on the order assets are passed in, on how many there are, or on the Python
 implementation.
 
-Keying on the **content hash** rather than the asset id is a training decision. Two assets holding
-identical bytes are the classic train/test contamination, and nothing stops a project ingesting
-the same image twice; keying on content puts the duplicates next to each other, so the only thing
-that can separate them is a fold boundary landing precisely between them. It also means a
-re-ingest into a fresh project reproduces the split, every id being new.
+**Identical bytes are one unit.** Two assets holding the same content are the classic train/test
+contamination, and nothing stops a project ingesting the same image twice, so every asset sharing a
+content hash lands in one fold, with or without grouping. A unit is keyed as its first member is, so
+a duplicate adds no unit and moves no other asset - without grouping, or for a copy that carries no
+label. Under `group_by`, a copy that brings a label to an unlabelled asset re-keys that unit by the
+group, and one carrying an existing label merges units, so either can move other assets of its unit.
+Keying on content rather than the asset id also
+means a re-ingest into a fresh project reproduces the split, every id being new.
 
-Counts come from largest-remainder apportionment, with the last fold taking the tail of the
-ordering outright. One asset under a `0.8/0.1/0.1` recipe is one training asset, not a rounding
+**Releases cut before this changed can re-cut differently.** Until #1315 a duplicate was only placed
+next to its twin, so a fold boundary could separate them. A release published before that, whose
+manifest is older than version 13, is cut by its row's recipe under the current rules, and a dataset
+holding exact duplicates can come out with other folds than an export written back then. Publish a
+new release to pin the folds; the old one keeps its manifest and its hash.
+
+Counts come from largest-remainder apportionment over **units**, with the last fold taking the tail
+of the ordering outright. One asset under a `0.8/0.1/0.1` recipe is one training asset, not a rounding
 error that loses it, and no asset can go missing to an argument about arithmetic.
 
 ### Keeping a group in one fold
@@ -294,6 +321,9 @@ carries it, so the folds are cut from the document alone. With `group_by`:
 
 - Every asset sharing one label is a single unit, keyed by `sha256(seed:group:label)`. An asset
   with no label is a unit of its own, keyed exactly as above. A group never straddles a fold.
+- **Units merge transitively over bytes and labels.** A copy of one scene's frame filed under
+  another scene's label makes the two scenes one unit, keyed by the smallest of its labels; an
+  unlabelled copy of a labelled frame joins that frame's group and changes no key.
 - **The fractions apply to groups, not assets.** Ten scenes under `0.7/0.15/0.15` are seven, two
   and one scenes, however many keyframes each holds, so **fold sizes in assets are approximate** -
   as close to the fractions as the groups are equal. A single group lands whole in the fold with
@@ -311,6 +341,37 @@ clip's `source_id` is a per-project id, so a re-ingest would not reproduce a spl
 stable key for clips needs its own design. Until then a grouped recipe treats extracted frames as
 unlabelled. An asset imported before group labels existed carries none either, and importing the
 same bytes again does not add one - import into a fresh project to have them.
+
+### What the cut came to
+
+```python
+report = releases.split_report(release.id)
+report.train.assets, report.train.units  # assets in the fold, and the units they were cut as
+report.train.annotations  # {"car": 41, "sign": 17}, every class of the release, zeros included
+report.train.requested, report.train.actual  # the recipe's fraction, and the share of assets got
+report.warnings  # [SplitWarning(code="empty_fold", message=...), ...]
+```
+
+The report is computed from the same units as `assignment`, over the frozen manifest, so the two
+cannot disagree. It lists no asset id. Class counts are annotations in the manifest, per class
+name. **Fold sizes count units, so ratios in assets are approximate**: one scene of a hundred
+frames beside nine of one is a single unit, and `actual` shows how far the assets drifted from
+`requested`. Warnings never refuse a publish and never change a fold. Each is a stable `code` with a
+message, an open vocabulary a client must tolerate:
+
+| Code | Raised when |
+| --- | --- |
+| `empty_fold` | A fold with a positive fraction received no asset; there are too few units. |
+| `no_group_labels` | The recipe groups and no asset carries a label, so it cut per asset. |
+| `labels_bridged` | Identical bytes joined group labels into one unit, so those groups share a fold. |
+| `duplicates_merged` | Identical bytes removed units from the cut, so the fractions count fewer units than assets or declared groups. |
+| `class_missing_from_fold` | A class labelled in more units than there are folds with a positive fraction is absent from a non-empty one of them; the message names the folds it is absent from and the ones that hold it. A class in few enough units that no cut could reach every fold is not reported. |
+
+**What this does not guarantee.** Only exact duplicates and declared groups are kept together.
+Near-duplicates (a re-encoded or resized copy, a burst of similar frames) have different bytes and
+are not detected, and correlated assets nobody gave a group label are cut apart. Frames of one video
+source are not grouped unless a group label is declared, because a clip's `source_id` is a
+per-project id. A clean report means no exact duplicate straddles a fold, not that no leakage exists.
 
 An export writes these folds and no others. The assignment is cut once, over the whole frozen
 manifest, and handed to the format plugin as `assignment=` beside the manifest; the plugin
@@ -1502,6 +1563,7 @@ than say what it meant to do.
 visionset release publish --tag v1.0 --project road-signs --split 0.7,0.15,0.15 --seed 42
 visionset release list --project road-signs
 visionset release verify v1.0 --project road-signs
+visionset release split-report v1.0 --project road-signs
 visionset export --project road-signs --release v1.0 --target yolo11 --out ./out
 visionset export --project road-signs --release v1.0 --format coco --out ./out
 visionset export --project road-signs --release v1.0 --target yolo11 --recipe yolo-640 --out ./out
@@ -1519,6 +1581,11 @@ the call.
 **A tag is case-sensitive where a project name is not.** Both comparisons live in the kernel beside
 the index that enforces them (`ReleaseService.get_by_tag`, `ProjectService.get_by_name`), because
 they are opposites and a surface re-deriving either would eventually pick the wrong one.
+
+**`release publish --split` warns on stderr** (not under `--json`, whose clients call `split-report`) when the cut it stored has a [warning](#what-the-cut-came-to),
+and still publishes; `release split-report TAG` prints each fold's assets, units, requested and actual share
+and its annotations per class, then the warnings, and `--json` gives the REST body. A release without a
+recipe is exit 1 with `NO_SPLIT_RECIPE`.
 
 **`release verify` exits 1 when the answer is no.** Nothing refused - the check ran and found
 damage - but a non-zero exit is what `grep` and `diff` already mean, and the only way a script
@@ -1591,6 +1658,7 @@ GET  /releases/{id}                                   → 200 ReleaseOut
 GET  /releases/{id}/manifest                          → 200 application/json, raw
 GET  /releases/{id}/verify                            → 200 ReleaseVerificationOut
 GET  /releases/{id}/assignment                        → 200 SplitAssignmentOut
+GET  /releases/{id}/split-report                      → 200 SplitReportOut
 GET  /releases/{id}/export-compatibility?target=|format=&recipe=   → 200 ExportCompatibilityOut
 POST /releases/{id}/export?target=|format=&allow_lossy=&recipe=    → 202 BackgroundJobOut
 GET  /formats                                                 → 200 FormatPage
@@ -1619,8 +1687,8 @@ plain field so a client does not re-derive the conjunction slightly differently 
 `group_by` `null` for a recipe that does not group. `group_by` takes `"group_label"` and nothing
 else; another value is a 422 `VALIDATION_ERROR`.
 
-**A release with no split recipe has no assignment**, and that is a `404 NO_SPLIT_RECIPE` rather
-than an empty answer. No recipe means one undivided set; answering all-train would be
+**A release with no split recipe has no assignment and no split report**, and that is a
+`404 NO_SPLIT_RECIPE` rather than an empty answer. No recipe means one undivided set; answering all-train would be
 indistinguishable from a real recipe that said so.
 
 **Export is queued**, and this document used to record the opposite. The limit was that
@@ -1689,7 +1757,7 @@ carries the identical body under `detail.compatibility`.
 | `EmptyRelease` | The dataset has no assets. A release of nothing is an artifact nobody can train on. Zero *annotations* is fine - unlabeled images are legitimate training data. |
 | `InvalidName` | The tag is blank once stripped, longer than 128 characters, or not a slug: it must start with a letter or digit and hold only letters, digits, `.`, `_`, `+` and `-`, because a tag can become a path component in an export. Checked on publish only; looking up a tag never refuses it for its shape. Tags stay case-sensitive. |
 | `ReleaseTagTaken` | This dataset already has a release under that tag. **Case-sensitive**: a tag is an identifier like a git tag, so `v1.0` and `V1.0` are two releases. Enforced by a pre-check and by a unique index, the second so a race cannot slip past the first. |
-| `NoSplitRecipe` | `assignment` was asked of a release published without one. Not an error in the release: no recipe means one undivided set, and inventing an all-train answer would be indistinguishable from a real one. |
+| `NoSplitRecipe` | `assignment` or `split_report` was asked of a release published without one. Not an error in the release: no recipe means one undivided set, and inventing an all-train answer would be indistinguishable from a real one. |
 | `UnserializableManifest` | An annotation carries a NaN or infinite coordinate. `Geometry` accepts any float, so such a label can be stored; canonical JSON cannot express it, and writing `null` or the bare token `NaN` would lose data or produce a document no other tool can parse. |
 | `CalibrationMissing` | An asset carrying a 3D label has no calibration, neither its own nor its source's. 409. |
 | `CalibrationResolutionMismatch` | An asset carrying a 3D label has a calibration measured at another size than the asset. 422. |

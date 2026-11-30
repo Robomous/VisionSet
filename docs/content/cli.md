@@ -68,6 +68,7 @@ visionset track split TRACK_ID --job JOB_ID --occurrence OCCURRENCE_ID
 visionset track delete TRACK_ID --job JOB_ID [--with-annotations]
 
 visionset release publish --tag T --project P [--split TRAIN,VAL,TEST [--seed N] [--group-by group_label]]
+visionset release split-report TAG --project P [--json]
 visionset release list --project P
 visionset release verify TAG --project P
 visionset export --project P --release TAG --target T|--format F --out DIR [--allow-lossy] [--allow-non-empty] [--recipe NAME]
@@ -582,7 +583,7 @@ no confirmation flag, as there is none for deleting an annotation.
 
 `release publish --tag T --project P [--split TRAIN,VAL,TEST] [--seed N] [--group-by group_label]` → `ReleaseService.publish`. `--seed` and `--group-by` need `--split`; alone either is exit 2. `--group-by group_label` keeps every asset sharing an import's group label - a nuScenes scene - in one fold, and the fractions then count groups (see [releases.md](releases.md#keeping-a-group-in-one-fold)). A dataset whose assets carry no annotations still publishes, and
 the command says so on stderr (`Warning: this release has no annotations`) — a warning, not a refusal.
-`release list --project P`, and `release verify TAG --project P`, whose **exit code is the answer**.
+`release list --project P`, and `release verify TAG --project P`, whose **exit code is the answer**; `release split-report TAG --project P` → `ReleaseService.split_report`, the assets, units and annotations per class of each fold, the requested and actual share, and the warnings (see [releases.md](releases.md#what-the-cut-came-to)). `release publish --split` prints those warnings on stderr as `Warning: … [code]` in non-JSON mode only (with `--json`, call `split-report`) and still publishes, even if computing them fails; a release with no recipe makes `split-report` exit 1 with `NO_SPLIT_RECIPE`.
 
 `export --project P --release TAG --target T|--format F --out DIR [--allow-lossy]` resolves the
 target or the format through the plugin registry and hands the instance to `ReleaseService.export` -
@@ -758,7 +759,7 @@ Use the comparison below to find which surface offers an operation.
 | Building a batch from assets already ingested, adding and removing its assets, and deleting a batch or a project (`visionset ingest` does create a batch, from a new directory) | REST, MCP (the MCP deletions only with `--allow-destructive`) |
 | Renaming a project | REST |
 | A dataset's change log, and removing an asset from a dataset | REST |
-| A release's manifest and fold assignment | REST |
+| A release's manifest and fold assignment (`release split-report` is on the CLI) | REST |
 | Writing, editing or deleting annotations | REST, MCP |
 | Job assignee, project stats, an asset's batches, a trunk asset's annotations | REST |
 | Model-suggested bounds | REST |

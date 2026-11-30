@@ -32,6 +32,7 @@ directories of still images or point-cloud scans. See [Ingest](ingest.md).
 | Configure model connections | yes | yes | `inference ...` | `*_inference_connection`, `download_connection_weights` |
 | Complete a batch and promote | yes | yes | `batch complete --promote`, `batch finish --promote` | `complete_batch`, `finish_batch`, `promote_batch` |
 | Publish and verify a release | yes | yes | `release publish`, `release verify` | `publish_release`, `verify_release` |
+| See what a release's split cut | **no** | `GET /releases/{id}/split-report` | `release split-report` | `get_split_report` |
 | Export | yes | yes | `export` | `export_release`, `check_export` |
 | Preprocessing recipes | yes | yes | `recipe ...` | `*_preprocessing_recipe` |
 | Assess a draft recipe against a release | no | `POST /releases/{id}/recipe-assessment` | `recipe assess` | `assess_recipe` |

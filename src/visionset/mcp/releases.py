@@ -2,9 +2,9 @@
 """Release tools: freeze a dataset, check it, and write it out in a format.
 
 A release is the only truly immutable artifact VisionSet makes. Its manifest is a
-pure function of content — no timestamp, no tag, no id inside the document — so
-publishing an unchanged dataset twice produces byte-identical manifests that
-share one blob.
+pure function of content and split recipe — no timestamp, no tag, no id inside
+the document — so publishing an unchanged dataset twice under one recipe produces
+byte-identical manifests that share one blob.
 
 **Releases are addressed by project and tag**, never by a release id an agent
 would have to carry. A tag is unique per dataset and it is what a person picked;
@@ -15,13 +15,17 @@ here.
 ``get_release`` folds into ``list_releases``: the listing already carries every
 published field, so a second tool to fetch one row is a round trip for nothing.
 
+``get_split_report`` is the one split tool: counts per fold and warnings, never a
+list of ids.
+
 Two candidates are **dropped**. ``get_release_manifest`` returns the whole frozen
 document — every asset, every annotation — which for a real dataset is a token
 bill an agent cannot afford and does not need, since ``verify_release`` answers
 "is it intact" and ``export_release`` writes the contents where a trainer can
 read them. ``get_release_assignment`` returns the train/val/test folds as three
 lists of ids, which is the same information ``export_release`` puts on disk in
-the form anything downstream actually consumes.
+the form anything downstream actually consumes; what an agent can use of the folds
+without the ids is ``get_split_report``.
 
 **Export is synchronous**, a stated limit rather than an oversight: launch-and-
 poll needs a row to poll, a row needs a table, and a table needs a migration.
@@ -78,10 +82,11 @@ def publish_release(
     `split` is stored, not applied: nothing is moved or copied per fold at
     publication. The assignment is computed deterministically from asset content
     hashes, so the same recipe over the same content always gives the same folds
-    and `export_release` writes them out. With `group_by: "group_label"`, every
-    asset sharing an import's group label (a nuScenes scene) lands in one fold;
-    the fractions then count groups, so fold sizes are approximate, and an asset
-    with no label is still cut on its own.
+    and `export_release` writes them out. Assets holding identical bytes always
+    share a fold. With `group_by: "group_label"`, every asset sharing an import's
+    group label (a nuScenes scene) lands in one fold too; the fractions then count
+    groups, so fold sizes are approximate, and an asset with no label is still cut
+    on its own. `get_split_report` says what the cut came to and what to watch for.
 
     Refuses if the dataset is empty, if the tag is blank, or if the tag is
     already used in this dataset — tags are compared case-sensitively, so `v1.0`
@@ -129,6 +134,28 @@ def verify_release(project: ProjectRef, tag: TagRef) -> shapes.ReleaseVerificati
         release = ReleaseService(workspace).resolve(project, tag)
         report = ReleaseService(workspace).verify(release.id)
     return wire.release_verification(report)
+
+
+def get_split_report(project: ProjectRef, tag: TagRef) -> shapes.SplitReport:
+    """Say what a release's split recipe cut: assets, units and class counts per fold.
+
+    Call it after `publish_release` with a `split`, before training. Each of `train`,
+    `val` and `test` reports `assets`, `units` (the groups and sets of identical
+    bytes the fractions apply to), `annotations` per class name and the `requested`
+    and `actual` share of assets; they differ when units are unequal in size.
+
+    `warnings` are advice and never block anything. Each has a stable `code` and a
+    `message`: `empty_fold`, `no_group_labels`, `labels_bridged`, `duplicates_merged`,
+    `class_missing_from_fold`. The set of codes is open; tolerate one you do not know.
+
+    Near-duplicates and correlated assets nobody gave a group label cannot be
+    detected, so a clean report is not a guarantee of no leakage. Refuses with
+    `NO_SPLIT_RECIPE` when the release was published without a recipe.
+    """
+    with opened_workspace() as workspace:
+        release = ReleaseService(workspace).resolve(project, tag)
+        report = ReleaseService(workspace).split_report(release.id)
+    return wire.split_report(report)
 
 
 TargetRef = Annotated[

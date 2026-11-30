@@ -561,6 +561,34 @@ class Release(TypedDict):
 
 
 @closed
+class SplitFoldReport(TypedDict):
+    assets: int
+    units: int
+    annotations: dict[str, int]
+    requested: float
+    actual: float
+
+
+@closed
+class SplitWarning(TypedDict):
+    code: str
+    message: str
+
+
+@closed
+class SplitReport(TypedDict):
+    recipe: SplitRecipe
+    assets: int
+    train: SplitFoldReport
+    val: SplitFoldReport
+    test: SplitFoldReport
+    merged_by_content: int
+    bridged_labels: int
+    unlabelled_assets: int
+    warnings: list[SplitWarning]
+
+
+@closed
 class Token(TypedDict):
     name: str
     created_at: str

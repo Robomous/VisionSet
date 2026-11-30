@@ -62,6 +62,7 @@ from visionset.kernel.domain import (
     IMPLEMENTED_GEOMETRIES,
     REPORT_VERSION,
     SHOWCASE_SEED,
+    SPLIT_MANIFEST_VERSION,
     THREE_D,
     Annotation,
     AnnotationSchema,
@@ -107,6 +108,7 @@ from visionset.kernel.domain import (
     SourceKind,
     SplitAssignment,
     SplitRecipe,
+    SplitReport,
     StepSkipReason,
     Track,
     TransformedView,
@@ -130,6 +132,7 @@ from visionset.kernel.domain import (
     sha256_hex_of_stream,
     single_tag,
     source_of_content_hash,
+    split_report,
     transform_manifest,
     validate_schema_annotation,
     variant_content_hash,
@@ -199,13 +202,16 @@ class ReleaseService:
 
         What does not get frozen into the document: the time, the tag and the
         release id. Those live on the row, which is what makes publishing twice
-        from an unchanged dataset produce byte-identical manifests — and makes the
-        two share one blob, since a content-addressed store deduplicates. The
+        from an unchanged dataset under one recipe produce byte-identical manifests —
+        and makes the two share one blob, since a content-addressed store deduplicates. The
         acceptance criterion is a consequence of the design rather than a thing
         this method arranges.
 
         ``split`` is stored, not applied. :meth:`assignment` turns it into folds
-        on demand, from this snapshot's frozen asset set.
+        on demand, from this snapshot's frozen asset set. It is written into the
+        manifest as well as onto the row, so ``verify`` can tell when the row's
+        recipe has been changed; a release without one keeps the bytes it would
+        always have had.
 
         :class:`ReleasePublished` is announced once the row has committed, and
         carries ``manifest_hash`` so a subscriber can read the whole snapshot
@@ -269,13 +275,18 @@ class ReleaseService:
                 manifest_sources = _manifest_sources(uow, dataset.project_id, manifest_assets)
                 manifest = Manifest(
                     manifest_version=manifest_version_for(
-                        manifest_assets, manifest_tracks, manifest_sources, active.classes
+                        manifest_assets,
+                        manifest_tracks,
+                        manifest_sources,
+                        active.classes,
+                        split=split,
                     ),
                     schema_version=active.version,
                     classes=active.classes,
                     assets=manifest_assets,
                     tracks=manifest_tracks,
                     sources=manifest_sources,
+                    split=split,
                 )
                 project_id = dataset.project_id
                 published = uow.releases.add(
@@ -388,8 +399,13 @@ class ReleaseService:
         describes it. That is exactly the fault this method is here to find.
 
         The row's cached ``schema_version`` and counts are checked against the
-        document too. Anything reported there is a bug in this build rather than
-        damage to the workspace, which is why those read as sentences.
+        document too, and so is its split recipe, but only for a release published
+        with one under a build that writes it into the manifest (version 13). A
+        release published without a recipe has an older manifest that cannot vouch
+        for the row, so a recipe added to its row afterwards is not detected and
+        is believed by ``assignment`` and exports. Anything reported there is a
+        bug in this build rather than damage to the workspace, which is why those
+        read as sentences.
 
         Raises:
             ReleaseNotFound: no such release in this workspace.
@@ -431,7 +447,10 @@ class ReleaseService:
         Computed from the manifest, never from the dataset as it stands today.
         Reading live membership here would let a curator change a published
         release's folds by editing the trunk afterwards — the one thing a release
-        exists to make impossible.
+        exists to make impossible. The recipe is the manifest's own when the
+        manifest carries one, for the same reason: a row edited after publication
+        must not move a fold. Only a manifest older than the recipe's entry into
+        it falls back to the row.
 
         Deterministic, so calling this twice, or on two releases of the same
         assets under the same seed, gives the same answer. Nothing is stored:
@@ -443,12 +462,24 @@ class ReleaseService:
             WorkspaceCorrupt: the manifest blob is gone, or is not a manifest.
         """
         release = self.get(release_id)
-        if release.split is None:
-            raise NoSplitRecipe(
-                f"release {release.tag!r} was published without a split recipe, so it is one "
-                f"undivided set; publish another release with a recipe to cut it"
-            )
-        return assign_split(release.split, self._read_manifest(release).assets)
+        manifest = self._read_manifest(release)
+        return assign_split(_recipe_of(release, manifest), manifest.assets)
+
+    def split_report(self, release_id: UUID) -> SplitReport:
+        """Say what this release's recipe cut: assets, units and class counts per fold.
+
+        Over the same manifest, recipe and units as :meth:`assignment`, so the two
+        agree by construction. The warnings it raises are advice and never refuse
+        anything; see :class:`~visionset.kernel.domain.SplitReport`.
+
+        Raises:
+            ReleaseNotFound: no such release in this workspace.
+            NoSplitRecipe: the release was published without one.
+            WorkspaceCorrupt: the manifest blob is gone, or is not a manifest.
+        """
+        release = self.get(release_id)
+        manifest = self._read_manifest(release)
+        return split_report(_recipe_of(release, manifest), manifest.assets)
 
     # --- handing the snapshot to a format plugin ---------------------------
 
@@ -1252,12 +1283,18 @@ def _cache_mismatches(release: Release, manifest: Manifest) -> tuple[str, ...]:
     row. A cache nobody checks is a fact nobody can trust, so it is checked — and
     it reads as sentences because anything in here means this build wrote a row
     that does not describe its own manifest.
+
+    The split recipe is checked once the manifest can carry one. A manifest
+    written before that cannot vouch for the row's recipe either way, so there
+    the row is taken at its word.
     """
-    checks = (
+    checks: list[tuple[str, object, object]] = [
         ("schema version", release.schema_version, manifest.schema_version),
         ("asset count", release.asset_count, len(manifest.assets)),
         ("annotation count", release.annotation_count, manifest.annotation_count),
-    )
+    ]
+    if manifest.manifest_version >= SPLIT_MANIFEST_VERSION:
+        checks.append(("split", _recipe_text(release.split), _recipe_text(manifest.split)))
     return tuple(
         f"the release records {name} {stored}, but its manifest says {actual}"
         for name, stored, actual in checks
@@ -1265,9 +1302,36 @@ def _cache_mismatches(release: Release, manifest: Manifest) -> tuple[str, ...]:
     )
 
 
+def _recipe_text(recipe: SplitRecipe | None) -> str:
+    return "none" if recipe is None else canonical_bytes(recipe).decode()
+
+
+def _recipe_of(release: Release, manifest: Manifest) -> SplitRecipe:
+    """The recipe that cuts this release: the manifest's, or the row's for an older manifest.
+
+    A manifest from :data:`SPLIT_MANIFEST_VERSION` on is the authority, so a row
+    whose recipe was rewritten cannot change what an export or an assignment
+    holds; ``verify`` is what reports the disagreement.
+
+    Raises:
+        NoSplitRecipe: the release was published without one.
+    """
+    carried = manifest.manifest_version >= SPLIT_MANIFEST_VERSION
+    recipe = manifest.split if carried else release.split
+    if recipe is None:
+        raise NoSplitRecipe(
+            f"release {release.tag!r} was published without a split recipe, so it is one "
+            f"undivided set; publish another release with a recipe to cut it"
+        )
+    return recipe
+
+
 def _split_of(release: Release, manifest: Manifest) -> SplitAssignment | None:
     """The release's split over its whole frozen manifest, the cut ``assignment`` answers."""
-    return None if release.split is None else assign_split(release.split, manifest.assets)
+    try:
+        return assign_split(_recipe_of(release, manifest), manifest.assets)
+    except NoSplitRecipe:
+        return None
 
 
 _RECIPE_REFUSALS: Final = (

@@ -19,6 +19,7 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
+from sqlalchemy import text
 
 from visionset import __version__, wire
 from visionset.kernel import (
@@ -41,6 +42,7 @@ from visionset.kernel import (
 )
 from visionset.kernel.domain import (
     REPORT_VERSION,
+    SPLIT_MANIFEST_VERSION,
     Annotation,
     AnnotationJob,
     Asset,
@@ -60,9 +62,11 @@ from visionset.kernel.domain import (
     PreprocessingHints,
     RecipeSpec,
     Release,
+    SplitAssignment,
     SplitRecipe,
     TargetFamily,
     Task,
+    assign_split,
     canonical_bytes,
     read_export_report,
     sha256_hex,
@@ -81,7 +85,7 @@ from visionset.kernel.services import (
     WorkspaceService,
     release_service,
 )
-from visionset.kernel.services.release_service import _compatibility
+from visionset.kernel.services.release_service import _cache_mismatches, _compatibility
 
 SIGN = LabelClass(name="sign", geometries=(GeometryType.BBOX,))
 CAR = LabelClass(name="car", geometries=(GeometryType.BBOX,))
@@ -781,6 +785,210 @@ def test_a_split_recipe_survives_the_round_trip_through_storage(tmp_path: Path) 
     fixture = Fixture(tmp_path)
     release = fixture.releases.publish(fixture.ready(), "v1", split=RECIPE)
     assert fixture.releases.get(release.id).split == RECIPE
+    fixture.close()
+
+
+def _rewrite_split_on_the_row(fixture: Fixture, release: Release, split: str | None) -> None:
+    store = fixture.workspace.metadata_store
+    with store.engine.begin() as connection:  # type: ignore[attr-defined]
+        connection.execute(
+            text("update release set split = :split where id = :id"),
+            {"split": "null" if split is None else split, "id": release.id.hex},
+        )
+
+
+def test_a_split_recipe_is_written_into_the_manifest(tmp_path: Path) -> None:
+    fixture = Fixture(tmp_path)
+    release = fixture.releases.publish(fixture.ready(), "v1", split=RECIPE)
+    manifest = fixture.releases.manifest(release.id)
+    assert manifest.split == RECIPE
+    assert manifest.manifest_version == SPLIT_MANIFEST_VERSION
+    fixture.close()
+
+
+def test_a_release_without_a_recipe_writes_the_manifest_it_always_did(tmp_path: Path) -> None:
+    fixture = Fixture(tmp_path)
+    release = fixture.releases.publish(fixture.ready(), "v1")
+    manifest = fixture.releases.manifest(release.id)
+    assert manifest.manifest_version == 3
+    assert b"split" not in fixture.blob_path(release.manifest_hash).read_bytes()
+    fixture.close()
+
+
+def test_publishing_twice_under_one_recipe_names_one_manifest_and_cuts_one_split(
+    tmp_path: Path,
+) -> None:
+    fixture = Fixture(tmp_path)
+    dataset_id = fixture.ready()
+    first = fixture.releases.publish(dataset_id, "v1", split=RECIPE)
+    second = fixture.releases.publish(dataset_id, "v2", split=RECIPE)
+    assert first.manifest_hash == second.manifest_hash
+    assert fixture.releases.assignment(first.id) == fixture.releases.assignment(second.id)
+    other = fixture.releases.publish(dataset_id, "v3", split=RECIPE.model_copy(update={"seed": 7}))
+    assert other.manifest_hash != first.manifest_hash
+    fixture.close()
+
+
+def test_verify_reports_a_split_recipe_changed_on_the_row(tmp_path: Path) -> None:
+    fixture = Fixture(tmp_path)
+    release = fixture.releases.publish(fixture.ready(), "v1", split=RECIPE)
+    tampered = '{"train": 0.2, "val": 0.2, "test": 0.6, "seed": 42}'
+    _rewrite_split_on_the_row(fixture, release, tampered)
+
+    report = fixture.releases.verify(release.id)
+    assert not report.ok
+    assert report.manifest_intact
+    (mismatch,) = report.cache_mismatches
+    assert mismatch.startswith("the release records split ")
+    assert '"test":0.6' in mismatch and '"test":0.2' in mismatch
+    fixture.close()
+
+
+def test_verify_reports_a_split_recipe_removed_from_the_row(tmp_path: Path) -> None:
+    fixture = Fixture(tmp_path)
+    release = fixture.releases.publish(fixture.ready(), "v1", split=RECIPE)
+    _rewrite_split_on_the_row(fixture, release, None)
+
+    report = fixture.releases.verify(release.id)
+    assert not report.ok
+    assert report.cache_mismatches == (
+        f"the release records split none, but its manifest says {canonical_bytes(RECIPE).decode()}",
+    )
+    fixture.close()
+
+
+def test_a_manifest_older_than_the_recipe_cannot_contradict_the_rows_recipe(
+    tmp_path: Path,
+) -> None:
+    fixture = Fixture(tmp_path)
+    release = fixture.releases.publish(fixture.ready(), "v1", split=RECIPE)
+    current = fixture.releases.manifest(release.id)
+    legacy = current.model_copy(
+        update={"manifest_version": SPLIT_MANIFEST_VERSION - 1, "split": None}
+    )
+    assert _cache_mismatches(release, legacy) == ()
+    assert _cache_mismatches(release, current) == ()
+    assert _cache_mismatches(release.model_copy(update={"split": None}), current) != ()
+    fixture.close()
+
+
+class _KeepsAssignment:
+    """An exporter that remembers the folds it was handed."""
+
+    format_name = "keeps-assignment"
+    lossy = False
+    supported_geometries = frozenset(GeometryType)
+    degraded_geometries: frozenset[GeometryType] = frozenset()
+    supported_modalities = frozenset({"image"})
+
+    def __init__(self) -> None:
+        self.assignment: SplitAssignment | None = None
+
+    def export(
+        self,
+        release: Release,
+        manifest: Manifest,
+        dest: Path,
+        *,
+        content: ContentReader,
+        assignment: SplitAssignment | None = None,
+    ) -> None:
+        self.assignment = assignment
+        (dest / "marker.txt").write_text("x")
+
+
+def test_a_recipe_rewritten_on_the_row_moves_neither_the_assignment_nor_an_exports_folds(
+    tmp_path: Path,
+) -> None:
+    fixture = Fixture(tmp_path, assets=12)
+    release = fixture.releases.publish(fixture.ready(), "v1", split=RECIPE)
+    before = fixture.releases.assignment(release.id)
+    report_before = fixture.releases.split_report(release.id)
+
+    _rewrite_split_on_the_row(
+        fixture, release, '{"train": 0.1, "val": 0.1, "test": 0.8, "seed": 9}'
+    )
+    assert fixture.releases.get(release.id).split != RECIPE
+    assert fixture.releases.assignment(release.id) == before
+    assert fixture.releases.split_report(release.id) == report_before
+    exporter = _KeepsAssignment()
+    fixture.releases.export(release.id, exporter, tmp_path / "out")
+    assert exporter.assignment == before
+
+    _rewrite_split_on_the_row(fixture, release, None)
+    assert fixture.releases.assignment(release.id) == before
+    fixture.close()
+
+
+def test_a_manifest_older_than_the_recipe_is_cut_by_the_rows_recipe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fixture = Fixture(tmp_path, assets=12)
+    release = fixture.releases.publish(fixture.ready(), "v1", split=RECIPE)
+    expected = fixture.releases.assignment(release.id)
+    legacy = fixture.releases.manifest(release.id).model_copy(
+        update={"manifest_version": SPLIT_MANIFEST_VERSION - 1, "split": None}
+    )
+    monkeypatch.setattr(ReleaseService, "_read_manifest", lambda self, row: legacy)
+
+    assert fixture.releases.assignment(release.id) == expected
+    assert fixture.releases.split_report(release.id).recipe == RECIPE
+    fixture.close()
+
+
+def test_a_recipe_added_to_the_row_of_a_release_published_without_one_is_believed(
+    tmp_path: Path,
+) -> None:
+    """Documented limit: a manifest below 13 cannot vouch for the row, so verify is silent.
+
+    Changing this means changing the version convention, which is a maintainer's decision.
+    """
+    fixture = Fixture(tmp_path, assets=12)
+    release = fixture.releases.publish(fixture.ready(), "v1")
+    assert fixture.releases.manifest(release.id).manifest_version < SPLIT_MANIFEST_VERSION
+    _rewrite_split_on_the_row(
+        fixture, release, '{"train": 0.6, "val": 0.2, "test": 0.2, "seed": 42}'
+    )
+
+    assert fixture.releases.verify(release.id).ok
+    assert fixture.releases.assignment(release.id) == assign_split(
+        RECIPE, fixture.releases.manifest(release.id).assets
+    )
+    fixture.close()
+
+
+def test_the_split_report_describes_the_folds_the_assignment_cuts(tmp_path: Path) -> None:
+    fixture = Fixture(tmp_path, assets=12)
+    release = fixture.releases.publish(fixture.ready(), "v1", split=RECIPE)
+    folds = fixture.releases.assignment(release.id)
+    report = fixture.releases.split_report(release.id)
+
+    assert report.recipe == RECIPE
+    assert report.assets == 12
+    for name in ("train", "val", "test"):
+        fold = getattr(report, name)
+        assert fold.assets == len(getattr(folds, name))
+        assert fold.units == fold.assets
+        assert fold.annotations == {"sign": fold.assets}
+    assert report.warnings == ()
+    fixture.close()
+
+
+def test_the_split_report_warns_without_refusing_the_publish(tmp_path: Path) -> None:
+    fixture = Fixture(tmp_path, assets=2)
+    release = fixture.releases.publish(
+        fixture.ready(), "v1", split=SplitRecipe(train=0.8, val=0.1, test=0.1)
+    )
+    report = fixture.releases.split_report(release.id)
+    assert [warning.code for warning in report.warnings] == ["empty_fold", "empty_fold"]
+    fixture.close()
+
+
+def test_a_release_without_a_recipe_has_no_split_report(tmp_path: Path) -> None:
+    fixture = Fixture(tmp_path)
+    release = fixture.releases.publish(fixture.ready(), "v1")
+    with pytest.raises(NoSplitRecipe, match="undivided"):
+        fixture.releases.split_report(release.id)
     fixture.close()
 
 

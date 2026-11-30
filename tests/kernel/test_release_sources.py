@@ -16,6 +16,7 @@ from visionset.kernel.domain import (
     OBB_MANIFEST_VERSION,
     SCAN_SEQUENCE_MANIFEST_VERSION,
     SEQUENCED_MANIFEST_VERSION,
+    SPLIT_MANIFEST_VERSION,
     TRACKED_MANIFEST_VERSION,
     ImportedFrame,
     ImportedSequence,
@@ -66,7 +67,8 @@ def test_a_version_7_document_reads_and_hashes_as_it_was_published() -> None:
     assert SEQUENCED_MANIFEST_VERSION == OBB_MANIFEST_VERSION + 1 == 9
     assert MASK_MANIFEST_VERSION == SEQUENCED_MANIFEST_VERSION + 1
     assert SCAN_SEQUENCE_MANIFEST_VERSION == MASK_MANIFEST_VERSION + 1
-    assert MANIFEST_VERSION == KEYPOINTS_MANIFEST_VERSION == SCAN_SEQUENCE_MANIFEST_VERSION + 1
+    assert KEYPOINTS_MANIFEST_VERSION == SCAN_SEQUENCE_MANIFEST_VERSION + 1
+    assert MANIFEST_VERSION == SPLIT_MANIFEST_VERSION == KEYPOINTS_MANIFEST_VERSION + 1
 
 
 def test_sources_and_unknown_timing_need_version_9() -> None:

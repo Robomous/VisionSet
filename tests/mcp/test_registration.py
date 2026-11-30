@@ -89,6 +89,7 @@ SHIPPED = {
     "publish_release",
     "list_releases",
     "verify_release",
+    "get_split_report",
     "check_export",
     "assess_recipe",
     "export_release",

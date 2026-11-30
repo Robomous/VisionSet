@@ -446,11 +446,12 @@ def _walk(client: Client, base_url: str, downloads: Path) -> Summary:
     # streams the stored blob rather than re-serializing the document. A build
     # whose JSON encoder ordered keys differently would break this line and
     # nothing else.
+    split = {"train": 0.5, "val": 0.25, "test": 0.25, "seed": 7}
     release = client.json(
         "POST",
         f"/datasets/{dataset}/releases",
         201,
-        json_body={"tag": "v1.0", "split": {"train": 0.5, "val": 0.25, "test": 0.25, "seed": 7}},
+        json_body={"tag": "v1.0", "split": split},
     )
     _, manifest_headers, manifest = client.request(
         "GET", f"/releases/{release['id']}/manifest", 200
@@ -459,9 +460,12 @@ def _walk(client: Client, base_url: str, downloads: Path) -> Summary:
     assert manifest_headers["ETag"] == f'"{release["manifest_hash"]}"'
     (downloads / "manifest.json").write_bytes(manifest)
 
-    # Publishing again from an unchanged trunk gives the same bytes, which is
-    # what makes a release reproducible rather than merely recorded.
-    again = client.json("POST", f"/datasets/{dataset}/releases", 201, json_body={"tag": "v1-again"})
+    # Publishing again from an unchanged trunk under the same recipe gives the
+    # same bytes, which is what makes a release reproducible rather than merely
+    # recorded. The recipe is part of the manifest, so a different one would not.
+    again = client.json(
+        "POST", f"/datasets/{dataset}/releases", 201, json_body={"tag": "v1-again", "split": split}
+    )
     assert again["manifest_hash"] == release["manifest_hash"], "an unchanged trunk moved"
 
     verified = client.json("GET", f"/releases/{release['id']}/verify", 200)["ok"]

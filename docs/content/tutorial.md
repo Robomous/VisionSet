@@ -127,8 +127,9 @@ visionset release publish --tag v1.0 --project road-signs \
 
 The manifest freezes the media hashes and labels in the trunk. The split recipe specifies
 train, validation, and test proportions and a seed. VisionSet computes the assignment from the
-manifest, so an image with the same content hash always goes to the same fold for that seed
-when splitting by asset.
+manifest, so an image with the same content hash always goes to the same fold for that seed,
+and two copies of one image always share a fold. `visionset release split-report` shows what the
+cut came to.
 
 ```bash
 visionset release verify v1.0 --project road-signs

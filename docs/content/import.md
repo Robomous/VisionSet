@@ -759,7 +759,8 @@ own axes, so no point is re-expressed.
 
 **Scene membership is carried.** Each keyframe's sample names its scene (`sample.scene_token`),
 and the scene's `name` (such as `scene-0061`) becomes the new asset's **group label**, so a
-release split can [keep every keyframe of a scene in one fold](releases.md#keeping-a-group-in-one-fold).
+release split can [keep every keyframe of a scene in one fold](releases.md#keeping-a-group-in-one-fold),
+and a [split report](releases.md#what-the-cut-came-to) says whether the labels held.
 The label is written at the asset's first arrival and never rewritten, so an asset imported before
 labels existed keeps none. The loss report names what the scene does not bring along - an
 `attribute` loss on `scene`, counted per scene, for its description, log and map.

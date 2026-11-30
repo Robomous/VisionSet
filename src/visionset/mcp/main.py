@@ -163,6 +163,7 @@ TOOLS: Final[tuple[tuple[Callable[..., Any], ToolAnnotations], ...]] = (
     (releases.publish_release, WRITES),
     (releases.list_releases, READS),
     (releases.verify_release, READS),
+    (releases.get_split_report, READS),
     (formats.list_formats, READS),
     (formats.list_export_targets, READS),
     (formats.format_matrix, READS),

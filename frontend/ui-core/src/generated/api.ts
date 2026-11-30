@@ -3476,7 +3476,10 @@ export interface paths {
          *
          *     Deterministic, and keyed on each asset's *content hash* rather than its id, so
          *     identical bytes land in the same fold and cannot straddle a train/test
-         *     boundary. Nothing is stored; asking twice gives the same answer.
+         *     boundary, and, when the recipe groups, identical bytes under two group labels
+         *     join the two groups. The recipe is the manifest's own where the manifest
+         *     carries one, so editing the release row cannot move a fold. Nothing is
+         *     stored; asking twice gives the same answer.
          *
          *     A release published without a recipe is 404 `NO_SPLIT_RECIPE`. That is not a
          *     defect in the release: no recipe means one undivided set, and answering
@@ -3692,6 +3695,44 @@ export interface paths {
          *     and answers the same thing every time for the same spec.
          */
         post: operations["assess_recipe"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/releases/{release_id}/split-report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Release Split Report
+         * @description Say what the release's split recipe cut, per fold, without listing any asset.
+         *
+         *     Each of `train`, `val` and `test` reports its `assets`, its `units` (the
+         *     groups and duplicate sets the recipe cut, which the requested fractions
+         *     apply to), its `annotations` per class name and the `requested` and `actual`
+         *     fraction of assets. `actual` differs from `requested` whenever units are
+         *     unequal in size.
+         *
+         *     `warnings` are stable `code`s with a message, and never refuse anything: an
+         *     `empty_fold`, a grouped recipe with `no_group_labels`, `labels_bridged` or
+         *     `duplicates_merged` by identical bytes, and a `class_missing_from_fold`. The
+         *     vocabulary is open, so a client must tolerate a code it does not know.
+         *
+         *     Computed from the frozen manifest, over the same units as `assignment`.
+         *     Near-duplicates, and correlated assets nobody declared a group for, cannot be
+         *     detected and are not reported.
+         *
+         *     A release published without a recipe is 404 `NO_SPLIT_RECIPE`; an unknown
+         *     release is 404 `RELEASE_NOT_FOUND`.
+         */
+        get: operations["get_release_split_report"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -8125,6 +8166,24 @@ export interface components {
             val: string[];
         };
         /**
+         * SplitFoldReportOut
+         * @description One fold of a cut: how much it holds, and what is labelled in it.
+         */
+        SplitFoldReportOut: {
+            /** Actual */
+            actual: number;
+            /** Annotations */
+            annotations: {
+                [key: string]: number;
+            };
+            /** Assets */
+            assets: number;
+            /** Requested */
+            requested: number;
+            /** Units */
+            units: number;
+        };
+        /**
          * SplitGrouping
          * @description What a split recipe may keep together in one fold.
          *
@@ -8140,7 +8199,8 @@ export interface components {
          *     `group_by: "group_label"` keeps every asset sharing an import's group label —
          *     a nuScenes scene — in one fold. The fractions then count groups, not assets,
          *     so fold sizes are approximate; an asset with no label is cut on its own.
-         *     Omitted or `null`, the split is per asset.
+         *     Omitted or `null`, the split is per asset. Either way, assets holding
+         *     identical bytes always share a fold, and join their groups if they have any.
          */
         SplitRecipeBody: {
             group_by?: components["schemas"]["SplitGrouping"] | null;
@@ -8155,6 +8215,36 @@ export interface components {
             train: number;
             /** Val */
             val: number;
+        };
+        /**
+         * SplitReportOut
+         * @description What a release's recipe cut, per fold, and what to watch for in it.
+         */
+        SplitReportOut: {
+            /** Assets */
+            assets: number;
+            /** Bridged Labels */
+            bridged_labels: number;
+            /** Merged By Content */
+            merged_by_content: number;
+            recipe: components["schemas"]["SplitRecipeBody"];
+            test: components["schemas"]["SplitFoldReportOut"];
+            train: components["schemas"]["SplitFoldReportOut"];
+            /** Unlabelled Assets */
+            unlabelled_assets: number;
+            val: components["schemas"]["SplitFoldReportOut"];
+            /** Warnings */
+            warnings: components["schemas"]["SplitWarningOut"][];
+        };
+        /**
+         * SplitWarningOut
+         * @description Something about a cut worth a person's attention; it never refuses a publish.
+         */
+        SplitWarningOut: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
         };
         /**
          * StepCompatibilityOut
@@ -17056,6 +17146,73 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RecipeAssessmentOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_release_split_report: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                release_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SplitReportOut"];
                 };
             };
             /** @description Missing or invalid bearer token */

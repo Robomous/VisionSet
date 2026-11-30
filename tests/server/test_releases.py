@@ -109,7 +109,7 @@ def test_a_grouped_recipe_comes_back_and_cuts_unlabelled_assets_per_asset(
     body = client.post(f"/datasets/{dataset}/releases", json={"tag": "v2", "split": grouped})
 
     assert body.json()["split"] == grouped
-    assert body.json()["manifest_hash"] == plain.json()["manifest_hash"]
+    assert body.json()["manifest_hash"] != plain.json()["manifest_hash"]
     folds = [
         client.get(f"/releases/{release.json()['id']}/assignment").json()
         for release in (plain, body)
@@ -335,7 +335,7 @@ def test_curating_the_trunk_does_not_reach_backwards_into_a_published_release(
     assert client.get(f"/releases/{published['id']}").json()["asset_count"] == 3
 
 
-@pytest.mark.parametrize("suffix", ["manifest", "verify", "assignment"])
+@pytest.mark.parametrize("suffix", ["manifest", "verify", "assignment", "split-report"])
 def test_an_unknown_release_is_404_on_every_derived_read(client: TestClient, suffix: str) -> None:
     """The three reads derived from a release all refuse one that is not there."""
     assert client.get(f"/releases/{uuid4()}/{suffix}").status_code == 404
@@ -415,6 +415,53 @@ def test_a_release_published_without_a_recipe_has_no_assignment(
 ) -> None:
     """Not a defect: no recipe means one undivided set, and inventing folds would lie."""
     response = client.get(f"/releases/{release}/assignment")
+
+    assert response.status_code == 404
+    assert response.json()["code"] == "NO_SPLIT_RECIPE"
+
+
+def test_the_split_report_counts_every_fold_and_class(client: TestClient, dataset: str) -> None:
+    published = client.post(
+        f"/datasets/{dataset}/releases", json={"tag": "v1", "split": RECIPE}
+    ).json()
+    folds = client.get(f"/releases/{published['id']}/assignment").json()
+
+    response = client.get(f"/releases/{published['id']}/split-report")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["recipe"] == {**RECIPE, "group_by": None}
+    assert body["assets"] == 3
+    for name in ("train", "val", "test"):
+        assert body[name]["assets"] == len(folds[name])
+        assert body[name]["annotations"] == {"sign": len(folds[name])}
+    assert body["train"]["requested"] == RECIPE["train"]
+    assert body["train"]["actual"] == len(folds["train"]) / 3
+    assert body["merged_by_content"] == body["bridged_labels"] == body["unlabelled_assets"] == 0
+    assert [warning["code"] for warning in body["warnings"]] == ["empty_fold"]
+    assert body["test"]["assets"] == 0
+
+
+def test_a_split_report_carries_its_warnings_as_code_and_message(
+    client: TestClient, dataset: str
+) -> None:
+    grouped = {"train": 0.8, "val": 0.1, "test": 0.1, "group_by": "group_label"}
+    published = client.post(
+        f"/datasets/{dataset}/releases", json={"tag": "v1", "split": grouped}
+    ).json()
+
+    body = client.get(f"/releases/{published['id']}/split-report").json()
+
+    codes = [warning["code"] for warning in body["warnings"]]
+    assert codes == ["empty_fold", "empty_fold", "no_group_labels"]
+    assert all(warning["message"] for warning in body["warnings"])
+    assert body["unlabelled_assets"] == 3
+
+
+def test_a_release_published_without_a_recipe_has_no_split_report(
+    client: TestClient, release: str
+) -> None:
+    response = client.get(f"/releases/{release}/split-report")
 
     assert response.status_code == 404
     assert response.json()["code"] == "NO_SPLIT_RECIPE"
