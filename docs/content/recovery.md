@@ -187,7 +187,7 @@ written file at a path inside the workspace that VisionSet reads or serves. What
 | An ingest that failed (its row reads `failed`) | The run's counters and report where it stopped. | Fix the cause, then resume it on its own row: `POST /ingest-jobs/{id}/resume`, or **Resume** in the browser. |
 | An export job | The previous zip and directory, untouched; `.tmp-` entries beside them. | Nothing after a restart, which re-queues it. Otherwise launch it again. The start-up sweep cleans the temporaries. |
 | An export into your own directory (CLI `--out`, MCP `dest`) | A partly written directory. | Delete it, or choose a fresh one, and export again. |
-| An upload | `uploads/.staging-<hex>` and `uploads/.parts-<hex>`. Nothing is registered over them. | Upload again. Remove the leftovers - see below. |
+| An upload | `uploads/.staging-<hex>` and `uploads/.parts-<hex>`. Nothing is registered over them. | Upload again. The next server start removes the leftovers once they are 24 hours old. |
 | Publishing a release, promoting a batch | Nothing: each is one transaction, rolled back. A publish may leave its manifest blob with no release naming it, which is harmless. | Repeat it. |
 | A migration on open | Nothing: the migration transaction rolled back and the workspace keeps its old generation. The pre-migration backup may be there. | Open again. Another backup is taken first. |
 | A pre-migration backup | A hidden staging directory under `backups/`; the workspace unmigrated. | Open again, and remove the staging directory. |
@@ -196,8 +196,8 @@ written file at a path inside the workspace that VisionSet reads or serves. What
 
 ## Leftovers nothing removes
 
-When a server starts it removes the blob and export temporaries a killed process left, once
-nothing has touched them for 24 hours, and it renames a lone retired export directory back
+When a server starts it removes the blob, export and upload temporaries a killed process left,
+once nothing has touched them for 24 hours, and it renames a lone retired export directory back
 ([persistence.md](persistence.md#temporary-files-a-killed-process-leaves-behind)). Nothing removes
 the entries below. Each is removed by its writer when that writer fails normally, so only a killed
 process leaves one, and none of them is ever read as data. Delete them by hand once you are sure
@@ -207,7 +207,6 @@ the writer is not running.
 | --- | --- | --- |
 | `.<name>.tmp-<32 hex>/` | beside a `workspace backup` or `workspace restore` destination | no backup or restore to that destination is running |
 | `.pre-migration-v<old>-to-v<new>-<time>-<suffix>.tmp-<32 hex>/` | `<workspace>/backups/` | nothing is opening the workspace |
-| `.staging-<32 hex>/`, `.parts-<32 hex>/` | `<workspace>/uploads/` | the server is stopped |
 | `visionset-upgrade-check-*/` | the system's temporary directory (`$TMPDIR`, usually `/tmp`) | nothing is opening a workspace |
 
 A hidden backup directory may even hold a manifest, if the kill came after it was written and

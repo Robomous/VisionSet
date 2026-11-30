@@ -467,18 +467,18 @@ A blob is written to a temp file in `blobs/` and renamed into place; an export i
 `exports/<release_id>/.tmp-*`. A process killed mid-write leaves those temporaries behind.
 `visionset server` removes them when it starts: only entries whose names are exactly what those
 writers create (`blobs/.put-*`, the older `blobs/tmp*`, and `.tmp-<format>-<token>`,
-`.tmp-<format>-<token>.zip` and `.tmp-<format>-<token>.old` under `exports/<release_id>/`), and
+`.tmp-<format>-<token>.zip` and `.tmp-<format>-<token>.old` under `exports/<release_id>/`, and an
+upload's `uploads/.staging-<32 hex>` and `uploads/.parts-<32 hex>`), and
 only when nothing inside has changed for 24 hours (the later of modification and change time,
 since renaming a directory moves only the second), so a writer that is alive right now never loses
 its file. If a kill between an export's two renames left the previous export only as
 `.tmp-<format>-<token>.old` and no `<format>/` directory exists, the sweep renames the newest one
-back instead of deleting it. Final blobs, `uploads/` and published exports are never candidates, and the CLI
+back instead of deleting it. Final blobs, staged uploads (`uploads/<digest>/`) and published exports are never candidates, and the CLI
 and MCP surfaces do not sweep: a read-only command writes nothing.
 
-Three other writers leave temporaries that **nothing sweeps**: a backup or restore builds in a
+Two other writers leave temporaries that **nothing sweeps**: a backup or restore builds in a
 hidden `.<name>.tmp-<32 hex>` sibling of its destination (including the pre-migration backup's
-under `backups/`), an upload is staged in `uploads/.staging-<32 hex>` and `uploads/.parts-<32 hex>`,
-and the upgrade rehearsal copies the database into `visionset-upgrade-check-*` in the system's
-temporary directory. Each is removed when its writer fails normally; only a killed process leaves
-one. [Recovering a workspace](recovery.md#leftovers-nothing-removes) says when they are safe to
+under `backups/`), and the upgrade rehearsal copies the database into `visionset-upgrade-check-*`
+in the system's temporary directory. Each is removed when its writer fails normally; only a killed
+process leaves one. [Recovering a workspace](recovery.md#leftovers-nothing-removes) says when they are safe to
 delete by hand.

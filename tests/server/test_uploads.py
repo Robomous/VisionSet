@@ -11,6 +11,7 @@ import ast
 import errno
 import hashlib
 import os
+import time
 from io import BytesIO
 from pathlib import Path
 from typing import Any
@@ -20,7 +21,16 @@ from fastapi import UploadFile
 
 import visionset.server as server_package
 from visionset.kernel import WorkspaceDiskFull, WorkspaceNotWritable
-from visionset.server.uploads import FALLBACK_NAME, UPLOADS_DIRNAME, safe_name, stage
+from visionset.kernel.services import WorkspaceService
+from visionset.server import dependencies
+from visionset.server.dependencies import DispatcherHandle, WorkspaceHandle
+from visionset.server.uploads import (
+    FALLBACK_NAME,
+    UPLOADS_DIRNAME,
+    safe_name,
+    stage,
+    sweep_uploads,
+)
 
 
 def part(name: str | None, content: bytes = b"bytes") -> UploadFile:
@@ -306,3 +316,77 @@ def test_a_refused_write_while_staging_is_a_not_writable_error(tmp_path: Path) -
             stage(tmp_path, [part("a.png")])
     finally:
         (tmp_path / UPLOADS_DIRNAME).chmod(0o700)
+
+
+# --- the sweep ---------------------------------------------------------------
+
+LATER = time.time() + 5 * 86400
+
+
+def _leftovers(root: Path) -> list[Path]:
+    uploads = root / UPLOADS_DIRNAME
+    made = [uploads / f".staging-{'a' * 32}", uploads / f".parts-{'b' * 32}"]
+    for directory in made:
+        directory.mkdir(parents=True)
+        (directory / "0").write_bytes(b"part")
+    return made
+
+
+def test_the_sweep_removes_a_killed_requests_staging_directories(tmp_path: Path) -> None:
+    leftovers = _leftovers(tmp_path)
+
+    assert sweep_uploads(tmp_path, now=LATER) == 2
+    assert not any(path.exists() for path in leftovers)
+
+
+def test_the_sweep_never_removes_a_staged_set(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    staged = stage(tmp_path, [part("a.png", b"kept")]).directory
+    uploads = tmp_path / UPLOADS_DIRNAME
+    foreign = [uploads / ".staging-old", uploads / "notes", uploads / f".staging-{'c' * 31}"]
+    for directory in foreign:
+        directory.mkdir()
+    (uploads / f".parts-{'d' * 32}").write_bytes(b"a file, not a directory")
+
+    assert sweep_uploads(tmp_path, now=LATER) == 0
+    assert not caplog.records
+    assert (staged / "a.png").read_bytes() == b"kept"
+    assert all(path.exists() for path in foreign)
+
+
+def test_the_sweep_waits_until_a_leftover_is_stale(tmp_path: Path) -> None:
+    leftovers = _leftovers(tmp_path)
+
+    assert sweep_uploads(tmp_path) == 0
+    assert all(path.exists() for path in leftovers)
+
+
+def test_a_fresh_part_inside_keeps_a_leftover(tmp_path: Path) -> None:
+    leftover = _leftovers(tmp_path)[0]
+    os.utime(leftover / "0", (LATER, LATER))
+
+    assert sweep_uploads(tmp_path, now=LATER) == 1
+    assert leftover.exists()
+
+
+def test_a_workspace_without_uploads_is_not_an_error(tmp_path: Path) -> None:
+    assert sweep_uploads(tmp_path, now=LATER) == 0
+
+
+def test_starting_the_dispatcher_sweeps_upload_leftovers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "ws"
+    WorkspaceService.init(root).close()
+    leftovers = _leftovers(root)
+    monkeypatch.setattr(dependencies, "sweep_uploads", lambda root: sweep_uploads(root, now=LATER))
+    handle = WorkspaceHandle(lambda: WorkspaceService.open(root))
+    dispatcher = DispatcherHandle(handle)
+
+    dispatcher.start()
+    try:
+        assert not any(path.exists() for path in leftovers)
+    finally:
+        dispatcher.stop()
+        handle.close()

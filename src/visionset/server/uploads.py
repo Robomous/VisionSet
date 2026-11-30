@@ -35,14 +35,19 @@ the kernel.
 **Staged uploads are never deleted**, which is the posture blobs already have
 (`BlobStore` has no ``delete``). A workspace's disk grows with what was offered
 to it, not only with what was kept; ``docs/content/api.md`` says so out loud rather than
-implying a cleanup nothing performs.
+implying a cleanup nothing performs. What `sweep_uploads` removes when a server
+starts is only the private ``.staging-``/``.parts-`` directories a killed request
+left, which no source is ever registered over.
 """
 
 from __future__ import annotations
 
 import hashlib
+import logging
 import os
+import re
 import shutil
+import time
 from collections.abc import Callable, Coroutine, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
@@ -58,6 +63,8 @@ from starlette.types import Message, Receive
 from visionset.kernel.adapters.storage_faults import storage_faults
 from visionset.kernel.errors import UploadTooLarge
 
+_logger: Final = logging.getLogger(__name__)
+
 #: Staging root, relative to the workspace directory. Server-owned: the kernel
 #: neither writes nor reads it, and `WorkspaceService.open` simply tolerates it
 #: the way it tolerates anything else beside the database and ``blobs/``.
@@ -72,6 +79,11 @@ MAX_PART_BYTES: Final = 4 * 1024**3
 MAX_REQUEST_BYTES: Final = 16 * 1024**3
 
 _CHUNK: Final = 1024 * 1024
+
+#: How long a staging leftover must sit untouched before `sweep_uploads` removes it.
+STALE_AFTER_S: Final = 24 * 60 * 60
+
+_PRIVATE: Final = re.compile(r"\.(?:staging|parts)-[0-9a-f]{32}")
 
 
 class CappedUploadRoute(APIRoute):
@@ -210,6 +222,47 @@ def stage(root: Path, uploads: Sequence[UploadFile]) -> StagedUpload:
         raise
 
     return StagedUpload(directory=target, names=tuple(name for name, _ in staged))
+
+
+def sweep_uploads(
+    workspace_root: Path, *, older_than_s: float = STALE_AFTER_S, now: float | None = None
+) -> int:
+    """Remove the staging directories a killed request left; return how many went.
+
+    Only direct children of ``uploads/`` named exactly as `stage` names its
+    private directories, and only once nothing inside has changed for
+    ``older_than_s``, so a request staging right now never loses its parts. A
+    staged set, which a source may be registered over, is never a candidate.
+    """
+    uploads_root = workspace_root / UPLOADS_DIRNAME
+    if not uploads_root.is_dir():
+        return 0
+    cutoff = (time.time() if now is None else now) - older_than_s
+    removed = 0
+    for entry in uploads_root.iterdir():
+        if not _PRIVATE.fullmatch(entry.name) or entry.is_symlink() or not entry.is_dir():
+            continue
+        try:
+            if _newest_change(entry) >= cutoff:
+                continue
+            shutil.rmtree(entry)
+            removed += 1
+        except FileNotFoundError:
+            continue
+        except OSError:
+            _logger.warning("could not remove the upload leftover %s", entry.name, exc_info=True)
+    if removed:
+        _logger.info("removed %d upload staging leftover(s) of an interrupted request", removed)
+    return removed
+
+
+def _newest_change(entry: Path) -> float:
+    """The latest modification or change time of ``entry`` or anything inside it."""
+    newest = 0.0
+    for path in (entry, *entry.rglob("*")):
+        info = path.lstat()
+        newest = max(newest, info.st_mtime, info.st_ctime)
+    return newest
 
 
 def _faults() -> AbstractContextManager[None]:

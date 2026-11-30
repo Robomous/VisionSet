@@ -88,6 +88,11 @@ nothing was being distributed. This is the first version that is.
   but kept every box until the import returned, with no cap, so memory grew with the file. Both files are now
   counted as they are read and refused with `IMPORT_SOURCE_UNREADABLE` once they pass the cap, which also bounds a
   line with no end. Imports under the caps are unchanged. Part of #1335.
+- **A server start removes the staging directories a killed upload left.** `uploads/.staging-<hex>` and
+  `uploads/.parts-<hex>` were left for good when a request died mid-upload. They are now removed when a server
+  starts, beside the blob and export temporaries, once nothing inside has changed for 24 hours. Staged sets under
+  `uploads/<digest>/` are still never deleted, as [workspaces.md](docs/content/workspaces.md) decides; that stays in
+  the security page's known limits. Part of #1335.
 - **An oversized upload is refused with 413 `UPLOAD_TOO_LARGE`, chunked or not.** A body sent without a
   `Content-Length` was spooled in full before any cap applied, so only a reverse proxy bounded it. The two
   source-upload routes now count the body as it arrives and refuse it once it passes 16 GiB, leaving nothing under

@@ -283,7 +283,7 @@ with an owner; S3 findings are tracked.
 | The recorded model digest is taken, at download time, from the hub that serves the file | S3 | maintainers, [#1320](https://github.com/Robomous/VisionSet/issues/1320) |
 | No CI vulnerability, license or secret scanning | S3 | maintainers, [#1333](https://github.com/Robomous/VisionSet/issues/1333) |
 | Time-of-check to time-of-use gaps remain: a path is resolved and then opened, so a link swapped in between by a local writer is not caught | S3 | maintainers, [#1335](https://github.com/Robomous/VisionSet/issues/1335) |
-| Uploaded files under `uploads/` are never deleted | S3 | maintainers, [#1335](https://github.com/Robomous/VisionSet/issues/1335) |
+| Staged uploads under `uploads/<digest>/` are never deleted, by the decision in [workspaces.md](workspaces.md); only the `.staging-` and `.parts-` directories a killed request leaves are removed, at the next server start once 24 hours old | S3 | maintainers, [#1320](https://github.com/Robomous/VisionSet/issues/1320) |
 | `VISIONSET_UI_SESSION=always` and non-loopback binds rely on the operator's front door | S3 | operator |
 
 ## Reproducing the checks
