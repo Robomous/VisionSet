@@ -1472,7 +1472,7 @@ same paths with the same codes:
   nor walk them when counting. Paths are compared by file identity, so a different spelling of
   the same directory on a case-insensitive file system is refused too. Only the REST surface's
   export job, passing `owned_by_workspace`, writes inside the workspace - under its own
-  `exports/`, which it clears first;
+  `exports/`, which it builds in a temp sibling and swaps in;
 - a **file**, or a directory that cannot be created or read, is `EXPORT_DESTINATION_REFUSED`
   naming the operating system's reason;
 - a directory that **already holds files** is `EXPORT_DESTINATION_NOT_EMPTY` unless the caller
@@ -1644,9 +1644,14 @@ The consent check therefore happens twice - once here as the answer, once in the
 guarantee - which is the same bargain a uniqueness pre-check and its unique index already strike.
 
 The output is built in `<workspace>/exports/<release_id>/<format>/`, a server-owned directory
-like `uploads/`, and the handler clears it before each run so the archive describes *this* export
-and not the last one. The archive is a sibling of that directory rather than a file inside it, so
-a re-export cannot sweep the previous one into the new one.
+like `uploads/`, and the handler replaces it on each run so the archive describes *this* export and not the last
+one. Each run builds into a `.tmp-` sibling, swaps the directory in and renames the zip into place
+last, so the zip a job names is always whole and a failed run leaves the previous export. Two
+concurrent runs of one release and format need no lock, but if they differ in target or recipe
+the directory and the zip may come from different runs, each whole. A kill between the
+directory's two renames leaves no directory at the final path, and `.tmp-` leftovers are not swept.
+The archive is a sibling of that directory
+rather than a file inside it, so a re-export cannot sweep the previous one into the new one.
 
 **Nothing expires it, and that is the policy rather than a gap.** An export stays in
 `<workspace>/exports/` until somebody deletes it: there is no TTL, no size cap, no sweeper, and

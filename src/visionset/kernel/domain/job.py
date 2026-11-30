@@ -163,11 +163,11 @@ class BackgroundJobSpec(BaseModel):
     which is the enum's job done somewhere it can also carry the handler.
 
     ``idempotent`` is the whole retry policy, and it is one boolean because the
-    only decision anybody has to make is whether running the work twice is safe.
-    An ingest is: registration is idempotent on ``(kind, path, extraction_fps)``
-    and content addressing makes a re-run create nothing. An export is too — it
-    clears its destination first. Anything that is not says so and is never
-    retried automatically.
+    only decision anybody has to make is whether the orphan sweep may run the work
+    again. An export is: it builds into a temp directory and swaps it in. An ingest
+    is not, though ingesting a source twice creates nothing: a crashed run stays at
+    ``running`` as evidence and a re-queued ``resume`` would only be refused.
+    Anything that is not idempotent says so and is never retried automatically.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")

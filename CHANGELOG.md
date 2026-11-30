@@ -789,6 +789,14 @@ nothing was being distributed. This is the first version that is.
   `LOSSY_EXPORT_NOT_CONSENTED`. The report now carries `consent_required` (`format_is_lossy or not compatible`),
   the one field the export's gate reads, on the SDK, REST, CLI and MCP. `compatible` keeps meaning the release
   verdict and `format_is_lossy` stays; a test holds the check to the gate for every installed format.
+- **An export is published whole or not at all, and a crashed ingest no longer queues a failing retry.** The export
+  job built into `exports/<release>/<format>/` and wrote the zip in place, so a crash left a truncated archive at the
+  path the job result named and two exports of one release and format overwrote each other. It now builds into a
+  `.tmp-` sibling, swaps the directory in and renames the zip into place last: the zip a job names is always whole,
+  and a failed run leaves the previous export. Concurrent runs each leave a whole zip. A `.tmp-` directory left by a
+  killed process is never served. Separately, the orphan sweep re-queued `ingest.resume`, which `resume` refuses for
+  a run stuck at `running`; that job is no longer idempotent, so a crash leaves one failed job and the run at
+  `running` as evidence, and the remedy stays ingesting the source again.
 - **`visionset mcp` no longer imports from the working directory.** Its child ran as `python -m`, which puts the
   current directory first on the import path, so a project containing `mcp/` or `visionset/` ran its own code in the
   server. The child now runs with `-P`.

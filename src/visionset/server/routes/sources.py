@@ -32,6 +32,7 @@ from uuid import UUID
 
 from fastapi import File, Form, Response, UploadFile, status
 
+from visionset.jobs.ingest import HANDLER as ingest_handler
 from visionset.jobs.ingest import JOB_TYPE as ingest_job_type
 from visionset.jobs.ingest import payload_for as ingest_payload_for
 from visionset.kernel.domain import BackgroundJobSpec, ScanFrame
@@ -282,7 +283,7 @@ def start_ingest(
         BackgroundJobSpec(
             type=ingest_job_type,
             payload=ingest_payload_for(job.id),
-            idempotent=True,
+            idempotent=ingest_handler.idempotent,
         )
     )
     runner.wake()

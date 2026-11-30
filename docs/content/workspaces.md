@@ -32,9 +32,18 @@ is the archive `GET /background-jobs/{job_id}/artifact` streams back. The kernel
 the location: `ReleaseService.export` writes into whatever directory it is handed, and this one
 is chosen by the export *handler* (`visionset/jobs/export.py`) - since #328 an export runs in a
 worker rather than in the request, and the handler is the caller that has to turn the result
-into something a later request can serve. It clears the directory before each run, which it can
-do safely precisely because it built the path out of the workspace root, a release id and a
-format name.
+into something a later request can serve. It never writes at those paths: the output is built in
+`exports/<release_id>/.tmp-<format>-<token>/` and a zip beside it. The directory is swapped in
+first, the old one kept aside until the new one is in place, and the zip is renamed into place
+last as the commit point. The zip - what the download serves and the job result names - is
+therefore always a whole archive, and a failed run leaves the previous zip and directory.
+Concurrent exports of one release and format use different temp names and need no lock; the last
+rename wins, and when they differ in target or recipe the directory and the zip may come from
+different runs, each whole. A process killed between the directory's two renames leaves no
+directory at the final path, the old one surviving as `.tmp-<format>-<token>.old`; any kill
+leaves `.tmp-` entries that nothing lists or serves and that are not swept automatically.
+Replacing the directory is safe precisely because the path is built out of the workspace root,
+a release id and a format name.
 
 The kernel neither writes nor reads either, `open` simply tolerates them the way it tolerates
 anything else beside the database and `blobs/`, and the CLI and MCP surfaces create neither -
