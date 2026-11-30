@@ -305,7 +305,9 @@ vertex is refused at once rather than walked for half a minute.
 
 **The limits are sized for one scan.** Ten million points is several sweeps of a 128-beam lidar,
 and keeps the decoded coordinates - three doubles a point at most, three floats for a scan that
-stores them so - under a quarter of a gigabyte. The
+stores them so - under a quarter of a gigabyte. That bounds the
+coordinates, not a viewer sample: measured on one machine, a sample of a 10,000,000-point scan peaked at
+about 429 MiB ([performance.md](performance.md#large-scans)). The
 limits are checked against the header before anything is decoded, and an LZF stream may be no
 larger than LZF can make from the data the header declares. Whatever else a hostile file
 provokes while it is parsed is refused as `CORRUPT_MEDIA` against that one file: an ingest run
@@ -395,7 +397,11 @@ On the [recorded baseline](performance.md#the-recorded-baseline), ingest decoded
 thumbnailed a 640x480 JPEG in about 13 ms, flat from 500 to 5,000 images (65 s for 5,000), and
 stored about 1.1 times the source bytes. A 120,000-point binary PCD scan cost about 79 ms to
 ingest, and a cold `points()` sample of it at the default budget about 13 ms (0.3 ms once
-cached). The limits above are refusals. Those timings are measurements on one machine, and
+cached). At the other end, [a single scan at the 10,000,000-point cap](performance.md#large-scans)
+took about 2.8 s to ingest and 1.3 s for a cold default sample, and a viewer sample of it peaked at
+about 429 MiB of resident memory, above the quarter of a gigabyte the cap's note describes for the
+coordinates alone. The limits above are refusals; an over-limit header is refused in under a
+millisecond before any point is read. Those timings are measurements on one machine, and
 [performance.md](performance.md#not-tested) lists the sizes and shapes nobody has measured.
 
 ## Video moved to the browser

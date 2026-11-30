@@ -2,7 +2,8 @@
 
 This page records what VisionSet's SDK services cost on datasets of a known size, on one
 named machine, and the thresholds derived from those measurements. Every number here was
-measured by `scripts/bench_baseline.py`. Nothing on this page claims anything about a size that
+measured by `scripts/bench_baseline.py`, and the [large-scan](#large-scans) numbers by
+`scripts/bench_point_clouds.py`. Nothing on this page claims anything about a size that
 was not run: the [supported envelope](#the-supported-envelope) is the largest of each kind that
 was measured, and anything bigger is [not tested](#not-tested).
 
@@ -13,6 +14,7 @@ was measured, and anything bigger is [not tested](#not-tested).
 | Image collection | **5,000 images**, 594 MB | 640x480 JPEG (q85, about 119 KB each), 3 boxes per image (15,000 labels), imported as COCO and ingested as a plain directory |
 | Long sequence | **3,000 frames**, 276 MB | One MOTChallenge sequence, 640x360 JPEG, 12 tracks present in every frame (36,000 tracked boxes) |
 | Point-cloud scan set | **60 scans**, 115 MB | Binary PCD, `x y z intensity` float32, 120,000 points per scan |
+| Single large scan | **10,000,000 points**, 160 MB | The same PCD layout, one scan at a time ([Large scans](#large-scans)) |
 | Pre-processing | **12,000 images written** from 5,000 sources, 7,000 of them variants | `letterbox` 640x640, `hflip`, `brightness_contrast`, 2 variants per train asset |
 
 The thresholds below apply to those sizes on that hardware. They are not a guarantee for a
@@ -182,6 +184,96 @@ exported bytes, because the directory and its zip exist at the same time. The re
 peaked at 4.1 GiB for a 594 MB release: base images are upscaled to 640x640, the train fold
 gains two variants each, and the zip doubles that.
 
+## Large scans
+
+The recorded baseline above is 60 scans of 120,000 points. `scripts/bench_point_clouds.py`
+measures the other end: one scan at a time, up to the 10,000,000-point cap, through the real
+reader (`StdlibPointCloudProcessor`) and `IngestService`. Every repeat of every operation runs in
+a fresh child process, so a peak RSS is that one run's own and an earlier repeat's leftovers are
+not in it. It is **peak RSS above the process's RSS when the operation started**, read from the
+kernel's high-water mark, so interpreter and import cost are not in it. The table gives the median
+time over the repeats and the **largest** peak over them.
+
+**Host.** 12th Gen Intel(R) Core(TM) i7-12700K, 20 logical CPUs, 61.3 GiB RAM, Linux
+7.0.0-44-generic, Python 3.13.12, numpy not installed (the reader is stdlib), commit `ebda715e`
+with the benchmark script itself uncommitted (the report records the tree as dirty). Scans and
+workspaces were on btrfs. One run, three repeats per operation; p50 is the median of the three.
+
+| Scan | File MiB | Operation | p50 s | max s | Peak RSS MiB | Result |
+| --- | ---: | --- | ---: | ---: | ---: | --- |
+| 1,000,000 points | 15.3 | ingest | 0.478 | 0.499 | 24.3 | created 1, failed 0 |
+| 1,000,000 points | 15.3 | probe | 0.076 | 0.076 | 20.2 | 1000000 |
+| 1,000,000 points | 15.3 | thumbnail | 0.223 | 0.224 | 20.2 | 38,613 B JPEG |
+| 1,000,000 points | 15.3 | sample-default | 0.139 | 0.139 | 42.3 | 7.6 MiB encoded, cold; cached p50 1.13 ms |
+| 1,000,000 points | 15.3 | sample-min | 0.122 | 0.123 | 42.4 | 0.0 MiB encoded, cold |
+| 1,000,000 points | 15.3 | sample-max | 0.126 | 0.127 | 42.1 | 15.3 MiB encoded, cold |
+| 5,000,000 points | 76.3 | ingest | 1.528 | 1.562 | 88.8 | created 1, failed 0 |
+| 5,000,000 points | 76.3 | probe | 0.374 | 0.388 | 85.0 | 5000000 |
+| 5,000,000 points | 76.3 | thumbnail | 1.089 | 1.099 | 84.9 | 38,632 B JPEG |
+| 5,000,000 points | 76.3 | sample-default | 0.674 | 0.674 | 228.8 | 7.6 MiB encoded, cold; cached p50 1.25 ms |
+| 5,000,000 points | 76.3 | sample-min | 0.951 | 1.081 | 228.9 | 0.0 MiB encoded, cold |
+| 5,000,000 points | 76.3 | sample-max | 0.703 | 0.803 | 229.0 | 25.4 MiB encoded, cold |
+| 10,000,000 points | 152.6 | ingest | 2.773 | 2.873 | 165.4 | created 1, failed 0 |
+| 10,000,000 points | 152.6 | probe | 0.768 | 0.786 | 161.3 | 10000000 |
+| 10,000,000 points | 152.6 | thumbnail | 2.025 | 2.082 | 161.2 | 38,610 B JPEG |
+| 10,000,000 points | 152.6 | sample-default | 1.290 | 1.293 | 428.8 | 7.6 MiB encoded, cold; cached p50 0.73 ms |
+| 10,000,000 points | 152.6 | sample-min | 1.261 | 1.373 | 428.6 | 0.0 MiB encoded, cold |
+| 10,000,000 points | 152.6 | sample-max | 1.350 | 1.369 | 428.3 | 30.5 MiB encoded, cold |
+| refused: 10,000,001 points | 0.0 | ingest | 0.152 | 0.155 | 4.6 | created 0, failed 1: 10000001 points is over the 10000000 a scan may hold |
+| refused: 10,000,001 points | 0.0 | probe | 0.000 | 0.000 | 0.0 | UnsupportedMedia: refuse-over-points.pcd: 10000001 points is over the 10000000 a scan may hold |
+| refused: over 512 MiB | 0.0 | ingest | 0.154 | 0.157 | 4.5 | created 0, failed 1: 536870976 bytes of point data is over the limit |
+| refused: over 512 MiB | 0.0 | probe | 0.000 | 0.000 | 0.0 | UnsupportedMedia: refuse-over-bytes.pcd: 536870976 bytes of point data is over the limit |
+
+The scans are binary PCD, `x y z intensity` float32, deterministic: a 250,000-point block from a
+seeded generator, repeated with its first x overwritten with the block index, so the content is not
+independent random noise. Every sample row is cold (the point-sample cache is cleared before
+each repeat); `sample-default` also reports five cached repeats. Reads go through the OS page
+cache, so "cold" means only that cache is cleared: the first read of a scan on a freshly booted
+machine would also read the disk, and the script warns when the work directory is on `tmpfs`.
+`ingest` includes creating the workspace, so on the refusal rows its 4.5 MiB and 0.15 s are that
+setup, not a decode. Each refusal row records which limit fired, and the script stops if it is
+not the one the scan was written to exceed.
+
+```sh
+uv run python scripts/bench_point_clouds.py
+```
+
+The whole run took 80 s here. `--sizes`, `--repeats` and `--workdir` change what it measures;
+it is not run in CI. Timings vary between runs: a rerun under other load took about twice as
+long for some probes, so read the table as one run on one machine, not a constant.
+
+What the numbers say:
+
+- **Time grows linearly with points.** A cold default sample is about 0.14 s at 1M, 0.67 s at 5M
+  and 1.3 s at the 10M cap; a thumbnail is about 2 s at the cap. A sample takes the same time at
+  the minimum budget (1,000) and the maximum (2,000,000): the cost is decoding the scan, not
+  thinning it. A cached default sample takes about 1 ms at every size (0.73 ms at the cap).
+- **Peak memory is about the size of the decoded columns, until a sample is taken.** Ingest,
+  probe and thumbnail peaked at 161 to 165 MiB for the 10M scan, close to the 153 MiB file.
+  A viewer sample peaked at **429 MiB** there, about 2.8 times the file. The sample path decodes
+  the whole scan into its full-resolution sample and thins from that.
+- **The memory cost of a 10M scan is therefore above the "quarter of a gigabyte" the cap was
+  chosen to keep decoded coordinates under** ([media.md](media.md#point-cloud-scans)): that figure
+  describes the coordinates alone, and a sample request needed almost twice it (429 MiB against 238 MiB). The cache may
+  decode two scans at once (`DEFAULT_CONCURRENT_DECODES`), so two sample requests on two different
+  10M scans could need roughly twice 429 MiB. That is arithmetic from one measurement, not a
+  measured concurrent run.
+- **At 10M points the full sample is not cached.** It is 160,000,000 bytes (16 bytes a point, about 153 MiB) against a 128 MiB cache
+  bound, so only the thinned sample is kept (the cache held 7.6 MiB after the default budget) and
+  every budget not yet asked for decodes the scan again, 1.3 s at the cap. At 5M the full sample
+  fits and the cache held 84 MiB after the default budget.
+- **The refusals are cheap.** A header declaring 10,000,001 points, and one declaring 512 MiB and
+  one point of point data, are refused as `UnsupportedMedia` in about 0.05 to 0.13 ms with no
+  measurable memory, before any point is read, each naming its own limit. Both files are a header plus 4 KiB; a reader that
+  decoded first would have raised `CorruptMedia` on the short body. The byte cap was measured as
+  a refusal only: no scan of 512 MiB of point data was decoded, and with `x y z intensity` rows
+  the 10,000,000-point cap is reached at 153 MiB, long before it.
+
+What this does not show: a browser drawing a large scan (the viewer's frame rate and GPU memory
+are not measured here); more than one request at a time; a GPU; a scan whose rows carry colour or
+many padded fields; PLY or `binary_compressed` input; a spinning disk or a slower machine; and the
+REST transport carrying the 30 MiB maximum-budget response.
+
 ## Findings
 
 None of these blocks the envelope above. Each is recorded with its numbers so it is not lost.
@@ -328,16 +420,17 @@ together through a real browser against a large workspace.
 
 ## Not tested
 
-- More than 5,000 images, 3,000 sequence frames, 60 scans or 120,000 points per scan.
+- More than 5,000 images, 3,000 sequence frames or 60 scans. A single scan is measured up to the
+  10,000,000-point cap ([Large scans](#large-scans)); a scan set of more than 120,000 points per scan is not.
 - Images larger than 640x480, or byte sizes other than about 119 KB per image.
 - Formats other than COCO and MOT in, and `ultralytics` and `mot` out.
 - Polygons, masks, keypoints and 3D labels at scale. Every generated label is a box.
 - Video imports (`VideoImportService`), thumbnail backfill, pre-labeling and inference.
-- Concurrency: more than one writer, `VISIONSET_JOB_WORKERS` above 1, requests while a job runs.
+- Concurrency: more than one writer, concurrent point-sample decodes, `VISIONSET_JOB_WORKERS` above 1, requests while a job runs.
 - The REST, CLI and MCP surfaces themselves: serialization and transport add cost that is not
   measured here.
 - Spinning disks, network filesystems, macOS, Windows, and Python versions other than 3.13.
-- A browser session against a large workspace.
+- A browser session against a large workspace, or one drawing a scan of millions of points.
 - Free-disk exhaustion, and memory pressure.
 
 ## Running it
@@ -355,6 +448,9 @@ uv run python scripts/bench_baseline.py --profile baseline --only images --image
 
 # compare with an earlier report; exits 1 past 3x
 uv run python scripts/bench_baseline.py --profile baseline --compare old/report.json
+
+# one scan at a time up to the 10,000,000-point cap, about 80 s (see Large scans)
+uv run python scripts/bench_point_clouds.py --workdir workspace-data/bench-scans
 ```
 
 The report is written as `report.json` and `report.md` in the work directory, or wherever

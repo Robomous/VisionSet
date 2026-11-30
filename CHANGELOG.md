@@ -42,6 +42,7 @@ nothing was being distributed. This is the first version that is.
   service tests cover duplicate chains across three groups, repeated frames, clips under one label, a property check
   over random data, fresh-workspace re-ingest, repeated publishes and an earlier manifest staying byte-identical.
   Part of #1315.
+- **Large-scan memory and latency are measured, not assumed.** `scripts/bench_point_clouds.py` generates binary PCD scans of 1M, 5M and the 10,000,000-point cap plus two over-limit headers, and times ingest, probe, thumbnail and viewer samples at the minimum, default and maximum budgets, with each repeat's peak RSS from its own process. At the cap a cold default sample took 1.3 s and peaked at 429 MiB, above the 250 MB the cap's note describes for the decoded coordinates; over-limit headers are refused in about a tenth of a millisecond before any decode. The numbers, host and what they do not cover are in `docs/content/performance.md#large-scans`; `tests/scripts/test_bench_point_clouds.py` guards the harness. Part of #1316.
 - **The `kitti` export is now read back by a reader written from the KITTI devkit's published conventions.**
   `tests/formats/test_kitti_independent_reader.py` parses the exported `velodyne`, `label_2` and `calib` files with
   `struct` alone, imports nothing from `visionset.formats.kitti`, and holds hand-computed camera-frame `location`,
