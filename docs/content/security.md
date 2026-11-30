@@ -278,7 +278,59 @@ Hugging Face above.
   ([CONTRIBUTING.md](../../CONTRIBUTING.md#adding-a-dependency-the-three-day-cool-down)).
 - **Wheel contents.** `tests/packaging/test_wheel.py` fails if the wheel carries `.git/`, `.env`,
   key material (`.pem`, `.key`, `.p12`, `.pfx`), workspace data, tests or source maps.
-- **Not yet in place.** There is no automated vulnerability, license or secret scanning in CI.
+- **Scans.** `.github/workflows/security-scans.yml` runs on every pull request, on pushes to `main`,
+  weekly, on a published release and on demand:
+  - `pip-audit` over the locked Python set (the wheel's dependencies and every optional extra), with
+    environment markers removed so a package pinned only for another Python or platform is still
+    audited, and a check that every pin was audited rather than skipped;
+  - `pnpm audit --prod` once over the whole pnpm workspace: the three published packages, the app the
+    wheel bundles, and `@visionset/browser-inference`;
+  - a licence check of the Python set and of each of those five packages' production dependencies
+    against the allow-list in `security/licences.toml` (`scripts/licence_audit.py`);
+  - `gitleaks` over every commit on every ref the checkout fetches, from a release binary pinned by
+    version and SHA-256, using only the default rules;
+  - CycloneDX SBOMs for the wheel's locked Python set and for each of the five npm packages,
+    checked to be CycloneDX with components, uploaded as a workflow artifact and attached to a
+    published release.
+- **Exceptions.** A finding is excused only by an entry in `security/exceptions.toml`, which needs an
+  id in the scan's own format, a scope, an owner, a reason and an expiry no more than a year out; a
+  licence id that is a glob must match a locked package. A lapsed or incomplete entry fails the scan
+  (`scripts/security_exceptions.py`). For secrets, the scan fails if a `.gitleaksignore` or
+  `.gitleaks.toml` is present and ignores `gitleaks:allow` comments, so no other way of excusing one
+  exists.
+- **Not a merge blocker yet.** The scans report on every pull request, but until the repository's
+  ruleset lists them as required checks they do not stop a merge. Making them required is a
+  repository setting, separate from this workflow.
+- **Related checks.** `ci.yml` runs `actions/dependency-review-action` on pull-request diffs.
+  GitHub's vulnerability alerts are enabled for the repository and also cover actions referenced by
+  tag. The scans here are in addition to both.
+- **Updating the scan tools.** `pip-audit`, `cyclonedx-bom` and `gitleaks` are pinned in the
+  workflow's `env:` block, and Dependabot does not see those lines. To move one, choose a release at
+  least as old as the cool-down (`bash scripts/cooldown.sh --days`), change the version (and, for
+  gitleaks, the SHA-256 from that release's `gitleaks_<version>_checksums.txt`) and run the commands
+  below before merging. The cool-down cut-off for the tools' own dependencies is
+  `bash scripts/cooldown.sh --cutoff`, so it follows the one rule.
+
+These scans are reproducible evidence that, on the day they ran, the named tools found nothing
+unexcused in the named inputs. They are not an external certification, an audit by a third party or
+a guarantee that no vulnerable, mislicensed or leaked thing exists. What they do not cover:
+
+- **Advisory freshness.** `pip-audit` and `pnpm audit` read their advisory databases at run time. A
+  vulnerability disclosed after a run is not known to it; the weekly run narrows that gap and does
+  not close it.
+- **Scope.** Development-only dependencies, the documentation site, container images and the
+  versions of GitHub Actions themselves are not scanned by these jobs.
+- **Reachability.** An advisory is reported whether or not VisionSet calls the affected code.
+- **Licences are self-declared.** They come from PyPI and package metadata, not from reading the
+  licence texts; a package that declares nothing fails unless excepted, and one that declares wrongly
+  passes. Compatibility of a licence with VisionSet's own is not assessed. Nine Python packages that
+  declare only the generic classifier "BSD License" are excused one by one, each against the upstream
+  licence file or GitHub's licence API.
+- **History scan limits.** `gitleaks` matches known token shapes and entropy heuristics, so it can
+  miss a secret in an unfamiliar format and flags some harmless strings. It reads this repository's
+  fetched commits only: not forks, issues, pull-request text, CI logs or artifacts.
+- **SBOMs** list what the lockfiles resolve. They describe the dependency set, not the built wheel's
+  or tarballs' bytes, and carry the same self-declared licence data.
 
 ## Severity triage
 
@@ -299,7 +351,7 @@ with an owner; S3 findings are tracked.
 | `POST /video-imports/{id}/frames` has no byte cap on its body, chunked or declared: Starlette spools the whole request before each frame's size is checked, so only a reverse proxy bounds it | S3 | maintainers, reverse proxy, [#1320](https://github.com/Robomous/VisionSet/issues/1320) |
 | The plugin launcher's `pip install` pins `visionset` only: dependencies are unpinned and no hashes are required | S3 | maintainers, [#1334](https://github.com/Robomous/VisionSet/issues/1334), with [#1266](https://github.com/Robomous/VisionSet/issues/1266) |
 | The recorded model digest is taken, at download time, from the hub that serves the file | S3 | maintainers, [#1320](https://github.com/Robomous/VisionSet/issues/1320) |
-| No CI vulnerability, license or secret scanning | S3 | maintainers, [#1333](https://github.com/Robomous/VisionSet/issues/1333) |
+| Twelve licence exceptions and four reviewed secret-scan false positives are carried in `security/exceptions.toml`, each with an expiry: the NVIDIA CUDA libraries the optional `local-inference` extra pulls in on Linux are proprietary, `fsspec` declares no licence and nine packages declare only the generic "BSD License" classifier | S3 | maintainers, [#1333](https://github.com/Robomous/VisionSet/issues/1333) |
 | Time-of-check to time-of-use gaps remain: a format reader resolves a path and checks it against the source, and the reader or the import later opens it by name, so a link swapped in between by a local writer to the source directory is not caught. Closing it needs descriptor-based opens through every reader, the importer contract and the media copy, plus a per-platform check of what the descriptor names, so it is not done | S3 | maintainers, [#1320](https://github.com/Robomous/VisionSet/issues/1320) |
 | A source directory that changes during an import or ingest is read as it is at each moment: a file added, removed or replaced mid-run is seen or missed, and nothing takes a snapshot first. Each file is still checked against the source when it is reached | S3 | maintainers, [#1320](https://github.com/Robomous/VisionSet/issues/1320) |
 | Staged uploads under `uploads/<digest>/` are never deleted, by the decision in [workspaces.md](workspaces.md); only the `.staging-` and `.parts-` directories a killed request leaves are removed, at the next server start once 24 hours old | S3 | maintainers, [#1320](https://github.com/Robomous/VisionSet/issues/1320) |
@@ -314,7 +366,37 @@ uv run pytest tests/inference/test_integrity.py tests/formats/test_open_images.p
 uv run pytest tests/inference/test_http_provider.py tests/kernel/test_inference_connections.py -q
 uv run pytest tests/packaging/test_wheel.py -q   # needs a built wheel, see CONTRIBUTING.md
 uv run pytest tests/architecture -q
+uv run pytest tests/scripts/test_security_exceptions.py tests/scripts/test_licence_audit.py -q
 ```
+
+The scans, from the repository root (uv 0.12.3, the Node in `.nvmrc`, pnpm from `packageManager`):
+
+```text
+python3 -m scripts.security_exceptions check
+
+uv export --locked --no-emit-project --no-dev --all-extras --no-header -o requirements.txt
+uv export --locked --no-emit-project --no-dev --all-extras --no-hashes --no-header -o requirements-nohash.txt
+python3 -m scripts.scan_reports unmark requirements.txt audit
+for layer in audit/layer-*.txt; do
+  uvx --exclude-newer "$(bash scripts/cooldown.sh --cutoff)" pip-audit==2.10.1 \
+    --requirement "$layer" --require-hashes --disable-pip -f json -o "${layer%.txt}.json"
+done
+python3 -m scripts.scan_reports pip-audit-report audit
+python3 -m scripts.licence_audit python requirements-nohash.txt
+
+pnpm install --frozen-lockfile
+pnpm audit --prod
+python3 -m scripts.licence_audit npm
+
+python3 -m scripts.security_exceptions ignore secret > gitleaks.ignore
+gitleaks git --redact --config security/gitleaks.toml --ignore-gitleaks-allow \
+  --gitleaks-ignore-path gitleaks.ignore .   # gitleaks 8.30.1
+```
+
+`gitleaks` is the release binary from `github.com/gitleaks/gitleaks/releases`; the workflow checks
+its tarball against the SHA-256 recorded in `security-scans.yml`. The SBOM commands are in the
+workflow's `sbom` job. Add `--ignore-vuln <id>` or `--ignore <GHSA>` only for an id that has a non-expired
+entry in `security/exceptions.toml`.
 
 `tests/security/` holds the session-origin, input-limit and credential-redirect tests. This is a
 self-review: it shows these controls behave as described, not that no other flaw exists.
