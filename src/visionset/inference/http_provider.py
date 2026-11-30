@@ -168,11 +168,19 @@ def _shown(url: str) -> str:
         return "(unparseable URL)"
 
 
+def _origin(url: str) -> tuple[str, str, int | None]:
+    parts = urlsplit(url)
+    default = {"http": 80, "https": 443}.get(parts.scheme)
+    return parts.scheme, (parts.hostname or "").lower(), parts.port or default
+
+
 class _NoForeignRedirects(urllib_request.HTTPRedirectHandler):
-    """Refuses a redirect that leaves http(s).
+    """Refuses a redirect that leaves http(s), or that would carry a credential
+    to another origin.
 
     The default handler follows one anywhere, including ``ftp://``, which is
-    not a scheme this driver ever promised to open. A refused redirect
+    not a scheme this driver ever promised to open, and it copies the
+    ``Authorization`` header to wherever it lands. A refused redirect
     surfaces as the 3xx status, through the ``HTTPError`` arm below.
     """
 
@@ -186,6 +194,8 @@ class _NoForeignRedirects(urllib_request.HTTPRedirectHandler):
         newurl: str,
     ) -> urllib_request.Request | None:
         if not newurl.startswith(("http://", "https://")):
+            return None
+        if req.has_header("Authorization") and _origin(req.full_url) != _origin(newurl):
             return None
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
