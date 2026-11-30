@@ -941,6 +941,7 @@ def split_report(value: SplitReport) -> shapes.SplitReport:
         return {
             "assets": one.assets,
             "units": one.units,
+            "groups": one.groups,
             "annotations": dict(one.annotations),
             "requested": one.requested,
             "actual": one.actual,

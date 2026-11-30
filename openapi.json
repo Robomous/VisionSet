@@ -8638,6 +8638,10 @@
             "title": "Assets",
             "type": "integer"
           },
+          "groups": {
+            "title": "Groups",
+            "type": "integer"
+          },
           "requested": {
             "title": "Requested",
             "type": "number"
@@ -8650,6 +8654,7 @@
         "required": [
           "assets",
           "units",
+          "groups",
           "annotations",
           "requested",
           "actual"
@@ -21870,7 +21875,7 @@
     },
     "/releases/{release_id}/split-report": {
       "get": {
-        "description": "Say what the release's split recipe cut, per fold, without listing any asset.\n\nEach of `train`, `val` and `test` reports its `assets`, its `units` (the\ngroups and duplicate sets the recipe cut, which the requested fractions\napply to), its `annotations` per class name and the `requested` and `actual`\nfraction of assets. `actual` differs from `requested` whenever units are\nunequal in size.\n\n`warnings` are stable `code`s with a message, and never refuse anything: an\n`empty_fold`, a grouped recipe with `no_group_labels`, `labels_bridged` or\n`duplicates_merged` by identical bytes, and a `class_missing_from_fold`. The\nvocabulary is open, so a client must tolerate a code it does not know.\n\nComputed from the frozen manifest, over the same units as `assignment`.\nNear-duplicates, and correlated assets nobody declared a group for, cannot be\ndetected and are not reported.\n\nA release published without a recipe is 404 `NO_SPLIT_RECIPE`; an unknown\nrelease is 404 `RELEASE_NOT_FOUND`.",
+        "description": "Say what the release's split recipe cut, per fold, without listing any asset.\n\nEach of `train`, `val` and `test` reports its `assets`, its `units` (the\ngroups and duplicate sets the recipe cut, which the requested fractions\napply to), its `groups` (distinct group labels, zero without grouping), its\n`annotations` per class name and the `requested` and `actual` fraction of\nassets. `actual` differs from `requested` whenever units are unequal in size.\n\n`warnings` are stable `code`s with a message, and never refuse anything:\n`too_few_units` and an `empty_fold`, a grouped recipe with `no_group_labels`\nor `partial_group_labels`, `labels_bridged` or `duplicates_merged` by\nidentical bytes, and a `class_missing_from_fold`. The vocabulary is open, so\na client must tolerate a code it does not know.\n\nComputed from the frozen manifest, over the same units as `assignment`.\nNear-duplicates, and correlated assets nobody declared a group for, cannot be\ndetected and are not reported.\n\nA release published without a recipe is 404 `NO_SPLIT_RECIPE`; an unknown\nrelease is 404 `RELEASE_NOT_FOUND`.",
         "operationId": "get_release_split_report",
         "parameters": [
           {

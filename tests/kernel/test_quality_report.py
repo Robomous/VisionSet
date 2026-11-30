@@ -33,6 +33,7 @@ from visionset.kernel.domain import (
     DatasetMember,
     LabelClass,
     ModalityCompatibility,
+    QualityCode,
     QualityReport,
     QualityScope,
     QualitySeverity,
@@ -412,6 +413,23 @@ def test_an_empty_fold_in_a_release_is_one_split_warning_naming_the_fold(
     assert len(found.evidence) == found.count
     assert set(found.evidence) <= {"val", "test"}
     assert all(w.message in found.message for w in warnings if w.code == "empty_fold")
+    fixture.close()
+
+
+def test_too_few_units_is_its_own_split_issue_with_its_own_remedy(tmp_path: Path) -> None:
+    fixture, _ = _publishable(tmp_path, images=2)
+    release = fixture.releases.publish(
+        fixture.dataset_id, "v1", split=SplitRecipe(train=0.5, val=0.25, test=0.25)
+    )
+
+    report = _quality(fixture).assess_release(release.id)
+
+    found = _issue(report, QualityCode.SPLIT_TOO_FEW_UNITS)
+    assert found.severity is QualitySeverity.WARNING
+    assert found.count == 1
+    assert found.evidence == ()
+    assert "2 unit(s) for 3 folds" in found.message
+    assert found.remedy != _issue(report, "SPLIT_EMPTY_FOLD").remedy
     fixture.close()
 
 

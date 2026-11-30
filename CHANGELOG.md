@@ -21,6 +21,17 @@ nothing was being distributed. This is the first version that is.
   `security/exceptions.toml`, each with an owner, a reason and an expiry that fails the scan when it
   lapses. The scans are reproducible evidence, not a certification; `docs/content/security.md` lists
   what they do not cover and how to run each one locally.
+- **The split report flags a partly labelled grouped cut and a cut with too few units, and counts groups per fold.**
+  Two new warning codes: `partial_group_labels` when a grouped recipe finds some assets labelled and some unlabelled
+  ones sharing no bytes with a labelled asset (the message counts both; those are cut one by one), and `too_few_units`
+  when there are fewer units than folds with a positive fraction, raised once before the `empty_fold`s it causes. An
+  `empty_fold` message now says whether its cause is too few units or a fraction too small to round to one. Each fold
+  reports `groups`, its distinct group labels (0 without grouping), on REST, CLI (a `GROUPS` column for a grouped
+  recipe), MCP and the SDK. The quality report maps them to `SPLIT_TOO_FEW_UNITS` and `SPLIT_PARTIAL_GROUP_LABELS`
+  with their own remedies. No manifest version change: the report is computed, never stored. Adversarial kernel and
+  service tests cover duplicate chains across three groups, repeated frames, clips under one label, a property check
+  over random data, fresh-workspace re-ingest, repeated publishes and an earlier manifest staying byte-identical.
+  Part of #1315.
 - **The `kitti` export is now read back by a reader written from the KITTI devkit's published conventions.**
   `tests/formats/test_kitti_independent_reader.py` parses the exported `velodyne`, `label_2` and `calib` files with
   `struct` alone, imports nothing from `visionset.formats.kitti`, and holds hand-computed camera-frame `location`,

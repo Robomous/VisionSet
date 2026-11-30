@@ -589,7 +589,7 @@ export const checkSplitAssignmentOut: Check<Schemas["SplitAssignmentOut"]> =
   /*#__PURE__*/ object({ "test": [true, arrayOf(isString)], "train": [true, arrayOf(isString)], "val": [true, arrayOf(isString)] } as const);
 
 export const checkSplitFoldReportOut: Check<Schemas["SplitFoldReportOut"]> =
-  /*#__PURE__*/ object({ "actual": [true, isNumber], "annotations": [true, mapOf(isInteger)], "assets": [true, isInteger], "requested": [true, isNumber], "units": [true, isInteger] } as const);
+  /*#__PURE__*/ object({ "actual": [true, isNumber], "annotations": [true, mapOf(isInteger)], "assets": [true, isInteger], "groups": [true, isInteger], "requested": [true, isNumber], "units": [true, isInteger] } as const);
 
 export const checkSplitWarningOut: Check<Schemas["SplitWarningOut"]> =
   /*#__PURE__*/ object({ "code": [true, isString], "message": [true, isString] } as const);

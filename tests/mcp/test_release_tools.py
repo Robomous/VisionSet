@@ -245,7 +245,11 @@ def test_the_split_report_carries_warnings_with_stable_codes(
         )
     )
     report = payload(call("get_split_report", project=named, tag="v1.0"))
-    assert [warning["code"] for warning in report["warnings"]] == ["empty_fold", "empty_fold"]
+    assert [warning["code"] for warning in report["warnings"]] == [
+        "too_few_units",
+        "empty_fold",
+        "empty_fold",
+    ]
 
 
 def test_a_release_without_a_recipe_has_no_split_report(

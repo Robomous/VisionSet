@@ -398,6 +398,19 @@ def test_split_report_json_is_the_wire_shape(root: Path, tmp_path: Path) -> None
     assert document["warnings"] == []
 
 
+def test_split_report_shows_a_groups_column_only_for_a_grouped_recipe(
+    root: Path, tmp_path: Path
+) -> None:
+    name = promoted_project(root, tmp_path)
+    ok(root, "release", "publish", "--tag", "plain", "-p", name, "--split", "0.5,0.25,0.25")
+    grouping = ("--split", "0.5,0.25,0.25", "--group-by", "group_label")
+    ok(root, "release", "publish", "--tag", "grouped", "-p", name, *grouping)
+    assert "GROUPS" not in run(root, "release", "split-report", "plain", "-p", name).stdout
+    assert "GROUPS" in run(root, "release", "split-report", "grouped", "-p", name).stdout
+    document = payload(root, "release", "split-report", "grouped", "-p", name)
+    assert [document[fold]["groups"] for fold in ("train", "val", "test")] == [0, 0, 0]
+
+
 def test_split_report_of_a_release_without_a_recipe_exits_one(root: Path, tmp_path: Path) -> None:
     name = published_release(root, tmp_path)
     result = run(root, "release", "split-report", "v1.0", "-p", name)

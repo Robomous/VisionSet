@@ -367,6 +367,7 @@ same bytes again does not add one - import into a fresh project to have them.
 ```python
 report = releases.split_report(release.id)
 report.train.assets, report.train.units  # assets in the fold, and the units they were cut as
+report.train.groups  # distinct group labels in the fold; 0 for a recipe that does not group
 report.train.annotations  # {"car": 41, "sign": 17}, every class of the release, zeros included
 report.train.requested, report.train.actual  # the recipe's fraction, and the share of assets got
 report.warnings  # [SplitWarning(code="empty_fold", message=...), ...]
@@ -381,17 +382,38 @@ message, an open vocabulary a client must tolerate:
 
 | Code | Raised when |
 | --- | --- |
-| `empty_fold` | A fold with a positive fraction received no asset; there are too few units. |
+| `too_few_units` | The cut has fewer units than folds with a positive fraction, so a fold stays empty whatever the seed or the fractions. Raised once, before the `empty_fold`s it causes. |
+| `empty_fold` | A fold with a positive fraction received no asset. The message gives the cause: fewer units than folds (beside `too_few_units`), or a fraction too small to round to one unit, which a larger fraction fixes. |
 | `no_group_labels` | The recipe groups and no asset carries a label, so it cut per asset. |
+| `partial_group_labels` | The recipe groups, some assets carry a label, and some unlabelled ones share no bytes with a labelled asset; the message counts both. Those were cut one by one, so frames correlated with them can land in other folds. |
 | `labels_bridged` | Identical bytes joined group labels into one unit, so those groups share a fold. |
 | `duplicates_merged` | Identical bytes removed units from the cut, so the fractions count fewer units than assets or declared groups. |
 | `class_missing_from_fold` | A class labelled in more units than there are folds with a positive fraction is absent from a non-empty one of them; the message names the folds it is absent from and the ones that hold it. A class in few enough units that no cut could reach every fold is not reported. |
+
+`too_few_units` and `empty_fold` describe one situation from two sides, so both are raised: the
+first says no seed or fraction can fill every fold and the remedy is more data or finer groups, and
+each `empty_fold` names a fold, which is the evidence the [quality report](quality.md) lists. An
+`empty_fold` with no `too_few_units` beside it is a fraction too small for the number of units.
+`fold.groups` counts the labels a fold holds, so a validation fold of one scene reads `groups == 1`
+however many frames that scene has.
 
 **What this does not guarantee.** Only exact duplicates and declared groups are kept together.
 Near-duplicates (a re-encoded or resized copy, a burst of similar frames) have different bytes and
 are not detected, and correlated assets nobody gave a group label are cut apart. Frames of one video
 source are not grouped unless a group label is declared, because a clip's `source_id` is a
 per-project id. A clean report means no exact duplicate straddles a fold, not that no leakage exists.
+
+What keeping correlated data together needs from the user, today:
+
+- **A group label on every correlated asset.** The [nuScenes import](import.md#formats) writes one;
+  other importers do not, and a label is only written at an asset's first arrival. For other data,
+  import it into a fresh project with an importer that writes the label. `partial_group_labels`
+  says how many assets were cut alone.
+- **One label for everything that shares a scene.** Two clips of one place are one group only when
+  they carry one label; under two labels they are two groups unless identical bytes bridge them.
+- **Enough groups for the folds.** The fractions apply to groups, so three folds need at least
+  three, and `too_few_units` says when there are fewer. A class held by fewer groups than folds can
+  only reach some of them, and is not reported as missing.
 
 An export writes these folds and no others. The assignment is cut once, over the whole frozen
 manifest, and handed to the format plugin as `assignment=` beside the manifest; the plugin
@@ -1618,7 +1640,7 @@ the index that enforces them (`ReleaseService.get_by_tag`, `ProjectService.get_b
 they are opposites and a surface re-deriving either would eventually pick the wrong one.
 
 **`release publish --split` warns on stderr** (not under `--json`, whose clients call `split-report`) when the cut it stored has a [warning](#what-the-cut-came-to),
-and still publishes; `release split-report TAG` prints each fold's assets, units, requested and actual share
+and still publishes; `release split-report TAG` prints each fold's assets, units, groups (grouped recipes only), requested and actual share
 and its annotations per class, then the warnings, and `--json` gives the REST body. A release without a
 recipe is exit 1 with `NO_SPLIT_RECIPE`.
 

@@ -595,6 +595,7 @@ class Release(TypedDict):
 class SplitFoldReport(TypedDict):
     assets: int
     units: int
+    groups: int
     annotations: dict[str, int]
     requested: float
     actual: float

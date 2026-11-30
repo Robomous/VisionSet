@@ -3541,6 +3541,8 @@ class SplitFoldReportOut(BaseModel):
 
     assets: int
     units: int
+    # Distinct group labels in the fold; zero for a recipe that does not group.
+    groups: int
     # Every class the release labels, zero included, so folds compare key for key.
     annotations: dict[str, int]
     requested: float
@@ -3551,6 +3553,7 @@ class SplitFoldReportOut(BaseModel):
         return cls(
             assets=fold.assets,
             units=fold.units,
+            groups=fold.groups,
             annotations=dict(fold.annotations),
             requested=fold.requested,
             actual=fold.actual,

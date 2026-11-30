@@ -310,13 +310,15 @@ def release_split_report(
         document(wire.split_report(report))
         return
     folds = {"train": report.train, "val": report.val, "test": report.test}
+    grouped = report.recipe.group_by is not None
     table(
-        ("FOLD", "ASSETS", "UNITS", "REQUESTED", "ACTUAL"),
+        ("FOLD", "ASSETS", "UNITS", *(("GROUPS",) if grouped else ()), "REQUESTED", "ACTUAL"),
         [
             (
                 name,
                 str(fold.assets),
                 str(fold.units),
+                *((str(fold.groups),) if grouped else ()),
                 f"{fold.requested:.1%}",
                 f"{fold.actual:.1%}",
             )

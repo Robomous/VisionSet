@@ -416,14 +416,14 @@ def test_a_clean_cut_raises_no_warning() -> None:
 
 def test_an_empty_fold_with_a_fraction_is_warned_about() -> None:
     report = split_report(SplitRecipe(train=0.8, val=0.1, test=0.1), _loose(2))
-    assert _codes(report) == ["empty_fold", "empty_fold"]
-    assert "val" in report.warnings[0].message and "test" in report.warnings[1].message
+    assert _codes(report) == ["too_few_units", "empty_fold", "empty_fold"]
+    assert "val" in report.warnings[1].message and "test" in report.warnings[2].message
 
 
 def test_a_grouped_recipe_over_unlabelled_assets_says_it_cut_per_asset() -> None:
     recipe = SplitRecipe(train=0.6, val=0.2, test=0.2, group_by=GROUPED)
     assert _codes(split_report(recipe, _loose(10))) == ["no_group_labels"]
-    assert _codes(split_report(recipe, [])) == ["empty_fold"] * 3
+    assert _codes(split_report(recipe, [])) == ["too_few_units", *["empty_fold"] * 3]
 
 
 def test_a_partly_labelled_dataset_is_not_called_unlabelled() -> None:
@@ -473,7 +473,7 @@ def test_a_tiny_fraction_is_never_printed_as_zero_percent() -> None:
     messages = [w.message for w in report.warnings if w.code == "empty_fold"]
     assert messages and all("asked for 0.2% " in m for m in messages)
     half = split_report(SplitRecipe(train=0.5, val=0.25, test=0.25), [])
-    assert "asked for 50% " in half.warnings[0].message
+    assert "asked for 50% " in half.warnings[1].message
 
 
 def test_the_report_makes_one_pass_over_the_annotations() -> None:
@@ -510,3 +510,194 @@ def test_the_report_does_not_depend_on_the_order_assets_arrive_in() -> None:
         permuted = assets[:]
         shuffler.shuffle(permuted)
         assert split_report(_recipe(3), permuted) == expected
+
+
+# --- adversarial cuts: what must hold whatever the data looks like ------------
+
+
+def _fold_groups(report: object) -> tuple[int, int, int]:
+    return tuple(getattr(report, name).groups for name in ("train", "val", "test"))  # type: ignore[return-value]
+
+
+def test_duplicates_chaining_three_groups_join_all_three() -> None:
+    """a/0 is copied into b and b/0 into c: no pair shares bytes, the chain still holds."""
+    a, b, c = _scene("a", 4), _scene("b", 4), _scene("c", 4)
+    bridges = [_asset("a/0", group="b"), _asset("b/0", group="c")]
+    others = [asset for n in range(9) for asset in _scene(f"o{n}", 2)]
+    assets = [*a, *b, *c, *bridges, *others]
+    for seed in range(40):
+        folds = assign_split(_recipe(seed), assets)
+        assert len(_folds_holding(folds, [*a, *b, *c, *bridges])) == 1, seed
+    report = split_report(_recipe(0), assets)
+    assert report.bridged_labels == 3
+    assert report.merged_by_content == 2
+    assert sum(_fold_groups(report)) == 12
+    assert {"labels_bridged", "duplicates_merged"} <= set(_codes(report))
+
+
+def test_repeated_frames_and_scans_stay_in_one_fold() -> None:
+    """A static camera repeats a frame inside its scene, across scenes and outside any."""
+    still = [_asset("still", group="s1"), _asset("still", group="s1"), _asset("still")]
+    scan = [_asset(f"scan-{n}", group="s2") for n in range(3)]
+    rescan = [_asset("scan-1"), _asset("scan-1", group="s3")]
+    assets = [*still, *_scene("s1", 3), *scan, *rescan, *_scene("s3", 2), *_loose(12)]
+    for seed in range(40):
+        for grouped in (False, True):
+            folds = assign_split(_recipe(seed, grouped=grouped), assets)
+            assert len(_folds_holding(folds, still)) == 1, (seed, grouped)
+            assert len(_folds_holding(folds, rescan + [scan[1]])) == 1, (seed, grouped)
+
+
+def test_several_clips_of_one_scene_under_one_label_are_one_group() -> None:
+    clips = [
+        _asset(f"clip-{clip}/{frame}", group="scene-1") for clip in range(3) for frame in range(4)
+    ]
+    others = [asset for n in range(9) for asset in _scene(f"g{n}", 4)]
+    for seed in range(30):
+        recipe = _recipe(seed)
+        folds = assign_split(recipe, [*clips, *others])
+        assert len(_folds_holding(folds, clips)) == 1, seed
+        report = split_report(recipe, [*clips, *others])
+        assert sum(_fold_groups(report)) == 10
+        assert sum(getattr(report, n).units for n in ("train", "val", "test")) == 10
+
+
+def test_unknown_provenance_under_a_grouped_recipe_is_one_warning_not_two() -> None:
+    recipe = SplitRecipe(train=0.6, val=0.2, test=0.2, group_by=GROUPED)
+    codes = _codes(split_report(recipe, _loose(10)))
+    assert "no_group_labels" in codes and "partial_group_labels" not in codes
+
+
+def test_a_partly_labelled_grouped_cut_says_how_many_were_cut_alone() -> None:
+    recipe = SplitRecipe(train=0.6, val=0.2, test=0.2, group_by=GROUPED)
+    assets = [*_scene("s", 3), *_scene("t", 3), *_loose(5), _asset("s/0")]
+    report = split_report(recipe, assets)
+    (warning,) = [w for w in report.warnings if w.code == "partial_group_labels"]
+    assert "6 of 12 assets carry no group label" in warning.message
+    assert "5 of them" in warning.message
+    assert "no_group_labels" not in _codes(report)
+
+
+def test_partial_labels_are_not_reported_when_every_unlabelled_asset_joined_a_group() -> None:
+    recipe = SplitRecipe(train=0.6, val=0.2, test=0.2, group_by=GROUPED)
+    scenes = [asset for n in range(5) for asset in _scene(f"s{n}", 2)]
+    report = split_report(recipe, [*scenes, _asset("s1/0"), _asset("s3/1")])
+    assert report.unlabelled_assets == 2
+    assert "partial_group_labels" not in _codes(report)
+
+
+def test_partial_labels_are_never_reported_without_grouping() -> None:
+    report = split_report(_recipe(0, grouped=False), [*_scene("s", 3), *_loose(9)])
+    assert "partial_group_labels" not in _codes(report)
+    assert _fold_groups(report) == (0, 0, 0)
+
+
+def test_too_few_groups_is_said_once_as_the_cause_beside_each_empty_fold() -> None:
+    recipe = SplitRecipe(train=0.8, val=0.1, test=0.1, group_by=GROUPED)
+    assets = [*_scene("a", 30), *_scene("b", 30)]
+    report = split_report(recipe, assets)
+    assert _codes(report).count("too_few_units") == 1
+    assert _codes(report)[0] == "too_few_units"
+    (cause,) = [w for w in report.warnings if w.code == "too_few_units"]
+    assert "2 unit(s) for 3 folds" in cause.message and "at least 1 fold(s)" in cause.message
+    empty = [w for w in report.warnings if w.code == "empty_fold"]
+    assert [w.message.split()[1] for w in empty] == ["val", "test"]
+    assert all("fewer units than folds" in w.message for w in empty)
+
+
+def test_an_empty_fold_from_a_tiny_fraction_is_not_blamed_on_too_few_units() -> None:
+    report = split_report(SplitRecipe(train=0.98, val=0.01, test=0.01), _loose(5))
+    assert "too_few_units" not in _codes(report)
+    assert _codes(report) == ["empty_fold", "empty_fold"]
+    assert all("rounds to none" in w.message for w in report.warnings)
+
+
+def test_as_many_units_as_folds_is_not_too_few() -> None:
+    report = split_report(SplitRecipe(train=0.4, val=0.3, test=0.3), _loose(3))
+    assert report.warnings == ()
+
+
+def test_a_fold_with_no_fraction_does_not_count_towards_too_few_units() -> None:
+    report = split_report(SplitRecipe(train=0.5, val=0.5, test=0.0), _loose(2))
+    assert report.warnings == ()
+
+
+def test_a_rare_class_in_too_few_groups_is_not_blamed_on_the_cut() -> None:
+    recipe = SplitRecipe(train=0.6, val=0.2, test=0.2, seed=4, group_by=GROUPED)
+    common = [_labelled(f"s{n}/{f}", "sign", group=f"s{n}") for n in range(10) for f in range(3)]
+    rare = [_labelled(f"r{n}/{f}", "car", group=f"r{n}") for n in range(2) for f in range(5)]
+    report = split_report(recipe, [*common, *rare])
+    assert "class_missing_from_fold" not in _codes(report)
+    assert sum(getattr(report, n).annotations["car"] for n in ("train", "val", "test")) == 10
+
+
+def test_the_new_warnings_do_not_depend_on_the_order_assets_arrive_in() -> None:
+    recipe = SplitRecipe(train=0.8, val=0.1, test=0.1, seed=9, group_by=GROUPED)
+    assets = [*_scene("a", 4), _asset("a/0"), *_loose(1)]
+    expected = split_report(recipe, assets)
+    assert {"too_few_units", "partial_group_labels"} <= set(_codes(expected))
+    shuffler = random.Random(1315)
+    for _ in range(20):
+        permuted = assets[:]
+        shuffler.shuffle(permuted)
+        assert split_report(recipe, permuted) == expected
+
+
+def test_a_seed_decides_the_cut_and_the_same_seed_always_gives_it_back() -> None:
+    assets = [asset for n in range(20) for asset in _scene(f"g{n}", 3)]
+    cuts = {seed: assign_split(_recipe(seed), assets) for seed in range(8)}
+    for seed, cut in cuts.items():
+        assert assign_split(_recipe(seed), list(reversed(assets))) == cut
+    assert len({tuple(sorted(map(str, cut.val))) for cut in cuts.values()}) > 1
+
+
+def test_requested_and_actual_shares_agree_over_equal_groups_and_drift_over_unequal_ones() -> None:
+    equal = [asset for n in range(10) for asset in _scene(f"g{n}", 4)]
+    recipe = SplitRecipe(train=0.6, val=0.2, test=0.2, seed=1, group_by=GROUPED)
+    report = split_report(recipe, equal)
+    for name, share in (("train", 0.6), ("val", 0.2), ("test", 0.2)):
+        fold = getattr(report, name)
+        assert fold.requested == share
+        assert fold.actual == pytest.approx(share)
+        assert fold.groups == fold.units
+    unequal = [*_scene("big", 60), *(a for n in range(9) for a in _scene(f"g{n}", 1))]
+    drifted = split_report(recipe, unequal)
+    assert sum(getattr(drifted, n).actual for n in ("train", "val", "test")) == pytest.approx(1.0)
+    assert (
+        max(
+            abs(getattr(drifted, n).actual - getattr(drifted, n).requested)
+            for n in ("train", "val", "test")
+        )
+        > 0.2
+    )
+
+
+@pytest.mark.parametrize("size", [5, 17, 60, 200])
+def test_no_declared_group_or_exact_duplicate_ever_spans_two_folds(size: int) -> None:
+    """Property over random data: labels, repeated bytes and unlabelled assets mixed."""
+    for trial in range(6):
+        rng = random.Random(size * 1000 + trial)
+        labels = [f"scene-{n}" for n in range(max(1, size // 6))]
+        contents = [f"c{n}" for n in range(max(1, size * 3 // 4))]
+        assets = [
+            _asset(rng.choice(contents), group=rng.choice([*labels, None])) for _ in range(size)
+        ]
+        for seed in range(5):
+            recipe = SplitRecipe(train=0.7, val=0.15, test=0.15, seed=seed, group_by=GROUPED)
+            folds = assign_split(recipe, assets)
+            fold_of = _fold_of(folds)
+            assert sorted(map(str, fold_of)) == sorted(str(a.asset_id) for a in assets)
+            by_label: dict[str, set[str]] = {}
+            by_bytes: dict[str, set[str]] = {}
+            for asset in assets:
+                by_bytes.setdefault(asset.content_hash, set()).add(fold_of[asset.asset_id])
+                if asset.group_label is not None:
+                    by_label.setdefault(asset.group_label, set()).add(fold_of[asset.asset_id])
+            assert all(len(held) == 1 for held in by_label.values()), (size, trial, seed)
+            assert all(len(held) == 1 for held in by_bytes.values()), (size, trial, seed)
+            report = split_report(recipe, assets)
+            for name in ("train", "val", "test"):
+                held = {
+                    a.group_label for a in assets if a.group_label and fold_of[a.asset_id] == name
+                }
+                assert getattr(report, name).groups == len(held)
