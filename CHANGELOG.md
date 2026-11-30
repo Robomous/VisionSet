@@ -13,6 +13,11 @@ nothing was being distributed. This is the first version that is.
 
 ### Added
 
+- **A table-driven suite now checks that the SDK, REST, the CLI and MCP agree.** `tests/surfaces` runs the same
+  input for schema versions, batch creation, annotation writes, release publishing, export (including the lossy
+  consent refusal and its `allow_lossy` retry), the export compatibility check and job cancellation on a fresh
+  workspace per surface, and asserts equal results, refusal codes and details, and exported file hashes. The
+  operations a surface does not offer are pinned by name, so adding one needs a deliberate update. Part of #1318.
 - **CI now drives the installed wheel from a directory outside the repository.** `tests/packaging`, which runs in
   the `wheel` job and on Python 3.11 to 3.15, imports the documented SDK entry points under `python -I`, runs the
   `visionset` command, and runs the SDK, ingest, HTTP, CLI and MCP examples against the wheel. It also starts

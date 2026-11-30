@@ -1,0 +1,499 @@
+"""One workspace, four doors: the SDK, REST, the CLI and MCP, behind one set of verbs.
+
+Each class takes the same inputs and returns the same two shapes, ``ok(...)`` or
+``refused(code, detail)``, with ids, timestamps and paths scrubbed. A verb a surface
+does not offer is simply not defined on its class, which is what the "not offered"
+tests read.
+
+The scrubbing keeps only what a client branches on. A message is a sentence for a
+person and differs by delivery; the code, the detail and the data are the contract.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+import re
+import zipfile
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any
+from uuid import UUID, uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+from pydantic import TypeAdapter
+from tests.cli._flow import run as cli_run
+from tests.mcp._flow import call as mcp_call
+from tests.server._api import served_app
+from tests.server._jobs import ManualDispatcher
+from tests.surfaces._world import PROJECT, TAG, World
+
+from visionset import wire
+from visionset.formats import registry
+from visionset.kernel.domain import Annotation, Geometry, LabelClass
+from visionset.kernel.error_codes import error_code, error_detail
+from visionset.kernel.services import (
+    AnnotationService,
+    BatchService,
+    ReleaseService,
+    SchemaService,
+    TokenService,
+    WorkspaceService,
+)
+
+Outcome = dict[str, Any]
+
+_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+_VOLATILE = {"created_at", "started_at", "finished_at", "directory", "archive"}
+_GEOMETRY = TypeAdapter(Geometry)
+
+REPORT = "visionset-export-report.json"
+_TEXT = {".json", ".xml", ".txt", ".csv", ".yaml", ".yml"}
+_TIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?")
+_MANIFEST_HASH = re.compile(r"(manifest_hash[\"']?\s*[:=]\s*[\"']?)[0-9a-f]{64}")
+
+
+def plain(value: Any) -> Any:
+    """A wire document as JSON would carry it: ids and enums as strings."""
+    return json.loads(json.dumps(value, default=str))
+
+
+def ok(**fields: Any) -> Outcome:
+    return {"ok": fields}
+
+
+def refused(code: str | None, detail: Any) -> Outcome:
+    return {"refused": {"code": code, "detail": detail}}
+
+
+def scrub(value: Any, known: dict[str, str] | None = None) -> Any:
+    """``value`` with ids named or erased and every clock reading and path dropped."""
+    names = known or {}
+    if isinstance(value, dict):
+        return {k: scrub(v, names) for k, v in value.items() if k not in _VOLATILE}
+    if isinstance(value, list):
+        return [scrub(item, names) for item in value]
+    if isinstance(value, str):
+        return _UUID.sub(lambda m: names.get(m.group(0), "<id>"), value)
+    return value
+
+
+def _names(world: World) -> dict[str, str]:
+    named = {
+        "project": world.project_id,
+        "dataset": world.dataset_id,
+        "batch": world.batch_id,
+        "job": world.job_id,
+        "release": world.release_id,
+    }
+    found = {str(v): f"<{k}>" for k, v in named.items() if v is not None}
+    found.update({str(a): f"<asset-{i}>" for i, a in enumerate(world.assets)})
+    return found
+
+
+def tree_hashes(directory: Path) -> dict[str, Any]:
+    """Every exported file by relative path and content hash, the report read as a document."""
+    found: dict[str, Any] = {}
+    for path in sorted(p for p in directory.rglob("*") if p.is_file()):
+        relative = path.relative_to(directory).as_posix()
+        if relative == REPORT:
+            found[relative] = scrub(json.loads(path.read_bytes()))
+        elif path.suffix in _TEXT:
+            text = _MANIFEST_HASH.sub(
+                r"\1<hash>", _TIME.sub("<time>", _UUID.sub("<id>", path.read_text()))
+            )
+            found[relative] = hashlib.sha256(text.encode()).hexdigest()
+        else:
+            found[relative] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return found
+
+
+def _envelope(body: dict[str, Any], names: dict[str, str]) -> Outcome:
+    error = body.get("error", body)
+    return refused(error["code"], scrub(error.get("detail"), names))
+
+
+class Surface:
+    name: str
+
+    def __init__(self, world: World, scratch: Path) -> None:
+        self.world = world
+        self.scratch = scratch
+        self.names = _names(world)
+
+    def _asset(self, index: int) -> UUID:
+        return self.world.assets[index]
+
+    def _scrub(self, value: Any) -> Any:
+        return scrub(value, self.names)
+
+    def _dest(self) -> Path:
+        return self.scratch / f"export-{uuid4().hex[:6]}"
+
+
+def _schema_fields(publication: dict[str, Any]) -> Outcome:
+    published = publication["published"]
+    return ok(
+        version=published["version"],
+        classes=scrub(published["classes"]),
+        description=published["description"],
+        advanced_batches=len(publication["advanced_batches"]),
+    )
+
+
+def _batch_fields(document: dict[str, Any]) -> Outcome:
+    return ok(name=document["name"], state=document["state"], asset_count=document["asset_count"])
+
+
+def _release_fields(document: dict[str, Any]) -> Outcome:
+    return ok(
+        tag=document["tag"],
+        schema_version=document["schema_version"],
+        asset_count=document["asset_count"],
+        annotation_count=document["annotation_count"],
+        manifest_hash_is_sha256=bool(re.fullmatch(r"[0-9a-f]{64}", document["manifest_hash"])),
+        split=document["split"],
+    )
+
+
+def _annotation_fields(documents: list[dict[str, Any]], names: dict[str, str]) -> Outcome:
+    return ok(
+        annotations=[
+            {
+                "asset_id": names[str(d["asset_id"])],
+                "label_class": d["label_class"],
+                "geometry": d["geometry"],
+                "attributes": d["attributes"],
+                "provenance": d["provenance"],
+                "schema_version": d["schema_version"],
+            }
+            for d in documents
+        ]
+    )
+
+
+def _export_fields(document: dict[str, Any], files: dict[str, Any]) -> Outcome:
+    return ok(
+        format=document["format"],
+        file_count=document["file_count"],
+        source_file_count=document["source_file_count"],
+        files=files,
+    )
+
+
+class Sdk(Surface):
+    name = "sdk"
+
+    def _try(self, act: Callable[[Any], Outcome]) -> Outcome:
+        workspace = WorkspaceService.open(self.world.root)
+        try:
+            return act(workspace)
+        except Exception as exc:  # noqa: BLE001 - a refusal is read by its published code
+            code = error_code(exc)
+            assert code is not None, f"{type(exc).__name__} has no published code"
+            return refused(code, self._scrub(error_detail(exc)))
+        finally:
+            workspace.close()
+
+    def schema_create(self, classes: list[dict[str, Any]], *, allow_destructive: bool) -> Outcome:
+        def act(ws: WorkspaceService) -> Outcome:
+            publication = SchemaService(ws).create_version(
+                self.world.project_id,
+                [LabelClass.model_validate(c) for c in classes],
+                allow_destructive=allow_destructive,
+            )
+            return _schema_fields(plain(wire.schema_publication(publication)))
+
+        return self._try(act)
+
+    def batch_create(self, name: str, *, project: str, assets: list[int | None]) -> Outcome:
+        def act(ws: WorkspaceService) -> Outcome:
+            project_id = uuid4() if project == "unknown" else self.world.project_id
+            ids = [uuid4() if i is None else self._asset(i) for i in assets]
+            batch = BatchService(ws).create(project_id, name, ids)
+            return ok(name=batch.name, state=batch.state.value, asset_count=len(batch.asset_ids))
+
+        return self._try(act)
+
+    def annotation_add(self, items: list[dict[str, Any]]) -> Outcome:
+        def act(ws: WorkspaceService) -> Outcome:
+            written = AnnotationService(ws).add(
+                self.world.job_id,
+                [
+                    Annotation(
+                        asset_id=self._asset(item["asset"]),
+                        label_class=item["label_class"],
+                        schema_version=1,
+                        geometry=_GEOMETRY.validate_python(item["geometry"]),
+                        attributes=item["attributes"],
+                        provenance="human",
+                    )
+                    for item in items
+                ],
+            )
+            return _annotation_fields([plain(wire.annotation(a)) for a in written], self.names)
+
+        return self._try(act)
+
+    def release_publish(self, tag: str) -> Outcome:
+        def act(ws: WorkspaceService) -> Outcome:
+            release = ReleaseService(ws).publish(self.world.dataset_id, tag)
+            return _release_fields(plain(wire.release(release)))
+
+        return self._try(act)
+
+    def export_check(self, format_name: str) -> Outcome:
+        def act(ws: WorkspaceService) -> Outcome:
+            report = ReleaseService(ws).check_export(
+                self.world.release_id,
+                registry.pick(registry.exporters(), format_name)[0],
+            )
+            return ok(report=self._scrub(plain(wire.export_compatibility(report))))
+
+        return self._try(act)
+
+    def export(self, format_name: str, *, allow_lossy: bool) -> Outcome:
+        def act(ws: WorkspaceService) -> Outcome:
+            dest = self._dest()
+            result = ReleaseService(ws).export(
+                self.world.release_id,
+                registry.pick(registry.exporters(), format_name)[0],
+                dest,
+                allow_lossy=allow_lossy,
+            )
+            document = plain(wire.export_result(result))
+            return _export_fields(document, tree_hashes(dest))
+
+        return self._try(act)
+
+    def cancel_job(self, which: str) -> Outcome:
+        def act(ws: WorkspaceService) -> Outcome:
+            target = uuid4() if which == "unknown" else self.world.queued_job
+            job = ws.job_queue.request_cancel(target)
+            return ok(state=job.state.value, cancel_requested=job.cancel_requested)
+
+        return self._try(act)
+
+
+class Rest(Surface):
+    name = "rest"
+
+    def __init__(self, world: World, scratch: Path, client: TestClient) -> None:
+        super().__init__(world, scratch)
+        self.client = client
+
+    def _answer(self, response: Any, expected: int) -> Outcome | dict[str, Any]:
+        if response.status_code == expected:
+            return response.json() if response.content else {}
+        assert response.status_code >= 400, response.text
+        return _envelope(response.json(), self.names)
+
+    def _fold(self, answer: Any, shape: Callable[[Any], Outcome]) -> Outcome:
+        return answer if "ok" in answer or "refused" in answer else shape(answer)
+
+    def schema_create(self, classes: list[dict[str, Any]], *, allow_destructive: bool) -> Outcome:
+        response = self.client.post(
+            f"/projects/{self.world.project_id}/schema/versions",
+            params={"allow_destructive": allow_destructive},
+            json={"classes": classes},
+        )
+        return self._fold(self._answer(response, 201), _schema_fields)
+
+    def batch_create(self, name: str, *, project: str, assets: list[int | None]) -> Outcome:
+        project_id = uuid4() if project == "unknown" else self.world.project_id
+        response = self.client.post(
+            f"/projects/{project_id}/batches",
+            json={
+                "name": name,
+                "asset_ids": [str(uuid4() if i is None else self._asset(i)) for i in assets],
+            },
+        )
+        return self._fold(self._answer(response, 201), _batch_fields)
+
+    def annotation_add(self, items: list[dict[str, Any]]) -> Outcome:
+        response = self.client.post(
+            f"/jobs/{self.world.job_id}/annotations",
+            json=[
+                {
+                    "asset_id": str(self._asset(item["asset"])),
+                    "label_class": item["label_class"],
+                    "geometry": item["geometry"],
+                    "attributes": item["attributes"],
+                    "provenance": "human",
+                }
+                for item in items
+            ],
+        )
+        return self._fold(
+            self._answer(response, 201), lambda body: _annotation_fields(body["items"], self.names)
+        )
+
+    def release_publish(self, tag: str) -> Outcome:
+        response = self.client.post(
+            f"/datasets/{self.world.dataset_id}/releases", json={"tag": tag}
+        )
+        return self._fold(self._answer(response, 201), _release_fields)
+
+    def export_check(self, format_name: str) -> Outcome:
+        response = self.client.get(
+            f"/releases/{self.world.release_id}/export-compatibility",
+            params={"format": format_name},
+        )
+        return self._fold(self._answer(response, 200), lambda body: ok(report=self._scrub(body)))
+
+    def export(self, format_name: str, *, allow_lossy: bool) -> Outcome:
+        queued = self.client.post(
+            f"/releases/{self.world.release_id}/export",
+            params={"format": format_name, "allow_lossy": allow_lossy},
+        )
+        answer = self._answer(queued, 202)
+        if "refused" in answer:
+            return answer
+        job = self.client.get(f"/background-jobs/{answer['id']}").json()
+        assert job["state"] == "succeeded", job
+        archive = self.client.get(f"/background-jobs/{answer['id']}/artifact")
+        dest = self._dest()
+        zipfile.ZipFile(io.BytesIO(archive.content)).extractall(dest)
+        return _export_fields(job["result"], tree_hashes(dest))
+
+    def cancel_job(self, which: str) -> Outcome:
+        target = uuid4() if which == "unknown" else self.world.queued_job
+        response = self.client.post(f"/background-jobs/{target}/cancel")
+        return self._fold(
+            self._answer(response, 200),
+            lambda body: ok(state=body["state"], cancel_requested=body["cancel_requested"]),
+        )
+
+
+class Cli(Surface):
+    name = "cli"
+
+    def _run(self, *argv: str) -> tuple[int, Any]:
+        result = cli_run(self.world.root, *argv, "--json")
+        return result.exit_code, json.loads(result.stdout)
+
+    def _fold(self, code: int, body: Any, shape: Callable[[Any], Outcome]) -> Outcome:
+        if code == 0:
+            return shape(body)
+        assert code == 1 and "error" in body, (code, body)
+        return _envelope(body, self.names)
+
+    def schema_create(self, classes: list[dict[str, Any]], *, allow_destructive: bool) -> Outcome:
+        document = self.scratch / "schema.json"
+        document.write_text(json.dumps({"classes": classes}), encoding="utf-8")
+        argv = ["schema", "apply", str(document), "--project", PROJECT]
+        code, body = self._run(*argv, *(["--allow-destructive"] if allow_destructive else []))
+        return self._fold(code, body, _schema_fields)
+
+    def release_publish(self, tag: str) -> Outcome:
+        code, body = self._run("release", "publish", "--tag", tag, "--project", PROJECT)
+        return self._fold(code, body, _release_fields)
+
+    def export_check(self, format_name: str) -> Outcome:
+        code, body = self._run(
+            "export", "--project", PROJECT, "--release", TAG, "--format", format_name, "--check"
+        )
+        if code == 1 and "error" not in body:
+            return ok(report=self._scrub(body))
+        return self._fold(code, body, lambda document: ok(report=self._scrub(document)))
+
+    def export(self, format_name: str, *, allow_lossy: bool) -> Outcome:
+        dest = self._dest()
+        argv = ["export", "--project", PROJECT, "--release", TAG, "--format", format_name]
+        code, body = self._run(
+            *argv, "--out", str(dest), *(["--allow-lossy"] if allow_lossy else [])
+        )
+        return self._fold(code, body, lambda document: _export_fields(document, tree_hashes(dest)))
+
+
+class Mcp(Surface):
+    name = "mcp"
+
+    def __init__(self, world: World, scratch: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        super().__init__(world, scratch)
+        monkeypatch.setenv("VISIONSET_WORKSPACE", str(world.root))
+
+    def _fold(self, tool: str, shape: Callable[[Any], Outcome], **arguments: Any) -> Outcome:
+        result = mcp_call(tool, **arguments)
+        assert not result.is_error, result.content
+        body = result.structured_content
+        assert body is not None
+        if "error" in body:
+            return _envelope(body, self.names)
+        return shape(body)
+
+    def schema_create(self, classes: list[dict[str, Any]], *, allow_destructive: bool) -> Outcome:
+        return self._fold(
+            "create_schema_version",
+            _schema_fields,
+            project=PROJECT,
+            classes=classes,
+            allow_destructive=allow_destructive,
+        )
+
+    def batch_create(self, name: str, *, project: str, assets: list[int | None]) -> Outcome:
+        return self._fold(
+            "create_batch",
+            _batch_fields,
+            project="no-such-project" if project == "unknown" else PROJECT,
+            name=name,
+            asset_ids=[str(uuid4() if i is None else self._asset(i)) for i in assets],
+        )
+
+    def annotation_add(self, items: list[dict[str, Any]]) -> Outcome:
+        return self._fold(
+            "add_annotations",
+            lambda body: _annotation_fields(body["items"], self.names),
+            job_id=str(self.world.job_id),
+            annotations=[
+                {
+                    "asset_id": str(self._asset(item["asset"])),
+                    "label_class": item["label_class"],
+                    "geometry": item["geometry"],
+                    "attributes": item["attributes"],
+                    "provenance": "human",
+                }
+                for item in items
+            ],
+        )
+
+    def release_publish(self, tag: str) -> Outcome:
+        return self._fold("publish_release", _release_fields, project=PROJECT, tag=tag)
+
+    def export_check(self, format_name: str) -> Outcome:
+        return self._fold(
+            "check_export",
+            lambda body: ok(report=self._scrub(body)),
+            project=PROJECT,
+            tag=TAG,
+            format=format_name,
+        )
+
+    def export(self, format_name: str, *, allow_lossy: bool) -> Outcome:
+        dest = self._dest()
+        return self._fold(
+            "export_release",
+            lambda body: _export_fields(body, tree_hashes(dest)),
+            project=PROJECT,
+            tag=TAG,
+            format=format_name,
+            dest=str(dest),
+            allow_lossy=allow_lossy,
+        )
+
+
+@contextmanager
+def rest_client(world: World, dispatcher: ManualDispatcher) -> Iterator[TestClient]:
+    workspace = WorkspaceService.open(world.root)
+    try:
+        secret = TokenService(workspace).create("parity").secret
+    finally:
+        workspace.close()
+    with TestClient(
+        served_app(world.root, dispatcher=dispatcher),
+        headers={"Authorization": f"Bearer {secret}"},
+    ) as client:
+        yield client

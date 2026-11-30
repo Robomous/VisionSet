@@ -1,0 +1,144 @@
+"""The same workspace, built the same way, once per surface.
+
+Every surface under test acts on a fresh workspace that this module has already
+brought to the rung the scenario starts from. The rung is reached through the
+kernel services, not through any one surface, so no surface's own flow is the
+precondition of another's comparison: what differs between runs is only the door
+the scenario's one operation goes through.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Final
+from uuid import UUID
+
+from tests.fixtures.media import write_image
+
+from visionset.kernel.domain import (
+    Annotation,
+    BackgroundJobSpec,
+    BboxGeometry,
+    LabelClass,
+)
+from visionset.kernel.services import (
+    AnnotationService,
+    BatchService,
+    DatasetService,
+    IngestService,
+    JobService,
+    ProjectService,
+    ReleaseService,
+    SchemaService,
+    SourceService,
+    WorkspaceService,
+)
+
+PROJECT: Final = "road-signs"
+TAG: Final = "v1"
+IMAGES: Final = 3
+
+SIGN: Final[dict[str, Any]] = {
+    "name": "sign",
+    "geometries": ["bbox"],
+    "attributes": [{"name": "occluded", "kind": "boolean", "required": True}],
+}
+LANE: Final[dict[str, Any]] = {"name": "lane", "geometries": ["polygon"]}
+
+STAGES: Final = ("empty", "project", "schema", "open", "promoted", "released")
+
+
+@dataclass
+class World:
+    root: Path
+    project_id: UUID | None = None
+    dataset_id: UUID | None = None
+    batch_id: UUID | None = None
+    job_id: UUID | None = None
+    release_id: UUID | None = None
+    queued_job: UUID | None = None
+    assets: list[UUID] = field(default_factory=list)
+
+
+def _reached(stage: str, at: str) -> bool:
+    return STAGES.index(stage) >= STAGES.index(at)
+
+
+def build(root: Path, stage: str) -> World:
+    """A workspace at ``root`` walked up to ``stage``."""
+    world = World(root)
+    workspace = WorkspaceService.init(root)
+    try:
+        if _reached(stage, "project"):
+            project = ProjectService(workspace).create(PROJECT)
+            world.project_id = project.id
+            world.dataset_id = ProjectService(workspace).get_dataset(project.id).id
+        if _reached(stage, "schema"):
+            assert world.project_id is not None
+            SchemaService(workspace).create_version(world.project_id, [_label(SIGN)])
+        if _reached(stage, "open"):
+            _open(workspace, world)
+        if _reached(stage, "promoted"):
+            _promote(workspace, world)
+        if _reached(stage, "released"):
+            assert world.dataset_id is not None
+            release = ReleaseService(workspace).publish(world.dataset_id, TAG)
+            world.release_id = release.id
+    finally:
+        workspace.close()
+    return world
+
+
+def _label(document: dict[str, Any]) -> LabelClass:
+    return LabelClass.model_validate(document)
+
+
+def _open(workspace: WorkspaceService, world: World) -> None:
+    assert world.project_id is not None
+    incoming = world.root.parent / "incoming"
+    incoming.mkdir(exist_ok=True)
+    for index in range(IMAGES):
+        write_image(incoming / f"still-{index}.png", seed=index)
+    source = SourceService(workspace).register_images(world.project_id, incoming)
+    run = IngestService(workspace).ingest(source.id, batch_name="first")
+    assert run.batch_id is not None
+    world.batch_id = run.batch_id
+    batches = BatchService(workspace)
+    world.assets = [asset.id for asset in batches.assets(run.batch_id)]
+    batches.approve(run.batch_id)
+    (job,) = batches.jobs(run.batch_id)
+    batches.start(run.batch_id)
+    JobService(workspace).start(job.id)
+    world.job_id = job.id
+
+
+def _promote(workspace: WorkspaceService, world: World) -> None:
+    assert world.job_id is not None and world.batch_id is not None
+    AnnotationService(workspace).add(
+        world.job_id,
+        [
+            Annotation(
+                asset_id=asset_id,
+                label_class="sign",
+                schema_version=1,
+                geometry=BboxGeometry(x=1.0, y=2.0, width=10.0, height=8.0),
+                attributes={"occluded": False},
+                provenance="human",
+            )
+            for asset_id in world.assets
+        ],
+    )
+    JobService(workspace).complete(world.job_id)
+    BatchService(workspace).complete(world.batch_id)
+    DatasetService(workspace).promote(world.batch_id)
+
+
+def queue_job(world: World) -> None:
+    """A queued background job nothing will run, for the cancel scenarios."""
+    workspace = WorkspaceService.open(world.root)
+    try:
+        spec = BackgroundJobSpec(type="export.release", payload={})
+        world.queued_job = workspace.job_queue.enqueue(spec).id
+    finally:
+        workspace.close()
