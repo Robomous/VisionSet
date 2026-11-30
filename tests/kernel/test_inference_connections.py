@@ -988,6 +988,8 @@ def test_loopback_private_ranges_and_names_are_endpoints_by_default(url: str) ->
         ("http://169.254.169.254./predict", "link-local"),
         ("http://0.0.0.0:8000/predict", "unspecified"),
         ("http://0/predict", "unspecified"),
+        ("http://0.1.2.3/predict", "unspecified"),
+        ("http://[::169.254.169.254]/predict", "link-local"),
         ("http://[::]:8000/predict", "unspecified"),
         ("http://[::ffff:0.0.0.0]/predict", "unspecified"),
     ],
@@ -1028,6 +1030,7 @@ def test_an_allowed_host_is_exempt_in_any_spelling_and_only_that_host() -> None:
         "http://[::ffff:169.254.169.254]/x",
         "http://models.example.com/x",
         "http://[fe80::1]/x",
+        "http://[fe80::1%25eth0]/x",
     ):
         assert endpoint_host_problem(url, carries_credential=True, allowed_hosts=allowed) is None
     assert endpoint_host_problem(
