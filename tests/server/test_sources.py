@@ -387,35 +387,30 @@ def test_a_chunked_body_within_the_cap_still_registers(
     assert response.status_code == 201, response.text
 
 
-def test_a_chunked_body_is_not_read_past_the_cap(
-    client: TestClient, project: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Driven over raw ASGI, because the test client hands the app its whole body at once.
+def asgi_post(
+    client: TestClient, path: str, messages: list[bytes], *, then: str = "end"
+) -> tuple[list[dict[str, Any]], int]:
+    """POST ``messages`` as separate body messages over raw ASGI, without a ``Content-Length``.
 
-    The body arrives a kilobyte per message, far more of it than the cap. The
-    refusal has to come while it is still arriving: what was pulled from
-    ``receive`` is what Starlette could have spooled.
+    ``then="disconnect"`` has the client vanish after the last message instead
+    of ending the body. Answers what the app sent and how many body bytes it pulled.
     """
-    cap = 4096
-    monkeypatch.setattr(uploads, "MAX_REQUEST_BYTES", cap)
-    piece = 1024
-    head = multipart("a.png", b"")[: -len(f"\r\n--{BOUNDARY}--\r\n")]
-    messages = [head] + [b"x" * piece] * 256
+    pending = list(messages)
     pulled = 0
     sent: list[dict[str, Any]] = []
 
     async def receive() -> dict[str, Any]:
         nonlocal pulled
-        if not messages:
+        if not pending:
             return {"type": "http.disconnect"}
-        body = messages.pop(0)
+        body = pending.pop(0)
         pulled += len(body)
-        return {"type": "http.request", "body": body, "more_body": bool(messages)}
+        more = bool(pending) or then == "disconnect"
+        return {"type": "http.request", "body": body, "more_body": more}
 
     async def send(message: dict[str, Any]) -> None:
         sent.append(message)
 
-    path = f"/projects/{project}/sources/images"
     scope = {
         "type": "http",
         "asgi": {"version": "3.0"},
@@ -435,10 +430,122 @@ def test_a_chunked_body_is_not_read_past_the_cap(
             (b"transfer-encoding", b"chunked"),
         ],
     }
-
     assert client.portal is not None
     client.portal.call(client.app, scope, receive, send)
+    return sent, pulled
+
+
+def test_a_chunked_body_is_not_read_past_the_cap(
+    client: TestClient, project: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Driven over raw ASGI, because the test client hands the app its whole body at once.
+
+    The body arrives a kilobyte per message, far more of it than the cap. The
+    refusal has to come while it is still arriving: what was pulled from
+    ``receive`` is what Starlette could have spooled.
+    """
+    cap = 4096
+    monkeypatch.setattr(uploads, "MAX_REQUEST_BYTES", cap)
+    piece = 1024
+    head = multipart("a.png", b"")[: -len(f"\r\n--{BOUNDARY}--\r\n")]
+
+    sent, pulled = asgi_post(
+        client, f"/projects/{project}/sources/images", [head] + [b"x" * piece] * 256
+    )
 
     assert sent[0]["type"] == "http.response.start"
     assert sent[0]["status"] == 413
     assert pulled <= cap + piece
+
+
+# --- the cap's edges ------------------------------------------------------------
+
+
+def png_body(tmp_path: Path) -> bytes:
+    return multipart("a.png", write_image(tmp_path / "made" / "a.png", seed=5).read_bytes())
+
+
+def test_a_chunked_body_of_exactly_the_cap_registers(
+    client: TestClient, project: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    body = png_body(tmp_path)
+    monkeypatch.setattr(uploads, "MAX_REQUEST_BYTES", len(body))
+
+    response = post_chunked(client, f"/projects/{project}/sources/images", body)
+
+    assert response.status_code == 201, response.text
+
+
+def test_a_chunked_body_one_byte_over_the_cap_is_413(
+    client: TestClient, project: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    body = png_body(tmp_path)
+    monkeypatch.setattr(uploads, "MAX_REQUEST_BYTES", len(body) - 1)
+
+    response = post_chunked(client, f"/projects/{project}/sources/images", body)
+
+    assert response.status_code == 413, response.text
+    assert response.json()["code"] == "UPLOAD_TOO_LARGE"
+
+
+@pytest.mark.parametrize(("slack", "expected"), [(0, 201), (-1, 413)])
+def test_a_declared_length_of_exactly_the_cap_is_accepted_and_one_more_is_413(
+    client: TestClient,
+    project: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    slack: int,
+    expected: int,
+) -> None:
+    body = png_body(tmp_path)
+    monkeypatch.setattr(uploads, "MAX_REQUEST_BYTES", len(body) + slack)
+
+    response = client.post(
+        f"/projects/{project}/sources/images",
+        content=body,
+        headers={"Content-Type": f"multipart/form-data; boundary={BOUNDARY}"},
+    )
+
+    assert response.request.headers["content-length"] == str(len(body))
+    assert response.status_code == expected, response.text
+
+
+# --- a body that cannot be read -------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        b'--other\r\nContent-Disposition: form-data; name="files"\r\n\r\nxx\r\n--other--\r\n',
+        b"\x00\x01 not multipart at all",
+        f"--{BOUNDARY}\r\nnot a header line\r\n\r\nxx\r\n--{BOUNDARY}--\r\n".encode(),
+    ],
+    ids=["mismatched-boundary", "garbage", "malformed-part-header"],
+)
+def test_a_malformed_multipart_body_is_400_not_an_incident(
+    client: TestClient, project: str, caplog: pytest.LogCaptureFixture, body: bytes
+) -> None:
+    with caplog.at_level("ERROR"):
+        response = client.post(
+            f"/projects/{project}/sources/images",
+            content=body,
+            headers={"Content-Type": f"multipart/form-data; boundary={BOUNDARY}"},
+        )
+
+    assert response.status_code == 400, response.text
+    assert response.json()["code"] == "BAD_REQUEST"
+    assert "incident" not in caplog.text
+
+
+def test_a_client_that_disconnects_mid_upload_is_not_a_500(
+    client: TestClient, project: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    head = multipart("a.png", b"")[: -len(f"\r\n--{BOUNDARY}--\r\n")]
+
+    with caplog.at_level("ERROR"):
+        sent, _ = asgi_post(
+            client, f"/projects/{project}/sources/images", [head, b"x" * 64], then="disconnect"
+        )
+
+    assert sent[0]["status"] == 400
+    assert "incident" not in caplog.text

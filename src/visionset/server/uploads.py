@@ -50,8 +50,9 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Final
 from uuid import uuid4
 
-from fastapi import Request, Response, UploadFile, params
+from fastapi import HTTPException, Request, Response, UploadFile, params
 from fastapi.routing import APIRoute
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import Message, Receive
 
 from visionset.kernel.adapters.storage_faults import storage_faults
@@ -91,10 +92,18 @@ class CappedUploadRoute(APIRoute):
             if declared.isascii() and declared.isdigit() and int(declared) > MAX_REQUEST_BYTES:
                 raise _request_too_large()
             bounded = Request(request.scope, _counted(request.receive))
-            if is_form:
-                await bounded.form()
-            elif self.body_field is not None:
-                await bounded.body()
+            try:
+                if is_form:
+                    await bounded.form()
+                elif self.body_field is not None:
+                    await bounded.body()
+            except (UploadTooLarge, StarletteHTTPException):
+                raise
+            except Exception as exc:
+                # FastAPI's own answer to a body it cannot parse (fastapi/routing.py):
+                # malformed multipart and a client that disconnected mid-body are
+                # the client's 400, never a 500 with an incident.
+                raise HTTPException(400, "There was an error parsing the body") from exc
             return await handle(bounded)
 
         return capped
