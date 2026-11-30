@@ -732,13 +732,14 @@ class IngestService:
                 raise PermissionError(errno.EACCES, os.strerror(errno.EACCES))
         except OSError as exc:
             raise OSError(exc.errno, exc.strerror) from None
+        resolved_directory = directory.resolve()
         total = len(paths)
         self._record_progress(job_id, processed=0, total=total, failures=failures)
         for entries_dealt_with, path in enumerate(paths, start=1):
             # Relative to the directory being read, never the absolute path the
             # loop is holding — see ``report_name``.
             name = report_name(path, root=directory)
-            opened = _open_entry(path, name)
+            opened = _open_entry(path, name, resolved_directory)
             if isinstance(opened, IngestFailure):
                 failures.append(opened)
             else:
@@ -1171,19 +1172,27 @@ def _open_blob(blobs: BlobStore, content_hash: str, subject: str) -> BinaryIO:
         ) from exc
 
 
-def _open_entry(path: Path, name: str) -> BinaryIO | IngestFailure:
+def _open_entry(path: Path, name: str, root: Path) -> BinaryIO | IngestFailure:
     """One directory entry opened for reading, or the report line saying why not.
 
     Only the stat and the open are per-item here. ``is_dir`` and ``is_file``
     follow a link, so a link to an image is read and a link to a directory is a
-    subdirectory. ``strerror`` is the reason because the exception's own text
+    subdirectory; a link whose target lies outside ``root`` is skipped unread.
+    ``strerror`` is the reason because the exception's own text
     carries the absolute path, which a report must not publish.
     """
     try:
         if path.is_dir():
             reason = "a subdirectory; only the top level of the directory is read"
         elif path.is_file():
-            return path.open("rb")
+            resolved = path.resolve()
+            if not resolved.is_relative_to(root):
+                return IngestFailure(
+                    name=name,
+                    kind=IngestFailureKind.SKIPPED,
+                    reason="a symbolic link that resolves outside the directory",
+                )
+            return resolved.open("rb")
         elif path.is_symlink():
             try:
                 path.stat()

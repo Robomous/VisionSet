@@ -92,6 +92,8 @@ FORBIDDEN = (
     ".venv/",
     "workspace-data/",
     "visionset.db",
+    ".git/",
+    ".env",
     "/tests/",
     "/e2e/",
 )
@@ -100,6 +102,10 @@ FORBIDDEN = (
 #: HTML, CSS, JavaScript and one WebAssembly runtime — so any of these is
 #: something nobody meant to ship.
 FORBIDDEN_SUFFIXES = (
+    ".pem",
+    ".key",
+    ".p12",
+    ".pfx",
     ".mp4",
     ".mov",
     ".avi",

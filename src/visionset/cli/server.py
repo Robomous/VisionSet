@@ -35,6 +35,7 @@ would print over a shutdown that already worked.
 
 from __future__ import annotations
 
+import ipaddress
 import os
 from importlib import resources
 from pathlib import Path
@@ -67,12 +68,22 @@ _WILDCARD_HOSTS: Final = frozenset({"0.0.0.0", "::", ""})
 """Bind addresses that are not somewhere to browse. See :func:`_browsable`."""
 
 
+def _is_loopback(host: str) -> bool:
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
 def _browsable(host: str, port: int) -> str:
     """A URL somebody can paste, which is not always the address we bound.
 
     ``http://0.0.0.0:8000`` is what a naive banner prints and what no browser
-    reliably opens. A wildcard bind includes loopback, so loopback is what gets
-    advertised; an IPv6 literal gets its brackets back on the way out.
+    reliably opens. A wildcard bind includes loopback, so loopback is what is
+    opened from this machine; an IPv6 literal gets its brackets back on the way
+    out.
     """
     shown = "127.0.0.1" if host in _WILDCARD_HOSTS else host
     if ":" in shown:
@@ -112,6 +123,14 @@ def server(
     typer.secho(f"VisionSet {__version__}", err=True, bold=True)
     typer.echo(f"  workspace   {root}", err=True)
     typer.echo(f"  UI and API  {_browsable(host, port)}", err=True)
+    if not _is_loopback(host):
+        typer.secho(
+            f"Warning: bound to {host or 'every interface'}, which is reachable from the network. "
+            "The server speaks plain HTTP and anyone holding a token owns this workspace; "
+            "put it behind TLS or a reverse proxy.",
+            err=True,
+            fg=typer.colors.YELLOW,
+        )
     # Named for who needs one, because the browser does not: a line reading "API
     # token" above a page that never asks for one is how somebody concludes they
     # must mint a credential before they can open their own files.

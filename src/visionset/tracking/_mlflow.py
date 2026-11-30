@@ -8,6 +8,7 @@ deployment never load the SDK. Runs are addressed by explicit id through one
 
 from __future__ import annotations
 
+import ipaddress
 import logging
 import os
 import re
@@ -171,6 +172,17 @@ def carries_userinfo(uri: str) -> bool:
     return "@" in uri.split("?", 1)[0].split("#", 1)[0]
 
 
+def _is_local_host(host: str | None) -> bool:
+    if not host:
+        return False
+    if host == "localhost" or "." not in host and ":" not in host:
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
 def tracking_uri() -> str:
     """``MLFLOW_TRACKING_URI``, once it is safe to hand to MLflow.
 
@@ -196,6 +208,12 @@ def tracking_uri() -> str:
         parts.port  # noqa: B018 - a malformed port raises here rather than inside MLflow
     except ValueError:
         raise TrackingUnavailable(f"{URI_VARIABLE} is not a valid URI.") from None
+    if parts.scheme.lower() == "http" and not _is_local_host(parts.hostname):
+        raise TrackingUnavailable(
+            f"{URI_VARIABLE} is a cleartext http:// address for a remote host. Use https://; "
+            "plain http is accepted only for a loopback address or a single-label "
+            "container-network name."
+        )
     if carries_query:
         raise TrackingUnavailable(
             f"{URI_VARIABLE} carries a query string or fragment, which MLflow would append "
