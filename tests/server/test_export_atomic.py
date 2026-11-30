@@ -6,6 +6,7 @@ injected between the exporter and the swap.
 
 from __future__ import annotations
 
+import os
 import threading
 import zipfile
 from collections.abc import Iterator
@@ -77,6 +78,17 @@ def _leftovers(root: Path, release: str) -> list[str]:
     )
 
 
+class _Tagged(WritingExporter):
+    """Writes a token that differs per run, so previous and new output can be told apart."""
+
+    def __init__(self, token: str) -> None:
+        self.token = token
+
+    def export(self, release: Any, manifest: Any, dest: Path, *, content: Any) -> None:
+        super().export(release, manifest, dest, content=content)
+        (dest / "run.txt").write_text(self.token)
+
+
 class _Exploding(WritingExporter):
     def export(self, release: Any, manifest: Any, dest: Path, *, content: Any) -> None:
         (dest / "partial.txt").write_text("half")
@@ -125,10 +137,11 @@ def test_a_failed_exporter_leaves_the_previous_export_untouched(
     client: TestClient, tmp_path: Path, release: str
 ) -> None:
     root = tmp_path / "ws"
-    with_exporters(client.app, WritingExporter())
+    with_exporters(client.app, _Tagged("previous"))
     _run(root, release)
     final, archive = _paths(root, release)
     before_tree, before_zip = _tree(final), archive.read_bytes()
+    assert before_tree["run.txt"] == b"previous"
 
     with_exporters(client.app, _Exploding())
     with pytest.raises(RuntimeError, match="exporter died"):
@@ -148,10 +161,11 @@ def test_a_failure_while_publishing_leaves_the_previous_export_untouched(
     failing: str,
 ) -> None:
     root = tmp_path / "ws"
-    with_exporters(client.app, WritingExporter())
+    with_exporters(client.app, _Tagged("previous"))
     _run(root, release)
     final, archive = _paths(root, release)
     before_tree, before_zip = _tree(final), archive.read_bytes()
+    with_exporters(client.app, _Tagged("new"))
 
     def boom(*args: Any, **kwargs: Any) -> None:
         raise OSError("disk full")
@@ -163,7 +177,66 @@ def test_a_failure_while_publishing_leaves_the_previous_export_untouched(
     monkeypatch.undo()
 
     assert _tree(final) == before_tree
+    assert _tree(final)["run.txt"] == b"previous"
     assert archive.read_bytes() == before_zip
+    assert _zipped(archive)["run.txt"] == b"previous"
+    assert _leftovers(root, release) == []
+
+
+def test_a_permission_error_moving_the_new_directory_in_restores_the_previous_export(
+    client: TestClient, tmp_path: Path, release: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "ws"
+    with_exporters(client.app, _Tagged("previous"))
+    _run(root, release)
+    final, archive = _paths(root, release)
+    before_tree, before_zip = _tree(final), archive.read_bytes()
+    with_exporters(client.app, _Tagged("new"))
+    real = os.replace
+
+    def refuse_the_move_in(src: Any, dst: Any) -> None:
+        if Path(dst) == final and not str(src).endswith(".zip"):
+            if Path(src).name.endswith(".old"):
+                return real(src, dst)
+            raise PermissionError(13, "denied")
+        return real(src, dst)
+
+    monkeypatch.setattr(export_job.os, "replace", refuse_the_move_in)
+    with pytest.raises(PermissionError):
+        _run(root, release)
+    monkeypatch.undo()
+
+    assert _tree(final) == before_tree
+    assert archive.read_bytes() == before_zip
+    assert _leftovers(root, release) == []
+
+
+def test_a_rival_directory_appearing_between_the_two_renames_is_retried(
+    client: TestClient, tmp_path: Path, release: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "ws"
+    with_exporters(client.app, _Tagged("previous"))
+    _run(root, release)
+    final, archive = _paths(root, release)
+    with_exporters(client.app, _Tagged("new"))
+    real = os.replace
+    raced: list[bool] = []
+
+    def rival_arrives(src: Any, dst: Any) -> None:
+        if Path(dst) == final and not raced and Path(src).name.startswith(export_job.TEMP_PREFIX):
+            raced.append(True)
+            final.mkdir()
+            (final / "rival.txt").write_text("rival")
+        return real(src, dst)
+
+    monkeypatch.setattr(export_job.os, "replace", rival_arrives)
+    _run(root, release)
+    monkeypatch.undo()
+
+    assert raced == [True]
+    assert _tree(final)["run.txt"] == b"new"
+    assert "rival.txt" not in _tree(final)
+    assert _zipped(archive) == _tree(final)
     assert _leftovers(root, release) == []
 
 

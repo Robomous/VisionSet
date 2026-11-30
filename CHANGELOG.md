@@ -792,8 +792,8 @@ nothing was being distributed. This is the first version that is.
 - **An export is published whole or not at all, and a crashed ingest no longer queues a failing retry.** The export
   job built into `exports/<release>/<format>/` and wrote the zip in place, so a crash left a truncated archive at the
   path the job result named and two exports of one release and format overwrote each other. It now builds into a
-  `.tmp-` sibling and renames the zip and the directory into place when both are complete: a failed or killed run
-  leaves the previous export intact, and concurrent runs each leave a complete one. A `.tmp-` directory left by a
+  `.tmp-` sibling, swaps the directory in and renames the zip into place last: the zip a job names is always whole,
+  and a failed run leaves the previous export. Concurrent runs each leave a whole zip. A `.tmp-` directory left by a
   killed process is never served. Separately, the orphan sweep re-queued `ingest.resume`, which `resume` refuses for
   a run stuck at `running`; that job is no longer idempotent, so a crash leaves one failed job and the run at
   `running` as evidence, and the remedy stays ingesting the source again.

@@ -1645,9 +1645,12 @@ guarantee - which is the same bargain a uniqueness pre-check and its unique inde
 
 The output is built in `<workspace>/exports/<release_id>/<format>/`, a server-owned directory
 like `uploads/`, and the handler replaces it on each run so the archive describes *this* export and not the last
-one. Each run builds into a `.tmp-` sibling and renames the zip and the directory into place when
-both are complete, so a failed or killed run leaves the previous export intact and two concurrent
-runs of one release and format each leave a whole one. The archive is a sibling of that directory
+one. Each run builds into a `.tmp-` sibling, swaps the directory in and renames the zip into place
+last, so the zip a job names is always whole and a failed run leaves the previous export. Two
+concurrent runs of one release and format need no lock, but if they differ in target or recipe
+the directory and the zip may come from different runs, each whole. A kill between the
+directory's two renames leaves no directory at the final path, and `.tmp-` leftovers are not swept.
+The archive is a sibling of that directory
 rather than a file inside it, so a re-export cannot sweep the previous one into the new one.
 
 **Nothing expires it, and that is the policy rather than a gap.** An export stays in

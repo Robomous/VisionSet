@@ -28,7 +28,6 @@ from visionset.kernel.ports import JobQueue
 from visionset.kernel.services import WorkspaceService
 
 TYPE = "test.work"
-INGEST_RESUME = "ingest.resume"
 
 
 @pytest.fixture()
@@ -325,18 +324,6 @@ def test_the_sweep_re_queues_an_idempotent_orphan_as_a_new_job(queue: JobQueue) 
     assert live[0].id != job.id
     assert live[0].payload == {"n": 1}
     assert live[0].idempotent is True
-
-
-def test_the_sweep_leaves_a_failed_ingest_resume_without_a_retry(queue: JobQueue) -> None:
-    queue.enqueue(BackgroundJobSpec(type=INGEST_RESUME, payload={"n": 1}, idempotent=False))
-    queue.enqueue(BackgroundJobSpec(type=TYPE, payload={"n": 2}, idempotent=True))
-    queue.claim("a")
-    queue.claim("a")
-
-    queue.sweep_orphans(reason="crash")
-
-    live = queue.list(states=[BackgroundJobState.QUEUED])
-    assert [one.type for one in live] == [TYPE]
 
 
 def test_the_sweep_does_not_re_queue_work_that_is_not_idempotent(queue: JobQueue) -> None:

@@ -193,8 +193,8 @@ inside a pool with no job id in the traceback.
 `idempotent` is the whole retry policy, and it is one boolean because the only
 decision is whether the orphan sweep may run the work again. Every handler but
 `ingest.resume` is, and each had to argue it in its own module. The export handler's claim
-rests on atomic publication: it builds into a `.tmp-` sibling and renames the directory and the
-zip into place, so a re-run after a crash replaces a complete export with a complete export.
+rests on atomic publication: it builds into a `.tmp-` sibling, swaps the directory in and
+renames the zip into place last, so a re-run after a crash replaces a complete zip with a complete zip.
 
 ## Why `visionset.jobs` is not in the kernel
 
