@@ -79,6 +79,11 @@ nothing was being distributed. This is the first version that is.
 
 ### Fixed
 
+- **An oversized upload is refused with 413 `UPLOAD_TOO_LARGE`, chunked or not.** A body sent without a
+  `Content-Length` was spooled in full before any cap applied, so only a reverse proxy bounded it. The two
+  source-upload routes now count the body as it arrives and refuse it once it passes 16 GiB, leaving nothing under
+  `uploads/`. A declared `Content-Length` over the cap, a part over 4 GiB and parts that together pass 16 GiB were
+  answered 422 `UNSUPPORTED_MEDIA`; they now answer 413 `UPLOAD_TOO_LARGE` as well (#1332).
 - **Navigation links in the browser app now carry the `/app` base.** The project tabs, the Settings sections and the
   links to Models, a project's images and the Projects list were spelled without it, so opening one in a new tab, or
   copying its address, reached the REST API instead of the app.

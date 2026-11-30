@@ -156,6 +156,7 @@ ERROR_CODES: Final[Mapping[type[errors.VisionSetError], str]] = {
     errors.UnsupportedGeometry: "UNSUPPORTED_GEOMETRY",
     errors.UnsupportedMedia: "UNSUPPORTED_MEDIA",
     errors.UnsupportedPrompt: "UNSUPPORTED_PROMPT",
+    errors.UploadTooLarge: "UPLOAD_TOO_LARGE",
     errors.VideoImportIncomplete: "VIDEO_IMPORT_INCOMPLETE",
     errors.VideoImportNotFound: "VIDEO_IMPORT_NOT_FOUND",
     errors.VideoImportNotOpen: "VIDEO_IMPORT_NOT_OPEN",
