@@ -137,8 +137,8 @@ Materialize = Callable[..., Path]
 
 @pytest.fixture
 def materialize(tmp_path: Path) -> Materialize:
-    def build(fixture: ReleasedWorkspace, name: str = "ws") -> Path:
-        return fixture.materialize(tmp_path / name)
+    def build(fixture: ReleasedWorkspace, name: str = "ws", *, wal: bool = False) -> Path:
+        return fixture.materialize(tmp_path / name, wal=wal)
 
     return build
 
@@ -189,6 +189,25 @@ def test_a_beta_workspace_opens_current_with_its_data_intact(
     assert all(path.endswith(digest) for path, digest in blobs.items())
     report = WorkspaceService.backups().verify(root)
     assert report.ok, report
+
+
+@pytest.mark.parametrize(
+    "fixture", [pytest.param(FIXTURES[tag], id=tag) for tag in ("v0.0.1-beta.1", "v0.0.1-beta.3")]
+)
+def test_a_beta_left_in_wal_mode_upgrades_and_its_backup_holds_the_log(
+    fixture: ReleasedWorkspace, materialize: Materialize, tmp_path: Path
+) -> None:
+    original = materialize(fixture, "original")
+    root = materialize(fixture, wal=True)
+    assert (root / "visionset.db-wal").stat().st_size > 0
+
+    with WorkspaceService.open(root) as workspace:
+        assert workspace.format_version == FORMAT_VERSION
+    assert _read_back(root) == _expected(fixture)
+    (taken,) = _backups(root)
+    assert WorkspaceService.backups().verify(taken).ok
+    WorkspaceService.backups().restore(taken, tmp_path / "restored")
+    assert _dump(tmp_path / "restored") == _dump(original)
 
 
 @pytest.mark.parametrize("fixture", EVERY)

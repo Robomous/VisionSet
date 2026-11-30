@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shutil
 import sqlite3
 import struct
 import zlib
@@ -84,14 +85,28 @@ class ReleasedWorkspace:
         }
         return drawn | texts
 
-    def materialize(self, root: Path) -> Path:
-        """Write the workspace into ``root``, which must not exist yet."""
+    def materialize(self, root: Path, *, wal: bool = False) -> Path:
+        """Write the workspace into ``root``, which must not exist yet.
+
+        ``wal`` leaves the rows in an uncheckpointed ``visionset.db-wal`` beside a
+        WAL-mode database, as a workspace killed while open would be.
+        """
         root.mkdir(parents=True)
-        connection = sqlite3.connect(root / "visionset.db")
+        build = root.parent / f".{root.name}-build" if wal else root
+        build.mkdir(exist_ok=True)
+        connection = sqlite3.connect(build / "visionset.db")
         try:
+            if wal:
+                connection.execute("PRAGMA journal_mode = WAL")
+                connection.execute("PRAGMA wal_autocheckpoint = 0")
             connection.executescript(self.dump.read_text(encoding="utf-8"))
+            if wal:
+                for name in ("visionset.db", "visionset.db-wal"):
+                    shutil.copyfile(build / name, root / name)
         finally:
             connection.close()
+            if wal:
+                shutil.rmtree(build)
         for digest, content in self.blobs().items():
             path = root / "blobs" / digest[:2] / digest[2:4] / digest
             path.parent.mkdir(parents=True, exist_ok=True)

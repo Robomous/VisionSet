@@ -75,7 +75,7 @@ from sqlalchemy.schema import CreateColumn, CreateIndex
 
 from visionset.kernel.adapters._tables import SOURCE_ORIGIN_UNIQUE, Base
 from visionset.kernel.domain import ConnectionType, default_origin
-from visionset.kernel.errors import WorkspaceSchemaMismatch
+from visionset.kernel.errors import WorkspaceCorrupt, WorkspaceSchemaMismatch
 
 
 @dataclass(frozen=True)
@@ -777,15 +777,35 @@ def _columns(connection: Connection) -> dict[str, tuple[str, ...]]:
     }
 
 
+#: Tables every file of this chain stamped 12 has (migrations 4, 6 and 10), and
+#: no file of the earlier numbering ever had.
+_THIS_CHAINS_TWELVE: Final = frozenset({"job", "inference_connection", "schema_draft"})
+
+
 def is_pre_baseline(connection: Connection, stored: int | None) -> bool:
     """Whether this file is stamped by the numbering 0.0.1b3 replaced.
 
-    Every file of this chain has had ``asset.ingested_at`` since generation 1, so
-    a file stamped 12 without it cannot be this chain's 12.
+    Every file of this chain has had ``asset.ingested_at`` since generation 1, and
+    by generation 12 the tables in ``_THIS_CHAINS_TWELVE``; a file stamped 12 with
+    neither cannot be this chain's 12.
     """
     if stored != PRE_BASELINE_STAMP:
         return False
-    return "ingested_at" not in _columns(connection).get("asset", ())
+    found = _columns(connection)
+    return "ingested_at" not in found.get("asset", ()) and not _THIS_CHAINS_TWELVE & found.keys()
+
+
+def _refuse_damage(connection: Connection) -> None:
+    checked = "; ".join(str(row[0]) for row in connection.execute(text("PRAGMA quick_check")))
+    orphans = connection.execute(text("PRAGMA foreign_key_check")).fetchall()
+    if checked == "ok" and not orphans:
+        return
+    found = checked if checked != "ok" else f"{len(orphans)} rows break a foreign key"
+    raise WorkspaceCorrupt(
+        f"this 0.0.1b1 or 0.0.1b2 workspace is damaged ({found}), so it was not converted "
+        f"and nothing was changed. Run `visionset workspace verify` on it, and open it with "
+        f"the VisionSet that wrote it"
+    )
 
 
 def pre_baseline_census(connection: Connection) -> dict[str, tuple[int, str]]:
@@ -812,9 +832,12 @@ def convert_pre_baseline(connection: Connection) -> dict[str, tuple[int, str]]:
     :func:`verify_pre_baseline_conversion`.
 
     Raises:
+        WorkspaceCorrupt: the file fails SQLite's quick check or a foreign key
+            before anything is converted.
         WorkspaceSchemaMismatch: its tables are not exactly the ones those builds
             wrote, so carrying it would drop or invent something.
     """
+    _refuse_damage(connection)
     found = _columns(connection)
     missing = [
         f"{table}.{column}" if table in found else f"table {table}"
@@ -841,8 +864,7 @@ def convert_pre_baseline(connection: Connection) -> dict[str, tuple[int, str]]:
             f"this workspace is stamped format_version {PRE_BASELINE_STAMP} of the numbering "
             f"VisionSet 0.0.1b1 and 0.0.1b2 used, but its tables are not the ones those "
             f"builds wrote ({differences}), so converting it would lose or invent data. "
-            f"Nothing was changed. Open it with the VisionSet that wrote it, or restore a "
-            f"backup that build took"
+            f"Nothing was changed. Open it with the VisionSet that wrote it"
         )
     census = pre_baseline_census(connection)
     for table, column in PRE_BASELINE_ADDITIONS:

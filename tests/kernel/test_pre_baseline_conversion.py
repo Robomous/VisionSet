@@ -2,15 +2,26 @@
 
 from __future__ import annotations
 
+import shutil
 import sqlite3
+import tempfile
+import threading
+from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 from sqlalchemy import Connection, text
 from tests.fixtures.released_workspaces import ReleasedWorkspace, released_workspaces
 from tests.kernel.test_migrations import _at_generation_one
 
-from visionset.kernel import WorkspaceSchemaMismatch
+from visionset.kernel import (
+    VisionSetError,
+    WorkspaceBusy,
+    WorkspaceCorrupt,
+    WorkspaceDiskFull,
+    WorkspaceSchemaMismatch,
+)
 from visionset.kernel.adapters import SqliteMetadataStore
 from visionset.kernel.adapters import migrations as chain
 from visionset.kernel.adapters import sqlite_metadata_store as store_module
@@ -78,11 +89,11 @@ def old(tmp_path: Path) -> Path:
     return FIXTURES["v0.0.1-beta.1"].materialize(tmp_path / "ws") / "visionset.db"
 
 
-def _refused(db: Path, match: str) -> None:
-    before = _dump(db)
-    with pytest.raises(WorkspaceSchemaMismatch, match=match):
+def _refused(db: Path, match: str, error: type[VisionSetError] = WorkspaceSchemaMismatch) -> None:
+    before = db.read_bytes()
+    with pytest.raises(error, match=match):
         WorkspaceService.open(db.parent)
-    assert _dump(db) == before
+    assert db.read_bytes() == before
     assert not (db.parent / BACKUPS_DIRNAME).exists()
 
 
@@ -151,15 +162,6 @@ def test_a_converted_beta_has_the_schema_of_a_fresh_workspace(
     assert _schema(root / "visionset.db") == _schema(tmp_path / "fresh" / "visionset.db")
 
 
-def test_checking_the_upgrade_writes_nothing(old: Path) -> None:
-    before = old.read_bytes()
-    store = SqliteMetadataStore(old)
-    store.check_upgrade()
-    store.close()
-    assert old.read_bytes() == before
-    assert sorted(path.name for path in old.parent.iterdir()) == ["blobs", "visionset.db"]
-
-
 # --- what a conversion refuses ------------------------------------------------------
 
 
@@ -206,6 +208,24 @@ def test_a_migration_that_loses_a_row_fails_the_conversion(
     assert _dump(old) == before
 
 
+def test_a_rebuild_that_cascades_into_children_fails_the_conversion(
+    old: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def rebuild(connection: Connection) -> None:
+        (definition,) = connection.execute(
+            text("SELECT sql FROM sqlite_master WHERE name = 'dataset'")
+        ).one()
+        connection.execute(text("CREATE TABLE kept_dataset AS SELECT * FROM dataset"))
+        connection.execute(text("DROP TABLE dataset"))
+        connection.execute(text(definition))
+        connection.execute(text("INSERT INTO dataset SELECT * FROM kept_dataset"))
+        connection.execute(text("DROP TABLE kept_dataset"))
+
+    tampered = [*MIGRATIONS, Migration(version=FORMAT_VERSION, name="rebuild", upgrade=rebuild)]
+    monkeypatch.setattr(store_module, "MIGRATIONS", tampered)
+    _refused(old, "rows of dataset_member changed")
+
+
 def test_a_migration_that_renames_a_blob_fails_the_conversion(
     old: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -217,11 +237,173 @@ def test_a_migration_that_renames_a_blob_fails_the_conversion(
     _refused(old, "rows of asset changed")
 
 
-def test_a_beta_with_an_orphan_row_is_refused(old: Path) -> None:
+def test_a_beta_with_an_orphan_row_is_refused_as_damaged_before_conversion(old: Path) -> None:
     _execute(
         old,
         "INSERT INTO dataset_member (id, dataset_id, asset_id) "
         "SELECT 'ffffffffffffffffffffffffffffffff', dataset_id, 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee' "
         "FROM dataset_member LIMIT 1",
     )
-    _refused(old, "break a foreign key")
+    _refused(old, "is damaged .1 rows break a foreign key", WorkspaceCorrupt)
+
+
+def test_a_beta_with_a_damaged_page_is_refused_as_damaged_before_conversion(old: Path) -> None:
+    content = bytearray(old.read_bytes())
+    content[-4096:] = b"\xff" * 4096
+    old.write_bytes(bytes(content))
+    _refused(old, "0.0.1b1 or 0.0.1b2 workspace is damaged", WorkspaceCorrupt)
+
+
+def test_damage_a_migration_leaves_is_caught_after_the_conversion(
+    old: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = chain.text
+    checks: list[str] = []
+
+    def damaged_after_the_first_check(sql: str) -> Any:
+        if sql == "PRAGMA quick_check":
+            checks.append(sql)
+            if len(checks) > 1:
+                return real("SELECT 'page 7 is damaged'")
+        return real(sql)
+
+    monkeypatch.setattr(chain, "text", damaged_after_the_first_check)
+    _refused(old, "quick_check says page 7 is damaged")
+
+
+def test_this_chains_twelve_without_its_newest_column_is_not_blamed_on_the_betas(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "ws"
+    WorkspaceService.init(root).close()
+    db = root / "visionset.db"
+    _execute(
+        db,
+        "ALTER TABLE asset DROP COLUMN ingested_at",
+        f"UPDATE {META_TABLE} SET format_version = 12",
+    )
+    assert not _recognized(db)
+    before = db.read_bytes()
+    with pytest.raises(WorkspaceSchemaMismatch, match="missing column 'ingested_at'") as refused:
+        WorkspaceService.open(root)
+    assert "0.0.1b1" not in str(refused.value)
+    assert db.read_bytes() == before
+    assert not (root / BACKUPS_DIRNAME).exists()
+
+
+# --- what a migration failure is blamed on ------------------------------------------
+
+
+def _beta_three(tmp_path: Path) -> Path:
+    return FIXTURES["v0.0.1-beta.3"].materialize(tmp_path / "ws") / "visionset.db"
+
+
+def test_a_table_a_migration_inspects_and_the_file_lacks_is_a_schema_mismatch(
+    tmp_path: Path,
+) -> None:
+    db = _beta_three(tmp_path)
+    _execute(db, "DROP TABLE source")
+    _refused(db, r"migration 21 \(calibration\) failed on it \(no such table: source\)")
+
+
+def test_a_column_only_the_newest_files_have_is_a_gap_refused_before_any_backup(
+    tmp_path: Path,
+) -> None:
+    db = _beta_three(tmp_path)
+    _execute(db, "ALTER TABLE asset DROP COLUMN thumbnail_hash")
+    _refused(db, "table 'asset' is missing column 'thumbnail_hash'")
+
+
+@pytest.mark.parametrize(
+    ("statement", "named"),
+    [
+        ("SELECT no_such_function(1)", "no such function: no_such_function"),
+        ("SELECT no_column_anyone_declares FROM asset", "no such column"),
+    ],
+)
+def test_a_fault_of_the_migration_itself_is_not_blamed_on_the_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, statement: str, named: str
+) -> None:
+    def broken(connection: Connection) -> None:
+        connection.execute(text(statement))
+
+    tampered = [*MIGRATIONS, Migration(version=FORMAT_VERSION, name="broken", upgrade=broken)]
+    monkeypatch.setattr(store_module, "MIGRATIONS", tampered)
+    _refused(_beta_three(tmp_path), named, WorkspaceCorrupt)
+
+
+# --- the rehearsal ----------------------------------------------------------------------
+
+
+@pytest.fixture
+def scratch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    directory = tmp_path / "scratch"
+    directory.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(directory))
+    yield directory
+
+
+def test_the_rehearsal_writes_nothing_in_the_workspace_and_leaves_no_copy(
+    old: Path, scratch: Path
+) -> None:
+    before = old.read_bytes()
+    store = SqliteMetadataStore(old)
+    store.check_upgrade()
+    store.close()
+    assert old.read_bytes() == before
+    assert sorted(path.name for path in old.parent.iterdir()) == ["blobs", "visionset.db"]
+    assert list(scratch.iterdir()) == []
+
+
+def test_a_current_workspace_is_not_rehearsed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(**_: object) -> str:
+        raise AssertionError("a current workspace was copied for a rehearsal")
+
+    db = FIXTURES["v0.0.1-beta.5"].materialize(tmp_path / "ws") / "visionset.db"
+    monkeypatch.setattr(tempfile, "mkdtemp", refuse)
+    store = SqliteMetadataStore(db)
+    store.check_upgrade()
+    store.close()
+
+
+def test_a_rehearsal_without_room_is_refused_before_any_backup(
+    old: Path, scratch: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    usage = type(shutil.disk_usage(scratch))
+    monkeypatch.setattr(shutil, "disk_usage", lambda _: usage(1, 1, 0))
+    _refused(old, "temporary directory", WorkspaceDiskFull)
+    assert list(scratch.iterdir()) == []
+
+
+def test_a_rehearsal_behind_a_writer_is_busy_rather_than_stuck(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db = _beta_three(tmp_path)
+    holder = sqlite3.connect(db, isolation_level=None, check_same_thread=False)
+    real = store_module._stored_format_version
+
+    def then_lock(connection: Connection) -> int | None:
+        stored = real(connection)
+        holder.execute("BEGIN EXCLUSIVE")
+        return stored
+
+    monkeypatch.setattr(store_module, "_stored_format_version", then_lock)
+    store = SqliteMetadataStore(db, busy_timeout_ms=200)
+    outcome: list[BaseException] = []
+
+    def rehearse() -> None:
+        try:
+            store.check_upgrade()
+        except BaseException as exc:
+            outcome.append(exc)
+
+    worker = threading.Thread(target=rehearse, daemon=True)
+    worker.start()
+    worker.join(timeout=20)
+    holder.execute("ROLLBACK")
+    holder.close()
+    store.close()
+    assert not worker.is_alive(), "check_upgrade waited on the writer past its busy timeout"
+    assert [type(exc) for exc in outcome] == [WorkspaceBusy]

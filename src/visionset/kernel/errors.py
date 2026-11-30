@@ -157,6 +157,10 @@ class WorkspaceSchemaMismatch(VisionSetError):
 
     The message names the table and the column, because the remedy depends on
     which way the gap runs and neither answer is guessable from "it broke".
+
+    Two more doors raise it, before anything is written: a migration that finds a
+    table or declared column missing, and a 0.0.1b1 or 0.0.1b2 workspace whose
+    tables are not the ones those builds wrote, which the converter will not carry.
     """
 
 

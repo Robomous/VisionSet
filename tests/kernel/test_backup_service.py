@@ -364,6 +364,8 @@ def test_a_file_where_a_parent_directory_belongs_refuses_backup_and_restore(
         WorkspaceService.backups().backup(source, tmp_path / "blocked" / "backup")
     with pytest.raises(RestoreDestinationRefused, match="a file is where a directory"):
         WorkspaceService.backups().restore(backup, tmp_path / "blocked" / "restored")
+    with pytest.raises(BackupDestinationRefused, match="a file is where a directory"):
+        WorkspaceService.backups().backup(source, tmp_path / "blocked" / "deeper" / "backup")
     assert (tmp_path / "blocked").read_text() == "x"
 
 
