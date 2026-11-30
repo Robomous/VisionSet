@@ -186,16 +186,20 @@ Datasets and media arrive from outside the trust boundary through ingest, import
 | A TFRecord record | 512 MiB | `MAX_RECORD`, `formats/tfrecord/_wire.py` |
 | A gzip TFRecord file, decompressed | 4 GiB per file | `MAX_DECOMPRESSED_BYTES`, `formats/tfrecord/reader.py` |
 | All gzip TFRecord files one importer decompresses | 16 GiB total | `MAX_TOTAL_DECOMPRESSED_BYTES`, `formats/tfrecord/reader.py` |
-| One uploaded part | 4 GiB, bounds the staged copy; over it is `413 UPLOAD_TOO_LARGE` and the partial copy is removed | `MAX_PART_BYTES`, `server/uploads.py` |
-| One upload request | 16 GiB, the whole body with its multipart framing; a declared `Content-Length` over it is refused with `413 UPLOAD_TOO_LARGE` before the body is read | `MAX_REQUEST_BYTES`, `server/uploads.py` |
-| Chunked upload body (no `Content-Length`) | the same 16 GiB: the body is counted as it arrives and refused with `413 UPLOAD_TOO_LARGE` once it passes the cap, so Starlette's temporary spool never holds more | `CappedUploadRoute` and `_counted`, `server/uploads.py` |
+| One part uploaded to a source-upload route | 4 GiB, bounds the staged copy; over it is `413 UPLOAD_TOO_LARGE` and the partial copy is removed | `MAX_PART_BYTES`, `server/uploads.py` |
+| One request to a source-upload route (`POST /projects/{id}/sources/images`, `/point-clouds`) | 16 GiB, the whole body with its multipart framing; a declared `Content-Length` over it is refused with `413 UPLOAD_TOO_LARGE` before the body is read | `MAX_REQUEST_BYTES`, `server/uploads.py` |
+| Chunked body to a source-upload route (no `Content-Length`) | the same 16 GiB: the body is counted as it arrives and refused with `413 UPLOAD_TOO_LARGE` once it passes the cap, so Starlette's temporary spool never holds more | `CappedUploadRoute` and `_counted`, `server/uploads.py` |
 | Image dimensions | Pillow's default `MAX_IMAGE_PIXELS`, 89,478,485 pixels: a still declaring more than twice that (178,956,970) is refused as `UnsupportedMedia` before it is decoded; between the two, Pillow only warns | left untouched in `pillow_image_processor.py` |
 | One still's bytes in a directory ingest | none; a file is read whole into memory before it is decoded | `_read_all`, `pillow_image_processor.py` |
 
 Whole-file readers read through `read_capped`, which stops after the cap rather than trusting
 `stat`, so a FIFO or a growing file cannot exceed it. Starlette spools a multipart body to a
-temporary file before a handler runs; the request cap is applied while that body is read, so it
-bounds the spool as well as the copy VisionSet stages.
+temporary file before a handler runs; on the source-upload routes the request cap is applied
+while that body is read, so it bounds the spool as well as the copy VisionSet stages. The cap is
+per request and applies before authentication, because route dependencies, the bearer check
+among them, run after the body is read: it bounds what one request can make the server spool,
+not what several concurrent ones can. `POST /video-imports/{id}/frames` is not one of these
+routes; see the known limits below.
 
 - **Parsers.** JSON readers refuse non-finite numbers; the CVAT reader refuses a `DOCTYPE` or
   entity declaration.
@@ -265,6 +269,7 @@ with an owner; S3 findings are tracked.
 | Limit | Severity | Owner |
 | --- | --- | --- |
 | The inference endpoint host is unrestricted: an authenticated caller can aim a connection, and its credential, at any host (authenticated SSRF) | S2 | maintainers, [#1331](https://github.com/Robomous/VisionSet/issues/1331) |
+| `POST /video-imports/{id}/frames` has no byte cap on its body, chunked or declared: Starlette spools the whole request before each frame's size is checked, so only a reverse proxy bounds it | S3 | maintainers, reverse proxy, [#1320](https://github.com/Robomous/VisionSet/issues/1320) |
 | The Open Images CSV reader holds every row in memory | S3 | maintainers, [#1335](https://github.com/Robomous/VisionSet/issues/1335) |
 | The plugin launcher's `pip install` pins `visionset` only: dependencies are unpinned and no hashes are required | S3 | maintainers, [#1334](https://github.com/Robomous/VisionSet/issues/1334), with [#1266](https://github.com/Robomous/VisionSet/issues/1266) |
 | The model digest comes from the hub that serves the file | S3 | maintainers, [#1335](https://github.com/Robomous/VisionSet/issues/1335) |

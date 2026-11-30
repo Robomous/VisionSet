@@ -31,7 +31,7 @@ model and revision share the files.
 4 GiB, or a request over 16 GiB, is refused as `UPLOAD_TOO_LARGE` (HTTP 413) and leaves nothing
 under `uploads/`. A declared `Content-Length` over 16 GiB is refused before the body is read; a
 chunked body, which declares none, is counted as it arrives and refused once it passes 16 GiB, so
-the server never spools more than that. A part over its cap is refused while it is staged, and
+the source-upload routes never spool more than that for one request. A part over its cap is refused while it is staged, and
 the partial copy is removed.
 
 `exports/<release_id>/<format>/` is where a format plugin writes, and `<format>.zip` beside it

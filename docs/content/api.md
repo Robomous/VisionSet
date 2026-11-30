@@ -451,7 +451,11 @@ answered before the part is written anywhere, not after every part was spooled a
 A source upload is capped at 16 GiB per request and 4 GiB per part, and over either it is 413
 `UPLOAD_TOO_LARGE` with nothing staged. The request cap holds whether or not the body declares a
 `Content-Length`: a chunked body is counted as it arrives and refused once it passes the cap, so
-the server never spools more than that. Parts are spooled to disk past 1 MiB and streamed from
+those two routes never spool more than that. The cap is per request and is checked before the
+bearer token, so it bounds one request rather than several concurrent ones. A refusal that comes
+early closes the connection with the rest of the body unread, so some clients, a browser's
+`fetch` among them, may report a reset connection instead of the 413. The frames route above
+has no byte cap of its own. Parts are spooled to disk past 1 MiB and streamed from
 there, so memory does not grow with the file; below the caps, the ceilings are your reverse
 proxy's (`client_max_body_size` in nginx) and free disk. Uploaded bytes are
 staged under `<workspace>/uploads/<digest>/` and, like blobs, are **never deleted**: a workspace
