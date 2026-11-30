@@ -13,6 +13,14 @@ nothing was being distributed. This is the first version that is.
 
 ### Added
 
+- **CI now scans for known vulnerabilities, licences and secrets, and produces SBOMs (#1333).**
+  `.github/workflows/security-scans.yml` runs `pip-audit` over the locked Python set, `pnpm audit
+  --prod` over the pnpm workspace, a licence check of both against `security/licences.toml`,
+  `gitleaks` over the full history from a checksum-pinned binary, and CycloneDX SBOMs that are
+  uploaded as an artifact and attached to a published release. Findings are excused only in
+  `security/exceptions.toml`, each with an owner, a reason and an expiry that fails the scan when it
+  lapses. The scans are reproducible evidence, not a certification; `docs/content/security.md` lists
+  what they do not cover and how to run each one locally.
 - **The `kitti` export is now read back by a reader written from the KITTI devkit's published conventions.**
   `tests/formats/test_kitti_independent_reader.py` parses the exported `velodyne`, `label_2` and `calib` files with
   `struct` alone, imports nothing from `visionset.formats.kitti`, and holds hand-computed camera-frame `location`,

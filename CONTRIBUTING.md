@@ -151,6 +151,13 @@ has just published itself.
 **Security fixes are never delayed.** Dependabot's security updates bypass its own cool-down by
 design, and nothing here re-imposes one on them.
 
+**Known-vulnerability, licence and secret scans** run in `.github/workflows/security-scans.yml`
+(what they cover and omit is in [`docs/content/security.md`](docs/content/security.md)). A finding
+that cannot be fixed is excused only in `security/exceptions.toml`, where every entry needs an id,
+scope, owner, reason and an expiry at most a year away; a lapsed or incomplete entry fails the
+scan. A licence a new dependency brings in is allowed by `security/licences.toml`, in the same
+commit as the dependency.
+
 ## Checks that must stay green
 
 **Local checks are targeted; CI is the exhaustive gate.** While developing, run only the

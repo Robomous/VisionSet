@@ -1,0 +1,5 @@
+# The gitleaks configuration the security scan uses: the default rules and nothing else.
+# Allowlists, rule changes and path exclusions are not made here; a finding is excused only
+# in security/exceptions.toml, where it has an owner and an expiry.
+[extend]
+useDefault = true

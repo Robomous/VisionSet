@@ -1,0 +1,131 @@
+# Time-boxed exceptions to the security scans in .github/workflows/security-scans.yml.
+#
+# Every entry needs id, scope, owner, reason and expires, and a lapsed or incomplete entry
+# fails the scan (scripts/security_exceptions.py). Fix the finding or renew the entry
+# with a fresh reason; do not widen the date past a year.
+#
+#   id       pip-audit: advisory id (PYSEC-, GHSA-, CVE-)
+#            pnpm-audit: GHSA id
+#            licence: package name, `*` globs allowed
+#            secret: gitleaks fingerprint, `commit:file:rule:line`, as gitleaks prints it
+#   scope    pip-audit | pnpm-audit | licence | secret
+#   expires  an unquoted ISO date, at most 365 days away
+#
+# [[exception]]
+# id = "GHSA-xxxx-xxxx-xxxx"
+# scope = "pnpm-audit"
+# owner = "maintainers"
+# reason = "what is affected, why it is not reachable, what removes the exception"
+# expires = 2027-01-31
+
+[[exception]]
+id = "nvidia-*"
+scope = "licence"
+owner = "maintainers"
+reason = "CUDA runtime libraries pulled in on Linux by the optional local-inference extra (torch). They are NVIDIA proprietary software, declared as such or not at all, are not in the wheel and are installed by the user's own pip. Revisit if the extra ever bundles or redistributes them."
+expires = 2027-02-28
+
+[[exception]]
+id = "cuda-toolkit"
+scope = "licence"
+owner = "maintainers"
+reason = "Meta-package of the same NVIDIA CUDA libraries, optional local-inference extra only, no licence metadata on PyPI."
+expires = 2027-02-28
+
+[[exception]]
+id = "fsspec"
+scope = "licence"
+owner = "maintainers"
+reason = "PyPI metadata for this release declares no licence; the upstream repository's LICENSE is BSD-3-Clause (GitHub licence API). Remove once a release declares it."
+expires = 2027-02-28
+
+[[exception]]
+id = "c367f3be50dbc65a634ab4985f296412f3080c9e:agent-plugins/tests/test_discover.py:generic-api-key:587"
+scope = "secret"
+owner = "maintainers"
+reason = "gitleaks generic-api-key false positive in history: a test string `token=abcd1234efgh` that asserts a secret-looking value is redacted from probe output. Reviewed by hand; the commit is immutable history, so this entry is renewed rather than fixed."
+expires = 2027-11-01
+
+[[exception]]
+id = "c367f3be50dbc65a634ab4985f296412f3080c9e:agent-plugins/tests/test_discover.py:generic-api-key:615"
+scope = "secret"
+owner = "maintainers"
+reason = "gitleaks generic-api-key false positive in history: a test string `token=abcd1234efgh` that asserts a secret-looking value is redacted from probe stderr. Reviewed by hand; the commit is immutable history, so this entry is renewed rather than fixed."
+expires = 2027-11-01
+
+[[exception]]
+id = "88941a21af3a0338b71e31447f22183b91f447fe:src/visionset/kernel/adapters/_mappers.py:generic-api-key:401"
+scope = "secret"
+owner = "maintainers"
+reason = "gitleaks generic-api-key false positive in history: the `TOKENS` entity mapping (`row=t.TokenRow`), a table name rather than a credential. Reviewed by hand; the commit is immutable history, so this entry is renewed rather than fixed."
+expires = 2027-11-01
+
+[[exception]]
+id = "e2277f90b6f7370cf4bd4d5ca6bb527f02a42669:src/visionset/kernel/adapters/_mappers.py:generic-api-key:401"
+scope = "secret"
+owner = "maintainers"
+reason = "gitleaks generic-api-key false positive in history: the `TOKENS` entity mapping (`row=t.TokenRow`), a table name rather than a credential. Reviewed by hand; the commit is immutable history, so this entry is renewed rather than fixed."
+expires = 2027-11-01
+
+[[exception]]
+id = "colorama"
+scope = "licence"
+owner = "maintainers"
+reason = "PyPI declares only the generic trove classifier BSD License, which does not say which clause count. Upstream tartley/colorama is BSD-3-Clause, per GitHub's licence API unless noted. Remove once a release declares an SPDX expression."
+expires = 2027-02-28
+
+[[exception]]
+id = "gitdb"
+scope = "licence"
+owner = "maintainers"
+reason = "PyPI declares only the generic trove classifier BSD License, which does not say which clause count. Upstream gitpython-developers/gitdb (LICENSE read: three clauses, 'Neither the name of the GitDB project') is BSD-3-Clause, per GitHub's licence API unless noted. Remove once a release declares an SPDX expression."
+expires = 2027-02-28
+
+[[exception]]
+id = "jinja2"
+scope = "licence"
+owner = "maintainers"
+reason = "PyPI declares only the generic trove classifier BSD License, which does not say which clause count. Upstream pallets/jinja is BSD-3-Clause, per GitHub's licence API unless noted. Remove once a release declares an SPDX expression."
+expires = 2027-02-28
+
+[[exception]]
+id = "mpmath"
+scope = "licence"
+owner = "maintainers"
+reason = "PyPI declares only the generic trove classifier BSD License, which does not say which clause count. Upstream mpmath/mpmath is BSD-3-Clause, per GitHub's licence API unless noted. Remove once a release declares an SPDX expression."
+expires = 2027-02-28
+
+[[exception]]
+id = "pyasn1-modules"
+scope = "licence"
+owner = "maintainers"
+reason = "PyPI declares only the generic trove classifier BSD License, which does not say which clause count. Upstream pyasn1/pyasn1-modules (BSD-2-Clause) is BSD-2-Clause, per GitHub's licence API unless noted. Remove once a release declares an SPDX expression."
+expires = 2027-02-28
+
+[[exception]]
+id = "smmap"
+scope = "licence"
+owner = "maintainers"
+reason = "PyPI declares only the generic trove classifier BSD License, which does not say which clause count. Upstream gitpython-developers/smmap is BSD-3-Clause, per GitHub's licence API unless noted. Remove once a release declares an SPDX expression."
+expires = 2027-02-28
+
+[[exception]]
+id = "sqlparse"
+scope = "licence"
+owner = "maintainers"
+reason = "PyPI declares only the generic trove classifier BSD License, which does not say which clause count. Upstream andialbrecht/sqlparse is BSD-3-Clause, per GitHub's licence API unless noted. Remove once a release declares an SPDX expression."
+expires = 2027-02-28
+
+[[exception]]
+id = "sympy"
+scope = "licence"
+owner = "maintainers"
+reason = "PyPI declares only the generic trove classifier BSD License, which does not say which clause count. Upstream sympy/sympy (LICENSE read: three clauses) is BSD-3-Clause, per GitHub's licence API unless noted. Remove once a release declares an SPDX expression."
+expires = 2027-02-28
+
+[[exception]]
+id = "torchvision"
+scope = "licence"
+owner = "maintainers"
+reason = "PyPI declares only the generic trove classifier BSD License, which does not say which clause count. Upstream pytorch/vision is BSD-3-Clause, per GitHub's licence API unless noted. Remove once a release declares an SPDX expression."
+expires = 2027-02-28

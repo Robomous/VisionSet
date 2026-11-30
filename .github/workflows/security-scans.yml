@@ -1,0 +1,228 @@
+# Vulnerability, licence, secret and SBOM scans (#1333).
+#
+# Reproducible evidence, not certification: each job runs a pinned tool against a pinned
+# input and a fresh advisory database, and says what it found on that run. Every
+# command is in docs/content/security.md under "Reproducing the checks".
+#
+# Findings are excused in one file only, security/exceptions.toml, where every entry
+# carries an owner, a reason and an expiry; scripts/security_exceptions.py fails a job
+# when an entry has lapsed or is incomplete. The tools themselves are pinned to exact
+# versions that were at least the cool-down old when chosen, and every `uses:` is a
+# commit, for the reasons in publish-pypi.yml.
+name: Security scans
+
+on:
+  pull_request:
+  push:
+    branches: ["main"]
+  schedule:
+    # Weekly, because a dependency that was clean when it merged can be named in an
+    # advisory later, and nothing else would notice.
+    - cron: "17 5 * * 1"
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Dependabot does not see these four lines. To move one, pick a release at least the
+# cool-down old (`bash scripts/cooldown.sh --days`), change the value here and, for
+# gitleaks, the SHA-256 from that release's `gitleaks_<version>_checksums.txt`, then run the
+# commands in docs/content/security.md before merging.
+env:
+  PIP_AUDIT_VERSION: "2.10.1"
+  CYCLONEDX_PY_VERSION: "9.0.0"
+  GITLEAKS_VERSION: "8.30.1"
+  GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+
+jobs:
+  exceptions:
+    name: Exceptions are complete and unexpired
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - run: python3 -m scripts.security_exceptions check
+
+  python:
+    name: Python vulnerabilities and licences
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          version: "0.12.3"
+
+      - name: Export the locked set
+        # The wheel's dependencies and every optional extra, from uv.lock as committed:
+        # `--locked` fails on drift rather than resolving anything new.
+        run: |
+          uv export --locked --no-emit-project --no-dev --all-extras --no-header -o "$RUNNER_TEMP/requirements.txt"
+          uv export --locked --no-emit-project --no-dev --all-extras --no-hashes --no-header -o "$RUNNER_TEMP/requirements-nohash.txt"
+
+      - name: pip-audit
+        # Markers are stripped first: pip-audit skips a line whose marker does not match
+        # this runner, and the wheel is installed on other Pythons and platforms. The
+        # report check then fails if any pin was skipped or not audited. The cut-off keeps
+        # the audit tool's own dependencies under the repository's cool-down.
+        run: |
+          ignores=()
+          while read -r id; do ignores+=(--ignore-vuln "$id"); done < <(python3 -m scripts.security_exceptions ignore pip-audit)
+          cutoff=$(bash scripts/cooldown.sh --cutoff)
+          audit="$RUNNER_TEMP/audit"
+          python3 -m scripts.scan_reports unmark "$RUNNER_TEMP/requirements.txt" "$audit"
+          rc=0
+          for layer in "$audit"/layer-*.txt; do
+            uvx --exclude-newer "$cutoff" "pip-audit==$PIP_AUDIT_VERSION" --requirement "$layer" \
+              --require-hashes --disable-pip "${ignores[@]}" -f json -o "${layer%.txt}.json" || rc=$?
+          done
+          python3 -m scripts.scan_reports pip-audit-report "$audit"
+          exit "$rc"
+
+      - name: Licences
+        run: python3 -m scripts.licence_audit python "$RUNNER_TEMP/requirements-nohash.txt"
+
+  npm:
+    name: npm vulnerabilities and licences
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: pnpm audit
+        # Once, over the whole workspace: pnpm 12 ignores `--filter` here. That covers
+        # every package under frontend/, including the app the wheel bundles.
+        run: |
+          ignores=()
+          while read -r id; do ignores+=(--ignore "$id"); done < <(python3 -m scripts.security_exceptions ignore pnpm-audit)
+          pnpm audit --prod "${ignores[@]}"
+
+      - name: Licences
+        run: python3 -m scripts.licence_audit npm
+
+  secrets:
+    name: Secrets in the tree and history
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: No other way to excuse a secret
+        # gitleaks reads a `.gitleaksignore` and a `.gitleaks.toml` from the checkout and
+        # honours `gitleaks:allow` comments. Each would excuse a finding with no owner and
+        # no expiry, so their presence fails the job and the scan below ignores the comments
+        # and names its own configuration.
+        run: |
+          found=$(find . -path ./.git -prune -o \( -name .gitleaksignore -o -name .gitleaks.toml \) -print)
+          if [ -n "$found" ]; then
+            echo "::error::excuse findings in security/exceptions.toml, not in: $found"
+            exit 1
+          fi
+
+      - name: Install gitleaks
+        # A release binary pinned by version and by checksum. The checksum is the
+        # tarball's SHA-256 as published beside the release in
+        # gitleaks_<version>_checksums.txt; a mismatch stops the job before anything runs.
+        run: |
+          archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -sSfL -o "$RUNNER_TEMP/$archive" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$archive"
+          echo "$GITLEAKS_SHA256  $RUNNER_TEMP/$archive" | sha256sum --check --strict
+          mkdir "$RUNNER_TEMP/gitleaks"
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/gitleaks" gitleaks
+
+      - name: gitleaks
+        # Every commit on every ref the checkout fetched (gitleaks' default is --all),
+        # which includes every file at HEAD because some commit added each of them.
+        run: |
+          python3 -m scripts.security_exceptions ignore secret > "$RUNNER_TEMP/gitleaks.ignore"
+          "$RUNNER_TEMP/gitleaks/gitleaks" git --redact --no-banner \
+            --config security/gitleaks.toml --ignore-gitleaks-allow \
+            --gitleaks-ignore-path "$RUNNER_TEMP/gitleaks.ignore" .
+
+  sbom:
+    name: SBOMs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          version: "0.12.3"
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: CycloneDX for the wheel's locked dependencies
+        run: |
+          mkdir sbom
+          uv export --locked --no-emit-project --no-dev --all-extras --no-header -o "$RUNNER_TEMP/requirements.txt"
+          cutoff=$(bash scripts/cooldown.sh --cutoff)
+          uvx --exclude-newer "$cutoff" --from "cyclonedx-bom==$CYCLONEDX_PY_VERSION" cyclonedx-py requirements \
+            "$RUNNER_TEMP/requirements.txt" --pyproject pyproject.toml --of JSON --sv 1.6 -o sbom/visionset-python.cdx.json
+
+      - name: CycloneDX for the npm packages
+        # Every package under frontend/: the wheel bundles the built app, and the three
+        # published packages are among them.
+        run: |
+          for package in annotator app browser-inference media ui-core; do
+            pnpm --filter "@visionset/$package" sbom --sbom-format cyclonedx --prod --lockfile-only > "sbom/visionset-$package.cdx.json"
+          done
+
+      - name: Every SBOM is CycloneDX and lists its components
+        # annotator has no production dependencies, so an empty list is right for it alone.
+        run: python3 -m scripts.scan_reports sbom --allow-empty visionset-annotator.cdx.json sbom/*.cdx.json
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom
+          path: sbom/
+          if-no-files-found: error
+
+  attach-sbom:
+    name: Attach SBOMs to the release
+    if: github.event_name == 'release'
+    needs: [sbom]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sbom
+          path: sbom
+
+      - name: Upload to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" sbom/*.cdx.json --clobber
