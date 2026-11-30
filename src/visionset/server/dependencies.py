@@ -55,6 +55,7 @@ from visionset.kernel.services import (
 from visionset.preprocessing.registry import drivers
 from visionset.server import session
 from visionset.server.errors import ERROR_RESPONSES, code_for
+from visionset.server.uploads import sweep_uploads
 from visionset.tracking import TrackingSettings, tracking_settings
 
 # ``WORKSPACE_ENV_VAR`` and ``resolve_workspace_root`` are re-exported above
@@ -227,6 +228,10 @@ class DispatcherHandle:
             sweep_stale_temporaries(workspace.root)
         except OSError:
             _logger.warning("could not sweep stale temporary files", exc_info=True)
+        try:
+            sweep_uploads(workspace.root)
+        except OSError:
+            _logger.warning("could not sweep upload staging leftovers", exc_info=True)
         runner.start()
         self._runner = runner
 

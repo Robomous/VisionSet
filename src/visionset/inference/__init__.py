@@ -64,13 +64,12 @@ from visionset.inference.detections import (
     DetectionDiscards,
     detect,
 )
+from visionset.inference.digests import Digest, PublishedDigest
 from visionset.inference.families import capabilities_of, family_of, produces_of
 from visionset.inference.http_provider import HTTP_PROVIDER_ID, HttpProvider, ask_endpoint
 from visionset.inference.integrity import (
     READ_CHUNK,
-    Digest,
     IntegrityReport,
-    PublishedDigest,
     check_integrity,
     digest_of,
     published_digests,

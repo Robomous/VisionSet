@@ -226,7 +226,7 @@ claims the other's answer.
 | | What it proves | How it works | What it costs |
 | --- | --- | --- | --- |
 | **Check for missing files** (`download_weights` at `ready`) | Nothing is **missing** | Consults the download index and fetches anything absent | Seconds; it opens no file |
-| **Check files are undamaged** (`check_integrity`) | Nothing is **damaged** | Reads every file in full and compares its digest against the one the hub published | Minutes for a large model; it reads every byte |
+| **Check files are undamaged** (`check_integrity`) | Nothing is **damaged** | Reads every file in full and compares its digest against the one the hub published, as recorded in the workspace at download | Minutes for a large model; it reads every byte |
 
 The first cannot see the second's failure, and that is a property of the cache rather than an
 oversight: a file already there under this revision is *returned without being read*, so a copy that
@@ -249,9 +249,17 @@ point: a cache hit is returned unread, so leaving the bad bytes in place would l
 somebody runs next hand back the same damaged file and call the connection ready again. With them
 gone, **Download weights** is a real transfer, which is why it is the remedy the sheet then offers.
 
-The two states stay the only two throughout. A check that cannot reach the hub - no network, a
-repository that moved - changes nothing and removes nothing: there are no published digests to
-compare against, and that is an absence of evidence rather than a verdict in either direction.
+**The expected digests are local.** A completed download records the per-file digests the hub
+publishes for that commit under `<workspace>/models/.digests/`, once, and a check compares against
+that record without the network. A snapshot with no usable record - downloaded before records
+existed, pinned to a revision that is not a whole commit hash, or whose record does not parse - is
+checked against the hub's live listing instead; **Download weights** on a ready connection writes
+the missing record.
+
+The two states stay the only two throughout. A check that falls back to the hub and cannot reach
+it - no network, a repository that moved - changes nothing and removes nothing: there are no
+published digests to compare against, and that is an absence of evidence rather than a verdict in
+either direction.
 
 ## Asking twice while one is running
 

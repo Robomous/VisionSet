@@ -85,6 +85,23 @@ nothing was being distributed. This is the first version that is.
 
 ### Fixed
 
+- **A model integrity check compares against digests recorded at download, without the network.** A download
+  only checked each file's size, and `check-integrity` fetched the expected digests from the hub on every run. A
+  completed download now records the per-file digests the hub publishes for that commit under `models/.digests/`,
+  once, and the check reads them from there. A snapshot with no usable record is checked against the hub as before;
+  downloading again writes the record. Part of #1335.
+- **An Open Images box file is capped at 4 GiB, and its class file at 128 MiB.** The reader streamed the CSV
+  but kept every box until the import returned, with no cap, so memory grew with the file. Both files are now
+  counted as they are read and refused with `IMPORT_SOURCE_UNREADABLE` once they pass the cap (a box CSV larger than 4 GiB is refused; Google's official train file, about 2 GB, is admitted), which also bounds a
+  line with no end. Imports under the caps are unchanged. Part of #1335.
+- **A server start removes the staging directories a killed upload left.** `uploads/.staging-<hex>` and
+  `uploads/.parts-<hex>` were left for good when a request died mid-upload. They are now removed when a server
+  starts, beside the blob and export temporaries, once nothing inside has changed for 24 hours. Staged sets under
+  `uploads/<digest>/` are still never deleted, as [workspaces.md](docs/content/workspaces.md) decides; that stays in
+  the security page's known limits. Part of #1335.
+- **The security page states the two path-race limits the audit left open.** A link swapped into a source
+  directory between the containment check and the open, and a source that changes while it is read, are listed in
+  the known limits with an owner, with why descriptor-based opens are not done. Part of #1335.
 - **An oversized upload is refused with 413 `UPLOAD_TOO_LARGE`, chunked or not.** A body sent without a
   `Content-Length` was spooled in full before any cap applied, so only a reverse proxy bounded it. The two
   source-upload routes now count the body as it arrives and refuse it once it passes 16 GiB, leaving nothing under

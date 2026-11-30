@@ -134,11 +134,19 @@ of an environment variable, read at request time and never stored
 
 ### Hugging Face downloads (optional)
 
-- **Controls.** A connection must name a whole 40-character commit hash
-  (`COMMIT_PATTERN`, `src/visionset/kernel/domain/inference.py`); downloads are checked for size
-  and against the hub's published per-file digest (`src/visionset/inference/integrity.py`).
-- **Residual.** The digest is read from the same hub that serves the file, so it detects
-  corruption and truncation, not a compromised hub.
+- **Controls.** A curated model names a whole 40-character commit hash (`COMMIT_PATTERN`,
+  `src/visionset/kernel/domain/inference.py`); a typed connection's revision is passed to the hub
+  as given. The hub client checks each file's size as it arrives. A completed download then
+  records the per-file digests the hub publishes for that commit under `models/.digests/` in the
+  workspace, once, and never replaces an existing record (`src/visionset/inference/digests.py`).
+  An integrity check re-reads every file against that record without the network
+  (`src/visionset/inference/integrity.py`). A snapshot with no usable record (downloaded before
+  records existed, pinned to a revision that is not a whole commit hash, or whose record does not
+  parse or names a path outside the repository) is checked against the hub's live listing
+  instead; downloading the weights again writes the missing record.
+- **Residual.** The record is taken from the hub at download time, so it detects corruption,
+  truncation and a hub that changes afterwards, not a hub that served bad files with matching
+  digests when they were downloaded. A local writer can edit the record along with the weights.
 
 ### Remote MLflow (optional)
 
@@ -174,7 +182,8 @@ Datasets and media arrive from outside the trust boundary through ingest, import
   source (`contained`, `src/visionset/formats/_reading.py`; a link that stays inside the source
   keeps working). Directory ingest skips, unread, a symbolic link whose target is outside the
   directory, so a folder of such links ingests nothing
-  (`src/visionset/kernel/services/ingest_service.py`).
+  (`src/visionset/kernel/services/ingest_service.py`). The check comes before the open, so it
+  assumes nobody rewrites the source while it is read (see the known limits).
 - **Caps.**
 
 | Limit | Value | Where |
@@ -182,7 +191,8 @@ Datasets and media arrive from outside the trust boundary through ingest, import
 | One document (COCO, COCO panoptic, CVAT, OpenLane, nuScenes) | 512 MiB | `MAX_DOCUMENT_BYTES` in each reader |
 | One Create ML document | 256 MiB | `MAX_DOCUMENT_BYTES`, `formats/createml/reader.py` |
 | One Pascal VOC XML or LabelMe JSON file | 128 MiB | `MAX_DOCUMENT_BYTES` in each reader |
-| Any other text annotation file (YOLO, KITTI, DOTA, MOT, Darknet, classification, label maps, the segmentation descriptor) | 128 MiB | `MAX_TEXT_BYTES`, `formats/_reading.py` |
+| One Open Images box CSV, read a row at a time | 4 GiB, counted as it is read; every box it holds stays in memory until the import returns, so this cap is what bounds the reader's memory | `MAX_BOXES_BYTES`, `formats/open_images/reader.py` |
+| Any other text annotation file (YOLO, KITTI, DOTA, MOT, Darknet, classification, label maps, the segmentation descriptor, the Open Images class file) | 128 MiB | `MAX_TEXT_BYTES`, `formats/_reading.py` |
 | A TFRecord record | 512 MiB | `MAX_RECORD`, `formats/tfrecord/_wire.py` |
 | A gzip TFRecord file, decompressed | 4 GiB per file | `MAX_DECOMPRESSED_BYTES`, `formats/tfrecord/reader.py` |
 | All gzip TFRecord files one importer decompresses | 16 GiB total | `MAX_TOTAL_DECOMPRESSED_BYTES`, `formats/tfrecord/reader.py` |
@@ -204,8 +214,8 @@ routes; see the known limits below.
 - **Parsers.** JSON readers refuse non-finite numbers; the CVAT reader refuses a `DOCTYPE` or
   entity declaration.
 - **Residual.** Caps bound a single file, not the disk; an authenticated client can still fill it.
-  The Open Images CSV reader streams the file but holds every parsed row in memory, so a very
-  large CSV can exhaust memory (S3).
+  Every reader returns the whole dataset at once, so peak memory follows the size of what is
+  imported, up to the caps above.
 
 ## Authentication, bind address and CORS
 
@@ -270,12 +280,12 @@ with an owner; S3 findings are tracked.
 | --- | --- | --- |
 | The inference endpoint host is unrestricted: an authenticated caller can aim a connection, and its credential, at any host (authenticated SSRF) | S2 | maintainers, [#1331](https://github.com/Robomous/VisionSet/issues/1331) |
 | `POST /video-imports/{id}/frames` has no byte cap on its body, chunked or declared: Starlette spools the whole request before each frame's size is checked, so only a reverse proxy bounds it | S3 | maintainers, reverse proxy, [#1320](https://github.com/Robomous/VisionSet/issues/1320) |
-| The Open Images CSV reader holds every row in memory | S3 | maintainers, [#1335](https://github.com/Robomous/VisionSet/issues/1335) |
 | The plugin launcher's `pip install` pins `visionset` only: dependencies are unpinned and no hashes are required | S3 | maintainers, [#1334](https://github.com/Robomous/VisionSet/issues/1334), with [#1266](https://github.com/Robomous/VisionSet/issues/1266) |
-| The model digest comes from the hub that serves the file | S3 | maintainers, [#1335](https://github.com/Robomous/VisionSet/issues/1335) |
+| The recorded model digest is taken, at download time, from the hub that serves the file | S3 | maintainers, [#1320](https://github.com/Robomous/VisionSet/issues/1320) |
 | No CI vulnerability, license or secret scanning | S3 | maintainers, [#1333](https://github.com/Robomous/VisionSet/issues/1333) |
-| Time-of-check to time-of-use gaps remain: a path is resolved and then opened, so a link swapped in between by a local writer is not caught | S3 | maintainers, [#1335](https://github.com/Robomous/VisionSet/issues/1335) |
-| Uploaded files under `uploads/` are never deleted | S3 | maintainers, [#1335](https://github.com/Robomous/VisionSet/issues/1335) |
+| Time-of-check to time-of-use gaps remain: a format reader resolves a path and checks it against the source, and the reader or the import later opens it by name, so a link swapped in between by a local writer to the source directory is not caught. Closing it needs descriptor-based opens through every reader, the importer contract and the media copy, plus a per-platform check of what the descriptor names, so it is not done | S3 | maintainers, [#1320](https://github.com/Robomous/VisionSet/issues/1320) |
+| A source directory that changes during an import or ingest is read as it is at each moment: a file added, removed or replaced mid-run is seen or missed, and nothing takes a snapshot first. Each file is still checked against the source when it is reached | S3 | maintainers, [#1320](https://github.com/Robomous/VisionSet/issues/1320) |
+| Staged uploads under `uploads/<digest>/` are never deleted, by the decision in [workspaces.md](workspaces.md); only the `.staging-` and `.parts-` directories a killed request leaves are removed, at the next server start once 24 hours old | S3 | maintainers, [#1320](https://github.com/Robomous/VisionSet/issues/1320) |
 | `VISIONSET_UI_SESSION=always` and non-loopback binds rely on the operator's front door | S3 | operator |
 
 ## Reproducing the checks
@@ -283,6 +293,7 @@ with an owner; S3 findings are tracked.
 ```bash
 uv run pytest tests/security -q
 uv run pytest tests/formats/test_reading_contained.py tests/kernel/test_ingest_service.py tests/cli/test_server.py tests/tracking/test_tracking_settings.py -q
+uv run pytest tests/inference/test_integrity.py tests/formats/test_open_images.py tests/server/test_uploads.py -q
 uv run pytest tests/packaging/test_wheel.py -q   # needs a built wheel, see CONTRIBUTING.md
 uv run pytest tests/architecture -q
 ```

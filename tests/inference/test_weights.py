@@ -26,6 +26,7 @@ from tests.fixtures.local_inference import require_local_inference, without_the_
 
 from visionset.inference import cache_root, fetch_weights, with_families
 from visionset.inference import weights as weights_module
+from visionset.inference.digests import Digest, recorded_digests
 from visionset.inference.registry import Discovery
 from visionset.inference.weights import (
     MODELS_DIRNAME,
@@ -773,6 +774,67 @@ def test_the_cache_directory_is_created_by_the_download(
     )
     assert download(made, into=into) == into / "snapshot"
     assert into.is_dir()
+
+
+_PINNED = "de431c4043854a71d8101e17995dfe596bf101a5"
+
+
+class _DigestingHub:
+    """A hub whose snapshot arrives and whose listing digests two files."""
+
+    lfs_sha = "ab" * 32
+    config_oid = "cd" * 20
+    fail: Exception | None = None
+
+    @staticmethod
+    def snapshot_download(*, cache_dir: str, **_: object) -> str:
+        return str(Path(cache_dir) / "snapshot")
+
+    @classmethod
+    def model_info(cls, model_id: str, *, revision: str, files_metadata: bool) -> object:
+        if cls.fail is not None:
+            raise cls.fail
+        assert files_metadata
+        weights = type("S", (), {"rfilename": "model.safetensors", "lfs": {"sha256": cls.lfs_sha}})
+        config = type("S", (), {"rfilename": "config.json", "lfs": None, "blob_id": cls.config_oid})
+        return type("I", (), {"sha": revision, "siblings": [weights, config]})()
+
+
+def _pinned() -> InferenceConnection:
+    return InferenceConnection(
+        name="local-pinned",
+        connection_type=ConnectionType.LOCAL,
+        model_id="acme/sam",
+        model_revision=_PINNED,
+        device="cpu",
+        precision="fp32",
+    )
+
+
+def test_a_download_records_the_published_digests_locally(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(weights_module, "imported", lambda name: _DigestingHub)
+    into = tmp_path / MODELS_DIRNAME
+    download(_pinned(), into=into)
+
+    record = recorded_digests(into, "acme/sam", _PINNED)
+    assert record is not None
+    assert record.commit == _PINNED
+    assert {(d.path, d.digest, d.value) for d in record.files} == {
+        ("model.safetensors", Digest.SHA256, _DigestingHub.lfs_sha),
+        ("config.json", Digest.GIT_OID, _DigestingHub.config_oid),
+    }
+
+
+def test_a_download_whose_digests_cannot_be_read_still_succeeds(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(_DigestingHub, "fail", RuntimeError("listing unavailable"))
+    monkeypatch.setattr(weights_module, "imported", lambda name: _DigestingHub)
+    into = tmp_path / MODELS_DIRNAME
+    assert download(_pinned(), into=into) == into / "snapshot"
+    assert recorded_digests(into, "acme/sam", _PINNED) is None
 
 
 # --- the backfill -------------------------------------------------------------

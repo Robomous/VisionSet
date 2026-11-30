@@ -4,8 +4,9 @@ Run once when a server starts, beside the dispatcher's own orphan sweep, and
 nowhere else: a read-only CLI command must not write. It removes only entries
 whose names are exactly what this code's writers create, and only when nothing
 has touched them for ``STALE_AFTER_S`` — so a writer that is alive right now,
-in this process or another, never loses its file. Final blobs, upload staging
-and published exports are never candidates.
+in this process or another, never loses its file. Final blobs, ``uploads/`` (whose
+leftovers ``visionset.server.uploads.sweep_uploads`` removes) and published
+exports are never candidates.
 """
 
 from __future__ import annotations
