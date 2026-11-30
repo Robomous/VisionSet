@@ -186,15 +186,16 @@ Datasets and media arrive from outside the trust boundary through ingest, import
 | A TFRecord record | 512 MiB | `MAX_RECORD`, `formats/tfrecord/_wire.py` |
 | A gzip TFRecord file, decompressed | 4 GiB per file | `MAX_DECOMPRESSED_BYTES`, `formats/tfrecord/reader.py` |
 | All gzip TFRecord files one importer decompresses | 16 GiB total | `MAX_TOTAL_DECOMPRESSED_BYTES`, `formats/tfrecord/reader.py` |
-| One uploaded part | 4 GiB, bounds the staged copy | `MAX_PART_BYTES`, `server/uploads.py` |
-| One upload request | 16 GiB, bounds the staged copy; a declared `Content-Length` over it is refused with `422` before the body is parsed | `MAX_REQUEST_BYTES`, `server/uploads.py` |
-| Chunked upload body (no `Content-Length`) | none on the spool: Starlette writes the whole body to a temporary file before the handler runs, so only a reverse proxy bounds it. The staged copy is still capped per part and per request as above | `CappedUploadRoute` reads only a declared `Content-Length`; `_write` counts the bytes it copies, `server/uploads.py` |
+| One uploaded part | 4 GiB, bounds the staged copy; over it is `413 UPLOAD_TOO_LARGE` and the partial copy is removed | `MAX_PART_BYTES`, `server/uploads.py` |
+| One upload request | 16 GiB, the whole body with its multipart framing; a declared `Content-Length` over it is refused with `413 UPLOAD_TOO_LARGE` before the body is read | `MAX_REQUEST_BYTES`, `server/uploads.py` |
+| Chunked upload body (no `Content-Length`) | the same 16 GiB: the body is counted as it arrives and refused with `413 UPLOAD_TOO_LARGE` once it passes the cap, so Starlette's temporary spool never holds more | `CappedUploadRoute` and `_counted`, `server/uploads.py` |
 | Image dimensions | Pillow's default `MAX_IMAGE_PIXELS`, 89,478,485 pixels: a still declaring more than twice that (178,956,970) is refused as `UnsupportedMedia` before it is decoded; between the two, Pillow only warns | left untouched in `pillow_image_processor.py` |
 | One still's bytes in a directory ingest | none; a file is read whole into memory before it is decoded | `_read_all`, `pillow_image_processor.py` |
 
 Whole-file readers read through `read_capped`, which stops after the cap rather than trusting
-`stat`, so a FIFO or a growing file cannot exceed it. Starlette parses and spools a multipart body before a handler runs, so the
-upload caps bound the copy VisionSet stages, not the temporary spool.
+`stat`, so a FIFO or a growing file cannot exceed it. Starlette spools a multipart body to a
+temporary file before a handler runs; the request cap is applied while that body is read, so it
+bounds the spool as well as the copy VisionSet stages.
 
 - **Parsers.** JSON readers refuse non-finite numbers; the CVAT reader refuses a `DOCTYPE` or
   entity declaration.
@@ -264,8 +265,6 @@ with an owner; S3 findings are tracked.
 | Limit | Severity | Owner |
 | --- | --- | --- |
 | The inference endpoint host is unrestricted: an authenticated caller can aim a connection, and its credential, at any host (authenticated SSRF) | S2 | maintainers, [#1331](https://github.com/Robomous/VisionSet/issues/1331) |
-| An oversize upload is answered `422`, not `413` | S3 | maintainers, [#1332](https://github.com/Robomous/VisionSet/issues/1332) |
-| A chunked upload body has no server-side size limit, and Starlette spools a body before the caps apply | S3 | maintainers, reverse proxy, [#1332](https://github.com/Robomous/VisionSet/issues/1332) |
 | The Open Images CSV reader holds every row in memory | S3 | maintainers, [#1335](https://github.com/Robomous/VisionSet/issues/1335) |
 | The plugin launcher's `pip install` pins `visionset` only: dependencies are unpinned and no hashes are required | S3 | maintainers, [#1334](https://github.com/Robomous/VisionSet/issues/1334), with [#1266](https://github.com/Robomous/VisionSet/issues/1266) |
 | The model digest comes from the hub that serves the file | S3 | maintainers, [#1335](https://github.com/Robomous/VisionSet/issues/1335) |
