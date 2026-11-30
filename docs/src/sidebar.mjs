@@ -106,6 +106,7 @@ export const sidebar = [
       { slug: "inference" },
       { slug: "datasets" },
       { slug: "releases" },
+      { slug: "quality" },
       { slug: "preprocessing" },
       { slug: "events" },
       { slug: "background-jobs" },

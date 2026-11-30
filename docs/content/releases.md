@@ -270,6 +270,14 @@ split recipe are checked against the parsed document as well.
 Anything in `cache_mismatches` is a bug in the build that wrote the row, not damage to the
 workspace - a cache nobody checks is a fact nobody can trust.
 
+## Quality
+
+`QualityService.assess_release(release.id)` reads a release without changing it: `verify`'s findings,
+the split report's warnings, class coverage and, given a format or target, the export loss
+`check_export` computes. The only refusal at publish time remains the existing guards (an empty
+trunk, labels the schema rejects, unreviewed work); the report adds none. Each issue names the guard
+that enforces it or says it is report-only. See the [quality report](quality.md).
+
 ## The split recipe
 
 Declarative and stored, never materialized into the release:
@@ -1586,6 +1594,7 @@ visionset release publish --tag v1.0 --project road-signs --split 0.7,0.15,0.15 
 visionset release list --project road-signs
 visionset release verify v1.0 --project road-signs
 visionset release split-report v1.0 --project road-signs
+visionset release quality v1.0 --project road-signs --format coco
 visionset export --project road-signs --release v1.0 --target yolo11 --out ./out
 visionset export --project road-signs --release v1.0 --format coco --out ./out
 visionset export --project road-signs --release v1.0 --target yolo11 --recipe yolo-640 --out ./out
@@ -1681,6 +1690,7 @@ GET  /releases/{id}/manifest                          → 200 application/json, 
 GET  /releases/{id}/verify                            → 200 ReleaseVerificationOut
 GET  /releases/{id}/assignment                        → 200 SplitAssignmentOut
 GET  /releases/{id}/split-report                      → 200 SplitReportOut
+GET  /releases/{id}/quality?target=|format=            → 200 QualityReportOut
 GET  /releases/{id}/export-compatibility?target=|format=&recipe=   → 200 ExportCompatibilityOut
 POST /releases/{id}/export?target=|format=&allow_lossy=&recipe=    → 202 BackgroundJobOut
 GET  /formats                                                 → 200 FormatPage

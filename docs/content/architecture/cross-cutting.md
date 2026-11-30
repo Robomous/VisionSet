@@ -66,6 +66,32 @@ adapts the browser inference engine to interactive suggestions. See
 [UI core](frontend/ui-core.md) for the three ports and
 [Media](frontend/media.md) for the separate decoder entrypoint.
 
+## Validation has one owner
+
+A check that decides whether a dataset may be published or exported is written once, where the
+action is enforced. The [quality report](../quality.md) reads those verdicts and adds no rules of
+its own: it calls the function publish uses for unreviewed work and for schema violations, `verify`
+for media, `check_export` for export loss and `split_report` for the cut. What only the report
+checks is labeled report-only, so a reader can tell a refusal from advice.
+
+```mermaid
+flowchart LR
+    Publish["ReleaseService.publish"]
+    Verify["verify"]
+    Check["check_export"]
+    Split["split_report"]
+    Quality["QualityService"]
+    Surfaces["REST, CLI, MCP"]
+
+    Publish -->|guards| Quality
+    Verify --> Quality
+    Check --> Quality
+    Split --> Quality
+    Quality --> Surfaces
+```
+
+The report is read-only and never refuses; a surface only presents it.
+
 ## The capabilities contract
 
 The kernel answers *what may be asked of this resource, right now*, and every

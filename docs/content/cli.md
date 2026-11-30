@@ -69,6 +69,8 @@ visionset track delete TRACK_ID --job JOB_ID [--with-annotations]
 
 visionset release publish --tag T --project P [--split TRAIN,VAL,TEST [--seed N] [--group-by group_label]] [--allow-unreviewed]
 visionset release split-report TAG --project P [--json]
+visionset release quality TAG --project P [--format F | --target T] [--json]   # always exit 0 when produced
+visionset dataset quality --project P [--json]
 visionset release list --project P
 visionset release verify TAG --project P
 visionset export --project P --release TAG --target T|--format F --out DIR [--allow-lossy] [--allow-non-empty] [--recipe NAME]
@@ -583,7 +585,7 @@ no confirmation flag, as there is none for deleting an annotation.
 
 `release publish --tag T --project P [--split TRAIN,VAL,TEST] [--seed N] [--group-by group_label] [--allow-unreviewed]` → `ReleaseService.publish`. Exit 1 with `RELEASE_HAS_UNREVIEWED_WORK` when an open batch has saved work on a dataset asset; finish and promote the batch, or add `--allow-unreviewed` to snapshot it as it stands (see [datasets.md](datasets.md#what-a-release-sees-of-the-trunk)). `--seed` and `--group-by` need `--split`; alone either is exit 2. `--group-by group_label` keeps every asset sharing an import's group label - a nuScenes scene - in one fold, and the fractions then count groups (see [releases.md](releases.md#keeping-a-group-in-one-fold)). A dataset whose assets carry no annotations still publishes, and
 the command says so on stderr (`Warning: this release has no annotations`) — a warning, not a refusal.
-`release list --project P`, and `release verify TAG --project P`, whose **exit code is the answer**; `release split-report TAG --project P` → `ReleaseService.split_report`, the assets, units and annotations per class of each fold, the requested and actual share, and the warnings (see [releases.md](releases.md#what-the-cut-came-to)). `release publish --split` prints those warnings on stderr as `Warning: … [code]` in non-JSON mode only (with `--json`, call `split-report`) and still publishes, even if computing them fails; a release with no recipe makes `split-report` exit 1 with `NO_SPLIT_RECIPE`.
+`release list --project P`, and `release verify TAG --project P`, whose **exit code is the answer**; `release quality TAG --project P [--format F | --target T]` and `dataset quality --project P` → `QualityService` (see [quality.md](quality.md)): text, or `--json` for the deterministic wire document; both exit 0 whenever the report was produced, whatever it found, and exit 1 only when the command itself fails (an unknown release, format or target; giving `--format` and `--target` together is a usage error, exit 2); `release split-report TAG --project P` → `ReleaseService.split_report`, the assets, units and annotations per class of each fold, the requested and actual share, and the warnings (see [releases.md](releases.md#what-the-cut-came-to)). `release publish --split` prints those warnings on stderr as `Warning: … [code]` in non-JSON mode only (with `--json`, call `split-report`) and still publishes, even if computing them fails; a release with no recipe makes `split-report` exit 1 with `NO_SPLIT_RECIPE`.
 
 `export --project P --release TAG --target T|--format F --out DIR [--allow-lossy]` resolves the
 target or the format through the plugin registry and hands the instance to `ReleaseService.export` -

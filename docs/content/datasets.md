@@ -200,6 +200,14 @@ decision rather than an undo nobody kept.
 
 An exemption is a decision written down in `errors.py`. There is no third one.
 
+## Quality of the trunk
+
+`QualityService.assess_dataset(dataset.id)` reports what a publish of the trunk, as it stands, would
+freeze and refuse: an empty trunk, labels the active schema rejects, unreviewed work in an open
+batch, missing media, classes with no examples and assets nobody labeled or settled as empty. It
+reads metadata only and changes nothing. A reviewed-empty asset is a valid negative sample and is
+not flagged. See the [quality report](quality.md).
+
 ## The change log
 
 ```python
@@ -249,6 +257,7 @@ GET    /datasets/{id}/stats                          → 200 DatasetStatsOut
 GET    /datasets/{id}/assets?limit=&offset=          → 200 AssetPage
 DELETE /datasets/{id}/assets/{asset_id}              → 204
 GET    /datasets/{id}/changes                        → 200 DatasetChangePage
+GET    /datasets/{id}/quality                        → 200 QualityReportOut
 POST   /batches/{id}/promote                         → 200 AssetPage
 ```
 

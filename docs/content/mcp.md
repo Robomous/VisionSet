@@ -247,6 +247,7 @@ annotation write already did. There is no `get_track`; every write answers the w
 | `list_releases` | Everything published, with counts and hashes. |
 | `verify_release` | Re-hash every blob a release names. |
 | `get_split_report` | What a release's split recipe cut: assets, units and annotations per class for each fold, the requested and actual share, and `warnings` (stable `code` and `message`, an open set). No asset ids. A release with no recipe is refused with `NO_SPLIT_RECIPE`. |
+| `get_quality_report` | What is wrong with a dataset (no `tag`), a release (`tag`) or a release for one export context (`tag` and `target` or `format`): issues by `severity`, each with a stable `code`, `remedy`, `count`, capped sorted `evidence` and `guard`, the error code that refuses on it today or null for a check only the report makes. It reads and never fixes, and it cannot judge whether a label is right. See [quality](quality.md). |
 | `list_formats` | Installed exporters, which are lossy, what each can write, and the targets it writes for. |
 | `list_export_targets` | The models a release can be exported for, each with the format it resolves to and its hints. |
 | `format_matrix` | Every installed importer and exporter once per direction, with its geometries, lossiness and the tests recorded for it ([verification matrix](architecture/backend/formats.md#verification-matrix)). |
