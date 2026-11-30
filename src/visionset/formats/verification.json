@@ -59,9 +59,10 @@
           {"kind": "fixture", "test": "tests/formats/test_classification_dir.py::test_the_report_drops_the_extra_tag_and_counts_the_untagged_assets", "gate": "python"},
           {"kind": "fixture", "test": "tests/formats/test_classification_dir.py::test_an_image_folder_loader_reads_every_fold_with_one_class_numbering", "gate": "python"},
           {"kind": "round_trip", "test": "tests/formats/test_classification_dir.py::test_export_import_export_keeps_classes_bytes_and_empty_classes", "gate": "python"},
-          {"kind": "round_trip", "test": "tests/formats/test_classification_dir.py::test_the_split_survives_the_export_and_the_import_reads_every_fold", "gate": "python"}
+          {"kind": "round_trip", "test": "tests/formats/test_classification_dir.py::test_the_split_survives_the_export_and_the_import_reads_every_fold", "gate": "python"},
+          {"kind": "independent_reader", "test": "tests/formats/test_ultralytics_train_smoke.py::test_ultralytics_trains_one_epoch_on_the_class_directory_export", "gate": "format-smoke", "reader": "ultralytics trainer", "external": true, "requires": "yolo"}
         ],
-        "notes": "One tag per picture: extra tags are reported dropped (the first by class name is kept) and untagged pictures are left out, both behind consent. The loader check restates ImageFolder's rules; torchvision does not run."
+        "notes": "One tag per picture: extra tags are reported dropped (the first by class name is kept) and untagged pictures are left out, both behind consent. The loader check restates ImageFolder's rules; torchvision does not run. ultralytics trains one epoch of a yolo11n-cls model on the tree in CI."
       },
       "import": {
         "geometries": ["classification_tag"],
@@ -573,9 +574,10 @@
           {"kind": "round_trip", "test": "tests/formats/test_yolo_pose.py::test_a_pose_export_imports_back_within_tolerance", "gate": "python"},
           {"kind": "independent_reader", "test": "tests/formats/test_ultralytics_roundtrip.py::test_ultralytics_loads_the_export_and_reads_back_the_manifest", "gate": "format-smoke", "reader": "ultralytics", "external": true, "requires": "yolo"},
           {"kind": "independent_reader", "test": "tests/formats/test_ultralytics_roundtrip.py::test_ultralytics_reads_the_class_tree_a_tags_only_release_becomes", "gate": "format-smoke", "reader": "ultralytics", "external": true, "requires": "yolo"},
-          {"kind": "independent_reader", "test": "tests/formats/test_ultralytics_roundtrip.py::test_ultralytics_reads_the_pose_rows_a_keypoints_release_becomes", "gate": "format-smoke", "reader": "ultralytics", "external": true, "requires": "yolo"}
+          {"kind": "independent_reader", "test": "tests/formats/test_ultralytics_roundtrip.py::test_ultralytics_reads_the_pose_rows_a_keypoints_release_becomes", "gate": "format-smoke", "reader": "ultralytics", "external": true, "requires": "yolo"},
+          {"kind": "independent_reader", "test": "tests/formats/test_ultralytics_train_smoke.py::test_ultralytics_trains_one_epoch_on_the_export", "gate": "format-smoke", "reader": "ultralytics trainer", "external": true, "requires": "yolo"}
         ],
-        "notes": "One task per export: a tag beside boxes is dropped, and a box in a segment export is written as its four corners. A pose export writes keypoints only and is refused when a box or polygon is beside them or two keypoint counts are present. The yolo alias resolves here."
+        "notes": "One task per export: a tag beside boxes is dropped, and a box in a segment export is written as its four corners. A pose export writes keypoints only and is refused when a box or polygon is beside them or two keypoint counts are present. The yolo alias resolves here. The reader named ultralytics loads the export; the reader named ultralytics trainer also trains one epoch of detect, segment and pose on it, from a yaml-built model on CPU: it shows the layout survives the dataloader, the loss and the validator, not that a model learns. The classify tree is loaded only here; its trained evidence is under classification-dir."
       },
       "import": {
         "geometries": ["bbox", "classification_tag", "keypoints", "polygon"],
@@ -631,9 +633,10 @@
         "modalities": ["image"],
         "evidence": [
           {"kind": "fixture", "test": "tests/formats/test_yolo_obb.py::test_a_rotated_box_is_a_class_and_its_four_normalized_corners", "gate": "python"},
-          {"kind": "round_trip", "test": "tests/formats/test_yolo_obb.py::test_rotated_boxes_survive_export_and_import_within_the_documented_tolerance", "gate": "python"}
+          {"kind": "round_trip", "test": "tests/formats/test_yolo_obb.py::test_rotated_boxes_survive_export_and_import_within_the_documented_tolerance", "gate": "python"},
+          {"kind": "independent_reader", "test": "tests/formats/test_ultralytics_train_smoke.py::test_ultralytics_trains_one_epoch_on_the_obb_export", "gate": "format-smoke", "reader": "ultralytics trainer", "external": true, "requires": "yolo"}
         ],
-        "notes": "An ultralytics label-parser check exists in test_yolo_obb.py but no CI job runs it, so it is not recorded here: fixture and round trip only."
+        "notes": "ultralytics trains one epoch on the export in CI, from a yaml-built yolo11n-obb model on CPU. An ultralytics label-parser check in test_yolo_obb.py is opt-in and not recorded here."
       },
       "import": {
         "geometries": ["obb"],

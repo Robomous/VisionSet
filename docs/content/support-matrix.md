@@ -84,13 +84,13 @@ geometries its format writes, and a task with no geometry behind it is absence r
 
 | Task | Required baseline | Trainer vocabulary against actual export | Independent reader | Proposed status | Validation owner | Limitation |
 | --- | --- | --- | --- | --- | --- | --- |
-| Classification, single and multi-label | yes | `classify` on the YOLO targets, carried by `ultralytics` as a class tree | `ultralytics` (the library loads the class tree) | Stable | `tests/formats/test_classification.py`, `tests/formats/test_classification_dir.py`, `frontend/app/e2e/tags.spec.ts` | Single-label is the `classification-dir` dialect, not a domain rule: it keeps the first tag by name and reports the rest dropped |
-| Bounding-box detection | yes | `detect` on every YOLO target and the Darknet targets, carried as boxes | `coco` (`pycocotools`), `ultralytics` | Stable | `tests/formats/test_coco.py`, `tests/formats/test_ultralytics_roundtrip.py`, `frontend/app/e2e/bbox.spec.ts` | None recorded |
-| Oriented boxes | yes | `obb` is a trainer task on the YOLOv8, 11, 12 and 26 targets, but those targets carry no `obb` geometry: boxes reach an OBB trainer through the `yolo-obb` and `dota` formats | none | Conditional | `tests/formats/test_dota.py`, `tests/formats/test_obb_export.py`, `frontend/app/e2e/obb.spec.ts` | Fixtures and round trips only. `voc`, `darknet` and `yolov5-yaml` accept it only as a degraded box |
-| Instance segmentation | yes | `segment` on the YOLO targets that have it, carried as polygons | `coco` (`pycocotools`) | Stable | `tests/formats/test_coco.py`, `tests/formats/test_ultralytics.py`, `frontend/app/e2e/polygon.spec.ts` | The browser draws polygons. A stored mask is kept but cannot be drawn or edited there |
+| Classification, single and multi-label | yes | `classify` on the YOLO targets, carried by `ultralytics` as a class tree | `ultralytics` (the library loads the class tree; it trains one epoch on the `classification-dir` tree) | Stable | `tests/formats/test_classification.py`, `tests/formats/test_classification_dir.py`, `frontend/app/e2e/tags.spec.ts` | Single-label is the `classification-dir` dialect, not a domain rule: it keeps the first tag by name and reports the rest dropped |
+| Bounding-box detection | yes | `detect` on every YOLO target and the Darknet targets, carried as boxes | `coco` (`pycocotools`), `ultralytics` (loads the export and trains one epoch on it) | Stable | `tests/formats/test_coco.py`, `tests/formats/test_ultralytics_roundtrip.py`, `tests/formats/test_ultralytics_train_smoke.py`, `frontend/app/e2e/bbox.spec.ts` | None recorded |
+| Oriented boxes | yes | `obb` is a trainer task on the YOLOv8, 11, 12 and 26 targets, but those targets carry no `obb` geometry: boxes reach an OBB trainer through the `yolo-obb` and `dota` formats | `ultralytics` (trains one epoch on `yolo-obb` output; none for `dota`) | Conditional | `tests/formats/test_dota.py`, `tests/formats/test_obb_export.py`, `tests/formats/test_ultralytics_train_smoke.py`, `frontend/app/e2e/obb.spec.ts` | `dota` has fixtures and round trips only; `yolo-obb` is also trained for one epoch by `ultralytics`, a smoke and not a quality claim. `voc`, `darknet` and `yolov5-yaml` accept it only as a degraded box |
+| Instance segmentation | yes | `segment` on the YOLO targets that have it, carried as polygons | `coco` (`pycocotools`), `ultralytics` (trains one epoch on the segment export) | Stable | `tests/formats/test_coco.py`, `tests/formats/test_ultralytics.py`, `tests/formats/test_ultralytics_train_smoke.py`, `frontend/app/e2e/polygon.spec.ts` | The browser draws polygons. A stored mask is kept but cannot be drawn or edited there |
 | Semantic segmentation | yes | `semantic` is a trainer task on the `yolo26` target only, which carries no `mask` geometry. The kernel maps `mask` to the segment and semantic tasks, and `segmentation-png` writes it | `segmentation-png` (a test-local PNG decoder over VisionSet's own descriptor, no third-party consumer) | Conditional | `tests/formats/test_segmentation_png.py`, `tests/server/test_mask_routes.py` | Masks are written through REST, MCP or an importer; the browser draws none |
 | Panoptic segmentation | no | No trainer task | none | Conditional | `tests/formats/test_coco_panoptic.py` | No thing or stuff distinction (every category is a thing), no `iscrowd`, and no reader such as `panopticapi` has been run against the output |
-| Keypoints and pose | yes | `pose` on the YOLOv8, 11, 12 and 26 targets, carried as keypoints | `coco` (`pycocotools` and `COCOeval`), `ultralytics` (the library reads the pose rows) | Stable | `tests/formats/test_coco_keypoints.py`, `tests/formats/test_yolo_pose.py`, `tests/kernel/test_keypoints.py` | Keypoints arrive through REST, MCP or an importer; the browser only draws them |
+| Keypoints and pose | yes | `pose` on the YOLOv8, 11, 12 and 26 targets, carried as keypoints | `coco` (`pycocotools` and `COCOeval`), `ultralytics` (the library reads the pose rows and trains one epoch on them) | Stable | `tests/formats/test_coco_keypoints.py`, `tests/formats/test_yolo_pose.py`, `tests/formats/test_ultralytics_train_smoke.py`, `tests/kernel/test_keypoints.py` | Keypoints arrive through REST, MCP or an importer; the browser only draws them |
 | 2D lanes | yes | No trainer task: a lane feeds nothing | none | Conditional | `tests/formats/test_lanes.py`, `tests/formats/test_openlane_import.py`, `frontend/app/e2e/polyline.spec.ts` | One importer for five exporters. The `tusimple` writer resamples lanes onto fixed rows |
 | 3D lanes | no | No trainer task | none | Conditional | `tests/kernel/test_polyline_3d.py`, `frontend/app/e2e/pointCloud.spec.ts` | A generic 3D path, not a lane task: no lane-specific 3D format or category model exists, and `kitti` reports the path dropped |
 | Video tracking | yes | No trainer task | `mot` (test-local reader of the MOTChallenge layout), `cvat-video` (test-local reader of CVAT for video 1.1) | Stable | `tests/formats/test_mot.py`, `tests/kernel/test_track_service.py`, `frontend/app/e2e/tracks.spec.ts` | `mot` carries boxes only. Mask tracking (MOTS) is not supported: the decision record says it waits on raster masks |
@@ -114,6 +114,14 @@ independent reader. The named test is the one that runs it.
 
 The `pycocotools` and `ultralytics` tests run in CI's `format-smoke` job, which installs the
 `coco` and `yolo` dependency groups. Locally they skip without them; in CI a skip is an error.
+
+The `ultralytics` evidence comes in two depths, and the verification matrix names them apart:
+the reader `ultralytics` **loads** an export, and the reader `ultralytics trainer` **trains** on
+it. The trained smoke runs one epoch on CPU at a tiny image size, from a model built from its yaml
+config, on a handful of generated pictures, with `YOLO_OFFLINE` set and the network made to fail.
+It shows the exported layout survives the dataloader, the loss and the validator with finite
+values. It asserts no accuracy. Detect, segment, pose, `yolo-obb` and `classification-dir` are
+trained; the `ultralytics` classify tree is loaded only.
 
 **Panoptic, calibrated image 3D, 3D lanes, MOTS, depth and full nuScenes fidelity** are claimed
 for no task above. Each needs task-specific evidence, not an inference from a geometry, a format
@@ -179,7 +187,7 @@ decision for any omission from the baseline, and the evidence gap is what each d
 
 | Item | Status | Evidence gap |
 | --- | --- | --- |
-| Oriented boxes as Conditional for 1.0.0 | Decision needed | No independent reader of `dota` or `yolo-obb` output; fixtures and round trips only |
+| Oriented boxes as Conditional for 1.0.0 | Decision needed | No independent reader of `dota` output; `yolo-obb` is trained for one epoch by `ultralytics`, which is a smoke and not evidence of quality |
 | Semantic segmentation as Conditional for 1.0.0 | Decision needed | The only independent reader is a test-local PNG decoder over VisionSet's own layout; no mask tool in the browser |
 | 2D lanes as Conditional for 1.0.0 | Decision needed | No independent reader for any lane format; one importer for five exporters |
 | Point-cloud 3D cuboids as Conditional for 1.0.0 | Decision needed | No independent reader of the `kitti` export; real-data evidence is opt-in and does not run in CI |
