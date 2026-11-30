@@ -381,6 +381,15 @@ other boundaries, so its folds would stop matching `assignment` and an augmented
 for a train asset, could land in `val`. A plugin whose `export` does not take the keyword is
 called without it, as before.
 
+## Measured cost
+
+On the [recorded baseline](performance.md#the-recorded-baseline), publishing 5,000 assets with
+15,000 labels took 2.7 s, verifying them (re-hashing 594 MB of blobs) 0.6 s, and computing the
+split folds 0.1 s. A 3,000-frame sequence with 36,000 tracked boxes published in 9.5 s at 272 MiB
+peak RSS. An `ultralytics` export of the 5,000 images wrote in 1.7 s, and the zip the background
+job adds took another 11 s. While both exist, an export needs about twice its own size in free
+disk. Thresholds and untested sizes are in [performance.md](performance.md#thresholds).
+
 ## What is deliberately not here
 
 - **No `delete`.** A release is the immutable artifact. The only thing that removes one is

@@ -377,6 +377,15 @@ and each wanted field gathered into its own column, never the raw rows whole bes
 coordinate keeps the width the file stored it in. A scan with no non-finite coordinate is not
 copied again, and one with some is filtered a column at a time.
 
+## Measured cost
+
+On the [recorded baseline](performance.md#the-recorded-baseline), ingest decoded, hashed and
+thumbnailed a 640x480 JPEG in about 13 ms, flat from 500 to 5,000 images (65 s for 5,000), and
+stored about 1.1 times the source bytes. A 120,000-point binary PCD scan cost about 79 ms to
+ingest, and a cold `points()` sample of it at the default budget about 13 ms (0.3 ms once
+cached). The limits above are refusals. Those timings are measurements on one machine, and
+[performance.md](performance.md#not-tested) lists the sizes and shapes nobody has measured.
+
 ## Video moved to the browser
 
 This page used to describe a second port here, `VideoProcessor`, backed by an adapter that shelled
