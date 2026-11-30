@@ -26,10 +26,12 @@ from tests.surfaces import _world as world_
 from tests.surfaces._surfaces import Cli, Mcp, Outcome, Rest, Sdk, Surface, rest_client
 
 from visionset.cli.main import app
+from visionset.server.main import create_app
 
 ALL: Final = ("sdk", "rest", "cli", "mcp")
 NO_CLI: Final = ("sdk", "rest", "mcp")
 KERNEL_AND_HTTP: Final = ("sdk", "rest")
+NO_REST: Final = ("sdk", "cli", "mcp")
 
 SIGN = world_.SIGN
 LANE = world_.LANE
@@ -279,6 +281,86 @@ SCENARIOS: Final = (
         KERNEL_AND_HTTP,
         refusal="BACKGROUND_JOB_NOT_FOUND",
     ),
+    Scenario(
+        "ingest-fresh-folder",
+        "project",
+        "ingest",
+        {"folder": "fresh", "project": "known", "batch_name": "first"},
+        ALL,
+        expected={"processed": 3, "project_assets": 3, "project_batches": 1},
+    ),
+    Scenario(
+        "ingest-duplicate-and-unreadable-files",
+        "project",
+        "ingest",
+        {"folder": "mixed", "project": "known", "batch_name": "first"},
+        ALL,
+        expected={"processed": 4, "project_assets": 2, "project_batches": 1},
+    ),
+    Scenario(
+        "ingest-nothing-new",
+        "open",
+        "ingest",
+        {"folder": "known", "project": "known", "batch_name": None},
+        ALL,
+        expected={"processed": 3, "batch": None, "project_assets": 3, "project_batches": 1},
+    ),
+    Scenario(
+        "ingest-blank-batch-name",
+        "project",
+        "ingest",
+        {"folder": "fresh", "project": "known", "batch_name": "   "},
+        ALL,
+        refusal="INVALID_NAME",
+    ),
+    Scenario(
+        "ingest-unknown-project",
+        "project",
+        "ingest",
+        {"folder": "fresh", "project": "unknown", "batch_name": None},
+        ALL,
+        refusal="PROJECT_NOT_FOUND",
+    ),
+    Scenario(
+        "import-lossless",
+        "project",
+        "import_dataset",
+        {"source": "coco", "lossy": False, "consent": []},
+        NO_REST,
+        expected={"asset_count": 2, "annotations_written": 3, "schema_version": 1, "losses": []},
+    ),
+    Scenario(
+        "import-lossy-refused",
+        "project",
+        "import_dataset",
+        {"source": "coco", "lossy": True, "consent": []},
+        NO_REST,
+        refusal="IMPORT_NOT_CONSENTED",
+    ),
+    Scenario(
+        "import-lossy-consent-for-the-wrong-kind",
+        "project",
+        "import_dataset",
+        {"source": "coco", "lossy": True, "consent": ["image"]},
+        NO_REST,
+        refusal="IMPORT_NOT_CONSENTED",
+    ),
+    Scenario(
+        "import-lossy-consented",
+        "project",
+        "import_dataset",
+        {"source": "coco", "lossy": True, "consent": ["label"]},
+        NO_REST,
+        expected={"asset_count": 2, "annotations_written": 3},
+    ),
+    Scenario(
+        "import-unknown-format",
+        "project",
+        "import_dataset",
+        {"source": "no-such-format", "lossy": False, "consent": []},
+        NO_REST,
+        refusal="IMPORT_FORMAT_NOT_FOUND",
+    ),
 )
 
 
@@ -356,20 +438,59 @@ def _cli_has(*words: str) -> bool:
     return any(word in segment for path in _cli_paths() for segment in path for word in words)
 
 
-NOT_OFFERED: Final[dict[tuple[str, str], Callable[[], bool]]] = {
-    ("batch_create", "cli"): lambda: ("batch", "create") in _cli_paths(),
-    ("annotation_add", "cli"): lambda: _cli_has("annotat"),
-    ("cancel_job", "cli"): lambda: _cli_has("cancel"),
-    ("cancel_job", "mcp"): lambda: any("cancel" in name for name in tool_names()),
+@dataclass(frozen=True)
+class Gap:
+    probe: Callable[[], bool]
+    reason: str
+    doc: str
+    limit: str
+
+
+def _rest_paths() -> set[str]:
+    return {getattr(route, "path", "") for route in create_app().routes}
+
+
+NOT_OFFERED: Final[dict[tuple[str, str], Gap]] = {
+    ("batch_create", "cli"): Gap(
+        lambda: ("batch", "create") in _cli_paths(),
+        "the CLI opens batches by ingest; creating one directly is an API and MCP step",
+        "batches.md",
+        "There is no `batch create`",
+    ),
+    ("annotation_add", "cli"): Gap(
+        lambda: _cli_has("annotat"),
+        "drawing a label is an interactive judgement; the CLI records progress only",
+        "surfaces.md",
+        "The CLI cannot create, edit or delete annotations.",
+    ),
+    ("cancel_job", "cli"): Gap(
+        lambda: _cli_has("cancel"),
+        "the CLI has no background-job commands; cancelling is a REST and browser step",
+        "surfaces.md",
+        "MCP offers no job cancel, and the CLI offers none either.",
+    ),
+    ("cancel_job", "mcp"): Gap(
+        lambda: any("cancel" in name for name in tool_names()),
+        "background jobs are followed and stopped by a browser or a REST client, not a tool call",
+        "surfaces.md",
+        "MCP offers no job cancel, and the CLI offers none either.",
+    ),
+    ("import_dataset", "rest"): Gap(
+        lambda: any("import" in path and "video-import" not in path for path in _rest_paths()),
+        "a server-side path route would give every token holder an arbitrary-directory read",
+        "surfaces.md",
+        "No dataset import over REST or in the browser.",
+    ),
 }
-"""Each known gap, and the probe that finds the entry point if someone adds it."""
+"""Each known gap: the probe that finds the entry point if someone adds it, why it is absent,
+and the sentence in the docs that states the limit."""
 
 DRIVERS: Final = {"sdk": Sdk, "rest": Rest, "cli": Cli, "mcp": Mcp}
 
 
 @pytest.mark.parametrize("gap", NOT_OFFERED, ids=lambda g: f"{g[0]}-on-{g[1]}")
 def test_a_known_gap_has_no_entry_point(gap: tuple[str, str]) -> None:
-    assert not NOT_OFFERED[gap](), (
+    assert not NOT_OFFERED[gap].probe(), (
         f"{gap[1]} now offers {gap[0]}: move it from NOT_OFFERED into the scenarios that cover it"
     )
 
@@ -382,3 +503,16 @@ def test_the_gaps_are_exactly_the_verbs_no_scenario_runs_on_a_surface() -> None:
     assert uncovered == set(NOT_OFFERED)
     for verb, surface in covered | uncovered:
         assert hasattr(DRIVERS[surface], verb) is ((verb, surface) in covered)
+
+
+DOCS: Final = Path(__file__).resolve().parents[2] / "docs" / "content"
+
+
+@pytest.mark.parametrize("gap", NOT_OFFERED, ids=lambda g: f"{g[0]}-on-{g[1]}")
+def test_a_known_gap_has_a_reason_and_the_docs_state_the_limit(gap: tuple[str, str]) -> None:
+    entry = NOT_OFFERED[gap]
+
+    assert entry.reason.strip(), f"{gap} has no reason"
+    assert entry.limit in (DOCS / entry.doc).read_text(encoding="utf-8"), (
+        f"{entry.doc} no longer states the limit for {gap}: {entry.limit!r}"
+    )
