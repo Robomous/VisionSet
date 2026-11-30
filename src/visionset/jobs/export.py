@@ -13,9 +13,13 @@ forbids ``visionset.kernel`` from importing it — the same wall that makes
 needs a plugin therefore cannot be a kernel module, and that single fact places
 ``visionset.jobs`` where it is.
 
-**Idempotent.** A re-run clears its own destination first and writes the same
-bytes from an immutable release, so a crashed export retried after a restart
-produces the archive the first attempt was going to.
+**Idempotent, and atomic.** The release is immutable, so a re-run writes the same
+bytes. It never writes at the advertised paths: the output directory and the zip
+are built under unique ``.tmp-`` names beside them and published with a rename,
+so the paths a job result points at hold either the previous complete export or
+the new one, never a partial one. Two exports of one release and format need no
+lock: their temp names differ and the last swap wins. A process killed mid-export
+leaves a ``.tmp-`` leftover that nothing lists or serves.
 
 **The destination is built here, from the workspace root, and that is what makes
 clearing it safe.** ``ReleaseService.export`` will not delete under a path a
@@ -26,9 +30,11 @@ name, a release id and a format name, and nothing else is ever written there.
 
 from __future__ import annotations
 
+import contextlib
+import os
 import shutil
 from pathlib import Path
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from pydantic import JsonValue
 
@@ -83,6 +89,32 @@ def archive_path(workspace_root: Path, release_id: UUID, format_name: str) -> Pa
     return workspace_root / EXPORTS_DIRNAME / str(release_id) / f"{format_name}.zip"
 
 
+TEMP_PREFIX = ".tmp-"
+"""Marks a half-built export. A leading dot keeps it out of any listing of formats."""
+
+_SWAP_ATTEMPTS = 5
+
+
+def _swap_directory(staging: Path, destination: Path, retired: Path) -> None:
+    """Put ``staging`` at ``destination``, moving what was there out of the way first.
+
+    A rename cannot replace a non-empty directory, so the old one is renamed aside
+    and then removed. A concurrent export may recreate ``destination`` between the
+    two renames; that is retried, and the last swap wins.
+    """
+    for attempt in range(_SWAP_ATTEMPTS):
+        with contextlib.suppress(FileNotFoundError):
+            os.replace(destination, retired)
+        try:
+            os.replace(staging, destination)
+        except OSError:
+            if attempt == _SWAP_ATTEMPTS - 1:
+                raise
+            shutil.rmtree(retired, ignore_errors=True)
+            continue
+        return
+
+
 def run(
     workspace_root: Path,
     payload: dict[str, JsonValue],
@@ -132,23 +164,32 @@ def run(
     target = None if target_name is None else resolve_target(installed, target_name)[1]
 
     destination = workspace_root / EXPORTS_DIRNAME / str(release_id) / format_name
-    # Cleared first, because the archive must describe *this* run.
-    shutil.rmtree(destination, ignore_errors=True)
-    result = ReleaseService(workspace).export(
-        release_id,
-        exporter,
-        destination,
-        allow_lossy=allow_lossy,
-        owned_by_workspace=True,
-        target=target,
-        recipe=spec,
-        recipe_name=recipe_name,
-        drivers=None if spec is None else preprocessing_registry.drivers(),
-    )
-
     archive = archive_path(workspace_root, release_id, format_name)
-    # ``make_archive`` wants the name without the suffix and appends one.
-    shutil.make_archive(str(archive.with_suffix("")), "zip", root_dir=destination)
+    token = uuid4().hex
+    staging = destination.with_name(f"{TEMP_PREFIX}{format_name}-{token}")
+    staged_archive = destination.with_name(f"{TEMP_PREFIX}{format_name}-{token}.zip")
+    retired = destination.with_name(f"{TEMP_PREFIX}{format_name}-{token}.old")
+    try:
+        result = ReleaseService(workspace).export(
+            release_id,
+            exporter,
+            staging,
+            allow_lossy=allow_lossy,
+            owned_by_workspace=True,
+            target=target,
+            recipe=spec,
+            recipe_name=recipe_name,
+            drivers=None if spec is None else preprocessing_registry.drivers(),
+        )
+        # ``make_archive`` wants the name without the suffix and appends one.
+        shutil.make_archive(str(staged_archive.with_suffix("")), "zip", root_dir=staging)
+        os.replace(staged_archive, archive)
+        _swap_directory(staging, destination, retired)
+    finally:
+        for leftover in (staging, retired):
+            shutil.rmtree(leftover, ignore_errors=True)
+        with contextlib.suppress(FileNotFoundError):
+            staged_archive.unlink()
 
     reporter.report(processed=result.file_count, total=result.file_count)
     return {**outcome_of(result), "archive": str(archive.relative_to(workspace_root))}
