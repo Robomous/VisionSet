@@ -278,6 +278,14 @@ def tree_bytes(roots: list[Path]) -> int:
 
 
 def _maxrss_bytes() -> int:
+    # ru_maxrss survives fork+exec, so it would report the parent's high-water mark.
+    # VmHWM belongs to the new address space.
+    try:
+        for line in Path("/proc/self/status").read_text().splitlines():
+            if line.startswith("VmHWM:"):
+                return int(line.split()[1]) * 1024
+    except (OSError, ValueError, IndexError):
+        pass
     peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     return peak if sys.platform == "darwin" else peak * 1024
 
@@ -731,14 +739,14 @@ def sc_recovery(ctx: Ctx, meter: Meter) -> dict[str, Any]:
     from visionset.kernel.services import IngestService, WorkspaceService
 
     crash = json.loads((ctx.scratch / "crash.json").read_text())
-    with meter:
-        started = time.perf_counter()
-        with WorkspaceService.open(ctx.workspace) as workspace:
-            open_s = time.perf_counter() - started
+    started = time.perf_counter()
+    with WorkspaceService.open(ctx.workspace) as workspace:
+        open_s = time.perf_counter() - started
+        ingest = IngestService(workspace)
+        with meter:
             started = time.perf_counter()
             orphans = workspace.job_queue.sweep_orphans(reason=ORPHAN_REASON)
             sweep_s = time.perf_counter() - started
-            ingest = IngestService(workspace)
             stuck = ingest.get(UUID(crash["ingest_job_id"]))
             started = time.perf_counter()
             result = ingest.ingest(UUID(crash["source_id"]), batch_name="bench")
@@ -839,8 +847,14 @@ def _ctx_file(dataset: Dataset, variants: int, workspace: Path | None = None) ->
     return path
 
 
-def _spawn(args: list[str]) -> subprocess.Popen[bytes]:
-    return subprocess.Popen([sys.executable, str(SCRIPT), *args], cwd=REPO_ROOT)
+def _run_child(args: list[str]) -> int:
+    process = subprocess.Popen([sys.executable, str(SCRIPT), *args], cwd=REPO_ROOT)
+    try:
+        return process.wait(timeout=CHILD_TIMEOUT_S)
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait()
 
 
 def run_scenario(dataset: Dataset, scenario: str, variants: int) -> dict[str, Any]:
@@ -856,8 +870,7 @@ def run_scenario(dataset: Dataset, scenario: str, variants: int) -> dict[str, An
     ctx_path = _ctx_file(dataset, variants, workspace)
     result_path = dataset.scratch / f"result-{scenario}.json"
     result_path.unlink(missing_ok=True)
-    process = _spawn(["--child", scenario, "--ctx", str(ctx_path), "--result", str(result_path)])
-    code = process.wait(timeout=CHILD_TIMEOUT_S)
+    code = _run_child(["--child", scenario, "--ctx", str(ctx_path), "--result", str(result_path)])
     if code != 0 or not result_path.exists():
         raise SystemExit(f"{dataset.name}/{scenario} failed with exit code {code}")
     result = json.loads(result_path.read_text())
@@ -878,7 +891,7 @@ def _crash(dataset: Dataset, workspace: Path, variants: int) -> dict[str, Any]:
     (dataset.scratch / "crash.json").unlink(missing_ok=True)
     ctx_path = _ctx_file(dataset, variants, workspace)
     started = time.perf_counter()
-    code = _spawn(["--child", "crash", "--ctx", str(ctx_path)]).wait(timeout=CHILD_TIMEOUT_S)
+    code = _run_child(["--child", "crash", "--ctx", str(ctx_path)])
     if code != -signal.SIGKILL:
         raise SystemExit(f"{dataset.name}/recovery: the crash child exited {code}, not SIGKILL")
     return {
@@ -1052,19 +1065,36 @@ def _notes(details: dict[str, Any]) -> str:
     return "; ".join(parts)
 
 
-def compare(report: dict[str, Any], baseline_path: Path, headroom: float) -> list[str]:
+def compare(
+    report: dict[str, Any],
+    baseline_path: Path,
+    headroom: float,
+    scenarios: set[str] | None = None,
+) -> list[str]:
+    """Breaches of ``headroom`` against a baseline, and baseline rows the new run lacks.
+
+    A baseline row is expected again when its dataset ran at the same size and its
+    scenario was not excluded by ``scenarios``; datasets left out by ``--only`` are not.
+    """
     baseline = json.loads(baseline_path.read_text())
-    previous = {(row["dataset"], row["scenario"]): row for row in baseline["results"]}
+    current = {(row["dataset"], row["scenario"]): row for row in report["results"]}
+    sizes = {d["name"]: d["items"] for d in report.get("datasets", [])}
     breaches = []
-    for row in report["results"]:
-        old = previous.get((row["dataset"], row["scenario"]))
-        if old is None or old["items"] != row["items"]:
+    for old in baseline["results"]:
+        key = (old["dataset"], old["scenario"])
+        row = current.get(key)
+        if row is None:
+            if sizes.get(old["dataset"]) == old["items"] and (
+                scenarios is None or old["scenario"] in scenarios
+            ):
+                breaches.append(f"{key[0]}/{key[1]} is in the baseline and missing from this run")
+            continue
+        if old["items"] != row["items"]:
             continue
         for metric in ("wall_s", "peak_rss_mb"):
             if old[metric] > 0 and row[metric] > headroom * old[metric]:
                 breaches.append(
-                    f"{row['dataset']}/{row['scenario']} {metric} {row[metric]} > "
-                    f"{headroom} x {old[metric]}"
+                    f"{key[0]}/{key[1]} {metric} {row[metric]} > {headroom} x {old[metric]}"
                 )
     return breaches
 
@@ -1119,6 +1149,11 @@ def main(argv: list[str] | None = None) -> int:
             f"warning: {workdir} is on tmpfs; disk timings will not reflect a real disk", flush=True
         )
     keep = set(args.scenarios.split(",")) if args.scenarios else None
+    stem = args.report or workdir / "report"
+    if args.compare and not args.compare.is_file():
+        parser.error(f"--compare: no such file {args.compare}")
+    if args.compare and args.compare.resolve() == stem.with_suffix(".json").resolve():
+        parser.error("--compare names the file --report would overwrite")
 
     started = time.perf_counter()
     datasets = build_datasets(profile, data_root, set(args.only.split(",")))
@@ -1161,7 +1196,7 @@ def main(argv: list[str] | None = None) -> int:
         "results": results,
         "command": command,
     }
-    stem = args.report or workdir / "report"
+    breaches = compare(report, args.compare, args.headroom, keep) if args.compare else []
     stem.parent.mkdir(parents=True, exist_ok=True)
     stem.with_suffix(".json").write_text(json.dumps(report, indent=2) + "\n")
     stem.with_suffix(".md").write_text(markdown(report))
@@ -1170,12 +1205,9 @@ def main(argv: list[str] | None = None) -> int:
     if not args.keep:
         shutil.rmtree(data_root, ignore_errors=True)
 
-    if args.compare:
-        breaches = compare(report, args.compare, args.headroom)
-        for breach in breaches:
-            print(f"over budget: {breach}")
-        return 1 if breaches else 0
-    return 0
+    for breach in breaches:
+        print(f"over budget: {breach}")
+    return 1 if breaches else 0
 
 
 if __name__ == "__main__":

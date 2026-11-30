@@ -43,9 +43,10 @@ nothing was being distributed. This is the first version that is.
   browsing, publish, verify and split, recipe assessment, export and recovery from a killed ingest worker through the
   SDK services. Each scenario runs in its own process and the report records wall time, peak RSS, peak extra disk,
   the hardware and the commit. `docs/content/performance.md` records the baseline up to 5,000 images, a 3,000-frame
-  sequence and 60 scans of 120,000 points, ceilings at 3x the measurements, what was not tested, and four findings:
+  sequence and 60 scans of 120,000 points, ceilings at 3x the measurements, what was not tested, and five findings:
   a class-filtered trunk page takes 2 s at 5,000 assets, page and annotation-write latency grow with the trunk and
-  the job, and two are already tracked in #1293 and #1248. The `quick` profile runs in the default suite
+  the job, a repeated recipe assessment costs as much as the first, and an unbudgeted recipe export peaks at 4.1 GiB (the last two
+  are tracked in #1293 and #1248). The `quick` profile runs in the default suite
   (`tests/scripts/test_bench_baseline.py`), and `--compare` flags a scenario that takes more than 3x an earlier run.
 - **A proposed release acceptance matrix rates each task, surface and platform.** `docs/content/support-matrix.md` is
   versioned and pinned to a commit. It rates fourteen labeling tasks Stable, Conditional or Unsupported across geometry,

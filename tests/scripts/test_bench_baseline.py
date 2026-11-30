@@ -34,6 +34,14 @@ def _run(tmp_path: Path, *extra: str) -> dict[str, Any]:
     return report
 
 
+def _scaled(report: dict[str, Any], factor: float) -> dict[str, Any]:
+    scaled: dict[str, Any] = json.loads(json.dumps(report))
+    for row in scaled["results"]:
+        row["wall_s"] *= factor
+        row["peak_rss_mb"] *= factor
+    return scaled
+
+
 def _bounded(report: dict[str, Any]) -> None:
     for row in report["results"]:
         assert 0 < row["wall_s"] < WALL_BOUND_S, row
@@ -73,7 +81,29 @@ def test_the_whole_quick_profile_runs(tmp_path: Path) -> None:
     assert ("sequence", "export") in names
     assert ("scans", "points") in names
     _bounded(report)
-    assert compare(report, tmp_path / "report.json", 3.0) == []
+    baseline = tmp_path / "baseline.json"
+    baseline.write_text(json.dumps(_scaled(report, 2.0)))
+    assert compare(report, baseline, 3.0) == []
+    baseline.write_text(json.dumps(_scaled(report, 0.1)))
+    code = main(
+        [
+            "--profile",
+            "quick",
+            "--workdir",
+            str(tmp_path / "work2"),
+            "--report",
+            str(tmp_path / "second"),
+            "--only",
+            "images",
+            "--scenarios",
+            "ingest",
+            "--compare",
+            str(baseline),
+        ]
+    )
+    assert code == 1
+    with pytest.raises(SystemExit):
+        main(["--report", str(baseline), "--compare", str(baseline)])
 
 
 def test_compare_names_a_scenario_over_its_headroom(tmp_path: Path) -> None:
@@ -90,3 +120,20 @@ def test_compare_names_a_scenario_over_its_headroom(tmp_path: Path) -> None:
         "images-small/ingest wall_s 3.1 > 3.0 x 1.0"
     ]
     assert compare(resized, tmp_path / "old.json", 3.0) == []
+
+
+def test_compare_fails_a_baseline_scenario_the_run_lacks(tmp_path: Path) -> None:
+    row = {"dataset": "images-small", "items": 10, "wall_s": 1.0, "peak_rss_mb": 100.0}
+    baseline = {
+        "results": [{**row, "scenario": "ingest"}, {**row, "scenario": "import"}],
+    }
+    (tmp_path / "old.json").write_text(json.dumps(baseline))
+    report = {
+        "datasets": [{"name": "images-small", "items": 10}],
+        "results": [{**row, "scenario": "ingest"}],
+    }
+
+    missing = ["images-small/import is in the baseline and missing from this run"]
+    assert compare(report, tmp_path / "old.json", 3.0) == missing
+    assert compare(report, tmp_path / "old.json", 3.0, {"ingest"}) == []
+    assert compare({**report, "datasets": []}, tmp_path / "old.json", 3.0) == []

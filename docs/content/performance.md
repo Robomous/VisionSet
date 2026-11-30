@@ -29,7 +29,7 @@ flowchart LR
     C --> M["Meter<br/>perf_counter wall time<br/>disk sampler thread"]
     M --> S["kernel services<br/>IngestService, ImportService,<br/>ReleaseService, ..."]
     S --> W[("workspace<br/>visionset.db + blobs/")]
-    C -->|"ru_maxrss, wall, disk, details"| R["result JSON"]
+    C -->|"peak RSS, wall, disk, details"| R["result JSON"]
     R --> P
     P --> O["report.json<br/>report.md"]
     P -.->|"SIGKILL halfway"| K["crash child<br/>claimed ingest job"]
@@ -45,11 +45,16 @@ flowchart LR
   `ImportService.inspect` and then `commit`. Export is `ReleaseService.export` followed by the
   `shutil.make_archive` that the `export.release` background job runs, so its disk peak
   includes the directory and the zip together.
-- **One fresh process per scenario.** Peak RSS is that child's `ru_maxrss`, so it covers one
-  scenario and not everything before it. It includes interpreter start-up and imports: a
-  child's RSS before it does any work is about 44 MiB.
+- **One fresh process per scenario.** Peak RSS is that child's own high-water mark
+  (`VmHWM` in `/proc/self/status`, `ru_maxrss` where `/proc` is absent), read after `exec`.
+  `ru_maxrss` alone would carry the parent's peak across `fork`, so it is not used on Linux.
+  It covers one scenario and not everything before it, and includes interpreter start-up and
+  imports: a child's RSS before it does any work is about 21 MiB. The table below was
+  recorded when the child read `ru_maxrss`, which floors each figure at the parent's peak of
+  about 44 MiB at spawn; every figure in it is above that.
 - **Wall time covers the operation only.** Opening the workspace and post-checks are outside
-  the timed region. Opening a 5,000-asset workspace took 8 ms.
+  the timed region (in `recovery` too: open is recorded as `open_s` and is not in the wall time).
+  Opening a 5,000-asset workspace took 8 ms.
 - **Peak extra disk** is the largest growth of the workspace plus the scenario's scratch
   directory over its starting size. A sampler thread walks the tree every 250 ms, backing off
   to twenty times the duration of its own last walk so it cannot take more than about 5% of
@@ -244,7 +249,10 @@ Two mechanisms hold these thresholds:
 
 - **`--compare`** is for the same machine, by hand. `--compare <earlier report.json>` exits 1
   when a scenario of the same dataset and size takes more than `--headroom` (default 3) times
-  the earlier wall time or peak RSS, and names it.
+  the earlier wall time or peak RSS, and names it. It also exits 1 for a scenario that is in
+  the earlier report and missing from this run, unless `--only` left its dataset out or
+  `--scenarios` excluded it, and it refuses a `--report` that would overwrite the file it
+  compares against.
 - **`tests/scripts/test_bench_baseline.py`** runs in the default suite. It runs the `quick`
   profile's image scenarios (12 images, about 6 s) and checks every count, the crash and the
   recovery. Its bounds are 30 s and 1 GiB per scenario: they catch a broken harness or an
@@ -256,15 +264,17 @@ wall-clock gate there fails for reasons that have nothing to do with the change 
 
 ## Crash recovery
 
-The `recovery` scenario reproduces a worker dying mid-ingest. A child process enqueues an ingest
+The `recovery` scenario reproduces a worker dying mid-ingest and measures the documented
+remedy: it re-ingests the source in a fresh process. It does not resume the crashed job, whose
+row stays `running`. A child process enqueues an ingest
 job and a `ingest.resume` background job, claims it as the dispatcher does, and runs it with an
 image processor that sends `SIGKILL` to its own process when it starts decoding item `n/2 + 1`.
 Killing at a fixed item keeps the run deterministic, and it means the kill lands between two
-blob writes, never inside one. A fresh child then times three things:
+blob writes, never inside one. A fresh child opens the workspace (untimed in the wall figure) and then times:
 
 | Step | 5,000 images |
 | --- | --- |
-| `WorkspaceService.open` over the killed process's WAL | 8 ms |
+| `WorkspaceService.open` over the killed process's WAL (reported as `open_s`, outside the wall time) | 8 ms |
 | `JobQueue.sweep_orphans` (what `JobRunner.start` runs first) | 23 ms, 1 orphan settled `failed`, not re-queued |
 | ingest the source again (the documented remedy) | 64-153 s, all 5,000 assets, no stray temp files in `blobs/` |
 
