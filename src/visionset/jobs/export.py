@@ -24,7 +24,8 @@ need no lock: their temp names differ and the last rename wins. If they differ i
 target or recipe, the directory and the zip may come from different runs, each whole.
 A process killed between the directory's two renames leaves no directory at the final
 path, the old one surviving as ``.tmp-<format>-<token>.old``; a kill anywhere leaves
-``.tmp-`` leftovers that nothing lists or serves and that are not swept.
+``.tmp-`` leftovers that nothing lists or serves. A server removes those a day
+after their last write when it starts (:func:`sweep_stale_temporaries`).
 
 **The destination is built here, from the workspace root, and that is what makes
 clearing it safe.** ``ReleaseService.export`` will not delete under a path a
@@ -38,7 +39,9 @@ from __future__ import annotations
 import contextlib
 import errno
 import os
+import re
 import shutil
+import time
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -47,6 +50,7 @@ from pydantic import JsonValue
 from visionset.formats import registry
 from visionset.jobs.context import workspace_for
 from visionset.jobs.registry import HandlerRef, register
+from visionset.kernel.adapters.storage_faults import storage_faults
 from visionset.kernel.domain import (
     EXPORT_ALLOW_LOSSY_KEY,
     EXPORT_FORMAT_KEY,
@@ -99,6 +103,53 @@ TEMP_PREFIX = ".tmp-"
 """Marks a half-built export. A leading dot keeps it out of any listing of formats."""
 
 _SWAP_ATTEMPTS = 5
+
+_TEMP_NAME = re.compile(rf"^{re.escape(TEMP_PREFIX)}.+-[0-9a-f]{{32}}(?:\.zip|\.old)?$")
+
+
+def _newest_write(path: Path) -> float:
+    """The latest modification time at or below ``path``.
+
+    A directory's own time moves only when its direct entries do."""
+    newest = path.lstat().st_mtime
+    for base, dirs, files in os.walk(path):
+        for name in (*dirs, *files):
+            with contextlib.suppress(FileNotFoundError):
+                newest = max(newest, os.lstat(os.path.join(base, name)).st_mtime)
+    return newest
+
+
+def sweep_stale_temporaries(
+    workspace_root: Path, older_than_s: float, *, now: float | None = None
+) -> int:
+    """Remove ``.tmp-`` staging directories, archives and retired directories nobody has touched.
+
+    Looks only at the direct children of each ``exports/<release>/`` directory, so a
+    published ``<format>/`` and ``<format>.zip`` are never examined. Returns how many
+    entries were removed.
+    """
+    exports = workspace_root / EXPORTS_DIRNAME
+    if not exports.is_dir():
+        return 0
+    cutoff = (time.time() if now is None else now) - older_than_s
+    removed = 0
+    for release in exports.iterdir():
+        if release.is_symlink() or not release.is_dir():
+            continue
+        for entry in release.iterdir():
+            if not _TEMP_NAME.match(entry.name) or entry.is_symlink():
+                continue
+            try:
+                if _newest_write(entry) >= cutoff:
+                    continue
+                if entry.is_dir():
+                    shutil.rmtree(entry)
+                else:
+                    entry.unlink()
+                removed += 1
+            except FileNotFoundError:
+                continue
+    return removed
 
 
 def _swap_directory(staging: Path, destination: Path, retired: Path) -> None:
@@ -207,10 +258,11 @@ def run(
             recipe_name=recipe_name,
             drivers=None if spec is None else preprocessing_registry.drivers(),
         )
-        # ``make_archive`` wants the name without the suffix and appends one.
-        shutil.make_archive(str(staged_archive.with_suffix("")), "zip", root_dir=staging)
-        _swap_directory(staging, destination, retired)
-        os.replace(staged_archive, archive)
+        with storage_faults("archiving the export", "exports directory"):
+            # ``make_archive`` wants the name without the suffix and appends one.
+            shutil.make_archive(str(staged_archive.with_suffix("")), "zip", root_dir=staging)
+            _swap_directory(staging, destination, retired)
+            os.replace(staged_archive, archive)
     finally:
         shutil.rmtree(staging, ignore_errors=True)
         with contextlib.suppress(FileNotFoundError):

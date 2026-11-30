@@ -49,6 +49,7 @@ from visionset.kernel.adapters import _mappers as m
 from visionset.kernel.adapters import _tables as t
 from visionset.kernel.adapters._tables import META_TABLE, Base, MetaRow
 from visionset.kernel.adapters.migrations import FORMAT_VERSION, MIGRATIONS
+from visionset.kernel.adapters.storage_faults import disk_full, not_writable
 from visionset.kernel.domain import (
     AnnotationJobState,
     AnnotationSchema,
@@ -91,6 +92,9 @@ DEFAULT_BUSY_TIMEOUT_MS: Final = 5_000
 #: contention into ``WorkspaceCorrupt``.
 _BUSY_ERROR_NAMES: Final = ("SQLITE_BUSY", "SQLITE_LOCKED")
 
+_FULL_ERROR_NAMES: Final = ("SQLITE_FULL",)
+_READONLY_ERROR_NAMES: Final = ("SQLITE_READONLY",)
+
 
 def _constraint_violated(exc: IntegrityError) -> ConstraintViolated:
     """Translate SQLite's constraint complaint into a domain error.
@@ -113,6 +117,18 @@ def _is_busy(exc: OperationalError) -> bool:
     return "is locked" in str(exc.orig)
 
 
+def _storage_fault(exc: OperationalError) -> VisionSetError | None:
+    """Full disk or read-only database, by result code; the wording only as a fallback."""
+    name = getattr(exc.orig, "sqlite_errorname", "")
+    message = str(exc.orig)
+    action = "saving to the workspace database"
+    if name.startswith(_FULL_ERROR_NAMES) or (not name and "disk is full" in message):
+        return disk_full(action)
+    if name.startswith(_READONLY_ERROR_NAMES) or (not name and "readonly database" in message):
+        return not_writable(action, "database")
+    return None
+
+
 def _translated(exc: DatabaseError, db_path: Path) -> VisionSetError:
     """The adapter's entire exception vocabulary, in one place.
 
@@ -120,7 +136,8 @@ def _translated(exc: DatabaseError, db_path: Path) -> VisionSetError:
     subclasses, so the order of these tests *is* the dispatch. Everything that
     reaches the last line is a database this build cannot work with, which is
     what ``WorkspaceCorrupt`` means — including the environmental failures
-    (cannot open the file, disk I/O error, disk full) that waiting will not fix.
+    (cannot open the file, disk I/O error) that waiting will not fix. A full disk
+    and a read-only database are the exceptions: each has its own remedy.
     """
     if isinstance(exc, IntegrityError):
         return _constraint_violated(exc)
@@ -128,6 +145,8 @@ def _translated(exc: DatabaseError, db_path: Path) -> VisionSetError:
         return WorkspaceBusy(
             f"{db_path} is held by another writer and the wait ran out: {exc.orig}"
         )
+    if isinstance(exc, OperationalError) and (fault := _storage_fault(exc)) is not None:
+        return fault
     return WorkspaceCorrupt(f"{db_path} is not a readable VisionSet metadata store: {exc.orig}")
 
 

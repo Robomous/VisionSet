@@ -53,6 +53,8 @@ from fastapi.routing import APIRoute
 
 from visionset.kernel.errors import UnsupportedMedia
 
+from visionset.kernel.adapters.storage_faults import storage_faults
+
 #: Staging root, relative to the workspace directory. Server-owned: the kernel
 #: neither writes nor reads it, and `WorkspaceService.open` simply tolerates it
 #: the way it tolerates anything else beside the database and ``blobs/``.
@@ -118,6 +120,11 @@ def stage(root: Path, uploads: Sequence[UploadFile]) -> StagedUpload:
     rename is what publishes them, so a half-written upload is never a directory
     a source could be registered over.
     """
+    with storage_faults("staging an upload", "uploads directory"):
+        return _stage(root, uploads)
+
+
+def _stage(root: Path, uploads: Sequence[UploadFile]) -> StagedUpload:
     uploads_root = root / UPLOADS_DIRNAME
     uploads_root.mkdir(parents=True, exist_ok=True)
     private = uuid4().hex

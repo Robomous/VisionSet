@@ -6,8 +6,10 @@ injected between the exporter and the swap.
 
 from __future__ import annotations
 
+import errno
 import os
 import threading
+import time
 import zipfile
 from collections.abc import Iterator
 from pathlib import Path
@@ -22,6 +24,7 @@ from tests.server._flow import promoted_dataset
 from tests.server._jobs import InlineDispatcher
 
 from visionset.jobs import export as export_job
+from visionset.kernel import WorkspaceDiskFull, WorkspaceNotWritable
 
 
 class _Reporter:
@@ -202,7 +205,7 @@ def test_a_permission_error_moving_the_new_directory_in_restores_the_previous_ex
         return real(src, dst)
 
     monkeypatch.setattr(export_job.os, "replace", refuse_the_move_in)
-    with pytest.raises(PermissionError):
+    with pytest.raises(WorkspaceNotWritable):
         _run(root, release)
     monkeypatch.undo()
 
@@ -284,3 +287,113 @@ def test_two_exports_of_one_release_and_format_both_leave_a_complete_export(
     assert "manifest.json" in _tree(final)
     assert _zipped(archive) == _tree(final)
     assert _leftovers(root, release) == []
+
+
+class _NoSpace(WritingExporter):
+    def export(self, release: Any, manifest: Any, dest: Path, *, content: Any) -> None:
+        (dest / "partial.txt").write_text("half")
+        raise OSError(errno.ENOSPC, "No space left on device", str(dest / "partial.txt"))
+
+
+def test_a_full_disk_while_exporting_is_a_disk_full_error_and_keeps_the_previous_export(
+    client: TestClient, tmp_path: Path, release: str
+) -> None:
+    root = tmp_path / "ws"
+    with_exporters(client.app, _Tagged("previous"))
+    _run(root, release)
+    final, archive = _paths(root, release)
+    before_tree, before_zip = _tree(final), archive.read_bytes()
+
+    with_exporters(client.app, _NoSpace())
+    with pytest.raises(WorkspaceDiskFull, match="Free up space") as caught:
+        _run(root, release)
+
+    assert str(tmp_path) not in str(caught.value)
+    assert _tree(final) == before_tree
+    assert archive.read_bytes() == before_zip
+    assert _leftovers(root, release) == []
+
+
+@pytest.mark.parametrize("code", [errno.EACCES, errno.EPERM, errno.EROFS])
+def test_a_refused_write_while_publishing_is_a_not_writable_error(
+    client: TestClient,
+    tmp_path: Path,
+    release: str,
+    monkeypatch: pytest.MonkeyPatch,
+    code: int,
+) -> None:
+    with_exporters(client.app, _Tagged("new"))
+
+    def refuse(*args: Any, **kwargs: Any) -> None:
+        raise PermissionError(code, "refused", str(tmp_path))
+
+    monkeypatch.setattr(export_job.shutil, "make_archive", refuse)
+    with pytest.raises(WorkspaceNotWritable, match="exports directory") as caught:
+        _run(tmp_path / "ws", release)
+
+    assert str(tmp_path) not in str(caught.value)
+    assert _leftovers(tmp_path / "ws", release) == []
+
+
+def test_a_job_that_runs_out_of_disk_settles_failed_with_a_readable_reason(
+    client: TestClient, release: str
+) -> None:
+    with_exporters(client.app, _NoSpace())
+
+    launched = client.post(f"/releases/{release}/export", params={"format": "writing"})
+    settled = client.get(f"/background-jobs/{launched.json()['id']}").json()
+
+    assert settled["state"] == "failed"
+    assert settled["error_code"] == "WORKSPACE_DISK_FULL"
+    assert "Free up space" in settled["error"]
+    assert "Errno" not in settled["error"]
+
+
+def _stale(path: Path, age_s: float) -> None:
+    moment = time.time() - age_s
+    for inside in (*path.rglob("*"), path):
+        os.utime(inside, (moment, moment), follow_symlinks=False)
+
+
+def test_the_sweep_removes_only_stale_export_temporaries(
+    client: TestClient, tmp_path: Path, release: str
+) -> None:
+    root = tmp_path / "ws"
+    with_exporters(client.app, _Tagged("kept"))
+    _run(root, release)
+    final, archive = _paths(root, release)
+    release_dir = final.parent
+    token = "a" * 32
+    old_dir = release_dir / f"{export_job.TEMP_PREFIX}writing-{token}"
+    old_dir.mkdir()
+    (old_dir / "half.txt").write_text("x")
+    old_zip = release_dir / f"{export_job.TEMP_PREFIX}writing-{token}.zip"
+    old_zip.write_bytes(b"x")
+    old_retired = release_dir / f"{export_job.TEMP_PREFIX}writing-{token}.old"
+    old_retired.mkdir()
+    fresh = release_dir / f"{export_job.TEMP_PREFIX}writing-{'b' * 32}"
+    fresh.mkdir()
+    busy = release_dir / f"{export_job.TEMP_PREFIX}writing-{'c' * 32}"
+    (busy / "deep").mkdir(parents=True)
+    (busy / "deep" / "now.txt").write_text("being written")
+    lookalike = release_dir / ".tmp-notours"
+    lookalike.mkdir()
+    for old in (old_dir, old_zip, old_retired, busy, lookalike):
+        _stale(old, 3 * 86400)
+    (busy / "deep" / "now.txt").write_text("still being written")
+    uploads = root / "uploads" / ".staging-old"
+    uploads.mkdir(parents=True)
+    _stale(uploads, 3 * 86400)
+
+    removed = export_job.sweep_stale_temporaries(root, 86400)
+
+    assert removed == 3
+    assert not old_dir.exists()
+    assert not old_zip.exists()
+    assert not old_retired.exists()
+    assert fresh.exists()
+    assert busy.exists()
+    assert lookalike.exists()
+    assert uploads.exists()
+    assert _tree(final)["run.txt"] == b"kept"
+    assert _zipped(archive) == _tree(final)

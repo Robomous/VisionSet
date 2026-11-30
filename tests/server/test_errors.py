@@ -189,6 +189,8 @@ EXPECTED: dict[str, tuple[int, str]] = {
     "WorkspaceCorrupt": (500, "WORKSPACE_CORRUPT"),
     "NotAWorkspace": (500, "NOT_A_WORKSPACE"),
     "WorkspaceFormatTooNew": (500, "WORKSPACE_FORMAT_TOO_NEW"),
+    "WorkspaceDiskFull": (500, "WORKSPACE_DISK_FULL"),
+    "WorkspaceNotWritable": (500, "WORKSPACE_NOT_WRITABLE"),
     "WorkspaceSchemaMismatch": (500, "WORKSPACE_SCHEMA_MISMATCH"),
     "EntityNotFound": (500, "ENTITY_NOT_FOUND"),
     "EntityAlreadyExists": (500, "ENTITY_ALREADY_EXISTS"),
@@ -271,6 +273,11 @@ def test_message_exposure_is_opt_in_and_only_for_5xx() -> None:
     assert exposed == {
         "WorkspaceBusy",
         "WorkspaceFormatTooNew",
+        # The machine's two write failures. The message is the remedy (free
+        # space, or restore write access) and names a part of the workspace
+        # rather than a path.
+        "WorkspaceDiskFull",
+        "WorkspaceNotWritable",
         # A workspace whose schema is not the one it is stamped at. Opaque,
         # this is a 500 naming no cause on a route with no connection to the
         # problem, and the answer is only in the server's log — which was the

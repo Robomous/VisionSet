@@ -14,7 +14,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from pydantic import ValidationError
-from sqlalchemy import text
+from sqlalchemy import event, text
 from tests.fixtures.store_reads import executed_statements
 
 from visionset.kernel import (
@@ -22,7 +22,9 @@ from visionset.kernel import (
     EntityAlreadyExists,
     EntityNotFound,
     WorkspaceCorrupt,
+    WorkspaceDiskFull,
     WorkspaceFormatTooNew,
+    WorkspaceNotWritable,
 )
 from visionset.kernel.adapters import SqliteMetadataStore, sqlite_metadata_store
 from visionset.kernel.adapters.migrations import FORMAT_VERSION
@@ -958,6 +960,45 @@ def test_deleting_a_parent_cascades_to_its_children(tmp_path: Path) -> None:
         assert uow.batches.list(project_id) == []
         assert uow.datasets.list(project_id) == []
     store.close()
+
+
+def test_a_full_database_file_is_a_disk_full_error_not_corruption(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    with store.engine.connect() as conn:
+        pages = conn.exec_driver_sql("PRAGMA page_count").scalar()
+    event.listen(
+        store.engine,
+        "connect",
+        lambda dbapi, _: dbapi.execute(f"PRAGMA max_page_count = {pages}"),
+    )
+    store.engine.dispose()
+
+    with (
+        pytest.raises(WorkspaceDiskFull, match="Free up space") as caught,
+        store.unit_of_work() as uow,
+    ):
+        uow.workspaces.add(Workspace(name="w" * 250, root_dir="/" + "x" * 500_000))
+
+    assert str(tmp_path) not in str(caught.value)
+    store.close()
+
+
+def test_a_read_only_database_is_a_not_writable_error_not_corruption(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    store.close()
+    event_store = SqliteMetadataStore(tmp_path / "visionset.db")
+    event.listen(
+        event_store.engine,
+        "connect",
+        lambda dbapi, _: dbapi.execute("PRAGMA query_only = 1"),
+    )
+
+    with (
+        pytest.raises(WorkspaceNotWritable, match="database"),
+        event_store.unit_of_work() as uow,
+    ):
+        uow.workspaces.add(Workspace(name="w", root_dir="/tmp/w"))
+    event_store.close()
 
 
 def test_refusing_a_workspace_from_the_future_leaves_the_file_untouched(tmp_path: Path) -> None:
