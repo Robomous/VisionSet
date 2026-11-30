@@ -100,6 +100,11 @@ def _report(result: IngestResult) -> None:
         note(f"{counts}. Nothing new, so no batch was created.")
     else:
         note(f"{counts} into batch {result.batch_id}.")
+    if result.kept_other_label:
+        note(
+            f"{result.kept_other_label} already-known asset(s) keep the capture group they"
+            f" arrived with rather than {result.group_label!r}."
+        )
     if result.failures:
         note(f"{result.failed} file(s) could not be used:")
         for failure in result.failures:
@@ -130,6 +135,14 @@ def ingest(
         typer.Option(
             "--batch-name",
             help="Name the batch this run fills. Defaults to the source's own name.",
+        ),
+    ] = None,
+    group_label: Annotated[
+        str | None,
+        typer.Option(
+            "--group-label",
+            help="Declare this run one capture group (a clip, a scene, a session): every new "
+            "asset carries it, and a split with --group-by group_label keeps them in one fold.",
         ),
     ] = None,
     start: Annotated[
@@ -163,6 +176,11 @@ def ingest(
     instead, each one a point-cloud asset, and declares the frame their
     coordinates and 3D labels are written in.
 
+    `--group-label NAME` declares the run one capture group. Only assets this
+    run creates take it: one the project already held keeps the group it arrived
+    with, none included, and the report counts those. A label cannot be changed
+    after ingest.
+
     `--start` follows with `batch approve` (one job) and `batch start`. The
     ingest is committed before approval is attempted, so a refused approval — a
     project with no schema — leaves a draft batch, and the output names it.
@@ -180,7 +198,9 @@ def ingest(
         )
         note(f"Reading {registered.kind.value.replace('_', ' ')} {source}…")
         with tracked_run(Surface.CLI, ingest_job.JOB_TYPE) as run:
-            result = IngestService(service).ingest(registered.id, batch_name=batch_name)
+            result = IngestService(service).ingest(
+                registered.id, batch_name=batch_name, group_label=group_label
+            )
             run.ingested(result, service)
         batch_id = result.batch_id
         if start and batch_id is None:
@@ -211,6 +231,8 @@ def ingest(
                 "batch_id": None if result.batch_id is None else str(result.batch_id),
                 "created": result.created,
                 "deduplicated": result.deduplicated,
+                "group_label": result.group_label,
+                "kept_other_label": result.kept_other_label,
                 "failed": result.failed,
                 "failures": [wire.ingest_failure(f) for f in result.failures],
             }

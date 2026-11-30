@@ -138,6 +138,7 @@ function answer(path: string): unknown {
           project_id: PROJECT,
           modality: "image",
           point_cloud: null,
+          group_label: null,
           content_hash: "a".repeat(64),
           width: 640,
           height: 480,

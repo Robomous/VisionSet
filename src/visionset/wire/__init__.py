@@ -491,6 +491,7 @@ def ingest_job(value: IngestJob) -> shapes.IngestJob:
         "processed": value.processed,
         "total": value.total,
         "failures": [ingest_failure(f) for f in value.failures],
+        "group_label": value.group_label,
     }
 
 
@@ -525,6 +526,7 @@ def asset(value: Asset) -> shapes.Asset:
         "point_cloud": (
             None if value.point_cloud is None else point_cloud_metadata(value.point_cloud)
         ),
+        "group_label": value.group_label,
     }
 
 
@@ -941,6 +943,7 @@ def split_report(value: SplitReport) -> shapes.SplitReport:
         return {
             "assets": one.assets,
             "units": one.units,
+            "groups": one.groups,
             "annotations": dict(one.annotations),
             "requested": one.requested,
             "actual": one.actual,

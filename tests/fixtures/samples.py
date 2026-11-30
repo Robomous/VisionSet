@@ -291,6 +291,7 @@ INGEST_JOB = IngestJob(
     processed=2,
     total=3,
     failures=(INGEST_FAILURE, CORRUPT_FAILURE),
+    group_label="drive-01",
 )
 
 ASSET = Asset(
@@ -309,6 +310,7 @@ ASSET = Asset(
     # (`_output.moment` is human, `wire._moment` is parity) are exactly the pair
     # a key-set comparison cannot tell apart.
     ingested_at=datetime(2026, 8, 3, 12, 30, 45, 123456, tzinfo=UTC),
+    group_label="drive-01",
 )
 
 BLOCKING_ASSET = BlockingAsset(
@@ -703,10 +705,10 @@ SPLIT_REPORT = SplitReport(
     recipe=SplitRecipe(train=0.7, val=0.15, test=0.15, seed=42, group_by="group_label"),
     assets=10,
     train=SplitFoldReport(
-        assets=7, units=3, annotations={"car": 4, "sign": 2}, requested=0.7, actual=0.7
+        assets=7, units=3, groups=2, annotations={"car": 4, "sign": 2}, requested=0.7, actual=0.7
     ),
     val=SplitFoldReport(
-        assets=2, units=1, annotations={"car": 0, "sign": 1}, requested=0.15, actual=0.2
+        assets=2, units=1, groups=1, annotations={"car": 0, "sign": 1}, requested=0.15, actual=0.2
     ),
     test=SplitFoldReport(
         assets=1, units=1, annotations={"car": 1, "sign": 0}, requested=0.15, actual=0.1

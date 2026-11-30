@@ -608,6 +608,17 @@
             ],
             "title": "Frame Timestamp"
           },
+          "group_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Label"
+          },
           "height": {
             "anyOf": [
               {
@@ -707,7 +718,8 @@
           "frame_timestamp",
           "thumbnail_hash",
           "ingested_at",
-          "point_cloud"
+          "point_cloud",
+          "group_label"
         ],
         "title": "AssetOut",
         "type": "object"
@@ -1468,6 +1480,17 @@
             ],
             "title": "Frame Timestamp"
           },
+          "group_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Label"
+          },
           "height": {
             "anyOf": [
               {
@@ -1615,6 +1638,7 @@
           "thumbnail_hash",
           "ingested_at",
           "point_cloud",
+          "group_label",
           "job_id",
           "progress",
           "allowed_actions",
@@ -3092,6 +3116,17 @@
             ],
             "title": "Frame Timestamp"
           },
+          "group_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Label"
+          },
           "height": {
             "anyOf": [
               {
@@ -3230,6 +3265,7 @@
           "thumbnail_hash",
           "ingested_at",
           "point_cloud",
+          "group_label",
           "annotation_count",
           "label_classes",
           "class_counts",
@@ -4686,6 +4722,17 @@
             "title": "Failures",
             "type": "array"
           },
+          "group_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Label"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -4724,7 +4771,8 @@
           "batch_name",
           "processed",
           "total",
-          "failures"
+          "failures",
+          "group_label"
         ],
         "title": "IngestJobOut",
         "type": "object"
@@ -4778,6 +4826,18 @@
               }
             ],
             "title": "Batch Name"
+          },
+          "group_label": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Label"
           }
         },
         "title": "IngestStart",
@@ -8638,6 +8698,10 @@
             "title": "Assets",
             "type": "integer"
           },
+          "groups": {
+            "title": "Groups",
+            "type": "integer"
+          },
           "requested": {
             "title": "Requested",
             "type": "number"
@@ -8650,6 +8714,7 @@
         "required": [
           "assets",
           "units",
+          "groups",
           "annotations",
           "requested",
           "actual"
@@ -21870,7 +21935,7 @@
     },
     "/releases/{release_id}/split-report": {
       "get": {
-        "description": "Say what the release's split recipe cut, per fold, without listing any asset.\n\nEach of `train`, `val` and `test` reports its `assets`, its `units` (the\ngroups and duplicate sets the recipe cut, which the requested fractions\napply to), its `annotations` per class name and the `requested` and `actual`\nfraction of assets. `actual` differs from `requested` whenever units are\nunequal in size.\n\n`warnings` are stable `code`s with a message, and never refuse anything: an\n`empty_fold`, a grouped recipe with `no_group_labels`, `labels_bridged` or\n`duplicates_merged` by identical bytes, and a `class_missing_from_fold`. The\nvocabulary is open, so a client must tolerate a code it does not know.\n\nComputed from the frozen manifest, over the same units as `assignment`.\nNear-duplicates, and correlated assets nobody declared a group for, cannot be\ndetected and are not reported.\n\nA release published without a recipe is 404 `NO_SPLIT_RECIPE`; an unknown\nrelease is 404 `RELEASE_NOT_FOUND`.",
+        "description": "Say what the release's split recipe cut, per fold, without listing any asset.\n\nEach of `train`, `val` and `test` reports its `assets`, its `units` (the\ngroups and duplicate sets the recipe cut, which the requested fractions\napply to), its `groups` (distinct group labels, zero without grouping), its\n`annotations` per class name and the `requested` and `actual` fraction of\nassets. `actual` differs from `requested` whenever units are unequal in size.\n\n`warnings` are stable `code`s with a message, and never refuse anything:\n`too_few_units` and an `empty_fold`, a grouped recipe with `no_group_labels`\nor `partial_group_labels`, `labels_bridged` or `duplicates_merged` by\nidentical bytes, and a `class_missing_from_fold`. The vocabulary is open, so\na client must tolerate a code it does not know.\n\nComputed from the frozen manifest, over the same units as `assignment`.\nNear-duplicates, and correlated assets nobody declared a group for, cannot be\ndetected and are not reported.\n\nA release published without a recipe is 404 `NO_SPLIT_RECIPE`; an unknown\nrelease is 404 `RELEASE_NOT_FOUND`.",
         "operationId": "get_release_split_report",
         "parameters": [
           {
@@ -22577,7 +22642,7 @@
         ]
       },
       "post": {
-        "description": "Launch a run over the source and answer at once with the job to poll.\n\n**202, not 201**: the row exists, the work does not. Poll\n`GET /ingest-jobs/{id}` \u2014 the `Location` header names it \u2014 and watch\n`processed` climb until `state` is `completed` or `failed`.\n\nA run that could not even be recorded is refused here; everything that goes\nwrong afterwards is reported *on the job*, which is the whole point of the\nshape. Unreadable files land in `failures` and do not fail the run; only a\ncondition that stops the run reaching any further file at all is reported in\n`error`.\n\n**Only a folder of stills is run here.** This server holds no decoder, so a\n`video` source has nothing it could read: a clip is decoded by the client\nthat holds the file and its frames are posted to\n`POST /projects/{project_id}/video-imports` instead. Asking for a run over\none is 422 `UNSUPPORTED_MEDIA`.\n\n`batch_id` puts what this run gathers into a batch that already exists,\nwhich is how a second source joins the first one's batch. It has to be a\ndraft \u2014 an approved batch has been cut into jobs already, so adding to it is\n409 `BATCH_NOT_EDITABLE` \u2014 and an unknown one is 404 `BATCH_NOT_FOUND`. Both\nare answered here, before the job row is written, as is 404\n`SOURCE_NOT_FOUND` for the source this run would read. `batch_name` names a new batch instead,\nand one that is blank once stripped is 422 `INVALID_NAME`, one longer than\n255 characters 422 `VALIDATION_ERROR`; passing neither uses the source's own name,\nand then a run that finds nothing new creates no batch. A run that read nothing\nnever creates one. Either way the completed job's `batch_id` stays null.",
+        "description": "Launch a run over the source and answer at once with the job to poll.\n\n**202, not 201**: the row exists, the work does not. Poll\n`GET /ingest-jobs/{id}` \u2014 the `Location` header names it \u2014 and watch\n`processed` climb until `state` is `completed` or `failed`.\n\nA run that could not even be recorded is refused here; everything that goes\nwrong afterwards is reported *on the job*, which is the whole point of the\nshape. Unreadable files land in `failures` and do not fail the run; only a\ncondition that stops the run reaching any further file at all is reported in\n`error`.\n\n**Only a folder of stills is run here.** This server holds no decoder, so a\n`video` source has nothing it could read: a clip is decoded by the client\nthat holds the file and its frames are posted to\n`POST /projects/{project_id}/video-imports` instead. Asking for a run over\none is 422 `UNSUPPORTED_MEDIA`.\n\n`batch_id` puts what this run gathers into a batch that already exists,\nwhich is how a second source joins the first one's batch. It has to be a\ndraft \u2014 an approved batch has been cut into jobs already, so adding to it is\n409 `BATCH_NOT_EDITABLE` \u2014 and an unknown one is 404 `BATCH_NOT_FOUND`. Both\nare answered here, before the job row is written, as is 404\n`SOURCE_NOT_FOUND` for the source this run would read. `batch_name` names a new batch instead,\nand one that is blank once stripped is 422 `INVALID_NAME`, one longer than\n255 characters 422 `VALIDATION_ERROR`; passing neither uses the source's own name,\nand then a run that finds nothing new creates no batch. A run that read nothing\nnever creates one. Either way the completed job's `batch_id` stays null.\n\n`group_label` declares the run one capture group - a clip, a scene, a\nsession - and every asset the run creates carries it, so a release split\nwith `group_by: \"group_label\"` keeps them in one fold. An asset the project\nalready held keeps the group it arrived with, none included; a label cannot\nbe changed after ingest. A blank one, or one holding a control character, is\n422 `INVALID_NAME`, before the row is written; one longer than 255 characters\nis 422 `VALIDATION_ERROR`.",
         "operationId": "start_ingest",
         "parameters": [
           {

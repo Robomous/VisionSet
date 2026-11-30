@@ -468,6 +468,7 @@ export async function serveVisualApi(page: Page, options: VisualOptions = {}): P
                       fields: ["x", "y", "z", "intensity"],
                       bounds: { minimum: [-30, -20, -2], maximum: [30, 20, 1.2] },
                     },
+                    group_label: null,
                     width: null,
                     height: null,
                     format: null,
@@ -477,6 +478,7 @@ export async function serveVisualApi(page: Page, options: VisualOptions = {}): P
                 : {
                     modality: "image",
                     point_cloud: null,
+                    group_label: null,
                     width: 640,
                     height: 480,
                     format: "png",

@@ -205,11 +205,12 @@ MIGRATIONS: list[Migration] = [
     Migration(version=24, name="frame_occurrences", upgrade=_add_frame_occurrences),
     Migration(version=25, name="tracks", upgrade=_add_tracks),
     Migration(version=26, name="unknown_frame_timing", upgrade=_allow_unknown_frame_timing),
+    Migration(version=27, name="ingest_group_labels", upgrade=_add_ingest_group_labels),
 ]
-FORMAT_VERSION: int = MIGRATIONS[-1].version  # 26
+FORMAT_VERSION: int = MIGRATIONS[-1].version  # 27
 ```
 
-**Generation 1 is the baseline, and the twenty-five entries after it are ordinary migrations.** An
+**Generation 1 is the baseline, and the twenty-six entries after it are ordinary migrations.** An
 earlier numbering got this schema to its present shape before 0.0.1b3 and was collapsed into
 generation 1: `_tables.py` **is** generation 1, a fresh database is created directly at it, and
 the three rules below are in force for every entry appended after it. 0.0.1b1 and 0.0.1b2 were
@@ -282,6 +283,10 @@ so the rebuild cascades nothing. Pending migrations run inside an explicit `BEGI
 opens a transaction only before DML: without it a failure after the drops would have left the file
 without its tables, and now it rolls the whole generation back. It rewrites no value: a `0` an earlier CVAT import gave a frame cannot be told
 from a recorded one, so it stays `0`.
+Migration 27 appends a nullable `group_label` column to `ingest_job` and backfills nothing: no
+run could declare a capture group before it, so NULL is the truth for every existing row. It is
+the group a run writes onto the assets it creates - see
+[sources.md](sources.md#declaring-a-capture-group).
 
 **There are no downgrade paths, deliberately.** Nothing walks a file backwards and the
 tests no longer do either. A downgrade is a compatibility promise and a promise is owed

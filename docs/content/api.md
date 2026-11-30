@@ -638,7 +638,7 @@ promote something into the dataset, pass `confirm=true`. Name and tag collisions
 and the defect is in stored content, so reconcile the annotations and publish again.
 
 **422 - the payload itself is wrong.** A blank name, an uploaded source's `name`, a video import's
-strings or an ingest run's `batch_name` longer than 255 characters, a schema that declares two classes with one
+strings or an ingest run's `batch_name` or `group_label` longer than 255 characters, a schema that declares two classes with one
 name, an annotation that names a class the batch's pinned version does not have. Media failures
 are here as well: `UNSUPPORTED_MEDIA` and `CORRUPT_MEDIA` describe bytes that cannot become an
 asset - a file on disk the operator pointed at, or a video-import frame a client posted. They are

@@ -41,8 +41,8 @@ twice are one asset over one blob. `uq_asset_project_content_hash` is the index 
 Per project, not global - two projects ingesting one photograph are two assets sharing one blob,
 which is exactly what makes `project_id` the asset's parent.
 
-`source_id`, `frame_index` and `frame_timestamp` are a different kind of fact. They record where
-the bytes were **first** seen, and a second sighting never rewrites them - the rule
+`source_id`, `frame_index`, `frame_timestamp` and `group_label` are a different kind of fact.
+They record where the bytes were **first** seen, and a second sighting never rewrites them - the rule
 `Source.registered_at` already follows. One image in two registered folders keeps the first
 folder's path in its `uri` and the first source's id in its origin, because the alternative is an
 asset whose recorded origin depends on which ingest happened to run last.
@@ -361,6 +361,11 @@ directory is filename order. A video import's batch is a separate story - built 
 `commit`, in frame-ordinal order - and it is `VideoImportService.commit` that creates or reuses
 it, never this service; see below. It takes the same pair, `batch_id` or `batch_name`, under the
 same rule, and checks them at `start` for the same reason this service checks them at `enqueue`.
+
+`group_label` declares the run one capture group and is written on every asset the run creates;
+an asset the project already held keeps its own. It is refused at `enqueue` when it is not a valid
+name, and stored on the job beside `batch_name`, so a resumed run writes the same label. See
+[sources.md](sources.md#declaring-a-capture-group).
 
 ## At a terminal
 

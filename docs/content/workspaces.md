@@ -190,7 +190,7 @@ A missing `blobs/` is repaired rather than rejected: zip archives and git both d
 directories, so its absence says nothing about the workspace's health.
 
 **Older workspaces are migrated, not refused** — that is what the migration list is for. It
-holds twenty-six entries today: the baseline, and twenty-five that have changed a column, a table
+holds twenty-seven entries today: the baseline, and twenty-six that have changed a column, a table
 or an index since. A workspace stamped below `FORMAT_VERSION` is first rehearsed and backed up, then runs whatever is pending
 and is restamped, in place and on the way in. See
 [persistence.md](persistence.md#migrations-and-format_version) for the list itself and for the

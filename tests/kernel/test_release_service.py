@@ -980,7 +980,154 @@ def test_the_split_report_warns_without_refusing_the_publish(tmp_path: Path) -> 
         fixture.ready(), "v1", split=SplitRecipe(train=0.8, val=0.1, test=0.1)
     )
     report = fixture.releases.split_report(release.id)
-    assert [warning.code for warning in report.warnings] == ["empty_fold", "empty_fold"]
+    assert [warning.code for warning in report.warnings] == [
+        "too_few_units",
+        "empty_fold",
+        "empty_fold",
+    ]
+    fixture.close()
+
+
+GROUPED_RECIPE = SplitRecipe(train=0.6, val=0.2, test=0.2, seed=42, group_by="group_label")
+
+# Scenes of unequal length and assets nobody gave a label: (content, group label).
+# A project holds one asset per content hash, so bytes shared across labels are
+# exercised in test_release_split_leakage.py over manifests directly.
+_CAPTURE: tuple[tuple[str, str | None], ...] = (
+    *((f"alpha/{n}", "alpha") for n in range(4)),
+    *((f"beta/{n}", "beta") for n in range(3)),
+    *((f"gamma/{n}", "gamma") for n in range(2)),
+    *((f"delta/{n}", "delta") for n in range(5)),
+    *((f"eps/{n}", "eps") for n in range(2)),
+    *((f"zeta/{n}", "zeta") for n in range(3)),
+    *((f"loose/{n}", None) for n in range(4)),
+)
+
+
+def _ingest(fixture: Fixture, capture: tuple[tuple[str, str | None], ...]) -> list[UUID]:
+    ids = []
+    for content, label in capture:
+        content_hash = fixture.workspace.blob_store.put(BytesIO(content.encode()))
+        with fixture.workspace.unit_of_work() as uow:
+            ids.append(
+                uow.assets.add(
+                    Asset(
+                        project_id=fixture.project.id,
+                        content_hash=content_hash,
+                        uri=f"/tmp/{content}.png",
+                        width=640,
+                        height=480,
+                        group_label=label,
+                    )
+                ).id
+            )
+    return ids
+
+
+def _published_capture(tmp_path: Path, name: str) -> tuple[Fixture, Release]:
+    fixture = Fixture(tmp_path, name, assets=0)
+    fixture.asset_ids = _ingest(fixture, _CAPTURE)
+    release = fixture.releases.publish(fixture.ready(), "v1", split=GROUPED_RECIPE)
+    return fixture, release
+
+
+def _folds_by_content(
+    fixture: Fixture, release: Release
+) -> dict[str, list[tuple[str, str | None]]]:
+    manifest = fixture.releases.manifest(release.id)
+    by_id = {one.asset_id: (one.content_hash, one.group_label) for one in manifest.assets}
+    folds = fixture.releases.assignment(release.id)
+    return {
+        name: sorted((by_id[i] for i in getattr(folds, name)), key=str)
+        for name in ("train", "val", "test")
+    }
+
+
+def test_a_grouped_cut_through_the_real_publish_keeps_groups_and_bytes_whole(
+    tmp_path: Path,
+) -> None:
+    fixture, release = _published_capture(tmp_path, "ws")
+    manifest = fixture.releases.manifest(release.id)
+    folds = fixture.releases.assignment(release.id)
+    fold_of = {i: n for n in ("train", "val", "test") for i in getattr(folds, n)}
+    seen: dict[str, set[str]] = {}
+    for one in manifest.assets:
+        seen.setdefault(f"bytes:{one.content_hash}", set()).add(fold_of[one.asset_id])
+        if one.group_label is not None:
+            seen.setdefault(f"label:{one.group_label}", set()).add(fold_of[one.asset_id])
+    assert all(len(held) == 1 for held in seen.values()), seen
+
+    report = fixture.releases.split_report(release.id)
+    assert report.unlabelled_assets == 4
+    assert report.bridged_labels == report.merged_by_content == 0
+    assert sum(getattr(report, n).groups for n in ("train", "val", "test")) == 6
+    codes = [warning.code for warning in report.warnings]
+    assert codes == ["partial_group_labels"]
+    assert "4 of 23 assets" in report.warnings[0].message
+    fixture.close()
+
+
+def test_a_re_ingest_into_a_fresh_workspace_reproduces_the_folds_by_content(
+    tmp_path: Path,
+) -> None:
+    """Every id is new, so the snapshot is a different document; the folds are not."""
+    first, one = _published_capture(tmp_path, "first")
+    second, other = _published_capture(tmp_path, "second")
+    assert not set(first.asset_ids) & set(second.asset_ids)
+    assert _folds_by_content(first, one) == _folds_by_content(second, other)
+    assert first.releases.split_report(one.id) == second.releases.split_report(other.id)
+
+    assert one.manifest_hash != other.manifest_hash
+    assert first.releases.verify(one.id).ok and second.releases.verify(other.id).ok
+    first.close()
+    second.close()
+
+
+def test_publishing_the_same_content_again_names_the_same_snapshot_and_the_same_cut(
+    tmp_path: Path,
+) -> None:
+    fixture, release = _published_capture(tmp_path, "ws")
+    again = [
+        fixture.releases.publish(fixture.dataset_id, tag, split=GROUPED_RECIPE)
+        for tag in ("v2", "v3")
+    ]
+    for other in again:
+        assert other.manifest_hash == release.manifest_hash
+        assert fixture.releases.assignment(other.id) == fixture.releases.assignment(release.id)
+        assert fixture.releases.split_report(other.id) == fixture.releases.split_report(release.id)
+    fixture.close()
+
+
+def test_a_later_release_leaves_an_earlier_manifest_byte_identical(tmp_path: Path) -> None:
+    fixture, release = _published_capture(tmp_path, "ws")
+    blob = fixture.blob_path(release.manifest_hash).read_bytes()
+    folds = fixture.releases.assignment(release.id)
+
+    extra = _ingest(fixture, (("late/0", "alpha"), ("late/1", "omega"), ("late/2", None)))
+    fixture.promote(extra, name="second")
+    later = fixture.releases.publish(
+        fixture.dataset_id, "v2", split=GROUPED_RECIPE.model_copy(update={"seed": 7})
+    )
+
+    assert later.manifest_hash != release.manifest_hash
+    assert fixture.blob_path(release.manifest_hash).read_bytes() == blob
+    assert sha256_hex(blob) == release.manifest_hash
+    assert fixture.releases.assignment(release.id) == folds
+    assert fixture.releases.verify(release.id).ok
+    fixture.close()
+
+
+def test_a_manifest_older_than_the_recipe_still_reports_groups_and_the_new_warnings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fixture, release = _published_capture(tmp_path, "ws")
+    expected = fixture.releases.split_report(release.id)
+    legacy = fixture.releases.manifest(release.id).model_copy(
+        update={"manifest_version": SPLIT_MANIFEST_VERSION - 1, "split": None}
+    )
+    monkeypatch.setattr(ReleaseService, "_read_manifest", lambda self, row: legacy)
+
+    assert fixture.releases.split_report(release.id) == expected
     fixture.close()
 
 

@@ -104,6 +104,51 @@ def test_an_ingest_that_read_nothing_reaches_no_batch(
     assert client.get(f"/projects/{project}/batches").json()["total"] == 0
 
 
+def test_a_declared_group_reaches_the_job_and_every_asset_it_created(
+    client: TestClient, runner: InlineDispatcher, project: str, tmp_path: Path
+) -> None:
+    write_image(tmp_path / "a.png", seed=1)
+    write_image(tmp_path / "b.png", seed=2)
+    with (tmp_path / "a.png").open("rb") as a, (tmp_path / "b.png").open("rb") as b:
+        source = client.post(
+            f"/projects/{project}/sources/images",
+            files=[("files", ("a.png", a, "image/png")), ("files", ("b.png", b, "image/png"))],
+        ).json()["id"]
+
+    launched = client.post(f"/sources/{source}/ingest-jobs", json={"group_label": "drive-01"})
+    runner.wait()
+
+    assert launched.status_code == 202
+    assert launched.json()["group_label"] == "drive-01"
+    finished = client.get(f"/ingest-jobs/{launched.json()['id']}").json()
+    assert finished["state"] == "completed" and finished["group_label"] == "drive-01"
+    assets = client.get(f"/batches/{finished['batch_id']}/assets").json()["items"]
+    assert [asset["group_label"] for asset in assets] == ["drive-01", "drive-01"]
+    listed = client.get(f"/projects/{project}/assets").json()["items"]
+    assert {asset["group_label"] for asset in listed} == {"drive-01"}
+
+
+@pytest.mark.parametrize(
+    ("label", "code"),
+    [(" ", "INVALID_NAME"), ("a\nb", "INVALID_NAME"), ("x" * 256, "VALIDATION_ERROR")],
+)
+def test_an_invalid_group_is_422_before_a_job_exists(
+    client: TestClient, project: str, tmp_path: Path, label: str, code: str
+) -> None:
+    write_image(tmp_path / "a.png")
+    with (tmp_path / "a.png").open("rb") as handle:
+        source = client.post(
+            f"/projects/{project}/sources/images",
+            files=[("files", ("a.png", handle, "image/png"))],
+        ).json()["id"]
+
+    response = client.post(f"/sources/{source}/ingest-jobs", json={"group_label": label})
+
+    assert response.status_code == 422
+    assert response.json()["code"] == code
+    assert client.get(f"/sources/{source}/ingest-jobs").json() == {"items": [], "total": 0}
+
+
 def test_an_empty_batch_is_an_empty_page_not_a_404(client: TestClient, project: str) -> None:
     batch_id = client.post(f"/projects/{project}/batches", json={"name": "empty"}).json()["id"]
 

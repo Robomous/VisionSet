@@ -31,6 +31,7 @@ const SEGMENT = "44444444-4444-4444-8444-444444444444";
 const ASSET_REST = {
   modality: "image",
   point_cloud: null,
+  group_label: null,
   content_hash: "abcdef0123456789".repeat(4),
   width: 640,
   height: 480,
@@ -194,6 +195,7 @@ function scanAsset(): Record<string, unknown> {
   return asset("scan0", {
     modality: "point_cloud",
     point_cloud: { format: "pcd", point_count: 27400, fields: ["x", "y", "z", "intensity"], bounds: { minimum: [0, -40, -2], maximum: [40, 40, 4] } },
+    group_label: null,
     width: null,
     height: null,
     format: null,

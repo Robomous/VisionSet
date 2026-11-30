@@ -36,7 +36,7 @@ visionset schema draft set FILE --project P [--kind K] [--note TEXT] [--revision
 visionset schema draft clear --project P [--kind K]
 visionset schema draft publish --project P [--kind K] [--revision N] [--allow-destructive]
 
-visionset ingest DIRECTORY --project P [--batch-name NAME] [--point-clouds FRAME] [--start]
+visionset ingest DIRECTORY --project P [--batch-name NAME] [--group-label NAME] [--point-clouds FRAME] [--start]
 visionset import FORMAT PATH --project P [--consent-lossy KIND]... [--dry-run]
 visionset calibration show|clear --project P --source SOURCE_ID|--asset ASSET_ID
 visionset calibration set FILE --project P --source SOURCE_ID|--asset ASSET_ID
@@ -422,6 +422,12 @@ that finds nothing new creates **no batch** unless `--batch-name` asks for one, 
 read nothing never creates one: stdout is then empty, stderr says so, `--json` carries
 `"batch_id": null`, and `--start` has nothing to start and says that too.
 
+`--group-label NAME` declares the run one capture group: every asset it creates carries the
+label, so a release split with `--group-by group_label` keeps them in one fold. An asset the
+project already held keeps the label it arrived with, none included; stderr counts those, and
+`--json` carries `group_label` and `kept_other_label`. A blank label exits 1 with
+`INVALID_NAME`. See [sources.md](sources.md#declaring-a-capture-group).
+
 `--point-clouds FRAME` reads the directory as PCD and PLY scans instead, through
 `SourceService.register_point_clouds`, each scan one point-cloud asset; `FRAME` is the axis
 convention they are written in, `lidar_flu`, `camera_rdf` or `lidar_rfu` (see
@@ -585,7 +591,7 @@ no confirmation flag, as there is none for deleting an annotation.
 
 `release publish --tag T --project P [--split TRAIN,VAL,TEST] [--seed N] [--group-by group_label] [--allow-unreviewed]` → `ReleaseService.publish`. Exit 1 with `RELEASE_HAS_UNREVIEWED_WORK` when an open batch has saved work on a dataset asset; finish and promote the batch, or add `--allow-unreviewed` to snapshot it as it stands (see [datasets.md](datasets.md#what-a-release-sees-of-the-trunk)). `--seed` and `--group-by` need `--split`; alone either is exit 2. `--group-by group_label` keeps every asset sharing an import's group label - a nuScenes scene - in one fold, and the fractions then count groups (see [releases.md](releases.md#keeping-a-group-in-one-fold)). A dataset whose assets carry no annotations still publishes, and
 the command says so on stderr (`Warning: this release has no annotations`) — a warning, not a refusal.
-`release list --project P`, and `release verify TAG --project P`, whose **exit code is the answer**; `release quality TAG --project P [--format F | --target T]` and `dataset quality --project P` → `QualityService` (see [quality.md](quality.md)): text, or `--json` for the deterministic wire document; both exit 0 whenever the report was produced, whatever it found, and exit 1 only when the command itself fails (an unknown release, format or target; giving `--format` and `--target` together is a usage error, exit 2); `release split-report TAG --project P` → `ReleaseService.split_report`, the assets, units and annotations per class of each fold, the requested and actual share, and the warnings (see [releases.md](releases.md#what-the-cut-came-to)). `release publish --split` prints those warnings on stderr as `Warning: … [code]` in non-JSON mode only (with `--json`, call `split-report`) and still publishes, even if computing them fails; a release with no recipe makes `split-report` exit 1 with `NO_SPLIT_RECIPE`.
+`release list --project P`, and `release verify TAG --project P`, whose **exit code is the answer**; `release quality TAG --project P [--format F | --target T]` and `dataset quality --project P` → `QualityService` (see [quality.md](quality.md)): text, or `--json` for the deterministic wire document; both exit 0 whenever the report was produced, whatever it found, and exit 1 only when the command itself fails (an unknown release, format or target; giving `--format` and `--target` together is a usage error, exit 2); `release split-report TAG --project P` → `ReleaseService.split_report`, the assets, units, groups (a `GROUPS` column, for a grouped recipe only) and annotations per class of each fold, the requested and actual share, and the warnings (see [releases.md](releases.md#what-the-cut-came-to)). `release publish --split` prints those warnings on stderr as `Warning: … [code]` in non-JSON mode only (with `--json`, call `split-report`) and still publishes, even if computing them fails; a release with no recipe makes `split-report` exit 1 with `NO_SPLIT_RECIPE`.
 
 `export --project P --release TAG --target T|--format F --out DIR [--allow-lossy]` resolves the
 target or the format through the plugin registry and hands the instance to `ReleaseService.export` -

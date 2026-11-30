@@ -237,7 +237,7 @@ class QualityService:
                         len(messages),
                         evidence=empty if code == "empty_fold" else None,
                         message="; ".join(messages),
-                        remedy=_SPLIT_REMEDY,
+                        remedy=_SPLIT_REMEDIES.get(code, _SPLIT_REMEDY),
                         severity=_W,
                     )
                 )
@@ -394,6 +394,16 @@ def _unreviewed(scope: QualityScope, refusal: ReleaseHasUnreviewedWork) -> Quali
 
 
 _SPLIT_REMEDY: Final = "Publish again with a different split recipe, or accept the cut as it is."
+_SPLIT_REMEDIES: Final[dict[str, str]] = {
+    "too_few_units": (
+        "Add assets or groups so there is a unit per fold, or publish with fewer folds; "
+        "no seed or fraction fills every fold as it is."
+    ),
+    "partial_group_labels": (
+        "Import the unlabelled assets with group labels into a fresh project, or accept "
+        "that they are cut one by one and may leak with correlated frames."
+    ),
+}
 
 # code -> (severity, message, remedy)
 _TABLE: Final[dict[str, tuple[QualitySeverity, str, str]]] = {

@@ -78,6 +78,8 @@ class Ingested(TypedDict):
     batch_id: str | None
     created: int
     deduplicated: int
+    group_label: str | None
+    kept_other_label: int
     failed: int
     failures: list[shapes.IngestFailure]
 
@@ -106,6 +108,19 @@ def ingest(
                 "`lidar_flu` (x forward, y left, z up), `camera_rdf` (x right, y down, "
                 "z forward) or `lidar_rfu` (x right, y forward, z up). Omit it for still "
                 "images."
+            )
+        ),
+    ] = None,
+    group_label: Annotated[
+        str | None,
+        Field(
+            description=(
+                "Declare this run one capture group - a clip, a scene, a session; ingest "
+                "each group in its own call. Every asset the run creates carries it, so a "
+                'release split with `group_by: "group_label"` keeps them in one fold. An '
+                "asset the project already held keeps the group it arrived with, none "
+                "included, and `kept_other_label` counts those. It cannot be changed after "
+                "ingest."
             )
         ),
     ] = None,
@@ -162,7 +177,9 @@ def ingest(
             else sources.register_point_clouds(resolved.id, source_path, frame=frame)
         )
         with tracked_run(Surface.MCP, ingest_job.JOB_TYPE) as run:
-            result = IngestService(workspace).ingest(registered.id, batch_name=batch_name)
+            result = IngestService(workspace).ingest(
+                registered.id, batch_name=batch_name, group_label=group_label
+            )
             run.ingested(result, workspace)
     return {
         "source": wire.source(registered),
@@ -173,6 +190,8 @@ def ingest(
         "batch_id": None if result.batch_id is None else str(result.batch_id),
         "created": result.created,
         "deduplicated": result.deduplicated,
+        "group_label": result.group_label,
+        "kept_other_label": result.kept_other_label,
         "failed": result.failed,
         "failures": [wire.ingest_failure(f) for f in result.failures],
     }

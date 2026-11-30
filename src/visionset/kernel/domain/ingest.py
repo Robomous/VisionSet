@@ -25,7 +25,7 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from visionset.kernel.domain.asset import Asset
+from visionset.kernel.domain.asset import Asset, GroupLabel
 
 
 class IngestState(StrEnum):
@@ -191,6 +191,10 @@ class IngestJob(BaseModel):
     #: silence is the ok-state, and a run that reported one line per healthy file
     #: would be five thousand lines of nothing on a directory ingest.
     failures: tuple[IngestFailure, ...] = ()
+    #: The capture group the caller declared for this run, written onto every
+    #: asset the run creates. On the row because a resumed or queued run has no
+    #: caller to hold it. NULL when none was declared.
+    group_label: GroupLabel | None = None
 
 
 class IngestResult(BaseModel):
@@ -219,6 +223,8 @@ class IngestResult(BaseModel):
     failures: tuple[IngestFailure, ...] = ()
     #: Items read whole, a repeat of one already read in this run included.
     read: int = Field(ge=0)
+    #: The capture group this run declared, or NULL.
+    group_label: GroupLabel | None = None
 
     @property
     def asset_ids(self) -> tuple[UUID, ...]:
@@ -239,6 +245,22 @@ class IngestResult(BaseModel):
     def failed(self) -> int:
         """How many items could not be read."""
         return len(self.failures)
+
+    @property
+    def kept_other_label(self) -> int:
+        """Already-known assets that keep a group other than the one this run declared.
+
+        A label is provenance written at first arrival, so a duplicate keeps
+        whatever group it had, none included. Zero when the run declared none.
+        """
+        if self.group_label is None:
+            return 0
+        created = set(self.created_asset_ids)
+        return sum(
+            1
+            for asset in self.assets
+            if asset.id not in created and asset.group_label != self.group_label
+        )
 
 
 class ThumbnailBackfill(BaseModel):

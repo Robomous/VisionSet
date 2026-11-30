@@ -347,6 +347,7 @@ class IngestService:
         *,
         batch_id: UUID | None = None,
         batch_name: str | None = None,
+        group_label: str | None = None,
     ) -> IngestJob:
         """Record that a run was asked for, and refuse it now if it cannot happen.
 
@@ -364,7 +365,8 @@ class IngestService:
         ``batch_id`` is stored on the row rather than held by the caller,
         because between here and the run there is no caller to hold it: the row
         is the only thing that crosses. :meth:`resume` already reads it as "the
-        batch this attempt was headed for".
+        batch this attempt was headed for". ``group_label`` is stored for the
+        same reason — see :meth:`ingest`.
 
         **Only a directory is run here**, of stills or of point-cloud scans. A
         run opens the source's locator, and ``Source.locator`` promises
@@ -380,8 +382,11 @@ class IngestService:
                 cannot read it at all.
             BatchNotFound: ``batch_id`` names no batch in this workspace.
             BatchNotEditable: the target batch is past ``draft``.
-            InvalidName: ``batch_name`` is blank once stripped.
+            InvalidName: ``batch_name`` or ``group_label`` is blank once
+                stripped, longer than 255 characters, or holds a control
+                character.
         """
+        label = None if group_label is None else normalize_name(group_label, what="capture group")
         with self._workspace.unit_of_work() as uow:
             source = self._sources.require_source(uow, source_id)
             if source.kind not in DIRECTORY_KINDS:
@@ -398,6 +403,7 @@ class IngestService:
                     source_id=source.id,
                     batch_id=batch_id,
                     batch_name=name if named else None,
+                    group_label=label,
                 )
             )
 
@@ -407,6 +413,7 @@ class IngestService:
         *,
         batch_id: UUID | None = None,
         batch_name: str | None = None,
+        group_label: str | None = None,
     ) -> IngestResult:
         """Read the source, store what it holds, and put it all in one batch.
 
@@ -429,6 +436,13 @@ class IngestService:
         in no batch — new, or stored by a run interrupted before it batched —
         gets one, which is what makes the re-run the remedy.
 
+        ``group_label`` declares the run one capture group — a clip, a scene, a
+        session — and is written onto every asset the run **creates**, so a split
+        recipe with ``group_by`` keeps them in one fold. It is normalized as a
+        name is. An asset already in the project keeps the group it arrived with,
+        none included: a label is provenance written once, at first arrival.
+        ``IngestResult.kept_other_label`` counts those.
+
         ``UnsupportedMedia`` and ``CorruptMedia`` are collected rather than
         raised — see ``IngestResult.failures``, where each keeps the item's name
         and the remedy apart. The same report is written to the job's row as the
@@ -439,7 +453,9 @@ class IngestService:
             SourceNotFound: no such source in this workspace.
             BatchNotFound: ``batch_id`` names no batch in this workspace.
             BatchNotEditable: the target batch is past ``draft``.
-            InvalidName: ``batch_name`` is blank once stripped.
+            InvalidName: ``batch_name`` or ``group_label`` is blank once
+                stripped, longer than 255 characters, or holds a control
+                character.
             FileNotFoundError: the source's path is no longer on disk.
             NotADirectoryError: a directory source's path is now a file.
         """
@@ -447,7 +463,9 @@ class IngestService:
         # separately because a caller that cannot wait — the HTTP surface, a
         # queue — needs the row before the work, and one composed call is how
         # this one keeps having no second code path to get wrong.
-        job = self.enqueue(source_id, batch_id=batch_id, batch_name=batch_name)
+        job = self.enqueue(
+            source_id, batch_id=batch_id, batch_name=batch_name, group_label=group_label
+        )
         return self.resume(job.id)
 
     def resume(self, job_id: UUID) -> IngestResult:
@@ -485,7 +503,14 @@ class IngestService:
             job, source = self._resolve_for_run(uow, job_id)
             name = self._target_name(uow, source, job.batch_id, job.batch_name)
 
-        return self._run(job.id, source, name, job.batch_id, named=job.batch_name is not None)
+        return self._run(
+            job.id,
+            source,
+            name,
+            job.batch_id,
+            named=job.batch_name is not None,
+            group_label=job.group_label,
+        )
 
     def resumable(self, job_id: UUID) -> IngestJob:
         """The job, if :meth:`resume` would take it — otherwise refuse now.
@@ -621,7 +646,14 @@ class IngestService:
     # --- the run, phase by phase -------------------------------------------
 
     def _run(
-        self, job_id: UUID, source: Source, name: str, batch_id: UUID | None, *, named: bool
+        self,
+        job_id: UUID,
+        source: Source,
+        name: str,
+        batch_id: UUID | None,
+        *,
+        named: bool,
+        group_label: str | None,
     ) -> IngestResult:
         """The work itself, shared by a first attempt and by a resumed one.
 
@@ -631,7 +663,7 @@ class IngestService:
         """
         self._begin(job_id)
         try:
-            candidates, failures = self._read(source, job_id)
+            candidates, failures = self._read(source, job_id, group_label)
             assets, created = self._store(source.project_id, candidates)
             batch = (
                 self._materialize(source.project_id, name, batch_id, assets)
@@ -672,6 +704,7 @@ class IngestService:
             created_asset_ids=tuple(created),
             failures=tuple(failures),
             read=len(candidates),
+            group_label=group_label,
         )
 
     def _begin(self, job_id: UUID) -> None:
@@ -695,7 +728,9 @@ class IngestService:
                 )
             )
 
-    def _read(self, source: Source, job_id: UUID) -> tuple[list[Asset], list[IngestFailure]]:
+    def _read(
+        self, source: Source, job_id: UUID, group_label: str | None
+    ) -> tuple[list[Asset], list[IngestFailure]]:
         """Every entry at the top of the source's directory, in filename order.
 
         Returns candidate assets in the order the source offered them, plus one
@@ -745,7 +780,7 @@ class IngestService:
             else:
                 try:
                     with opened:
-                        candidates.extend(self._read_file(source, path, opened))
+                        candidates.extend(self._read_file(source, path, opened, group_label))
                 except MediaError as exc:
                     failures.append(_failure(name, exc))
             # After every entry, read or refused alike: ``processed`` counts the
@@ -761,10 +796,12 @@ class IngestService:
             )
         return candidates, failures
 
-    def _read_file(self, source: Source, path: Path, handle: BinaryIO) -> list[Asset]:
+    def _read_file(
+        self, source: Source, path: Path, handle: BinaryIO, group_label: str | None
+    ) -> list[Asset]:
         """The candidate assets one open file holds: one per still or frame, or one scan."""
         if source.kind is SourceKind.POINT_CLOUD_DIRECTORY:
-            return [self._read_scan(source, path, handle)]
+            return [self._read_scan(source, path, handle, group_label)]
         read: list[Asset] = []
         # A file that is going to be refused never leaves a blob behind:
         # ``stills`` has decoded the whole file — every frame of an animation
@@ -795,11 +832,14 @@ class IngestService:
                     frame_index=still.frame_index,
                     frame_timestamp=still.frame_timestamp,
                     thumbnail_hash=thumbnail_hash,
+                    group_label=group_label,
                 )
             )
         return read
 
-    def _read_scan(self, source: Source, path: Path, handle: BinaryIO) -> Asset:
+    def _read_scan(
+        self, source: Source, path: Path, handle: BinaryIO, group_label: str | None
+    ) -> Asset:
         """One point-cloud scan, decoded once and whole before a byte of it is stored.
 
         The preview comes out of the same decode, so nothing that reads the
@@ -823,6 +863,7 @@ class IngestService:
             source_id=source.id,
             point_cloud=reading.metadata,
             thumbnail_hash=thumbnail_hash,
+            group_label=group_label,
         )
 
     def _scan_frame_of(self, uow: UnitOfWork, asset: Asset) -> ScanFrame | None:

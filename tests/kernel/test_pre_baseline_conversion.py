@@ -361,7 +361,10 @@ def test_a_current_workspace_is_not_rehearsed(
     def refuse(**_: object) -> str:
         raise AssertionError("a current workspace was copied for a rehearsal")
 
-    db = FIXTURES["v0.0.1-beta.5"].materialize(tmp_path / "ws") / "visionset.db"
+    db = tmp_path / "visionset.db"
+    current = SqliteMetadataStore(db)
+    current.initialize()
+    current.close()
     monkeypatch.setattr(tempfile, "mkdtemp", refuse)
     store = SqliteMetadataStore(db)
     store.check_upgrade()

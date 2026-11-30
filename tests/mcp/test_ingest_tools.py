@@ -215,6 +215,50 @@ def test_the_batch_can_be_named(monkeypatch: pytest.MonkeyPatch, tmp_path: Path)
     assert listed["items"][0]["id"] == result["batch_id"]
 
 
+def test_a_group_label_reaches_every_new_asset_and_the_asset_listing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    named = schema(monkeypatch, tmp_path)
+    write_images(tmp_path / "incoming", count=2)
+    result = payload(
+        call("ingest", project=named, path=str(tmp_path / "incoming"), group_label="drive-01")
+    )
+    assert result["group_label"] == "drive-01"
+    assert result["kept_other_label"] == 0
+
+    listed = payload(call("list_project_assets", project=named))
+    assert {item["group_label"] for item in listed["items"]} == {"drive-01"}
+
+
+def test_a_known_asset_keeps_its_group_and_is_counted(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    named = schema(monkeypatch, tmp_path)
+    write_images(tmp_path / "incoming", count=2)
+    call("ingest", project=named, path=str(tmp_path / "incoming"))
+    result = payload(
+        call(
+            "ingest",
+            project=named,
+            path=str(tmp_path / "incoming"),
+            group_label="drive-01",
+            batch_name="again",
+        )
+    )
+    assert result["created"] == 0
+    assert result["kept_other_label"] == 2
+
+
+def test_a_blank_group_label_is_refused(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    named = schema(monkeypatch, tmp_path)
+    write_images(tmp_path / "incoming", count=1)
+
+    refused = error(call("ingest", project=named, path=str(tmp_path / "incoming"), group_label=" "))
+
+    assert refused["code"] == "INVALID_NAME"
+    assert "capture group" in refused["message"]
+
+
 def test_sources_are_listed_without_the_path_they_live_at(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

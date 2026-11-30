@@ -863,12 +863,15 @@ class SplitFoldReport(BaseModel):
     carries every class the release's annotations name, zero included, so two
     folds can be compared key for key. ``requested`` is the recipe's fraction and
     ``actual`` the fraction of the release's assets the fold received.
+    ``groups`` is how many distinct group labels the fold holds, and is zero for
+    a recipe that does not group.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     assets: int = Field(default=0, ge=0)
     units: int = Field(default=0, ge=0)
+    groups: int = Field(default=0, ge=0)
     annotations: dict[str, int] = Field(default_factory=dict)
     requested: float = Field(ge=0.0, le=1.0)
     actual: float = Field(ge=0.0, le=1.0)
@@ -892,9 +895,15 @@ class SplitReport(BaseModel):
 
     The warning codes, in the order they are raised:
 
+    * ``too_few_units`` - the cut has fewer units than folds with a positive
+      fraction, so at least one of them is empty whatever the seed or the
+      fractions. It is the cause; ``empty_fold`` still names each empty fold.
     * ``empty_fold`` - a fold with a positive fraction received no asset.
     * ``no_group_labels`` - the recipe groups, and no asset carries a label, so
       it cut exactly as an ungrouped recipe would.
+    * ``partial_group_labels`` - the recipe groups, some assets carry a label,
+      and some unlabelled ones share no unit with a labelled asset, so they were
+      cut one by one.
     * ``labels_bridged`` - identical bytes under different labels joined labelled
       groups into one unit, so those groups share a fold.
     * ``duplicates_merged`` - identical bytes removed units from the cut; the
@@ -1037,19 +1046,37 @@ def split_report(recipe: SplitRecipe, assets: Sequence[ManifestAsset]) -> SplitR
         folds[name] = SplitFoldReport(
             assets=held,
             units=len(members),
+            groups=sum(len(unit.labels) for unit in members),
             annotations=counts,
             requested=fractions[name],
             actual=held / len(assets) if assets else 0.0,
         )
 
-    warnings: list[SplitWarning] = [
+    reachable = sum(1 for name in folds if fractions[name] > 0)
+    too_few = len(units) < reachable
+    warnings: list[SplitWarning] = []
+    if too_few:
+        warnings.append(
+            SplitWarning(
+                code="too_few_units",
+                message=f"the cut has {len(units)} unit(s) for {reachable} folds with a "
+                f"positive fraction, so at least {reachable - len(units)} fold(s) stay empty "
+                f"whatever the seed or the fractions",
+            )
+        )
+    cause = (
+        "there are fewer units than folds to fill"
+        if too_few
+        else f"its fraction of {len(units)} unit(s) rounds to none"
+    )
+    warnings.extend(
         SplitWarning(
             code="empty_fold",
             message=f"the {name} fold asked for {fractions[name] * 100:.3g}% of the release "
-            f"and got no asset; there are too few units to give every fold one",
+            f"and got no asset; {cause}",
         )
         for name in diagnostics.empty_folds
-    ]
+    )
     if recipe.group_by is not None and assets and diagnostics.unlabelled_assets == len(assets):
         warnings.append(
             SplitWarning(
@@ -1058,6 +1085,18 @@ def split_report(recipe: SplitRecipe, assets: Sequence[ManifestAsset]) -> SplitR
                 "asset was cut on its own",
             )
         )
+    elif recipe.group_by is not None and diagnostics.unlabelled_assets:
+        alone = sum(len(unit.members) for unit in units if not unit.labels)
+        if alone:
+            warnings.append(
+                SplitWarning(
+                    code="partial_group_labels",
+                    message=f"{diagnostics.unlabelled_assets} of {len(assets)} assets carry no "
+                    f"group label and {alone} of them share no bytes with a labelled one, so "
+                    f"those {alone} were cut on their own and frames correlated with them can "
+                    f"land in other folds",
+                )
+            )
     if diagnostics.bridged_labels:
         warnings.append(
             SplitWarning(
@@ -1075,7 +1114,6 @@ def split_report(recipe: SplitRecipe, assets: Sequence[ManifestAsset]) -> SplitR
             )
         )
     judged = [name for name, report in folds.items() if fractions[name] > 0 and report.assets]
-    reachable = sum(1 for name in folds if fractions[name] > 0)
     for label in classes:
         if units_per_class[label] <= reachable:
             continue

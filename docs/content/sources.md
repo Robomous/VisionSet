@@ -305,6 +305,59 @@ field, and stages them the way it stages images, so uploading the same files aga
 same source. A missing or unknown `frame` is `VALIDATION_ERROR` (422). The browser's ingest
 screen uses the same route for `.pcd` and `.ply` files - see [ingest.md](ingest.md#in-the-browser).
 
+## Declaring a capture group
+
+Frames from one clip, one scene or one capture session are correlated: split one asset at a time,
+validation ends up holding near-copies of training frames. A split recipe with `group_by` keeps
+every asset sharing a `group_label` in one fold - see
+[releases.md](releases.md#keeping-a-group-in-one-fold) - and an ingest is where you say which
+assets belong together. **One ingest call is one capture group**: put each clip, scene or session
+in its own directory and ingest each with its own label.
+
+```python
+ingest.ingest(clip_a.id, group_label="drive-2026-07-01-a")
+ingest.ingest(clip_b.id, group_label="drive-2026-07-01-b")
+```
+
+| Surface | How |
+| --- | --- |
+| SDK | `IngestService.ingest(source_id, group_label=...)`, or `enqueue(..., group_label=...)` |
+| CLI | `visionset ingest DIR --project P --group-label NAME` |
+| MCP | the `ingest` tool's `group_label` argument |
+| REST | `group_label` in the body of `POST /sources/{source_id}/ingest-jobs` |
+
+The label is normalized the way a name is: surrounding whitespace is stripped, and one that is
+blank, longer than 255 characters or holding a control character or line break is refused with
+`INVALID_NAME` (422) before the run's job row exists; over REST, one longer than 255 characters is
+`VALIDATION_ERROR` (422). It is stored on the ingest job too, so a
+queued run, or a failed one resumed, writes the label the caller asked for. Assets, the ingest job
+and every asset listing carry `group_label`, null for none. It also applies to a point-cloud
+directory, whose scans take it the same way.
+
+**The first label wins.** A label is provenance, like `source_id`: it is written on an asset when
+the run *creates* it and never rewritten. An asset the project already held - the same bytes
+ingested before, under another label or under none - keeps what it arrived with and still joins
+this run's batch. The run reports how many such assets keep a label other than the one it
+declared, as `kept_other_label` from the CLI's `--json`, the MCP tool and `IngestResult`; the REST
+job does not count them. A file repeated inside the run is one asset and takes the run's label.
+
+What the system cannot infer for you:
+
+- **Correlated frames that nobody labelled.** An asset ingested with no label is a unit of its own
+  in a grouped split, so frames of one clip ingested without `group_label` can land in every fold.
+  The split report's `partial_group_labels` and `no_group_labels` warnings say how many assets
+  were cut alone.
+- **Near-duplicates.** A resized or re-encoded copy, or a burst of nearly identical frames, has
+  different bytes and is a different asset. Only exact bytes are recognized as the same asset.
+- **Two labels for one scene.** Two directories of one place are one group only if they carry one
+  label.
+
+A label cannot be changed after ingest: there is no relabel or regroup operation yet, and
+ingesting the same bytes again under another label does not move them. To regroup existing
+assets, ingest them into a fresh project with the labels you want. A browser video import and a
+labeled dataset import do not take a declared label; an import can carry the one its format
+names - see [import.md](import.md#formats).
+
 ## What is deliberately not here yet
 
 - **No delete.** A source disappears with its project's cascade and no sooner. The question ingest
@@ -315,6 +368,8 @@ screen uses the same route for `.pcd` and `.ply` files - see [ingest.md](ingest.
   `adapters/_tables.py` for why, and what it costs).
 - **No event.** Registering a source announces nothing. `IngestCompleted` is the event this area
   emits, and [the ingest pipeline](ingest.md) owns it.
+- **No editing a capture group.** `group_label` is written once, at an asset's first arrival -
+  see [Declaring a capture group](#declaring-a-capture-group).
 - **No remote kinds.** `SourceKind` has four members and grows by a deliberate kernel change with
   a service method behind it - see the enum's own docstring for why it is an enum where
   `DatasetChange.operation` is a plain `str`.

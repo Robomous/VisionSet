@@ -276,11 +276,20 @@ def start_ingest(
     255 characters 422 `VALIDATION_ERROR`; passing neither uses the source's own name,
     and then a run that finds nothing new creates no batch. A run that read nothing
     never creates one. Either way the completed job's `batch_id` stays null.
+
+    `group_label` declares the run one capture group - a clip, a scene, a
+    session - and every asset the run creates carries it, so a release split
+    with `group_by: "group_label"` keeps them in one fold. An asset the project
+    already held keeps the group it arrived with, none included; a label cannot
+    be changed after ingest. A blank one, or one holding a control character, is
+    422 `INVALID_NAME`, before the row is written; one longer than 255 characters
+    is 422 `VALIDATION_ERROR`.
     """
     job = IngestService(workspace).enqueue(
         source_id,
         batch_id=None if body is None else body.batch_id,
         batch_name=None if body is None else body.batch_name,
+        group_label=None if body is None else body.group_label,
     )
     # Two rows for one run, and the ingest job is still the one a client polls.
     # ``enqueue`` above wrote it and made every refusal a caller can act on; this

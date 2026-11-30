@@ -79,7 +79,7 @@ place the finding is made, and nothing refuses on it.
 | `EXPORT_CLASS_DEGRADED` | warning | target | `LOSSY_EXPORT_NOT_CONSENTED`, consent `allow_lossy` | the rows with status `degraded` |
 | `EXPORT_MODALITY_DROPPED` | warning | target | `LOSSY_EXPORT_NOT_CONSENTED`, consent `allow_lossy` | assets of a modality the format cannot write |
 | `EXPORT_ASSETS_UNTAGGED` | warning | target | report-only | assets a single-tag format receives without a tag |
-| `SPLIT_EMPTY_FOLD`, `SPLIT_NO_GROUP_LABELS`, `SPLIT_LABELS_BRIDGED`, `SPLIT_DUPLICATES_MERGED`, `SPLIT_CLASS_MISSING_FROM_FOLD` | warning | release | report-only | the [split report](releases.md#what-the-cut-came-to)'s warnings, one issue per code: `count` is how many warnings carried it, `message` joins theirs, and `SPLIT_EMPTY_FOLD` lists the empty fold names as evidence |
+| `SPLIT_TOO_FEW_UNITS`, `SPLIT_EMPTY_FOLD`, `SPLIT_NO_GROUP_LABELS`, `SPLIT_PARTIAL_GROUP_LABELS`, `SPLIT_LABELS_BRIDGED`, `SPLIT_DUPLICATES_MERGED`, `SPLIT_CLASS_MISSING_FROM_FOLD` | warning | release | report-only | the [split report](releases.md#what-the-cut-came-to)'s warnings, one issue per code: `count` is how many warnings carried it, `message` joins theirs, and `SPLIT_EMPTY_FOLD` lists the empty fold names as evidence. `SPLIT_TOO_FEW_UNITS` and `SPLIT_PARTIAL_GROUP_LABELS` carry their own remedy; the rest share one |
 | `SPLIT_NOT_DEFINED` | info | release | report-only | the release was published without a split recipe |
 
 The export rows are mapped, never recomputed: `target` scope calls the same `check_export` an export

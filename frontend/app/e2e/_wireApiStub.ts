@@ -40,6 +40,7 @@ function asset(
     project_id: PROJECT,
     modality: "image",
     point_cloud: null,
+    group_label: null,
     content_hash: `${index}`.repeat(8) + "abcdef",
     width: 640,
     height: 480,

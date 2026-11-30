@@ -500,6 +500,12 @@ re-run creates no asset it created before, and a run that finds nothing new crea
 (`batch_id` is null) unless `batch_name` asks for one. That is the same argument that gave the CLI no
 `--resume`.
 
+`group_label` declares the call one capture group - a clip, a scene, a session - and every asset
+it creates carries it, so a release split with `group_by: "group_label"` keeps them in one fold.
+An asset the project already held keeps the label it arrived with, and `kept_other_label` counts
+those. Ingest each group in its own call; a label cannot be changed afterwards. See
+[sources.md](sources.md#declaring-a-capture-group).
+
 **Paths are local.** `ingest`, `inspect_import`, `import_dataset` and `export_release` take paths on the machine the server runs on.
 The API's upload staging exists because HTTP has bytes where the kernel has paths; an agent runs
 beside the workspace and has the filesystem.
