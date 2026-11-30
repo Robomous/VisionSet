@@ -38,7 +38,7 @@ from visionset.kernel import (
     ExportDestinationNotEmpty,
     ImportNotConsented,
     LossyExportNotConsented,
-    ReleaseHasUnreviewedCorrections,
+    ReleaseHasUnreviewedWork,
     SchemaChangeWouldOrphan,
 )
 from visionset.kernel.domain import ClassCount
@@ -252,7 +252,7 @@ def test_the_retry_words_are_distinct_and_are_never_merged() -> None:
         LossyExportNotConsented: "allow_lossy",
         ImportNotConsented: "consent_lossy",
         ExportDestinationNotEmpty: "allow_non_empty",
-        ReleaseHasUnreviewedCorrections: "allow_unreviewed",
+        ReleaseHasUnreviewedWork: "allow_unreviewed",
     }
     assert expected == RETRY_WITH
     assert len(set(RETRY_WITH.values())) == len(RETRY_WITH)

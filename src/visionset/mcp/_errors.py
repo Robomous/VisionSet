@@ -68,7 +68,7 @@ from visionset.kernel import (
     ModelNotFound,
     NotAWorkspace,
     ReleaseContentWouldViolateSchema,
-    ReleaseHasUnreviewedCorrections,
+    ReleaseHasUnreviewedWork,
     SchemaNotFound,
     ThumbnailNotCached,
     VisionSetError,
@@ -115,7 +115,7 @@ RETRY_WITH: Final[dict[type[BaseException], str]] = {
     ConfirmationRequired: "confirm",
     DestructiveSchemaChange: "allow_destructive",
     LossyExportNotConsented: "allow_lossy",
-    ReleaseHasUnreviewedCorrections: "allow_unreviewed",
+    ReleaseHasUnreviewedWork: "allow_unreviewed",
     ImportNotConsented: "consent_lossy",
     ExportDestinationNotEmpty: "allow_non_empty",
 }
@@ -151,12 +151,12 @@ _HINTS: Final[dict[type[BaseException], str]] = {
         "which classes would be dropped and how many annotations that is, then "
         "re-run `export_release` with `allow_lossy=true` to accept the loss."
     ),
-    ReleaseHasUnreviewedCorrections: (
-        "An open correction batch holds unreviewed work on assets this release would "
-        "freeze (the detail lists the batches and assets). Finish or complete the correction "
-        "and promote it, then call `publish_release` again. `allow_unreviewed=true` snapshots "
-        "that unreviewed work as it stands: it is the human's decision, so ask them before "
-        "passing it."
+    ReleaseHasUnreviewedWork: (
+        "An open batch holds unreviewed work on assets this release would "
+        "freeze (the detail lists the batches and assets, capped; the totals are exact). "
+        "Finish the batch and promote it, then call `publish_release` again. "
+        "`allow_unreviewed=true` snapshots that unreviewed work as it stands: it is the "
+        "human's decision, so ask them before passing it."
     ),
     ImportNotConsented: (
         "Call `inspect_import` with the same project, format and path to see exactly "

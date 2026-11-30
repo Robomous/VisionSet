@@ -2370,7 +2370,11 @@ export function usePublishRelease(datasetId: string) {
       unwrap(
         await client.POST("/datasets/{dataset_id}/releases", {
           params: { path: { dataset_id: datasetId } },
-          body: { tag: input.tag, ...(input.split === undefined ? {} : { split: input.split }) },
+          body: {
+            tag: input.tag,
+            allow_unreviewed: false,
+            ...(input.split === undefined ? {} : { split: input.split }),
+          },
         }),
         checkPublishRelease,
       ),

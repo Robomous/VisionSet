@@ -29,7 +29,7 @@ from visionset.kernel.domain import (
     ExportCompatibility,
     ImportLoss,
     StepCompatibility,
-    UnreviewedCorrection,
+    UnreviewedBatch,
 )
 
 ERROR_CODES: Final[Mapping[type[errors.VisionSetError], str]] = {
@@ -135,7 +135,7 @@ ERROR_CODES: Final[Mapping[type[errors.VisionSetError], str]] = {
     errors.ProjectNotFound: "PROJECT_NOT_FOUND",
     errors.PromptPointOutOfBounds: "PROMPT_POINT_OUT_OF_BOUNDS",
     errors.ReleaseContentWouldViolateSchema: "RELEASE_CONTENT_WOULD_VIOLATE_SCHEMA",
-    errors.ReleaseHasUnreviewedCorrections: "RELEASE_HAS_UNREVIEWED_CORRECTIONS",
+    errors.ReleaseHasUnreviewedWork: "RELEASE_HAS_UNREVIEWED_WORK",
     errors.ReleaseNotFound: "RELEASE_NOT_FOUND",
     errors.ReleaseTagTaken: "RELEASE_TAG_TAKEN",
     errors.RestoreDestinationRefused: "RESTORE_DESTINATION_REFUSED",
@@ -264,15 +264,14 @@ def error_detail(exc: BaseException) -> dict[str, Any] | None:
                 loss.model_dump(mode="json") for loss in exc.losses if isinstance(loss, ImportLoss)
             ]
         }
-    if isinstance(exc, errors.ReleaseHasUnreviewedCorrections) and isinstance(
-        exc.corrections, tuple
-    ):
+    if isinstance(exc, errors.ReleaseHasUnreviewedWork) and isinstance(exc.batches, tuple):
         return {
-            "corrections": [
+            "batches": [
                 one.model_dump(mode="json")
-                for one in exc.corrections
-                if isinstance(one, UnreviewedCorrection)
+                for one in exc.batches
+                if isinstance(one, UnreviewedBatch)
             ],
+            "batch_total": exc.batch_total,
             "asset_total": exc.asset_total,
         }
     if isinstance(exc, errors.SchemaChangeWouldOrphan) and isinstance(exc.blockers, tuple):

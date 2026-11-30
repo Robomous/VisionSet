@@ -25,7 +25,6 @@ from visionset.kernel.domain import (
     BackgroundJob,
     Batch,
     BatchState,
-    CorrectionWork,
     Dataset,
     DatasetChange,
     DatasetMember,
@@ -34,6 +33,7 @@ from visionset.kernel.domain import (
     IngestJob,
     Modality,
     ObservedLabel,
+    OpenBatchWork,
     OrphanGuard,
     PreprocessingRecipe,
     ProgressHeld,
@@ -444,13 +444,13 @@ class UnitOfWork(Protocol):
         """
         ...
 
-    def correction_work_on_members(self, dataset_id: UUID) -> list[CorrectionWork]:
-        """Members of this dataset somebody has worked in an open correction batch.
+    def open_batch_work_on_members(self, dataset_id: UUID) -> list[OpenBatchWork]:
+        """Members of this dataset somebody has worked in an open batch.
 
         One read: the dataset's members joined to the jobs of every batch in the
-        dataset's project that has a parent and is not ``completed``, keeping the
-        rows whose ``touched_at`` is set. Seeding never writes ``touched_at``, so
-        a correction nobody has worked, and a draft with no jobs, return nothing.
+        dataset's project that is not ``completed``, keeping the rows whose
+        ``touched_at`` is set. Seeding never writes ``touched_at``, so a batch
+        nobody has worked, and a draft with no jobs, return nothing.
         One row per (batch, asset); unordered.
         """
         ...

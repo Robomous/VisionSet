@@ -980,11 +980,11 @@ def test_publishing_refuses_unreviewed_correction_work_until_the_human_consents(
 
     refused = error(call("publish_release", project=project, tag="during"))
 
-    assert refused["code"] == "RELEASE_HAS_UNREVIEWED_CORRECTIONS"
+    assert refused["code"] == "RELEASE_HAS_UNREVIEWED_WORK"
     assert refused["retry_with"] == "allow_unreviewed"
     assert "human" in refused["hint"]
     assert refused["detail"]["asset_total"] == 1
-    assert refused["detail"]["corrections"][0]["batch_name"] == "fixes"
+    assert refused["detail"]["batches"][0]["batch_name"] == "fixes"
     releases = payload(call("list_releases", project=project))["items"]
     assert [release["tag"] for release in releases] == ["untouched"]
 

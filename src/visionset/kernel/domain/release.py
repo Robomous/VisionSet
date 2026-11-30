@@ -1225,8 +1225,8 @@ class Release(BaseModel):
         return value.astimezone(UTC)
 
 
-class UnreviewedCorrection(BaseModel):
-    """One open correction batch holding unreviewed work on assets a release would snapshot.
+class UnreviewedBatch(BaseModel):
+    """One open batch holding unreviewed work on assets a release would snapshot.
 
     ``asset_ids`` is capped by the service; ``asset_count`` is the true total.
     """

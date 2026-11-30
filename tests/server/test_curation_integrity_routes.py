@@ -368,9 +368,9 @@ def test_a_release_during_an_open_correction_with_saved_work_is_refused_unless_c
 
     assert refused.status_code == 409, refused.text
     body = refused.json()
-    assert body["code"] == "RELEASE_HAS_UNREVIEWED_CORRECTIONS"
+    assert body["code"] == "RELEASE_HAS_UNREVIEWED_WORK"
     assert body["detail"]["asset_total"] == 2
-    (listed,) = body["detail"]["corrections"]
+    (listed,) = body["detail"]["batches"]
     assert listed["batch_id"] == fix_id
     assert listed["batch_name"] == "fix"
     assert sorted(listed["asset_ids"]) == sorted([edited, deleted])

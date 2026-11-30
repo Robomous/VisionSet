@@ -75,9 +75,9 @@ def publish_release(
         bool,
         Field(
             description=(
-                "Consent to snapshot work an open correction batch has saved but nobody has "
+                "Consent to snapshot work an open batch has saved but nobody has "
                 "reviewed. This is the human's decision: leave it false and ask them when "
-                "the publish is refused with RELEASE_HAS_UNREVIEWED_CORRECTIONS."
+                "the publish is refused with RELEASE_HAS_UNREVIEWED_WORK."
             )
         ),
     ] = False,
@@ -102,9 +102,9 @@ def publish_release(
     already used in this dataset — tags are compared case-sensitively, so `v1.0`
     and `V1.0` are two different releases.
 
-    Refuses (`RELEASE_HAS_UNREVIEWED_CORRECTIONS`) while an open correction batch has
+    Refuses (`RELEASE_HAS_UNREVIEWED_WORK`) while an open batch has
     saved work on an asset the dataset holds: the release would freeze unreviewed labels.
-    Finish and promote the correction; `allow_unreviewed=true` only with the human's consent.
+    Finish and promote the batch; `allow_unreviewed=true` only with the human's consent.
     """
     with opened_workspace() as workspace:
         resolved = ProjectService(workspace).resolve(project)

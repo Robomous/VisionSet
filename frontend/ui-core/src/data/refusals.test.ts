@@ -28,6 +28,15 @@ describe("refusalProse — browser target refusals", () => {
   });
 });
 
+describe("refusalProse — RELEASE_HAS_UNREVIEWED_WORK", () => {
+  it("names the browser remedy and the consent path, not the server message", () => {
+    const prose = refusalProse(new ApiError({ code: "RELEASE_HAS_UNREVIEWED_WORK", message: "server wording" }));
+    expect(prose).toMatch(/finish the batch/i);
+    expect(prose).toMatch(/CLI or API/);
+    expect(prose).not.toContain("server wording");
+  });
+});
+
 describe("refusalProse — CALIBRATION_IN_USE", () => {
   it("returns the fixed sentence, not the server message", () => {
     const prose = refusalProse(new ApiError({ code: "CALIBRATION_IN_USE", message: "server wording" }));

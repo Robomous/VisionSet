@@ -128,7 +128,7 @@ def release_publish(
         typer.Option(
             "--allow-unreviewed",
             help=(
-                "Snapshot work an open correction batch has saved but nobody has "
+                "Snapshot work an open batch has saved but nobody has "
                 "reviewed, instead of refusing."
             ),
         ),
@@ -148,8 +148,8 @@ def release_publish(
     under ``--json``) and shown in full by ``release split-report``; a warning
     never stops a publish.
 
-    Refused when an open correction batch has saved work on assets the dataset holds;
-    complete and promote the correction, or pass --allow-unreviewed.
+    Refused when an open batch has saved work on assets the dataset holds; finish and
+    promote the batch, or pass --allow-unreviewed.
     """
     recipe = _split_of(split, seed, group_by)
     with opened_workspace(workspace) as service:

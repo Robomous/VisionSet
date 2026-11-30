@@ -483,7 +483,7 @@ describe("the dataset view's words", () => {
 });
 
 describe("publishing", () => {
-  it("sends the tag alone when nobody asked for folds", async () => {
+  it("sends the tag and never the consent when nobody asked for folds", async () => {
     baseline();
     on("POST", /\/releases$/, { status: 201, body: RELEASE_ROW });
 
@@ -495,6 +495,7 @@ describe("publishing", () => {
     await waitFor(() => expect(sent.some((r) => r.method === "POST")).toBe(true));
     expect(JSON.parse(bodies.get(sent.find((r) => r.method === "POST") as Request) ?? "{}")).toEqual({
       tag: "v2",
+      allow_unreviewed: false,
     });
   });
 

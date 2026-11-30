@@ -171,12 +171,14 @@ def publish_release(workspace: WorkspaceDep, dataset_id: UUID, body: ReleaseCrea
     writing it as `NaN` would produce a manifest no other tool can read. The
     remedy is to correct the annotation and publish again.
 
-    An open correction batch (one with a parent, not yet `completed`) that has saved work -
-    an edit, a confirmation, a skip, a deletion or a model's proposal - on an asset the
-    dataset holds is 409 `RELEASE_HAS_UNREVIEWED_CORRECTIONS`, with the batches and affected
-    asset ids in `detail`: the release would freeze labels nobody has reviewed. Complete and
-    promote the correction, or send `allow_unreviewed: true` to snapshot that work as it
-    stands. Draft, approved and untouched corrections, and completed ones, never block.
+    An open batch (any batch of the project that is not `completed`) that has saved work -
+    an edit, a confirmation, a skip, a deletion, a track change or a model's proposal - on an
+    asset the dataset holds is 409 `RELEASE_HAS_UNREVIEWED_WORK`, with the batches (at most 20,
+    each with at most 20 asset ids) and the exact `batch_total` and `asset_total` in `detail`:
+    the release would freeze labels nobody has reviewed. Finish and promote the batch, or send
+    `allow_unreviewed: true` to snapshot that work as it stands. Draft, approved and untouched
+    batches, and completed ones, never block. Finishing the batch lifts the guard even when a
+    model proposal was skipped first; those labels then stay in the trunk as they stand.
 
     The active schema must also describe every annotation the release would
     freeze. Otherwise publishing is 409

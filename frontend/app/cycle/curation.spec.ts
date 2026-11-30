@@ -155,7 +155,7 @@ test("remove, promote back and correct after a release leaves the release as it 
     );
     v1 = release.id;
     const manifest = await request.get(`/releases/${v1}/manifest`, { headers: headers() });
-    v1Manifest = await manifest.body();
+    v1Manifest = Buffer.from(await manifest.body());
     v1Export = await exportOf(request, v1);
     expect([...v1Export.keys()].some((name) => /^labels\/.+\.txt$/.test(name))).toBe(true);
   });

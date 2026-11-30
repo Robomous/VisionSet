@@ -138,33 +138,42 @@ read through REST or the SDK.
 
 ### What a release sees of the trunk
 
-Publishing freezes the live labels of every member, so a release taken while a correction batch
-is open could contain labels nobody has reviewed: an edited box as edited, a deleted box as gone,
+Publishing freezes the live labels of every member, so a release taken while a batch is open
+could contain labels nobody has reviewed: an edited box as edited, a deleted box as gone,
 a model's proposal as it stands, and a member whose last label was deleted with an empty label
-list. Publishing therefore **refuses** in that case, with 409 `RELEASE_HAS_UNREVIEWED_CORRECTIONS`
+list. Publishing therefore **refuses** in that case, with 409 `RELEASE_HAS_UNREVIEWED_WORK`
 (CLI exit 1, MCP error envelope), unless the caller consents.
 
-The rule. A correction is a batch with a `parent_batch_id` that is not `completed`, in the
-dataset's project. It blocks when one of its jobs holds a current member of the dataset with a
-recorded move: `annotation_job_asset.touched_at` is set, which every save, deletion, model
-proposal, skip or progress change writes and approval seeding never does. Nothing else is
-read. A draft correction (no jobs yet), an approved or started one nobody has worked, a
-completed one, one in another project, and no correction at all block nothing. A member
-removed from the dataset does not count. A correction that has been worked and then put back
+The rule. Any batch in the dataset's project that is not `completed` - a correction or an
+ordinary batch - blocks when one of its jobs holds a current member of the dataset with a
+recorded move: `annotation_job_asset.touched_at` is set, which a label save, deletion, model
+proposal, skip, progress change or track edit (observe, start, unobserve, merge, split,
+delete) writes and approval seeding never does. Nothing else is read. A draft batch (no jobs
+yet), an approved or started one nobody has worked, a completed one, and no open batch at all
+block nothing. A member
+removed from the dataset does not count. A batch that has been worked and then put back
 as it was still blocks, because the record of work is what is read, not the labels. A move
 recorded before that column existed (before 0.0.1b3) reads as untouched.
 
-The refusal's `detail` lists each blocking batch (`batch_id`, `batch_name`, `asset_count`, and up
-to 20 `asset_ids`) and `asset_total`, the distinct assets across all of them. Nothing is written:
-no release row, no tag, no manifest blob.
+The refusal's `detail` lists the blocking batches (`batch_id`, `batch_name`, `asset_count`, and up
+to 20 `asset_ids`), at most 20 batches, with `batch_total`, the number of blocking batches, and
+`asset_total`, the distinct assets across all of them; both totals are exact. Nothing is written:
+no release row, no tag, no manifest blob. The check runs under the store's write lock, so an
+edit saved while a publish is deciding waits for it instead of slipping in afterwards.
 
-**Remedy:** complete the correction and promote it, then publish again; or leave it untouched.
+**Remedy:** finish the batch and promote it, then publish again; or leave it untouched.
+
+**Finishing lifts the guard, and that is a known gap.** Completing the batch stops it blocking
+even when a model proposal was moved to skipped before completing, so those labels remain in the
+trunk as they stand and a later release includes them without consent. Whether completion should
+refuse, or skipping should drop them, is a maintainer decision that is still pending; nothing
+here changes it.
 To snapshot the saved work as it stands anyway, consent: `allow_unreviewed: true` on `POST
 /datasets/{id}/releases`, `--allow-unreviewed` on `visionset release publish`, `allow_unreviewed`
 on the MCP `publish_release` tool. It is the responsible person's decision, not an agent's. Consent
 changes nothing about the release: the manifest and its hash are what publishing would have
 produced without the guard, and the manifest records no sign that consent was given. A release
-published later, after the correction is completed and promoted, is a different release with a
+published later, after the batch is completed and promoted, is a different release with a
 different manifest hash when the labels differ; the earlier one does not change.
 
 ## Curating: `remove_asset`

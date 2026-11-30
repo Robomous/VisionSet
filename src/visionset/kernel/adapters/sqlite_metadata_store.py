@@ -59,10 +59,10 @@ from visionset.kernel.domain import (
     BackgroundJob,
     BackgroundJobState,
     BatchState,
-    CorrectionWork,
     FrameOccurrence,
     Modality,
     ObservedLabel,
+    OpenBatchWork,
     OrphanGuard,
     ProgressHeld,
     TrackObservation,
@@ -707,7 +707,7 @@ class SqlUnitOfWork:
             for asset_id, job_id, state, batch_state, stamped in rows
         ]
 
-    def correction_work_on_members(self, dataset_id: UUID) -> list[CorrectionWork]:
+    def open_batch_work_on_members(self, dataset_id: UUID) -> list[OpenBatchWork]:
         held = t.AnnotationJobAssetRow
         rows = self._session.execute(
             select(t.BatchRow.id, held.asset_id)
@@ -724,11 +724,10 @@ class SqlUnitOfWork:
             )
             .join(t.DatasetRow, t.DatasetRow.id == dataset_id)
             .where(t.BatchRow.project_id == t.DatasetRow.project_id)
-            .where(t.BatchRow.parent_batch_id.is_not(None))
             .where(t.BatchRow.state != BatchState.COMPLETED.value)
             .where(held.touched_at.is_not(None))
         ).all()
-        return [CorrectionWork(batch_id=batch_id, asset_id=asset_id) for batch_id, asset_id in rows]
+        return [OpenBatchWork(batch_id=batch_id, asset_id=asset_id) for batch_id, asset_id in rows]
 
     def add_batch_assets(self, batch_id: UUID, asset_ids: Sequence[UUID]) -> list[UUID]:
         """One ``INSERT ... SELECT`` per asset — see the port's docstring for why.
