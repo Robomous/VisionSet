@@ -362,7 +362,9 @@ class WorkspaceService:
         Creates nothing when it refuses: the checks that decide whether this is a
         workspace all run before an adapter — which would ``mkdir`` — exists.
 
-        A workspace stamped at an older generation is backed up into
+        A workspace stamped at an older generation is first migrated in memory, so
+        one this build cannot upgrade is refused before anything is written. It is
+        then backed up into
         ``backups/pre-migration-v<old>-to-v<new>-<UTC time>-<suffix>/`` before
         the migration runs, with blobs and exports hard-linked where the file
         system allows. If that backup cannot be written, nothing is migrated and
@@ -378,11 +380,14 @@ class WorkspaceService:
                 pre-migration backup found the database damaged or a symbolic
                 link under ``blobs/`` or ``exports/``.
             WorkspaceFormatTooNew: written by a later VisionSet.
+            WorkspaceSchemaMismatch: its schema is not the one its stamp names, so
+                it cannot be upgraded; refused before any backup is written.
             WorkspaceDiskFull: the pre-migration backup ran out of space.
             WorkspaceNotWritable: the pre-migration backup could not be written.
             WorkspaceBusy: another connection held the database too long for the
                 pre-migration snapshot.
-            BackupDestinationRefused: the pre-migration backup's directory exists.
+            BackupDestinationRefused: the pre-migration backup's directory exists,
+                or ``backups/`` is a file.
             BackupVerificationFailed: a blob does not match its name, or the
                 snapshot failed its integrity check, so no backup was kept.
         """
@@ -418,6 +423,7 @@ class WorkspaceService:
                 )
             archive = database_archive_factory()
             if stored < archive.latest_format_version:
+                metadata_store.check_upgrade()
                 _back_up_before_migrating(root, stored, archive)
             metadata_store.initialize()
             with metadata_store.unit_of_work() as uow:

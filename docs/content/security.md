@@ -92,12 +92,17 @@ MCP is therefore as trusted as the user who launched the server. Its tools take 
 - **Threats.** A prompt-injected agent deleting data or reading arbitrary local paths; a
   workspace-relative import hijacking the server process
   ([#1308](https://github.com/Robomous/VisionSet/issues/1308), fixed: `visionset mcp`'s child no
-  longer imports from the working directory, `src/visionset/cli/mcp.py`).
+  longer imports from the working directory, `src/visionset/cli/mcp.py`). CI plants `mcp/` and
+  `visionset/` packages in the working directory of the installed wheel's `visionset mcp`, with
+  and without an empty or relative `PYTHONPATH`, and checks they are not imported
+  (`tests/packaging/test_installed_conformance.py`).
 - **Controls.** Destructive tools are absent from the tool list unless the server starts with
   `--allow-destructive` or `VISIONSET_MCP_ALLOW_DESTRUCTIVE=1`; token administration is not
   offered to an agent (`src/visionset/mcp/_surface.py`).
 - **Residual.** Non-destructive tools can still read any path the user can. Run an untrusted
-  agent in a sandbox or a separate OS account.
+  agent in a sandbox or a separate OS account. The fix covers the server child only: the parent
+  `visionset` process runs with the caller's environment, so a relative `PYTHONPATH` entry still
+  lets a `visionset/` package in the working directory shadow the installed one there.
 
 ### Agent plugin launcher
 

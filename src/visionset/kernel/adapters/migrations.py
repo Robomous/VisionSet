@@ -63,6 +63,7 @@ the door instead.
 
 from __future__ import annotations
 
+import hashlib
 import json
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -74,6 +75,7 @@ from sqlalchemy.schema import CreateColumn, CreateIndex
 
 from visionset.kernel.adapters._tables import SOURCE_ORIGIN_UNIQUE, Base
 from visionset.kernel.domain import ConnectionType, default_origin
+from visionset.kernel.errors import WorkspaceCorrupt, WorkspaceSchemaMismatch
 
 
 @dataclass(frozen=True)
@@ -676,3 +678,220 @@ MIGRATIONS: list[Migration] = [
 ]
 
 FORMAT_VERSION: int = MIGRATIONS[-1].version
+
+
+# --- the numbering before the baseline -----------------------------------------
+#
+# 0.0.1b1 and 0.0.1b2 stamped format_version 12 of a numbering that was collapsed
+# into generation 1 before 0.0.1b3. Generation 1 is that numbering's generation 15,
+# so such a file is three column-only steps short of it, and from there the chain
+# above runs as it does for any generation-1 file. Its 12 is not this chain's 12,
+# which is why it is recognized by its tables rather than by its stamp.
+
+BASELINE_VERSION: Final = MIGRATIONS[0].version
+
+PRE_BASELINE_STAMP: Final = 12
+
+PRE_BASELINE_TABLES: Final[dict[str, tuple[str, ...]]] = {
+    "_visionset_meta": ("id", "format_version"),
+    "annotation": (
+        "id",
+        "asset_id",
+        "label_class",
+        "schema_version",
+        "geometry",
+        "provenance",
+        "model_ref",
+        "confidence",
+        "attributes",
+    ),
+    "annotation_job": ("id", "task_group_id", "state"),
+    "annotation_job_asset": ("job_id", "asset_id", "progress", "position"),
+    "annotation_schema": ("id", "project_id", "version", "classes"),
+    "asset": (
+        "id",
+        "project_id",
+        "modality",
+        "content_hash",
+        "uri",
+        "width",
+        "height",
+        "format",
+        "source_id",
+        "frame_index",
+        "frame_timestamp",
+        "thumbnail_hash",
+    ),
+    "batch": ("id", "project_id", "name", "state", "schema_version"),
+    "batch_asset": ("batch_id", "asset_id", "position"),
+    "dataset": ("id", "project_id", "name", "description"),
+    "dataset_change": ("id", "dataset_id", "operation", "subject_ids", "actor", "occurred_at"),
+    "dataset_member": ("id", "dataset_id", "asset_id"),
+    "ingest_job": (
+        "id",
+        "source_id",
+        "state",
+        "error",
+        "batch_id",
+        "batch_name",
+        "processed",
+        "total",
+        "failures",
+    ),
+    "project": ("id", "workspace_id", "name", "description"),
+    "release": (
+        "id",
+        "dataset_id",
+        "tag",
+        "manifest_hash",
+        "schema_version",
+        "asset_count",
+        "annotation_count",
+        "split",
+        "created_at",
+        "visionset_version",
+    ),
+    "source": ("id", "project_id", "kind", "path", "registered_at", "capture_params", "video"),
+    "task_group": ("id", "batch_id", "name"),
+    "token": ("id", "workspace_id", "name", "secret_hash", "created_at", "revoked_at"),
+    "workspace": ("id", "name", "root_dir"),
+}
+"""Every table and column 0.0.1b1 and 0.0.1b2 wrote. Each one is carried as it is."""
+
+PRE_BASELINE_ADDITIONS: Final = (
+    ("asset", "ingested_at"),
+    ("annotation_schema", "description"),
+    ("annotation_schema", "created_at"),
+    ("source", "display_name"),
+)
+"""That numbering's generations 13 to 15: nullable columns, nothing backfilled, as then."""
+
+_BLOB_COLUMNS: Final = frozenset({"content_hash", "thumbnail_hash", "manifest_hash"})
+
+
+def _columns(connection: Connection) -> dict[str, tuple[str, ...]]:
+    inspector = inspect(connection)
+    return {
+        name: tuple(column["name"] for column in inspector.get_columns(name))
+        for name in inspector.get_table_names()
+    }
+
+
+#: Tables every file of this chain stamped 12 has (migrations 4, 6 and 10), and
+#: no file of the earlier numbering ever had.
+_THIS_CHAINS_TWELVE: Final = frozenset({"job", "inference_connection", "schema_draft"})
+
+
+def is_pre_baseline(connection: Connection, stored: int | None) -> bool:
+    """Whether this file is stamped by the numbering 0.0.1b3 replaced.
+
+    Every file of this chain has had ``asset.ingested_at`` since generation 1, and
+    by generation 12 the tables in ``_THIS_CHAINS_TWELVE``; a file stamped 12 with
+    neither cannot be this chain's 12.
+    """
+    if stored != PRE_BASELINE_STAMP:
+        return False
+    found = _columns(connection)
+    return "ingested_at" not in found.get("asset", ()) and not _THIS_CHAINS_TWELVE & found.keys()
+
+
+def _refuse_damage(connection: Connection) -> None:
+    checked = "; ".join(str(row[0]) for row in connection.execute(text("PRAGMA quick_check")))
+    orphans = connection.execute(text("PRAGMA foreign_key_check")).fetchall()
+    if checked == "ok" and not orphans:
+        return
+    found = checked if checked != "ok" else f"{len(orphans)} rows break a foreign key"
+    raise WorkspaceCorrupt(
+        f"this 0.0.1b1 or 0.0.1b2 workspace is damaged ({found}), so it was not converted "
+        f"and nothing was changed. Run `visionset workspace verify` on it, and open it with "
+        f"the VisionSet that wrote it"
+    )
+
+
+def pre_baseline_census(connection: Connection) -> dict[str, tuple[int, str]]:
+    """Each carried table's row count, and a digest of its keys and blob names."""
+    census: dict[str, tuple[int, str]] = {}
+    for table, columns in PRE_BASELINE_TABLES.items():
+        info = connection.execute(text(f"PRAGMA table_info('{table}')")).all()
+        primary = [row[1] for row in sorted(info, key=lambda row: row[5]) if row[5]]
+        identity = primary + sorted(_BLOB_COLUMNS.intersection(columns))
+        listed = ", ".join(identity)
+        digest = hashlib.sha256()
+        count = 0
+        for row in connection.execute(text(f"SELECT {listed} FROM {table} ORDER BY {listed}")):
+            digest.update(json.dumps(list(row), default=str).encode())
+            count += 1
+        census[table] = (count, digest.hexdigest())
+    return census
+
+
+def convert_pre_baseline(connection: Connection) -> dict[str, tuple[int, str]]:
+    """Bring a 0.0.1b1 or 0.0.1b2 file to generation 1, or refuse to touch it.
+
+    Returns the census of what it carried, taken before anything changed, for
+    :func:`verify_pre_baseline_conversion`.
+
+    Raises:
+        WorkspaceCorrupt: the file fails SQLite's quick check or a foreign key
+            before anything is converted.
+        WorkspaceSchemaMismatch: its tables are not exactly the ones those builds
+            wrote, so carrying it would drop or invent something.
+    """
+    _refuse_damage(connection)
+    found = _columns(connection)
+    missing = [
+        f"{table}.{column}" if table in found else f"table {table}"
+        for table, columns in PRE_BASELINE_TABLES.items()
+        for column in (columns if table in found else columns[:1])
+        if table not in found or column not in found[table]
+    ]
+    unexpected = [
+        f"{table}.{column}" if table in PRE_BASELINE_TABLES else f"table {table}"
+        for table, columns in found.items()
+        for column in (columns if table in PRE_BASELINE_TABLES else columns[:1])
+        if table not in PRE_BASELINE_TABLES or column not in PRE_BASELINE_TABLES[table]
+    ]
+    if missing or unexpected:
+        differences = "; ".join(
+            part
+            for part in (
+                f"missing {', '.join(missing)}" if missing else "",
+                f"not carried: {', '.join(unexpected)}" if unexpected else "",
+            )
+            if part
+        )
+        raise WorkspaceSchemaMismatch(
+            f"this workspace is stamped format_version {PRE_BASELINE_STAMP} of the numbering "
+            f"VisionSet 0.0.1b1 and 0.0.1b2 used, but its tables are not the ones those "
+            f"builds wrote ({differences}), so converting it would lose or invent data. "
+            f"Nothing was changed. Open it with the VisionSet that wrote it"
+        )
+    census = pre_baseline_census(connection)
+    for table, column in PRE_BASELINE_ADDITIONS:
+        _add_column(connection, table, column)
+    return census
+
+
+def verify_pre_baseline_conversion(
+    connection: Connection, before: dict[str, tuple[int, str]]
+) -> None:
+    """Refuse a conversion that lost a row, an id or a blob name, or broke a key.
+
+    Raises:
+        WorkspaceSchemaMismatch: anything differs; the caller's transaction rolls back.
+    """
+    after = pre_baseline_census(connection)
+    changed = sorted(table for table in before if after.get(table) != before[table])
+    orphans = connection.execute(text("PRAGMA foreign_key_check")).fetchall()
+    checked = "; ".join(str(row[0]) for row in connection.execute(text("PRAGMA quick_check")))
+    problems = [
+        *(f"rows of {table} changed" for table in changed),
+        *([f"{len(orphans)} rows break a foreign key"] if orphans else []),
+        *([f"quick_check says {checked}"] if checked != "ok" else []),
+    ]
+    if problems:
+        raise WorkspaceSchemaMismatch(
+            f"converting this 0.0.1b1 or 0.0.1b2 workspace did not carry it intact "
+            f"({'; '.join(problems)}), so nothing was changed. Open it with the VisionSet "
+            f"that wrote it"
+        )

@@ -1,0 +1,381 @@
+"""The upgrade matrix: a workspace each published beta wrote, opened by this build.
+
+The fixtures were written by each tag's own code (``tests/fixtures/workspaces/README.md``);
+this module only reads them. beta.1 and beta.2 stamp 12 of the numbering 0.0.1b3 replaced
+and are converted on the way; ``tests/kernel/test_pre_baseline_conversion.py`` holds the
+converter's own tests.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import sqlite3
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+from tests.cli._flow import RENDERING, run, runner
+from tests.fixtures.released_workspaces import (
+    ReleasedWorkspace,
+    png,
+    released_workspaces,
+    sha256,
+)
+
+from visionset.cli.main import app
+from visionset.kernel import (
+    BackupDestinationRefused,
+    WorkspaceFormatTooNew,
+    WorkspaceSchemaMismatch,
+)
+from visionset.kernel.adapters import SqliteDatabaseArchive
+from visionset.kernel.adapters._tables import META_TABLE
+from visionset.kernel.adapters.migrations import FORMAT_VERSION
+from visionset.kernel.domain import BboxGeometry
+from visionset.kernel.services import (
+    BACKUPS_DIRNAME,
+    WORKSPACE_ENV_VAR,
+    DatasetService,
+    IngestService,
+    ProjectService,
+    ReleaseService,
+    SourceService,
+    WorkspaceService,
+)
+
+RELEASED_TAGS = (
+    "v0.0.1-beta.1",
+    "v0.0.1-beta.2",
+    "v0.0.1-beta.3",
+    "v0.0.1-beta.4",
+    "v0.0.1-beta.5",
+)
+
+FIXTURES = {fixture.tag: fixture for fixture in released_workspaces()}
+EVERY = [pytest.param(FIXTURES[tag], id=tag) for tag in RELEASED_TAGS]
+BEHIND = [param for param in EVERY if param.values[0].format_version < FORMAT_VERSION]
+
+
+@pytest.fixture(autouse=True)
+def _no_ambient_workspace(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(WORKSPACE_ENV_VAR, raising=False)
+
+
+def _stamp(root: Path) -> int | None:
+    return SqliteDatabaseArchive().format_version(root / "visionset.db")
+
+
+def _dump(root: Path) -> list[str]:
+    connection = sqlite3.connect(root / "visionset.db")
+    try:
+        return list(connection.iterdump())
+    finally:
+        connection.close()
+
+
+def _blob_hashes(root: Path) -> dict[str, str]:
+    return {
+        path.relative_to(root).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+        for path in sorted((root / "blobs").rglob("*"))
+        if path.is_file()
+    }
+
+
+def _backups(root: Path) -> list[Path]:
+    backups = root / BACKUPS_DIRNAME
+    return sorted(backups.iterdir()) if backups.is_dir() else []
+
+
+def _read_back(root: Path) -> dict[str, object]:
+    """What the services say the workspace holds, in the expectations file's terms."""
+    with WorkspaceService.open(root) as workspace:
+        (project,) = ProjectService(workspace).list()
+        dataset = ProjectService(workspace).get_dataset(project.id)
+        datasets = DatasetService(workspace)
+        assets = datasets.assets(dataset.id)
+        with workspace.unit_of_work() as uow:
+            stored = uow.assets.list(project.id)
+        annotations = []
+        for asset in assets:
+            for annotation in datasets.annotations_for(dataset.id, asset.id):
+                geometry = annotation.geometry
+                assert isinstance(geometry, BboxGeometry)
+                annotations.append(
+                    {
+                        "content_hash": asset.content_hash,
+                        "label_class": annotation.label_class,
+                        "bbox": [geometry.x, geometry.y, geometry.width, geometry.height],
+                        "occluded": annotation.attributes["occluded"],
+                    }
+                )
+        releases = ReleaseService(workspace)
+        published = releases.list(dataset.id)
+        for release in published:
+            assert releases.verify(release.id).ok
+        return {
+            "project": project.name,
+            "assets": sorted(asset.content_hash for asset in stored),
+            "dataset_assets": sorted(asset.content_hash for asset in assets),
+            "annotations": sorted(annotations, key=lambda a: (a["content_hash"], a["bbox"])),
+            "releases": [
+                {"tag": release.tag, "manifest_hash": release.manifest_hash}
+                for release in published
+            ],
+        }
+
+
+def _expected(fixture: ReleasedWorkspace) -> dict[str, object]:
+    return {
+        key: fixture.expected[key]
+        for key in ("project", "assets", "dataset_assets", "annotations", "releases")
+    }
+
+
+Materialize = Callable[..., Path]
+
+
+@pytest.fixture
+def materialize(tmp_path: Path) -> Materialize:
+    def build(fixture: ReleasedWorkspace, name: str = "ws", *, wal: bool = False) -> Path:
+        return fixture.materialize(tmp_path / name, wal=wal)
+
+    return build
+
+
+# --- the fixtures themselves ------------------------------------------------------
+
+
+def test_every_published_beta_has_a_fixture() -> None:
+    assert sorted(FIXTURES) == sorted(RELEASED_TAGS)
+
+
+@pytest.mark.parametrize("fixture", EVERY)
+def test_the_png_writer_still_draws_the_bytes_the_beta_stored(fixture: ReleasedWorkspace) -> None:
+    drawn = sorted(sha256(png(seed)) for seed in fixture.expected["image_seeds"])
+    assert drawn == fixture.expected["assets"], (
+        "tests/fixtures/released_workspaces.py:png no longer produces the bytes the betas "
+        "ingested, so the fixtures' blobs cannot be redrawn. Restore the writer; never "
+        "regenerate the fixtures to match it"
+    )
+    for digest, text in fixture.expected["text_blobs"].items():
+        assert sha256(text.encode("utf-8")) == digest
+
+
+@pytest.mark.parametrize("fixture", EVERY)
+def test_a_fixture_is_stamped_as_its_beta_wrote_it(
+    fixture: ReleasedWorkspace, materialize: Materialize
+) -> None:
+    root = materialize(fixture)
+    assert _stamp(root) == fixture.format_version
+    assert WorkspaceService.backups().verify(root).ok
+
+
+# --- a beta this build upgrades ------------------------------------------------------
+
+
+@pytest.mark.parametrize("fixture", EVERY)
+def test_a_beta_workspace_opens_current_with_its_data_intact(
+    fixture: ReleasedWorkspace, materialize: Materialize
+) -> None:
+    root = materialize(fixture)
+    blobs = _blob_hashes(root)
+
+    with WorkspaceService.open(root) as workspace:
+        assert workspace.format_version == FORMAT_VERSION
+    assert _stamp(root) == FORMAT_VERSION
+    assert _read_back(root) == _expected(fixture)
+    assert _blob_hashes(root) == blobs
+    assert all(path.endswith(digest) for path, digest in blobs.items())
+    report = WorkspaceService.backups().verify(root)
+    assert report.ok, report
+
+
+@pytest.mark.parametrize(
+    "fixture", [pytest.param(FIXTURES[tag], id=tag) for tag in ("v0.0.1-beta.1", "v0.0.1-beta.3")]
+)
+def test_a_beta_left_in_wal_mode_upgrades_and_its_backup_holds_the_log(
+    fixture: ReleasedWorkspace, materialize: Materialize, tmp_path: Path
+) -> None:
+    original = materialize(fixture, "original")
+    root = materialize(fixture, wal=True)
+    assert (root / "visionset.db-wal").stat().st_size > 0
+
+    with WorkspaceService.open(root) as workspace:
+        assert workspace.format_version == FORMAT_VERSION
+    assert _read_back(root) == _expected(fixture)
+    (taken,) = _backups(root)
+    assert WorkspaceService.backups().verify(taken).ok
+    WorkspaceService.backups().restore(taken, tmp_path / "restored")
+    assert _dump(tmp_path / "restored") == _dump(original)
+
+
+@pytest.mark.parametrize("fixture", EVERY)
+def test_a_pre_migration_backup_is_taken_exactly_when_the_beta_is_behind(
+    fixture: ReleasedWorkspace, materialize: Materialize
+) -> None:
+    root = materialize(fixture)
+    WorkspaceService.open(root).close()
+
+    if fixture.format_version == FORMAT_VERSION:
+        assert not (root / BACKUPS_DIRNAME).exists()
+        return
+    (taken,) = _backups(root)
+    assert taken.name.startswith(f"pre-migration-v{fixture.format_version}-to-v{FORMAT_VERSION}-")
+    report = WorkspaceService.backups().verify(taken)
+    assert report.ok, report
+    assert report.format_version == fixture.format_version
+
+
+@pytest.mark.parametrize("fixture", BEHIND)
+def test_the_pre_migration_backup_restores_the_beta_workspace(
+    fixture: ReleasedWorkspace, materialize: Materialize, tmp_path: Path
+) -> None:
+    original = materialize(fixture, "original")
+    root = materialize(fixture)
+    WorkspaceService.open(root).close()
+    (taken,) = _backups(root)
+
+    restored = tmp_path / "restored"
+    summary = WorkspaceService.backups().restore(taken, restored)
+    assert summary.format_version == fixture.format_version
+    assert summary.migrates_on_open is True
+    assert _stamp(restored) == fixture.format_version
+    assert _dump(restored) == _dump(original)
+    assert _blob_hashes(restored) == _blob_hashes(original)
+
+    assert _read_back(restored) == _expected(fixture)
+    assert _stamp(restored) == FORMAT_VERSION
+    assert len(_backups(restored)) == 1
+
+
+@pytest.mark.parametrize("fixture", EVERY)
+def test_an_upgraded_beta_takes_new_writes_and_reopens_without_another_backup(
+    fixture: ReleasedWorkspace, materialize: Materialize, tmp_path: Path
+) -> None:
+    root = materialize(fixture)
+    WorkspaceService.open(root).close()
+    backups = _backups(root)
+    incoming = tmp_path / "incoming"
+    incoming.mkdir()
+    (incoming / "after-upgrade.png").write_bytes(png(99))
+
+    with WorkspaceService.open(root) as workspace:
+        (project,) = ProjectService(workspace).list()
+        ingest = IngestService(workspace)
+        source = SourceService(workspace).register_images(project.id, incoming)
+        result = ingest.ingest(source.id, batch_name="after-upgrade")
+        assert [asset.content_hash for asset in result.assets] == [sha256(png(99))]
+        filled = ingest.backfill_thumbnails(project.id)
+        assert len(filled.filled) == len(fixture.expected["assets"])
+        assert not filled.missing and not filled.unreadable
+
+    with WorkspaceService.open(root) as workspace:
+        assert workspace.format_version == FORMAT_VERSION
+    assert _backups(root) == backups
+    assert WorkspaceService.backups().verify(root).ok
+
+
+@pytest.mark.parametrize("fixture", BEHIND)
+def test_a_failed_pre_migration_backup_leaves_the_beta_unmigrated(
+    fixture: ReleasedWorkspace, materialize: Materialize
+) -> None:
+    root = materialize(fixture)
+    before = _dump(root)
+    (root / BACKUPS_DIRNAME).write_text("occupied")
+
+    with pytest.raises(BackupDestinationRefused) as refused:
+        WorkspaceService.open(root)
+    assert "that backup failed, so the workspace was left unchanged" in str(refused.value)
+    assert "a file is where a directory" in str(refused.value)
+    assert _stamp(root) == fixture.format_version
+    assert _dump(root) == before
+
+
+# --- a workspace from a later build ---------------------------------------------------
+
+
+@pytest.mark.parametrize("fixture", EVERY)
+def test_a_workspace_stamped_ahead_is_refused_unchanged_and_unbacked_up(
+    fixture: ReleasedWorkspace, materialize: Materialize
+) -> None:
+    root = materialize(fixture)
+    connection = sqlite3.connect(root / "visionset.db")
+    with connection:
+        connection.execute(f"UPDATE {META_TABLE} SET format_version = ?", (FORMAT_VERSION + 1,))
+    connection.close()
+    before = {path: path.read_bytes() for path in sorted(root.rglob("*")) if path.is_file()}
+
+    with pytest.raises(WorkspaceFormatTooNew, match="written either by a later VisionSet"):
+        WorkspaceService.open(root)
+    after = {path: path.read_bytes() for path in sorted(root.rglob("*")) if path.is_file()}
+    assert after == before
+    assert not (root / BACKUPS_DIRNAME).exists()
+
+
+# --- a workspace this build cannot upgrade ------------------------------------------------
+
+
+def _drop(root: Path, statement: str) -> None:
+    connection = sqlite3.connect(root / "visionset.db")
+    with connection:
+        connection.execute(statement)
+    connection.close()
+
+
+@pytest.mark.parametrize(
+    ("tag", "statement", "named"),
+    [
+        pytest.param("v0.0.1-beta.1", "DROP TABLE token", "missing table token", id="pre-baseline"),
+        pytest.param(
+            "v0.0.1-beta.3", "DROP TABLE ingest_job", "no such table: ingest_job", id="baseline"
+        ),
+    ],
+)
+def test_a_workspace_that_cannot_be_upgraded_is_refused_before_any_backup(
+    materialize: Materialize, tag: str, statement: str, named: str
+) -> None:
+    fixture = FIXTURES[tag]
+    root = materialize(fixture)
+    _drop(root, statement)
+    before = _dump(root)
+
+    for _ in range(2):
+        with pytest.raises(WorkspaceSchemaMismatch, match=named) as refused:
+            WorkspaceService.open(root)
+        assert "Nothing was" in str(refused.value)
+    assert not (root / BACKUPS_DIRNAME).exists()
+    assert _stamp(root) == fixture.format_version
+    assert _dump(root) == before
+
+
+# --- through the CLI --------------------------------------------------------------------
+
+
+def test_the_cli_upgrades_a_beta_and_verifies_its_pre_migration_backup(
+    materialize: Materialize,
+) -> None:
+    fixture = FIXTURES["v0.0.1-beta.4"]
+    root = materialize(fixture)
+
+    listed = run(root, "project", "list")
+    assert listed.exit_code == 0, listed.output
+    assert fixture.expected["project"] in listed.stdout
+    (taken,) = _backups(root)
+
+    verified = runner.invoke(app, ["workspace", "verify", str(taken), "--json"], env=RENDERING)
+    assert verified.exit_code == 0, verified.output
+    document = json.loads(verified.stdout)
+    assert (document["ok"], document["subject"]) == (True, "backup")
+    assert document["format_version"] == fixture.format_version
+
+
+def test_the_cli_names_the_refusal_of_a_damaged_beta(materialize: Materialize) -> None:
+    root = materialize(FIXTURES["v0.0.1-beta.1"])
+    _drop(root, "DROP TABLE token")
+    result = run(root, "project", "list", "--json")
+    assert result.exit_code == 1
+    error = json.loads(result.stdout)["error"]
+    assert error["code"] == "WORKSPACE_SCHEMA_MISMATCH"
+    assert "0.0.1b1 and 0.0.1b2" in error["message"]
+    assert not (root / BACKUPS_DIRNAME).exists()
