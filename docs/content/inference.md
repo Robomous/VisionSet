@@ -188,8 +188,13 @@ misdescribes.
 **A failure changes nothing.** The connection is marked ready as the last step, after every file is
 present - so a download that dies partway leaves it exactly as it was, at `not_set_up`, with the
 error on the job. There is no half-ready state to recover from because there is no moment at which
-one could be written. Ask again: an interrupted transfer resumes from what it had, and each file
-that arrives is checked against the size the hub published for it before it is put in place.
+one could be written. Ask again: the next attempt resumes or restarts the transfer, and each file that
+arrives is checked against the size the hub published for it before it is put in place. A transfer
+that died leaves only an `.incomplete` blob and no digest record, so nothing reads it as a model;
+a snapshot cut short after the fact is removed by **Check files are undamaged** and repaired by the
+next download. Whichever the library does with the partial file, the retry ends in a snapshot that
+passes the integrity check. Both paths are tested against a fake hub (`tests/inference/test_interrupted_weights_download.py`);
+no test interrupts a transfer from the real hub.
 
 **Some models have to be asked for first.** A publisher can put its weights behind an access gate,
 where the files are served only to accounts that have been granted them. `facebook/sam3` is one:
@@ -217,6 +222,13 @@ is missing - the browser labels it **Check for missing files** and puts it in th
 menu. That is worth doing on a machine where a disk filled or a cache was pruned. An `http`
 connection is refused with `INFERENCE_CONNECTION_NOT_DOWNLOADABLE` in any state, for the other
 reason: its model runs elsewhere, so it has no weights of its own.
+
+**A ready connection whose cache has gone empty says so.** SAM and Grounding DINO load from the
+workspace cache only (`local_files_only`), so a pruned, unreadable or never-copied cache cannot
+trigger a network fetch. The load fails as `INFERENCE_CONNECTION_NOT_SET_UP`, naming the connection and
+its `download_weights` action, instead of the library's own "check your internet connection" text, which
+points at the wrong remedy. Run the download again; once the files are back the same connection loads
+without further changes (`tests/inference/test_offline_weights_cache.py`).
 
 ## Two checks, and what each one proves
 
@@ -368,6 +380,13 @@ sentence naming the members. What this closes is a gap rather than a freedom: `g
 accepted and then resolved onto the CPU, so the connection described a run that never happened.
 A device is in the vocabulary when the adapters can honour it, which is why `mps` is in it and
 `gpu` and `auto` are not.
+
+**What the fallback is and is not.** Asking for a device the machine does not offer falls back to the
+CPU in `fp32`, with the warning above in the log. So a connection that says `cuda` does not prove a
+GPU ran; the log does. The fallback is not total: an ordinal that is invalid on a backend that is
+present (`cuda:3` on a one-GPU machine) is not checked and can still fail when the model is moved to
+it. Running out of memory is the documented resource error, above. The choice and the fallback are tested against a stub torch; see [Tested and not
+tested](#tested-and-not-tested).
 
 ## Which driver serves the model
 
@@ -606,6 +625,14 @@ naming the connection and not the URL.
 A secret belongs in `credential_env`, **not in the URL's query string** either. A query string is
 accepted, because many ordinary endpoints carry harmless parameters there. However, every message
 about an endpoint prints only its host and port, never its path or query.
+
+**An error that quotes the endpoint never quotes the credential.** When an endpoint refuses a
+request, its reply is quoted in the stored failure sentence, cut to 200 characters. An endpoint
+that echoes the bearer token it refused would put the secret in a sentence that is stored and
+shown, so the exact value is replaced with `[redacted]` before the cut. The guarantee is exact-value
+replacement of the token sent; an endpoint that returns a transformed copy of it is not covered.
+`tests/security/test_inference_credentials_never_logged.py` checks logs, stdout, stderr and error
+text on successful calls, on failed ones and on a refused run.
 
 **Clearing it.** On an edit, `null` leaves the field alone as it does every other; the **empty
 string** clears it, so an endpoint that stops wanting a credential can be told so. An emptied
@@ -949,6 +976,28 @@ you want when you are asking *is my setup working, or is it the model?*. It also
 It is deliberately absent from the model list. Nobody choosing a model should be offered a
 segmenter that cannot segment; typing the id is the whole of how you reach it.
 
+## Tested and not tested
+
+What CI exercises, by what a reader might assume it proves. "Stand-in" means a fake processor, model
+or hub; "real library" means the installed `transformers` and `torch` on CPU, driving tensors made in
+the test. **No CI job downloads or runs real model weights**, and the `inference-smoke` job sets
+`HF_HUB_OFFLINE=1` to keep it so.
+
+| Family | Task | Runtime | What CI exercises | Unverified |
+| --- | --- | --- | --- | --- |
+| SlimSAM (`sam`) | point suggest | cpu | Adapter against a stand-in; the real processor and a randomly initialised checkpoint written and read back by the real loader (`test_real_tensors.py`) | Output quality of the released weights |
+| SAM 2.1, SAM 3 | point suggest | cpu | Each family loads through its own class table against a stand-in (`test_sam_provider.py`, `test_families.py`) | Any forward pass; SAM 3's gated download |
+| Grounding DINO | text detect | cpu | Adapter against a stub processor and model (`test_provider.py`, `test_nms.py`); the detect orchestration against a stand-in provider (`test_detections.py`) | Any forward pass of the released weights |
+| SlimSAM, SAM 2.1, SAM 3, Grounding DINO | either | cuda, mps | CPU fallback, device vocabulary and fp16 gating against a stub torch (`test_device.py`) | That any model runs on the device; fp16 numerics; out-of-memory text from a real device |
+| Remote HTTP | point suggest, text detect | remote | Contract, host policy, credential handling and error text against a loopback server (`test_http_provider.py`, `test_inference_credentials_never_logged.py`) | Any real hosted endpoint |
+| Browser EfficientSAM-Ti | point suggest | browser | Worker protocol against a fake channel; the built worker running a generated single-node graph in Chromium (`browser-inference-e2e`) | The real EfficientSAM-Ti graphs: their specs skip when `model-artifacts/` is absent, and CI does not build it; the editor scenarios in `browserSuggestion.spec.ts` skip likewise |
+| Any local family | batch pre-label | cpu | The pre-label engine and job handler against a fake provider pool, including cancel, failure and restart (`test_prelabel.py`, `test_prelabel_interruptions.py`) | A pre-label run through a real model; GPU runs; long batches |
+| Any local family | batch pre-label | browser | Not offered: pre-label is server-side only | - |
+| Stand-in `visionset/stub-segmenter` | point suggest | cpu | End to end through the server routes and editor | It is not a model |
+
+The remote row's loopback server is a stand-in for the contract, not for any particular provider.
+Timings and sizes quoted on this page are one-time measurements unless a test or script is named.
+
 ## What a connection is not
 
 It is **not a credential store**. An HTTP connection names the environment variable holding its
@@ -1170,7 +1219,7 @@ workspace, compared without regard to case, so `local` and `Local` cannot name t
 | `INFERENCE_CONNECTION_NOT_CHECKABLE` | 409 | A kind with no weights of its own, or weights that are not here yet - run `download` |
 | `INFERENCE_CONNECTION_NOT_TESTABLE` | 409 | A local connection has no endpoint to ask |
 | `WEIGHTS_DAMAGED` | 409 | An integrity check found files that do not match; they were removed and the connection stood down |
-| `INFERENCE_CONNECTION_NOT_SET_UP` | 409 | Asked to predict before it was set up - a local one before `download`, an `http` one before `test-endpoint` |
+| `INFERENCE_CONNECTION_NOT_SET_UP` | 409 | Asked to predict before it was set up - a local one before `download`, an `http` one before `test-endpoint` - or a local one whose cached files are missing or unreadable, which names `download_weights` |
 | `INFERENCE_CONNECTION_INVALID` | 422 | The parameters do not describe a usable connection of that kind - including an endpoint host or credential variable the [host policy](#which-hosts-an-endpoint-may-be) refuses, or a malformed operator policy variable |
 | `INVALID_NAME` | 422 | The name is blank once stripped |
 | `UNSUPPORTED_PROMPT` | 422 | The model does not answer that way of asking |

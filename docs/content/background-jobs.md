@@ -144,6 +144,22 @@ killed mid-statement, because a handler halfway through writing rows would leave
 a workspace no reader could interpret. A handler that never asks simply cannot be
 cancelled once it starts, which is an honest thing for a short job to be.
 
+**A pre-label run stops between frames.** `annotation.pre_label` checks for a cancel before it
+starts and before every frame; a frame is one transaction, so a cancel (row `cancelled`) or a failure
+inside a forward pass (row `failed`, the error on the row) leaves whole frames only: the ones already
+written stay `pre_labeled` with their labels, and the rest stay `unannotated` with none. A frame
+nobody can write any more, because a person started working on it, is skipped and counted, not fatal.
+
+**Restarting a pre-label run is a new row over the same frames.** The handler is idempotent, so the
+orphan sweep after a crash settles the dead row `failed` and queues a fresh one; launching again
+after a cancel or failure does the same. The new run selects only frames that are still
+`unannotated` and carry no label, so it finishes the batch without duplicating or replacing what the
+earlier run wrote. With `replace_model_labels` it also redoes `pre_labeled` frames, but never one a
+person confirmed, in this batch or another (`tests/jobs/test_prelabel_interruptions.py`). The run
+is tested against a fake provider pool; a killed real process is simulated by a claimed row and an
+abandoned loop, not by killing a worker. See the
+[sequence](architecture/backend/jobs.md#pre-label-cancellation-and-restart).
+
 **Progress is throttled.** At most one write per `VISIONSET_JOB_PROGRESS_MIN_INTERVAL_S`
 (half a second by default). `IngestService._record_progress` writes after every
 item and argues, correctly for its own case, that no cadence constant suits both

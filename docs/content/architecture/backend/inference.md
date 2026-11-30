@@ -312,6 +312,33 @@ capability is then unreachable while every test agrees with the guess that built
 it. The rule this restates: a family entry is a string read out of a config, and
 the test that holds it names the configs it was read from.
 
+## A model's label reaches a release only after a person judged it
+
+```mermaid
+sequenceDiagram
+    participant M as model provider
+    participant L as pre_label
+    participant J as annotation job
+    participant R as reviewer
+    participant D as dataset
+    participant X as release
+
+    M->>L: regions with model_ref and confidence
+    L->>J: enter_unreviewed (provenance model, frame pre_labeled)
+    R->>J: confirm (annotated), edit geometry, or skip
+    Note over J: an edit keeps provenance model and model_ref
+    J->>J: complete refused while any frame is pre_labeled
+    J->>D: promote the batch (judged frames only)
+    D->>X: publish
+    X-->>X: manifest copies labels with provenance, model_ref, confidence
+```
+
+Nothing a model proposed can complete a job, promote or publish while it is `pre_labeled`; a
+skipped frame stays out of the release; a confirmed or edited one arrives still naming the model
+and revision that proposed it, and the COCO export carries both in its `visionset` object.
+`tests/inference/test_model_label_release_path.py` runs this path with a fake provider pool and
+an `http`-typed connection, so it proves the lifecycle and the provenance fields, not any model.
+
 ## Related
 
 [`providers.md`](providers.md) is what a driver declares, how it registers, the

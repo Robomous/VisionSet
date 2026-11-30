@@ -13,6 +13,17 @@ nothing was being distributed. This is the first version that is.
 
 ### Added
 
+- **The inference docs say what CI proves and what it does not.** `inference.md` gains a "Tested and not tested" table
+  by family, task and runtime, and now covers the empty-cache error, interrupted-download recovery, credential redaction
+  in remote error text and pre-label cancel and restart; two sequence diagrams cover pre-label cancellation and
+  restart, and a model proposal's path to a release; unmeasured figures in the browser inference pages are labelled
+  as one-time measurements. Part of #1317.
+- **Inference reliability is covered where it used to be assumed.** New tests check that a remote credential
+  appears in no log, stream or error text on a call that succeeds and on each way one fails; that a download that
+  dies half-way, and a snapshot cut short, end in a connection that is not ready and one retry from ready; that a
+  pre-label run cancelled or failed during a forward pass leaves whole frames only, and that a restart after a crash
+  finishes the batch without duplicating or replacing a label a person reviewed; and that labels a model proposed
+  reach a release only once judged, still naming the model and revision. Part of #1317.
 - **3D scan annotation is covered against the real server.** `frontend/app/cycle/point-cloud-annotation.spec.ts` runs in the
   browser cycle job and checks three things the stubbed `pointCloud.spec.ts` cannot: a cuboid drawn on an uploaded binary PCD
   scan is stored as drawn, with `human` provenance, and is still there after a reload; a cuboid brought in by
@@ -152,6 +163,13 @@ nothing was being distributed. This is the first version that is.
 
 ### Fixed
 
+- **A remote endpoint that echoes the bearer token it refused no longer puts it in the error.** The endpoint's
+  reply is quoted in the stored failure sentence; the credential is now replaced there, before the sentence is
+  cut. A credential with whitespace or a control character in it is refused naming only its variable. Part of #1317.
+- **A local model whose weights are gone from the cache says so.** SAM and Grounding DINO load from the cache only,
+  and a miss surfaced the library's own "check your internet connection" text; it is now the not-set-up error naming
+  the connection and its `download_weights` action, with the operating system's reason when it gives one. A
+  permission error is not relabelled that way. Part of #1317.
 - **An inference endpoint can no longer be aimed at a well-known cloud metadata address, and its credential no
   longer goes over plain `http` to another host.** An `http` connection's endpoint host was unrestricted.
   Unspecified (`0.0.0.0`, `::`) and link-local (`169.254.0.0/16`, `fe80::/10`) addresses and the metadata

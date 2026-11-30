@@ -93,7 +93,8 @@ embedding to labels `-1`, `1`, `2` and `3`, and nothing to `0`, the label origin
 background click. A point sent as a negative therefore carries no polarity information into the
 graph, and the model has no way to express exclusion. Measured on the exported graph, such a
 point *expanded* the mask rather than carving a hole in it, landing within 0.24% of what the same
-point does labelled positive - which is evidence that the behaviour is not exclusion, not
+point does labelled positive (a one-time measurement on one exported graph and one image, recorded when the
+rule was written; no script or test reproduces the figure, and `efficientSam.spec.ts` asserts only the refusal) - which is evidence that the behaviour is not exclusion, not
 evidence that `0` means positive. The model defines no meaning for it either way, so a prompt
 carrying one is refused rather than answered with something that is not what was asked for.
 `PointPrompt.negative` stays on the shared type regardless, as the seam a future model with an
@@ -225,6 +226,11 @@ controllable channel: out-of-order replies, concurrent operations, cancellation,
 for a cancelled id, disposal settling everything. `pnpm --filter @visionset/browser-inference
 test:browser` runs the **built** worker in a real Chromium against a generated single-node ONNX
 graph, and asserts exact arithmetic.
+
+The real EfficientSAM-Ti graphs are covered by `efficientSam.spec.ts` and by `browserSuggestion.spec.ts`
+in the app, but both skip when `model-artifacts/efficientsam-ti/` is absent. That directory is git-ignored
+and no CI job builds it, so CI exercises the runtime on the generated graph and not the model. Setting
+`VISIONSET_REQUIRE_BROWSER_MODELS=1` turns the skip into a failure for a run that has the artifacts.
 
 The fixture is emitted by a small protobuf writer rather than committed as a `.onnx`, so a
 reviewer can read what the model is.
