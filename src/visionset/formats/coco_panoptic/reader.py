@@ -248,12 +248,21 @@ def _panoptic_files(src: Path) -> list[Path]:
     )
 
 
+#: Above this a document is refused before it is read.
+MAX_DOCUMENT_BYTES: Final = 512 * 1024 * 1024
+
+
 def _refuse_constant(name: str) -> float:
     raise ImportSourceUnreadable(f"the {_LABEL} file holds the non-finite number {name}")
 
 
 def _load(path: Path, where: str) -> Mapping[str, Any]:
     try:
+        size = path.stat().st_size
+        if size > MAX_DOCUMENT_BYTES:
+            raise ImportSourceUnreadable(
+                f"{where} is {size} bytes, over the {MAX_DOCUMENT_BYTES} a document may hold"
+            )
         document = json.loads(path.read_text(encoding="utf-8"), parse_constant=_refuse_constant)
     except (OSError, ValueError, RecursionError) as exc:
         raise ImportSourceUnreadable(f"{where} is not readable JSON: {exc}") from None

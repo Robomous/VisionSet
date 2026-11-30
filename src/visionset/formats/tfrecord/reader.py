@@ -50,7 +50,6 @@ import gzip
 import io
 import math
 import re
-import shutil
 import tempfile
 import threading
 import weakref
@@ -102,6 +101,9 @@ CLASS_LABEL: Final = "image/object/class/label"
 
 _LABEL: Final = "TFRecord"
 _GZIP: Final = b"\x1f\x8b"
+#: Above this many bytes a GZIP file is refused while it is decompressed.
+MAX_DECOMPRESSED_BYTES: Final = 16 * 1024**3
+_CHUNK: Final = 1024 * 1024
 _RECORD_FILE: Final = re.compile(
     r"(?P<split>[A-Za-z0-9_]+)\.(?:tfrecord|record)"
     r"(?:-(?P<shard>\d{5})-of-(?P<count>\d{5}))?(?:\.gz)?",
@@ -288,7 +290,18 @@ def _decompressed(path: Path, where: str) -> BinaryIO:
     spool = cast(BinaryIO, tempfile.TemporaryFile())  # noqa: SIM115
     try:
         with path.open("rb") as raw, gzip.GzipFile(fileobj=raw, mode="rb") as unzipped:
-            shutil.copyfileobj(unzipped, spool)
+            written = 0
+            while chunk := unzipped.read(_CHUNK):
+                written += len(chunk)
+                if written > MAX_DECOMPRESSED_BYTES:
+                    raise ImportSourceUnreadable(
+                        f"{where} decompresses to more than the {MAX_DECOMPRESSED_BYTES} "
+                        "bytes a TFRecord file may hold"
+                    )
+                spool.write(chunk)
+    except ImportSourceUnreadable:
+        spool.close()
+        raise
     except (OSError, EOFError, zlib.error) as exc:
         spool.close()
         raise ImportSourceUnreadable(f"{where} is not a readable TFRecord file: {exc}") from None

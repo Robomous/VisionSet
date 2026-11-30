@@ -75,10 +75,14 @@ def files_under(src: Path, directory: Path, suffixes: Iterable[str]) -> list[Pat
 
 
 def contained(src: Path, root: Path, path: Path) -> Path:
-    """``path``, refused if it resolves outside the source."""
-    if not path.resolve().is_relative_to(root):
+    """``path`` resolved, refused if it lands outside the source.
+
+    The resolved path is returned so the caller opens what was checked.
+    """
+    resolved = path.resolve()
+    if not resolved.is_relative_to(root):
         raise ImportSourceUnreadable(f"{relative(src, path)!r} resolves outside the source")
-    return path
+    return resolved
 
 
 def relative(src: Path, path: Path) -> str:

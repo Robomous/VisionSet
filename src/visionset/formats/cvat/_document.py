@@ -145,9 +145,18 @@ def documents(src: Path, what: str) -> list[Path]:
     return found
 
 
+#: Above this a document is refused before it is read.
+MAX_DOCUMENT_BYTES: Final = 512 * 1024 * 1024
+
+
 def parse(path: Path, where: str) -> Document:
     """The document, refused when it is not CVAT 1.1 XML or declares a DOCTYPE or entity."""
     try:
+        size = path.stat().st_size
+        if size > MAX_DOCUMENT_BYTES:
+            raise ImportSourceUnreadable(
+                f"{where} is {size} bytes, over the {MAX_DOCUMENT_BYTES} a document may hold"
+            )
         raw = path.read_bytes()
     except OSError as exc:
         raise ImportSourceUnreadable(f"{where} could not be read: {exc}") from None
