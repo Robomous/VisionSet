@@ -16,6 +16,9 @@ place rather than a habit spread across several.
 
 from __future__ import annotations
 
+import shutil
+import sqlite3
+import tempfile
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import datetime
@@ -42,14 +45,22 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.engine import URL, CursorResult
-from sqlalchemy.exc import DatabaseError, IntegrityError, OperationalError
+from sqlalchemy.exc import DatabaseError, IntegrityError, NoSuchTableError, OperationalError
 from sqlalchemy.orm import Session
 
 from visionset.kernel.adapters import _mappers as m
 from visionset.kernel.adapters import _tables as t
 from visionset.kernel.adapters._tables import META_TABLE, Base, MetaRow
-from visionset.kernel.adapters.migrations import FORMAT_VERSION, MIGRATIONS
-from visionset.kernel.adapters.storage_faults import disk_full, not_writable
+from visionset.kernel.adapters.migrations import (
+    BASELINE_VERSION,
+    FORMAT_VERSION,
+    MIGRATIONS,
+    Migration,
+    convert_pre_baseline,
+    is_pre_baseline,
+    verify_pre_baseline_conversion,
+)
+from visionset.kernel.adapters.storage_faults import disk_full, not_writable, storage_faults
 from visionset.kernel.domain import (
     AnnotationJobState,
     AnnotationSchema,
@@ -74,7 +85,9 @@ from visionset.kernel.errors import (
     VisionSetError,
     WorkspaceBusy,
     WorkspaceCorrupt,
+    WorkspaceDiskFull,
     WorkspaceFormatTooNew,
+    WorkspaceNotWritable,
     WorkspaceSchemaMismatch,
 )
 from visionset.kernel.ports.metadata_store import UNINITIALIZED, UnitOfWork
@@ -93,6 +106,11 @@ DEFAULT_BUSY_TIMEOUT_MS: Final = 5_000
 _BUSY_ERROR_NAMES: Final = ("SQLITE_BUSY", "SQLITE_LOCKED")
 
 _FULL_ERROR_NAMES: Final = ("SQLITE_FULL",)
+
+_REHEARSAL: Final = "checking that the workspace can be upgraded"
+#: Room for the copy, its journal and what the migrations add to it, as a multiple
+#: of the database and its write-ahead log.
+_REHEARSAL_HEADROOM: Final = 3
 #: Exact names, not a prefix: ``SQLITE_READONLY_DBMOVED`` means the file was moved or
 #: deleted under an open connection, which is not a permission problem.
 _READONLY_ERROR_NAMES: Final = (
@@ -278,6 +296,77 @@ def _refuse_if_too_new(stored: int | None) -> None:
             f"understands (max {FORMAT_VERSION}); it was written either by a "
             f"later VisionSet, which opening it needs, or by one whose "
             f"generations were numbered differently, which no build will open"
+        )
+
+
+def _absent(connection: Connection, message: str) -> bool:
+    """Whether ``message`` names a table or a declared column this file really lacks."""
+    kind, _, name = message.partition(": ")
+    inspector = inspect(connection)
+    if kind == "no such table":
+        return not inspector.has_table(name)
+    if kind != "no such column":
+        return False
+    table, _, column = name.rpartition(".")
+    return any(
+        inspector.has_table(declared)
+        and column not in {found["name"] for found in inspector.get_columns(declared)}
+        for declared, declaration in Base.metadata.tables.items()
+        if column in declaration.columns and table in ("", declared)
+    )
+
+
+def _run(migration: Migration, connection: Connection, stored: int | None, db_path: Path) -> None:
+    """Run one migration, refusing a file that lacks a table or column the chain implies.
+
+    ``NoSuchTableError`` is not a ``DatabaseError``, so ``_readable`` would let it
+    out raw. Any other failure, and a missing name the file does have, is a fault
+    of the migration rather than of the file, and propagates as it is. The refusal
+    rolls the whole migration transaction back.
+    """
+    try:
+        migration.upgrade(connection)
+    except (NoSuchTableError, OperationalError) as exc:
+        missing = f"no such table: {exc}" if isinstance(exc, NoSuchTableError) else str(exc.orig)
+        if not _absent(connection, missing):
+            raise
+        raise WorkspaceSchemaMismatch(
+            f"{db_path} is stamped at format_version {stored}, but migration "
+            f"{migration.version} ({migration.name}) failed on it ({missing}), so it was "
+            f"written by a build that numbered its schema differently. Nothing was "
+            f"migrated: it still holds format_version {stored} and its data as they "
+            f"were. Keep using the VisionSet that wrote it, or create a new workspace "
+            f"and import the data again"
+        ) from exc
+
+
+def _upgrade(connection: Connection, db_path: Path) -> None:
+    """Migrate the file behind ``connection`` and stamp it, in one transaction."""
+    stored = _stored_format_version(connection)
+    _refuse_if_too_new(stored)
+    converting = is_pre_baseline(connection, stored)
+    reached = BASELINE_VERSION if converting else stored
+    pending = [mig for mig in MIGRATIONS if reached is None or mig.version > reached]
+    if not pending:
+        return
+    # pysqlite opens a transaction only before DML, so DDL would run in
+    # autocommit and a failed migration could not roll its schema back.
+    connection.exec_driver_sql("BEGIN")
+    before = convert_pre_baseline(connection) if converting else None
+    for migration in pending:
+        _run(migration, connection, stored, db_path)
+    if before is not None:
+        verify_pre_baseline_conversion(connection, before)
+    _stamp(connection, FORMAT_VERSION)
+
+
+def _refuse_a_gap(connection: Connection, db_path: Path) -> None:
+    gap = _first_gap(connection)
+    if gap is not None:
+        raise WorkspaceSchemaMismatch(
+            f"{db_path} is stamped at format_version {FORMAT_VERSION}, which this "
+            f"VisionSet understands, but {gap}. It was written by a different build. "
+            f"Recreate the workspace, or use the build that wrote it"
         )
 
 
@@ -1021,6 +1110,7 @@ class SqliteMetadataStore:
     def __init__(self, db_path: Path, *, busy_timeout_ms: int = DEFAULT_BUSY_TIMEOUT_MS) -> None:
         db_path.parent.mkdir(parents=True, exist_ok=True)
         self._db_path = db_path
+        self._busy_timeout_ms = busy_timeout_ms
         #: Built through ``URL.create`` rather than an f-string: a path containing
         #: ``#`` or ``?`` parses as a URL fragment or query and the engine would
         #: silently target a *different* file (a truncated sibling of this one).
@@ -1080,28 +1170,77 @@ class SqliteMetadataStore:
         with _readable(self._db_path), self._engine.connect() as connection:
             connection.exec_driver_sql("PRAGMA journal_mode = WAL")
         with _readable(self._db_path), self._engine.begin() as connection:
-            stored = _stored_format_version(connection)
-            _refuse_if_too_new(stored)
-            pending = [mig for mig in MIGRATIONS if stored is None or mig.version > stored]
-            if pending:
-                # pysqlite opens a transaction only before DML, so DDL would run in
-                # autocommit and a failed migration could not roll its schema back.
-                connection.exec_driver_sql("BEGIN")
-            for migration in pending:
-                migration.upgrade(connection)
-            if pending:
-                _stamp(connection, FORMAT_VERSION)
+            _upgrade(connection, self._db_path)
         # Its own connection, after the migrations have committed: a gap found
         # here raises, and inside that block the raise would roll back the very
         # schema a fresh file had just been given.
         with _readable(self._db_path), self._engine.connect() as connection:
-            gap = _first_gap(connection)
-        if gap is not None:
-            raise WorkspaceSchemaMismatch(
-                f"{self._db_path} is stamped at format_version {FORMAT_VERSION}, which this "
-                f"VisionSet understands, but {gap}. It was written by a different build. "
-                f"Recreate the workspace, or use the build that wrote it"
-            )
+            _refuse_a_gap(connection, self._db_path)
+
+    def check_upgrade(self) -> None:
+        """Raise what :meth:`initialize` would raise for this file, writing nothing to it.
+
+        A file that is fresh or current returns at once. Otherwise the database is
+        copied, under a read lock and this store's busy timeout, into a temporary
+        directory outside the workspace, and the copy is initialized and thrown away.
+
+        Raises:
+            WorkspaceDiskFull: the temporary directory lacks room for the rehearsal.
+            WorkspaceNotWritable: the temporary directory cannot be written.
+        """
+        with _readable(self._db_path), self._engine.connect() as connection:
+            stored = _stored_format_version(connection)
+        if stored is None or stored >= FORMAT_VERSION:
+            return
+        with storage_faults(_REHEARSAL, "temporary directory", outside=True):
+            scratch = Path(tempfile.mkdtemp(prefix="visionset-upgrade-check-"))
+        elsewhere = f"the temporary directory {scratch.parent}"
+        try:
+            rehearsal_path = scratch / self._db_path.name
+            self._require_room(scratch, elsewhere)
+            self._copy_to(rehearsal_path)
+            rehearsal = SqliteMetadataStore(rehearsal_path, busy_timeout_ms=self._busy_timeout_ms)
+            try:
+                rehearsal.initialize()
+            except (WorkspaceDiskFull, WorkspaceNotWritable) as exc:
+                raise disk_full(_REHEARSAL, disk=elsewhere) from exc
+            except VisionSetError as exc:
+                raise type(exc)(str(exc).replace(str(rehearsal_path), str(self._db_path))) from exc
+            finally:
+                rehearsal.close()
+        finally:
+            shutil.rmtree(scratch, ignore_errors=True)
+
+    def _require_room(self, scratch: Path, elsewhere: str) -> None:
+        size = sum(
+            path.stat().st_size
+            for path in (self._db_path, self._db_path.with_name(f"{self._db_path.name}-wal"))
+            if path.exists()
+        )
+        if shutil.disk_usage(scratch).free < _REHEARSAL_HEADROOM * size:
+            raise disk_full(_REHEARSAL, disk=elsewhere)
+
+    def _copy_to(self, target: Path) -> None:
+        """Copy the database, write-ahead log included, holding a shared lock throughout.
+
+        ``Connection.backup`` retries a busy source forever, so the lock is taken
+        first through the engine, where the busy timeout and ``_readable`` apply.
+        """
+        destination = sqlite3.connect(target)
+        try:
+            with _readable(self._db_path), self._engine.connect() as connection:
+                connection.exec_driver_sql("BEGIN")
+                connection.exec_driver_sql("SELECT count(*) FROM sqlite_master").all()
+                source = cast(sqlite3.Connection, connection.connection.dbapi_connection)
+                try:
+                    source.backup(destination)
+                except sqlite3.Error as exc:
+                    if getattr(exc, "sqlite_errorname", "").startswith(_FULL_ERROR_NAMES):
+                        raise disk_full(_REHEARSAL, disk="the temporary directory") from exc
+                    raise OperationalError("backup", None, exc) from exc
+                connection.rollback()
+        finally:
+            destination.close()
 
     @contextmanager
     def unit_of_work(self) -> Iterator[UnitOfWork]:

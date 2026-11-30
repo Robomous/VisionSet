@@ -356,6 +356,19 @@ def test_a_backup_into_a_non_empty_directory_is_refused(source: Path, tmp_path: 
         WorkspaceService.backups().backup(source, tmp_path / "full")
 
 
+def test_a_file_where_a_parent_directory_belongs_refuses_backup_and_restore(
+    source: Path, backup: Path, tmp_path: Path
+) -> None:
+    (tmp_path / "blocked").write_text("x")
+    with pytest.raises(BackupDestinationRefused, match="a file is where a directory"):
+        WorkspaceService.backups().backup(source, tmp_path / "blocked" / "backup")
+    with pytest.raises(RestoreDestinationRefused, match="a file is where a directory"):
+        WorkspaceService.backups().restore(backup, tmp_path / "blocked" / "restored")
+    with pytest.raises(BackupDestinationRefused, match="a file is where a directory"):
+        WorkspaceService.backups().backup(source, tmp_path / "blocked" / "deeper" / "backup")
+    assert (tmp_path / "blocked").read_text() == "x"
+
+
 def test_a_backup_of_a_directory_that_is_no_workspace_is_refused(tmp_path: Path) -> None:
     with pytest.raises(NotAWorkspace):
         WorkspaceService.backups().backup(tmp_path, tmp_path.parent / "elsewhere")

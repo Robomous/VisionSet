@@ -192,11 +192,19 @@ def _require_fresh(destination: Path, refusal: Callable[[str], VisionSetError], 
         )
 
 
-def _staging_for(destination: Path, writes: _Writes) -> Path:
+def _staging_for(
+    destination: Path, writes: _Writes, refusal: Callable[[str], VisionSetError]
+) -> Path:
     staging = destination.with_name(f".{destination.name}.tmp-{uuid4().hex}")
-    with storage_faults(writes.action, writes.where, outside=writes.outside):
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        staging.mkdir()
+    try:
+        with storage_faults(writes.action, writes.where, outside=writes.outside):
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            staging.mkdir()
+    except (FileExistsError, NotADirectoryError) as exc:
+        raise refusal(
+            f"cannot write into {destination.parent}: a file is where a directory on that "
+            f"path belongs. Move it aside, or choose another path"
+        ) from exc
     return staging
 
 
@@ -302,7 +310,8 @@ class BackupService:
             WorkspaceCorrupt: its database carries no VisionSet schema or cannot be
                 read, or ``blobs/`` or ``exports/`` holds a symbolic link.
             BackupDestinationRefused: ``destination`` holds something, is a file,
-                or lies inside the workspace.
+                has a file where a parent directory should be, or lies inside the
+                workspace.
             BackupVerificationFailed: a blob does not match its name, or the
                 database snapshot fails SQLite's quick check.
             WorkspaceBusy: another connection held the database too long to snapshot.
@@ -322,7 +331,8 @@ class BackupService:
         """The backup ``WorkspaceService.open`` takes into the workspace's own ``backups/``.
 
         Raises:
-            BackupDestinationRefused: ``destination`` already holds something.
+            BackupDestinationRefused: ``destination`` already holds something, or
+                ``backups/`` is a file.
             WorkspaceCorrupt: the database cannot be read, or ``blobs/`` or
                 ``exports/`` holds a symbolic link.
             BackupVerificationFailed: the database snapshot fails SQLite's quick check.
@@ -362,7 +372,8 @@ class BackupService:
 
         Raises:
             RestoreDestinationRefused: ``destination`` holds something, is a file,
-                or lies inside the backup.
+                has a file where a parent directory should be, or lies inside the
+                backup.
             BackupVerificationFailed: the backup is not a backup, or does not match
                 its manifest.
             WorkspaceFormatTooNew: the backup was taken by a later VisionSet.
@@ -397,7 +408,7 @@ class BackupService:
                 f"{manifest.format_version}; nothing was restored"
             )
 
-        staging = _staging_for(target, _TO_RESTORE)
+        staging = _staging_for(target, _TO_RESTORE, RestoreDestinationRefused)
         try:
             for entry in manifest.files:
                 copied = _copy(source / entry.path, staging / entry.path, entry.path, _TO_RESTORE)
@@ -440,7 +451,7 @@ class BackupService:
                 f"{root / DB_FILENAME} carries no VisionSet schema; there is nothing to back up"
             )
         _refuse_links(root)
-        staging = _staging_for(destination, writes)
+        staging = _staging_for(destination, writes, BackupDestinationRefused)
         try:
             entries = self._fill(root, staging, link_blobs=link_blobs, writes=writes)
             checked = self._archive.integrity(staging / DB_FILENAME, quick=True)

@@ -25,11 +25,35 @@ nothing was being distributed. This is the first version that is.
   appear only with `--allow-destructive` (or `VISIONSET_MCP_ALLOW_DESTRUCTIVE=1` for the module form), and that
   `mcp/` or `visionset/` packages planted in the working directory are not imported (#1308). Part of #1318.
 
+- **0.0.1b1 and 0.0.1b2 workspaces are converted when they are opened.** Such a file is recognized by its
+  tables, not by its stamp, which this chain also uses: a `format_version` 12 file with neither
+  `asset.ingested_at` nor the `job`, `inference_connection` and `schema_draft` tables. One that fails SQLite's
+  quick check or a foreign key is refused with `WORKSPACE_CORRUPT` before anything is converted. Every table and
+  column those builds wrote is carried as it is; four nullable columns they never had are added, and the rest of
+  the chain runs as for any older workspace. Row counts, ids and blob names are checked afterwards, along with
+  foreign keys and the quick check, all in the migration's one transaction. A file whose tables differ from
+  what those builds wrote is refused with `WORKSPACE_SCHEMA_MISMATCH`, naming the difference, and is never
+  partly converted.
+- **A workspace that cannot be upgraded is refused before its pre-migration backup.** `open` first copies the
+  database, under a read lock and the store's busy timeout, into a temporary directory outside the workspace
+  and runs the migration on the copy, so a refused open writes no `backups/` directory, however often it is
+  retried. A temporary directory without room for the copy is refused with `WORKSPACE_DISK_FULL`. A fresh or
+  current workspace is not copied.
+
 ### Fixed
 
 - **Navigation links in the browser app now carry the `/app` base.** The project tabs, the Settings sections and the
   links to Models, a project's images and the Projects list were spelled without it, so opening one in a new tab, or
   copying its address, reached the REST API instead of the app.
+- **Opening a 0.0.1b1 or 0.0.1b2 workspace upgrades it instead of failing with an internal error.** Their
+  `format_version` 12 belongs to the schema numbering 0.0.1b3 replaced, so migration 13 found no
+  `inference_connection` table and a raw SQLAlchemy error escaped. See Added for the conversion. A migration
+  that finds a table or declared column missing in any other file now raises `WORKSPACE_SCHEMA_MISMATCH`, naming
+  the migration and what is missing, and leaves the file unmigrated; any other migration failure is reported as
+  what it is.
+- **A pre-migration backup blocked by a file named `backups` is refused with a reason.** It raised a raw
+  `FileExistsError`; it now raises `BACKUP_DESTINATION_REFUSED`, and the workspace stays unmigrated. A backup or
+  restore whose destination has a file where a parent directory belongs is refused the same way.
 
 ## [0.0.1b5] — 2026-11-29
 
