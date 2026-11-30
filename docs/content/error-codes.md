@@ -154,4 +154,4 @@ and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md
 | `WORKSPACE_FORMAT_TOO_NEW` | 500 | The stored ``format_version`` is newer than this VisionSet understands. |  |  |
 | `WORKSPACE_NOT_EMPTY` | 409 | ``init`` refused to create a workspace over existing content. |  |  |
 | `WORKSPACE_NOT_WRITABLE` | 500 | The operating system refused a write into the workspace. |  |  |
-| `WORKSPACE_SCHEMA_MISMATCH` | 500 | The stamped generation is one this build knows, and the schema is not. |  |  |
+| `WORKSPACE_SCHEMA_MISMATCH` | 500 | The workspace's schema is not the one its stamped generation names. |  |  |

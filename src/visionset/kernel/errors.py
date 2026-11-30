@@ -82,7 +82,7 @@ class WorkspaceCorrupt(VisionSetError):
     A metadata store that is not a readable database, that carries no VisionSet
     schema, or that does not hold exactly one workspace row — and also the
     environmental failures that leave nothing to work with: a file that cannot
-    be opened, a disk I/O error, a full disk. Distinct from ``NotAWorkspace``
+    be opened, a disk I/O error. Distinct from ``NotAWorkspace``
     (nothing there), from ``WorkspaceFormatTooNew`` (readable, merely newer than
     this build), and from ``WorkspaceBusy`` (fine, just held by someone else).
 
@@ -138,7 +138,7 @@ class WorkspaceFormatTooNew(VisionSetError):
 
 
 class WorkspaceSchemaMismatch(VisionSetError):
-    """The stamped generation is one this build knows, and the schema is not.
+    """The workspace's schema is not the one its stamped generation names.
 
     ``format_version`` says which generation a file holds, and the whole of that
     claim rests on every schema change arriving with a version to go with it.
