@@ -1,5 +1,7 @@
 # An import is a labeled batch
 
+Status: **accepted** ([#411](https://github.com/Robomous/VisionSet/issues/411)). Implemented and in force.
+
 An imported dataset enters a project through the same lifecycle as any other work: its labels
 exist before the batch is approved, and the batch is approved, not bypassed. There is no
 import-only path into the trunk.

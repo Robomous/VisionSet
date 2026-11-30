@@ -14,8 +14,8 @@ directories of still images or point-cloud scans. See [Ingest](ingest.md).
 | --- | --- | --- | --- | --- |
 | Create a workspace | - | - | `init` | - |
 | Create a project | yes | yes | `project create` | `create_project` |
-| Edit a project description | - | `PATCH /projects/{id}` | `project update … --description` | `update_project` |
-| Read workspace settings | - | `GET /settings` | `settings` | `get_workspace_settings` |
+| Edit a project description | yes | `PATCH /projects/{id}` | `project update … --description` | `update_project` |
+| Read workspace settings | yes, read-only: Settings shows integrations and the job executor | `GET /settings` | `settings` | `get_workspace_settings` |
 | Define a schema | yes | yes | `schema apply`, `schema draft ...` | `create_schema_version`, `*_schema_draft` |
 | Add still images | upload | multipart upload, then an ingest job | `ingest DIR` (a directory on this machine) | `ingest` (same) |
 | Add point-cloud scans | upload, with a frame chosen on the screen | multipart upload with a `frame`, then an ingest job | `ingest DIR --point-clouds FRAME` | `ingest` with `frame` |
@@ -46,12 +46,12 @@ directories of still images or point-cloud scans. See [Ingest](ingest.md).
 surface, and a dash means the step does not exist on that surface. The CLI and MCP columns name the command or tool. [cli.md](cli.md) and
 [mcp-tools.md](mcp-tools.md) are the complete listings.
 
-## Scope for 0.0.1: intended limits
+## Intended limits
 
 The [support matrix](support-matrix.md#surfaces) names the asymmetries a release is judged on.
 [Backwards compatibility](compatibility.md) says what each surface promises across releases.
 
-Use the following routes when an operation is available through a different surface.
+Use the following routes when an operation is available through a different surface. Other limits are in [limitations](limitations.md).
 
 | Gap | Why it is a limit | What to do instead |
 | --- | --- | --- |
@@ -82,6 +82,8 @@ visionset batch approve "$BATCH" --jobs-of 100 --start
 # label in the app, or pre-label with a model: visionset batch pre-label "$BATCH" CONNECTION
 visionset batch complete "$BATCH" --promote
 visionset release publish --tag v1.0 --project road-signs --split 0.7,0.15,0.15
+visionset export --project road-signs --release v1.0 --target yolo11 --check
+# if the reported losses are acceptable:
 visionset export --project road-signs --release v1.0 --target yolo11 --allow-lossy --out ./out
 ```
 

@@ -78,6 +78,18 @@ nothing was being distributed. This is the first version that is.
 
 ### Changed
 
+- **The documentation states what 1.0 covers and what it does not, and several stale claims are corrected.** A new
+  [`limitations.md`](docs/content/limitations.md) page lists the limits that cut across the support matrix and the only
+  possible future work (ROS 2 and MCAP, synchronized multisensor data, LeRobot, RLDS and VLA formats, dataset embeddings, advanced
+  3D segmentation), and the README ends with a "VisionSet 1.0 scope and limitations" section that separates proposed
+  stable capabilities, limited ones and future work. The README no longer counts MCP tools, and its repository map and
+  format list now include `tracking/`, the `kitti` exporter and the import-only `nuscenes`; the Annotate row says the
+  browser cannot draw masks or place keypoints. `surfaces.md` drops its "0.0.1" heading and lists the browser's
+  project-description edit and read-only settings. `releases.md` no longer says pose and oriented boxes cannot be
+  produced. `inference.md` says a declared model family is not a verified model, and its example starts `visionset
+  server` instead of a command that does not exist. Every architecture decision now carries a status line, and the
+  tracking decision is `accepted`. The frontend architecture pages no longer cite primitive sources and a canonical
+  gate that moved to `@robomous/ui-core`. Part of #1325.
 - **Publishing a release is refused while an open batch holds unreviewed work.** A batch of the project that is not
   `completed` and has saved work (an edit, confirmation, skip, deletion, track edit or model proposal) on an asset the
   dataset holds now makes `publish` fail with 409 `RELEASE_HAS_UNREVIEWED_WORK`, listing the batches (at most 20, with

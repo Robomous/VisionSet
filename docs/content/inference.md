@@ -441,6 +441,14 @@ through an entry-point group, so one somebody `pip`-installed serves families th
 has never heard of. What this distribution ships serves the SAM (SlimSAM), SAM 2 and SAM 3 families for
 `point_suggest` and the Grounding DINO families for `text_detect`.
 
+**A declared family is not a verified model.** A family name says which adapter reads a model's
+config and which prompts it may be asked. It does not say that a particular checkpoint produces
+good labels, or that any checkpoint of these families has been run end to end in CI: the inference suites drive the
+adapters with stand-in models and with tensors the library builds itself, download no weights and
+run no real forward pass, and `facebook/sam3` additionally needs access you request from its
+publisher. See [Platforms and runtimes](support-matrix.md#platforms-and-runtimes) for the devices
+that are verified.
+
 **Read from the model, never from its name.** The value comes from the `model_type` the
 downloaded config declares - the same fact that decides which adapter runs it, so a model that
 runs and a model that declares are the same list. Matching on a model id would answer confidently
@@ -564,7 +572,7 @@ started in.
 
 ```bash
 export ACME_TOKEN=…            # the secret, in the shell that starts the server
-visionset ui
+visionset server               # keep it running; use another terminal for the next command
 visionset inference create remote --type http --model acme/detector --revision v3 \
     --endpoint https://models.example/predict --credential-env ACME_TOKEN
 ```

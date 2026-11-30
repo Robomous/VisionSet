@@ -1,5 +1,7 @@
 # The inference worker is persistent
 
+Status: **accepted** ([#871](https://github.com/Robomous/VisionSet/issues/871)). Implemented and in force.
+
 [`@visionset/browser-inference`](../frontend/browser-inference.md) creates **one** worker per
 runtime handle and keeps it from `createInferenceRuntime()` until `dispose()`. Every loaded graph
 lives in that worker for the whole of that span. This is the opposite of the choice

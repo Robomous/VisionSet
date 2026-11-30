@@ -2,7 +2,7 @@
 
 The proposed release acceptance matrix: what each kind of labeling task supports today, on which
 surface and platform, and what each claim rests on. It is the page a release candidate is judged
-against.
+against. [Limitations and possible future work](limitations.md) collects the limits that cut across rows.
 
 | | |
 | --- | --- |
@@ -169,7 +169,7 @@ every row.
 | Chromium | Stable | The only browser CI drives: the app, cycle, media and browser-inference suites run in Chromium |
 | Firefox and Safari | Unverified | No CI suite drives either. Video import needs WebCodecs, `OffscreenCanvas` and module workers, and refuses a browser without them ([ingest](ingest.md#in-the-browser)) |
 | WebCodecs video import | Stable | `frontend/media/browser/inspect.spec.ts` and `frontend/app/cycle/video-import.spec.ts`, in Chromium; the codecs available depend on the browser and platform |
-| Local inference on `cpu` | Stable | The `inference-smoke` job runs torch on cpu |
+| Local inference on `cpu` | Stable | The `inference-smoke` job runs torch on cpu, with stand-in models and no real forward pass |
 | Local inference on `cuda` | Unverified | The runner has no GPU. Device choice and CPU fallback are tested against a stub: `tests/inference/test_device.py` |
 | Local inference on `mps` | Unverified | No macOS runner and no GPU. Device choice and CPU fallback are tested against a stub: `tests/inference/test_device.py` |
 | `local-inference` extra | Stable | `pyproject.toml`; the `inference-smoke` job |
@@ -181,13 +181,13 @@ every row.
 Outside the mandatory 1.0.0 scope, as set by epic #1310:
 
 - ROS 2 and MCAP
-- synchronized multimodal robotics data
+- synchronized multisensor data
 - VLA, LeRobot and RLDS formats
 - new foundation models
 - embeddings
 - advanced 3D segmentation
 
-They do not appear as Approved future work until a maintainer says so.
+They do not appear as Approved future work until a maintainer says so. [Limitations](limitations.md) names five of them as possible future work; new foundation models are out of the mandatory scope and are not named there.
 
 ### Awaiting a maintainer decision
 

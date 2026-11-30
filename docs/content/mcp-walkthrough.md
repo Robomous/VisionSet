@@ -246,7 +246,8 @@ turns this call into a successful one; the remedy is a different tag. Where a fl
 
 On **2026-07-29**, for [#36](https://github.com/Robomous/VisionSet/issues/36), a headless Claude
 Code agent was pointed at `visionset mcp` twelve times: three scenarios, two models (**Opus 5** and
-**Sonnet 5**), two trials each. The agent had the thirty-three tools and nothing else - no
+**Sonnet 5**), two trials each. The agent had the thirty-three tools of that date, a set that has grown since
+([the generated reference](mcp-tools.md) is current), and nothing else - no
 repository on its path, no `CLAUDE.md`, no other MCP server, and no file or shell tools with which
 to read the source or open the database. Anything it knew about this surface, it read in the tool
 listing. The prompts were written the way somebody would actually ask, and named no tool and no
@@ -388,7 +389,7 @@ Three things were deliberately **not** changed:
   suggesting a destructive remedy for a refusal whose whole point is refusing to destroy is the
   wrong thing to put in front of a model.
 - **The thirty-three tools stayed thirty-three.** Nothing was missed and nothing was confused for
-  something else, and the twenty that folded stayed folded. Eight tools have been added in the
+  something else, and the twenty that folded stayed folded. Tools have been added in the
   time since, each because a surface grew a capability an agent had no way to reach; the count
   the runs measured is thirty-three because that is what the runs saw.
 

@@ -1,5 +1,7 @@
 # The image embedding stays in the worker
 
+Status: **accepted** ([#872](https://github.com/Robomous/VisionSet/issues/872)). Implemented and in force.
+
 The tensor EfficientSAM-Ti's encoder produces for a prepared image lives in
 `@visionset/browser-inference`'s worker and nowhere else. It is never returned to the caller,
 never accepted from one, and the worker never holds more than one at a time.

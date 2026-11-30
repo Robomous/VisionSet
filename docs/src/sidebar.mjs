@@ -30,6 +30,7 @@ export const sidebar = [
       { slug: "tutorial" },
       { slug: "examples" },
       { slug: "support-matrix" },
+      { slug: "limitations" },
     ],
   },
   {

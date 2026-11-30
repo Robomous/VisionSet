@@ -482,7 +482,7 @@ A backup is a directory, and nothing but files:
 
 SDK callers use `WorkspaceService.backups()`, a `BackupService` composed with the default database adapter. There is no REST route: a backup reads and writes directories
 on the machine that holds the workspace, which is a host-level operation (see
-[surfaces.md](surfaces.md#scope-for-001-intended-limits)).
+[surfaces.md](surfaces.md#intended-limits)).
 
 **Backup.** Safe while a server is running: the database is copied with SQLite's online backup
 API on a connection that takes SQLite's locks, so the snapshot is consistent and includes what

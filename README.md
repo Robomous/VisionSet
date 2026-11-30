@@ -41,7 +41,7 @@ release. See the [interface comparison](docs/content/surfaces.md) for the full l
 | --- | --- |
 | **Ingest** | Add folders of images or PCD and PLY scans. Import video frames in the browser. VisionSet stores identical media bytes once. |
 | **Import labels** | Bring in an existing dataset through the CLI or MCP. The import creates an approved batch with provenance so you can review it before promotion. See [supported formats](docs/content/import.md#formats). |
-| **Annotate** | Draw labels on images and point clouds. The browser editor provides keyboard shortcuts and undo and redo. See [supported geometries](docs/content/annotations.md). |
+| **Annotate** | Draw boxes, oriented boxes, polygons, polylines and class tags on images and video frames, and 3D cuboids and paths on point-cloud scans, with keyboard shortcuts and undo and redo. The browser cannot draw masks or place keypoints; those labels come from an import, REST, MCP or the SDK. See [supported geometries](docs/content/annotations.md). |
 | **Version** | Each label records the schema version it was validated against. Publishing a release freezes the dataset in an immutable manifest. |
 | **Split** | A seeded recipe keeps identical assets in the same split. Assets with the same imported group label can also be kept together. See [releases](docs/content/releases.md). |
 | **Export** | Pick a [training target](docs/content/releases.md#export-targets) or format. The compatibility report shows which annotations or assets it would drop before writing files. |
@@ -49,7 +49,7 @@ release. See the [interface comparison](docs/content/surfaces.md) for the full l
 | **Auto-label** | Configure a model for [interactive suggestions or batch pre-labeling](docs/content/inference.md). Accepted suggestions record model provenance. |
 | **Automate** | Use the Python SDK, REST API, CLI, or MCP server to manage the workflow. |
 
-The [proposed release acceptance matrix](docs/content/support-matrix.md) rates each labeling task, surface, and platform and names the evidence behind each rating. It awaits maintainer scope decisions.
+The [proposed release acceptance matrix](docs/content/support-matrix.md) rates each labeling task, surface, and platform and names the evidence behind each rating. It awaits maintainer scope decisions. [Limitations](docs/content/limitations.md) lists what is not supported.
 
 ## Quickstart
 
@@ -123,15 +123,18 @@ src/visionset/          Single Python distribution (one wheel, one import namesp
   wire/                 The JSON shapes the CLI and MCP publish (gated against the REST models)
   server/               FastAPI — exposes the SDK via REST; openapi.json is a committed contract
   cli/                  Typer CLI (`visionset` console script)
-  mcp/                  MCP server (stdio) — 66 agent tools over the same SDK, four more on request
-  formats/              Exporter plugins: ultralytics, yolov5-yaml, darknet, yolo-obb, dota, coco,
-                        coco-panoptic, segmentation-png, voc, labelme, createml, open-images,
-                        tfrecord, classification, classification-dir, the five lane formats, mot,
-                        cvat-images and cvat-video;
-                        importer plugins for most of them, plus the kitti and nuscenes scan importers
-                        (entry-point group `visionset.formats`)
+  mcp/                  MCP server (stdio) — agent tools over the same SDK; the four destructive
+                        tools only under `--allow-destructive` (see the generated tool reference)
+  formats/              Format plugins (entry-point group `visionset.formats`): ultralytics, yolov5-yaml,
+                        darknet, yolo-obb, dota, coco, coco-panoptic, segmentation-png, voc, labelme,
+                        createml, open-images, tfrecord, classification, classification-dir, the lane
+                        formats (tusimple, culane, curvelanes, bdd100k-lane, openlane-2d), mot,
+                        cvat-images, cvat-video and kitti. All write; all read except tusimple, culane,
+                        curvelanes and bdd100k-lane. nuscenes is import-only.
+                        `visionset format matrix` lists each direction and its evidence
   preprocessing/        Pre-processing drivers: Pillow resize and augmentation behind the
                         `PreprocessingDriver` port (entry-point group `visionset.preprocessing`)
+  tracking/             Optional MLflow experiment tracking (the `mlflow` extra)
   jobs/                 Handlers for work that outlives a request: ingest, export, weights
   inference/            Where a model connection becomes a running model (optional runtime)
   _static/              Compiled UI bundle lands here at build time (ships in the wheel)
@@ -257,3 +260,38 @@ Apache-2.0 — copyright Robomous Inc. See [LICENSE](LICENSE).
 
 The wheel ships a compiled browser bundle, so it redistributes its dependencies too;
 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) records the notices that owes.
+
+## VisionSet 1.0 scope and limitations
+
+The 1.0 target is local-first, SDK-first computer-vision dataset engineering: ingest and
+annotation or review, through curated, versioned releases, to export for external consumers. This
+section describes that target. The package published today is a prerelease, and the docs in this
+repository follow `main`, so a feature described here may not be in the published package. The
+statuses below are the maintainer proposals in the [support matrix](docs/content/support-matrix.md),
+which names the evidence behind each one and is the authoritative list.
+
+**Proposed as stable:** bounding-box detection, instance segmentation with polygons, keypoints and
+pose, classification, and video tracking, each with an export that an independent reader loads in
+CI. On the platform side: Linux, Chromium, browser video import with WebCodecs, and local
+inference on CPU (with stand-in models; see below). See the [tutorial](docs/content/tutorial.md) and
+[releases](docs/content/releases.md) for the workflow.
+
+**Conditional (limited), unverified or unsupported:**
+
+- Oriented boxes, semantic and panoptic segmentation, 2D lanes, 3D cuboids on point-cloud scans,
+  3D paths and calibrated-image 3D cuboids are proposed as Conditional: they work, but the path is
+  incomplete or no independent reader has checked the output. Depth is not implemented.
+- The browser cannot draw masks or place keypoints, and the surfaces differ on purpose; see
+  [surfaces](docs/content/surfaces.md#intended-limits).
+- `nuscenes` is import-only, and fidelity to real KITTI and nuScenes data is not claimed.
+- A declared model family is not a verified model. Local inference runs in CI only on CPU, with
+  stand-in models and no real forward pass; `cuda` and `mps` are unverified. Browser inference runs
+  one model.
+- macOS, Windows, Firefox and Safari are unverified.
+- VisionSet prepares data for training. It does not train models or control robots.
+
+**Possible future work**, not supported today and not committed to any release: ROS 2 and MCAP,
+synchronized multisensor data, LeRobot, RLDS and VLA formats, dataset embeddings for similarity
+search and curation, and advanced 3D segmentation.
+
+Read the [limitations](docs/content/limitations.md) for the full list.

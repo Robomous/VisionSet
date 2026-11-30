@@ -1,5 +1,7 @@
 # Where a model runs is not where it came from
 
+Status: **accepted** ([#870](https://github.com/Robomous/VisionSet/issues/870)). Implemented and in force.
+
 `ModelOrigin` says where a model came from. It says nothing about where it executes, and no
 surface may treat it as though it did.
 

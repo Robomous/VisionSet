@@ -1,5 +1,7 @@
 # Three-dimensional labels are calibrated image labels
 
+Status: **accepted** ([#1033](https://github.com/Robomous/VisionSet/issues/1033)). The rules below are in force; the format work the page names is only partly implemented (no OpenLane 3D format exists, and `nuscenes` is import-only).
+
 `GeometryType` reserved `cuboid_3d` and `polyline_3d` while `Asset.modality` admitted only
 `image`. This page fixes what those reservations mean, so the first implementation does not
 settle it by accident; `point_cloud` has since joined `image` as a modality, under the rules below.
