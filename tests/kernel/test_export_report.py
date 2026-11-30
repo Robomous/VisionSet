@@ -350,3 +350,22 @@ def test_a_legacy_report_or_one_without_a_recipe_has_nothing_to_replay() -> None
 
     assert legacy.outcome is bare.outcome is ReplayOutcome.UNRECORDED
     assert legacy.plans_checked == 0
+
+
+@pytest.mark.parametrize("version", [None, 2])
+@pytest.mark.parametrize(
+    ("compatible", "lossy", "expected"),
+    [(True, False, False), (True, True, True), (False, False, True), (False, True, True)],
+)
+def test_a_report_written_before_consent_required_derives_it(
+    version: int | None, compatible: bool, lossy: bool, expected: bool
+) -> None:
+    document = json.loads(LEGACY)
+    document["compatible"] = compatible
+    document["format_is_lossy"] = lossy
+    if version is not None:
+        document["report_version"] = version
+
+    report = read_export_report(json.dumps(document))
+
+    assert report.compatibility.consent_required is expected

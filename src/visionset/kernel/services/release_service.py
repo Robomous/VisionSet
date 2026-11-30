@@ -1310,7 +1310,7 @@ def _require_consent(
     allow_lossy: bool,
     cropping: _Cropping | None = None,
 ) -> None:
-    if (exporter.lossy or not compatibility.compatible) and not allow_lossy:
+    if compatibility.consent_required and not allow_lossy:
         subject = f"format {exporter.format_name!r}"
         if cropping is not None and cropping.strategy is not None:
             subject = f"{subject} after a {cropping.strategy} resize"
@@ -2259,6 +2259,7 @@ def _compatibility(
     dropped = counts[ClassExportStatus.DROPPED] + sum(row.annotations for row in dropped_modalities)
     touched[ClassExportStatus.DROPPED] |= {asset.asset_id for asset in unopenable}
     degraded = counts[ClassExportStatus.DEGRADED]
+    compatible = dropped == 0 and degraded == 0 and not dropped_modalities and not untagged_assets
     return ExportCompatibility(
         release_id=release.id,
         format_name=exporter.format_name,
@@ -2266,10 +2267,9 @@ def _compatibility(
         # Degraded counts against `compatible` exactly as dropped does: a polygon
         # arriving as a box has lost its shape, and the caller is asked before
         # that happens rather than told after.
-        compatible=(
-            dropped == 0 and degraded == 0 and not dropped_modalities and not untagged_assets
-        ),
+        compatible=compatible,
         format_is_lossy=exporter.lossy,
+        consent_required=exporter.lossy or not compatible,
         excluded_annotations=dropped,
         excluded_assets=len(touched[ClassExportStatus.DROPPED]),
         degraded_annotations=degraded,

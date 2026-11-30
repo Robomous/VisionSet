@@ -536,6 +536,7 @@ def test_check_json_is_the_report_the_other_two_surfaces_publish(
     # spelling a twentieth one of its own.
     assert document["format"] == "boxes-only"
     assert document["compatible"] is False
+    assert document["consent_required"] is True
     assert document["excluded_annotations"] == 6
     # "gone" and "coarser" stay apart, because they are different decisions.
     assert document["degraded_annotations"] == 0

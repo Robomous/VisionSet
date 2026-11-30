@@ -330,6 +330,7 @@ def test_the_kernel_detail_is_what_the_wire_models_render() -> None:
         target="ultralytics",
         compatible=False,
         format_is_lossy=True,
+        consent_required=True,
         excluded_annotations=4,
         excluded_assets=2,
         degraded_annotations=1,

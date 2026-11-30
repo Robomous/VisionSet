@@ -199,10 +199,12 @@ def check_export(
 
     Each class gets a `status`: `supported`, `dropped` (absent from the output,
     counted by `excluded_annotations`) or `degraded` (written reduced, e.g. a polygon
-    as its bounding box, counted by `degraded_annotations`). `compatible` true means
-    nothing is lost and `export_release` needs no `allow_lossy`. `recipe` also checks
-    what the export would refuse for that pre-processing recipe, and counts the labels
-    a `fill` or `center_crop` resize would cut down or away.
+    as its bounding box, counted by `degraded_annotations`). `compatible` is the release
+    verdict: true means nothing in this release is dropped or reduced. `consent_required`
+    is what `export_release` needs `allow_lossy` for: true when `compatible` is false
+    or the format declares itself lossy (`format_is_lossy`), even over a clean table.
+    `recipe` also checks what the export would refuse for that pre-processing recipe,
+    and counts the labels a `fill` or `center_crop` resize would cut down or away.
 
     Details: visionset://export
     """

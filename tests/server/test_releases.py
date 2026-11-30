@@ -608,6 +608,21 @@ def test_a_lossy_format_is_refused_until_the_caller_consents(
     assert response.json()["code"] == "LOSSY_EXPORT_NOT_CONSENTED"
 
 
+def test_the_pre_flight_says_consent_is_required_for_a_declared_lossy_format(
+    client: TestClient, release: str
+) -> None:
+    with_exporters(client.app, LossyExporter())
+
+    body = client.get(
+        f"/releases/{release}/export-compatibility", params={"format": "lossy"}
+    ).json()
+
+    assert body["format_is_lossy"] is True
+    assert body["consent_required"] is True
+    refused = client.post(f"/releases/{release}/export", params={"format": "lossy"})
+    assert refused.json()["code"] == "LOSSY_EXPORT_NOT_CONSENTED"
+
+
 def test_the_lossy_retry_is_the_identical_request_plus_one_parameter(
     client: TestClient, release: str
 ) -> None:
@@ -704,6 +719,7 @@ def test_the_pre_flight_says_a_release_is_carried_whole(client: TestClient, rele
     assert (body["excluded_annotations"], body["excluded_assets"]) == (0, 0)
     assert body["format"] == "boxes-only"
     assert body["format_is_lossy"] is False
+    assert body["consent_required"] is False
     # Both declared classes appear, sorted, including the polygon one this flow's
     # schema declares and nobody labeled with — a class with zero annotations
     # excludes nothing, however unsupported its geometry, which is why the

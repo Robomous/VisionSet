@@ -437,7 +437,7 @@ class SkillWorkflowTest(unittest.TestCase):
             dest = out / name
             report = state[name]
             values = {"project": project, "tag": release, "format": name, "dest": str(dest)}
-            if report["compatible"] and not report["format_is_lossy"]:
+            if not report["consent_required"]:
                 self.use("export_release", ("allow_lossy",), **values)
                 return
             # Without the person's consent what `check_export` showed is refused, nothing is

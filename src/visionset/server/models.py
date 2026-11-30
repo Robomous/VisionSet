@@ -3386,6 +3386,8 @@ class ExportCompatibilityOut(BaseModel):
     target: str | None = None
     compatible: bool
     format_is_lossy: bool
+    # What export_release needs allow_lossy for; `compatible` is only the release verdict.
+    consent_required: bool
     # Dropped only; degraded annotations are counted separately below.
     excluded_annotations: int
     excluded_assets: int
@@ -3406,6 +3408,7 @@ class ExportCompatibilityOut(BaseModel):
             target=compatibility.target,
             compatible=compatibility.compatible,
             format_is_lossy=compatibility.format_is_lossy,
+            consent_required=compatibility.consent_required,
             excluded_annotations=compatibility.excluded_annotations,
             excluded_assets=compatibility.excluded_assets,
             degraded_annotations=compatibility.degraded_annotations,

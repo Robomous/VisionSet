@@ -777,6 +777,11 @@ nothing was being distributed. This is the first version that is.
 
 ### Fixed
 
+- **`check_export` says when `export_release` will ask for consent.** A format that declares itself lossy answered
+  `compatible: true` over a release it carries whole, and `export_release` then refused with
+  `LOSSY_EXPORT_NOT_CONSENTED`. The report now carries `consent_required` (`format_is_lossy or not compatible`),
+  the one field the export's gate reads, on the SDK, REST, CLI and MCP. `compatible` keeps meaning the release
+  verdict and `format_is_lossy` stays; a test holds the check to the gate for every installed format.
 - **`visionset mcp` no longer imports from the working directory.** Its child ran as `python -m`, which puts the
   current directory first on the import path, so a project containing `mcp/` or `visionset/` ran its own code in the
   server. The child now runs with `-P`.

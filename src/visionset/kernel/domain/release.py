@@ -1142,6 +1142,11 @@ class ExportCompatibility(BaseModel):
     #: The format's own blanket declaration, carried so a reader of the report
     #: alone can tell "this release is clean" from "this format loses nothing".
     format_is_lossy: bool
+    #: ``export_release`` refuses this export unless ``allow_lossy`` is passed:
+    #: the format declares itself lossy, or this release is not ``compatible``.
+    #: The one rule behind both ``check`` and the gate, so they cannot disagree;
+    #: ``compatible`` stays the release verdict and never absorbs the declaration.
+    consent_required: bool
     #: Annotations that will be **absent** from the output.
     #:
     #: Dropped only. Counting degraded annotations here too would make it the
@@ -1164,6 +1169,21 @@ class ExportCompatibility(BaseModel):
     #: writes. Counted here for being absent; one also carrying a dropped label
     #: is counted in ``excluded_assets`` and ``classes`` for that label as usual.
     untagged_assets: int = Field(default=0, ge=0)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _derive_consent(cls, data: object) -> object:
+        if (
+            isinstance(data, dict)
+            and "consent_required" not in data
+            and "compatible" in data
+            and "format_is_lossy" in data
+        ):
+            return {
+                **data,
+                "consent_required": bool(data["format_is_lossy"]) or not data["compatible"],
+            }
+        return data
 
     @field_validator("classes")
     @classmethod

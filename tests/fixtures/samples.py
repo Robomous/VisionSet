@@ -443,6 +443,7 @@ EXPORT_COMPATIBILITY = ExportCompatibility(
     format_name="dummy",
     compatible=False,
     format_is_lossy=True,
+    consent_required=True,
     excluded_annotations=3,
     excluded_assets=1,
     degraded_annotations=4,

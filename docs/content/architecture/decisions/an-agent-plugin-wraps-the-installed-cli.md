@@ -544,8 +544,8 @@ Known limits.
 - The one-word near-miss rule catches a misspelling within two edits of a tool name; a word
   further away that happens to be a schema word passes.
 - Links point at `main`, so an older installed plugin reads the current docs.
-- Writing them found two things the skills now state: `check_export` answers `compatible` true
-  for a format that declares itself lossy, which `export_release` still refuses without
-  `allow_lossy`; and a `--prepare` run in a terminal builds where a client looks only when both
+- Writing them found two things the skills state: `check_export` answered `compatible` true
+  for a format that declares itself lossy, which `export_release` refuses without
+  `allow_lossy` (the report now carries `consent_required`, which the skills read); and a `--prepare` run in a terminal builds where a client looks only when both
   use the same data directory, because Claude Code gives the server its own
   `CLAUDE_PLUGIN_DATA` and the Codex declaration does not forward `XDG_DATA_HOME`.

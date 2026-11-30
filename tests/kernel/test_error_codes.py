@@ -85,6 +85,7 @@ def test_the_compatibility_report_uses_the_wire_spelling() -> None:
         format_name="yolo",
         compatible=False,
         format_is_lossy=True,
+        consent_required=True,
         excluded_annotations=4,
         excluded_assets=2,
         classes=(

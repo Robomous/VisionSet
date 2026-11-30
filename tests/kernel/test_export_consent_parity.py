@@ -1,0 +1,88 @@
+"""``check_export`` and ``export_release`` answer the consent question the same way.
+
+For every installed format, whether the check says consent is required is exactly
+whether the export, run without ``allow_lossy``, refuses - and a refusal writes nothing.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from uuid import UUID
+
+import pytest
+from tests.formats.test_report_agreement import DRAWING, Fixture, _box
+
+from visionset.formats.registry import exporters
+from visionset.kernel import LossyExportNotConsented
+from visionset.kernel.domain import Annotation
+
+BOXES_ONLY: dict[int, list[Annotation]] = {
+    0: [_box(x=8, y=6, width=20, height=22)],
+    1: [_box(x=2, y=2, width=10, height=10)],
+    2: [_box(x=1, y=1, width=8, height=8)],
+}
+
+RELEASES = {"mixed": DRAWING, "boxes-only": BOXES_ONLY}
+
+
+def _release(tmp_path: Path, drawing: dict[int, list[Annotation]]) -> tuple[Fixture, UUID]:
+    fixture = Fixture(tmp_path)
+    fixture.label(drawing)
+    return fixture, fixture.publish()
+
+
+@pytest.mark.parametrize("release_name", RELEASES)
+@pytest.mark.parametrize("format_name", sorted(exporters()))
+def test_the_check_and_the_gate_agree_for_every_format(
+    tmp_path: Path, format_name: str, release_name: str
+) -> None:
+    fixture, release_id = _release(tmp_path, RELEASES[release_name])
+    plugin = exporters()[format_name]
+    report = fixture.releases.check_export(release_id, plugin)
+    refused_dest = tmp_path / "refused"
+
+    try:
+        fixture.releases.export(release_id, plugin, refused_dest)
+    except LossyExportNotConsented as refusal:
+        refused = True
+        assert refusal.compatibility == report
+        assert not refused_dest.exists() or not any(refused_dest.iterdir())
+    else:
+        refused = False
+
+    assert report.consent_required is refused
+    assert report.consent_required == (plugin.lossy or not report.compatible)
+    if refused:
+        consented = tmp_path / "consented"
+        fixture.releases.export(release_id, plugin, consented, allow_lossy=True)
+        assert any(consented.iterdir())
+    fixture.close()
+
+
+def test_a_declared_lossy_format_over_a_clean_release_is_compatible_and_asks(
+    tmp_path: Path,
+) -> None:
+    fixture, release_id = _release(tmp_path, BOXES_ONLY)
+    report = fixture.releases.check_export(release_id, exporters()["cvat-images"])
+    fixture.close()
+
+    assert report.compatible
+    assert report.excluded_annotations == 0 and report.degraded_annotations == 0
+    assert report.format_is_lossy and report.consent_required
+
+
+def test_a_lossless_declared_format_that_drops_a_geometry_asks(tmp_path: Path) -> None:
+    fixture, release_id = _release(tmp_path, DRAWING)
+    report = fixture.releases.check_export(release_id, exporters()["coco"])
+    fixture.close()
+
+    assert not report.format_is_lossy
+    assert not report.compatible and report.consent_required
+
+
+def test_a_lossless_declared_format_over_a_clean_release_does_not_ask(tmp_path: Path) -> None:
+    fixture, release_id = _release(tmp_path, BOXES_ONLY)
+    report = fixture.releases.check_export(release_id, exporters()["coco"])
+    fixture.close()
+
+    assert report.compatible and not report.consent_required

@@ -3603,10 +3603,11 @@ export interface paths {
          *     blob is gone is 500 `WORKSPACE_CORRUPT`; neither is something the request
          *     can fix.
          *
-         *     `compatible` is the answer. It is not the same question as the format's
-         *     `lossy` flag, which `GET /formats` publishes: that is the format's blanket
-         *     statement about everything a capability list cannot see, while this is about
-         *     the labels *this* release actually holds. Export asks for `allow_lossy=true`
+         *     `compatible` is the release verdict. It is not the same question as the
+         *     format's `lossy` flag, which `GET /formats` publishes: that is the format's
+         *     blanket statement about everything a capability list cannot see, while this
+         *     is about the labels *this* release actually holds. `consent_required` is the
+         *     one answer to "will export refuse without `allow_lossy=true`": it is true
          *     when either says so.
          *
          *     A GET because it writes nothing and answers the same thing every time — a
@@ -5807,6 +5808,8 @@ export interface components {
             classes: components["schemas"]["ClassCompatibilityOut"][];
             /** Compatible */
             compatible: boolean;
+            /** Consent Required */
+            consent_required: boolean;
             /** Degraded Annotations */
             degraded_annotations: number;
             /** Degraded Assets */

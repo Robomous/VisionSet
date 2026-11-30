@@ -142,6 +142,7 @@ const LOSSY_REFUSAL = {
       target: "openlane-2d",
       compatible: false,
       format_is_lossy: true,
+      consent_required: true,
       excluded_annotations: DROPPED.reduce((sum, one) => sum + one.annotations, 0),
       excluded_assets: 3,
       degraded_annotations: 0,
