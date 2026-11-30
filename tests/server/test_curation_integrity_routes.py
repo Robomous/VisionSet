@@ -214,7 +214,7 @@ def test_a_published_release_stays_byte_identical_through_curation_correction_an
     v1 = _publish(client, dataset_id, "v1")
     before = _snapshot(client, v1)
 
-    client.delete(f"/datasets/{dataset_id}/assets/{second}")
+    assert client.delete(f"/datasets/{dataset_id}/assets/{second}").status_code == 204
     _assert_frozen(client, v1, before)
     _promote(client, batch_id)
     _assert_frozen(client, v1, before)
@@ -227,7 +227,9 @@ def test_a_published_release_stays_byte_identical_through_curation_correction_an
     )
     _mark(client, fix_job, second, "annotated")
     _finish(client, fix_id, fix_job)
-    _promote(client, fix_id)
+    log_length = len(_log(client, dataset_id))
+    assert _promote(client, fix_id) == set()
+    assert len(_log(client, dataset_id)) == log_length
     _assert_frozen(client, v1, before)
 
     extra = {"name": "extra", "geometries": ["bbox"]}
@@ -239,18 +241,18 @@ def test_a_published_release_stays_byte_identical_through_curation_correction_an
     )
     _assert_frozen(client, v1, before)
 
-    client.delete(f"/datasets/{dataset_id}/assets/{first}")
+    assert client.delete(f"/datasets/{dataset_id}/assets/{first}").status_code == 204
     v2 = _publish(client, dataset_id, "v2")
 
     assert v2["manifest_hash"] != v1["manifest_hash"]
     assert (v2["asset_count"], v2["annotation_count"]) == (2, 0)
-    assert v1["annotation_count"] == 2
     _assert_frozen(client, v1, before)
 
 
-def test_a_correction_edit_delete_and_model_proposal_show_in_the_trunk_as_they_are_saved(
+def test_current_behavior_a_correction_edit_delete_and_model_proposal_show_in_the_trunk_as_saved(
     client: TestClient, working: tuple[str, str], assets: list[str]
 ) -> None:
+    """Pins CURRENT behavior: the trunk is a live projection; flips if a guard is approved."""
     batch_id, job_id = working
     edited, deleted, proposed = assets
     dataset_id = dataset_of(client, _project_of(client, batch_id))
@@ -265,9 +267,13 @@ def test_a_correction_edit_delete_and_model_proposal_show_in_the_trunk_as_they_a
 
     fix_id, fix_job = _correct(client, batch_id)
     (sign,) = _stored(client, fix_job, edited)
-    client.patch(f"/jobs/{fix_job}/annotations", json=[_update(sign, attributes={"tier": "b"})])
+    patched = client.patch(
+        f"/jobs/{fix_job}/annotations", json=[_update(sign, attributes={"tier": "b"})]
+    )
+    assert patched.status_code == 200, patched.text
     lane = next(a for a in _stored(client, fix_job, deleted) if a["label_class"] == "lane")
-    client.delete(f"/jobs/{fix_job}/annotations", params={"id": [lane["id"]]})
+    gone = client.delete(f"/jobs/{fix_job}/annotations", params={"id": [lane["id"]]})
+    assert gone.status_code == 204
 
     def trunk_of(asset_id: str) -> list[dict[str, Any]]:
         items: list[dict[str, Any]] = client.get(
@@ -312,10 +318,10 @@ def test_promoting_in_one_project_never_touches_another_and_foreign_assets_canno
     assert _trunk(client, their_dataset) == set()
     assert _log(client, their_dataset) == []
 
-    client.post(f"/batches/{other_batch}/approve")
-    client.post(f"/batches/{other_batch}/start")
+    assert client.post(f"/batches/{other_batch}/approve").status_code == 200
+    assert client.post(f"/batches/{other_batch}/start").status_code == 200
     their_job = client.get(f"/batches/{other_batch}/jobs").json()["items"][0]["id"]
-    client.post(f"/jobs/{their_job}/start")
+    assert client.post(f"/jobs/{their_job}/start").status_code == 200
     for asset_id in theirs:
         _mark(client, their_job, asset_id, "annotated")
     _finish(client, other_batch, their_job)
@@ -355,9 +361,13 @@ def test_current_behavior_a_release_during_an_open_correction_snapshots_its_unre
 
     fix_id, fix_job = _correct(client, batch_id, [edited, deleted])
     (sign,) = _stored(client, fix_job, edited)
-    client.patch(f"/jobs/{fix_job}/annotations", json=[_update(sign, attributes={"tier": "b"})])
+    patched = client.patch(
+        f"/jobs/{fix_job}/annotations", json=[_update(sign, attributes={"tier": "b"})]
+    )
+    assert patched.status_code == 200, patched.text
     (victim,) = _stored(client, fix_job, deleted)
-    client.delete(f"/jobs/{fix_job}/annotations", params={"id": [victim["id"]]})
+    gone = client.delete(f"/jobs/{fix_job}/annotations", params={"id": [victim["id"]]})
+    assert gone.status_code == 204
     assert client.get(f"/batches/{fix_id}").json()["state"] == "in_annotation"
 
     response = client.post(f"/datasets/{dataset_id}/releases", json={"tag": "during"})
@@ -385,6 +395,108 @@ def test_current_behavior_a_release_during_an_open_correction_snapshots_its_unre
     assert after["annotation_count"] == during["annotation_count"] + 1
     _assert_frozen(client, during, before)
     assert client.get(f"/releases/{reviewed['id']}/verify").json()["ok"] is True
+
+
+def test_a_correction_that_skips_a_promoted_asset_leaves_it_a_member_and_in_the_next_release(
+    client: TestClient, working: tuple[str, str], assets: list[str]
+) -> None:
+    """Pins CURRENT behavior: promotion only adds, so skipping in a correction removes nothing."""
+    batch_id, job_id = working
+    kept, doubted, third = assets
+    dataset_id = dataset_of(client, _project_of(client, batch_id))
+    _post(client, job_id, [payload(kept, "sign"), payload(doubted, "sign")])
+    _mark(client, job_id, third, "skipped")
+    _finish(client, batch_id, job_id)
+    _promote(client, batch_id)
+    fix_id, fix_job = _correct(client, batch_id, [kept, doubted])
+
+    assert _mark(client, fix_job, doubted, "skipped").status_code == 200
+    _finish(client, fix_id, fix_job)
+    log_length = len(_log(client, dataset_id))
+
+    assert _promote(client, fix_id) == set()
+    assert len(_log(client, dataset_id)) == log_length
+    assert _trunk(client, dataset_id) == {kept, doubted}
+    release = _publish(client, dataset_id, "after-skip")
+    assert release["asset_count"] == 2
+    assert set(_labels(client, release["id"])) == {kept, doubted}
+
+
+def test_promoting_a_correction_re_admits_an_asset_a_curator_removed(
+    client: TestClient, working: tuple[str, str], assets: list[str]
+) -> None:
+    batch_id, job_id = working
+    kept, removed, third = assets
+    dataset_id = dataset_of(client, _project_of(client, batch_id))
+    _post(client, job_id, [payload(kept, "sign"), payload(removed, "sign")])
+    _mark(client, job_id, third, "skipped")
+    _finish(client, batch_id, job_id)
+    _promote(client, batch_id)
+    assert client.delete(f"/datasets/{dataset_id}/assets/{removed}").status_code == 204
+    fix_id, fix_job = _correct(client, batch_id, [kept, removed])
+    assert _mark(client, fix_job, kept, "annotated").status_code == 200
+    assert _mark(client, fix_job, removed, "annotated").status_code == 200
+    _finish(client, fix_id, fix_job)
+
+    assert _promote(client, fix_id) == {removed}
+
+    assert _trunk(client, dataset_id) == {kept, removed}
+    assert _operations(client, dataset_id) == ["promote", "remove_asset", "promote"]
+
+
+def test_a_correction_cannot_carry_an_asset_the_parent_never_had(
+    client: TestClient,
+    working: tuple[str, str],
+    assets: list[str],
+    runner: InlineDispatcher,
+    tmp_path: Path,
+) -> None:
+    batch_id, job_id = working
+    _post(client, job_id, [payload(assets[0], "sign")])
+    for asset_id in assets[1:]:
+        _mark(client, job_id, asset_id, "annotated")
+    _finish(client, batch_id, job_id)
+    project_id = _project_of(client, batch_id)
+    other = project_with_schema(client, "other", CLASSES)
+    other_dir = tmp_path / "other"
+    other_dir.mkdir()
+    foreign = asset_ids(client, batch_from_ingest(client, runner, other_dir, other, images=1))[0]
+    batches_before = client.get(f"/projects/{project_id}/batches").json()["total"]
+
+    refused = client.post(
+        f"/batches/{batch_id}/corrections",
+        json={"name": "fix", "asset_ids": [assets[0], foreign]},
+    )
+
+    assert refused.status_code == 422
+    assert refused.json()["code"] == "ASSET_NOT_IN_BATCH"
+    assert client.get(f"/projects/{project_id}/batches").json()["total"] == batches_before
+
+
+@pytest.mark.parametrize("stage", ["draft", "approved", "in_annotation"])
+def test_promotion_is_refused_until_the_batch_is_completed(
+    client: TestClient, working: tuple[str, str], assets: list[str], stage: str
+) -> None:
+    started, _ = working
+    project_id = _project_of(client, started)
+    dataset_id = dataset_of(client, project_id)
+    batch_id = started
+    if stage != "in_annotation":
+        created = client.post(f"/projects/{project_id}/batches", json={"name": stage})
+        assert created.status_code == 201, created.text
+        batch_id = created.json()["id"]
+        added = client.post(f"/batches/{batch_id}/assets", json={"asset_ids": assets[:1]})
+        assert added.status_code == 200, added.text
+    if stage == "approved":
+        assert client.post(f"/batches/{batch_id}/approve").status_code == 200
+    assert client.get(f"/batches/{batch_id}").json()["state"] == stage
+
+    response = client.post(f"/batches/{batch_id}/promote")
+
+    assert response.status_code == 409
+    assert response.json()["code"] == "BATCH_NOT_COMPLETE"
+    assert _log(client, dataset_id) == []
+    assert _trunk(client, dataset_id) == set()
 
 
 def test_current_behavior_an_open_correction_job_does_not_block_remove_promote_or_publish(

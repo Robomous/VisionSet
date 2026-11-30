@@ -78,6 +78,24 @@ Two consequences, both settled policy (audit G5) and both worked through in
   published `Release` is unaffected - its manifest is a frozen blob and its hash is the
   contract.
 
+### Which assets join: reviewed, not merely labeled
+
+| An asset in the batch | Joins the trunk | In a release and an export |
+| --- | --- | --- |
+| `annotated` with labels | yes | its labels |
+| `annotated` with no labels - a person reviewed it and drew nothing | yes | a member with an empty label list; exporters write it as a negative where the format has a way to say so |
+| `accepted` | yes | its labels |
+| `skipped` | no | absent |
+| `pre_labeled` - only a model's unreviewed labels | no; it also keeps the batch from completing | absent |
+| `unannotated` | no; it keeps the batch from completing | absent |
+
+The table describes promotion. An asset already in the trunk is not removed when a later
+correction marks it `skipped` or `pre_labeled`: it stays a member and is released.
+
+A label does not make an asset promotable, and the lack of one does not make it unpromotable:
+the progress state does. A format's negative-sample handling is its own; whether an empty
+asset is written, and how, is stated per format in [releases](releases.md#exporting).
+
 ### Order
 
 Membership lands in the **batch's** asset order - which is ingest order - not in the order the
@@ -102,6 +120,43 @@ At a terminal that gate is `visionset batch promote BATCH_ID`, which prints the 
 admitted - none, when there were none to admit, because promotion is a union and a second call is a
 no-op. The rest of curation is deliberately not on the CLI: `remove_asset` is a gallery's operation,
 and the log above is what makes it reviewable.
+
+### Which surface reaches curation
+
+| Operation | SDK | REST | Browser | CLI | MCP |
+| --- | --- | --- | --- | --- | --- |
+| Promote a batch | `promote` | `POST /batches/{id}/promote` | yes | `batch promote` | `promote_batch` |
+| Remove an asset | `remove_asset` | `DELETE /datasets/{id}/assets/{asset_id}` | yes | no | no |
+| Read the membership log | `changes` | `GET /datasets/{id}/changes` | no | no | no |
+| Open a correction batch | `create_correction` | `POST /batches/{id}/corrections` | yes | no | `create_correction_batch` |
+
+The MCP omissions are deliberate: removal is a judgement about what a dataset should contain, and
+the log is an audit record a person reads ([mcp.md](mcp.md#what-is-not-here-and-why)). Removal and
+the log are deliberately not on the CLI. The CLI also has no command to open a correction batch.
+The browser has no view of the membership log; it is
+read through REST or the SDK.
+
+### What a release sees of the trunk
+
+Publishing reads the trunk as it is at that moment and nothing else. It does not consult batch
+state, job state or asset progress, so a release taken while a correction batch is still open
+contains:
+
+- the labels the correction has saved so far, reviewed or not - an edited box as edited, a
+  deleted box as gone, a model's proposal as it stands;
+- a member whose last label was deleted in the correction, with an empty label list. The asset
+  is still a member; deleting its labels is not removing it.
+
+Nothing refuses or warns about this. A release published later, after the correction is
+completed and promoted, is a different release with a different manifest hash; the earlier one
+does not change.
+
+**Before publishing**, check what is still open over the trunk:
+
+- batches that are not `completed` and whose `parent_batch_id` is set are corrections still in
+  progress (`visionset batch list --project P`, `GET /projects/{id}/batches`);
+- each job's asset progress says which assets are `annotated`, `pre_labeled` or `unannotated`
+  and so which labels nobody has settled.
 
 ## Curating: `remove_asset`
 

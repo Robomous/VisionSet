@@ -30,6 +30,16 @@ with WorkspaceService.open("./road-signs") as workspace:
 | The project's active schema version and its classes | `schema_version`, `asset_count`, `annotation_count` - a read cache |
 | The split recipe, when there is one | The split recipe - a read cache, from manifest version 13 |
 
+A release takes the trunk as it is when `publish` runs. It does not look at batch, job or asset
+progress state: labels an open correction batch has saved but nobody has reviewed are included,
+and so is a member whose last label a correction deleted, with an empty label list. There is no
+guard or warning for this; see [what a release sees of the trunk](datasets.md#what-a-release-sees-of-the-trunk)
+for how to check first. An asset reviewed as empty is a member with no labels and exports as a
+negative where the format can say so; a `skipped` or `pre_labeled` asset is never promoted into the
+trunk. The exception is an asset already promoted: if a correction later marks it `pre_labeled` or
+`skipped`, it stays a member and is released with whatever labels it holds, because promotion only
+adds and nothing removes (see the open-correction caveat above).
+
 Curating an asset out of the trunk afterwards, labeling one of those assets again in a later
 batch, or creating a new schema version changes **none** of the manifest. The labels are copies,
 not references.

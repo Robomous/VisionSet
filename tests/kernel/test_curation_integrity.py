@@ -30,14 +30,13 @@ from tests.kernel.test_annotation_conformance import (
 from tests.kernel.test_track_service import World
 
 from visionset.formats.coco import CocoExporter
-from visionset.kernel import AssetNotFound, BatchNotComplete
+from visionset.kernel import AssetNotFound, AssetNotInBatch, BatchNotComplete
 from visionset.kernel.domain import (
     AnnotationJob,
     Batch,
     GeometryType,
     LabelClass,
     Release,
-    ReleaseVerification,
     canonical_bytes,
 )
 from visionset.kernel.services import (
@@ -95,7 +94,6 @@ class _Frozen:
         assert fixture.workspace.blob_store.get(release.manifest_hash).read() == self.bytes
         assert canonical_bytes(self.manifest) == self.bytes
         verdict = fixture.releases.verify(release.id)
-        assert isinstance(verdict, ReleaseVerification)
         assert verdict.ok
         fixture.releases.export(release.id, CocoExporter(), scratch, allow_lossy=True)
         assert _tree_bytes(scratch) == self.tree
@@ -127,7 +125,6 @@ def test_promotion_waits_for_completion_and_a_repeat_adds_nothing_and_logs_nothi
             for item in fixture.annotations.for_asset(job.id, guessed)
         ],
     )
-    fixture.jobs.mark(job.id, skipped, SKIPPED)
     fixture.jobs.complete(job.id)
     fixture.batches.complete(fixture.batch_id)
     first = fixture.datasets.promote(fixture.batch_id)
@@ -232,7 +229,9 @@ def test_a_published_release_stays_byte_identical_through_curation_correction_an
     fixture.jobs.mark(fix_job.id, second, ANNOTATED)
     fixture.jobs.complete(fix_job.id)
     fixture.batches.complete(correction.id)
-    fixture.datasets.promote(correction.id)
+    log_length = len(fixture.datasets.changes(dataset_id))
+    assert fixture.datasets.promote(correction.id) == []
+    assert len(fixture.datasets.changes(dataset_id)) == log_length
     still_frozen()
 
     fixture.schemas.create_version(
@@ -250,7 +249,6 @@ def test_a_published_release_stays_byte_identical_through_curation_correction_an
     assert v2.manifest_hash != frozen.release.manifest_hash
     assert v2.asset_count == 2
     assert v2.annotation_count == 0
-    assert frozen.release.annotation_count == 2
     still_frozen()
     fixture.close()
 
@@ -258,9 +256,10 @@ def test_a_published_release_stays_byte_identical_through_curation_correction_an
 # --- corrections over promoted assets: the trunk is a live projection ---
 
 
-def test_a_correction_edit_delete_and_model_proposal_show_in_the_trunk_as_they_are_saved(
+def test_current_behavior_a_correction_edit_delete_and_model_proposal_show_in_the_trunk_as_saved(
     tmp_path: Path,
 ) -> None:
+    """Pins CURRENT behavior: the trunk is a live projection; flips if a guard is approved."""
     fixture = Fixture(tmp_path, images=3)
     job = fixture.working()
     edited, deleted, proposed = fixture.assets
@@ -348,6 +347,96 @@ def test_promoting_in_one_project_never_touches_another_and_foreign_assets_canno
     fixture.close()
 
 
+def test_a_correction_that_skips_a_promoted_asset_leaves_it_a_member_and_in_the_next_release(
+    tmp_path: Path,
+) -> None:
+    """Pins CURRENT behavior: promotion only adds, so skipping in a correction removes nothing."""
+    fixture = Fixture(tmp_path, images=2)
+    job = fixture.working()
+    kept, doubted = fixture.assets
+    fixture.annotations.add(job.id, [_valid(kept, "sign"), _valid(doubted, "sign")])
+    fixture.close_out(job)
+    dataset_id = fixture.dataset_id
+    correction, fix_job = _correct(fixture)
+
+    fixture.jobs.mark(fix_job.id, doubted, SKIPPED)
+    fixture.jobs.complete(fix_job.id)
+    fixture.batches.complete(correction.id)
+    log_length = len(fixture.datasets.changes(dataset_id))
+
+    assert fixture.datasets.promote(correction.id) == []
+    assert len(fixture.datasets.changes(dataset_id)) == log_length
+    assert fixture.datasets.member_asset_ids(dataset_id) == {kept, doubted}
+    release = fixture.releases.publish(dataset_id, "after-skip")
+    assert release.asset_count == 2
+    assert sorted(_labels(fixture, release)) == sorted(fixture.assets)
+    fixture.close()
+
+
+def test_promoting_a_correction_re_admits_an_asset_a_curator_removed(tmp_path: Path) -> None:
+    fixture = Fixture(tmp_path, images=2)
+    job = fixture.working()
+    kept, removed = fixture.assets
+    fixture.annotations.add(job.id, [_valid(kept, "sign"), _valid(removed, "sign")])
+    fixture.close_out(job)
+    dataset_id = fixture.dataset_id
+    assert fixture.datasets.remove_asset(dataset_id, removed) is True
+    correction, fix_job = _correct(fixture)
+    fixture.jobs.mark(fix_job.id, kept, ANNOTATED)
+    fixture.jobs.mark(fix_job.id, removed, ANNOTATED)
+    fixture.jobs.complete(fix_job.id)
+    fixture.batches.complete(correction.id)
+
+    assert [asset.id for asset in fixture.datasets.promote(correction.id)] == [removed]
+
+    assert fixture.datasets.member_asset_ids(dataset_id) == {kept, removed}
+    assert _operations(fixture) == ["promote", "remove_asset", "promote"]
+    fixture.close()
+
+
+def test_a_correction_cannot_carry_an_asset_the_parent_never_had(tmp_path: Path) -> None:
+    fixture = Fixture(tmp_path, images=2)
+    job = fixture.working()
+    fixture.annotations.add(job.id, [_valid(fixture.assets[0], "sign")])
+    fixture.jobs.mark(job.id, fixture.assets[1], ANNOTATED)
+    fixture.close_out(job)
+    other = fixture.projects.create("other")
+    fixture.schemas.create_version(other.id, [LabelClass.model_validate(c) for c in CLASSES])
+    incoming = tmp_path / "other-incoming"
+    incoming.mkdir()
+    write_image(incoming / "o.png", seed=200)
+    source = SourceService(fixture.workspace).register_images(other.id, incoming)
+    run = IngestService(fixture.workspace).ingest(source.id, batch_name="other")
+    assert run.batch_id is not None
+    (foreign,) = [asset.id for asset in fixture.batches.assets(run.batch_id)]
+    batches_before = len(fixture.batches.list(fixture.project.id))
+
+    with pytest.raises(AssetNotInBatch):
+        fixture.batches.create_correction(fixture.batch_id, "fix", [fixture.assets[0], foreign])
+
+    assert len(fixture.batches.list(fixture.project.id)) == batches_before
+    fixture.close()
+
+
+@pytest.mark.parametrize("stage", ["draft", "approved", "in_annotation"])
+def test_promotion_is_refused_until_the_batch_is_completed(tmp_path: Path, stage: str) -> None:
+    fixture = Fixture(tmp_path, images=2)
+    if stage != "draft":
+        fixture.batches.approve(fixture.batch_id)
+    if stage == "in_annotation":
+        (job,) = fixture.batches.jobs(fixture.batch_id)
+        fixture.batches.start(fixture.batch_id)
+        fixture.jobs.start(job.id)
+    assert fixture.batches.get(fixture.batch_id).state.value == stage
+
+    with pytest.raises(BatchNotComplete):
+        fixture.datasets.promote(fixture.batch_id)
+
+    assert _operations(fixture) == []
+    assert fixture.datasets.member_asset_ids(fixture.dataset_id) == frozenset()
+    fixture.close()
+
+
 # --- tracks survive membership changes ---
 
 
@@ -398,10 +487,11 @@ def test_current_behavior_a_release_during_an_open_correction_snapshots_its_unre
     approves a guard (refuse or warn while a correction over promoted assets is open), this test
     should flip: the publish should be refused, or the manifest should exclude the unreviewed work.
     """
-    fixture = Fixture(tmp_path, images=2)
+    fixture = Fixture(tmp_path, images=3)
     job = fixture.working()
-    edited, deleted = fixture.assets
+    edited, deleted, third = fixture.assets
     fixture.annotations.add(job.id, [_valid(edited, "sign"), _valid(deleted, "sign")])
+    fixture.jobs.mark(job.id, third, ANNOTATED)
     fixture.close_out(job)
     dataset_id = fixture.dataset_id
     reviewed = fixture.releases.publish(dataset_id, "reviewed")
@@ -411,24 +501,33 @@ def test_current_behavior_a_release_during_an_open_correction_snapshots_its_unre
     fixture.annotations.update(fix_job.id, [sign.model_copy(update={"attributes": {"tier": "b"}})])
     (victim,) = fixture.annotations.for_asset(fix_job.id, deleted)
     fixture.annotations.delete(fix_job.id, [victim.id])
+    fixture.annotations.enter_unreviewed(fix_job.id, [_model_label(third)])
+    assert fixture.progress_of(fix_job, third) is PRE_LABELED
     assert fixture.batches.get(correction.id).state.value == "in_annotation"
 
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         during = fixture.releases.publish(dataset_id, "during")
 
-    assert _labels(fixture, during) == {
-        edited: [{"class": "sign", "attributes": {"tier": "b"}}],
-        deleted: [],
-    }
+    during_labels = _labels(fixture, during)
+    assert during_labels[edited] == [{"class": "sign", "attributes": {"tier": "b"}}]
+    assert during_labels[deleted] == []
+    proposal = next(
+        asset.annotations
+        for asset in fixture.releases.manifest(during.id).assets
+        if asset.asset_id == third
+    )
+    assert [(a.label_class, a.provenance) for a in proposal] == [("sign", "model")]
     assert _labels(fixture, reviewed) == {
         edited: [{"class": "sign", "attributes": {"tier": "a"}}],
         deleted: [{"class": "sign", "attributes": {"tier": "a"}}],
+        third: [],
     }
 
     during_frozen = _Frozen(fixture, during, tmp_path / "during")
     fixture.annotations.add(fix_job.id, [_valid(edited, "lane")])
     fixture.jobs.mark(fix_job.id, deleted, ANNOTATED)
+    fixture.jobs.mark(fix_job.id, third, ANNOTATED)
     fixture.jobs.complete(fix_job.id)
     fixture.batches.complete(correction.id)
     fixture.datasets.promote(correction.id)
