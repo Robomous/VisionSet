@@ -209,14 +209,16 @@ MIGRATIONS: list[Migration] = [
 FORMAT_VERSION: int = MIGRATIONS[-1].version  # 26
 ```
 
-**Generation 1 is the baseline, and the twenty-five entries after it are ordinary migrations.** A long
-chain of generations got this schema to its present shape while VisionSet was unreleased.
-Every database they could have upgraded was disposable test data inside this repository, so
-what they actually bought was an idempotency argument and an undo line per generation, plus
-the scaffolding needed to prove each one had really run - the last of which went wrong twice
-and was caught twice. They are gone. `_tables.py` **is** generation 1, and a fresh database
-is created directly at it; the chain restarted from there, and the three rules below are in
-force again for every entry appended after the baseline.
+**Generation 1 is the baseline, and the twenty-five entries after it are ordinary migrations.** An
+earlier numbering got this schema to its present shape before 0.0.1b3 and was collapsed into
+generation 1: `_tables.py` **is** generation 1, a fresh database is created directly at it, and
+the three rules below are in force for every entry appended after it. 0.0.1b1 and 0.0.1b2 were
+released on that earlier numbering and stamp its generation 12, which is not this chain's 12.
+Opening one converts it: a file stamped 12 that has neither `asset.ingested_at` nor the tables
+this chain had by its own 12 is checked for damage, required to hold exactly the tables and
+columns those builds wrote, given the three nullable columns that numbering added on its way to
+generation 1, and then migrated from generation 1 like any other file, with its rows, ids and
+blob names checked again before the stamp is written in the same transaction.
 
 **A column-adding migration must also be undone in `_at_generation_one`**, the helper in
 `tests/kernel/test_migrations.py` that builds an old-looking file. The failure is the silent
