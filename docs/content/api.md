@@ -412,7 +412,7 @@ format that declares itself lossy over a release it carries whole: `compatible: 
 `consent_required: true`. Read `consent_required` to decide whether to ask. The field is additive on the wire.
 
 `format=yolo`, the former name of `ultralytics`, is still accepted on this route and on
-`export-compatibility` until the release after next: it resolves to the same plugin, the job's
+`export-compatibility` for one release: it resolves to the same plugin, the job's
 `result.format` and the compatibility report's `format` read `ultralytics`, and no deprecation
 text appears anywhere in the response. Only the CLI warns, on stderr. The MCP `export_release`
 tool behaves as this route does. Address the export by `target` where you can; the alias is a

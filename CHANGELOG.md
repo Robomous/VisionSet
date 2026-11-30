@@ -13,6 +13,13 @@ nothing was being distributed. This is the first version that is.
 
 ### Added
 
+- **Committed snapshots now pin the public SDK, CLI and MCP surfaces, and a policy page says what may change.**
+  `tests/fixtures/public_surface/` holds the SDK service classes, their public signatures, the exception classes
+  and error codes; every CLI command with its arguments, options, types, defaults and choices; and every MCP tool
+  with its input schema and destructive marking. `tests/surfaces/test_public_surface_snapshots.py` fails on any
+  difference and names `scripts/export_public_surface.py` as the way to regenerate. [`compatibility.md`](docs/content/compatibility.md)
+  states what is public, what is breaking, the one-release deprecation window and the persistence no-downgrade
+  rule. Part of #1318.
 - **A table-driven suite now checks that the SDK, REST, the CLI and MCP agree.** `tests/surfaces` runs the same
   input for schema versions, batch creation, annotation writes, release publishing, export (including the lossy
   consent refusal and its `allow_lossy` retry), the export compatibility check and job cancellation on a fresh
