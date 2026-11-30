@@ -37,6 +37,10 @@ nothing was being distributed. This is the first version that is.
   `visionset mcp` as a stdio subprocess and checks that stdout carries only JSON-RPC frames, that the delete tools
   appear only with `--allow-destructive` (or `VISIONSET_MCP_ALLOW_DESTRUCTIVE=1` for the module form), and that
   `mcp/` or `visionset/` packages planted in the working directory are not imported (#1308). Part of #1318.
+- **The clean-directory checks now cover the `visionset` launcher and the installed server.** A planted `visionset/`
+  package with a relative `PYTHONPATH` is pinned as a named limit (`test_launcher_residual_*`, fixed under #1335)
+  instead of being skipped, in the wheel suite and in `tests/cli/test_mcp_command.py`, and the wheel's
+  `visionset server` test now starts from a directory outside the repository. Part of #1318.
 
 - **0.0.1b1 and 0.0.1b2 workspaces are converted when they are opened.** Such a file is recognized by its
   tables, not by its stamp, which this chain also uses: a `format_version` 12 file with neither

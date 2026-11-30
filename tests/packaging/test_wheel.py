@@ -342,7 +342,9 @@ def test_the_installed_server_serves_the_real_app(installed: Path, tmp_path: Pat
     result = _command(installed, "init", str(workspace))
     assert result.returncode == 0, result.stderr
 
-    with _serving(installed, workspace, _free_port()) as base:
+    foreign_cwd = tmp_path / "elsewhere"
+    foreign_cwd.mkdir()
+    with _serving(installed, workspace, _free_port(), foreign_cwd) as base:
         index = _get(f"{base}/app/")
         assert "/app/assets/" in index
         # `/` is a redirect to `/app/`, which urllib follows, so this proves the
@@ -367,14 +369,15 @@ def _free_port() -> int:
         return int(probe.getsockname()[1])
 
 
-def _serving(venv: Path, workspace: Path, port: int) -> _Server:
-    return _Server(venv, workspace, port)
+def _serving(venv: Path, workspace: Path, port: int, cwd: Path) -> _Server:
+    return _Server(venv, workspace, port, cwd)
 
 
 class _Server:
     """`visionset server` for the duration of a `with`, or say why it never came up."""
 
-    def __init__(self, venv: Path, workspace: Path, port: int) -> None:
+    def __init__(self, venv: Path, workspace: Path, port: int, cwd: Path) -> None:
+        self._cwd = cwd
         self._venv = venv
         self._workspace = workspace
         self._port = port
@@ -405,6 +408,7 @@ class _Server:
             stderr=subprocess.STDOUT,
             text=True,
             env=clean_env(),
+            cwd=self._cwd,
         )
         base = f"http://127.0.0.1:{self._port}"
         # Polled against a deadline rather than a fixed number of tries: a
