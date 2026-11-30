@@ -279,6 +279,9 @@
     "ReleaseContentWouldViolateSchema": [
       "VisionSetError"
     ],
+    "ReleaseHasUnreviewedWork": [
+      "VisionSetError"
+    ],
     "ReleaseNotFound": [
       "VisionSetError"
     ],
@@ -364,6 +367,9 @@
       "MediaError"
     ],
     "UnsupportedPrompt": [
+      "VisionSetError"
+    ],
+    "UploadTooLarge": [
       "VisionSetError"
     ],
     "VideoImportIncomplete": [
@@ -529,6 +535,7 @@
     "ProjectNotFound": "PROJECT_NOT_FOUND",
     "PromptPointOutOfBounds": "PROMPT_POINT_OUT_OF_BOUNDS",
     "ReleaseContentWouldViolateSchema": "RELEASE_CONTENT_WOULD_VIOLATE_SCHEMA",
+    "ReleaseHasUnreviewedWork": "RELEASE_HAS_UNREVIEWED_WORK",
     "ReleaseNotFound": "RELEASE_NOT_FOUND",
     "ReleaseTagTaken": "RELEASE_TAG_TAKEN",
     "RestoreDestinationRefused": "RESTORE_DESTINATION_REFUSED",
@@ -558,6 +565,7 @@
     "UnsupportedGeometry": "UNSUPPORTED_GEOMETRY",
     "UnsupportedMedia": "UNSUPPORTED_MEDIA",
     "UnsupportedPrompt": "UNSUPPORTED_PROMPT",
+    "UploadTooLarge": "UPLOAD_TOO_LARGE",
     "VideoImportIncomplete": "VIDEO_IMPORT_INCOMPLETE",
     "VideoImportNotFound": "VIDEO_IMPORT_NOT_FOUND",
     "VideoImportNotOpen": "VIDEO_IMPORT_NOT_OPEN",
@@ -905,7 +913,7 @@
         "manifest": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "release_id"}], "returns": "Manifest"},
         "member_asset_ids": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "dataset_id"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "release_id"}], "returns": "frozenset[UUID]"},
         "open_manifest": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "Release", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "release"}], "returns": "BinaryIO"},
-        "publish": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "dataset_id"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "tag"}, {"annotation": "SplitRecipe | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "split"}], "returns": "Release"},
+        "publish": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "dataset_id"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "tag"}, {"annotation": "SplitRecipe | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "split"}, {"annotation": "bool", "default": "False", "kind": "KEYWORD_ONLY", "name": "allow_unreviewed"}], "returns": "Release"},
         "recipe_compatibility": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "release_id"}, {"annotation": "Exporter", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "exporter"}, {"annotation": "RecipeSpec", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "recipe"}, {"annotation": "ExportTarget | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "target"}, {"annotation": "Mapping[str, PreprocessingDriver] | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "drivers"}], "returns": "AugmentationResolution"},
         "require_export_consent": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "release_id"}, {"annotation": "Exporter", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "exporter"}, {"annotation": "bool", "default": null, "kind": "KEYWORD_ONLY", "name": "allow_lossy"}, {"annotation": "ExportTarget | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "target"}, {"annotation": "RecipeSpec | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "recipe"}, {"annotation": "Mapping[str, PreprocessingDriver] | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "drivers"}], "returns": "ExportCompatibility"},
         "resolve": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_reference"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "tag"}], "returns": "Release"},
