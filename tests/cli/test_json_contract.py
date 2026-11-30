@@ -97,6 +97,7 @@ from visionset.kernel.domain import (
     AugmentParameter,
     AugmentStep,
     BackgroundJobState,
+    BackupSummary,
     DraftLabelClass,
     ExecutorStatus,
     ExecutorVariable,
@@ -116,13 +117,16 @@ from visionset.kernel.domain import (
     ParameterKind,
     PolylineGeometry,
     PreLabelRun,
+    RestoreSummary,
     Track,
     TrackDetail,
     TrackingAuth,
     TrackingServer,
     TrackingStatus,
     TrackStatus,
+    VerificationSubject,
     WorkspaceSettings,
+    WorkspaceVerification,
     augment_operation,
     augment_operations,
 )
@@ -690,6 +694,28 @@ IMPORT_RUN = ImportRun(
 )
 
 
+BACKUP_SUMMARY = BackupSummary(
+    path="/backups/today",
+    format_version=26,
+    visionset_version="0.0.0",
+    created_at=datetime(2026, 11, 29, 12, 0, 0, 123456, tzinfo=UTC),
+    files=3,
+    bytes=4096,
+)
+WORKSPACE_VERIFICATION = WorkspaceVerification(
+    subject=VerificationSubject.BACKUP,
+    format_version=26,
+    files_checked=3,
+    missing=("blobs/aa/bb/" + "a" * 64,),
+    mismatched=("visionset.db",),
+    unexpected=("stray.txt",),
+    database="ok",
+)
+RESTORE_SUMMARY = RestoreSummary(
+    path="/restored", format_version=24, files=3, bytes=4096, migrates_on_open=True
+)
+
+
 SURFACE_DEFINED: list[tuple[str, Mapping[str, Any]]] = [
     ("export_result", wire.export_result(EXPORT_RESULT)),
     ("export_result_with_recipe", wire.export_result(EXPORT_RESULT_WITH_RECIPE)),
@@ -697,6 +723,9 @@ SURFACE_DEFINED: list[tuple[str, Mapping[str, Any]]] = [
     ("import_plan", wire.import_plan(IMPORT_PLAN)),
     ("import_run", wire.import_run(IMPORT_RUN)),
     ("track_deletion", wire.track_deletion(TRACK.track.id, 2)),
+    ("backup_summary", wire.backup_summary(BACKUP_SUMMARY)),
+    ("workspace_verification", wire.workspace_verification(WORKSPACE_VERIFICATION)),
+    ("restore_summary", wire.restore_summary(RESTORE_SUMMARY)),
 ]
 
 
@@ -792,6 +821,9 @@ SHAPES: dict[str, Any] = {
     "thumbnail_backfill": shapes.ThumbnailBackfill,
     "import_plan": shapes.ImportPlan,
     "import_run": shapes.ImportRun,
+    "backup_summary": shapes.BackupSummary,
+    "workspace_verification": shapes.WorkspaceVerification,
+    "restore_summary": shapes.RestoreSummary,
 }
 
 EVERY_PAYLOAD = [(label, payload) for label, payload, _ in PAIRS] + SURFACE_DEFINED

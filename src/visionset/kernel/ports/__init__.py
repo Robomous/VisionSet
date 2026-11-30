@@ -6,6 +6,7 @@ implement these; the kernel never imports an implementation directly.
 
 from visionset.kernel.ports.auth_provider import AuthProvider
 from visionset.kernel.ports.blob_store import BlobStore
+from visionset.kernel.ports.database_archive import DatabaseArchive
 from visionset.kernel.ports.event_bus import EventBus
 from visionset.kernel.ports.exporter import (
     ContentReader,
@@ -52,6 +53,7 @@ __all__ = [
     "UNINITIALIZED",
     "AuthProvider",
     "BlobStore",
+    "DatabaseArchive",
     "EventBus",
     "ContentReader",
     "Exporter",

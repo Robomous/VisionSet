@@ -38,6 +38,7 @@ directories of still images or point-cloud scans. See [Ingest](ingest.md).
 | Assess a draft recipe against a release | no | `POST /releases/{id}/recipe-assessment` | `recipe assess` | `assess_recipe` |
 | List the registered augmentation operations | no | `GET /augmentation-operations` | `recipe operations` | `list_augmentation_operations` |
 | Create or revoke API tokens | - | - | `token ...` | - |
+| Back up, verify and restore a workspace | - | - | `workspace backup`, `workspace verify`, `workspace restore` | `backup_workspace`, `verify_workspace`, `restore_workspace` |
 | Start the server | - | - | `server` | - |
 
 "yes" in the browser column means there is a screen for it; the REST column is the complete
@@ -57,6 +58,7 @@ Use the following routes when an operation is available through a different surf
 | **No dataset import over REST or in the browser.** `import` and `import_dataset` read a directory on the machine VisionSet runs on. | REST has no route that takes a server-side path, because it would hand every token holder an arbitrary-directory read, and there is no upload variant yet. | Run `visionset import` or the MCP tools on that machine. See [import.md](import.md). |
 | **The CLI cannot create, edit or delete annotations.** | Drawing a label is an interactive judgement. `job mark` records progress only; annotation is a browser, REST or MCP step, or a model's with `pre-label`. | Use the browser, REST or MCP. |
 | **Workspace creation and API tokens are CLI-only.** | They act on the machine's own files and credentials, so there is no remote tool to call. | `visionset init`, `visionset token ...`. |
+| **No workspace backup, verify or restore over REST or in the browser.** | A backup is a host-level operation: it reads the workspace directory and writes another directory on the same machine, and a route that took a destination path would hand every token holder an arbitrary-directory write. | `visionset workspace backup` or the MCP tools on that machine. See [workspaces.md](workspaces.md#backup-verify-and-restore). |
 | **MCP does not offer** a job assignee, project rename, dataset curation, release manifest and assignment reads, point-click suggestions, or background-job tracking. | Each is either a person's judgement, a read too large to hand an agent, or work a browser follows. [mcp.md](mcp.md#what-is-not-here-and-why) gives the reasoning per tool. | The REST route named there. |
 | **MCP asset listings carry no original filename.** | An asset is identified by its id and content hash; the name it arrived under is not part of its identity. | Identify an asset by `asset_id`. |
 

@@ -82,6 +82,7 @@ from visionset.kernel.domain import (
     Attribute,
     AugmentOperation,
     AugmentParameter,
+    BackupSummary,
     Batch,
     BatchState,
     BboxGeometry,
@@ -136,6 +137,7 @@ from visionset.kernel.domain import (
     Release,
     ReleaseVerification,
     ResizeStep,
+    RestoreSummary,
     SchemaChange,
     SchemaChangePreview,
     SchemaDiff,
@@ -156,6 +158,7 @@ from visionset.kernel.domain import (
     VideoProvenance,
     WeightDownload,
     WorkspaceSettings,
+    WorkspaceVerification,
     asset_actions,
     asset_withheld,
     batch_actions,
@@ -993,6 +996,43 @@ def release_verification(value: ReleaseVerification) -> shapes.ReleaseVerificati
         "missing": list(value.missing),
         "corrupt": list(value.corrupt),
         "cache_mismatches": list(value.cache_mismatches),
+    }
+
+
+def backup_summary(value: BackupSummary) -> shapes.BackupSummary:
+    """What one workspace backup wrote. **Surface-defined**: no route backs up."""
+    return {
+        "path": value.path,
+        "format_version": value.format_version,
+        "visionset_version": value.visionset_version,
+        "created_at": _moment(value.created_at),
+        "files": value.files,
+        "bytes": value.bytes,
+    }
+
+
+def workspace_verification(value: WorkspaceVerification) -> shapes.WorkspaceVerification:
+    """What verifying a backup or a workspace found. **Surface-defined**; ``ok`` is derived."""
+    return {
+        "subject": value.subject.value,
+        "ok": value.ok,
+        "format_version": value.format_version,
+        "files_checked": value.files_checked,
+        "missing": list(value.missing),
+        "mismatched": list(value.mismatched),
+        "unexpected": list(value.unexpected),
+        "database": value.database,
+    }
+
+
+def restore_summary(value: RestoreSummary) -> shapes.RestoreSummary:
+    """What one restore wrote. **Surface-defined**: no route restores."""
+    return {
+        "path": value.path,
+        "format_version": value.format_version,
+        "files": value.files,
+        "bytes": value.bytes,
+        "migrates_on_open": value.migrates_on_open,
     }
 
 

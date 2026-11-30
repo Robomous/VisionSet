@@ -16,7 +16,7 @@ tables the surfaces use, so it cannot drift from what they answer.
 The framework's own codes - `VALIDATION_ERROR`, `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `UNAUTHORIZED`
 and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md](api.md).
 
-132 codes, alphabetical.
+135 codes, alphabetical.
 
 | Code | Status | Meaning | Remedy | Retry with |
 | --- | --- | --- | --- | --- |
@@ -34,6 +34,8 @@ and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md
 | `AUGMENTATION_INCOMPATIBLE` | 409 | A recipe step cannot serve a label the export carries, for a reason beyond its geometry. |  |  |
 | `AUGMENTATION_REQUIRES_SPLIT` | 409 | An augmenting recipe met a release that was published without a split recipe. |  |  |
 | `BACKGROUND_JOB_NOT_FOUND` | 404 | No background job with that id lives in this workspace. |  |  |
+| `BACKUP_DESTINATION_REFUSED` | 422 | A backup cannot be written where it was asked to go. |  |  |
+| `BACKUP_VERIFICATION_FAILED` | 409 | A backup does not match its own manifest, so it is not restored. |  |  |
 | `BATCH_IMMUTABLE` | 409 | A completed batch was told to delete itself. |  |  |
 | `BATCH_NOT_COMPLETE` | 409 | The batch is not finished, said by whichever service needed it to be. | Settle every asset with `set_asset_progress`, then call `finish_batch`, which completes the jobs and the batch together. `complete_batch` also needs `complete_job` for each job first (`get_batch` lists them). |  |
 | `BATCH_NOT_EDITABLE` | 409 | Membership was changed on a batch that is no longer a draft. |  |  |
@@ -113,6 +115,7 @@ and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md
 | `RELEASE_CONTENT_WOULD_VIOLATE_SCHEMA` | 409 | A release's active schema does not describe its candidate annotations. | Reconcile the annotations or publish a schema that describes them, then publish the release again. |  |
 | `RELEASE_NOT_FOUND` | 404 | No release with that id lives in this workspace. |  |  |
 | `RELEASE_TAG_TAKEN` | 409 | Another release of this dataset already carries that tag. |  |  |
+| `RESTORE_DESTINATION_REFUSED` | 422 | A restore writes only into a fresh directory, and this one is not. |  |  |
 | `SCHEMA_CHANGE_WOULD_ORPHAN` | 409 | A destructive change was refused because annotations already depend on it. | There is no flag for this one. Delete or relabel those annotations first, or keep the class and change something else. |  |
 | `SCHEMA_DRAFT_NOT_FOUND` | 404 | The project has no draft of that kind. |  |  |
 | `SCHEMA_HAS_NO_DETECTABLE_CLASS` | 409 | The pinned schema declares no class a detection could be written as. |  |  |

@@ -80,6 +80,7 @@ export const sidebar = [
           { slug: "architecture/decisions/a-track-observes-frame-occurrences" },
           { slug: "architecture/decisions/an-augmentation-is-a-registered-version" },
           { slug: "architecture/decisions/an-agent-plugin-wraps-the-installed-cli" },
+          { slug: "architecture/decisions/a-workspace-backup-is-a-verified-directory" },
         ],
       },
     ],

@@ -18,7 +18,7 @@ from visionset.jobs import export
 from visionset.kernel.adapters.filesystem_blob_store import (
     sweep_stale_temporaries as blob_sweep,
 )
-from visionset.kernel.services.workspace_service import BLOBS_DIRNAME
+from visionset.kernel.domain.layout import BLOBS_DIRNAME
 
 _logger = logging.getLogger(__name__)
 

@@ -138,6 +138,7 @@ from visionset.kernel.domain import (
     variant_content_hash,
     variant_seed,
 )
+from visionset.kernel.domain.layout import EXPORTS_DIRNAME
 from visionset.kernel.error_codes import error_code
 from visionset.kernel.errors import (
     AugmentationIncompatible,
@@ -172,7 +173,7 @@ from visionset.kernel.ports import (
 from visionset.kernel.services.dataset_service import DatasetService, assets_of
 from visionset.kernel.services.project_service import ProjectService
 from visionset.kernel.services.schema_service import SchemaService
-from visionset.kernel.services.workspace_service import EXPORTS_DIRNAME, WorkspaceService
+from visionset.kernel.services.workspace_service import WorkspaceService
 
 #: How SQLite words the tag index's refusal. Matched rather than parsed, and
 #: matched exactly, so that a different constraint failing is never mistaken for

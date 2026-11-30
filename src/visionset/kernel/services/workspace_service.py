@@ -4,8 +4,8 @@
 Every kernel operation happens in the context of exactly one workspace, so this
 module is also the **single composition point** for the default adapters. It is
 the only place in the kernel that names ``SqliteMetadataStore``,
-``FilesystemBlobStore``, ``InProcessEventBus``, ``PillowImageProcessor`` or
-``StoredTokenAuthProvider``; everything above it — later
+``FilesystemBlobStore``, ``InProcessEventBus``, ``PillowImageProcessor``,
+``StoredTokenAuthProvider`` or ``SqliteDatabaseArchive``; everything above it — later
 services, the REST surface, the CLI, MCP — receives an open ``WorkspaceService``
 and reaches the ports through it. Swapping an adapter is therefore a change to
 two functions here and to nowhere else.
@@ -16,6 +16,8 @@ The layout is flat, and the database is the marker::
     <root>/visionset.db-wal SQLite's write-ahead log, only while open
     <root>/visionset.db-shm its shared-memory index, only while open
     <root>/blobs/           the content-addressed blob store
+    <root>/exports/         what the server's export jobs wrote
+    <root>/backups/         the backups taken before a migration; never deleted
 
 The store runs in WAL mode, so those two sidecars exist for as long as the
 workspace is open and are checkpointed away by ``close()``. They still belong to
@@ -54,24 +56,34 @@ import os
 import shutil
 from collections.abc import Callable
 from contextlib import AbstractContextManager
+from datetime import UTC, datetime
 from pathlib import Path
 from types import TracebackType
 from typing import TypeAlias
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from visionset.kernel.adapters import (
     FilesystemBlobStore,
     InProcessEventBus,
     PillowImageProcessor,
+    SqliteDatabaseArchive,
     SqliteJobQueue,
     SqliteMetadataStore,
     StdlibPointCloudProcessor,
     StoredTokenAuthProvider,
 )
 from visionset.kernel.domain import Workspace, normalize_name
+from visionset.kernel.domain.layout import (
+    BACKUP_MANIFEST_FILENAME,
+    BACKUPS_DIRNAME,
+    BLOBS_DIRNAME,
+    DB_FILENAME,
+    DB_SIDECAR_FILENAMES,
+)
 from visionset.kernel.errors import (
     NotAWorkspace,
     ProjectNameTaken,
+    VisionSetError,
     WorkspaceAlreadyExists,
     WorkspaceCorrupt,
     WorkspaceNotEmpty,
@@ -80,6 +92,7 @@ from visionset.kernel.ports import (
     UNINITIALIZED,
     AuthProvider,
     BlobStore,
+    DatabaseArchive,
     EventBus,
     ImageProcessor,
     JobQueue,
@@ -87,25 +100,8 @@ from visionset.kernel.ports import (
     PointCloudProcessor,
     UnitOfWork,
 )
+from visionset.kernel.services.backup_service import BackupService
 from visionset.kernel.services.point_sample_cache import PointSampleCache
-
-#: The metadata store. Its presence is what makes a directory a workspace.
-DB_FILENAME = "visionset.db"
-
-#: SQLite's WAL sidecars, named after the database file. A clean ``close()``
-#: checkpoints and removes them, so they are only ever found beside a workspace
-#: that is open right now or was killed while open — but they are part of the
-#: workspace either way, which is why everything that enumerates its contents
-#: has to know about them.
-DB_SIDECAR_FILENAMES = (f"{DB_FILENAME}-wal", f"{DB_FILENAME}-shm")
-
-#: Root of the content-addressed blob store, relative to the workspace directory.
-BLOBS_DIRNAME = "blobs"
-
-#: Where the server's export jobs write, relative to the workspace directory.
-#: ``ReleaseService.export`` writes here only for ``owned_by_workspace``; every
-#: other caller is refused anywhere under the root.
-EXPORTS_DIRNAME = "exports"
 
 #: Which workspace a surface operates on when its command line says nothing.
 #:
@@ -140,6 +136,10 @@ AuthProviderFactory: TypeAlias = Callable[[MetadataStore, UUID], AuthProvider]
 JobQueueFactory: TypeAlias = Callable[[MetadataStore], JobQueue]
 #: Zero-argument, for the image processor's reason: a decoder has no state.
 PointCloudProcessorFactory: TypeAlias = Callable[[], PointCloudProcessor]
+#: Not a port of an open workspace: it reads the database file before ``open``
+#: has decided whether to migrate it, and ``BackupService`` reads it with no
+#: workspace open at all.
+DatabaseArchiveFactory: TypeAlias = Callable[[], DatabaseArchive]
 
 
 def _resolved(path: Path | str) -> Path:
@@ -199,14 +199,17 @@ def resolve_workspace_root(explicit: Path | str | None = None) -> Path:
 
 
 def _workspace_above(start: Path) -> Path | None:
-    """The nearest directory at or above ``start`` holding a ``DB_FILENAME``.
+    """The nearest directory at or above ``start`` holding a ``DB_FILENAME`` or a backup manifest.
 
-    Walks to the filesystem root. Private because
+    Walks to the filesystem root. A backup stops the walk, so a command run from
+    inside ``backups/pre-migration-*/blobs`` lands on the backup — which ``open``
+    refuses — rather than on the workspace above it, or on the backup's own
+    database as if it were a workspace. Private because
     :func:`resolve_workspace_root` is its only caller and "how far does discovery
     reach?" is that function's rule to state, not a second public knob.
     """
     for candidate in (start, *start.parents):
-        if (candidate / DB_FILENAME).is_file():
+        if (candidate / DB_FILENAME).is_file() or (candidate / BACKUP_MANIFEST_FILENAME).is_file():
             return candidate
     return None
 
@@ -290,6 +293,11 @@ class WorkspaceService:
 
         if root.exists() and not root.is_dir():
             raise WorkspaceNotEmpty(f"cannot create a workspace at {root}: it is not a directory")
+        if (root / BACKUP_MANIFEST_FILENAME).is_file():
+            raise WorkspaceNotEmpty(
+                f"cannot create a workspace in {root}: it is a VisionSet backup. Restore it "
+                f"into a new directory with `visionset workspace restore`"
+            )
         if db_path.exists():
             raise WorkspaceAlreadyExists(
                 f"{root} is already a VisionSet workspace ({DB_FILENAME} exists); open it instead"
@@ -347,16 +355,36 @@ class WorkspaceService:
         auth_provider_factory: AuthProviderFactory = StoredTokenAuthProvider,
         job_queue_factory: JobQueueFactory = SqliteJobQueue,
         point_cloud_processor_factory: PointCloudProcessorFactory = StdlibPointCloudProcessor,
+        database_archive_factory: DatabaseArchiveFactory = SqliteDatabaseArchive,
     ) -> WorkspaceService:
         """Open the workspace at ``path``, migrating it forward if it is behind.
 
         Creates nothing when it refuses: the checks that decide whether this is a
         workspace all run before an adapter — which would ``mkdir`` — exists.
 
+        A workspace stamped at an older generation is backed up into
+        ``backups/pre-migration-v<old>-to-v<new>-<UTC time>-<suffix>/`` before
+        the migration runs, with blobs and exports hard-linked where the file
+        system allows. If that backup cannot be written, nothing is migrated and
+        the backup's own error is raised, its message saying so.
+
+        A backup directory is refused rather than opened: opening would migrate
+        or re-journal its database and break its manifest.
+
         Raises:
-            NotAWorkspace: nothing there, or no ``visionset.db`` in it.
-            WorkspaceCorrupt: the layout is there but unusable.
+            NotAWorkspace: nothing there, no ``visionset.db`` in it, or it is a
+                backup, which has to be restored before it is opened.
+            WorkspaceCorrupt: the layout is there but unusable, or the
+                pre-migration backup found the database damaged or a symbolic
+                link under ``blobs/`` or ``exports/``.
             WorkspaceFormatTooNew: written by a later VisionSet.
+            WorkspaceDiskFull: the pre-migration backup ran out of space.
+            WorkspaceNotWritable: the pre-migration backup could not be written.
+            WorkspaceBusy: another connection held the database too long for the
+                pre-migration snapshot.
+            BackupDestinationRefused: the pre-migration backup's directory exists.
+            BackupVerificationFailed: a blob does not match its name, or the
+                snapshot failed its integrity check, so no backup was kept.
         """
         root = _resolved(path)
         db_path = root / DB_FILENAME
@@ -366,6 +394,11 @@ class WorkspaceService:
             raise NotAWorkspace(f"{root} does not exist")
         if not root.is_dir():
             raise NotAWorkspace(f"{root} is not a directory")
+        if (root / BACKUP_MANIFEST_FILENAME).is_file():
+            raise NotAWorkspace(
+                f"{root} is a VisionSet backup, not a workspace, and opening it would change "
+                f"it; restore it first with `visionset workspace restore {root} <new directory>`"
+            )
         if not db_path.is_file():
             raise NotAWorkspace(
                 f"{root} is not a VisionSet workspace (no {DB_FILENAME}); "
@@ -378,10 +411,14 @@ class WorkspaceService:
         try:
             # Before initialize(), which would otherwise create a schema inside
             # any unrelated file that happens to be named visionset.db.
-            if metadata_store.format_version == UNINITIALIZED:
+            stored = metadata_store.format_version
+            if stored == UNINITIALIZED:
                 raise WorkspaceCorrupt(
                     f"{db_path} exists but carries no VisionSet schema; open never creates one"
                 )
+            archive = database_archive_factory()
+            if stored < archive.latest_format_version:
+                _back_up_before_migrating(root, stored, archive)
             metadata_store.initialize()
             with metadata_store.unit_of_work() as uow:
                 rows = uow.workspaces.list()
@@ -405,6 +442,18 @@ class WorkspaceService:
             job_queue_factory(metadata_store),
             point_cloud_processor_factory(),
         )
+
+    @staticmethod
+    def backups(
+        *, database_archive_factory: DatabaseArchiveFactory = SqliteDatabaseArchive
+    ) -> BackupService:
+        """Back up, verify and restore workspaces, none of which needs one open.
+
+        A static method rather than a property of an open workspace: opening
+        migrates, and a backup is most needed of a workspace this build would
+        migrate. It lives here because this is where the default adapters are named.
+        """
+        return BackupService(database_archive_factory())
 
     # --- what the surfaces and the later services read --------------------
 
@@ -606,6 +655,21 @@ class WorkspaceService:
         traceback: TracebackType | None,
     ) -> None:
         self.close()
+
+
+def _back_up_before_migrating(root: Path, stored: int, archive: DatabaseArchive) -> None:
+    latest = archive.latest_format_version
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    name = f"pre-migration-v{stored}-to-v{latest}-{stamp}-{uuid4().hex[:8]}"
+    try:
+        BackupService(archive).back_up_before_migrating(root, root / BACKUPS_DIRNAME / name)
+    except VisionSetError as exc:
+        # Same class, so the code is unchanged; the sentence says why an open wrote at all.
+        raise type(exc)(
+            f"VisionSet backs a workspace up before migrating it from format_version "
+            f"{stored} to {latest}, and that backup failed, so the workspace was left "
+            f"unchanged: {exc}"
+        ) from exc
 
 
 def _undo_init(root: Path, *, created_root: bool) -> None:

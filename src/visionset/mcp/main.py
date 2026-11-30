@@ -51,6 +51,7 @@ from visionset.kernel.domain import IMPLEMENTED_GEOMETRIES, GeometryType
 from visionset.mcp import (
     annotations,
     assets,
+    backups,
     batches,
     calibration,
     datasets,
@@ -191,6 +192,11 @@ TOOLS: Final[tuple[tuple[Callable[..., Any], ToolAnnotations], ...]] = (
     (inference.test_inference_connection, WRITES),
     (inference.update_inference_connection, WRITES),
     (settings.get_workspace_settings, READS),
+    # WRITES, not DESTROYS: a restore writes only into a fresh directory, so it
+    # cannot overwrite anything; a backup writes outside the workspace.
+    (backups.backup_workspace, WRITES),
+    (backups.verify_workspace, READS),
+    (backups.restore_workspace, WRITES),
 )
 """Every tool this server always offers, with what it does to the workspace.
 

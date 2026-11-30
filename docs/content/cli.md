@@ -678,6 +678,30 @@ is reported here rather than having failed its ingest. Idempotent. Over REST the
 background job, `POST /projects/{id}/thumbnail-backfill-jobs`, whose `result` is this report. See
 [ingest.md](ingest.md#the-backfill).
 
+## `visionset workspace`
+
+Backing up, checking and restoring a whole workspace. None of the three opens it, so none
+migrates it, and `backup` and `verify` find the workspace the way every command does
+(`--workspace`, then `$VISIONSET_WORKSPACE`, then the walk up from the working directory).
+
+| Command | Prints | Exit |
+| --- | --- | --- |
+| `workspace backup DEST` | the backup directory on stdout; `--json` the summary (`path`, `format_version`, `visionset_version`, `created_at`, `files`, `bytes`) | 0, or 1 with `BACKUP_DESTINATION_REFUSED` when `DEST` holds anything or is inside the workspace |
+| `workspace verify [PATH]` | findings on stderr; `--json` the report (`subject`, `ok`, `format_version`, `files_checked`, `missing`, `mismatched`, `unexpected`, `database`) | 0 when everything matches, **1 when anything does not** - the answer is the exit code, as for `release verify` |
+| `workspace restore BACKUP DEST` | the restored workspace on stdout; `--json` the summary (`path`, `format_version`, `files`, `bytes`, `migrates_on_open`) | 0, or 1 with `RESTORE_DESTINATION_REFUSED`, `BACKUP_VERIFICATION_FAILED` or `WORKSPACE_FORMAT_TOO_NEW` |
+
+`backup` is safe beside a running server. `verify` takes a backup or a workspace, and defaults to
+the workspace. `restore` writes only into a directory that does not exist or is empty, so it can
+never overwrite a workspace: restore beside it, then swap. What is backed up and left out, and
+the backup `open` takes on its own before a migration, are in
+[workspaces.md](workspaces.md#backup-verify-and-restore).
+
+```bash
+visionset workspace backup /mnt/backups/road-signs-$(date +%F)
+visionset workspace verify /mnt/backups/road-signs-2026-11-29 && echo intact
+visionset workspace restore /mnt/backups/road-signs-2026-11-29 ./road-signs-restored
+```
+
 ## `visionset token`
 
 Issuing, listing and revoking per-workspace API tokens. Covered in full - including why only a
@@ -772,7 +796,9 @@ write no labels.
 ### Not on REST or MCP
 
 `init` and `token` (`create`, `list`, `revoke`) are CLI commands only. REST and MCP assume a
-workspace and, for REST, a token issued from the CLI.
+workspace and, for REST, a token issued from the CLI. `workspace backup`, `verify` and `restore`
+are on the CLI and MCP and not on REST: they read and write directories on the machine that holds
+the workspace.
 
 Machine-local operations are CLI-and-MCP-only **by design**, because REST has no filesystem to
 point at: `ingest` and `import` (a directory on this machine) and `export` (a destination
