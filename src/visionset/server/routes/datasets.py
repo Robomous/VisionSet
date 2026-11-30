@@ -98,22 +98,8 @@ def dataset_stats(workspace: WorkspaceDep, dataset_id: UUID) -> DatasetStatsOut:
 def dataset_quality(workspace: WorkspaceDep, dataset_id: UUID) -> QualityReportOut:
     """The quality report for what a publish of this dataset would freeze, as it stands now.
 
-    `issues` are ordered by severity (`blocking`, `warning`, `info`), then `code`,
-    then evidence, and each carries a stable `code`, a `message`, a `remedy`, a
-    `count` and up to `limits.evidence_per_issue` sorted `evidence` ids with the
-    true `evidence_total`. The body carries no time, so equal state gives equal
-    bytes. `guard` names the error code that refuses on an issue today (or is null
-    for a check only this report makes) and `consent` the flag that lets it
-    through; the report never refuses anything itself and never changes data.
-
-    `UNREVIEWED_WORK` and `ANNOTATION_SCHEMA_VIOLATION` are computed by the code
-    publishing calls, so the report names them exactly when publish refuses. An
-    asset with no labels is flagged `UNLABELED_ASSET` only when no batch settled
-    it, so a reviewed-empty negative is never flagged.
-
-    It reads metadata only: no media is decoded, and a blob is checked for
-    presence, not integrity. It cannot judge whether a label is right, find
-    near-duplicates or label noise, or say whether content is safe to use.
+    Read-only and best-effort under concurrent writes. Codes, severities, guards and what it cannot
+    detect are in the quality report guide (`docs/content/quality.md`).
     """
     return QualityReportOut.of(QualityService(workspace).assess_dataset(dataset_id))
 

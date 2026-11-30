@@ -299,6 +299,7 @@ def get_quality_report(
     (`allow_unreviewed`, `allow_lossy`) that is the human's call, never yours. It reads
     and never fixes. A release scope re-reads every blob, so expect it to take a while.
 
+    A release report's review state reads current batch records, not only the frozen release.
     It cannot tell whether a label is right, find near-duplicates or label noise, or
     say whether content is safe; a clean report is not evidence of any of those.
     """

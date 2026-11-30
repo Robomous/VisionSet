@@ -30,11 +30,13 @@ from visionset.kernel.domain import (
     QualityReport,
     QualityScope,
     QualitySeverity,
+    UnreviewedBatch,
 )
 from visionset.kernel.domain.quality import assemble, capped
 from visionset.kernel.errors import (
     CalibrationMissing,
     CalibrationResolutionMismatch,
+    ReleaseHasUnreviewedWork,
     WorkspaceCorrupt,
 )
 from visionset.kernel.ports import Exporter, UnitOfWork
@@ -70,6 +72,10 @@ class QualityService:
         ``UNREVIEWED_WORK``, ``ANNOTATION_SCHEMA_VIOLATION`` and ``DATASET_EMPTY``
         are evaluated by the functions ``ReleaseService.publish`` calls, so the
         report names a blocking issue exactly when publish would refuse.
+
+        Best-effort under concurrent writes: one transaction, but no write lock, so a
+        write landing mid-report can leave it mixing two states. Publish re-checks
+        under its own lock.
 
         Raises:
             DatasetNotFound: no such dataset in this workspace.
@@ -164,8 +170,6 @@ class QualityService:
 
         Raises:
             ReleaseNotFound: no such release in this workspace.
-            WorkspaceCorrupt: the manifest is unreadable as a document even though
-                its bytes match their hash.
         """
         release = self._releases.get(release_id)
         scope = QualityScope.TARGET if exporter is not None else QualityScope.RELEASE
@@ -216,13 +220,23 @@ class QualityService:
         if release.split is None and manifest.split is None:
             issues.append(_issue(label, QualityCode.SPLIT_NOT_DEFINED, 1))
         else:
-            for warning in self._releases.split_report(release.id).warnings:
+            cut = self._releases.split_report(release.id)
+            grouped: dict[str, list[str]] = {}
+            for warning in cut.warnings:
+                grouped.setdefault(warning.code, []).append(warning.message)
+            empty = [
+                name
+                for name in ("train", "val", "test")
+                if getattr(cut, name).assets == 0 and getattr(cut, name).requested > 0
+            ]
+            for code, messages in grouped.items():
                 issues.append(
                     _issue(
                         label,
-                        f"SPLIT_{warning.code.upper()}",
-                        1,
-                        message=warning.message,
+                        f"SPLIT_{code.upper()}",
+                        len(messages),
+                        evidence=empty if code == "empty_fold" else None,
+                        message="; ".join(messages),
                         remedy=_SPLIT_REMEDY,
                         severity=_W,
                     )
@@ -357,18 +371,18 @@ def _export_issues(compatibility: ExportCompatibility) -> list[QualityIssue]:
     return issues
 
 
-def _unreviewed(scope: QualityScope, refusal: object) -> QualityIssue:
-    batches = getattr(refusal, "batches", ())
+def _unreviewed(scope: QualityScope, refusal: ReleaseHasUnreviewedWork) -> QualityIssue:
+    batches: tuple[UnreviewedBatch, ...] = refusal.batches  # type: ignore[assignment]
     ids = [str(asset) for each in batches for asset in each.asset_ids]
     evidence, _ = capped(ids)
-    total = getattr(refusal, "asset_total", 0)
+    total = refusal.asset_total
     return QualityIssue(
         code=QualityCode.UNREVIEWED_WORK,
         severity=_B,
         scope=scope,
         message=(
             f"{total} asset(s) in the dataset have saved work in "
-            f"{getattr(refusal, 'batch_total', 0)} open batch(es) that nobody has finished"
+            f"{refusal.batch_total} open batch(es) that nobody has finished"
         ),
         remedy=_TABLE[QualityCode.UNREVIEWED_WORK][2],
         count=total,

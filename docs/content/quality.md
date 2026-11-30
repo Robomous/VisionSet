@@ -44,14 +44,14 @@ An issue's own `scope` is where it was found. The report's `scope` is what was a
 | `severity`, `scope` | As above. |
 | `message`, `remedy` | What was found, and what a person does about it. |
 | `count` | How many things the issue is about. The unit depends on the code: assets, annotations, classes. |
-| `evidence`, `evidence_total` | At most 20 sorted ids (asset ids, class names, content hashes, `class:geometry`), and how many there are in all. `truncated` is true when the list is cut. |
+| `evidence`, `evidence_total` | At most 20 sorted ids (asset ids, class names, content hashes, `class:geometry`), and how many there are in all. `truncated` is true when the list is cut. For `UNREVIEWED_WORK` the ids come from the subset the publish refusal itself lists (at most 20 batches, at most 20 assets each), not from the globally first 20; `count` and `evidence_total` are the exact number of assets. |
 | `guard` | The error code of the hard guard that refuses on this issue, or null when only the report says so. `enforced` is `guard != null`. |
 | `consent` | The flag that lets the guarded action go ahead: `allow_unreviewed` or `allow_lossy`. Granting it is the responsible person's decision. |
 
 The report itself carries `version` (currently 1), `scope`, `subject_id` (the dataset's or release's
 id), `format` and `target` for a `target` report, `assets`, `issues`, `counts` per severity,
 `class_counts`, `truncated` and `limits`. It carries no time. Issues are ordered by severity, then
-code, then evidence, so equal state gives equal bytes, and inserting members in another order gives
+code, then evidence, so equal workspace state gives equal bytes (a release report also reads current batch records, see [below](#negative-samples-are-valid)), and inserting members in another order gives
 the same report. Adding a code does not change `version`; removing, renaming or re-meaning one does.
 
 ## Who owns each check
@@ -72,14 +72,14 @@ place the finding is made, and nothing refuses on it.
 | `RELEASE_CACHE_MISMATCH` | warning | release | report-only | `verify`'s `cache_mismatches`; a defect in the build, not damage |
 | `UNLABELED_ASSET` | warning | draft, release | report-only | see [below](#negative-samples-are-valid) |
 | `NO_ANNOTATIONS` | warning | draft, release | report-only | no asset carries an annotation |
-| `CLASS_WITHOUT_EXAMPLES` | warning | draft, release | report-only | a schema class with no annotation, once some other class has any |
+| `CLASS_WITHOUT_EXAMPLES` | warning | draft, release | report-only | a schema class with no annotation, once some other class has any. A draft uses the project's active schema; a release uses the classes its manifest froze |
 | `DUPLICATE_CONTENT` | warning | draft, release | report-only | identical bytes under more than one asset; evidence is the content hash |
 | `ASSET_SIZE_MISSING` | warning | draft, release | report-only | an image with no recorded width or height |
 | `EXPORT_CLASS_DROPPED` | warning | target | `LOSSY_EXPORT_NOT_CONSENTED`, consent `allow_lossy` | the export compatibility rows with status `dropped`; evidence is `class:geometry` |
 | `EXPORT_CLASS_DEGRADED` | warning | target | `LOSSY_EXPORT_NOT_CONSENTED`, consent `allow_lossy` | the rows with status `degraded` |
 | `EXPORT_MODALITY_DROPPED` | warning | target | `LOSSY_EXPORT_NOT_CONSENTED`, consent `allow_lossy` | assets of a modality the format cannot write |
 | `EXPORT_ASSETS_UNTAGGED` | warning | target | report-only | assets a single-tag format receives without a tag |
-| `SPLIT_EMPTY_FOLD`, `SPLIT_NO_GROUP_LABELS`, `SPLIT_LABELS_BRIDGED`, `SPLIT_DUPLICATES_MERGED`, `SPLIT_CLASS_MISSING_FROM_FOLD` | warning | release | report-only | the [split report](releases.md#what-the-cut-came-to)'s warnings, one issue per code, with its own message |
+| `SPLIT_EMPTY_FOLD`, `SPLIT_NO_GROUP_LABELS`, `SPLIT_LABELS_BRIDGED`, `SPLIT_DUPLICATES_MERGED`, `SPLIT_CLASS_MISSING_FROM_FOLD` | warning | release | report-only | the [split report](releases.md#what-the-cut-came-to)'s warnings, one issue per code: `count` is how many warnings carried it, `message` joins theirs, and `SPLIT_EMPTY_FOLD` lists the empty fold names as evidence |
 | `SPLIT_NOT_DEFINED` | info | release | report-only | the release was published without a split recipe |
 
 The export rows are mapped, never recomputed: `target` scope calls the same `check_export` an export
@@ -94,7 +94,9 @@ or `accepted` with nothing drawn is a reviewed-empty negative sample, and the re
 skipped never reach the trunk, and removed members are not counted.
 
 A frozen manifest does not record why an asset has no labels, so a release is judged by the same
-rule against the batch records the workspace still holds.
+rule against the batch records the workspace holds **now**. The review state in a release report
+therefore reflects current batch records, not only the frozen release, and can change between two
+calls even though the release cannot.
 
 ### Duplicates
 
@@ -158,10 +160,14 @@ not mean the labels are right or the dataset is fit to use.
 
 ## Limits
 
+- Draft scope is best-effort under concurrent writes. It reads in one transaction but does not take
+  the write lock, so a write landing mid-report can leave it mixing two states. Publish re-checks
+  its own guards under the write lock, so the report can be stale but a publish is never wrongly
+  allowed by it.
 - No browser view in this version. The report is available through the SDK, REST, the CLI and MCP.
 - Draft scope reads each member's annotations one asset at a time, as `DatasetService.stats` does.
   It is metadata only, but not free on a very large trunk.
 - Evidence is capped at 20 ids per issue. `evidence_total` and `count` are exact.
-- `CLASS_WITHOUT_EXAMPLES` and the schema violation check use the project's active schema; a release
-  is not re-validated against its schema, which publish already did.
+- The schema violation check uses the project's active schema; a release is not re-validated against
+  its schema, which publish already did.
 - A release whose manifest blob is gone is reported as `MANIFEST_ALTERED` alone.

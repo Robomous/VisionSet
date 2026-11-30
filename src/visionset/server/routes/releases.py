@@ -362,19 +362,10 @@ def get_release_quality(
 ) -> QualityReportOut:
     """The quality report for this frozen release, and for one export context when named.
 
-    Without `target` or `format` the scope is `release`: media presence and
-    integrity (it re-reads every blob, as `verify` does), the split report's
-    warnings, class coverage and duplicates, read from the frozen manifest. With
-    one, the scope is `target` and the known export loss is added from the same
-    rows `export-compatibility` returns: a dropped class is a `warning`
-    `EXPORT_CLASS_DROPPED`, a reduced one `EXPORT_CLASS_DEGRADED`, each enforced
-    by `LOSSY_EXPORT_NOT_CONSENTED` unless `allow_lossy` is given. At most one of
-    the two; both is 422.
-
-    Read-only: the release, its manifest and its blobs are never changed. A
-    manifest that is gone or fails its hash is reported as `MANIFEST_ALTERED`
-    alone. An unknown release is 404 `RELEASE_NOT_FOUND`, an unknown format or
-    target 404 `EXPORT_FORMAT_NOT_FOUND` or `EXPORT_TARGET_NOT_FOUND`.
+    `target` or `format` (at most one, both is 422) makes it a `target` report with the known export
+    loss. It re-reads every blob and never changes the release; its review-state findings read
+    current batch records. An unknown release is 404 `RELEASE_NOT_FOUND`, an unknown format or
+    target 404. Codes and limits are in the quality report guide (`docs/content/quality.md`).
     """
     exporter = None
     target = None

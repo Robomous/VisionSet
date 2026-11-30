@@ -834,22 +834,8 @@ export interface paths {
          * Dataset Quality
          * @description The quality report for what a publish of this dataset would freeze, as it stands now.
          *
-         *     `issues` are ordered by severity (`blocking`, `warning`, `info`), then `code`,
-         *     then evidence, and each carries a stable `code`, a `message`, a `remedy`, a
-         *     `count` and up to `limits.evidence_per_issue` sorted `evidence` ids with the
-         *     true `evidence_total`. The body carries no time, so equal state gives equal
-         *     bytes. `guard` names the error code that refuses on an issue today (or is null
-         *     for a check only this report makes) and `consent` the flag that lets it
-         *     through; the report never refuses anything itself and never changes data.
-         *
-         *     `UNREVIEWED_WORK` and `ANNOTATION_SCHEMA_VIOLATION` are computed by the code
-         *     publishing calls, so the report names them exactly when publish refuses. An
-         *     asset with no labels is flagged `UNLABELED_ASSET` only when no batch settled
-         *     it, so a reviewed-empty negative is never flagged.
-         *
-         *     It reads metadata only: no media is decoded, and a blob is checked for
-         *     presence, not integrity. It cannot judge whether a label is right, find
-         *     near-duplicates or label noise, or say whether content is safe to use.
+         *     Read-only and best-effort under concurrent writes. Codes, severities, guards and what it cannot
+         *     detect are in the quality report guide (`docs/content/quality.md`).
          */
         get: operations["dataset_quality"];
         put?: never;
@@ -3709,19 +3695,10 @@ export interface paths {
          * Get Release Quality
          * @description The quality report for this frozen release, and for one export context when named.
          *
-         *     Without `target` or `format` the scope is `release`: media presence and
-         *     integrity (it re-reads every blob, as `verify` does), the split report's
-         *     warnings, class coverage and duplicates, read from the frozen manifest. With
-         *     one, the scope is `target` and the known export loss is added from the same
-         *     rows `export-compatibility` returns: a dropped class is a `warning`
-         *     `EXPORT_CLASS_DROPPED`, a reduced one `EXPORT_CLASS_DEGRADED`, each enforced
-         *     by `LOSSY_EXPORT_NOT_CONSENTED` unless `allow_lossy` is given. At most one of
-         *     the two; both is 422.
-         *
-         *     Read-only: the release, its manifest and its blobs are never changed. A
-         *     manifest that is gone or fails its hash is reported as `MANIFEST_ALTERED`
-         *     alone. An unknown release is 404 `RELEASE_NOT_FOUND`, an unknown format or
-         *     target 404 `EXPORT_FORMAT_NOT_FOUND` or `EXPORT_TARGET_NOT_FOUND`.
+         *     `target` or `format` (at most one, both is 422) makes it a `target` report with the known export
+         *     loss. It re-reads every blob and never changes the release; its review-state findings read
+         *     current batch records. An unknown release is 404 `RELEASE_NOT_FOUND`, an unknown format or
+         *     target 404. Codes and limits are in the quality report guide (`docs/content/quality.md`).
          */
         get: operations["get_release_quality"];
         put?: never;

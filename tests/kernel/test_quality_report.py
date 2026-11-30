@@ -7,6 +7,7 @@ a second implementation of the rule.
 
 from __future__ import annotations
 
+import re
 from io import BytesIO
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -23,12 +24,15 @@ from tests.kernel.test_annotation_conformance import (
 from visionset.formats.classification_dir import ClassificationDirExporter
 from visionset.formats.coco import CocoExporter
 from visionset.formats.yolov5_yaml import Yolov5YamlExporter
-from visionset.kernel import ReleaseHasUnreviewedWork
+from visionset.kernel import CalibrationMissing, ReleaseHasUnreviewedWork
 from visionset.kernel.domain import (
     EVIDENCE_CAP,
+    Annotation,
     Asset,
+    Cuboid3DGeometry,
     DatasetMember,
     LabelClass,
+    ModalityCompatibility,
     QualityReport,
     QualityScope,
     QualitySeverity,
@@ -36,7 +40,9 @@ from visionset.kernel.domain import (
     SplitRecipe,
     canonical_bytes,
 )
-from visionset.kernel.services import QualityService
+from visionset.kernel.error_codes import ERROR_CODES
+from visionset.kernel.services import QualityService, ReleaseService
+from visionset.kernel.services import quality_service as qs
 
 SIGN_ONLY = [one for one in _CLASSES if one.name == "sign"]
 SIGN_AND_LANE = [one for one in _CLASSES if one.name in {"sign", "lane"}]
@@ -83,7 +89,7 @@ def _quality(fixture: Fixture) -> QualityService:
     return QualityService(fixture.workspace)
 
 
-def _add_member(fixture: Fixture, *, content_hash: str | None = None) -> UUID:
+def _add_member(fixture: Fixture, *, content_hash: str | None = None, size: bool = True) -> UUID:
     """A trunk member that no batch ever settled, optionally sharing another asset's bytes."""
     (template,) = [a for a in fixture.batches.assets(fixture.batch_id)][:1]
     with fixture.workspace.unit_of_work() as uow:
@@ -92,8 +98,8 @@ def _add_member(fixture: Fixture, *, content_hash: str | None = None) -> UUID:
                 project_id=fixture.project.id,
                 content_hash=content_hash or uuid4().hex + uuid4().hex,
                 uri=f"/elsewhere/{uuid4().hex}.png",
-                width=template.width,
-                height=template.height,
+                width=template.width if size else None,
+                height=template.height if size else None,
             )
         )
         uow.dataset_members.add(DatasetMember(dataset_id=fixture.dataset_id, asset_id=asset.id))
@@ -388,24 +394,24 @@ def test_assessing_a_release_never_changes_it(tmp_path: Path) -> None:
     fixture.close()
 
 
-def test_an_empty_fold_in_a_release_is_a_split_warning_from_the_split_report(
+def test_an_empty_fold_in_a_release_is_one_split_warning_naming_the_fold(
     tmp_path: Path,
 ) -> None:
-    fixture, _ = _publishable(tmp_path, images=3)
+    fixture, _ = _publishable(tmp_path, images=2)
     release = fixture.releases.publish(
-        fixture.dataset_id, "v1", split=SplitRecipe(train=0.4, val=0.3, test=0.3)
+        fixture.dataset_id, "v1", split=SplitRecipe(train=0.5, val=0.25, test=0.25)
     )
-    expected = {w.code for w in fixture.releases.split_report(release.id).warnings}
+    warnings = fixture.releases.split_report(release.id).warnings
+    assert [w.code for w in warnings].count("empty_fold") >= 1
 
     report = _quality(fixture).assess_release(release.id)
 
-    got = {one.code for one in report.issues if one.code.startswith("SPLIT_")}
-    assert got == {f"SPLIT_{code.upper()}" for code in expected}
-    assert all(
-        one.severity is QualitySeverity.WARNING
-        for one in report.issues
-        if one.code.startswith("SPLIT_")
-    )
+    found = _issue(report, "SPLIT_EMPTY_FOLD")
+    assert found.severity is QualitySeverity.WARNING
+    assert found.count == len([w for w in warnings if w.code == "empty_fold"])
+    assert len(found.evidence) == found.count
+    assert set(found.evidence) <= {"val", "test"}
+    assert all(w.message in found.message for w in warnings if w.code == "empty_fold")
     fixture.close()
 
 
@@ -432,6 +438,7 @@ def test_target_scope_maps_the_export_rows_without_recomputing_them(tmp_path: Pa
             assert found.severity is QualitySeverity.WARNING
             assert found.scope is QualityScope.TARGET
             assert found.guard == "LOSSY_EXPORT_NOT_CONSENTED"
+            assert found.consent == "allow_lossy"
         else:
             assert code not in _codes(report)
     assert any(expected.values())
@@ -542,3 +549,158 @@ def test_untagged_assets_are_reported_for_a_tag_per_directory_target(tmp_path: P
 
     assert ("EXPORT_ASSETS_UNTAGGED" in _codes(report)) == (compatibility.untagged_assets > 0)
     fixture.close()
+
+
+def test_a_release_reports_a_schema_class_its_manifest_froze_and_nobody_used(
+    tmp_path: Path,
+) -> None:
+    fixture, _ = _publishable(tmp_path, classes=SIGN_AND_LANE)
+    release = fixture.releases.publish(fixture.dataset_id, "v1")
+
+    report = _quality(fixture).assess_release(release.id)
+
+    found = _issue(report, "CLASS_WITHOUT_EXAMPLES")
+    assert found.evidence == ("lane",)
+    assert found.scope is QualityScope.RELEASE
+    fixture.close()
+
+
+def test_a_skipped_member_nothing_settled_is_still_unlabeled(tmp_path: Path) -> None:
+    fixture, _ = _publishable(tmp_path)
+    stray = _add_member(fixture)
+    batch = fixture.batches.create(fixture.project.id, "stray", [stray])
+    job = fixture.working(batch.id)
+    fixture.jobs.mark(job.id, stray, SKIPPED)
+
+    report = _quality(fixture).assess_dataset(fixture.dataset_id)
+
+    assert _issue(report, "UNLABELED_ASSET").evidence == (str(stray),)
+    fixture.close()
+
+
+def test_a_project_with_no_schema_and_no_assets_reports_both_publish_refusals(
+    tmp_path: Path,
+) -> None:
+    from visionset.kernel.services import ProjectService
+
+    fixture, _ = _publishable(tmp_path)
+    bare = ProjectService(fixture.workspace).create("bare")
+    dataset = ProjectService(fixture.workspace).get_dataset(bare.id)
+
+    report = _quality(fixture).assess_dataset(dataset.id)
+
+    assert _codes(report) == ["DATASET_EMPTY", "SCHEMA_MISSING"]
+    assert _issue(report, "SCHEMA_MISSING").guard == "SCHEMA_NOT_FOUND"
+    fixture.close()
+
+
+def test_a_3d_label_without_calibration_is_calibration_missing_and_publish_refuses(
+    tmp_path: Path,
+) -> None:
+    fixture, assets = _publishable(tmp_path)
+    with fixture.workspace.unit_of_work() as uow:
+        uow.annotations.add(
+            Annotation(
+                asset_id=assets[0],
+                label_class="sign",
+                schema_version=1,
+                geometry=Cuboid3DGeometry(center=(0.0, 0.0, 5.0), size=(1.0, 1.0, 1.0), yaw=0.0),
+                provenance="human",
+            )
+        )
+
+    report = _quality(fixture).assess_dataset(fixture.dataset_id)
+
+    found = _issue(report, "CALIBRATION_MISSING")
+    assert found.severity is QualitySeverity.BLOCKING
+    assert found.evidence == (str(assets[0]),)
+    assert found.guard == "CALIBRATION_MISSING"
+    with pytest.raises(CalibrationMissing):
+        fixture.releases.publish(fixture.dataset_id, "v1")
+    fixture.close()
+
+
+def test_an_image_without_a_recorded_size_is_a_warning(tmp_path: Path) -> None:
+    fixture, _ = _publishable(tmp_path)
+    sizeless = _add_member(fixture, size=False)
+
+    report = _quality(fixture).assess_dataset(fixture.dataset_id)
+
+    found = _issue(report, "ASSET_SIZE_MISSING")
+    assert found.severity is QualitySeverity.WARNING
+    assert found.evidence == (str(sizeless),)
+    fixture.close()
+
+
+def test_a_dataset_of_only_reviewed_negatives_has_no_annotations_and_no_unlabeled_asset(
+    tmp_path: Path,
+) -> None:
+    fixture = Fixture(tmp_path, images=2, classes=SIGN_ONLY)
+    job = fixture.working()
+    for asset in fixture.assets:
+        fixture.jobs.mark(job.id, asset, ANNOTATED)
+    fixture.close_out(job)
+
+    report = _quality(fixture).assess_dataset(fixture.dataset_id)
+
+    assert _codes(report) == ["NO_ANNOTATIONS"]
+    assert _issue(report, "NO_ANNOTATIONS").count == 2
+    fixture.close()
+
+
+def test_a_release_row_that_disagrees_with_its_manifest_is_a_cache_mismatch(
+    tmp_path: Path,
+) -> None:
+    fixture, _ = _publishable(tmp_path)
+    original = fixture.releases.publish(fixture.dataset_id, "v1")
+    with fixture.workspace.unit_of_work() as uow:
+        skewed = uow.releases.add(
+            original.model_copy(update={"id": uuid4(), "tag": "skew", "asset_count": 99})
+        )
+
+    report = _quality(fixture).assess_release(skewed.id)
+
+    found = _issue(report, "RELEASE_CACHE_MISMATCH")
+    assert found.severity is QualitySeverity.WARNING
+    assert found.count == len(fixture.releases.verify(skewed.id).cache_mismatches)
+    fixture.close()
+
+
+def test_a_modality_the_format_cannot_write_is_a_warning_guarded_by_lossy_consent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fixture, _ = _publishable(tmp_path)
+    release = fixture.releases.publish(fixture.dataset_id, "v1")
+    real = ReleaseService.check_export
+
+    def lossy(self: ReleaseService, release_id: UUID, *args: object, **kwargs: object):  # type: ignore[no-untyped-def]
+        base = real(self, release_id, *args, **kwargs)  # type: ignore[arg-type]
+        return base.model_copy(
+            update={
+                "dropped_modalities": (
+                    ModalityCompatibility(
+                        modality="point_cloud", assets=2, annotations=0, reason="not written"
+                    ),
+                )
+            }
+        )
+
+    monkeypatch.setattr(ReleaseService, "check_export", lossy)
+
+    report = _quality(fixture).assess_release(release.id, exporter=CocoExporter())
+
+    found = _issue(report, "EXPORT_MODALITY_DROPPED")
+    assert (found.count, found.evidence) == (2, ("point_cloud",))
+    assert found.guard == "LOSSY_EXPORT_NOT_CONSENTED"
+    assert found.consent == "allow_lossy"
+    fixture.close()
+
+
+def test_every_guard_and_consent_the_service_names_is_real() -> None:
+    source = Path(qs.__file__).read_text()
+    guards = set(re.findall(r'guard="([A-Z_]+)"', source))
+    consents = set(re.findall(r'consent="([a-z_]+)"', source))
+
+    assert guards
+    assert guards <= set(ERROR_CODES.values())
+    assert consents == {"allow_unreviewed", "allow_lossy"}

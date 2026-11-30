@@ -274,8 +274,9 @@ workspace - a cache nobody checks is a fact nobody can trust.
 
 `QualityService.assess_release(release.id)` reads a release without changing it: `verify`'s findings,
 the split report's warnings, class coverage and, given a format or target, the export loss
-`check_export` computes. The only refusal at publish time remains the existing guards (an empty
-trunk, labels the schema rejects, unreviewed work); the report adds none. Each issue names the guard
+`check_export` computes. The only refusals at publish time remain the existing ones (a tag already taken,
+no schema, an empty trunk, labels the schema rejects, unreviewed work, a 3D label without a matching
+calibration); the report adds none. Each issue names the guard
 that enforces it or says it is report-only. See the [quality report](quality.md).
 
 ## The split recipe
