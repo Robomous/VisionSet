@@ -160,6 +160,34 @@ class WorkspaceSchemaMismatch(VisionSetError):
     """
 
 
+class BackupDestinationRefused(VisionSetError):
+    """A backup cannot be written where it was asked to go.
+
+    The destination already holds something, is a file, or lies inside the
+    workspace being backed up — a backup inside its own workspace would be copied
+    into the next one. A backup never merges into or overwrites anything, so the
+    remedy is a different path, or an empty directory.
+    """
+
+
+class BackupVerificationFailed(VisionSetError):
+    """A backup does not match its own manifest, so it is not restored.
+
+    A file is missing, changed or unlisted, the database fails its integrity
+    check, or the manifest itself cannot be read. Nothing was written. Run
+    ``verify`` on the backup to see every finding; the remedy is another backup.
+    """
+
+
+class RestoreDestinationRefused(VisionSetError):
+    """A restore writes only into a fresh directory, and this one is not.
+
+    The destination already holds something, is a file, or lies inside the
+    backup. A restore never overwrites a workspace, including the one the backup
+    was taken from: restore beside it and swap the directories yourself.
+    """
+
+
 class InvalidName(VisionSetError):
     """A name was blank once surrounding whitespace was removed, too long, held a
     control character, or — for a release tag — was not a slug."""

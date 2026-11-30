@@ -4,8 +4,8 @@
 Every kernel operation happens in the context of exactly one workspace, so this
 module is also the **single composition point** for the default adapters. It is
 the only place in the kernel that names ``SqliteMetadataStore``,
-``FilesystemBlobStore``, ``InProcessEventBus``, ``PillowImageProcessor`` or
-``StoredTokenAuthProvider``; everything above it — later
+``FilesystemBlobStore``, ``InProcessEventBus``, ``PillowImageProcessor``,
+``StoredTokenAuthProvider`` or ``SqliteDatabaseArchive``; everything above it — later
 services, the REST surface, the CLI, MCP — receives an open ``WorkspaceService``
 and reaches the ports through it. Swapping an adapter is therefore a change to
 two functions here and to nowhere else.
@@ -16,6 +16,8 @@ The layout is flat, and the database is the marker::
     <root>/visionset.db-wal SQLite's write-ahead log, only while open
     <root>/visionset.db-shm its shared-memory index, only while open
     <root>/blobs/           the content-addressed blob store
+    <root>/exports/         what the server's export jobs wrote
+    <root>/backups/         the backups taken before a migration; never deleted
 
 The store runs in WAL mode, so those two sidecars exist for as long as the
 workspace is open and are checkpointed away by ``close()``. They still belong to
@@ -54,6 +56,7 @@ import os
 import shutil
 from collections.abc import Callable
 from contextlib import AbstractContextManager
+from datetime import UTC, datetime
 from pathlib import Path
 from types import TracebackType
 from typing import TypeAlias
@@ -63,6 +66,7 @@ from visionset.kernel.adapters import (
     FilesystemBlobStore,
     InProcessEventBus,
     PillowImageProcessor,
+    SqliteDatabaseArchive,
     SqliteJobQueue,
     SqliteMetadataStore,
     StdlibPointCloudProcessor,
@@ -80,6 +84,7 @@ from visionset.kernel.ports import (
     UNINITIALIZED,
     AuthProvider,
     BlobStore,
+    DatabaseArchive,
     EventBus,
     ImageProcessor,
     JobQueue,
@@ -106,6 +111,10 @@ BLOBS_DIRNAME = "blobs"
 #: ``ReleaseService.export`` writes here only for ``owned_by_workspace``; every
 #: other caller is refused anywhere under the root.
 EXPORTS_DIRNAME = "exports"
+
+#: Where ``open`` puts the backup it takes before migrating an older workspace.
+#: Nothing deletes these; a backup, a verify and every sweep leave the directory alone.
+BACKUPS_DIRNAME = "backups"
 
 #: Which workspace a surface operates on when its command line says nothing.
 #:
@@ -140,6 +149,15 @@ AuthProviderFactory: TypeAlias = Callable[[MetadataStore, UUID], AuthProvider]
 JobQueueFactory: TypeAlias = Callable[[MetadataStore], JobQueue]
 #: Zero-argument, for the image processor's reason: a decoder has no state.
 PointCloudProcessorFactory: TypeAlias = Callable[[], PointCloudProcessor]
+#: Not a port of an open workspace: it reads the database file before ``open``
+#: has decided whether to migrate it, and ``BackupService`` reads it with no
+#: workspace open at all.
+DatabaseArchiveFactory: TypeAlias = Callable[[], DatabaseArchive]
+
+
+def default_database_archive() -> DatabaseArchive:
+    """The archive ``BackupService`` uses when it is handed none."""
+    return SqliteDatabaseArchive()
 
 
 def _resolved(path: Path | str) -> Path:
@@ -347,16 +365,24 @@ class WorkspaceService:
         auth_provider_factory: AuthProviderFactory = StoredTokenAuthProvider,
         job_queue_factory: JobQueueFactory = SqliteJobQueue,
         point_cloud_processor_factory: PointCloudProcessorFactory = StdlibPointCloudProcessor,
+        database_archive_factory: DatabaseArchiveFactory = SqliteDatabaseArchive,
     ) -> WorkspaceService:
         """Open the workspace at ``path``, migrating it forward if it is behind.
 
         Creates nothing when it refuses: the checks that decide whether this is a
         workspace all run before an adapter — which would ``mkdir`` — exists.
 
+        A workspace stamped at an older generation is backed up into
+        ``backups/pre-migration-v<old>-to-v<new>-<UTC time>/`` before the
+        migration runs, with blobs hard-linked where the file system allows. If
+        that backup cannot be written, nothing is migrated.
+
         Raises:
             NotAWorkspace: nothing there, or no ``visionset.db`` in it.
             WorkspaceCorrupt: the layout is there but unusable.
             WorkspaceFormatTooNew: written by a later VisionSet.
+            WorkspaceDiskFull: the pre-migration backup ran out of space.
+            WorkspaceNotWritable: the pre-migration backup could not be written.
         """
         root = _resolved(path)
         db_path = root / DB_FILENAME
@@ -378,10 +404,14 @@ class WorkspaceService:
         try:
             # Before initialize(), which would otherwise create a schema inside
             # any unrelated file that happens to be named visionset.db.
-            if metadata_store.format_version == UNINITIALIZED:
+            stored = metadata_store.format_version
+            if stored == UNINITIALIZED:
                 raise WorkspaceCorrupt(
                     f"{db_path} exists but carries no VisionSet schema; open never creates one"
                 )
+            archive = database_archive_factory()
+            if stored < archive.latest_format_version:
+                _back_up_before_migrating(root, stored, archive)
             metadata_store.initialize()
             with metadata_store.unit_of_work() as uow:
                 rows = uow.workspaces.list()
@@ -606,6 +636,16 @@ class WorkspaceService:
         traceback: TracebackType | None,
     ) -> None:
         self.close()
+
+
+def _back_up_before_migrating(root: Path, stored: int, archive: DatabaseArchive) -> None:
+    # Deferred: backup_service imports this module's layout constants.
+    from visionset.kernel.services.backup_service import BackupService
+
+    latest = archive.latest_format_version
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    destination = root / BACKUPS_DIRNAME / f"pre-migration-v{stored}-to-v{latest}-{stamp}"
+    BackupService(archive).back_up_before_migrating(root, destination)
 
 
 def _undo_init(root: Path, *, created_root: bool) -> None:

@@ -25,6 +25,11 @@ _TEMP_NAME: Final = re.compile(r"^(?:\.put-|tmp)[a-z0-9_]{8}$")
 builds left. Final blobs live two directories down, so nothing else in the root matches."""
 
 
+def is_temporary_name(name: str) -> bool:
+    """Whether a file directly in the blob root is a ``put`` in progress, or one a kill left."""
+    return _TEMP_NAME.match(name) is not None
+
+
 class FilesystemBlobStore:
     """Stores blobs as ``<root>/<hash[:2]>/<hash[2:4]>/<hash>`` (path-sharded).
 

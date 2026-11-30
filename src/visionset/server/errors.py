@@ -58,6 +58,8 @@ from visionset.kernel import (
     AugmentationIncompatible,
     AugmentationRequiresSplit,
     BackgroundJobNotFound,
+    BackupDestinationRefused,
+    BackupVerificationFailed,
     BatchImmutable,
     BatchNotComplete,
     BatchNotEditable,
@@ -137,6 +139,7 @@ from visionset.kernel import (
     ReleaseContentWouldViolateSchema,
     ReleaseNotFound,
     ReleaseTagTaken,
+    RestoreDestinationRefused,
     SchemaChangeWouldOrphan,
     SchemaDraftNotFound,
     SchemaHasNoDetectableClass,
@@ -405,6 +408,12 @@ _HTTP: Final[dict[type[VisionSetError], _Http]] = {
     # workspace's own `exports/`, so these reach a client only as a failed job.
     ExportDestinationNotEmpty: _Http(409),
     ExportDestinationRefused: _Http(422),
+    # No route backs up or restores: a backup is a host-level operation on the
+    # workspace directory (CLI and MCP only). Mapped for the table's totality,
+    # on the export destination errors' statuses.
+    BackupDestinationRefused: _Http(422),
+    BackupVerificationFailed: _Http(409),
+    RestoreDestinationRefused: _Http(422),
     ImportFormatNotFound: _Http(404),
     # Retryable with consent for the named loss kinds, like LOSSY_EXPORT_NOT_CONSENTED.
     ImportNotConsented: _Http(409),

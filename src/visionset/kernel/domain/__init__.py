@@ -24,6 +24,17 @@ from visionset.kernel.domain.annotation import (
     Provenance,
 )
 from visionset.kernel.domain.asset import Asset, GroupLabel, require_image
+from visionset.kernel.domain.backup import (
+    BACKUP_MANIFEST_FILENAME,
+    BACKUP_MANIFEST_VERSION,
+    DATABASE_OK,
+    BackupEntry,
+    BackupManifest,
+    BackupSummary,
+    RestoreSummary,
+    VerificationSubject,
+    WorkspaceVerification,
+)
 from visionset.kernel.domain.batch import (
     BATCH_TRANSITIONS,
     CORRECTABLE_STATES,
@@ -590,6 +601,15 @@ from visionset.kernel.domain.video_import import (
 from visionset.kernel.domain.workspace import Workspace
 
 __all__ = [
+    "BACKUP_MANIFEST_FILENAME",
+    "BACKUP_MANIFEST_VERSION",
+    "DATABASE_OK",
+    "BackupEntry",
+    "BackupManifest",
+    "BackupSummary",
+    "RestoreSummary",
+    "VerificationSubject",
+    "WorkspaceVerification",
     "job_actions",
     "batch_actions",
     "asset_actions",
