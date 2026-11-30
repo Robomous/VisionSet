@@ -1278,3 +1278,369 @@ test("zoomed and panned, a rotated box and a polyline are drawn and edited at th
     await expectStored();
   });
 });
+
+const BOXES: readonly ClassBody[] = [
+  { name: "crate", geometries: ["bbox"], color: "#38bdf8" },
+  { name: "pallet", geometries: ["bbox"], color: "#f97316" },
+];
+
+const BOX = { x: 40, y: 40, width: 100, height: 80 } as const;
+
+interface Boxed {
+  readonly label_class: string;
+  readonly geometry: { readonly type: string; readonly x: number; readonly y: number; readonly width: number; readonly height: number };
+}
+
+interface Refusal {
+  readonly status: number;
+  readonly code: string;
+  readonly message: string;
+}
+
+async function refusal(response: Awaited<ReturnType<APIRequestContext["get"]>>): Promise<Refusal> {
+  const body = (await response.json()) as { code: string; message: string };
+  return { status: response.status(), code: body.code, message: body.message };
+}
+
+function boxPayload(asset: string, label_class: string, geometry: Record<string, unknown> = { type: "bbox", ...BOX }) {
+  return { asset_id: asset, label_class, geometry, attributes: {}, provenance: "human" };
+}
+
+async function drawBoxAt(page: Page, frame: Frame, className: string, at: { x: number; y: number; width: number; height: number } = BOX): Promise<void> {
+  await page.getByTestId(`class-row-${className}-name`).click();
+  await expect(page.getByTestId(`class-row-${className}`)).toHaveAttribute("data-selected", "true");
+  await focusCanvas(page);
+  await drag(page, frame.at(at.x, at.y), frame.at(at.x + at.width, at.y + at.height));
+}
+
+function hasVisibleFocus(style: { boxShadow: string; outlineStyle: string; outlineWidth: string }): boolean {
+  const outlined = style.outlineStyle !== "none" && style.outlineWidth !== "0px";
+  return outlined || / 0px 0px 0px [1-9]\d*px/.test(style.boxShadow);
+}
+
+test("keyboard-only: a class is chosen, a shape pasted, deleted, undone, redone, reclassed and the frame left, with focus visible and never trapped", async ({
+  page,
+  request,
+}) => {
+  test.slow();
+  const { job } = await seed(request, BOXES);
+  await page.goto(`./jobs/${job}`);
+  await expect(page.getByTestId("annotation-page")).toBeVisible();
+  const first = await assetOf(page);
+  const frame = await frameOf(page, ASSET);
+  const total = page.getByTestId("object-total");
+
+  await test.step("digits choose the class and v the select tool", async () => {
+    await focusCanvas(page);
+    for (const [key, active, idle] of [
+      ["2", "pallet", "crate"],
+      ["1", "crate", "pallet"],
+    ] as const) {
+      await page.keyboard.press(key);
+      await expect(page.getByTestId(`class-row-${active}`)).toHaveAttribute("data-selected", "true");
+      await expect(page.getByTestId(`class-row-${idle}`)).not.toHaveAttribute("data-selected", "true");
+    }
+    await page.keyboard.press("v");
+    await expect(page.getByTestId("class-row-crate")).not.toHaveAttribute("data-selected", "true");
+  });
+
+  await test.step("a first shape needs the pointer; copy and paste then make the second from the keyboard", async () => {
+    await page.keyboard.press("2");
+    await expect(page.getByTestId("class-row-pallet")).toHaveAttribute("data-selected", "true");
+    await drag(page, frame.at(BOX.x, BOX.y), frame.at(BOX.x + BOX.width, BOX.y + BOX.height));
+    await expect(total).toHaveText("1 object");
+    await page.keyboard.press("v");
+    await page.keyboard.press("ControlOrMeta+c");
+    await page.keyboard.press("ControlOrMeta+v");
+    await expect(total).toHaveText("2 objects");
+    await saved(page);
+
+    const rows = await stored<Boxed>(request, job, first);
+    expect(rows.map((row) => row.label_class)).toEqual(["pallet", "pallet"]);
+    expect(rows[0].geometry.x).toBeCloseTo(BOX.x, 0);
+    expect(rows[1].geometry.x).toBeGreaterThan(rows[0].geometry.x + 5);
+    expect(rows[1].geometry.width).toBeCloseTo(rows[0].geometry.width, 0);
+  });
+
+  await test.step("Delete, undo and redo act on the selection and the stored state follows the save", async () => {
+    await focusCanvas(page);
+    await page.keyboard.press("Delete");
+    await expect(total).toHaveText("1 object");
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(total).toHaveText("2 objects");
+    await page.keyboard.press("ControlOrMeta+Shift+z");
+    await expect(total).toHaveText("1 object");
+    expect(await stored(request, job, first)).toHaveLength(2);
+    await saved(page);
+    const [kept] = await stored<Boxed>(request, job, first);
+    expect(await stored(request, job, first)).toHaveLength(1);
+    expect(kept.geometry.x).toBeCloseTo(BOX.x, 0);
+  });
+
+  await test.step("the class of a drawn object is changed from the keyboard", async () => {
+    await page.getByTestId("object-reclass-0").focus();
+    await page.keyboard.press("Enter");
+    await page.getByRole("menuitem", { name: /crate/ }).first().focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("object-reclass-0")).toContainText("crate");
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    await expect(page.getByTestId("object-reclass-0")).toBeFocused();
+    await saved(page);
+    expect((await stored<Boxed>(request, job, first)).map((row) => row.label_class)).toEqual(["crate"]);
+  });
+
+  await test.step("Enter moves to the next frame and the previous one is reached by focusing its button", async () => {
+    await focusCanvas(page);
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("asset-position")).toContainText("2/3");
+    await page.getByTestId("prev-asset").focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("asset-position")).toContainText("1/3");
+    await expect(total).toHaveText("1 object");
+  });
+
+  await test.step("Tab leaves the canvas, reaches the frame controls and every stop shows where focus is", async () => {
+    await focusCanvas(page);
+    const reached = new Set<string>();
+    const bare: string[] = [];
+    let cycled = false;
+    for (let stop = 0; stop < 120 && !cycled; stop++) {
+      await page.keyboard.press("Tab");
+      const sample = () =>
+        page.evaluate(() => {
+          const element = document.activeElement as HTMLElement;
+          const style = getComputedStyle(element);
+          return {
+            id: element.getAttribute("data-testid") ?? "",
+            body: element === document.body,
+            visible: element.matches(":focus-visible"),
+            boxShadow: style.boxShadow,
+            outlineStyle: style.outlineStyle,
+            outlineWidth: style.outlineWidth,
+          };
+        });
+      let focused = await sample();
+      for (let wait = 0; wait < 10 && !focused.body && !hasVisibleFocus(focused); wait++) {
+        await page.waitForTimeout(60);
+        focused = await sample();
+      }
+      if (focused.body) continue;
+      if (focused.id === "annotator-root") {
+        expect(reached.size, "the first Tab left the canvas").toBeGreaterThan(0);
+        cycled = true;
+        continue;
+      }
+      expect(focused.visible).toBe(true);
+      if (!hasVisibleFocus(focused)) bare.push(`${focused.id} ${focused.boxShadow} | ${focused.outlineStyle} ${focused.outlineWidth}`);
+      reached.add(focused.id);
+    }
+    expect(bare, "stops that show no focus indicator").toEqual([]);
+    expect(cycled, "Tab came back round to the canvas").toBe(true);
+    expect([...reached]).toEqual(
+      expect.arrayContaining(["class-row-crate-name", "object-delete-0", "tool-undo", "open-gallery", "save-and-next"]),
+    );
+
+    await page.keyboard.press("Shift+Tab");
+    await expect(page.getByTestId("annotator-root")).not.toBeFocused();
+  });
+});
+
+test("destructive moves as they stand: a shape and a skip are instant and undoable, no asset can be removed here, a batch delete asks", async ({
+  page,
+  request,
+}) => {
+  test.slow();
+  const { project, job, batch } = await seed(request, BOXES);
+  await page.goto(`./jobs/${job}`);
+  await expect(page.getByTestId("annotation-page")).toBeVisible();
+  const first = await assetOf(page);
+  const frame = await frameOf(page, ASSET);
+  const total = page.getByTestId("object-total");
+
+  await test.step("the trash on an object deletes at once, with no dialog, and undo brings it back", async () => {
+    await drawBoxAt(page, frame, "crate");
+    await drawBoxAt(page, frame, "pallet", { x: 180, y: 40, width: 100, height: 80 });
+    await expect(total).toHaveText("2 objects");
+    await saved(page);
+    expect(await stored(request, job, first)).toHaveLength(2);
+
+    await page.getByTestId("object-delete-0").click();
+    await expect(total).toHaveText("1 object");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+    await expect(page.getByTestId("tool-undo")).not.toHaveAttribute("aria-disabled", "true");
+
+    await page.getByTestId("tool-undo").click();
+    await expect(total).toHaveText("2 objects");
+    expect(await stored(request, job, first)).toHaveLength(2);
+
+    await page.getByTestId("object-delete-0").click();
+    await expect(total).toHaveText("1 object");
+    await saved(page);
+    expect((await stored<Boxed>(request, job, first)).map((row) => row.label_class)).toEqual(["pallet"]);
+    await page.reload();
+    await expect(total).toHaveText("1 object");
+  });
+
+  await test.step("skipping a frame is instant, asks nothing, and Un-skip puts it back", async () => {
+    await page.getByTestId("skip").click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect.poll(async () => (await progress(request, job))["skipped"]).toBe(1);
+    await page.getByTestId("prev-asset").click();
+    await expect(page.getByTestId("asset-position")).toContainText("1/3");
+    await page.getByTestId("unskip").click();
+    await expect.poll(async () => (await progress(request, job))["skipped"]).toBe(0);
+  });
+
+  await test.step("no control on the frame removes an asset, and the kernel refuses it once the batch is approved", async () => {
+    const buttons = await page.getByRole("button", { name: /remove|delete|discard/i }).evaluateAll((all) =>
+      all.map((one) => one.getAttribute("aria-label") ?? one.textContent ?? ""),
+    );
+    expect(buttons.length).toBeGreaterThan(0);
+    for (const name of buttons) expect(name).toMatch(/^Delete object \d+$/);
+
+    const refused = await refusal(
+      await request.delete(`/batches/${batch}/assets`, { headers: headers(), params: { id: first } }),
+    );
+    expect(refused).toMatchObject({ status: 409, code: "BATCH_NOT_EDITABLE" });
+    const members = await json<{ total: number }>(
+      await request.get(`/batches/${batch}/assets`, { headers: headers() }),
+      "GET batch assets",
+    );
+    expect(members.total).toBe(3);
+  });
+
+  await test.step("a batch delete is refused without confirm, cancelled in the dialog, and confirmed leaves the labels", async () => {
+    const noConfirm = await refusal(await request.delete(`/batches/${batch}`, { headers: headers() }));
+    expect(noConfirm).toMatchObject({ status: 409, code: "CONFIRMATION_REQUIRED" });
+
+    await page.getByTestId("back").click();
+    await expect(page.getByTestId("annotation-page")).toHaveCount(0);
+    await openBatch(page, PROJECT, BATCH);
+    await page.getByTestId(`delete-batch-${BATCH}`).click();
+    const dialog = page.getByTestId("delete-batch-dialog");
+    await expect(dialog).toContainText("The annotations stay.");
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(dialog).toHaveCount(0);
+    expect((await request.get(`/batches/${batch}`, { headers: headers() })).status()).toBe(200);
+    expect(await stored(request, job, first)).toHaveLength(1);
+
+    await page.getByTestId(`delete-batch-${BATCH}`).click();
+    await page.getByTestId("delete-batch-submit").click();
+    await expect(dialog).toHaveCount(0);
+    await expect.poll(async () => (await request.get(`/batches/${batch}`, { headers: headers() })).status()).toBe(404);
+    const stats = await json<{ asset_count: number; annotation_count: number }>(
+      await request.get(`/projects/${project}/stats`, { headers: headers() }),
+      "GET stats",
+    );
+    expect(stats).toMatchObject({ asset_count: 3, annotation_count: 1 });
+  });
+});
+
+test("a refused save and a closed batch: the user is told, nothing stored changes, and the API gives the same kernel answer", async ({
+  page,
+  request,
+}) => {
+  test.slow();
+  const { job, batch } = await seed(request, BOXES);
+  await page.goto(`./jobs/${job}`);
+  await expect(page.getByTestId("annotation-page")).toBeVisible();
+  const first = await assetOf(page);
+  const frame = await frameOf(page, ASSET);
+  const total = page.getByTestId("object-total");
+
+  await test.step("the kernel refuses what the pinned schema does not describe, and the UI offers no way to draw it", async () => {
+    await expect(page.getByTestId("tool-polygon")).toHaveCount(0);
+    await expect(page.getByTestId("tool-obb")).toHaveCount(0);
+
+    const unknownClass = await refusal(
+      await request.post(`/jobs/${job}/annotations`, { headers: headers(), data: [boxPayload(first, "ghost")] }),
+    );
+    expect(unknownClass).toMatchObject({ status: 422, code: "LABEL_CLASS_NOT_IN_SCHEMA" });
+    const wrongShape = await refusal(
+      await request.post(`/jobs/${job}/annotations`, {
+        headers: headers(),
+        data: [boxPayload(first, "crate", { type: "polygon", points: [[10, 10], [60, 10], [30, 60]] })],
+      }),
+    );
+    expect(wrongShape).toMatchObject({ status: 422, code: "DISALLOWED_GEOMETRY" });
+    expect(await stored(request, job, first)).toHaveLength(0);
+  });
+
+  await test.step("a frame settled elsewhere refuses the open editor's save and keeps the stored truth", async () => {
+    await drawBoxAt(page, frame, "crate");
+    await expect(total).toHaveText("1 object");
+    await saved(page);
+
+    const settled = await request.put(`/jobs/${job}/assets/${first}/progress`, {
+      headers: headers(),
+      data: { progress: "review_pending" },
+    });
+    expect(settled.status()).toBe(200);
+
+    await drawBoxAt(page, frame, "pallet", { x: 180, y: 40, width: 100, height: 80 });
+    await saveNow(page);
+    const shown = page.getByTestId("save-refusal");
+    await expect(shown).toBeVisible();
+    await expect(page.getByTestId("save-state")).toContainText("Not saved");
+    await expect(shown).not.toContainText("ASSET_NOT_WRITABLE");
+
+    const same = await refusal(
+      await request.post(`/jobs/${job}/annotations`, {
+        headers: headers(),
+        data: [boxPayload(first, "pallet", { type: "bbox", x: 180, y: 40, width: 100, height: 80 })],
+      }),
+    );
+    expect(same).toMatchObject({ status: 409, code: "ASSET_NOT_WRITABLE" });
+    await expect(shown).toHaveAttribute("title", same.code);
+
+    expect((await stored<Boxed>(request, job, first)).map((row) => row.label_class)).toEqual(["crate"]);
+    await page.reload();
+    await expect(page.getByTestId("annotation-page")).toBeVisible();
+    await expect(total).toHaveText("1 object");
+    await expect(page.getByTestId("readonly-banner")).toBeVisible();
+  });
+
+  await test.step("a completed batch opens read-only: nothing can be drawn or deleted, and the API refuses with one code", async () => {
+    for (const asset of (await json<{ items: { id: string }[] }>(
+      await request.get(`/batches/${batch}/assets`, { headers: headers() }),
+      "GET batch assets",
+    )).items) {
+      if (asset.id === first) continue;
+      expect((await request.put(`/jobs/${job}/assets/${asset.id}/progress`, { headers: headers(), data: { progress: "skipped" } })).status()).toBe(200);
+    }
+    expect((await request.put(`/jobs/${job}/assets/${first}/progress`, { headers: headers(), data: { progress: "annotated" } })).status()).toBe(200);
+    await json(await request.post(`/batches/${batch}/finish`, { headers: headers() }), "finish");
+
+    await page.reload();
+    await expect(page.getByTestId("annotation-page")).toBeVisible();
+    const banner = page.getByTestId("readonly-banner");
+    await expect(banner).toContainText("Viewing only");
+    await expect(banner).toContainText("completed");
+    await expect(page.getByTestId("tool-bbox")).toHaveCount(0);
+    await expect(page.getByTestId("tool-undo")).toHaveCount(0);
+    await expect(page.getByTestId("object-delete-0")).toBeDisabled();
+
+    await focusCanvas(page);
+    await drag(page, frame.at(200, 150), frame.at(300, 220));
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.press("Delete");
+    await expect(total).toHaveText("1 object");
+    await expect(page.getByTestId("save-state")).toHaveCount(0);
+
+    const attempts = {
+      add: await refusal(await request.post(`/jobs/${job}/annotations`, { headers: headers(), data: [boxPayload(first, "crate")] })),
+      progress: await refusal(
+        await request.put(`/jobs/${job}/assets/${first}/progress`, { headers: headers(), data: { progress: "skipped" } }),
+      ),
+    };
+    expect(attempts.add.status).toBe(409);
+    expect(attempts.progress.status).toBe(409);
+    expect(attempts.progress.code).toBe("BATCH_NOT_IN_ANNOTATION");
+    expect(["BATCH_NOT_IN_ANNOTATION", "JOB_FINISHED"]).toContain(attempts.add.code);
+
+    const [kept] = await stored<Boxed>(request, job, first);
+    expect(kept.label_class).toBe("crate");
+    expect(await stored(request, job, first)).toHaveLength(1);
+  });
+});
