@@ -44,7 +44,13 @@ holds stays there: VisionSet never deletes runs.
 
 ### Authentication and TLS
 
-A remote server is an `https://` URI. VisionSet hands authentication and certificates to the MLflow
+A remote server is an `https://` URI. When any of `MLFLOW_TRACKING_TOKEN`,
+`MLFLOW_TRACKING_USERNAME` or `MLFLOW_TRACKING_PASSWORD` is set, a cleartext `http://` URI is
+refused unless its host is local: loopback (numeric spellings such as `127.1` included),
+`localhost`, `*.localhost`, `host.docker.internal` or a single-label name, such as the `mlflow`
+service of the development Compose stack. A numeric host is never single-label. VisionSet cannot
+tell a one-label name on a container network from one on a hostile network. With no credential
+set, `http://` to any host is accepted. VisionSet hands authentication and certificates to the MLflow
 client and passes its own variables through untouched; set them in the environment of the process
 that runs VisionSet:
 

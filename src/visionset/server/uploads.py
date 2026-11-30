@@ -14,10 +14,17 @@ bytes under the same filenames land on the same path, so `SourceService`'s own
 origin idempotency answers a repeated upload with the *same* `Source` instead of
 a second one over a second copy.
 
-**Nothing is buffered whole.** Starlette spools an `UploadFile` to disk past
+**Nothing is held in memory whole.** Starlette spools an `UploadFile` to disk past
 1 MiB and hands over a plain synchronous file object, so a ``def`` handler reads
 it here in chunks straight into the staging file. ``upload.read()`` would undo
 that in one line and must not appear in this module.
+
+**What the size caps bound.** Starlette parses and spools the whole multipart
+body before a handler runs, so `MAX_PART_BYTES` and `MAX_REQUEST_BYTES` bound
+only the staged copy made here. A request that declares a ``Content-Length``
+over `MAX_REQUEST_BYTES` is refused by `CappedUploadRoute` before its body is
+parsed. A chunked body declares none and is bounded only by the reverse proxy
+in front of the server.
 
 Video-import frames do **not** come through here. They are never a source's
 origin — a staged directory would be a second home for bytes the blob store
@@ -35,13 +42,16 @@ from __future__ import annotations
 import hashlib
 import os
 import shutil
-from collections.abc import Sequence
+from collections.abc import Callable, Coroutine, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import Final
+from typing import Any, Final
 from uuid import uuid4
 
-from fastapi import UploadFile
+from fastapi import Request, Response, UploadFile
+from fastapi.routing import APIRoute
+
+from visionset.kernel.errors import UnsupportedMedia
 
 #: Staging root, relative to the workspace directory. Server-owned: the kernel
 #: neither writes nor reads it, and `WorkspaceService.open` simply tolerates it
@@ -51,7 +61,29 @@ UPLOADS_DIRNAME: Final = "uploads"
 #: What a part is called when the client sent no usable filename.
 FALLBACK_NAME: Final = "upload"
 
+#: The most bytes one uploaded part may hold; more is refused while it is staged.
+MAX_PART_BYTES: Final = 4 * 1024**3
+#: The most bytes one request's parts may hold together.
+MAX_REQUEST_BYTES: Final = 16 * 1024**3
+
 _CHUNK: Final = 1024 * 1024
+
+
+class CappedUploadRoute(APIRoute):
+    """A route that refuses a declared body over `MAX_REQUEST_BYTES` before it is parsed."""
+
+    def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
+        handle = super().get_route_handler()
+
+        async def capped(request: Request) -> Response:
+            declared = request.headers.get("content-length", "")
+            if declared.isascii() and declared.isdigit() and int(declared) > MAX_REQUEST_BYTES:
+                raise UnsupportedMedia(
+                    f"the upload is over the {MAX_REQUEST_BYTES} bytes a request may hold"
+                )
+            return await handle(request)
+
+        return capped
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,8 +127,13 @@ def stage(root: Path, uploads: Sequence[UploadFile]) -> StagedUpload:
     parts.mkdir()
 
     try:
+        budget = [MAX_REQUEST_BYTES]
         written = [
-            (safe_name(upload.filename), _write(parts / str(index), upload), parts / str(index))
+            (
+                safe_name(upload.filename),
+                _write(parts / str(index), upload, budget),
+                parts / str(index),
+            )
             for index, upload in enumerate(uploads)
         ]
         # Named in (name, content) order rather than arrival order, so which of
@@ -146,14 +183,27 @@ def _unused(name: str, taken: set[str]) -> str:
     return candidate
 
 
-def _write(path: Path, upload: UploadFile) -> str:
-    """Stream one part to ``path``, returning the sha-256 of what was written."""
+def _write(path: Path, upload: UploadFile, budget: list[int]) -> str:
+    """Stream one part to ``path``, returning the sha-256 of what was written.
+
+    ``budget`` is what the request has left; it is spent as bytes are written, so
+    a part that crosses either cap is refused before the rest of it is read.
+    """
     digest = hashlib.sha256()
     # Seek first for the reason `ImageProcessor`'s port docstring gives: a handle
     # is read from wherever it sits, and this one has been looked at before.
     upload.file.seek(0)
+    written = 0
     with path.open("wb") as out:
         while chunk := upload.file.read(_CHUNK):
+            written += len(chunk)
+            budget[0] -= len(chunk)
+            if written > MAX_PART_BYTES:
+                raise UnsupportedMedia(f"an upload part is over the {MAX_PART_BYTES} bytes allowed")
+            if budget[0] < 0:
+                raise UnsupportedMedia(
+                    f"the upload is over the {MAX_REQUEST_BYTES} bytes a request may hold"
+                )
             digest.update(chunk)
             out.write(chunk)
     return digest.hexdigest()

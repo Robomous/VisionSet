@@ -51,9 +51,11 @@ from visionset.server.models import (
     SourceOut,
     SourcePage,
 )
-from visionset.server.uploads import stage
+from visionset.server.uploads import CappedUploadRoute, stage
 
-project_router = protected_router(prefix="/projects/{project_id}/sources", tags=["sources"])
+project_router = protected_router(
+    prefix="/projects/{project_id}/sources", tags=["sources"], route_class=CappedUploadRoute
+)
 router = protected_router(prefix="/sources", tags=["sources"])
 
 

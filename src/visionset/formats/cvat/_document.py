@@ -21,7 +21,7 @@ from typing import Final, Literal
 
 from pydantic import ValidationError
 
-from visionset.formats._reading import files_under, number
+from visionset.formats._reading import files_under, number, read_capped
 from visionset.kernel.domain import (
     BboxGeometry,
     GeometryType,
@@ -145,10 +145,14 @@ def documents(src: Path, what: str) -> list[Path]:
     return found
 
 
+#: Above this a document is refused before it is read.
+MAX_DOCUMENT_BYTES: Final = 512 * 1024 * 1024
+
+
 def parse(path: Path, where: str) -> Document:
     """The document, refused when it is not CVAT 1.1 XML or declares a DOCTYPE or entity."""
     try:
-        raw = path.read_bytes()
+        raw = read_capped(path, MAX_DOCUMENT_BYTES, where)
     except OSError as exc:
         raise ImportSourceUnreadable(f"{where} could not be read: {exc}") from None
     parser = expat.ParserCreate()

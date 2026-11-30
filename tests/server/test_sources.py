@@ -17,7 +17,9 @@ from fastapi.testclient import TestClient
 from tests.fixtures.media import write_image
 from tests.server._api import api_client
 
+from visionset.server import uploads
 from visionset.server.models import WIRE_TEXT_MAX_LENGTH
+from visionset.server.routes import sources as sources_routes
 
 
 @pytest.fixture()
@@ -300,3 +302,20 @@ def test_every_source_route_refuses_a_request_with_no_token(
 
     assert response.status_code == 401
     assert response.json()["code"] == "UNAUTHORIZED"
+
+
+# --- the declared size --------------------------------------------------------
+
+
+def test_a_declared_body_over_the_request_cap_is_refused_before_it_is_staged(
+    client: TestClient, project: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(uploads, "MAX_REQUEST_BYTES", 64)
+    staged: list[object] = []
+    monkeypatch.setattr(sources_routes, "stage", lambda *args: staged.append(args))
+
+    response = post_images(client, project, image_part(tmp_path, "a.png", 1))
+
+    assert response.status_code == 422, response.text
+    assert "a request may hold" in response.text
+    assert staged == []

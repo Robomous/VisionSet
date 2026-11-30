@@ -40,7 +40,7 @@ from typing import Any, Final
 
 from pydantic import ValidationError
 
-from visionset.formats._reading import contained, inside, relative
+from visionset.formats._reading import contained, inside, read_capped, relative
 from visionset.formats._tilt import TILT_TOLERANCE
 from visionset.formats.nuscenes.poses import (
     GlobalToSensor,
@@ -224,13 +224,18 @@ def _tables(src: Path) -> dict[str, _Table]:
     return merged
 
 
+#: Above this a document is refused before it is read.
+MAX_DOCUMENT_BYTES: Final = 512 * 1024 * 1024
+
+
 def _refuse_constant(name: str) -> float:
     raise ImportSourceUnreadable(f"a nuScenes table holds the non-finite number {name}")
 
 
 def _rows(path: Path, where: str) -> list[Mapping[str, Any]]:
     try:
-        document = json.loads(path.read_text(encoding="utf-8"), parse_constant=_refuse_constant)
+        raw = read_capped(path, MAX_DOCUMENT_BYTES, where)
+        document = json.loads(raw.decode("utf-8"), parse_constant=_refuse_constant)
     except ImportSourceUnreadable:
         raise
     except (OSError, ValueError, RecursionError) as exc:

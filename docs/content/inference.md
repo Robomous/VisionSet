@@ -527,6 +527,10 @@ the endpoint itself judged worth reporting.
 **A redirect that leaves `http` or `https` is refused**, never followed - a scheme this driver
 never promised to open is not one it will silently trust because the endpoint pointed at it.
 
+**A redirect to another origin is refused when the request carries a credential**: the bearer is
+never forwarded to a different scheme, host or port. There is no allow-list of endpoint hosts, so a
+connection reaches whatever URL its operator names; see the [threat model](security.md).
+
 **Both requests carry `Authorization: Bearer <value>`** when the connection names a
 `credential_env`, and no `Authorization` header at all when it does not - the next section says
 where the value comes from.

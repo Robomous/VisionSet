@@ -8,9 +8,11 @@ deployment never load the SDK. Runs are addressed by explicit id through one
 
 from __future__ import annotations
 
+import ipaddress
 import logging
 import os
 import re
+import socket
 import threading
 import time
 from collections.abc import Mapping, Sequence
@@ -171,6 +173,34 @@ def carries_userinfo(uri: str) -> bool:
     return "@" in uri.split("?", 1)[0].split("#", 1)[0]
 
 
+_CREDENTIAL_VARIABLES: Final = (
+    "MLFLOW_TRACKING_TOKEN",
+    "MLFLOW_TRACKING_USERNAME",
+    "MLFLOW_TRACKING_PASSWORD",
+)
+_LOCAL_NAMES: Final = frozenset({"localhost", "host.docker.internal"})
+
+
+def _credentials_configured() -> bool:
+    return any(os.environ.get(name, "").strip() for name in _CREDENTIAL_VARIABLES)
+
+
+def _is_local_host(host: str | None) -> bool:
+    if not host:
+        return False
+    host = host.lower()
+    if host in _LOCAL_NAMES or host.endswith(".localhost"):
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        pass
+    try:
+        return ipaddress.IPv4Address(socket.inet_aton(host)).is_loopback
+    except OSError:
+        return "." not in host and ":" not in host
+
+
 def tracking_uri() -> str:
     """``MLFLOW_TRACKING_URI``, once it is safe to hand to MLflow.
 
@@ -196,6 +226,17 @@ def tracking_uri() -> str:
         parts.port  # noqa: B018 - a malformed port raises here rather than inside MLflow
     except ValueError:
         raise TrackingUnavailable(f"{URI_VARIABLE} is not a valid URI.") from None
+    if (
+        parts.scheme.lower() == "http"
+        and not _is_local_host(parts.hostname)
+        and _credentials_configured()
+    ):
+        raise TrackingUnavailable(
+            f"{URI_VARIABLE} is a cleartext http:// address for a remote host, and a "
+            "tracking credential is set. Use https://; with a credential, plain http is "
+            "accepted only for a loopback address, host.docker.internal or a single-label "
+            "container-network name."
+        )
     if carries_query:
         raise TrackingUnavailable(
             f"{URI_VARIABLE} carries a query string or fragment, which MLflow would append "

@@ -392,6 +392,37 @@ def test_a_file_the_system_will_not_open_is_reported_and_the_run_carries_on(
     fixture.close()
 
 
+def test_a_symbolic_link_out_of_the_directory_is_skipped_and_never_read(tmp_path: Path) -> None:
+    fixture = Fixture(tmp_path)
+    write_images(fixture.stills, count=1)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    write_image(outside / "secret.png", seed=99)
+    (fixture.stills / "escape.png").symlink_to(outside / "secret.png")
+    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
+
+    result = fixture.ingest.ingest(source.id)
+
+    assert result.created == 1
+    assert [(f.name, f.kind) for f in result.failures] == [
+        ("escape.png", IngestFailureKind.SKIPPED)
+    ]
+    assert str(tmp_path) not in result.failures[0].reason
+    fixture.close()
+
+
+def test_a_symbolic_link_that_stays_inside_the_directory_is_still_read(tmp_path: Path) -> None:
+    fixture = Fixture(tmp_path)
+    write_image(fixture.stills / "real.png", seed=5)
+    (fixture.stills / "alias.png").symlink_to(fixture.stills / "real.png")
+    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
+
+    result = fixture.ingest.ingest(source.id)
+
+    assert result.failures == ()
+    fixture.close()
+
+
 def test_a_symbolic_link_loop_is_reported_as_a_loop(tmp_path: Path) -> None:
     fixture = Fixture(tmp_path)
     write_images(fixture.stills, count=1)

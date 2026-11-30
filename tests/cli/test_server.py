@@ -249,6 +249,36 @@ def test_binding_every_interface_still_prints_a_url_a_browser_can_open(
     assert "http://0.0.0.0" not in result.stderr
 
 
+@pytest.mark.parametrize("host", ["0.0.0.0", "::", "192.168.1.20"])
+def test_binding_off_loopback_warns_that_it_is_plain_http_and_token_gated(
+    workspace_root: Path, started: list[dict[str, object]], host: str
+) -> None:
+    result = runner.invoke(app, ["server", "--host", host, "--workspace", str(workspace_root)])
+    assert result.exit_code == 0, result.output
+    assert "Warning" in result.stderr
+    assert "plain HTTP" in result.stderr
+    assert "TLS" in result.stderr
+    assert started[0]["host"] == host
+
+
+@pytest.mark.parametrize("host", ["127.0.0.1", "::1", "[::1]", "localhost"])
+def test_binding_loopback_prints_no_warning(
+    workspace_root: Path, started: list[dict[str, object]], host: str
+) -> None:
+    result = runner.invoke(app, ["server", "--host", host, "--workspace", str(workspace_root)])
+    assert "Warning" not in result.stderr
+
+
+def test_a_lan_bind_banner_does_not_claim_loopback(
+    workspace_root: Path, started: list[dict[str, object]]
+) -> None:
+    result = runner.invoke(
+        app, ["server", "--host", "192.168.1.20", "--workspace", str(workspace_root)]
+    )
+    assert "http://192.168.1.20:8000/" in result.stderr
+    assert "127.0.0.1" not in result.stderr
+
+
 # --- the exit-code contract -----------------------------------------------------
 
 

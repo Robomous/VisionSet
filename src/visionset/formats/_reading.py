@@ -75,7 +75,10 @@ def files_under(src: Path, directory: Path, suffixes: Iterable[str]) -> list[Pat
 
 
 def contained(src: Path, root: Path, path: Path) -> Path:
-    """``path``, refused if it resolves outside the source."""
+    """``path``, refused if it resolves outside the source.
+
+    The path is returned as given: a link inside the source keeps its own name.
+    """
     if not path.resolve().is_relative_to(root):
         raise ImportSourceUnreadable(f"{relative(src, path)!r} resolves outside the source")
     return path
@@ -93,9 +96,26 @@ def inside(text: str, where: str) -> PurePosixPath:
         raise ImportSourceUnreadable(f"{where}: {exc}") from None
 
 
+#: Above this a text annotation file is refused rather than read whole.
+MAX_TEXT_BYTES: Final = 128 * 1024 * 1024
+
+
+def read_capped(path: Path, limit: int, where: str) -> bytes:
+    """``path``'s bytes, refused once more than ``limit`` arrive.
+
+    Bounded by the read, not by ``stat``, so a FIFO or a file that is still
+    growing cannot exceed it.
+    """
+    with path.open("rb") as handle:
+        data = handle.read(limit + 1)
+    if len(data) > limit:
+        raise ImportSourceUnreadable(f"{where} is over the {limit} bytes a document may hold")
+    return data
+
+
 def read_text(path: Path, where: str) -> str:
     try:
-        return path.read_text(encoding="utf-8-sig")
+        return read_capped(path, MAX_TEXT_BYTES, where).decode("utf-8-sig")
     except (OSError, UnicodeDecodeError) as exc:
         raise ImportSourceUnreadable(f"{where} is not readable UTF-8 text: {exc}") from None
 

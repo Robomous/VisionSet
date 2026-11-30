@@ -392,6 +392,11 @@ def require_token(
         and root is not None
         and secrets.compare_digest(offered, session.secret_for(root))
     ):
+        if not session.same_origin_unsafe_ok(request):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="A session cookie does not authorize a cross-origin request",
+            )
         return offered
 
     raise HTTPException(

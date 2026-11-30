@@ -55,6 +55,10 @@ so the server it starts cannot disagree with it. It also opens the workspace bef
 anything, which runs any pending migration and turns "that is not a workspace" into one sentence
 at a terminal instead of a refusal inside the agent's first tool call.
 
+**An agent is trusted as the user who started the server.** Its tools take paths on this machine and
+act with that user's filesystem access, so run an untrusted agent in a sandbox. The
+[threat model](security.md#cli-and-stdio-mcp-operator-trust) lists what is and is not gated.
+
 **No token is involved.** A token authenticates an HTTP client; an agent reaching this server is
 already inside the sandbox the workspace defines, and there is nothing further to prove. There
 are no token-administration tools either, for the reason [auth.md](auth.md) gives: minting a

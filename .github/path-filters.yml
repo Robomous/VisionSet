@@ -134,6 +134,7 @@ inert:
   - "CHANGELOG.md"
   - "CONTRIBUTING.md"
   - "DESIGN.md"
+  - "SECURITY.md"
   # AWS Amplify builds the documentation site from this; Amplify watches the
   # repository itself and nothing in this workflow reads it.
   - "amplify.yml"

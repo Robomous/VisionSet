@@ -245,3 +245,31 @@ def issue(request: Request, response: Response) -> bool:
         path="/",
     )
     return True
+
+
+_SAFE_METHODS: Final = frozenset({"GET", "HEAD", "OPTIONS"})
+_SAME_ORIGIN_FETCH_SITES: Final = frozenset({"same-origin", "none"})
+
+
+def same_origin_unsafe_ok(request: Request) -> bool:
+    """Whether a cookie-authenticated request may mutate, judged by where it came from.
+
+    ``SameSite`` ignores the port, so a page on another localhost port is
+    same-site and its simple cross-origin requests carry the cookie. The browser
+    sets ``Sec-Fetch-Site`` and ``Origin`` and a page cannot forge either.
+    ``Sec-Fetch-Site`` decides when present, because a dev proxy rewrites ``Host``
+    but not ``Origin``; ``Origin`` against ``Host`` is the fallback, with the scheme
+    a TLS terminator reports in ``X-Forwarded-Proto``. Neither header means a
+    non-browser client, which has no ambient cookie to abuse.
+    """
+    if request.method in _SAFE_METHODS:
+        return True
+    fetch_site = request.headers.get("sec-fetch-site")
+    if fetch_site is not None:
+        return fetch_site.lower() in _SAME_ORIGIN_FETCH_SITES
+    origin = request.headers.get("origin")
+    if origin is None:
+        return True
+    scheme = request.headers.get("x-forwarded-proto", request.url.scheme)
+    scheme = scheme.split(",", 1)[0].strip()
+    return origin.lower() == f"{scheme}://{request.headers.get('host', '')}".lower()

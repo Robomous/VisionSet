@@ -50,7 +50,6 @@ import gzip
 import io
 import math
 import re
-import shutil
 import tempfile
 import threading
 import weakref
@@ -102,6 +101,11 @@ CLASS_LABEL: Final = "image/object/class/label"
 
 _LABEL: Final = "TFRecord"
 _GZIP: Final = b"\x1f\x8b"
+#: Above this many bytes one GZIP file is refused while it is decompressed.
+MAX_DECOMPRESSED_BYTES: Final = 4 * 1024**3
+#: Above this many bytes all the GZIP files one importer holds are refused together.
+MAX_TOTAL_DECOMPRESSED_BYTES: Final = 16 * 1024**3
+_CHUNK: Final = 1024 * 1024
 _RECORD_FILE: Final = re.compile(
     r"(?P<split>[A-Za-z0-9_]+)\.(?:tfrecord|record)"
     r"(?:-(?P<shard>\d{5})-of-(?P<count>\d{5}))?(?:\.gz)?",
@@ -143,6 +147,7 @@ class TfrecordImporter:
     def __init__(self) -> None:
         self._held: dict[Path, _Held] = {}
         self._spools: list[BinaryIO] = []
+        self._spooled = 0
         self._lock = threading.Lock()
         weakref.finalize(self, _close_all, self._spools)
 
@@ -150,6 +155,7 @@ class TfrecordImporter:
         """Drop every decompressed copy this importer holds."""
         with self._lock:
             _close_all(self._spools)
+            self._spooled = 0
             self._held.clear()
 
     def read(self, src: Path) -> ImportedDataset:
@@ -235,9 +241,11 @@ class TfrecordImporter:
             held = self._held.get(key[0])
             if held is not None and held.key == key:
                 return held
-            spool = _decompressed(path, where) if _compressed(path, where) else None
-            if spool is not None:
+            spool = None
+            if _compressed(path, where):
+                spool = _decompressed(path, where, MAX_TOTAL_DECOMPRESSED_BYTES - self._spooled)
                 self._spools.append(spool)
+                self._spooled += spool.tell()
             held = _Held(key=key, spool=spool)
             self._held[key[0]] = held
             return held
@@ -283,12 +291,28 @@ def _compressed(path: Path, where: str) -> bool:
     return False
 
 
-def _decompressed(path: Path, where: str) -> BinaryIO:
+def _decompressed(path: Path, where: str, budget: int) -> BinaryIO:
     # Kept open past this call; TfrecordImporter.close, or its finalizer, closes it.
     spool = cast(BinaryIO, tempfile.TemporaryFile())  # noqa: SIM115
     try:
         with path.open("rb") as raw, gzip.GzipFile(fileobj=raw, mode="rb") as unzipped:
-            shutil.copyfileobj(unzipped, spool)
+            written = 0
+            while chunk := unzipped.read(_CHUNK):
+                written += len(chunk)
+                if written > MAX_DECOMPRESSED_BYTES:
+                    raise ImportSourceUnreadable(
+                        f"{where} decompresses to more than the {MAX_DECOMPRESSED_BYTES} "
+                        "bytes a TFRecord file may hold"
+                    )
+                if written > budget:
+                    raise ImportSourceUnreadable(
+                        f"{where} decompresses past the {MAX_TOTAL_DECOMPRESSED_BYTES} bytes "
+                        "the GZIP files of one source may hold together"
+                    )
+                spool.write(chunk)
+    except ImportSourceUnreadable:
+        spool.close()
+        raise
     except (OSError, EOFError, zlib.error) as exc:
         spool.close()
         raise ImportSourceUnreadable(f"{where} is not a readable TFRecord file: {exc}") from None

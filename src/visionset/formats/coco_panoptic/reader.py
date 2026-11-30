@@ -39,7 +39,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Final, TypeGuard
 
 from visionset.formats._layout import IMAGES_DIRNAME
-from visionset.formats._reading import Losses, contained, relative, to_dataset
+from visionset.formats._reading import Losses, contained, read_capped, relative, to_dataset
 from visionset.kernel.domain import (
     GeometryType,
     ImportedClass,
@@ -248,13 +248,18 @@ def _panoptic_files(src: Path) -> list[Path]:
     )
 
 
+#: Above this a document is refused before it is read.
+MAX_DOCUMENT_BYTES: Final = 512 * 1024 * 1024
+
+
 def _refuse_constant(name: str) -> float:
     raise ImportSourceUnreadable(f"the {_LABEL} file holds the non-finite number {name}")
 
 
 def _load(path: Path, where: str) -> Mapping[str, Any]:
     try:
-        document = json.loads(path.read_text(encoding="utf-8"), parse_constant=_refuse_constant)
+        raw = read_capped(path, MAX_DOCUMENT_BYTES, where)
+        document = json.loads(raw.decode("utf-8"), parse_constant=_refuse_constant)
     except (OSError, ValueError, RecursionError) as exc:
         raise ImportSourceUnreadable(f"{where} is not readable JSON: {exc}") from None
     if not isinstance(document, dict):

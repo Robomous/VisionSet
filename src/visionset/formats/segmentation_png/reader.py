@@ -56,6 +56,7 @@ from visionset.formats._reading import (
     Losses,
     files_under,
     measure,
+    read_text,
     relative,
     to_dataset,
 )
@@ -179,7 +180,7 @@ def read_descriptor(src: Path) -> SegmentationDescriptor:
             f"ignore ids and the layout, for example {_EXAMPLE}"
         )
     try:
-        document = json.loads(path.read_text(encoding="utf-8"))
+        document = json.loads(read_text(path, DESCRIPTOR_FILENAME))
         return SegmentationDescriptor.model_validate(document)
     except (OSError, ValueError, RecursionError) as exc:
         reason = exc if not isinstance(exc, ValidationError) else _first_errors(exc)

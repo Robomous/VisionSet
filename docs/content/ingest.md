@@ -78,6 +78,10 @@ image; a video's reason points at the browser import), `corrupt` (an image that 
 directory this process cannot list or search fails the run instead. A file whose bytes repeat one
 already read in the run is one asset, counted as deduplicated.
 
+A symbolic link whose target lies outside the directory being read is `skipped` unread, so a link
+cannot pull in a file from elsewhere on the machine; a directory made only of such links ingests
+nothing. A link that stays inside the directory is read as before.
+
 Subdirectories are stepped over and reported as `skipped`. Recursion is not a per-run option but a
 question about what *the source is* - "the same source yields the same assets" - so it belongs to
 a future `register_images(..., recursive=True)` rather than here, where it would silently change
