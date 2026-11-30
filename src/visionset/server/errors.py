@@ -137,6 +137,7 @@ from visionset.kernel import (
     ProjectNotFound,
     PromptPointOutOfBounds,
     ReleaseContentWouldViolateSchema,
+    ReleaseHasUnreviewedWork,
     ReleaseNotFound,
     ReleaseTagTaken,
     RestoreDestinationRefused,
@@ -395,6 +396,10 @@ _HTTP: Final[dict[type[VisionSetError], _Http]] = {
     # format is genuinely installed; what refuses is the pairing of this format
     # with a caller who has not said the loss is acceptable.
     LossyExportNotConsented: _Http(409),
+    # Retryable with `allow_unreviewed`, like LOSSY_EXPORT_NOT_CONSENTED: the request
+    # is well formed and the refusal is about open work the caller has not accepted
+    # snapshotting. Complete the correction, or consent.
+    ReleaseHasUnreviewedWork: _Http(409),
     # A release naming bytes that are gone or will not decode. 409 for
     # ``UnserializableManifest``'s reason — the request is fine and the stored
     # state is not — and the message is exposed by being a 4xx at all, which is

@@ -16,7 +16,7 @@ tables the surfaces use, so it cannot drift from what they answer.
 The framework's own codes - `VALIDATION_ERROR`, `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `UNAUTHORIZED`
 and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md](api.md).
 
-135 codes, alphabetical.
+136 codes, alphabetical.
 
 | Code | Status | Meaning | Remedy | Retry with |
 | --- | --- | --- | --- | --- |
@@ -113,6 +113,7 @@ and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md
 | `PROJECT_NOT_FOUND` | 404 | No project with that id lives in this workspace. |  |  |
 | `PROMPT_POINT_OUT_OF_BOUNDS` | 422 | A prompt point names a place that is not on the asset. |  |  |
 | `RELEASE_CONTENT_WOULD_VIOLATE_SCHEMA` | 409 | A release's active schema does not describe its candidate annotations. | Reconcile the annotations or publish a schema that describes them, then publish the release again. |  |
+| `RELEASE_HAS_UNREVIEWED_WORK` | 409 | An open batch holds saved work on assets this release would snapshot. | An open batch holds unreviewed work on assets this release would freeze (the detail lists the batches and assets, capped; the totals are exact). Finish the batch and promote it, then call `publish_release` again. `allow_unreviewed=true` snapshots that unreviewed work as it stands: it is the human's decision, so ask them before passing it. | `allow_unreviewed` |
 | `RELEASE_NOT_FOUND` | 404 | No release with that id lives in this workspace. |  |  |
 | `RELEASE_TAG_TAKEN` | 409 | Another release of this dataset already carries that tag. |  |  |
 | `RESTORE_DESTINATION_REFUSED` | 422 | A restore writes only into a fresh directory, and this one is not. |  |  |

@@ -955,6 +955,47 @@ class ReleaseTagTaken(VisionSetError):
     """
 
 
+class ReleaseHasUnreviewedWork(VisionSetError):
+    """An open batch holds saved work on assets this release would snapshot.
+
+    A release freezes the live labels of every member of the dataset, and a
+    member worked in a batch that is not yet ``completed`` may carry labels
+    nobody has reviewed. The rule: a batch in the dataset's project that is not
+    ``completed`` blocks when at least one of its jobs holds a current member of
+    the dataset with a recorded move (``touched_at`` set) - a person edited,
+    confirmed, skipped, deleted or changed a track there, or a model's proposal
+    was saved. A draft, an approved batch, and a batch whose assets are all
+    still at their seeded state block nothing. Finishing (completing) the batch
+    lifts the guard, including when a model proposal was moved to skipped
+    before completing, so those labels stay in the trunk as they stand.
+
+    Overridable: the consent is ``allow_unreviewed``, a decision for the person
+    responsible for the release. Otherwise finish the batch (and promote it)
+    or leave it untouched. Nothing is written either way until the guard passes.
+    """
+
+    #: ``UnreviewedBatch`` entries, one per open batch, capped by the service.
+    batches: object | None = None
+    #: Distinct open batches with unreviewed work, uncapped.
+    batch_total: int = 0
+    #: Distinct affected assets across every batch, uncapped.
+    asset_total: int = 0
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        batches: object | None = None,
+        batch_total: int = 0,
+        asset_total: int = 0,
+    ) -> None:
+        super().__init__(message)
+        if batches is not None:
+            self.batches = batches
+        self.batch_total = batch_total
+        self.asset_total = asset_total
+
+
 class EmptyRelease(VisionSetError):
     """Publication was asked for on a dataset with nothing in it.
 

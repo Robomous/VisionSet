@@ -24,7 +24,13 @@ from typing import Any, Final
 from pydantic import ValidationError
 
 from visionset.kernel import errors
-from visionset.kernel.domain import ClassCount, ExportCompatibility, ImportLoss, StepCompatibility
+from visionset.kernel.domain import (
+    ClassCount,
+    ExportCompatibility,
+    ImportLoss,
+    StepCompatibility,
+    UnreviewedBatch,
+)
 
 ERROR_CODES: Final[Mapping[type[errors.VisionSetError], str]] = {
     errors.AnnotationGeometryOutOfBounds: "ANNOTATION_GEOMETRY_OUT_OF_BOUNDS",
@@ -129,6 +135,7 @@ ERROR_CODES: Final[Mapping[type[errors.VisionSetError], str]] = {
     errors.ProjectNotFound: "PROJECT_NOT_FOUND",
     errors.PromptPointOutOfBounds: "PROMPT_POINT_OUT_OF_BOUNDS",
     errors.ReleaseContentWouldViolateSchema: "RELEASE_CONTENT_WOULD_VIOLATE_SCHEMA",
+    errors.ReleaseHasUnreviewedWork: "RELEASE_HAS_UNREVIEWED_WORK",
     errors.ReleaseNotFound: "RELEASE_NOT_FOUND",
     errors.ReleaseTagTaken: "RELEASE_TAG_TAKEN",
     errors.RestoreDestinationRefused: "RESTORE_DESTINATION_REFUSED",
@@ -256,6 +263,16 @@ def error_detail(exc: BaseException) -> dict[str, Any] | None:
             "losses": [
                 loss.model_dump(mode="json") for loss in exc.losses if isinstance(loss, ImportLoss)
             ]
+        }
+    if isinstance(exc, errors.ReleaseHasUnreviewedWork) and isinstance(exc.batches, tuple):
+        return {
+            "batches": [
+                one.model_dump(mode="json")
+                for one in exc.batches
+                if isinstance(one, UnreviewedBatch)
+            ],
+            "batch_total": exc.batch_total,
+            "asset_total": exc.asset_total,
         }
     if isinstance(exc, errors.SchemaChangeWouldOrphan) and isinstance(exc.blockers, tuple):
         return {"blockers": _class_counts(exc.blockers)}

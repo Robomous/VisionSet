@@ -10,6 +10,7 @@ import pytest
 from tests.cli._flow import (
     ok,
     payload,
+    plain,
     promoted_project,
     published_release,
     run,
@@ -17,7 +18,14 @@ from tests.cli._flow import (
     workspace,
 )
 
-from visionset.kernel.domain import Annotation, Asset, BboxGeometry, GeometryType, LabelClass
+from visionset.kernel.domain import (
+    Annotation,
+    Asset,
+    AssetProgress,
+    BboxGeometry,
+    GeometryType,
+    LabelClass,
+)
 from visionset.kernel.services import (
     WORKSPACE_ENV_VAR,
     AnnotationService,
@@ -99,6 +107,19 @@ def _schema_incompatible_project(root: Path) -> str:
     return project.name
 
 
+def _unreviewed_correction(root: Path, name: str) -> None:
+    with WorkspaceService.open(root) as service:
+        project = ProjectService(service).get_by_name(name)
+        batches = BatchService(service)
+        parent = next(batch for batch in batches.list(project.id) if batch.parent_batch_id is None)
+        correction = batches.create_correction(parent.id, "fixes")
+        batches.approve(correction.id)
+        batches.start(correction.id)
+        (job,) = batches.jobs(correction.id)
+        JobService(service).start(job.id)
+        JobService(service).mark(job.id, parent.asset_ids[0], AssetProgress.SKIPPED)
+
+
 # --- publish -----------------------------------------------------------------
 
 
@@ -116,6 +137,27 @@ def test_a_release_of_a_cli_driven_batch_carries_no_annotations(root: Path, tmp_
     # is honest about it.
     name = promoted_project(root, tmp_path)
     assert payload(root, "release", "publish", "--tag", "v1.0", "-p", name)["annotation_count"] == 0
+
+
+def test_publishing_over_unreviewed_correction_work_exits_one_until_allowed(
+    root: Path, tmp_path: Path
+) -> None:
+    name = promoted_project(root, tmp_path)
+    ok(root, "release", "publish", "--tag", "v0", "-p", name)
+    _unreviewed_correction(root, name)
+
+    result = run(root, "release", "publish", "--tag", "v1.0", "-p", name)
+
+    assert result.exit_code == 1, result.output
+    assert "unreviewed work" in plain(result.stderr)
+    assert "--allow-unreviewed" in plain(result.stderr)
+    listing = ok(root, "release", "list", "-p", name)
+    assert "v1.0" not in listing
+
+    consented = payload(
+        root, "release", "publish", "--tag", "v1.0", "-p", name, "--allow-unreviewed"
+    )
+    assert consented["tag"] == "v1.0"
 
 
 def test_publishing_an_empty_trunk_exits_one(root: Path, tmp_path: Path) -> None:

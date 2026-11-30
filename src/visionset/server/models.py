@@ -3236,6 +3236,7 @@ class ReleaseCreate(BaseModel):
 
     tag: str
     split: SplitRecipeBody | None = None
+    allow_unreviewed: bool = False
 
 
 # ``manifest_hash`` is published rather than hidden: it is how a client knows two

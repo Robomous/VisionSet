@@ -78,6 +78,24 @@ Two consequences, both settled policy (audit G5) and both worked through in
   published `Release` is unaffected - its manifest is a frozen blob and its hash is the
   contract.
 
+### Which assets join: reviewed, not merely labeled
+
+| An asset in the batch | Joins the trunk | In a release and an export |
+| --- | --- | --- |
+| `annotated` with labels | yes | its labels |
+| `annotated` with no labels - a person reviewed it and drew nothing | yes | a member with an empty label list; exporters write it as a negative where the format has a way to say so |
+| `accepted` | yes | its labels |
+| `skipped` | no | absent |
+| `pre_labeled` - only a model's unreviewed labels | no; it also keeps the batch from completing | absent |
+| `unannotated` | no; it keeps the batch from completing | absent |
+
+The table describes promotion. An asset already in the trunk is not removed when a later
+correction marks it `skipped` or `pre_labeled`: it stays a member and is released.
+
+A label does not make an asset promotable, and the lack of one does not make it unpromotable:
+the progress state does. A format's negative-sample handling is its own; whether an empty
+asset is written, and how, is stated per format in [releases](releases.md#exporting).
+
 ### Order
 
 Membership lands in the **batch's** asset order - which is ingest order - not in the order the
@@ -102,6 +120,61 @@ At a terminal that gate is `visionset batch promote BATCH_ID`, which prints the 
 admitted - none, when there were none to admit, because promotion is a union and a second call is a
 no-op. The rest of curation is deliberately not on the CLI: `remove_asset` is a gallery's operation,
 and the log above is what makes it reviewable.
+
+### Which surface reaches curation
+
+| Operation | SDK | REST | Browser | CLI | MCP |
+| --- | --- | --- | --- | --- | --- |
+| Promote a batch | `promote` | `POST /batches/{id}/promote` | yes | `batch promote` | `promote_batch` |
+| Remove an asset | `remove_asset` | `DELETE /datasets/{id}/assets/{asset_id}` | yes | no | no |
+| Read the membership log | `changes` | `GET /datasets/{id}/changes` | no | no | no |
+| Open a correction batch | `create_correction` | `POST /batches/{id}/corrections` | yes | no | `create_correction_batch` |
+
+The MCP omissions are deliberate: removal is a judgement about what a dataset should contain, and
+the log is an audit record a person reads ([mcp.md](mcp.md#what-is-not-here-and-why)). Removal and
+the log are deliberately not on the CLI. The CLI also has no command to open a correction batch.
+The browser has no view of the membership log; it is
+read through REST or the SDK.
+
+### What a release sees of the trunk
+
+Publishing freezes the live labels of every member, so a release taken while a batch is open
+could contain labels nobody has reviewed: an edited box as edited, a deleted box as gone,
+a model's proposal as it stands, and a member whose last label was deleted with an empty label
+list. Publishing therefore **refuses** in that case, with 409 `RELEASE_HAS_UNREVIEWED_WORK`
+(CLI exit 1, MCP error envelope), unless the caller consents.
+
+The rule. Any batch in the dataset's project that is not `completed` - a correction or an
+ordinary batch - blocks when one of its jobs holds a current member of the dataset with a
+recorded move: `annotation_job_asset.touched_at` is set, which a label save, deletion, model
+proposal, skip, progress change or track edit (observe, start, unobserve, merge, split,
+delete) writes and approval seeding never does. Nothing else is read. A draft batch (no jobs
+yet), an approved or started one nobody has worked, a completed one, and no open batch at all
+block nothing. A member
+removed from the dataset does not count. A batch that has been worked and then put back
+as it was still blocks, because the record of work is what is read, not the labels. A move
+recorded before that column existed (before 0.0.1b3) reads as untouched.
+
+The refusal's `detail` lists the blocking batches (`batch_id`, `batch_name`, `asset_count`, and up
+to 20 `asset_ids`), at most 20 batches, with `batch_total`, the number of blocking batches, and
+`asset_total`, the distinct assets across all of them; both totals are exact. Nothing is written:
+no release row, no tag, no manifest blob. The check runs under the store's write lock, so an
+edit saved while a publish is deciding waits for it instead of slipping in afterwards.
+
+**Remedy:** finish the batch and promote it, then publish again; or leave it untouched.
+
+**Finishing lifts the guard, and that is a known gap.** Completing the batch stops it blocking
+even when a model proposal was moved to skipped before completing, so those labels remain in the
+trunk as they stand and a later release includes them without consent. Whether completion should
+refuse, or skipping should drop them, is a maintainer decision that is still pending; nothing
+here changes it.
+To snapshot the saved work as it stands anyway, consent: `allow_unreviewed: true` on `POST
+/datasets/{id}/releases`, `--allow-unreviewed` on `visionset release publish`, `allow_unreviewed`
+on the MCP `publish_release` tool. It is the responsible person's decision, not an agent's. Consent
+changes nothing about the release: the manifest and its hash are what publishing would have
+produced without the guard, and the manifest records no sign that consent was given. A release
+published later, after the batch is completed and promoted, is a different release with a
+different manifest hash when the labels differ; the earlier one does not change.
 
 ## Curating: `remove_asset`
 

@@ -123,6 +123,16 @@ def release_publish(
             ),
         ),
     ] = None,
+    allow_unreviewed: Annotated[
+        bool,
+        typer.Option(
+            "--allow-unreviewed",
+            help=(
+                "Snapshot work an open batch has saved but nobody has "
+                "reviewed, instead of refusing."
+            ),
+        ),
+    ] = False,
     json_out: JsonOption = False,
     workspace: WorkspaceOption = None,
 ) -> None:
@@ -137,13 +147,18 @@ def release_publish(
     With ``--split``, what the cut turned out to be is warned about here (not
     under ``--json``) and shown in full by ``release split-report``; a warning
     never stops a publish.
+
+    Refused when an open batch has saved work on assets the dataset holds; finish and
+    promote the batch, or pass --allow-unreviewed.
     """
     recipe = _split_of(split, seed, group_by)
     with opened_workspace(workspace) as service:
         resolved = ProjectService(service).resolve(project)
         dataset = ProjectService(service).get_dataset(resolved.id)
         releases = ReleaseService(service)
-        published = releases.publish(dataset.id, tag, split=recipe)
+        published = releases.publish(
+            dataset.id, tag, split=recipe, allow_unreviewed=allow_unreviewed
+        )
         warnings = _split_warnings(releases, published.id) if recipe is not None else ()
     if json_out:
         document(wire.release(published))

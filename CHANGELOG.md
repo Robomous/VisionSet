@@ -59,6 +59,17 @@ nothing was being distributed. This is the first version that is.
   backup or restore's hidden `.<name>.tmp-<hex>` directory, upload staging, the upgrade rehearsal's copy). The
   workspace-open and job-recovery sequences are now drawn on their pages (#1319).
 
+### Changed
+
+- **Publishing a release is refused while an open batch holds unreviewed work.** A batch of the project that is not
+  `completed` and has saved work (an edit, confirmation, skip, deletion, track edit or model proposal) on an asset the
+  dataset holds now makes `publish` fail with 409 `RELEASE_HAS_UNREVIEWED_WORK`, listing the batches (at most 20, with
+  `batch_total`) and assets in `detail`; nothing is written, and the check runs under the write lock so a concurrent
+  edit cannot slip in after it. Finish and promote the batch, or consent with `allow_unreviewed` (REST body, MCP
+  `publish_release`) or `release publish --allow-unreviewed`. Drafts and untouched batches never block, and consent
+  leaves the manifest and its hash unchanged. Track edits (observe, start, unobserve, merge, split, delete) now record
+  that the asset was worked. The SDK's `ReleaseService.publish` takes the same `allow_unreviewed` keyword.
+
 ### Fixed
 
 - **Navigation links in the browser app now carry the `/app` base.** The project tabs, the Settings sections and the

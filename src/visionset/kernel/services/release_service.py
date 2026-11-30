@@ -112,6 +112,7 @@ from visionset.kernel.domain import (
     StepSkipReason,
     Track,
     TransformedView,
+    UnreviewedBatch,
     VariantPlan,
     assign_split,
     canonical_bytes,
@@ -154,6 +155,7 @@ from visionset.kernel.errors import (
     PreprocessingDriverNotFound,
     PreprocessingStepUnsupportedGeometry,
     ReleaseContentWouldViolateSchema,
+    ReleaseHasUnreviewedWork,
     ReleaseNotFound,
     ReleaseTagTaken,
     WorkspaceCorrupt,
@@ -192,7 +194,14 @@ class ReleaseService:
 
     # --- publishing --------------------------------------------------------
 
-    def publish(self, dataset_id: UUID, tag: str, *, split: SplitRecipe | None = None) -> Release:
+    def publish(
+        self,
+        dataset_id: UUID,
+        tag: str,
+        *,
+        split: SplitRecipe | None = None,
+        allow_unreviewed: bool = False,
+    ) -> Release:
         """Freeze the dataset as it stands right now, under ``tag``.
 
         What gets frozen: every asset currently in the trunk, named by content
@@ -231,6 +240,9 @@ class ReleaseService:
                 other name, and case-sensitive: a tag is an identifier, not a
                 label somebody reads.
             split: how to cut the release for training, if at all.
+            allow_unreviewed: consent to snapshot work an open batch has saved
+                but nobody has reviewed. Nothing about the release changes with it:
+                the manifest and its hash are what they would be without the guard.
 
         Returns:
             The published release.
@@ -241,6 +253,14 @@ class ReleaseService:
             EmptyRelease: the dataset has nothing in it.
             InvalidName: the tag is blank.
             ReleaseTagTaken: this dataset already has a release under that tag.
+            ReleaseHasUnreviewedWork: an open batch (any batch of the dataset's
+                project that is not ``completed``) has a job holding a current
+                member of the dataset with a recorded move (``touched_at``): a
+                person edited, confirmed, skipped, deleted or changed a track there,
+                or a model's proposal was saved. Untouched, draft and approved
+                batches and completed ones never block; finishing the batch lifts
+                the guard even when a proposal was skipped first. Refused before
+                anything is written; ``allow_unreviewed`` consents.
             UnserializableManifest: an annotation carries a NaN or infinite
                 coordinate, which canonical JSON cannot express.
             CalibrationMissing: an asset carrying a 3D label has no calibration,
@@ -252,8 +272,11 @@ class ReleaseService:
         cleaned = normalize_release_tag(tag)
         try:
             with self._workspace.unit_of_work() as uow:
+                uow.hold_writes()
                 dataset = self._datasets.require_dataset(uow, dataset_id)
                 self._require_tag_free(uow, dataset, cleaned)
+                if not allow_unreviewed:
+                    _require_no_unreviewed_work(uow, dataset.id)
                 active = self._schemas.require_active(uow, dataset.project_id)
 
                 assets = assets_of(uow, dataset)
@@ -1226,6 +1249,46 @@ def _manifest_sources(
         if occurrences:
             listed.append(ManifestSource(source_id=source.id, kind=kind, occurrences=occurrences))
     return tuple(listed)
+
+
+_UNREVIEWED_ASSET_ID_CAP: Final = 20
+_UNREVIEWED_BATCH_CAP: Final = 20
+
+
+def _batch_name(uow: UnitOfWork, batch_id: UUID) -> str:
+    batch = uow.batches.get(batch_id)
+    return str(batch_id) if batch is None else batch.name
+
+
+def _require_no_unreviewed_work(uow: UnitOfWork, dataset_id: UUID) -> None:
+    work = uow.open_batch_work_on_members(dataset_id)
+    if not work:
+        return
+    by_batch: dict[UUID, set[UUID]] = {}
+    for each in work:
+        by_batch.setdefault(each.batch_id, set()).add(each.asset_id)
+    ordered = sorted(by_batch.items(), key=lambda pair: str(pair[0]))
+    batches = tuple(
+        UnreviewedBatch(
+            batch_id=batch_id,
+            batch_name=_batch_name(uow, batch_id),
+            asset_count=len(asset_ids),
+            asset_ids=tuple(sorted(asset_ids, key=str)[:_UNREVIEWED_ASSET_ID_CAP]),
+        )
+        for batch_id, asset_ids in ordered[:_UNREVIEWED_BATCH_CAP]
+    )
+    total = len({each.asset_id for each in work})
+    names = ", ".join(repr(one.batch_name) for one in batches)
+    more = len(ordered) - len(batches)
+    listed = f"{names} and {more} more" if more else names
+    raise ReleaseHasUnreviewedWork(
+        f"cannot publish this release: {total} asset(s) in the dataset have unreviewed work "
+        f"in open batch(es) {listed}; finish and promote the work, or "
+        f"publish with allow_unreviewed to snapshot it as it stands",
+        batches=batches,
+        batch_total=len(ordered),
+        asset_total=total,
+    )
 
 
 def _release_schema_blockers(

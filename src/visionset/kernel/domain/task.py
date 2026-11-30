@@ -326,6 +326,20 @@ def initial_progress(*, has_annotations: bool, judged: bool = True) -> AssetProg
     return AssetProgress.ANNOTATED if judged else AssetProgress.PRE_LABELED
 
 
+class OpenBatchWork(BaseModel):
+    """One member asset of a dataset that somebody has worked in an open batch.
+
+    ``batch_id`` is a batch that is not yet ``completed``; the asset
+    has a stamped ``touched_at`` in one of its jobs, which is the record that a
+    person or a model wrote or moved it there, and which seeding never writes.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    batch_id: UUID
+    asset_id: UUID
+
+
 class ProgressHeld(BaseModel):
     """One job's progress on one asset, with the state of the batch it sits in.
 

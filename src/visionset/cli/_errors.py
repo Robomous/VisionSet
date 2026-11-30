@@ -47,6 +47,7 @@ from visionset.kernel import (
     LossyExportNotConsented,
     NotAWorkspace,
     ReleaseContentWouldViolateSchema,
+    ReleaseHasUnreviewedWork,
     SchemaChangeWouldOrphan,
     VisionSetError,
 )
@@ -90,6 +91,11 @@ _HINTS: Final[dict[type[BaseException], str]] = {
     LossyExportNotConsented: (
         "Re-run with --allow-lossy to accept the loss, or with --check to see "
         "exactly what it costs, class by class."
+    ),
+    ReleaseHasUnreviewedWork: (
+        "Finish the open batch (`visionset batch finish`) and promote it, or leave it "
+        "untouched, then publish again. To snapshot the unreviewed work as it stands, "
+        "re-run with --allow-unreviewed."
     ),
     ImportNotConsented: (
         "Re-run with --dry-run to see exactly what would be dropped, then add "

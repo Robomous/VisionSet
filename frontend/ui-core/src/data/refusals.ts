@@ -199,6 +199,8 @@ export const REFUSAL_PROSE: Record<string, string> = {
   // The dialog lists the classes beside this, from the refusal's own `blockers`.
   RELEASE_CONTENT_WOULD_VIOLATE_SCHEMA:
     "The active schema no longer describes some annotations in this dataset.",
+  RELEASE_HAS_UNREVIEWED_WORK:
+    "An open batch has saved work on assets in this dataset that nobody has reviewed, so a release now would freeze it. Finish the batch, or ask whoever owns the release to consent through the CLI or API.",
 
   // Pre-processing recipes. The two 409s arrive on an export, where the
   // remedy is a different release or a different recipe; the kernel's own

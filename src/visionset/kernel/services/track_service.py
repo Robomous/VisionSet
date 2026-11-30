@@ -24,6 +24,7 @@ nothing else.
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
+from datetime import UTC, datetime
 from uuid import UUID
 
 from visionset.kernel.domain import (
@@ -58,6 +59,7 @@ from visionset.kernel.errors import (
     OccurrenceAlreadyObserved,
     SourceNotFound,
     SourceNotSequence,
+    StaleWrite,
     TrackClassMismatch,
     TrackExternalIdTaken,
     TrackGeometryMismatch,
@@ -302,6 +304,7 @@ class TrackService:
             annotation = self._annotations.require_annotation(uow, annotation_id)
             self._judge_observation(uow, job, track, occurrence, annotation)
             _add_observation(uow, track, occurrence, annotation)
+            _stamp_touched(uow, job, (occurrence.asset_id,))
             return _detail(uow, track)
 
     def start(self, job_id: UUID, occurrence_id: UUID, annotation_id: UUID) -> TrackDetail:
@@ -350,6 +353,7 @@ class TrackService:
             _require_declared(self._annotations.pinned_schema(batch), annotation.label_class)
             uow.tracks.add(track)
             _add_observation(uow, track, occurrence, annotation)
+            _stamp_touched(uow, job, (occurrence.asset_id,))
             return _detail(uow, track)
 
     def _judge_observation(
@@ -421,6 +425,7 @@ class TrackService:
                     f"observation names"
                 )
             uow.track_observations.delete(observation.id)
+            _stamp_touched(uow, job, (frame.asset_id,))
             return _detail(uow, track)
 
     def change_class(self, job_id: UUID, track_id: UUID, label_class: str) -> TrackDetail:
@@ -528,6 +533,7 @@ class TrackService:
             for observation in uow.track_observations.list(absorbed.id):
                 uow.track_observations.update(observation.model_copy(update={"track_id": track.id}))
             uow.tracks.delete(absorbed.id)
+            _stamp_touched(uow, job, (f.asset_id for f in (*kept, *moved)))
             if track.external_id is None and absorbed.external_id is not None:
                 track = uow.tracks.update(
                     track.model_copy(update={"external_id": absorbed.external_id})
@@ -573,6 +579,7 @@ class TrackService:
                     uow.track_observations.update(
                         observation.model_copy(update={"track_id": created.id})
                     )
+            _stamp_touched(uow, job, (f.asset_id for f in frames if f.annotation_id in later))
             return _detail(uow, track), _detail(uow, created)
 
     def delete(self, job_id: UUID, track_id: UUID) -> None:
@@ -589,8 +596,10 @@ class TrackService:
         with self._workspace.unit_of_work() as uow:
             job, batch = self._open(uow, job_id)
             track = self._require_track(uow, track_id, project_id=batch.project_id)
-            _require_scope(job, _detail(uow, track).observations)
+            frames = _detail(uow, track).observations
+            _require_scope(job, frames)
             uow.tracks.delete(track.id)
+            _stamp_touched(uow, job, (f.asset_id for f in frames))
 
     def delete_with_annotations(self, job_id: UUID, track_id: UUID) -> int:
         """Delete the track and every annotation it observed; answers how many annotations went.
@@ -746,6 +755,26 @@ def _require_declared(schema: AnnotationSchema, label_class: str) -> None:
 def _require_text(value: str, *, what: str) -> None:
     if not value.strip():
         raise InvalidName(f"a track's {what} must contain at least one non-blank character")
+
+
+def _stamp_touched(uow: UnitOfWork, job: AnnotationJob, asset_ids: Iterable[UUID]) -> None:
+    """Record that somebody worked these assets in this job, leaving their progress where it is.
+
+    A track edit changes what a release freezes without moving an annotation, so it
+    stamps ``touched_at`` the way ``_refresh_progress`` does for a label write.
+    """
+    touched_at = datetime.now(UTC)
+    for asset_id in dict.fromkeys(asset_ids):
+        current = job.progress[asset_id]
+        stored = uow.set_asset_progress(
+            job.id, asset_id, expected=current, progress=current, touched_at=touched_at
+        )
+        if stored is not None:
+            raise StaleWrite(
+                f"asset {asset_id} in job {job.id} was {current.value!r} when this track edit "
+                f"was made and is {stored.value!r} now; nothing was saved - read it again and "
+                f"edit again"
+            )
 
 
 def _require_scope(job: AnnotationJob, frames: Iterable[ObservedFrame]) -> None:
