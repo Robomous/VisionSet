@@ -298,7 +298,8 @@ COCO RLE masks are imported and exported by `coco`, class-index PNG maps by `seg
 and COCO panoptic segment maps by `coco-panoptic` (see [import](import.md#formats),
 [releases](releases.md#the-segmentation-png-format) and
 [releases](releases.md#the-coco-panoptic-format)); the
-annotator does not draw or edit masks yet. See [releases](releases.md#the-manifests-own-format-version) for the
+annotator does not draw or edit masks: for 1.0 a mask is import- and SDK-only, and that is the
+stable support, not a gap awaiting a tool. See [releases](releases.md#the-manifests-own-format-version) for the
 manifest and [pre-processing](preprocessing.md) for how a step treats one.
 
 ## Keypoints are an ordered list of named positions
@@ -319,6 +320,9 @@ and the **position in the list is each keypoint's identity**:
 ever sorts, deduplicates, pads or truncates the list, and two keypoints may share a pixel. Which
 landmark each position is comes from the class's keypoint spec, when it declares one; see
 [schemas](schemas.md#a-keypoints-class-may-name-its-points-and-join-them).
+
+**Keypoints are import- and SDK-only for 1.0.** The annotator draws them read-only and has no tool to place
+or move their points; that is the stable support, not a gap awaiting a tool.
 
 **Visibility** is the polyline's field under the same validator: one `VertexVisibility` per point,
 `0` unlabeled, `1` occluded, `2` visible, only as strict JSON integers (see
