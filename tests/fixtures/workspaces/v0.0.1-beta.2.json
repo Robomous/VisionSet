@@ -1,0 +1,63 @@
+{
+  "tag": "v0.0.1-beta.2",
+  "format_version": 12,
+  "project": "upgrade-matrix",
+  "image_seeds": [
+    1,
+    2,
+    3
+  ],
+  "text_blobs": {
+    "269b4b4fe164154589121eb573eef509dcb7f7e890b4be9c472354a5a6b2701d": "{\"assets\":[{\"annotations\":[{\"attributes\":{\"occluded\":false},\"confidence\":null,\"geometry\":{\"height\":4.0,\"type\":\"bbox\",\"width\":5.0,\"x\":1.0,\"y\":2.0},\"id\":\"7d7df41f-45f7-45dc-aa3b-b758de9faedf\",\"label_class\":\"sign\",\"model_ref\":null,\"provenance\":\"human\",\"schema_version\":1},{\"attributes\":{\"occluded\":true},\"confidence\":null,\"geometry\":{\"height\":7.75,\"type\":\"bbox\",\"width\":3.0,\"x\":6.5,\"y\":1.25},\"id\":\"ca4bd18c-0e48-4e85-9a71-e8470dba3ee4\",\"label_class\":\"sign\",\"model_ref\":null,\"provenance\":\"human\",\"schema_version\":1}],\"asset_id\":\"cb328baa-b09f-4869-aef9-0d0920e65609\",\"content_hash\":\"84835c10843789f2ac8411971f00dbf94e6a435243f24cb6a5acb37f9aa043cb\",\"height\":12,\"uri\":\"/mnt/fixture/images/still-1.png\",\"width\":16},{\"annotations\":[{\"attributes\":{\"occluded\":false},\"confidence\":null,\"geometry\":{\"height\":12.0,\"type\":\"bbox\",\"width\":16.0,\"x\":0.0,\"y\":0.0},\"id\":\"d8059ddd-610e-45d1-bda4-dbf9add6e63c\",\"label_class\":\"sign\",\"model_ref\":null,\"provenance\":\"human\",\"schema_version\":1}],\"asset_id\":\"2c342b48-a678-4bc4-97be-ee7ffc957358\",\"content_hash\":\"d098e370124e4b3e2e4994bb4d7f8cd02ba6162e28eae7cc55bde503cd7dbc19\",\"height\":12,\"uri\":\"/mnt/fixture/images/still-2.png\",\"width\":16}],\"classes\":[{\"attributes\":[{\"default\":null,\"kind\":\"boolean\",\"name\":\"occluded\",\"options\":null,\"required\":false}],\"color\":\"#ff0000\",\"geometry\":\"bbox\",\"name\":\"sign\"}],\"manifest_version\":1,\"schema_version\":1}"
+  },
+  "assets": [
+    "84835c10843789f2ac8411971f00dbf94e6a435243f24cb6a5acb37f9aa043cb",
+    "9e933517cd592e8af23ea27221e45e2e4e494b178fc915ee8c8b89fd3a7ab813",
+    "d098e370124e4b3e2e4994bb4d7f8cd02ba6162e28eae7cc55bde503cd7dbc19"
+  ],
+  "dataset_assets": [
+    "84835c10843789f2ac8411971f00dbf94e6a435243f24cb6a5acb37f9aa043cb",
+    "d098e370124e4b3e2e4994bb4d7f8cd02ba6162e28eae7cc55bde503cd7dbc19"
+  ],
+  "annotations": [
+    {
+      "content_hash": "84835c10843789f2ac8411971f00dbf94e6a435243f24cb6a5acb37f9aa043cb",
+      "label_class": "sign",
+      "bbox": [
+        1.0,
+        2.0,
+        5.0,
+        4.0
+      ],
+      "occluded": false
+    },
+    {
+      "content_hash": "84835c10843789f2ac8411971f00dbf94e6a435243f24cb6a5acb37f9aa043cb",
+      "label_class": "sign",
+      "bbox": [
+        6.5,
+        1.25,
+        3.0,
+        7.75
+      ],
+      "occluded": true
+    },
+    {
+      "content_hash": "d098e370124e4b3e2e4994bb4d7f8cd02ba6162e28eae7cc55bde503cd7dbc19",
+      "label_class": "sign",
+      "bbox": [
+        0.0,
+        0.0,
+        16.0,
+        12.0
+      ],
+      "occluded": false
+    }
+  ],
+  "releases": [
+    {
+      "tag": "v1.0",
+      "manifest_hash": "269b4b4fe164154589121eb573eef509dcb7f7e890b4be9c472354a5a6b2701d"
+    }
+  ]
+}

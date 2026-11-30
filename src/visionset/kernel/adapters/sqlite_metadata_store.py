@@ -42,13 +42,13 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.engine import URL, CursorResult
-from sqlalchemy.exc import DatabaseError, IntegrityError, OperationalError
+from sqlalchemy.exc import DatabaseError, IntegrityError, NoSuchTableError, OperationalError
 from sqlalchemy.orm import Session
 
 from visionset.kernel.adapters import _mappers as m
 from visionset.kernel.adapters import _tables as t
 from visionset.kernel.adapters._tables import META_TABLE, Base, MetaRow
-from visionset.kernel.adapters.migrations import FORMAT_VERSION, MIGRATIONS
+from visionset.kernel.adapters.migrations import FORMAT_VERSION, MIGRATIONS, Migration
 from visionset.kernel.adapters.storage_faults import disk_full, not_writable
 from visionset.kernel.domain import (
     AnnotationJobState,
@@ -279,6 +279,43 @@ def _refuse_if_too_new(stored: int | None) -> None:
             f"later VisionSet, which opening it needs, or by one whose "
             f"generations were numbered differently, which no build will open"
         )
+
+
+#: The highest stamp of the numbering that the generation-1 baseline replaced before
+#: 0.0.1b3. 0.0.1b1 and 0.0.1b2 wrote 12 of it, which this build reads as its own 12.
+_LAST_PRE_BASELINE_GENERATION: Final = 14
+
+
+def _run(migration: Migration, connection: Connection, stored: int | None, db_path: Path) -> None:
+    """Run one migration, refusing a file whose tables are not the ones its stamp implies.
+
+    ``NoSuchTableError`` is not a ``DatabaseError``, so ``_readable`` would let it
+    out raw. The refusal rolls the whole migration transaction back.
+    """
+    try:
+        migration.upgrade(connection)
+    except (NoSuchTableError, OperationalError) as exc:
+        if isinstance(exc, NoSuchTableError):
+            missing = f"no such table: {exc}"
+        elif str(exc.orig).startswith("no such "):
+            missing = str(exc.orig)
+        else:
+            raise
+        earlier = (
+            " A workspace written by VisionSet 0.0.1b1 or 0.0.1b2 fails this way: their "
+            "format_version 12 belongs to a numbering of the schema this build does not "
+            "continue, and no build upgrades it."
+            if stored is not None and stored <= _LAST_PRE_BASELINE_GENERATION
+            else ""
+        )
+        raise WorkspaceSchemaMismatch(
+            f"{db_path} is stamped at format_version {stored}, but migration "
+            f"{migration.version} ({migration.name}) failed on it ({missing}), so it was "
+            f"written by a build that numbered its schema differently. Nothing was "
+            f"migrated: it still holds format_version {stored} and its data as they "
+            f"were.{earlier} Keep using the VisionSet that wrote it, or create a new "
+            f"workspace and import the data again"
+        ) from exc
 
 
 def _stamp(connection: Connection, version: int) -> None:
@@ -1088,7 +1125,7 @@ class SqliteMetadataStore:
                 # autocommit and a failed migration could not roll its schema back.
                 connection.exec_driver_sql("BEGIN")
             for migration in pending:
-                migration.upgrade(connection)
+                _run(migration, connection, stored, self._db_path)
             if pending:
                 _stamp(connection, FORMAT_VERSION)
         # Its own connection, after the migrations have committed: a gap found

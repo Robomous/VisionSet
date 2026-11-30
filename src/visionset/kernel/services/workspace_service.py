@@ -378,11 +378,14 @@ class WorkspaceService:
                 pre-migration backup found the database damaged or a symbolic
                 link under ``blobs/`` or ``exports/``.
             WorkspaceFormatTooNew: written by a later VisionSet.
+            WorkspaceSchemaMismatch: its schema is not the one its stamp names,
+                such as a 0.0.1b1 or 0.0.1b2 workspace.
             WorkspaceDiskFull: the pre-migration backup ran out of space.
             WorkspaceNotWritable: the pre-migration backup could not be written.
             WorkspaceBusy: another connection held the database too long for the
                 pre-migration snapshot.
-            BackupDestinationRefused: the pre-migration backup's directory exists.
+            BackupDestinationRefused: the pre-migration backup's directory exists,
+                or ``backups/`` is a file.
             BackupVerificationFailed: a blob does not match its name, or the
                 snapshot failed its integrity check, so no backup was kept.
         """

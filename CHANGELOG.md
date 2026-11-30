@@ -25,6 +25,14 @@ nothing was being distributed. This is the first version that is.
 - **Navigation links in the browser app now carry the `/app` base.** The project tabs, the Settings sections and the
   links to Models, a project's images and the Projects list were spelled without it, so opening one in a new tab, or
   copying its address, reached the REST API instead of the app.
+- **Opening a 0.0.1b1 or 0.0.1b2 workspace is refused with a reason instead of an internal error.** Their
+  `format_version` 12 belongs to the schema numbering 0.0.1b3 replaced, so migration 13 found no
+  `inference_connection` table and a raw SQLAlchemy error escaped. Such a file now raises
+  `WORKSPACE_SCHEMA_MISMATCH`, naming the migration and the missing table, and is left at format_version 12.
+  No build upgrades these workspaces yet.
+- **A pre-migration backup blocked by a file named `backups` is refused with a reason.** It raised a raw
+  `FileExistsError`; it now raises `BACKUP_DESTINATION_REFUSED`, and the workspace stays unmigrated. A backup or
+  restore whose destination has a file where a parent directory belongs is refused the same way.
 
 ## [0.0.1b5] — 2026-11-29
 
