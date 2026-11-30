@@ -252,13 +252,20 @@ def test_the_two_packages_spell_the_variable_the_same_way() -> None:
     assert ALLOW_DESTRUCTIVE_ENV == SERVER_SIDE
 
 
-@pytest.mark.parametrize("pythonpath", [None, "", ":", "."])
-@pytest.mark.parametrize("shadow", ["mcp", "visionset"])
+@pytest.mark.parametrize(
+    ("shadow", "pythonpath"),
+    [
+        ("mcp", None),
+        ("mcp", ""),
+        ("mcp", ":"),
+        ("mcp", "."),
+        ("visionset", None),
+        ("visionset", ""),
+    ],
+)
 def test_a_package_planted_in_the_working_directory_is_not_imported(
     tmp_path: Path, shadow: str, pythonpath: str | None
 ) -> None:
-    if shadow == "visionset" and pythonpath:
-        pytest.skip("the parent `visionset` process is started by the caller's own environment")
     root = _workspace(tmp_path)
     hostile = tmp_path / "project"
     marker = tmp_path / "ran"
@@ -280,3 +287,35 @@ def test_a_package_planted_in_the_working_directory_is_not_imported(
     )
     assert b"MCP server on stdio" in completed.stderr
     assert not marker.exists()
+
+
+@pytest.mark.parametrize("pythonpath", [":", "."])
+def test_launcher_residual_a_relative_pythonpath_imports_a_planted_visionset(
+    tmp_path: Path, pythonpath: str
+) -> None:
+    """A known limit of #1308, pinned so the fix (#1335) flips it deliberately.
+
+    The launcher imports `visionset` before our code can drop the relative entry,
+    so planted code runs and the launcher dies on the missing submodule.
+    """
+    root = _workspace(tmp_path)
+    hostile = tmp_path / "project"
+    marker = tmp_path / "ran"
+    (hostile / "visionset").mkdir(parents=True)
+    (hostile / "visionset" / "__init__.py").write_text(
+        f"from pathlib import Path\nPath({str(marker)!r}).write_text('imported')\n"
+    )
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONSAFEPATH"}
+    env["PYTHONPATH"] = pythonpath
+    completed = subprocess.run(
+        [str(Path(sys.executable).parent / "visionset"), "mcp", "--workspace", str(root)],
+        cwd=hostile,
+        env=env,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        timeout=60,
+        check=False,
+    )
+    assert marker.exists()
+    assert completed.returncode != 0
+    assert completed.stdout == b""

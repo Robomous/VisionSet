@@ -330,20 +330,27 @@ def test_the_env_var_arms_the_module_form(
     assert offered or not names & DESTRUCTIVE_TOOLS
 
 
-@pytest.mark.parametrize("pythonpath", [None, "", ":", "."])
-@pytest.mark.parametrize("shadow", ["mcp", "visionset"])
+RELATIVE_PYTHONPATHS = (":", ".")
+
+
+@pytest.mark.parametrize(
+    ("shadow", "pythonpath"),
+    [
+        (shadow, pythonpath)
+        for shadow in ("mcp", "visionset")
+        for pythonpath in (None, "", *RELATIVE_PYTHONPATHS)
+        if not (shadow == "visionset" and pythonpath in RELATIVE_PYTHONPATHS)
+    ],
+)
 def test_packages_planted_in_an_untrusted_cwd_are_not_imported(
     installed: Path, tmp_path: Path, workspace: Path, shadow: str, pythonpath: str | None
 ) -> None:
     """#1308 against the installed artifact, with a real protocol exchange.
 
     The fix covers the server child: `-P`, and dropping relative `PYTHONPATH`
-    entries. The parent `visionset` process is started by the caller's own
-    environment, so a relative `PYTHONPATH` with a shadowing `visionset/` is the
-    caller's to avoid and is skipped here as it is in `tests/cli/test_mcp_command.py`.
+    entries. A shadowing `visionset/` with a relative `PYTHONPATH` is the launcher
+    residual pinned by `test_launcher_residual_*` below.
     """
-    if shadow == "visionset" and pythonpath:
-        pytest.skip("the parent `visionset` process is started by the caller's own environment")
     hostile = tmp_path / "untrusted-project"
     marker = tmp_path / "planted-code-ran"
     (hostile / shadow).mkdir(parents=True)
@@ -363,6 +370,41 @@ def test_packages_planted_in_an_untrusted_cwd_are_not_imported(
 
     assert not marker.exists(), client.stderr
     assert "list_projects" in names
+
+
+@pytest.mark.parametrize("pythonpath", RELATIVE_PYTHONPATHS)
+def test_launcher_residual_a_relative_pythonpath_imports_a_planted_visionset(
+    installed: Path, tmp_path: Path, workspace: Path, pythonpath: str
+) -> None:
+    """A known limit of #1308, pinned so the fix (#1335) flips it deliberately.
+
+    The `visionset` console launcher imports `visionset` itself, and
+    `PYTHONPATH=.` puts the hostile cwd ahead of site-packages before any of our
+    code can drop the entry. Planted code runs and the launcher then dies on the
+    missing submodule. When #1335 lands, replace this with the matrix case above.
+    """
+    hostile = tmp_path / "untrusted-project"
+    marker = tmp_path / "planted-code-ran"
+    (hostile / "visionset").mkdir(parents=True)
+    (hostile / "visionset" / "__init__.py").write_text(
+        f"from pathlib import Path\nPath({str(marker)!r}).write_text('imported')\n",
+        encoding="utf-8",
+    )
+
+    completed = subprocess.run(
+        [str(console_script(installed)), "mcp", "--workspace", str(workspace)],
+        cwd=hostile,
+        env={**_mcp_env(), "PYTHONPATH": pythonpath},
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=RESPONSE_TIMEOUT_SECONDS,
+        check=False,
+    )
+
+    assert marker.exists()
+    assert completed.returncode != 0
+    assert completed.stdout == ""
 
 
 # --- the surface examples, against the wheel ----------------------------------
