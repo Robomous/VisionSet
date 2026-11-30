@@ -5,7 +5,10 @@ and the one sentence every failure becomes."""
 from __future__ import annotations
 
 import base64
+import os
 import socket
+import subprocess
+import sys
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -644,18 +647,34 @@ def test_a_percent_encoded_loopback_port_trick_is_refused_at_call_time() -> None
         assert endpoint.authorizations == []
 
 
-@pytest.mark.usefixtures("no_operator_policy")
-def test_a_proxy_in_the_environment_is_not_used(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("ACME_TOKEN", "s3cret")
+def test_a_proxy_in_the_environment_is_not_used() -> None:
+    """In a fresh process, because urllib reads the proxy variables when the
+    opener is built at import."""
     with serving_endpoint() as proxy, serving_endpoint() as endpoint:
+        env = {
+            key: value
+            for key, value in os.environ.items()
+            if not key.lower().endswith("_proxy") and not key.startswith("VISIONSET_INFERENCE_")
+        }
         proxy_url = proxy.url.removesuffix("/predict")
-        for name in ("http_proxy", "HTTP_PROXY", "https_proxy", "HTTPS_PROXY", "all_proxy"):
-            monkeypatch.setenv(name, proxy_url)
-        for name in ("no_proxy", "NO_PROXY"):
-            monkeypatch.delenv(name, raising=False)
-        describe(
-            hosted(endpoint.url.replace("127.0.0.1", "localhost"), credential_env="ACME_TOKEN")
+        env |= {"http_proxy": proxy_url, "HTTPS_PROXY": proxy_url, "ACME_TOKEN": "s3cret"}
+        script = (
+            "import sys\n"
+            "from visionset.inference.http_provider import describe\n"
+            "from visionset.kernel.domain import ConnectionType, InferenceConnection\n"
+            "describe(InferenceConnection(name='h', connection_type=ConnectionType.HTTP,"
+            " model_id='a/b', model_revision='v1', endpoint_url=sys.argv[1],"
+            " credential_env='ACME_TOKEN'))\n"
         )
+        url = endpoint.url.replace("127.0.0.1", "localhost")
+        done = subprocess.run(
+            [sys.executable, "-c", script, url],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert done.returncode == 0, done.stderr
         assert proxy.authorizations == []
         assert endpoint.authorizations == ["Bearer s3cret"]
 
