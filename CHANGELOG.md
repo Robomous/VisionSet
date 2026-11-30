@@ -11,6 +11,12 @@ nothing was being distributed. This is the first version that is.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Navigation links in the browser app now carry the `/app` base.** The project tabs, the Settings sections and the
+  links to Models, a project's images and the Projects list were spelled without it, so opening one in a new tab, or
+  copying its address, reached the REST API instead of the app.
+
 ## [0.0.1b5] — 2026-11-29
 
 ### Security
