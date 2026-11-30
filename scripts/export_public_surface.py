@@ -41,12 +41,9 @@ def _annotation(value: Any) -> str | None:
     if isinstance(value, str):
         return value
     if isinstance(value, type):
-        return (
-            value.__qualname__
-            if value.__module__ == "builtins"
-            else f"{value.__module__}.{value.__qualname__}"
-        )
-    return str(value).replace("typing.", "")
+        module = value.__module__.replace("pathlib._local", "pathlib")
+        return value.__qualname__ if module == "builtins" else f"{module}.{value.__qualname__}"
+    return str(value).replace("typing.", "").replace("pathlib._local.", "pathlib.")
 
 
 def _default(value: Any) -> str | None:
