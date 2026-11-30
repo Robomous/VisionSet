@@ -2,6 +2,10 @@
  * The annotation paths the single cycle does not walk, against a **real server and a
  * real kernel**: a rotated box drawn, turned, undone and saved; the reviewer's refusal and
  * the second pass; a model's label confirmed and exported; and a save the kernel refuses.
+ * Then the other drawable 2D geometries (#1313): polygons and polylines through a CVAT
+ * export and a second release, a mixed frame against each format's declaration, an empty
+ * frame against a skipped one, schema versions published mid-batch, and edits made zoomed
+ * and panned — each checked against the stored pixel coordinates, not the screen.
  *
  * Its own spec rather than more steps in `cycle.spec.ts`, because that walk is one
  * ordered story from an empty workspace to a downloaded export and is already the
@@ -17,8 +21,18 @@ import { expect, test, type APIRequestContext, type Page } from "@playwright/tes
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import { COORDINATE_SLACK, drag, focusCanvas, frameOf, saveNow, type Frame } from "../e2e/_frame";
-import { images, openBatch, openProject, putAwayPanel, token, zipEntries, zipEntry } from "./_walk";
+import {
+  COORDINATE_SLACK,
+  drag,
+  focusCanvas,
+  frameOf,
+  saveNow,
+  vertices,
+  zoomWheel,
+  type Frame,
+  type Point,
+} from "../e2e/_frame";
+import { activate, images, openBatch, openProject, putAwayPanel, token, zipEntries, zipEntry } from "./_walk";
 import { emptyWorkspace } from "./_workspace";
 
 const ASSET = { width: 320, height: 240 } as const;
@@ -60,8 +74,29 @@ async function json<T>(response: Awaited<ReturnType<APIRequestContext["get"]>>, 
   return (await response.json()) as T;
 }
 
-/** A project holding three images in an approved, started batch, with two rotated-box classes. */
-async function seed(request: APIRequestContext): Promise<{ readonly project: string; readonly job: string }> {
+interface ClassBody {
+  readonly name: string;
+  readonly geometries: readonly string[];
+  readonly color?: string;
+  readonly attributes?: readonly Record<string, unknown>[];
+}
+
+const ROTATED_CLASSES: readonly ClassBody[] = [
+  { name: "crate", geometries: ["obb"], color: "#38bdf8" },
+  {
+    name: NEEDS_CONDITION,
+    geometries: ["obb"],
+    color: "#f97316",
+    attributes: [{ name: "condition", kind: "select", options: ["clean", "dented"], required: true }],
+  },
+];
+
+/** A project holding `count` images in an approved, started batch, under `classes` as schema version 1. */
+async function seed(
+  request: APIRequestContext,
+  classes: readonly ClassBody[] = ROTATED_CLASSES,
+  count = 3,
+): Promise<{ readonly project: string; readonly job: string; readonly batch: string }> {
   const { id: project } = await json<{ id: string }>(
     await request.post("/projects", { headers: headers(), data: { name: PROJECT } }),
     "POST /projects",
@@ -69,24 +104,13 @@ async function seed(request: APIRequestContext): Promise<{ readonly project: str
   await json(
     await request.post(`/projects/${project}/schema/versions`, {
       headers: headers(),
-      data: {
-        provenance: "curated",
-        classes: [
-          { name: "crate", geometries: ["obb"], color: "#38bdf8" },
-          {
-            name: NEEDS_CONDITION,
-            geometries: ["obb"],
-            color: "#f97316",
-            attributes: [{ name: "condition", kind: "select", options: ["clean", "dented"], required: true }],
-          },
-        ],
-      },
+      data: { provenance: "curated", classes },
     }),
     "POST schema/versions",
   );
 
   const form = new FormData();
-  for (const file of images()) {
+  for (const file of images().slice(0, count)) {
     form.append("files", new Blob([readFileSync(file)], { type: "image/png" }), path.basename(file));
   }
   const source = await json<{ id: string }>(
@@ -113,11 +137,11 @@ async function seed(request: APIRequestContext): Promise<{ readonly project: str
     "GET jobs",
   );
   expect(jobs.items).toHaveLength(1);
-  return { project, job: jobs.items[0].id };
+  return { project, job: jobs.items[0].id, batch };
 }
 
-async function stored(request: APIRequestContext, job: string, asset: string): Promise<Stored[]> {
-  const page = await json<{ items: Stored[] }>(
+async function stored<T = Stored>(request: APIRequestContext, job: string, asset: string): Promise<T[]> {
+  const page = await json<{ items: T[] }>(
     await request.get(`/jobs/${job}/assets/${asset}/annotations`, { headers: headers() }),
     "GET annotations",
   );
@@ -426,5 +450,831 @@ test("a rotated box, a review that is refused, a confirmed model label and a ref
     expect(rows.filter((row) => hasCorners(row, upright, tolerance))).toHaveLength(1);
     const confirmed = corners({ cx: 100, cy: 100, width: 80, height: 40, angle: 0 });
     expect(rows.filter((row) => hasCorners(row, confirmed, tolerance))).toHaveLength(1);
+  });
+});
+
+// --- the other drawable 2D geometries, a mixed frame, empty versus skipped, schema versions, zoom ---
+
+type Pt = readonly [number, number];
+
+interface Labelled {
+  readonly id: string;
+  readonly label_class: string;
+  readonly schema_version: number;
+  readonly geometry: { readonly type: string } & Record<string, unknown>;
+}
+
+interface ReportRow {
+  readonly label_class: string;
+  readonly geometry: string;
+  readonly status: string;
+  readonly annotations: number;
+}
+
+interface Report {
+  readonly classes: readonly ReportRow[];
+  readonly compatible: boolean;
+  readonly excluded_annotations: number;
+  readonly degraded_annotations: number;
+}
+
+interface Release {
+  readonly id: string;
+  readonly tag: string;
+  readonly manifest_hash: string;
+  readonly schema_version: number;
+  readonly asset_count: number;
+  readonly annotation_count: number;
+}
+
+interface Manifest {
+  readonly assets: readonly { readonly asset_id: string; readonly content_hash: string; readonly annotations: readonly unknown[] }[];
+}
+
+interface CvatShape {
+  readonly kind: string;
+  readonly image: string;
+  readonly attrs: Readonly<Record<string, string>>;
+}
+
+function expectNear(actual: number, expected: number, what: string, slack = COORDINATE_SLACK): void {
+  expect(Math.abs(actual - expected), `${what}: ${actual} against ${expected}`).toBeLessThan(slack);
+}
+
+/** In the order given: a polyline's direction and a polygon's winding are both what was clicked. */
+function expectPoints(actual: unknown, expected: readonly Pt[], what: string): void {
+  const points = actual as Pt[];
+  expect(points, what).toHaveLength(expected.length);
+  points.forEach(([x, y], at) => {
+    expectNear(x, expected[at][0], `${what} x${at}`);
+    expectNear(y, expected[at][1], `${what} y${at}`);
+  });
+}
+
+async function clickShape(page: Page, frame: Frame, name: string, points: readonly Pt[]): Promise<void> {
+  await activate(page, name);
+  await focusCanvas(page);
+  for (const [x, y] of points) {
+    const at = frame.at(x, y);
+    await page.mouse.click(at.x, at.y);
+  }
+  await page.keyboard.press("Enter");
+}
+
+async function dragShape(page: Page, frame: Frame, name: string, from: Pt, to: Pt): Promise<void> {
+  await activate(page, name);
+  await focusCanvas(page);
+  await drag(page, frame.at(...from), frame.at(...to));
+}
+
+async function reloaded(page: Page): Promise<void> {
+  await page.reload();
+  await expect(page.getByTestId("annotation-page")).toBeVisible();
+}
+
+function byClass(items: readonly Labelled[], name: string): Labelled {
+  const found = items.filter((one) => one.label_class === name);
+  expect(found, `one ${name}`).toHaveLength(1);
+  return found[0];
+}
+
+async function completeInUi(page: Page, batch: string, correction = false, phase = "In dataset"): Promise<void> {
+  await openBatch(page, PROJECT, batch, { correction });
+  await page.getByTestId(`complete-${batch}`).click();
+  await page.getByTestId("complete-add").setChecked(true);
+  await page.getByTestId("complete-submit").click();
+  await expect(page.getByTestId("batch-sheet").getByTestId("batch-phase")).toHaveText(phase, {
+    timeout: 30_000,
+  });
+}
+
+async function publishInUi(page: Page, tag: string): Promise<void> {
+  await putAwayPanel(page);
+  await openProject(page, PROJECT, "dataset");
+  await page.getByTestId("publish-release").click();
+  await page.getByTestId("release-tag").fill(tag);
+  await page.getByTestId("publish-submit").click();
+  await expect(page.getByTestId(`version-${tag}`)).toBeVisible();
+}
+
+/** Every format exported here asks first — lossy as a format, or dropping a shape — so consent is always given. */
+async function exportInUi(page: Page, tag: string, option: RegExp, says?: string): Promise<Buffer> {
+  await page.getByTestId(`version-${tag}`).click();
+  await expect(page.getByTestId("section-export")).toBeVisible();
+  await page.getByTestId("export-target").click();
+  await page.getByRole("option", { name: option }).click();
+  await page.getByTestId("export-submit").click();
+  const consent = page.getByTestId("lossy-consent");
+  if (says !== undefined) await expect(consent).toContainText(says);
+  await consent.getByTestId("lossy-checkbox").check();
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByTestId("export-submit").click()]);
+  const archive = readFileSync((await download.path()) as string);
+  expect(archive.subarray(0, 2).toString("latin1")).toBe("PK");
+  return archive;
+}
+
+async function releaseOf(request: APIRequestContext, project: string, tag: string): Promise<Release> {
+  const dataset = await json<{ id: string }>(
+    await request.get(`/projects/${project}/dataset`, { headers: headers() }),
+    "GET dataset",
+  );
+  const releases = await json<{ items: Release[] }>(
+    await request.get(`/datasets/${dataset.id}/releases`, { headers: headers() }),
+    "GET releases",
+  );
+  const found = releases.items.find((one) => one.tag === tag);
+  expect(found, `release ${tag}`).toBeDefined();
+  return found as Release;
+}
+
+async function contentHash(request: APIRequestContext, project: string, asset: string): Promise<string> {
+  const out = await json<{ content_hash: string }>(
+    await request.get(`/projects/${project}/assets/${asset}`, { headers: headers() }),
+    "GET asset",
+  );
+  return out.content_hash;
+}
+
+function reportOf(archive: Buffer): Report {
+  return JSON.parse(zipEntry(archive, "visionset-export-report.json").toString("utf8")) as Report;
+}
+
+/**
+ * The report in the archive against `GET /export-targets`: a row is written whole exactly
+ * when the target declares its geometry, and what it drops is what the report counts as excluded.
+ */
+async function expectReportAsDeclared(request: APIRequestContext, archive: Buffer, target: string): Promise<Report> {
+  const report = reportOf(archive);
+  const targets = await json<{ items: { name: string; geometries: string[] }[] }>(
+    await request.get("/export-targets", { headers: headers() }),
+    "GET export-targets",
+  );
+  const declared = targets.items.find((one) => one.name === target)?.geometries;
+  expect(declared, `target ${target}`).toBeDefined();
+  for (const row of report.classes) {
+    expect(row.status, `${target}: ${row.label_class} as ${row.geometry}`).toBe(
+      declared?.includes(row.geometry) ? "supported" : "dropped",
+    );
+  }
+  const dropped = report.classes.filter((row) => row.status === "dropped");
+  expect(report.excluded_annotations).toBe(dropped.reduce((sum, row) => sum + row.annotations, 0));
+  expect(report.degraded_annotations).toBe(0);
+  expect(report.compatible).toBe(dropped.length === 0);
+  return report;
+}
+
+function cvatShapes(archive: Buffer): CvatShape[] {
+  const xml = zipEntry(archive, "annotations.xml").toString("utf8");
+  const shapes: CvatShape[] = [];
+  for (const image of xml.matchAll(/<image ([^>]*)>([\s\S]*?)<\/image>/g)) {
+    const name = /name="([^"]+)"/.exec(image[1])?.[1] ?? "";
+    for (const shape of image[2].matchAll(/<(box|polygon|polyline|tag) ([^>]*?)\/>/g)) {
+      const attrs = Object.fromEntries([...shape[2].matchAll(/(\w+)="([^"]*)"/g)].map((m) => [m[1], m[2]]));
+      shapes.push({ kind: shape[1], image: name, attrs });
+    }
+  }
+  return shapes;
+}
+
+function cvatPoints(shape: CvatShape): Pt[] {
+  return shape.attrs["points"].split(";").map((pair) => pair.split(",").map(Number) as unknown as Pt);
+}
+
+function the(shapes: readonly CvatShape[], kind: string, label: string, image?: string): CvatShape {
+  const found = shapes.filter(
+    (one) => one.kind === kind && one.attrs["label"] === label && (image === undefined || one.image === image),
+  );
+  expect(found, `one ${kind} ${label}`).toHaveLength(1);
+  return found[0];
+}
+
+const OUTLINE_CLASSES: readonly ClassBody[] = [
+  { name: "region", geometries: ["polygon"], color: "#22c55e" },
+  { name: "lane", geometries: ["polyline"], color: "#eab308" },
+];
+const REGION: readonly Pt[] = [
+  [60, 50],
+  [140, 60],
+  [120, 150],
+  [50, 130],
+];
+const SECOND_REGION: readonly Pt[] = [
+  [200, 40],
+  [280, 50],
+  [250, 110],
+];
+/** Running upward, so a tool or an exporter that sorted by Y would reverse it. */
+const LANE: readonly Pt[] = [
+  [200, 210],
+  [230, 130],
+  [270, 40],
+];
+
+test("a polygon and a polyline are drawn, reloaded, released and exported, and a later release leaves the first intact", async ({
+  page,
+  request,
+}) => {
+  test.slow();
+  const { project, job } = await seed(request, OUTLINE_CLASSES, 2);
+  await page.goto(`./jobs/${job}`);
+  await expect(page.getByTestId("annotation-page")).toBeVisible();
+  await expect(page.getByTestId("asset-position")).toContainText("1/2");
+
+  let outlined = "";
+  let laned = "";
+  let first: Buffer = Buffer.alloc(0);
+  let v1: Release | null = null;
+  let manifestBefore = "";
+
+  await test.step("draw a polygon, save, reload, and the stored ring is the one clicked", async () => {
+    outlined = await assetOf(page);
+    const frame = await frameOf(page, ASSET);
+    await clickShape(page, frame, "region", REGION);
+    await expect(page.getByTestId("tool-polygon")).toHaveAttribute("data-active", "true");
+    await expect(page.getByTestId("object-total")).toHaveText("1 object");
+    await saved(page);
+
+    await reloaded(page);
+    await expect(page.getByTestId("object-total")).toHaveText("1 object");
+    await expect(page.locator("[data-annotation-id] polygon")).toHaveCount(1);
+    const [only] = await stored<Labelled>(request, job, outlined);
+    expect(only.label_class).toBe("region");
+    expect(only.geometry.type).toBe("polygon");
+    expectPoints(only.geometry["points"], REGION, "stored polygon");
+  });
+
+  await test.step("draw a polyline, save, reload, and its points are stored in the order clicked", async () => {
+    await page.getByTestId("save-and-next").click();
+    await expect(page.getByTestId("asset-position")).toContainText("2/2");
+    laned = await assetOf(page);
+    const frame = await frameOf(page, ASSET);
+    await clickShape(page, frame, "lane", LANE);
+    await expect(page.getByTestId("object-total")).toHaveText("1 object");
+    await saved(page);
+
+    await reloaded(page);
+    await expect(page.getByTestId("object-total")).toHaveText("1 object");
+    await expect(page.locator("[data-annotation-id] polyline")).toHaveCount(1);
+    await expect(page.locator("[data-annotation-id] polyline")).toHaveAttribute("fill", "none");
+    const [only] = await stored<Labelled>(request, job, laned);
+    expect(only.label_class).toBe("lane");
+    expect(only.geometry.type).toBe("polyline");
+    expectPoints(only.geometry["points"], LANE, "stored polyline");
+  });
+
+  await test.step("complete, publish v1 and export it for CVAT: both shapes are written as drawn", async () => {
+    await completeInUi(page, BATCH);
+    await publishInUi(page, "v1");
+    first = await exportInUi(page, "v1", /^cvat-images/i);
+
+    const report = await expectReportAsDeclared(request, first, "cvat-images");
+    expect(report.excluded_annotations).toBe(0);
+    const shapes = cvatShapes(first);
+    expect(shapes).toHaveLength(2);
+    const ring = the(shapes, "polygon", "region", `${await contentHash(request, project, outlined)}.png`);
+    expectPoints(cvatPoints(ring), REGION, "exported polygon");
+    const path = the(shapes, "polyline", "lane", `${await contentHash(request, project, laned)}.png`);
+    expectPoints(cvatPoints(path), LANE, "exported polyline");
+
+    v1 = await releaseOf(request, project, "v1");
+    expect(v1.asset_count).toBe(2);
+    expect(v1.annotation_count).toBe(2);
+    const manifest = await request.get(`/releases/${v1.id}/manifest`, { headers: headers() });
+    expect(manifest.ok()).toBe(true);
+    manifestBefore = await manifest.text();
+  });
+
+  await test.step("a correction adds a second polygon in the browser and publishes v2", async () => {
+    const parent = (await json<{ items: { id: string; name: string }[] }>(
+      await request.get(`/projects/${project}/batches`, { headers: headers() }),
+      "GET batches",
+    )).items.find((one) => one.name === BATCH);
+    const correction = await json<{ id: string }>(
+      await request.post(`/batches/${parent?.id}/corrections`, {
+        headers: headers(),
+        data: { name: CORRECTION, asset_ids: [outlined] },
+      }),
+      "POST corrections",
+    );
+    await json(await request.post(`/batches/${correction.id}/approve`, { headers: headers(), data: {} }), "approve");
+    await json(await request.post(`/batches/${correction.id}/start`, { headers: headers() }), "start");
+    const jobs = await json<{ items: { id: string }[] }>(
+      await request.get(`/batches/${correction.id}/jobs`, { headers: headers() }),
+      "GET jobs",
+    );
+
+    await page.goto(`./jobs/${jobs.items[0].id}?asset=${outlined}`);
+    await expect(page.getByTestId("annotation-page")).toBeVisible();
+    await expect(page.getByTestId("object-total")).toHaveText("1 object");
+    const frame = await frameOf(page, ASSET);
+    await clickShape(page, frame, "region", SECOND_REGION);
+    await expect(page.getByTestId("object-total")).toHaveText("2 objects");
+    await saved(page);
+
+    await completeInUi(page, CORRECTION, true);
+    await publishInUi(page, "v2");
+  });
+
+  await test.step("v1's manifest, hash and export are byte for byte what they were", async () => {
+    const before = v1 as unknown as Release;
+    const again = await releaseOf(request, project, "v1");
+    expect(again.manifest_hash).toBe(before.manifest_hash);
+    expect(again.annotation_count).toBe(2);
+    const manifest = await request.get(`/releases/${before.id}/manifest`, { headers: headers() });
+    expect(await manifest.text()).toBe(manifestBefore);
+    const verdict = await json<{ ok: boolean; manifest_intact: boolean }>(
+      await request.get(`/releases/${before.id}/verify`, { headers: headers() }),
+      "GET verify",
+    );
+    expect(verdict.ok).toBe(true);
+    expect(verdict.manifest_intact).toBe(true);
+
+    const v2 = await releaseOf(request, project, "v2");
+    expect(v2.manifest_hash).not.toBe(before.manifest_hash);
+    expect(v2.annotation_count).toBe(3);
+
+    const repeated = await exportInUi(page, "v1", /^cvat-images/i);
+    expect(zipEntry(repeated, "annotations.xml").equals(zipEntry(first, "annotations.xml"))).toBe(true);
+    const later = cvatShapes(await exportInUi(page, "v2", /^cvat-images/i));
+    expect(later.filter((one) => one.kind === "polygon")).toHaveLength(2);
+  });
+});
+
+const MIXED_CLASSES: readonly ClassBody[] = [
+  { name: "box", geometries: ["bbox"], color: "#38bdf8" },
+  { name: "crate", geometries: ["obb"], color: "#f97316" },
+  { name: "region", geometries: ["polygon"], color: "#22c55e" },
+  { name: "lane", geometries: ["polyline"], color: "#eab308" },
+  { name: "daytime", geometries: ["classification_tag"], color: "#a855f7" },
+];
+const MIXED = {
+  box: { from: [20, 20] as Pt, to: [90, 80] as Pt },
+  crate: { from: [190, 30] as Pt, to: [290, 80] as Pt },
+  region: [
+    [30, 140],
+    [110, 140],
+    [90, 220],
+  ] as readonly Pt[],
+  lane: [
+    [300, 120],
+    [230, 170],
+    [180, 225],
+  ] as readonly Pt[],
+} as const;
+
+function expectMixed(items: readonly Labelled[]): void {
+  expect(items).toHaveLength(5);
+  const box = byClass(items, "box").geometry;
+  expect(box.type).toBe("bbox");
+  expectNear(box["x"] as number, 20, "box x");
+  expectNear(box["y"] as number, 20, "box y");
+  expectNear(box["width"] as number, 70, "box width", 2 * COORDINATE_SLACK);
+  expectNear(box["height"] as number, 60, "box height", 2 * COORDINATE_SLACK);
+  const crate = byClass(items, "crate").geometry;
+  expect(crate.type).toBe("obb");
+  expectNear(crate["cx"] as number, 240, "crate cx");
+  expectNear(crate["cy"] as number, 55, "crate cy");
+  expectNear(crate["width"] as number, 100, "crate width", 2 * COORDINATE_SLACK);
+  expectNear(crate["height"] as number, 50, "crate height", 2 * COORDINATE_SLACK);
+  expectNear(crate["angle"] as number, 0, "crate angle", 0.01);
+  expect(byClass(items, "region").geometry.type).toBe("polygon");
+  expectPoints(byClass(items, "region").geometry["points"], MIXED.region, "region");
+  expect(byClass(items, "lane").geometry.type).toBe("polyline");
+  expectPoints(byClass(items, "lane").geometry["points"], MIXED.lane, "lane");
+  expect(byClass(items, "daytime").geometry.type).toBe("classification_tag");
+}
+
+test("a mixed frame — box, rotated box, polygon, polyline and tag — saves, reloads and exports as each format declares", async ({
+  page,
+  request,
+}) => {
+  test.slow();
+  const { job } = await seed(request, MIXED_CLASSES, 1);
+  await page.goto(`./jobs/${job}`);
+  await expect(page.getByTestId("annotation-page")).toBeVisible();
+  const asset = await assetOf(page);
+
+  await test.step("draw every drawable geometry and assign the tag", async () => {
+    const frame = await frameOf(page, ASSET);
+    await dragShape(page, frame, "box", MIXED.box.from, MIXED.box.to);
+    await expect(page.getByTestId("object-total")).toHaveText("1 object");
+    await dragShape(page, frame, "crate", MIXED.crate.from, MIXED.crate.to);
+    await expect(page.getByTestId("object-total")).toHaveText("2 objects");
+    await clickShape(page, frame, "region", MIXED.region);
+    await expect(page.getByTestId("object-total")).toHaveText("3 objects");
+    await clickShape(page, frame, "lane", MIXED.lane);
+    await expect(page.getByTestId("object-total")).toHaveText("4 objects");
+    await page.getByTestId("tag-chip-daytime").click();
+    await expect(page.getByTestId("tag-chip-daytime")).toHaveAttribute("data-active", "true");
+    await saved(page);
+    expectMixed(await stored<Labelled>(request, job, asset));
+  });
+
+  await test.step("a reload brings every one of them back from the server", async () => {
+    await reloaded(page);
+    await expect(page.getByTestId("object-total")).toHaveText("4 objects");
+    await expect(page.getByTestId("tag-count")).toHaveText("1 assigned");
+    await expect(page.getByTestId("tag-chip-daytime")).toHaveAttribute("data-active", "true");
+    const layer = page.getByTestId("annotation-layer");
+    await expect(layer.locator("[data-obb-angle]")).toHaveCount(1);
+    // The rotated box is drawn as a `<polygon>` too, so the outline is the second one.
+    await expect(layer.locator("[data-annotation-id] polygon")).toHaveCount(2);
+    await expect(layer.locator("[data-annotation-id] polyline")).toHaveCount(1);
+    expectMixed(await stored<Labelled>(request, job, asset));
+  });
+
+  await test.step("released, the CVAT export writes all five and its report says so", async () => {
+    await completeInUi(page, BATCH);
+    await publishInUi(page, TAG);
+    const archive = await exportInUi(page, TAG, /^cvat-images/i);
+    const report = await expectReportAsDeclared(request, archive, "cvat-images");
+    expect(report.classes.map((row) => row.geometry).sort()).toEqual(
+      ["bbox", "classification_tag", "obb", "polygon", "polyline"],
+    );
+
+    const shapes = cvatShapes(archive);
+    expect(shapes).toHaveLength(5);
+    const box = the(shapes, "box", "box").attrs;
+    expectNear(Number(box["xtl"]), 20, "cvat box xtl");
+    expectNear(Number(box["ytl"]), 20, "cvat box ytl");
+    expectNear(Number(box["xbr"]), 90, "cvat box xbr");
+    expectNear(Number(box["ybr"]), 80, "cvat box ybr");
+    const crate = the(shapes, "box", "crate").attrs;
+    expectNear(Number(crate["xtl"]), 190, "cvat crate xtl");
+    expectNear(Number(crate["ybr"]), 80, "cvat crate ybr");
+    expectNear(Number(crate["rotation"] ?? 0), 0, "cvat crate rotation", 0.5);
+    expectPoints(cvatPoints(the(shapes, "polygon", "region")), MIXED.region, "cvat polygon");
+    expectPoints(cvatPoints(the(shapes, "polyline", "lane")), MIXED.lane, "cvat polyline");
+    the(shapes, "tag", "daytime");
+  });
+
+  await test.step("the COCO export keeps the box and the polygon, and its report names the three it drops", async () => {
+    const archive = await exportInUi(page, TAG, /^coco(?![\w-])/i, "would be dropped");
+    const report = await expectReportAsDeclared(request, archive, "coco");
+    expect(report.excluded_annotations).toBe(3);
+    expect(
+      report.classes.filter((row) => row.status === "dropped").map((row) => row.geometry).sort(),
+    ).toEqual(["classification_tag", "obb", "polyline"]);
+
+    const coco = JSON.parse(zipEntry(archive, "annotations/instances_train.json").toString("utf8")) as {
+      categories: { id: number; name: string }[];
+      annotations: { category_id: number; bbox: number[]; segmentation: number[][] }[];
+    };
+    const names = new Map(coco.categories.map((one) => [one.id, one.name]));
+    const written = new Map(coco.annotations.map((one) => [names.get(one.category_id), one]));
+    expect([...written.keys()].sort()).toEqual(["box", "region"]);
+    const bbox = written.get("box")?.bbox ?? [];
+    [20, 20, 70, 60].forEach((value, at) => expectNear(bbox[at], value, `coco bbox ${at}`, 2 * COORDINATE_SLACK));
+    const ring = written.get("region")?.segmentation[0] ?? [];
+    expectPoints(
+      ring.flatMap((value, at) => (at % 2 === 0 ? [[value, ring[at + 1]] as Pt] : [])),
+      MIXED.region,
+      "coco polygon",
+    );
+  });
+});
+
+test("a frame reviewed as empty is released as a negative, and a skipped one is not released at all", async ({
+  page,
+  request,
+}) => {
+  test.slow();
+  const { project, job, batch } = await seed(request, [{ name: "crate", geometries: ["bbox"], color: "#38bdf8" }], 3);
+  await page.goto(`./jobs/${job}`);
+  await expect(page.getByTestId("annotation-page")).toBeVisible();
+  let labelled = "";
+  let skipped = "";
+  let empty = "";
+
+  await test.step("label the first frame", async () => {
+    labelled = await assetOf(page);
+    const frame = await frameOf(page, ASSET);
+    await dragShape(page, frame, "crate", [40, 40], [120, 100]);
+    await expect(page.getByTestId("object-total")).toHaveText("1 object");
+    await saved(page);
+    await page.getByTestId("save-and-next").click();
+    await expect(page.getByTestId("asset-position")).toContainText("2/3");
+  });
+
+  await test.step("skip the second, and the browser says it will not reach the dataset", async () => {
+    skipped = await assetOf(page);
+    await page.getByTestId("skip").click();
+    await expect(page.getByTestId("asset-position")).toContainText("3/3");
+    await expect.poll(async () => (await progress(request, job))["skipped"]).toBe(1);
+    await page.getByTestId("prev-asset").click();
+    await expect(page.getByTestId("asset-position")).toContainText("2/3");
+    await expect(page.getByTestId("asset-progress")).toHaveAttribute("data-progress", "skipped");
+    await expect(page.getByTestId("skipped-notice")).toContainText("will not reach the dataset");
+    await expect(page.getByTestId("unskip")).toBeVisible();
+    await page.getByTestId("save-and-next").click();
+    await expect(page.getByTestId("asset-position")).toContainText("3/3");
+  });
+
+  await test.step("the third is reviewed and holds nothing: annotated, empty, and not skipped", async () => {
+    empty = await assetOf(page);
+    await expect(page.getByTestId("asset-progress")).toHaveAttribute("data-progress", "unannotated");
+    await expect(page.getByTestId("object-total")).toHaveText("0 objects");
+    // The annotator has no control that records "reviewed, nothing here" (#1313): its frame verbs
+    // are Skip and the review moves, and none of them reaches `unannotated -> annotated`. The
+    // kernel's mark is the only door, so the decision is recorded through it.
+    const marked = await request.put(`/jobs/${job}/assets/${empty}/progress`, {
+      headers: headers(),
+      data: { progress: "annotated" },
+    });
+    expect(marked.ok(), `PUT progress answered ${marked.status()}`).toBe(true);
+
+    await reloaded(page);
+    await expect(page.getByTestId("asset-position")).toContainText("3/3");
+    await expect(page.getByTestId("asset-progress")).toHaveAttribute("data-progress", "annotated");
+    await expect(page.getByTestId("object-total")).toHaveText("0 objects");
+    await expect(page.getByTestId("skipped-notice")).toHaveCount(0);
+    await page.getByTestId("prev-asset").click();
+    await expect(page.getByTestId("asset-progress")).toHaveAttribute("data-progress", "skipped");
+    await expect(page.getByTestId("skipped-notice")).toBeVisible();
+  });
+
+  await test.step("completed and released, the empty frame is a member with no labels and the skipped one is absent", async () => {
+    // "In dataset" is only shown once every asset is promoted, and the skipped one never is.
+    await completeInUi(page, BATCH, false, "Completed");
+    await expect
+      .poll(async () =>
+        (await json<{ promoted_asset_count: number }>(
+          await request.get(`/batches/${batch}`, { headers: headers() }),
+          "GET batch",
+        )).promoted_asset_count,
+      )
+      .toBe(2);
+    await publishInUi(page, TAG);
+    const release = await releaseOf(request, project, TAG);
+    expect(release.asset_count).toBe(2);
+    expect(release.annotation_count).toBe(1);
+    const manifest = await json<Manifest>(
+      await request.get(`/releases/${release.id}/manifest`, { headers: headers() }),
+      "GET manifest",
+    );
+    const members = new Map(manifest.assets.map((one) => [one.asset_id, one.annotations.length]));
+    expect(members.get(labelled)).toBe(1);
+    expect(members.get(empty)).toBe(0);
+    expect(members.has(skipped)).toBe(false);
+  });
+
+  await test.step("the YOLO11 export writes the empty frame as an empty label file and leaves the skipped one out", async () => {
+    const archive = await exportInUi(page, TAG, /^YOLO11/i);
+    const labels = [...zipEntries(archive).keys()].filter((name) => /^labels\/.+\.txt$/.test(name));
+    expect(labels).toHaveLength(2);
+    const hashOf = async (asset: string): Promise<string> => contentHash(request, project, asset);
+    const fileOf = (hash: string): string | undefined => labels.find((name) => name.endsWith(`/${hash}.txt`));
+    const emptyFile = fileOf(await hashOf(empty));
+    const labelledFile = fileOf(await hashOf(labelled));
+    expect(emptyFile).toBeDefined();
+    expect(labelledFile).toBeDefined();
+    expect(fileOf(await hashOf(skipped))).toBeUndefined();
+    expect(zipEntry(archive, emptyFile as string).toString("utf8").trim()).toBe("");
+    expect(zipEntry(archive, labelledFile as string).toString("utf8").trim().split("\n")).toHaveLength(1);
+  });
+});
+
+async function batchPin(request: APIRequestContext, batch: string): Promise<number> {
+  return (await json<{ schema_version: number }>(
+    await request.get(`/batches/${batch}`, { headers: headers() }),
+    "GET batch",
+  )).schema_version;
+}
+
+async function openClass(page: Page, slot: number): Promise<void> {
+  await page.getByTestId(`class-card-${slot}`).click();
+  await expect(page.getByTestId("class-sheet")).toBeVisible();
+}
+
+test("schema versions published from the browser: a labelled class cannot be removed, a widening moves the pin, a narrowing does not and the release catches it", async ({
+  page,
+  request,
+}) => {
+  test.slow();
+  const { project, job, batch } = await seed(
+    request,
+    [
+      { name: "crate", geometries: ["bbox"], color: "#38bdf8" },
+      { name: "spare", geometries: ["bbox"], color: "#f97316" },
+    ],
+    2,
+  );
+  let first = "";
+  let second = "";
+
+  await test.step("a box under version 1", async () => {
+    await page.goto(`./jobs/${job}`);
+    await expect(page.getByTestId("annotation-page")).toBeVisible();
+    await expect(page.getByTestId("pinned-schema")).toHaveText("v1");
+    first = await assetOf(page);
+    const frame = await frameOf(page, ASSET);
+    await dragShape(page, frame, "crate", [40, 40], [120, 100]);
+    await saved(page);
+    const [early] = await stored<Labelled>(request, job, first);
+    expect(early.schema_version).toBe(1);
+  });
+
+  await test.step("the class carrying it cannot be removed, and nothing is published", async () => {
+    await openProject(page, PROJECT, "schema");
+    await expect(page.getByTestId("schema-editor")).toBeVisible();
+    await openClass(page, 0);
+    await page.getByTestId("remove-class-0").click();
+    const refusal = page.getByTestId("orphan-dialog");
+    await expect(refusal).toContainText("“crate” can’t be removed yet");
+    await expect(refusal).toContainText("There is no override for this one.");
+    await refusal.getByTestId("orphan-close").click();
+    await expect(refusal).toHaveCount(0);
+    await expect(page.getByTestId("class-sheet")).toBeVisible();
+    await page.getByTestId("class-dialog-cancel").click();
+    await expect(page.getByTestId("class-sheet")).toHaveCount(0);
+    await expect(page.getByTestId("class-list")).toContainText("crate");
+    expect(await batchPin(request, batch)).toBe(1);
+  });
+
+  await test.step("adding a class publishes version 2 and moves the open batch onto it", async () => {
+    await page.getByTestId("add-class").click();
+    await page.getByTestId("class-name-2").fill("pallet");
+    await page.getByTestId("class-sheet-done").click();
+    await expect(page.getByTestId("class-sheet")).toHaveCount(0);
+    await page.getByTestId("save-schema").click();
+    await expect(page.getByTestId("open-history")).toHaveAttribute("aria-label", /version 2/);
+    await expect.poll(() => batchPin(request, batch)).toBe(2);
+  });
+
+  await test.step("the new class is drawable, and each label keeps the version it was judged against", async () => {
+    await page.goto(`./jobs/${job}?asset=${first}`);
+    await expect(page.getByTestId("annotation-page")).toBeVisible();
+    await expect(page.getByTestId("pinned-schema")).toHaveText("v2");
+    await expect(page.getByTestId("object-total")).toHaveText("1 object");
+    await page.getByTestId("save-and-next").click();
+    await expect(page.getByTestId("asset-position")).toContainText("2/2");
+    second = await assetOf(page);
+    const frame = await frameOf(page, ASSET);
+    await dragShape(page, frame, "pallet", [150, 60], [260, 160]);
+    await saved(page);
+
+    const [late] = await stored<Labelled>(request, job, second);
+    expect(late.label_class).toBe("pallet");
+    expect(late.schema_version).toBe(2);
+    const [early] = await stored<Labelled>(request, job, first);
+    expect(early.schema_version).toBe(1);
+  });
+
+  await test.step("removing an unused class publishes version 3 and leaves the open batch on 2", async () => {
+    await openProject(page, PROJECT, "schema");
+    await expect(page.getByTestId("schema-editor")).toBeVisible();
+    await openClass(page, 1);
+    await page.getByTestId("remove-class-1").click();
+    await expect(page.getByTestId("class-sheet")).toHaveCount(0);
+    await expect(page.getByTestId("class-list")).toContainText("Removed");
+    await page.getByTestId("save-schema").click();
+    await expect(page.getByTestId("destructive-dialog")).toBeVisible();
+    await page.getByTestId("allow-destructive").click();
+    await expect(page.getByTestId("open-history")).toHaveAttribute("aria-label", /version 3/);
+    expect(await batchPin(request, batch)).toBe(2);
+  });
+
+  await test.step("the batch still offers the removed class, and a label written with it is stored under 2", async () => {
+    await page.goto(`./jobs/${job}?asset=${second}`);
+    await expect(page.getByTestId("annotation-page")).toBeVisible();
+    await expect(page.getByTestId("pinned-schema")).toHaveText("v2");
+    const frame = await frameOf(page, ASSET);
+    await dragShape(page, frame, "spare", [20, 160], [80, 220]);
+    await expect(page.getByTestId("object-total")).toHaveText("2 objects");
+    await saved(page);
+    const written = byClass(await stored<Labelled>(request, job, second), "spare");
+    expect(written.schema_version).toBe(2);
+  });
+
+  await test.step("the release refuses, naming the class the active version no longer has", async () => {
+    await completeInUi(page, BATCH);
+    await putAwayPanel(page);
+    await openProject(page, PROJECT, "dataset");
+    await page.getByTestId("publish-release").click();
+    await page.getByTestId("release-tag").fill(TAG);
+    await page.getByTestId("publish-submit").click();
+    await expect(page.getByTestId("publish-blockers")).toContainText("spare");
+    const dataset = await json<{ id: string }>(
+      await request.get(`/projects/${project}/dataset`, { headers: headers() }),
+      "GET dataset",
+    );
+    const releases = await json<{ items: unknown[] }>(
+      await request.get(`/datasets/${dataset.id}/releases`, { headers: headers() }),
+      "GET releases",
+    );
+    expect(releases.items).toHaveLength(0);
+  });
+});
+
+/** Zoom in over `at` until the frame is at least `factor` times its fitted size. */
+async function zoomIn(page: Page, at: Point, fitted: number, factor: number): Promise<Frame> {
+  for (let notch = 0; notch < 12; notch += 1) {
+    const frame = await frameOf(page, ASSET);
+    if (frame.zoom >= fitted * factor) return frame;
+    await zoomWheel(page, at, -100);
+  }
+  const frame = await frameOf(page, ASSET);
+  expect(frame.zoom, "zoomed in").toBeGreaterThanOrEqual(fitted * factor);
+  return frame;
+}
+
+/** A pan is any non-primary drag. */
+async function pan(page: Page, by: Point): Promise<Frame> {
+  const pane = await page.getByTestId("annotator-pane").boundingBox();
+  if (pane === null) throw new Error("annotator-pane has no bounding box");
+  const from = { x: pane.x + pane.width / 2, y: pane.y + pane.height / 2 };
+  await drag(page, from, { x: from.x + by.x, y: from.y + by.y }, "right");
+  return frameOf(page, ASSET);
+}
+
+async function expectInPane(page: Page, frame: Frame, points: readonly Pt[]): Promise<void> {
+  const pane = await page.getByTestId("annotator-pane").boundingBox();
+  if (pane === null) throw new Error("annotator-pane has no bounding box");
+  for (const [x, y] of points) {
+    const at = frame.at(x, y);
+    expect(at.x > pane.x && at.x < pane.x + pane.width && at.y > pane.y && at.y < pane.y + pane.height, `(${x}, ${y}) on screen`).toBe(true);
+  }
+}
+
+const ZOOMED = { cx: 110, cy: 90, width: 60, height: 40 } as const;
+const MOVE: Pt = [30, 20];
+const ZOOMED_LANE: readonly Pt[] = [
+  [180, 180],
+  [200, 140],
+  [230, 100],
+];
+const BENT: Pt = [215, 150];
+
+test("zoomed and panned, a rotated box and a polyline are drawn and edited at their true pixel coordinates", async ({
+  page,
+  request,
+}) => {
+  test.slow();
+  const { job } = await seed(
+    request,
+    [
+      { name: "crate", geometries: ["obb"], color: "#38bdf8" },
+      { name: "lane", geometries: ["polyline"], color: "#eab308" },
+    ],
+    1,
+  );
+  await page.goto(`./jobs/${job}`);
+  await expect(page.getByTestId("annotation-page")).toBeVisible();
+  const asset = await assetOf(page);
+  const fitted = (await frameOf(page, ASSET)).zoom;
+
+  const expectStored = async (): Promise<void> => {
+    const items = await stored<Labelled>(request, job, asset);
+    expect(items).toHaveLength(2);
+    const crate = byClass(items, "crate").geometry;
+    expectNear(crate["cx"] as number, ZOOMED.cx + MOVE[0], "moved cx");
+    expectNear(crate["cy"] as number, ZOOMED.cy + MOVE[1], "moved cy");
+    expectNear(crate["width"] as number, ZOOMED.width, "width");
+    expectNear(crate["height"] as number, ZOOMED.height, "height");
+    expectNear(crate["angle"] as number, 0, "angle", 0.01);
+    expectPoints(byClass(items, "lane").geometry["points"], [ZOOMED_LANE[0], BENT, ZOOMED_LANE[2]], "bent lane");
+  };
+
+  await test.step("zoom in and pan, then draw a rotated box", async () => {
+    await zoomIn(page, (await frameOf(page, ASSET)).at(ZOOMED.cx, ZOOMED.cy), fitted, 1.6);
+    const frame = await pan(page, { x: 60, y: 40 });
+    const corners: Pt[] = [
+      [ZOOMED.cx - ZOOMED.width / 2, ZOOMED.cy - ZOOMED.height / 2],
+      [ZOOMED.cx + ZOOMED.width / 2, ZOOMED.cy + ZOOMED.height / 2],
+    ];
+    await expectInPane(page, frame, [...corners, [ZOOMED.cx + MOVE[0], ZOOMED.cy + MOVE[1]]]);
+    await dragShape(page, frame, "crate", corners[0], corners[1]);
+    await expect(page.getByTestId("object-total")).toHaveText("1 object");
+  });
+
+  await test.step("pan again and move the box by dragging its body", async () => {
+    const frame = await pan(page, { x: -40, y: -30 });
+    await expectInPane(page, frame, [[ZOOMED.cx, ZOOMED.cy], [ZOOMED.cx + MOVE[0], ZOOMED.cy + MOVE[1]]]);
+    await focusCanvas(page);
+    await page.keyboard.press("v");
+    await drag(page, frame.at(ZOOMED.cx, ZOOMED.cy), frame.at(ZOOMED.cx + MOVE[0], ZOOMED.cy + MOVE[1]));
+    await expect(page.getByTestId("object-total")).toHaveText("1 object");
+  });
+
+  await test.step("pan to the lane's corner, draw it, and drag its middle point", async () => {
+    let frame = await pan(page, { x: -160, y: -80 });
+    await expectInPane(page, frame, [...ZOOMED_LANE, BENT]);
+    await clickShape(page, frame, "lane", ZOOMED_LANE);
+    await expect(page.getByTestId("object-total")).toHaveText("2 objects");
+    frame = await frameOf(page, ASSET);
+    await focusCanvas(page);
+    await page.keyboard.press("v");
+    await expect(vertices(page)).toHaveCount(ZOOMED_LANE.length);
+    await drag(page, frame.at(...ZOOMED_LANE[1]), frame.at(...BENT));
+    await saved(page);
+    await expectStored();
+  });
+
+  await test.step("a reload, at the fitted zoom, shows the same stored coordinates", async () => {
+    await reloaded(page);
+    await expect(page.getByTestId("object-total")).toHaveText("2 objects");
+    await expect(page.getByTestId("annotation-layer").locator("[data-obb-angle]")).toHaveCount(1);
+    await expect(page.locator("[data-annotation-id] polyline")).toHaveCount(1);
+    await expectStored();
   });
 });
