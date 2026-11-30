@@ -382,6 +382,8 @@ asset.
 
 **Statuses.** 201 with the created resource in the body; 200 for a read or an update; 204 with an
 empty body for a delete. And **202 when the work has not happened yet** - see below.
+The one delete that answers 200 is `DELETE /batches/{batch_id}/assets`, which returns the batch's
+membership. `tests/server/test_rest_contract_claims.py` checks this convention against every operation in the spec.
 
 **A long operation is launched and then polled.** Ingest is the first one, and the shape it set
 is the one every later long operation uses:

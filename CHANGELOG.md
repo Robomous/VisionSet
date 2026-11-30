@@ -14,6 +14,11 @@ nothing was being distributed. This is the first version that is.
 ### Added
 
 - **A quality report says what is wrong with a dataset, a release or a release for one export target.** `QualityService.assess_dataset` and `assess_release` return a versioned, deterministic report of issues with a code, a `blocking`, `warning` or `info` severity, a remedy, a count and capped evidence ids, each naming the hard guard that enforces it or marked report-only. It reads the publish guards, `verify`, the export compatibility rows and the split report instead of re-implementing them, never flags a reviewed-empty negative sample, and never changes data. Available as `GET /datasets/{id}/quality`, `GET /releases/{id}/quality`, `visionset dataset quality`, `visionset release quality` and the MCP tool `get_quality_report`; there is no browser view yet. Part of #1314.
+- **REST contract claims from the API and authentication pages are now pinned by tests.**
+  `tests/server/test_rest_contract_claims.py` checks that the committed `openapi.json` equals what the application
+  generates, that the public surface answers without a token and every other documented operation answers 401, that
+  success statuses follow the 201 / 200 / 202 / 204 convention, and that a source outside the project is 404
+  `SOURCE_NOT_FOUND` rather than an empty page. Part of #1318.
 - **Committed snapshots now pin the public SDK, CLI and MCP surfaces, and a policy page says what may change.**
   `tests/fixtures/public_surface/` holds the SDK service classes, their public signatures, the exception classes
   and error codes; every CLI command with its arguments, options, types, defaults and choices; and every MCP tool
