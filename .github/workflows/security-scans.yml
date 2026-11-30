@@ -88,8 +88,8 @@ jobs:
       - name: Licences
         run: python3 -m scripts.licence_audit python "$RUNNER_TEMP/requirements-nohash.txt"
 
-  npm:
-    name: npm vulnerabilities and licences
+  javascript:
+    name: JavaScript package vulnerabilities and licences
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -189,7 +189,7 @@ jobs:
           uvx --exclude-newer "$cutoff" --from "cyclonedx-bom==$CYCLONEDX_PY_VERSION" cyclonedx-py requirements \
             "$RUNNER_TEMP/requirements.txt" --pyproject pyproject.toml --of JSON --sv 1.6 -o sbom/visionset-python.cdx.json
 
-      - name: CycloneDX for the npm packages
+      - name: CycloneDX for the JavaScript packages
         # Every package under frontend/: the wheel bundles the built app, and the three
         # published packages are among them.
         run: |

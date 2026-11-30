@@ -43,14 +43,14 @@ expires = 2027-02-28
 id = "c367f3be50dbc65a634ab4985f296412f3080c9e:agent-plugins/tests/test_discover.py:generic-api-key:587"
 scope = "secret"
 owner = "maintainers"
-reason = "gitleaks generic-api-key false positive in history: a test string `token=abcd1234efgh` that asserts a secret-looking value is redacted from probe output. Reviewed by hand; the commit is immutable history, so this entry is renewed rather than fixed."
+reason = "gitleaks generic-api-key false positive in history: a test fixture holding a made-up token assignment that asserts a secret-looking value is redacted from probe output. Reviewed by hand; the commit is immutable history, so this entry is renewed rather than fixed."
 expires = 2027-11-01
 
 [[exception]]
 id = "c367f3be50dbc65a634ab4985f296412f3080c9e:agent-plugins/tests/test_discover.py:generic-api-key:615"
 scope = "secret"
 owner = "maintainers"
-reason = "gitleaks generic-api-key false positive in history: a test string `token=abcd1234efgh` that asserts a secret-looking value is redacted from probe stderr. Reviewed by hand; the commit is immutable history, so this entry is renewed rather than fixed."
+reason = "gitleaks generic-api-key false positive in history: a test fixture holding a made-up token assignment that asserts a secret-looking value is redacted from probe stderr. Reviewed by hand; the commit is immutable history, so this entry is renewed rather than fixed."
 expires = 2027-11-01
 
 [[exception]]
@@ -129,3 +129,17 @@ scope = "licence"
 owner = "maintainers"
 reason = "PyPI declares only the generic trove classifier BSD License, which does not say which clause count. Upstream pytorch/vision is BSD-3-Clause, per GitHub's licence API unless noted. Remove once a release declares an SPDX expression."
 expires = 2027-02-28
+
+[[exception]]
+id = "26208e12eec794b74b9fe380859b77635da61e20:security/exceptions.toml:generic-api-key:46"
+scope = "secret"
+owner = "maintainers"
+reason = "gitleaks generic-api-key false positive in commit 26208e12: this file's own reason text for the test_discover.py exception quoted that fixture's made-up value verbatim. Reviewed by hand; no credential. The text is reworded in the next commit and the commit is immutable history."
+expires = 2027-11-01
+
+[[exception]]
+id = "26208e12eec794b74b9fe380859b77635da61e20:security/exceptions.toml:generic-api-key:53"
+scope = "secret"
+owner = "maintainers"
+reason = "gitleaks generic-api-key false positive in commit 26208e12: this file's own reason text for the test_discover.py exception quoted that fixture's made-up value verbatim. Reviewed by hand; no credential. The text is reworded in the next commit and the commit is immutable history."
+expires = 2027-11-01

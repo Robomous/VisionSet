@@ -371,7 +371,7 @@ uv run pytest tests/scripts/test_security_exceptions.py tests/scripts/test_licen
 
 The scans, from the repository root (uv 0.12.3, the Node in `.nvmrc`, pnpm from `packageManager`):
 
-```bash
+```text
 python3 -m scripts.security_exceptions check
 
 uv export --locked --no-emit-project --no-dev --all-extras --no-header -o requirements.txt
