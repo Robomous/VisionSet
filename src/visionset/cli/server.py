@@ -69,6 +69,7 @@ _WILDCARD_HOSTS: Final = frozenset({"0.0.0.0", "::", ""})
 
 
 def _is_loopback(host: str) -> bool:
+    host = host.removeprefix("[").removesuffix("]")
     if host == "localhost":
         return True
     try:

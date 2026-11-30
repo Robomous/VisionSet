@@ -11,6 +11,24 @@ nothing was being distributed. This is the first version that is.
 
 ## [Unreleased]
 
+### Security
+
+- **A session cookie no longer authorizes a cross-origin request that changes anything.** `SameSite` ignores the
+  port, so a page on another localhost port could carry the cookie on a simple request. An unsafe method
+  authenticated only by the cookie is now refused with `403` when `Sec-Fetch-Site` says it is cross-origin or,
+  without that header, when `Origin` differs from the request's scheme (first `X-Forwarded-Proto` value) and
+  `Host`. The development Compose proxy now forwards the port in `Host`. Bearer tokens are unaffected.
+- **An inference endpoint's redirect can no longer carry the bearer to another origin.**
+- **Annotation files, decompressed TFRecord gzip and uploads are capped.** Readers stop at a cap instead of
+  reading whole (128 MiB for text files, 512 MiB for most JSON and XML documents, 256 MiB for Create ML);
+  gzip TFRecords are limited to 4 GiB per file and 16 GiB per importer; an upload declaring over 16 GiB is
+  refused with `422` before it is parsed. See [the threat model](docs/content/security.md#untrusted-imports-and-media).
+- **A cleartext `http://` MLflow URI to a non-local host is refused when a tracking credential is set.** Loopback,
+  `localhost`, `*.localhost`, `host.docker.internal` and single-label names stay allowed.
+- **Behavior change: directory ingest skips a symbolic link that resolves outside the directory,** so a folder of
+  such links ingests nothing; links inside the directory still work.
+- **Binding to a non-loopback address warns.** A threat model and `SECURITY.md` document the boundaries.
+
 ### Added
 
 - **A right-click opens an item's menu.** Project rows, batch rows, image tiles and shapes on the annotator's

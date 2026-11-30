@@ -25,7 +25,10 @@ at no other time. One cache for the whole workspace, so two connections pinned t
 model and revision share the files.
 
 `uploads/` is where multipart uploads are staged, named by a digest of the part set, so that
-`SourceService` - which registers a source by *path* - has a path to be given.
+`SourceService` - which registers a source by *path* - has a path to be given. A part larger than
+4 GiB, or a request whose parts together exceed 16 GiB, is refused as `UNSUPPORTED_MEDIA`
+(HTTP 422) while it is staged; a declared `Content-Length` over 16 GiB is refused before the body
+is parsed. A chunked body declares none and is bounded only by the reverse proxy.
 
 `exports/<release_id>/<format>/` is where a format plugin writes, and `<format>.zip` beside it
 is the archive `GET /background-jobs/{job_id}/artifact` streams back. The kernel does not choose

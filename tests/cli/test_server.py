@@ -261,7 +261,7 @@ def test_binding_off_loopback_warns_that_it_is_plain_http_and_token_gated(
     assert started[0]["host"] == host
 
 
-@pytest.mark.parametrize("host", ["127.0.0.1", "::1", "localhost"])
+@pytest.mark.parametrize("host", ["127.0.0.1", "::1", "[::1]", "localhost"])
 def test_binding_loopback_prints_no_warning(
     workspace_root: Path, started: list[dict[str, object]], host: str
 ) -> None:

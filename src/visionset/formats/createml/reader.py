@@ -42,6 +42,7 @@ from visionset.formats._reading import (
     files_under,
     inside,
     measure,
+    read_capped,
     relative,
     to_dataset,
 )
@@ -131,12 +132,9 @@ def _refuse_constant(token: str) -> None:
 def _load(path: Path, where: str) -> list[dict[str, Any]] | None:
     """The document's entries, or ``None`` for JSON that is not a Create ML document."""
     try:
-        size = path.stat().st_size
-        if size > MAX_DOCUMENT_BYTES:
-            raise ImportSourceUnreadable(
-                f"{where} is {size} bytes, over the {MAX_DOCUMENT_BYTES} a document may hold"
-            )
-        document = json.loads(path.read_bytes(), parse_constant=_refuse_constant)
+        document = json.loads(
+            read_capped(path, MAX_DOCUMENT_BYTES, where), parse_constant=_refuse_constant
+        )
     except (OSError, ValueError, RecursionError) as exc:
         raise ImportSourceUnreadable(f"{where} is not readable JSON: {exc}") from None
     if not isinstance(document, list) or not any(

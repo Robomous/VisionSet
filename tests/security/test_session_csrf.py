@@ -97,6 +97,48 @@ def test_a_cookie_request_from_this_origin_is_served(
     assert client.request(method, MUTATE, headers=headers).status_code == 200
 
 
+@pytest.mark.parametrize("method", UNSAFE)
+@pytest.mark.parametrize(
+    ("host", "headers", "status"),
+    [
+        ("machine.lan:8080", {"Origin": "http://machine.lan:8080"}, 200),
+        ("machine.lan:8080", {"Origin": "http://machine.lan"}, 403),
+        ("machine.lan:8080", {"Origin": "https://machine.lan:8080"}, 403),
+        ("machine.lan", {"Origin": "https://machine.lan"}, 403),
+        (
+            "machine.lan",
+            {"Origin": "https://machine.lan", "X-Forwarded-Proto": "https"},
+            200,
+        ),
+        (
+            "machine.lan",
+            {"Origin": "http://machine.lan", "X-Forwarded-Proto": "https"},
+            403,
+        ),
+        (
+            "machine.lan",
+            {"Origin": "https://evil.example", "X-Forwarded-Proto": "https"},
+            403,
+        ),
+    ],
+)
+def test_origin_is_compared_with_host_scheme_and_port(
+    workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    method: str,
+    host: str,
+    headers: dict[str, str],
+    status: int,
+) -> None:
+    monkeypatch.setenv(MODE_ENV_VAR, "always")
+    with TestClient(
+        _app(workspace), client=("127.0.0.1", 5000), base_url="http://machine.lan"
+    ) as c:
+        assert c.get("/session").json()
+        answer = c.request(method, MUTATE, headers={"Host": host, **headers})
+    assert answer.status_code == status
+
+
 @pytest.mark.parametrize("method", ["GET", "HEAD"])
 def test_safe_methods_are_not_checked(client: TestClient, method: str) -> None:
     headers = {"Origin": "http://localhost:9999", "Sec-Fetch-Site": "cross-site"}

@@ -46,6 +46,7 @@ from visionset.formats._reading import (
     files_under,
     inside,
     measure,
+    read_capped,
     relative,
     shoelace,
     to_dataset,
@@ -175,12 +176,8 @@ def _refuse_constant(token: str) -> None:
 def _load(path: Path, where: str) -> dict[str, Any] | None:
     """The document, or ``None`` for JSON that is not a LabelMe document."""
     try:
-        size = path.stat().st_size
-        if size > MAX_DOCUMENT_BYTES:
-            raise ImportSourceUnreadable(
-                f"{where} is {size} bytes, over the {MAX_DOCUMENT_BYTES} a document may hold"
-            )
-        document = json.loads(path.read_bytes(), parse_constant=_refuse_constant)
+        raw = read_capped(path, MAX_DOCUMENT_BYTES, where)
+        document = json.loads(raw, parse_constant=_refuse_constant)
     except (OSError, ValueError, RecursionError) as exc:
         raise ImportSourceUnreadable(f"{where} is not readable JSON: {exc}") from None
     if not isinstance(document, dict) or "shapes" not in document:

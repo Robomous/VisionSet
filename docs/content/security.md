@@ -1,0 +1,281 @@
+# Security
+
+This page is VisionSet's threat model: what it protects, where it trusts a caller or an input,
+what each boundary already does about it, and what remains. It describes shipped behavior. The
+review behind it was a self-review of the source and tests by the maintainers, tracked in
+[#1320](https://github.com/Robomous/VisionSet/issues/1320). It was **not** a penetration test,
+and nothing here is a certification. To report a vulnerability, follow
+[SECURITY.md](../../SECURITY.md).
+
+## What is protected
+
+| Asset | Where it lives |
+| --- | --- |
+| The workspace: labels, schemas, releases, metadata | `visionset.db` in the workspace directory |
+| Media and exports | `blobs/`, `uploads/`, `exports/` in the workspace |
+| API tokens | SHA-256 digests in the workspace store; the secret is shown once |
+| The browser session secret | `<workspace>/.ui-session`, mode `0600` |
+| Connection credentials (model endpoints, tracking server) | the operator's environment, never the workspace |
+| The host running VisionSet | its filesystem and network reach |
+
+## Trust boundaries
+
+```mermaid
+flowchart LR
+    Browser["Browser\nsession cookie"]
+    Client["HTTP client\nbearer token"]
+    Operator["CLI · stdio MCP\noperator trust"]
+    Launcher["Agent plugin launcher\nprivate runtime"]
+
+    subgraph Host["VisionSet host"]
+        Server["visionset.server"]
+        Kernel["visionset.kernel"]
+        Workspace[("Workspace")]
+    end
+
+    Endpoint["HTTP inference endpoint"]
+    Hub["Hugging Face downloads"]
+    Mlflow["Remote MLflow"]
+    Cdn["Browser model CDN"]
+    Pip["Package index"]
+
+    Browser -->|"same-origin only"| Server
+    Client --> Server
+    Operator --> Kernel
+    Launcher -->|"pip install, then spawns the CLI"| Pip
+    Launcher --> Operator
+    Server --> Kernel
+    Kernel --> Workspace
+    Kernel -.->|"optional, bearer by env var name"| Endpoint
+    Kernel -.->|"optional, pinned commit"| Hub
+    Kernel -.->|"optional, off by default"| Mlflow
+    Browser -.->|"optional, runtime model fetch"| Cdn
+```
+
+Solid arrows are the default; dotted arrows leave the machine only when an operator configures
+them. [Architecture](architecture/README.md) shows the same system by package; this diagram
+shows it by who is trusted.
+
+### Browser and session cookie
+
+The packaged app and its API share one origin. `GET /session` issues the cookie only to a
+loopback peer addressing the server as `localhost`, a loopback IP or `*.localhost`
+(`VISIONSET_UI_SESSION=auto`, the default).
+
+- **Threats.** A page on another origin riding the ambient cookie; a LAN client obtaining one.
+- **Controls.** `HttpOnly`, `SameSite=Strict`, `Secure` over HTTPS, a 256-bit secret compared in
+  constant time (`src/visionset/server/session.py`). `SameSite` ignores the port, so a page on
+  another localhost port is same-site; `same_origin_unsafe_ok` therefore refuses an unsafe
+  method authenticated by the cookie when `Sec-Fetch-Site` is present and is not `same-origin` or
+  `none`. Without that header, `Origin` must equal the request's own origin: the scheme is the
+  first value of `X-Forwarded-Proto` when present, and the host is `Host`, so a proxy must forward
+  the port the browser typed (the development proxy, `docker/nginx.conf`, does). A request with
+  neither header is a non-browser client and has no ambient cookie to abuse. The check runs in
+  `require_token` (`src/visionset/server/dependencies.py`). The server sends no CORS headers.
+- **Residual.** `VISIONSET_UI_SESSION=always` hands a session to anyone who can reach the port.
+
+### REST bearer token
+
+- **Threats.** Token theft, guessing, replay after a leak.
+- **Controls.** 256-bit random secrets, stored only as SHA-256 digests; revocation applies on the
+  next request; a single `401` for missing, malformed, unknown and revoked credentials
+  (`src/visionset/server/dependencies.py`).
+- **Residual.** Any valid token grants the **whole workspace**; there are no scopes or roles.
+
+### CLI and stdio MCP (operator trust)
+
+The CLI and the MCP server call the SDK directly with the invoking user's filesystem access. There
+is no token: whoever can start the process already owns the workspace. An agent connected over
+MCP is therefore as trusted as the user who launched the server. Its tools take server-side paths
+(`ingest`, `import_dataset`, `export_release`).
+
+- **Threats.** A prompt-injected agent deleting data or reading arbitrary local paths; a
+  workspace-relative import hijacking the server process
+  ([#1308](https://github.com/Robomous/VisionSet/issues/1308), fixed: `visionset mcp`'s child no
+  longer imports from the working directory, `src/visionset/cli/mcp.py`).
+- **Controls.** Destructive tools are absent from the tool list unless the server starts with
+  `--allow-destructive` or `VISIONSET_MCP_ALLOW_DESTRUCTIVE=1`; token administration is not
+  offered to an agent (`src/visionset/mcp/_surface.py`).
+- **Residual.** Non-destructive tools can still read any path the user can. Run an untrusted
+  agent in a sandbox or a separate OS account.
+
+### Agent plugin launcher
+
+The bundle under `agent-plugins/` builds a private virtual environment and installs the pinned
+`visionset` into it with pip, then runs the installed CLI
+([decision](architecture/decisions/an-agent-plugin-wraps-the-installed-cli.md)).
+
+- **Controls.** The version is pinned; only allow-listed `PIP_*` variables are honored and a
+  `pip.conf` that redirects the install target fails setup; `VISIONSET_PLUGIN_NO_BOOTSTRAP`
+  refuses to create a runtime (`agent-plugins/README.md`).
+- **Residual.** The `visionset` version is pinned, but its dependencies resolve from the index without hashes (see the table below). Conformance and security
+  checks for plugins are tracked in
+  [#1266](https://github.com/Robomous/VisionSet/issues/1266), which is open.
+
+### HTTP inference endpoint (optional)
+
+A connection of type `http` posts images to an operator-named URL. The credential is the *name*
+of an environment variable, read at request time and never stored
+([inference.md](inference.md#authenticating-to-an-endpoint)).
+
+- **Threats.** The bearer sent to the wrong host; an endpoint returning hostile or malformed
+  answers.
+- **Controls.** A redirect that leaves `http(s)`, or that would carry an `Authorization` header to
+  another origin, is refused (`src/visionset/inference/http_provider.py`); the response shape is
+  validated and `minimum_confidence` is re-applied locally.
+- **Residual.** The endpoint host is **not restricted**. A caller who can create a connection can
+  point it at any host, including internal addresses, and the configured credential goes with it
+  (authenticated SSRF; table below).
+
+### Hugging Face downloads (optional)
+
+- **Controls.** A connection must name a whole 40-character commit hash
+  (`COMMIT_PATTERN`, `src/visionset/kernel/domain/inference.py`); downloads are checked for size
+  and against the hub's published per-file digest (`src/visionset/inference/integrity.py`).
+- **Residual.** The digest is read from the same hub that serves the file, so it detects
+  corruption and truncation, not a compromised hub.
+
+### Remote MLflow (optional)
+
+Tracking is off by default; see [tracking.md](tracking.md) and
+[#1173](https://github.com/Robomous/VisionSet/issues/1173).
+
+- **Controls.** A cleartext `http://` URI to a non-local host is refused **only when MLflow
+  credentials** (`MLFLOW_TRACKING_TOKEN`, `_USERNAME` or `_PASSWORD`) are configured, so a
+  credential is never sent in the clear. Local means loopback (including `inet_aton`-style numeric
+  spellings), `localhost`, `*.localhost`, `host.docker.internal` or a single-label name; a numeric
+  host is never treated as single-label (`_is_local_host`, `src/visionset/tracking/_mlflow.py`).
+  Without a credential, plain `http://` to a remote host is accepted. A URI with
+  embedded credentials or a query string is refused. A log filter redacts the tracking address.
+  MLflow's own variables carry authentication and certificates.
+- **Residual.** What is logged to a tracking server is readable by whoever runs it.
+
+### Browser model CDN (optional)
+
+The browser app can fetch an on-device model's files from a content-delivery host at runtime.
+Nothing is sent to it but the request itself.
+
+- **Residual.** A model file is code-adjacent data executed by the browser's inference runtime.
+  Its integrity depends on the host and on HTTPS; there is no in-app signature check.
+
+## Untrusted imports and media
+
+Datasets and media arrive from outside the trust boundary through ingest, import and upload.
+
+- **No archive extraction exists.** VisionSet never unpacks a zip or tar, so there is no
+  zip-slip or archive-bomb path. Upload parts are written to `uploads/<digest>/<index>`; the
+  client's filename is reduced to a safe name and never used as a path.
+- **Path containment.** Format readers resolve every referenced path and refuse one outside the
+  source (`contained`, `src/visionset/formats/_reading.py`; a link that stays inside the source
+  keeps working). Directory ingest skips, unread, a symbolic link whose target is outside the
+  directory, so a folder of such links ingests nothing
+  (`src/visionset/kernel/services/ingest_service.py`).
+- **Caps.**
+
+| Limit | Value | Where |
+| --- | --- | --- |
+| One document (COCO, COCO panoptic, CVAT, OpenLane, nuScenes) | 512 MiB | `MAX_DOCUMENT_BYTES` in each reader |
+| One Create ML document | 256 MiB | `MAX_DOCUMENT_BYTES`, `formats/createml/reader.py` |
+| One Pascal VOC XML or LabelMe JSON file | 128 MiB | `MAX_DOCUMENT_BYTES` in each reader |
+| Any other text annotation file (YOLO, KITTI, DOTA, MOT, Darknet, classification, label maps, the segmentation descriptor) | 128 MiB | `MAX_TEXT_BYTES`, `formats/_reading.py` |
+| A TFRecord record | 512 MiB | `MAX_RECORD`, `formats/tfrecord/_wire.py` |
+| A gzip TFRecord file, decompressed | 4 GiB per file | `MAX_DECOMPRESSED_BYTES`, `formats/tfrecord/reader.py` |
+| All gzip TFRecord files one importer decompresses | 16 GiB total | `MAX_TOTAL_DECOMPRESSED_BYTES`, `formats/tfrecord/reader.py` |
+| One uploaded part | 4 GiB, bounds the staged copy | `MAX_PART_BYTES`, `server/uploads.py` |
+| One upload request | 16 GiB, bounds the staged copy; a declared `Content-Length` over it is refused with `422` before the body is parsed | `MAX_REQUEST_BYTES`, `server/uploads.py` |
+| Chunked upload body (no `Content-Length`) | none in the server; bounded only by the reverse proxy | |
+| Image dimensions | Pillow's default `MAX_IMAGE_PIXELS` | left untouched in `pillow_image_processor.py` |
+
+Whole-file readers read through `read_capped`, which stops after the cap rather than trusting
+`stat`, so a FIFO or a growing file cannot exceed it. Starlette parses and spools a multipart body before a handler runs, so the
+upload caps bound the copy VisionSet stages, not the temporary spool.
+
+- **Parsers.** JSON readers refuse non-finite numbers; the CVAT reader refuses a `DOCTYPE` or
+  entity declaration.
+- **Residual.** Caps bound a single file, not the disk; an authenticated client can still fill it.
+  The Open Images CSV reader streams the file but holds every parsed row in memory, so a very
+  large CSV can exhaust memory (S3).
+
+## Authentication, bind address and CORS
+
+- The server binds to loopback by default and sends no CORS headers; the cookie rule above covers
+  the one cross-origin hole that absence leaves.
+- Binding to a non-loopback address makes `visionset server` print a warning that the server
+  speaks plain HTTP and that any token owns the workspace (`src/visionset/cli/server.py`).
+- **Supported deployment boundary.** One workspace per server. Any valid token, and any session,
+  is the whole workspace. TLS termination, a reverse proxy and network access control are the
+  operator's. Multi-tenant hosting is not supported.
+
+## Destructive operations
+
+- Deleting a project or a batch needs `confirm=true`; without it the API answers
+  `409 CONFIRMATION_REQUIRED` and changes nothing. A `completed` batch cannot be deleted.
+- The MCP surface hides every destructive tool unless started with the flag above.
+- Other deletes (a connection, a recipe) are gated by authentication and by the batch-state rules
+  by design. They destroy configuration, not labels or media.
+
+## Secrets and redaction
+
+| Secret | Handling |
+| --- | --- |
+| API token | shown once, stored as a SHA-256 digest |
+| Session secret | `<workspace>/.ui-session`, mode `0600`; deleting it invalidates cookies |
+| Inference credential | environment variable name only; value never stored or logged |
+| Tracking address and credentials | `MLFLOW_*` environment only; a URI with userinfo is refused; cleartext `http://` to a non-local host is refused while a credential is set; log filter redacts the address |
+| Credential and redirects | an `Authorization` header is never carried to another origin |
+
+## Telemetry
+
+VisionSet sends none. The only outbound traffic is what an operator configures: a model endpoint,
+model downloads, an MLflow server, and the browser's model fetch.
+
+## Model downloads
+
+Weights are fetched at a pinned commit, never a moving branch, and verified as described under
+Hugging Face above.
+
+## Supply chain
+
+- **Cool-down.** A new release is not adopted until the ecosystem has had time to look at it
+  ([CONTRIBUTING.md](../../CONTRIBUTING.md#adding-a-dependency-the-three-day-cool-down)).
+- **Wheel contents.** `tests/packaging/test_wheel.py` fails if the wheel carries `.git/`, `.env`,
+  key material (`.pem`, `.key`, `.p12`, `.pfx`), workspace data, tests or source maps.
+- **Not yet in place.** There is no automated vulnerability, license or secret scanning in CI.
+
+## Severity triage
+
+| Level | Meaning |
+| --- | --- |
+| S1 | Exploitable credential or data compromise in the default configuration |
+| S2 | Exploitable only with a precondition (a non-default setting, an authenticated caller, a configured connection) |
+| S3 | Hardening: no demonstrated exploit |
+
+Policy: no known S1 at a release candidate; every S2 is fixed or carries a documented exception
+with an owner; S3 findings are tracked.
+
+## Known limits and accepted risks
+
+| Limit | Severity | Owner |
+| --- | --- | --- |
+| The inference endpoint host is unrestricted: an authenticated caller can aim a connection, and its credential, at any host (authenticated SSRF). Follow-up planned | S2 | maintainers |
+| An oversize upload is answered `422`, not `413` | S3 | maintainers |
+| A chunked upload body has no server-side size limit, and Starlette spools a body before the caps apply | S3 | maintainers, reverse proxy |
+| The Open Images CSV reader holds every row in memory | S3 | maintainers |
+| The plugin launcher's `pip install` pins `visionset` only: dependencies are unpinned and no hashes are required | S3 | maintainers, with [#1266](https://github.com/Robomous/VisionSet/issues/1266) |
+| The model digest comes from the hub that serves the file | S3 | maintainers |
+| No CI vulnerability, license or secret scanning (proposed) | S3 | maintainers |
+| Time-of-check to time-of-use gaps remain: a path is resolved and then opened, so a link swapped in between by a local writer is not caught | S3 | maintainers |
+| Uploaded files under `uploads/` are never deleted | S3 | maintainers |
+| `VISIONSET_UI_SESSION=always` and non-loopback binds rely on the operator's front door | S3 | operator |
+
+## Reproducing the checks
+
+```bash
+uv run pytest tests/security -q
+uv run pytest tests/formats/test_reading_contained.py tests/kernel/test_ingest_service.py tests/cli/test_server.py tests/tracking/test_tracking_settings.py -q
+uv run pytest tests/packaging/test_wheel.py -q   # needs a built wheel, see CONTRIBUTING.md
+uv run pytest tests/architecture -q
+```
+
+`tests/security/` holds the session-origin, input-limit and credential-redirect tests. This is a
+self-review: it shows these controls behave as described, not that no other flaw exists.

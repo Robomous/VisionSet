@@ -40,7 +40,7 @@ from typing import Any, Final
 
 from pydantic import ValidationError
 
-from visionset.formats._reading import contained, inside, relative
+from visionset.formats._reading import contained, inside, read_capped, relative
 from visionset.formats._tilt import TILT_TOLERANCE
 from visionset.formats.nuscenes.poses import (
     GlobalToSensor,
@@ -234,12 +234,8 @@ def _refuse_constant(name: str) -> float:
 
 def _rows(path: Path, where: str) -> list[Mapping[str, Any]]:
     try:
-        size = path.stat().st_size
-        if size > MAX_DOCUMENT_BYTES:
-            raise ImportSourceUnreadable(
-                f"{where} is {size} bytes, over the {MAX_DOCUMENT_BYTES} a document may hold"
-            )
-        document = json.loads(path.read_text(encoding="utf-8"), parse_constant=_refuse_constant)
+        raw = read_capped(path, MAX_DOCUMENT_BYTES, where)
+        document = json.loads(raw.decode("utf-8"), parse_constant=_refuse_constant)
     except ImportSourceUnreadable:
         raise
     except (OSError, ValueError, RecursionError) as exc:

@@ -33,6 +33,7 @@ from visionset.formats._reading import (
     files_under,
     inside,
     number,
+    read_capped,
     relative,
     to_dataset,
 )
@@ -132,12 +133,7 @@ MAX_DOCUMENT_BYTES: Final = 128 * 1024 * 1024
 
 def _parse(path: Path, where: str) -> ElementTree.Element:
     try:
-        size = path.stat().st_size
-        if size > MAX_DOCUMENT_BYTES:
-            raise ImportSourceUnreadable(
-                f"{where} is {size} bytes, over the {MAX_DOCUMENT_BYTES} a document may hold"
-            )
-        raw = path.read_bytes()
+        raw = read_capped(path, MAX_DOCUMENT_BYTES, where)
     except OSError as exc:
         raise ImportSourceUnreadable(f"{where} could not be read: {exc}") from None
     _refuse_declarations(raw, where)

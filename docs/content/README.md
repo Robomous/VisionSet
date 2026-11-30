@@ -40,7 +40,7 @@ The [surface comparison](surfaces.md) shows which operations are available in ea
 | --- | --- |
 | Browser | [Browser client](ui.md), [navigation](ui/navigation.md), and [annotator](ui/annotator.md) |
 | Python SDK | [Examples](examples.md) and [kernel architecture](architecture/backend/kernel.md) |
-| REST API | [API conventions](api.md), [authentication](auth.md), and [error codes](error-codes.md) |
+| REST API | [API conventions](api.md), [authentication](auth.md), [security](security.md), and [error codes](error-codes.md) |
 | CLI | [CLI guide](cli.md) |
 | MCP | [Server setup](mcp.md), [walkthrough](mcp-walkthrough.md), and [generated tool reference](mcp-tools.md) |
 

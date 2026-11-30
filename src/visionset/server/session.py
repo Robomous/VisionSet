@@ -258,8 +258,9 @@ def same_origin_unsafe_ok(request: Request) -> bool:
     same-site and its simple cross-origin requests carry the cookie. The browser
     sets ``Sec-Fetch-Site`` and ``Origin`` and a page cannot forge either.
     ``Sec-Fetch-Site`` decides when present, because a dev proxy rewrites ``Host``
-    but not ``Origin``; ``Origin`` against ``Host`` is the fallback. Neither header
-    means a non-browser client, which has no ambient cookie to abuse.
+    but not ``Origin``; ``Origin`` against ``Host`` is the fallback, with the scheme
+    a TLS terminator reports in ``X-Forwarded-Proto``. Neither header means a
+    non-browser client, which has no ambient cookie to abuse.
     """
     if request.method in _SAFE_METHODS:
         return True
@@ -269,4 +270,6 @@ def same_origin_unsafe_ok(request: Request) -> bool:
     origin = request.headers.get("origin")
     if origin is None:
         return True
-    return origin.lower() == f"{request.url.scheme}://{request.headers.get('host', '')}".lower()
+    scheme = request.headers.get("x-forwarded-proto", request.url.scheme)
+    scheme = scheme.split(",", 1)[0].strip()
+    return origin.lower() == f"{scheme}://{request.headers.get('host', '')}".lower()

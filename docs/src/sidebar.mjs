@@ -117,6 +117,7 @@ export const sidebar = [
       { slug: "api" },
       { slug: "error-codes" },
       { slug: "auth" },
+      { slug: "security" },
       { slug: "cli" },
       {
         label: "UI",

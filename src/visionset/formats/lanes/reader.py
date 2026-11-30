@@ -48,6 +48,7 @@ from typing import Any, Final
 
 from pydantic import ValidationError
 
+from visionset.formats._reading import read_capped
 from visionset.formats.lanes._core import POSITION, declare_lane_attributes
 from visionset.kernel.domain import (
     GeometryType,
@@ -266,12 +267,8 @@ def _refuse_constant(name: str) -> float:
 
 def _load(path: Path) -> Mapping[str, Any]:
     try:
-        size = path.stat().st_size
-        if size > MAX_DOCUMENT_BYTES:
-            raise ImportSourceUnreadable(
-                f"{path.name} is {size} bytes, over the {MAX_DOCUMENT_BYTES} a document may hold"
-            )
-        document = json.loads(path.read_text(encoding="utf-8"), parse_constant=_refuse_constant)
+        raw = read_capped(path, MAX_DOCUMENT_BYTES, path.name)
+        document = json.loads(raw.decode("utf-8"), parse_constant=_refuse_constant)
     except (OSError, ValueError, RecursionError) as exc:
         raise ImportSourceUnreadable(f"{path.name} is not readable JSON: {exc}") from None
     if not isinstance(document, dict):

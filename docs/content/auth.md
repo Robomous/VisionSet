@@ -65,7 +65,9 @@ Set `VISIONSET_UI_SESSION` to control session issuance:
 
 An unrecognized setting falls back to `auto`. This setting controls issuance. To invalidate
 previously issued cookies, delete `<workspace>/.ui-session`. With `auto`, a client connecting over the LAN
-needs a token even if the server listens on all interfaces. The development Compose deployment
+needs a token even if the server listens on all interfaces. Starting `visionset server` on a
+non-loopback address prints a warning: the server speaks plain HTTP, and TLS or a reverse proxy
+is the operator's to provide. See the [threat model](security.md). The development Compose deployment
 uses `always` behind its proxy and trusts clients that can reach its front door.
 
 ### Why a cookie, and why it is not weaker than what it replaced
@@ -73,6 +75,13 @@ uses `always` behind its proxy and trusts clients that can reach its front door.
 The browser sends the session cookie automatically on requests to the workspace origin.
 `HttpOnly` keeps it out of page scripts, and `SameSite=Strict` keeps it off cross-site requests.
 The server sets `Secure` for HTTPS requests.
+
+`SameSite` compares sites, not ports, so a page on another localhost port is same-site. A request
+authenticated **only by the cookie** is therefore refused with `403` when its method is not
+`GET`, `HEAD` or `OPTIONS` and the browser reports it as cross-origin: `Sec-Fetch-Site` decides when
+present, otherwise `Origin` must match the request's own origin (scheme from the first
+`X-Forwarded-Proto` value when present, host and port from `Host`, which the Compose proxy forwards unchanged). A request carrying neither header,
+such as a script, is not affected, and a bearer token is never subject to this check.
 The packaged app, Vite development proxy, and Compose proxy each serve the app and its API
 through one origin. `GET /session` is an app bootstrap route outside the OpenAPI contract.
 

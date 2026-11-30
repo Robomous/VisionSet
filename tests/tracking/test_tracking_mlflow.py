@@ -302,7 +302,7 @@ def test_no_log_record_or_output_names_the_server_under_the_shipped_defaults(
     require_mlflow()
     monkeypatch.setenv("VISIONSET_MLFLOW_ENABLED", "true")
     monkeypatch.setenv(
-        "MLFLOW_TRACKING_URI", "https://tracking-secret-host.invalid:5000/private-prefix"
+        "MLFLOW_TRACKING_URI", "http://tracking-secret-host.invalid:5000/private-prefix"
     )
     tracker = build_tracker(load_tracking_settings())
     assert os.environ["MLFLOW_HTTP_REQUEST_MAX_RETRIES"] == "1"
