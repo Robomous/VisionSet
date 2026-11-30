@@ -108,6 +108,17 @@ nothing was being distributed. This is the first version that is.
 
 ### Fixed
 
+- **An inference endpoint can no longer be aimed at a cloud metadata service, and its credential no longer goes
+  over plain `http` to another host.** An `http` connection's endpoint host was unrestricted. Unspecified
+  (`0.0.0.0`, `::`) and link-local (`169.254.0.0/16`, `fe80::/10`) addresses are now refused in every spelling the
+  resolver accepts, and a `credential_env` with a plain `http://` endpoint is refused unless the host is loopback,
+  as `INFERENCE_CONNECTION_INVALID` on create and on an edit that moves the endpoint or the variable. Before every
+  request the stored row is checked again, and a name resolving to such an address is refused, as
+  `INFERENCE_ENDPOINT_UNAVAILABLE`; a redirect to a refused host is not followed. Process variables such as `PATH`
+  and `HOME` are refused as `credential_env`. Loopback, the private ranges and DNS names stay allowed with no setup.
+  Two operator variables adjust it: `VISIONSET_INFERENCE_ALLOWED_HOSTS` exempts named hosts and
+  `VISIONSET_INFERENCE_CREDENTIAL_ENVS` limits the variables a connection may name; a malformed entry refuses
+  rather than allows. See [inference.md](docs/content/inference.md#which-hosts-an-endpoint-may-be) (#1331).
 - **A model integrity check compares against digests recorded at download, without the network.** A download
   only checked each file's size, and `check-integrity` fetched the expected digests from the hub on every run. A
   completed download now records the per-file digests the hub publishes for that commit under `models/.digests/`,
