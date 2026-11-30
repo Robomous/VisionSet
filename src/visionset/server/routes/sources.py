@@ -59,7 +59,7 @@ project_router = protected_router(
 router = protected_router(prefix="/sources", tags=["sources"])
 
 
-@project_router.post("/images", status_code=status.HTTP_201_CREATED, responses=documented(404))
+@project_router.post("/images", status_code=status.HTTP_201_CREATED, responses=documented(404, 413))
 def register_image_source(
     workspace: WorkspaceDep,
     project_id: UUID,
@@ -92,6 +92,10 @@ def register_image_source(
     already refuses with a mapped error, so no wire validator restates it. One
     longer than 255 characters is 422 `VALIDATION_ERROR`, a bound the domain
     does not have.
+
+    A body over 16 GiB, or a part over 4 GiB, is 413 `UPLOAD_TOO_LARGE`, and
+    nothing is staged. A body sent without a `Content-Length` is counted as it
+    arrives and refused once it passes the cap, not read to its end first.
     """
     # ``capture_params`` is not on the wire. It is an opaque operator-supplied
     # mapping, and threading a JSON object through a multipart form is a
@@ -103,7 +107,7 @@ def register_image_source(
 
 
 @project_router.post(
-    "/point-clouds", status_code=status.HTTP_201_CREATED, responses=documented(404, 409)
+    "/point-clouds", status_code=status.HTTP_201_CREATED, responses=documented(404, 409, 413)
 )
 def register_point_cloud_source(
     workspace: WorkspaceDep,
@@ -146,7 +150,8 @@ def register_point_cloud_source(
 
     A missing `frame`, or one that is not `lidar_flu`, `camera_rdf` or
     `lidar_rfu`, is 422 `VALIDATION_ERROR`, as is a `name` longer than 255 characters; a blank
-    `name` is 422 `INVALID_NAME`. An unknown project is 404 `PROJECT_NOT_FOUND`.
+    `name` is 422 `INVALID_NAME`. An unknown project is 404 `PROJECT_NOT_FOUND`. An
+    upload over the size caps is 413 `UPLOAD_TOO_LARGE`, as it is for images.
     """
     staged = stage(workspace.root, files)
     return SourceOut.of(

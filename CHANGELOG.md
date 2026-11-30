@@ -14,6 +14,13 @@ nothing was being distributed. This is the first version that is.
 ### Added
 
 - **A quality report says what is wrong with a dataset, a release or a release for one export target.** `QualityService.assess_dataset` and `assess_release` return a versioned, deterministic report of issues with a code, a `blocking`, `warning` or `info` severity, a remedy, a count and capped evidence ids, each naming the hard guard that enforces it or marked report-only. It reads the publish guards, `verify`, the export compatibility rows and the split report instead of re-implementing them, never flags a reviewed-empty negative sample, and never changes data. Available as `GET /datasets/{id}/quality`, `GET /releases/{id}/quality`, `visionset dataset quality`, `visionset release quality` and the MCP tool `get_quality_report`; there is no browser view yet. Part of #1314.
+- **Committed snapshots now pin the public SDK, CLI and MCP surfaces, and a policy page says what may change.**
+  `tests/fixtures/public_surface/` holds the SDK service classes, their public signatures, the exception classes
+  and error codes; every CLI command with its arguments, options, types, defaults and choices; and every MCP tool
+  with its input schema and destructive marking. `tests/surfaces/test_public_surface_snapshots.py` fails on any
+  difference and names `scripts/export_public_surface.py` as the way to regenerate. [`compatibility.md`](docs/content/compatibility.md)
+  states what is public, what is breaking, the one-release deprecation window and the persistence no-downgrade
+  rule. Part of #1318.
 - **A table-driven suite now checks that the SDK, REST, the CLI and MCP agree.** `tests/surfaces` runs the same
   input for schema versions, batch creation, annotation writes, release publishing, export (including the lossy
   consent refusal and its `allow_lossy` retry), the export compatibility check and job cancellation on a fresh
@@ -73,6 +80,11 @@ nothing was being distributed. This is the first version that is.
 
 ### Fixed
 
+- **An oversized upload is refused with 413 `UPLOAD_TOO_LARGE`, chunked or not.** A body sent without a
+  `Content-Length` was spooled in full before any cap applied, so only a reverse proxy bounded it. The two
+  source-upload routes now count the body as it arrives and refuse it once it passes 16 GiB, leaving nothing under
+  `uploads/`. A declared `Content-Length` over the cap, a part over 4 GiB and parts that together pass 16 GiB were
+  answered 422 `UNSUPPORTED_MEDIA`; they now answer 413 `UPLOAD_TOO_LARGE` as well (#1332).
 - **Navigation links in the browser app now carry the `/app` base.** The project tabs, the Settings sections and the
   links to Models, a project's images and the Projects list were spelled without it, so opening one in a new tab, or
   copying its address, reached the REST API instead of the app.

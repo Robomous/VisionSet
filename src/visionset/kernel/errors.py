@@ -1912,6 +1912,18 @@ class TooManyOpenVideoImports(VisionSetError):
     """
 
 
+class UploadTooLarge(VisionSetError):
+    """An upload holds more bytes than one part or one request may.
+
+    Raised by the REST server while it reads or stages an upload: a declared
+    ``Content-Length`` over the request cap, a body that grows past it without
+    declaring one, or a part past the per-part cap. It is the request's size
+    that is wrong and not its content, which is why it is not
+    ``UnsupportedMedia``: the bytes were never looked at. Nothing is staged, and
+    the remedy is to send fewer or smaller files per request.
+    """
+
+
 class VideoImportIncomplete(VisionSetError):
     """The session was asked to commit before every expected frame arrived.
 

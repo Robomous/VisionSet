@@ -187,6 +187,7 @@ EXPECTED: dict[str, tuple[int, str]] = {
     "UnsupportedPrompt": (422, "UNSUPPORTED_PROMPT"),
     "GeometryNotProduced": (422, "GEOMETRY_NOT_PRODUCED"),
     "PromptPointOutOfBounds": (422, "PROMPT_POINT_OUT_OF_BOUNDS"),
+    "UploadTooLarge": (413, "UPLOAD_TOO_LARGE"),
     # 503 — transient, and a wait genuinely helps
     "WorkspaceBusy": (503, "WORKSPACE_BUSY"),
     # 5xx — nothing the caller can fix

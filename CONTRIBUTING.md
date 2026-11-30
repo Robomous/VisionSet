@@ -392,6 +392,11 @@ else derives from it, in lockstep across the monorepo — the Python distributio
 Never hand-edit a version anywhere else — change `VERSION`, then run `pnpm version:sync` and
 `python3 agent-plugins/tools/render_manifests.py`.
 
+A change to the public SDK, CLI or MCP surface fails `tests/surfaces/test_public_surface_snapshots.py`
+until you run `uv run python scripts/export_public_surface.py` and commit the diff; the CHANGELOG
+entry and the deprecation rules are in
+[`docs/content/compatibility.md`](docs/content/compatibility.md).
+
 ### Building the distribution
 
 ```bash

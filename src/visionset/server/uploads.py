@@ -19,12 +19,13 @@ a second one over a second copy.
 it here in chunks straight into the staging file. ``upload.read()`` would undo
 that in one line and must not appear in this module.
 
-**What the size caps bound.** Starlette parses and spools the whole multipart
-body before a handler runs, so `MAX_PART_BYTES` and `MAX_REQUEST_BYTES` bound
-only the staged copy made here. A request that declares a ``Content-Length``
-over `MAX_REQUEST_BYTES` is refused by `CappedUploadRoute` before its body is
-parsed. A chunked body declares none and is bounded only by the reverse proxy
-in front of the server.
+**What the size caps bound.** `CappedUploadRoute` bounds the body itself: a
+declared ``Content-Length`` over `MAX_REQUEST_BYTES` is refused before any of it
+is read, and a body that declares none (chunked) is counted as it arrives and
+refused the moment it passes the cap, so Starlette never spools more than that.
+The count is of the whole body, multipart framing included. `MAX_PART_BYTES`
+and the request budget in `stage` then bound the staged copy part by part. Every
+one of these refusals is `UploadTooLarge`, HTTP 413.
 
 Video-import frames do **not** come through here. They are never a source's
 origin — a staged directory would be a second home for bytes the blob store
@@ -49,11 +50,13 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Final
 from uuid import uuid4
 
-from fastapi import Request, Response, UploadFile
+from fastapi import HTTPException, Request, Response, UploadFile, params
 from fastapi.routing import APIRoute
+from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.types import Message, Receive
 
 from visionset.kernel.adapters.storage_faults import storage_faults
-from visionset.kernel.errors import UnsupportedMedia
+from visionset.kernel.errors import UploadTooLarge
 
 #: Staging root, relative to the workspace directory. Server-owned: the kernel
 #: neither writes nor reads it, and `WorkspaceService.open` simply tolerates it
@@ -72,20 +75,58 @@ _CHUNK: Final = 1024 * 1024
 
 
 class CappedUploadRoute(APIRoute):
-    """A route that refuses a declared body over `MAX_REQUEST_BYTES` before it is parsed."""
+    """A route whose body is refused past `MAX_REQUEST_BYTES`, declared or not.
+
+    The body is read here, through a counting ``receive``, before FastAPI's own
+    handler runs. The handler then finds the parsed form (or body) cached on the
+    request. Reading it first is what keeps the refusal a 413: raised from inside
+    FastAPI's parse, it would be rewritten into a bare 400.
+    """
 
     def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
         handle = super().get_route_handler()
+        is_form = isinstance(getattr(self.body_field, "field_info", None), params.Form)
 
         async def capped(request: Request) -> Response:
             declared = request.headers.get("content-length", "")
             if declared.isascii() and declared.isdigit() and int(declared) > MAX_REQUEST_BYTES:
-                raise UnsupportedMedia(
-                    f"the upload is over the {MAX_REQUEST_BYTES} bytes a request may hold"
-                )
-            return await handle(request)
+                raise _request_too_large()
+            bounded = Request(request.scope, _counted(request.receive))
+            try:
+                if is_form:
+                    await bounded.form()
+                elif self.body_field is not None:
+                    await bounded.body()
+            except (UploadTooLarge, StarletteHTTPException):
+                raise
+            except Exception as exc:
+                # FastAPI's own answer to a body it cannot parse (fastapi/routing.py):
+                # malformed multipart and a client that disconnected mid-body are
+                # the client's 400, never a 500 with an incident.
+                raise HTTPException(400, "There was an error parsing the body") from exc
+            return await handle(bounded)
 
         return capped
+
+
+def _counted(receive: Receive) -> Receive:
+    """``receive``, refusing the message that takes the body past `MAX_REQUEST_BYTES`."""
+    seen = 0
+
+    async def counting() -> Message:
+        nonlocal seen
+        message = await receive()
+        if message["type"] == "http.request":
+            seen += len(message.get("body", b""))
+            if seen > MAX_REQUEST_BYTES:
+                raise _request_too_large()
+        return message
+
+    return counting
+
+
+def _request_too_large() -> UploadTooLarge:
+    return UploadTooLarge(f"the upload is over the {MAX_REQUEST_BYTES} bytes a request may hold")
 
 
 @dataclass(frozen=True, slots=True)
@@ -211,11 +252,9 @@ def _write(path: Path, upload: UploadFile, budget: list[int]) -> str:
             written += len(chunk)
             budget[0] -= len(chunk)
             if written > MAX_PART_BYTES:
-                raise UnsupportedMedia(f"an upload part is over the {MAX_PART_BYTES} bytes allowed")
+                raise UploadTooLarge(f"an upload part is over the {MAX_PART_BYTES} bytes allowed")
             if budget[0] < 0:
-                raise UnsupportedMedia(
-                    f"the upload is over the {MAX_REQUEST_BYTES} bytes a request may hold"
-                )
+                raise _request_too_large()
             digest.update(chunk)
             with _faults():
                 out.write(chunk)

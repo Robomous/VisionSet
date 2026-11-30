@@ -16,7 +16,7 @@ tables the surfaces use, so it cannot drift from what they answer.
 The framework's own codes - `VALIDATION_ERROR`, `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `UNAUTHORIZED`
 and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md](api.md).
 
-136 codes, alphabetical.
+137 codes, alphabetical.
 
 | Code | Status | Meaning | Remedy | Retry with |
 | --- | --- | --- | --- | --- |
@@ -143,6 +143,7 @@ and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md
 | `UNSUPPORTED_GEOMETRY` | 422 | A class was bound to a ``GeometryType`` that has no implementation. |  |  |
 | `UNSUPPORTED_MEDIA` | 422 | The bytes are not something VisionSet accepts, and never will be as they are. |  |  |
 | `UNSUPPORTED_PROMPT` | 422 | The provider was asked in a way this model does not answer. |  |  |
+| `UPLOAD_TOO_LARGE` | 413 | An upload holds more bytes than one part or one request may. |  |  |
 | `VIDEO_IMPORT_INCOMPLETE` | 409 | The session was asked to commit before every expected frame arrived. |  |  |
 | `VIDEO_IMPORT_NOT_FOUND` | 404 | No video-import session with that id lives in this workspace. |  |  |
 | `VIDEO_IMPORT_NOT_OPEN` | 409 | The session has already been committed or aborted, and is final either way. |  |  |

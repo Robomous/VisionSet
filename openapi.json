@@ -20502,7 +20502,7 @@
     },
     "/projects/{project_id}/sources/images": {
       "post": {
-        "description": "Offer a project a folder of stills.\n\nThe parts are staged as one directory and that directory becomes the source.\nUploading the same files again returns the **same** source rather than a\nsecond one: staging is content-addressed, so identical bytes under identical\nfilenames land on the same path, and registration is idempotent on that path.\n\nNothing is decoded here \u2014 what the files turn out to be is read at ingest,\nand a file that is not an image is reported there rather than refused now.\n\n`name` exists because the staged path's basename is a digest; a blank one is\n422 `INVALID_NAME`, refused by the kernel's own `InvalidName` \u2014 the domain\nalready refuses with a mapped error, so no wire validator restates it. One\nlonger than 255 characters is 422 `VALIDATION_ERROR`, a bound the domain\ndoes not have.",
+        "description": "Offer a project a folder of stills.\n\nThe parts are staged as one directory and that directory becomes the source.\nUploading the same files again returns the **same** source rather than a\nsecond one: staging is content-addressed, so identical bytes under identical\nfilenames land on the same path, and registration is idempotent on that path.\n\nNothing is decoded here \u2014 what the files turn out to be is read at ingest,\nand a file that is not an image is reported there rather than refused now.\n\n`name` exists because the staged path's basename is a digest; a blank one is\n422 `INVALID_NAME`, refused by the kernel's own `InvalidName` \u2014 the domain\nalready refuses with a mapped error, so no wire validator restates it. One\nlonger than 255 characters is 422 `VALIDATION_ERROR`, a bound the domain\ndoes not have.\n\nA body over 16 GiB, or a part over 4 GiB, is 413 `UPLOAD_TOO_LARGE`, and\nnothing is staged. A body sent without a `Content-Length` is counted as it\narrives and refused once it passes the cap, not read to its end first.",
         "operationId": "register_image_source",
         "parameters": [
           {
@@ -20557,6 +20557,16 @@
             },
             "description": "No such resource"
           },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The upload is over the size a request may hold"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -20601,7 +20611,7 @@
     },
     "/projects/{project_id}/sources/point-clouds": {
       "post": {
-        "description": "Offer a project a folder of point-cloud scans, declaring the frame they are written in.\n\nStaged and deduplicated exactly as `POST /projects/{project_id}/sources/images`\nis: the same files uploaded again return the **same** source. Nothing is\nparsed here \u2014 each file's format is read from its header at ingest, and a\nfile that is not a PCD or PLY scan is reported there rather than refused now.\n\nUploading the same files with another `frame` replaces the declaration,\nunless a scan of the source already holds a 3D label: that is 409\n`CALIBRATION_IN_USE`, because the label would be re-read in other axes.\n\nA missing `frame`, or one that is not `lidar_flu`, `camera_rdf` or\n`lidar_rfu`, is 422 `VALIDATION_ERROR`, as is a `name` longer than 255 characters; a blank\n`name` is 422 `INVALID_NAME`. An unknown project is 404 `PROJECT_NOT_FOUND`.",
+        "description": "Offer a project a folder of point-cloud scans, declaring the frame they are written in.\n\nStaged and deduplicated exactly as `POST /projects/{project_id}/sources/images`\nis: the same files uploaded again return the **same** source. Nothing is\nparsed here \u2014 each file's format is read from its header at ingest, and a\nfile that is not a PCD or PLY scan is reported there rather than refused now.\n\nUploading the same files with another `frame` replaces the declaration,\nunless a scan of the source already holds a 3D label: that is 409\n`CALIBRATION_IN_USE`, because the label would be re-read in other axes.\n\nA missing `frame`, or one that is not `lidar_flu`, `camera_rdf` or\n`lidar_rfu`, is 422 `VALIDATION_ERROR`, as is a `name` longer than 255 characters; a blank\n`name` is 422 `INVALID_NAME`. An unknown project is 404 `PROJECT_NOT_FOUND`. An\nupload over the size caps is 413 `UPLOAD_TOO_LARGE`, as it is for images.",
         "operationId": "register_point_cloud_source",
         "parameters": [
           {
@@ -20665,6 +20675,16 @@
               }
             },
             "description": "The resource's state refuses this request"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The upload is over the size a request may hold"
           },
           "422": {
             "content": {

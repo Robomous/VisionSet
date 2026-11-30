@@ -414,7 +414,7 @@ format that declares itself lossy over a release it carries whole: `compatible: 
 `consent_required: true`. Read `consent_required` to decide whether to ask. The field is additive on the wire.
 
 `format=yolo`, the former name of `ultralytics`, is still accepted on this route and on
-`export-compatibility` until the release after next: it resolves to the same plugin, the job's
+`export-compatibility` for one release: it resolves to the same plugin, the job's
 `result.format` and the compatibility report's `format` read `ultralytics`, and no deprecation
 text appears anywhere in the response. Only the CLI warns, on stderr. The MCP `export_release`
 tool behaves as this route does. Address the export by `target` where you can; the alias is a
@@ -450,9 +450,16 @@ a browser already cut the clip into, one `files` part each beside a `descriptors
 naming, in the same order, the grid ordinal and timestamps of every part. That route takes at most
 32 parts per request, and the multipart parser itself refuses the 33rd - a 422 `VALIDATION_ERROR`
 answered before the part is written anywhere, not after every part was spooled and counted.
-VisionSet sets **no size limit of its own** - parts are spooled to disk past 1 MiB
-and streamed from there, so memory does not grow with the file - which means the real ceilings
-are your reverse proxy's (`client_max_body_size` in nginx) and free disk. Uploaded bytes are
+A source upload is capped at 16 GiB per request and 4 GiB per part, and over either it is 413
+`UPLOAD_TOO_LARGE` with nothing staged. The request cap holds whether or not the body declares a
+`Content-Length`: a chunked body is counted as it arrives and refused once it passes the cap, so
+those two routes never spool more than that. The cap is per request and is checked before the
+bearer token, so it bounds one request rather than several concurrent ones. A refusal that comes
+early closes the connection with the rest of the body unread, so some clients, a browser's
+`fetch` among them, may report a reset connection instead of the 413. The frames route above
+has no byte cap of its own. Parts are spooled to disk past 1 MiB and streamed from
+there, so memory does not grow with the file; below the caps, the ceilings are your reverse
+proxy's (`client_max_body_size` in nginx) and free disk. Uploaded bytes are
 staged under `<workspace>/uploads/<digest>/` and, like blobs, are **never deleted**: a workspace
 grows with what was offered to it, not only with what it kept. Re-uploading identical files
 under identical names is free - it stages to the same path and returns the same source.
@@ -636,6 +643,10 @@ asset - a file on disk the operator pointed at, or a video-import frame a client
 deliberately *not* 415 - 415 is about the request's own `Content-Type`, and these are raised
 after the server has actually looked at the bytes.
 
+**413 - the upload is larger than one request may hold.** Exactly one error: `UPLOAD_TOO_LARGE`,
+from the two source-upload routes when a body passes 16 GiB or a part passes 4 GiB. The bytes
+were never looked at, and the remedy is to send fewer or smaller files per request.
+
 **503 - transient, and waiting helps.** Exactly one error: `WORKSPACE_BUSY`. See below.
 
 **500 - nothing the caller can do.** A corrupt or unreadable workspace, a full disk or a refused write (`WORKSPACE_DISK_FULL`, `WORKSPACE_NOT_WRITABLE`: the operator acts, not the caller), a store constraint no
@@ -723,6 +734,7 @@ argument for branching on `code`.
 | **404** | `PROJECT_NOT_FOUND` · `SCHEMA_NOT_FOUND` · `SCHEMA_DRAFT_NOT_FOUND` · `BATCH_NOT_FOUND` · `JOB_NOT_FOUND` · `INGEST_JOB_NOT_FOUND` · `VIDEO_IMPORT_NOT_FOUND` · `BACKGROUND_JOB_NOT_FOUND` · `ASSET_NOT_FOUND` · `SOURCE_NOT_FOUND` · `DATASET_NOT_FOUND` · `ANNOTATION_NOT_FOUND` · `RELEASE_NOT_FOUND` · `TOKEN_NOT_FOUND` · `INFERENCE_CONNECTION_NOT_FOUND` · `ASSET_NOT_IN_JOB` · `ASSET_NOT_IN_DATASET` · `NO_SPLIT_RECIPE` · `EXPORT_FORMAT_NOT_FOUND` · `EXPORT_TARGET_NOT_FOUND` · `IMPORT_FORMAT_NOT_FOUND` · `THUMBNAIL_NOT_CACHED` · `PREPROCESSING_RECIPE_NOT_FOUND` · `TRACK_NOT_FOUND` · `FRAME_OCCURRENCE_NOT_FOUND` · `OBSERVATION_NOT_FOUND` · `NOT_FOUND` (no such route) |
 | **405** | `METHOD_NOT_ALLOWED` |
 | **409** | `PROJECT_NAME_TAKEN` · `RELEASE_TAG_TAKEN` · `TOKEN_NAME_TAKEN` · `INFERENCE_CONNECTION_NAME_TAKEN` · `PREPROCESSING_RECIPE_NAME_TAKEN` · `WORKSPACE_ALREADY_EXISTS` · `WORKSPACE_NOT_EMPTY` · `SCHEMA_VERSION_CONFLICT` · `INVALID_TRANSITION` · `STALE_WRITE` · `VIDEO_IMPORT_NOT_OPEN` · `VIDEO_IMPORT_INCOMPLETE` · `FRAME_CONTENT_CONFLICT` · `TOO_MANY_OPEN_VIDEO_IMPORTS` · `BATCH_NOT_EDITABLE` · `BATCH_IMMUTABLE` · `BATCH_NOT_IN_ANNOTATION` · `ASSET_NOT_WRITABLE` · `JOB_FINISHED` · `BATCH_NOT_COMPLETE` · `JOB_NOT_COMPLETE` · `EMPTY_BATCH` · `EMPTY_RELEASE` · `RELEASE_CONTENT_WOULD_VIOLATE_SCHEMA` · `RELEASE_HAS_UNREVIEWED_WORK` · `CONFIRMATION_REQUIRED` · `DESTRUCTIVE_SCHEMA_CHANGE` · `SCHEMA_CHANGE_WOULD_ORPHAN` · `SCHEMA_HAS_NO_DETECTABLE_CLASS` · `UNSERIALIZABLE_MANIFEST` · `LOSSY_EXPORT_NOT_CONSENTED` · `IMPORT_NOT_CONSENTED` · `EXPORT_SOURCE_UNREADABLE` · `EXPORT_DESTINATION_NOT_EMPTY` · `BACKUP_VERIFICATION_FAILED` · `INFERENCE_CONNECTION_NOT_DOWNLOADABLE` · `INFERENCE_CONNECTION_NOT_CHECKABLE` · `INFERENCE_CONNECTION_NOT_TESTABLE` · `INFERENCE_CONNECTION_MODEL_FIXED` · `WEIGHTS_DAMAGED` · `INFERENCE_CONNECTION_NOT_SET_UP` · `AUGMENTATION_REQUIRES_SPLIT` · `PREPROCESSING_STEP_UNSUPPORTED_GEOMETRY` · `AUGMENTATION_INCOMPATIBLE` · `CALIBRATION_IN_USE` · `CALIBRATION_MISSING` · `CALIBRATION_NOT_APPLICABLE` · `TRACK_EXTERNAL_ID_TAKEN` · `TRACK_CLASS_MISMATCH` · `TRACK_GEOMETRY_MISMATCH` · `OCCURRENCE_ALREADY_OBSERVED` · `ANNOTATION_ALREADY_OBSERVED` · `ASSET_NOT_JUDGED` · `TRACK_SPLIT_EMPTY` |
+| **413** | `UPLOAD_TOO_LARGE` |
 | **422** | `VALIDATION_ERROR` · `EXPORT_DESTINATION_REFUSED` · `BACKUP_DESTINATION_REFUSED` · `RESTORE_DESTINATION_REFUSED` · `EXPORT_REPORT_UNREADABLE` · `EXPORT_REPORT_VERSION_UNSUPPORTED` · `IMPORT_SOURCE_UNREADABLE` · `ASSET_NOT_IN_BATCH` · `FRAME_ORDINAL_OUT_OF_RANGE` · `FRAME_TIMESTAMP_OFF_GRID` · `VIDEO_IMPORT_TOO_LARGE` · `ANNOTATION_NOT_FROM_MODEL` · `INVALID_NAME` · `MODEL_NOT_FOUND` · `INFERENCE_CONNECTION_INVALID` · `INVALID_SCHEMA` · `UNSUPPORTED_GEOMETRY` · `INVALID_ANNOTATION` · `LABEL_CLASS_NOT_IN_SCHEMA` · `DISALLOWED_GEOMETRY` · `KEYPOINT_COUNT_MISMATCH` · `ANNOTATION_GEOMETRY_OUT_OF_BOUNDS` · `DUPLICATE_CLASSIFICATION_TAG` · `MISSING_REQUIRED_ATTRIBUTE` · `UNKNOWN_ATTRIBUTE` · `INVALID_ATTRIBUTE_VALUE` · `INVALID_PARTITION` · `UNKNOWN_JOB_TYPE` · `MEDIA_ERROR` · `UNSUPPORTED_MEDIA` · `CORRUPT_MEDIA` · `UNSUPPORTED_PROMPT` · `PROMPT_POINT_OUT_OF_BOUNDS` · `GEOMETRY_NOT_PRODUCED` · `CALIBRATION_RESOLUTION_MISMATCH` · `SOURCE_NOT_SEQUENCE` · `TRACK_SOURCE_MISMATCH` · `ANNOTATION_NOT_AT_OCCURRENCE` · `TRACK_MERGE_WITH_ITSELF` |
 | **502** | `INFERENCE_ENDPOINT_UNAVAILABLE` |
 | **503** | `WORKSPACE_BUSY` |

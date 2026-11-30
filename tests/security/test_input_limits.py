@@ -22,7 +22,7 @@ from visionset.formats.segmentation_png import reader as segmentation
 from visionset.formats.tfrecord import reader as tfrecord
 from visionset.formats.voc import reader as voc
 from visionset.kernel.adapters.point_cloud_processor import StdlibPointCloudProcessor
-from visionset.kernel.errors import ImportSourceUnreadable, UnsupportedMedia
+from visionset.kernel.errors import ImportSourceUnreadable, UnsupportedMedia, UploadTooLarge
 from visionset.kernel.ports import point_cloud_processor as port
 from visionset.server import uploads
 from visionset.server.uploads import UPLOADS_DIRNAME, stage
@@ -221,7 +221,7 @@ def test_a_part_over_the_cap_is_refused_and_nothing_is_left_staged(
 ) -> None:
     monkeypatch.setattr(uploads, "MAX_PART_BYTES", CAP)
 
-    with pytest.raises(UnsupportedMedia, match="over the"):
+    with pytest.raises(UploadTooLarge, match="over the"):
         stage(tmp_path, [_part("a.png", 10), _part("b.png", CAP + 1)])
 
     assert list((tmp_path / UPLOADS_DIRNAME).iterdir()) == []
@@ -232,7 +232,7 @@ def test_a_request_over_the_cap_is_refused_and_nothing_is_left_staged(
 ) -> None:
     monkeypatch.setattr(uploads, "MAX_REQUEST_BYTES", CAP)
 
-    with pytest.raises(UnsupportedMedia, match="over the"):
+    with pytest.raises(UploadTooLarge, match="over the"):
         stage(tmp_path, [_part("a.png", CAP // 2 + 1), _part("b.png", CAP // 2 + 1)])
 
     assert list((tmp_path / UPLOADS_DIRNAME).iterdir()) == []

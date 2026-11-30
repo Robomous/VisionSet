@@ -1,0 +1,1088 @@
+{
+  "error_classes": {
+    "AnnotationAlreadyObserved": [
+      "VisionSetError"
+    ],
+    "AnnotationGeometryOutOfBounds": [
+      "InvalidAnnotation"
+    ],
+    "AnnotationNotAtOccurrence": [
+      "VisionSetError"
+    ],
+    "AnnotationNotFound": [
+      "VisionSetError"
+    ],
+    "AnnotationNotFromModel": [
+      "VisionSetError"
+    ],
+    "AssetNotFound": [
+      "VisionSetError"
+    ],
+    "AssetNotInBatch": [
+      "VisionSetError"
+    ],
+    "AssetNotInDataset": [
+      "VisionSetError"
+    ],
+    "AssetNotInJob": [
+      "VisionSetError"
+    ],
+    "AssetNotJudged": [
+      "VisionSetError"
+    ],
+    "AssetNotWritable": [
+      "VisionSetError"
+    ],
+    "AugmentationIncompatible": [
+      "VisionSetError"
+    ],
+    "AugmentationRequiresSplit": [
+      "VisionSetError"
+    ],
+    "BackgroundJobNotFound": [
+      "VisionSetError"
+    ],
+    "BackupDestinationRefused": [
+      "VisionSetError"
+    ],
+    "BackupVerificationFailed": [
+      "VisionSetError"
+    ],
+    "BatchImmutable": [
+      "VisionSetError"
+    ],
+    "BatchNotComplete": [
+      "VisionSetError"
+    ],
+    "BatchNotEditable": [
+      "VisionSetError"
+    ],
+    "BatchNotFound": [
+      "VisionSetError"
+    ],
+    "BatchNotInAnnotation": [
+      "VisionSetError"
+    ],
+    "CalibrationInUse": [
+      "VisionSetError"
+    ],
+    "CalibrationMissing": [
+      "VisionSetError"
+    ],
+    "CalibrationNotApplicable": [
+      "VisionSetError"
+    ],
+    "CalibrationResolutionMismatch": [
+      "VisionSetError"
+    ],
+    "ConfirmationRequired": [
+      "VisionSetError"
+    ],
+    "ConstraintViolated": [
+      "VisionSetError"
+    ],
+    "CorruptMedia": [
+      "MediaError"
+    ],
+    "DatasetNotFound": [
+      "VisionSetError"
+    ],
+    "DestructiveSchemaChange": [
+      "VisionSetError"
+    ],
+    "DisallowedGeometry": [
+      "InvalidAnnotation"
+    ],
+    "DuplicateClassificationTag": [
+      "InvalidAnnotation"
+    ],
+    "EmptyBatch": [
+      "VisionSetError"
+    ],
+    "EmptyRelease": [
+      "VisionSetError"
+    ],
+    "EntityAlreadyExists": [
+      "VisionSetError"
+    ],
+    "EntityNotFound": [
+      "VisionSetError"
+    ],
+    "ExportDestinationNotEmpty": [
+      "VisionSetError"
+    ],
+    "ExportDestinationRefused": [
+      "VisionSetError"
+    ],
+    "ExportFormatNotFound": [
+      "VisionSetError"
+    ],
+    "ExportReportUnreadable": [
+      "VisionSetError"
+    ],
+    "ExportReportVersionUnsupported": [
+      "ExportReportUnreadable"
+    ],
+    "ExportSourceUnreadable": [
+      "VisionSetError"
+    ],
+    "ExportTargetConflict": [
+      "VisionSetError"
+    ],
+    "ExportTargetNotFound": [
+      "VisionSetError"
+    ],
+    "FrameContentConflict": [
+      "VisionSetError"
+    ],
+    "FrameOccurrenceNotFound": [
+      "VisionSetError"
+    ],
+    "FrameOrdinalOutOfRange": [
+      "VisionSetError"
+    ],
+    "FrameTimestampOffGrid": [
+      "VisionSetError"
+    ],
+    "GeometryNotProduced": [
+      "VisionSetError"
+    ],
+    "ImportFormatNotFound": [
+      "VisionSetError"
+    ],
+    "ImportNotConsented": [
+      "VisionSetError"
+    ],
+    "ImportSourceUnreadable": [
+      "VisionSetError"
+    ],
+    "InferenceConnectionInvalid": [
+      "VisionSetError"
+    ],
+    "InferenceConnectionModelFixed": [
+      "VisionSetError"
+    ],
+    "InferenceConnectionNameTaken": [
+      "VisionSetError"
+    ],
+    "InferenceConnectionNotCheckable": [
+      "VisionSetError"
+    ],
+    "InferenceConnectionNotDownloadable": [
+      "VisionSetError"
+    ],
+    "InferenceConnectionNotFound": [
+      "VisionSetError"
+    ],
+    "InferenceConnectionNotRunnable": [
+      "VisionSetError"
+    ],
+    "InferenceConnectionNotSetUp": [
+      "VisionSetError"
+    ],
+    "InferenceConnectionNotTestable": [
+      "VisionSetError"
+    ],
+    "InferenceEndpointUnavailable": [
+      "VisionSetError"
+    ],
+    "InferenceOutOfMemory": [
+      "VisionSetError"
+    ],
+    "IngestJobNotFound": [
+      "VisionSetError"
+    ],
+    "InvalidAnnotation": [
+      "VisionSetError"
+    ],
+    "InvalidAttributeValue": [
+      "InvalidAnnotation"
+    ],
+    "InvalidExportTarget": [
+      "VisionSetError"
+    ],
+    "InvalidName": [
+      "VisionSetError"
+    ],
+    "InvalidPartition": [
+      "VisionSetError"
+    ],
+    "InvalidSchema": [
+      "VisionSetError"
+    ],
+    "InvalidTransition": [
+      "VisionSetError"
+    ],
+    "JobFinished": [
+      "VisionSetError"
+    ],
+    "JobNotComplete": [
+      "VisionSetError"
+    ],
+    "JobNotFound": [
+      "VisionSetError"
+    ],
+    "KeypointCountMismatch": [
+      "InvalidAnnotation"
+    ],
+    "LabelClassNotInSchema": [
+      "InvalidAnnotation"
+    ],
+    "LocalInferenceUnavailable": [
+      "VisionSetError"
+    ],
+    "LossyExportNotConsented": [
+      "VisionSetError"
+    ],
+    "MediaError": [
+      "VisionSetError"
+    ],
+    "MissingRequiredAttribute": [
+      "InvalidAnnotation"
+    ],
+    "ModelNotFound": [
+      "VisionSetError"
+    ],
+    "NoSplitRecipe": [
+      "VisionSetError"
+    ],
+    "NotAWorkspace": [
+      "VisionSetError"
+    ],
+    "ObservationNotFound": [
+      "VisionSetError"
+    ],
+    "OccurrenceAlreadyObserved": [
+      "VisionSetError"
+    ],
+    "PreprocessingDriverNotFound": [
+      "VisionSetError"
+    ],
+    "PreprocessingRecipeNameTaken": [
+      "VisionSetError"
+    ],
+    "PreprocessingRecipeNotFound": [
+      "VisionSetError"
+    ],
+    "PreprocessingStepUnsupportedGeometry": [
+      "VisionSetError"
+    ],
+    "ProjectNameTaken": [
+      "VisionSetError"
+    ],
+    "ProjectNotFound": [
+      "VisionSetError"
+    ],
+    "PromptPointOutOfBounds": [
+      "VisionSetError"
+    ],
+    "ReleaseContentWouldViolateSchema": [
+      "VisionSetError"
+    ],
+    "ReleaseHasUnreviewedWork": [
+      "VisionSetError"
+    ],
+    "ReleaseNotFound": [
+      "VisionSetError"
+    ],
+    "ReleaseTagTaken": [
+      "VisionSetError"
+    ],
+    "RestoreDestinationRefused": [
+      "VisionSetError"
+    ],
+    "SchemaChangeWouldOrphan": [
+      "VisionSetError"
+    ],
+    "SchemaDraftNotFound": [
+      "VisionSetError"
+    ],
+    "SchemaHasNoDetectableClass": [
+      "VisionSetError"
+    ],
+    "SchemaNotFound": [
+      "VisionSetError"
+    ],
+    "SchemaVersionConflict": [
+      "VisionSetError"
+    ],
+    "SourceNotFound": [
+      "VisionSetError"
+    ],
+    "SourceNotSequence": [
+      "VisionSetError"
+    ],
+    "StaleWrite": [
+      "VisionSetError"
+    ],
+    "ThumbnailNotCached": [
+      "VisionSetError"
+    ],
+    "TokenNameTaken": [
+      "VisionSetError"
+    ],
+    "TokenNotFound": [
+      "VisionSetError"
+    ],
+    "TooManyOpenVideoImports": [
+      "VisionSetError"
+    ],
+    "TrackClassMismatch": [
+      "VisionSetError"
+    ],
+    "TrackExternalIdTaken": [
+      "VisionSetError"
+    ],
+    "TrackGeometryMismatch": [
+      "VisionSetError"
+    ],
+    "TrackMergeWithItself": [
+      "VisionSetError"
+    ],
+    "TrackNotFound": [
+      "VisionSetError"
+    ],
+    "TrackSourceMismatch": [
+      "VisionSetError"
+    ],
+    "TrackSplitEmpty": [
+      "VisionSetError"
+    ],
+    "TrackingUnavailable": [
+      "VisionSetError"
+    ],
+    "UnknownAttribute": [
+      "InvalidAnnotation"
+    ],
+    "UnknownJobType": [
+      "VisionSetError"
+    ],
+    "UnserializableManifest": [
+      "VisionSetError"
+    ],
+    "UnsupportedGeometry": [
+      "InvalidSchema"
+    ],
+    "UnsupportedMedia": [
+      "MediaError"
+    ],
+    "UnsupportedPrompt": [
+      "VisionSetError"
+    ],
+    "UploadTooLarge": [
+      "VisionSetError"
+    ],
+    "VideoImportIncomplete": [
+      "VisionSetError"
+    ],
+    "VideoImportNotFound": [
+      "VisionSetError"
+    ],
+    "VideoImportNotOpen": [
+      "VisionSetError"
+    ],
+    "VideoImportTooLarge": [
+      "VisionSetError"
+    ],
+    "VisionSetError": [
+      "Exception"
+    ],
+    "WeightsDamaged": [
+      "VisionSetError"
+    ],
+    "WorkspaceAlreadyExists": [
+      "VisionSetError"
+    ],
+    "WorkspaceBusy": [
+      "VisionSetError"
+    ],
+    "WorkspaceCorrupt": [
+      "VisionSetError"
+    ],
+    "WorkspaceDiskFull": [
+      "VisionSetError"
+    ],
+    "WorkspaceFormatTooNew": [
+      "VisionSetError"
+    ],
+    "WorkspaceNotEmpty": [
+      "VisionSetError"
+    ],
+    "WorkspaceNotWritable": [
+      "VisionSetError"
+    ],
+    "WorkspaceSchemaMismatch": [
+      "VisionSetError"
+    ]
+  },
+  "error_code_functions": {
+    "error_code": {
+      "parameters": [
+        {"annotation": "BaseException", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "exc"}
+      ],
+      "returns": "str | None"
+    },
+    "error_detail": {
+      "parameters": [
+        {"annotation": "BaseException", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "exc"}
+      ],
+      "returns": "dict[str, Any] | None"
+    },
+    "unexpected_error": {
+      "parameters": [
+        {"annotation": "BaseException", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "exc"}
+      ],
+      "returns": "tuple[str, str]"
+    },
+    "validation_message": {
+      "parameters": [
+        {"annotation": "ValidationError", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "exc"}
+      ],
+      "returns": "str"
+    }
+  },
+  "error_codes": {
+    "AnnotationAlreadyObserved": "ANNOTATION_ALREADY_OBSERVED",
+    "AnnotationGeometryOutOfBounds": "ANNOTATION_GEOMETRY_OUT_OF_BOUNDS",
+    "AnnotationNotAtOccurrence": "ANNOTATION_NOT_AT_OCCURRENCE",
+    "AnnotationNotFound": "ANNOTATION_NOT_FOUND",
+    "AnnotationNotFromModel": "ANNOTATION_NOT_FROM_MODEL",
+    "AssetNotFound": "ASSET_NOT_FOUND",
+    "AssetNotInBatch": "ASSET_NOT_IN_BATCH",
+    "AssetNotInDataset": "ASSET_NOT_IN_DATASET",
+    "AssetNotInJob": "ASSET_NOT_IN_JOB",
+    "AssetNotJudged": "ASSET_NOT_JUDGED",
+    "AssetNotWritable": "ASSET_NOT_WRITABLE",
+    "AugmentationIncompatible": "AUGMENTATION_INCOMPATIBLE",
+    "AugmentationRequiresSplit": "AUGMENTATION_REQUIRES_SPLIT",
+    "BackgroundJobNotFound": "BACKGROUND_JOB_NOT_FOUND",
+    "BackupDestinationRefused": "BACKUP_DESTINATION_REFUSED",
+    "BackupVerificationFailed": "BACKUP_VERIFICATION_FAILED",
+    "BatchImmutable": "BATCH_IMMUTABLE",
+    "BatchNotComplete": "BATCH_NOT_COMPLETE",
+    "BatchNotEditable": "BATCH_NOT_EDITABLE",
+    "BatchNotFound": "BATCH_NOT_FOUND",
+    "BatchNotInAnnotation": "BATCH_NOT_IN_ANNOTATION",
+    "CalibrationInUse": "CALIBRATION_IN_USE",
+    "CalibrationMissing": "CALIBRATION_MISSING",
+    "CalibrationNotApplicable": "CALIBRATION_NOT_APPLICABLE",
+    "CalibrationResolutionMismatch": "CALIBRATION_RESOLUTION_MISMATCH",
+    "ConfirmationRequired": "CONFIRMATION_REQUIRED",
+    "ConstraintViolated": "CONSTRAINT_VIOLATED",
+    "CorruptMedia": "CORRUPT_MEDIA",
+    "DatasetNotFound": "DATASET_NOT_FOUND",
+    "DestructiveSchemaChange": "DESTRUCTIVE_SCHEMA_CHANGE",
+    "DisallowedGeometry": "DISALLOWED_GEOMETRY",
+    "DuplicateClassificationTag": "DUPLICATE_CLASSIFICATION_TAG",
+    "EmptyBatch": "EMPTY_BATCH",
+    "EmptyRelease": "EMPTY_RELEASE",
+    "EntityAlreadyExists": "ENTITY_ALREADY_EXISTS",
+    "EntityNotFound": "ENTITY_NOT_FOUND",
+    "ExportDestinationNotEmpty": "EXPORT_DESTINATION_NOT_EMPTY",
+    "ExportDestinationRefused": "EXPORT_DESTINATION_REFUSED",
+    "ExportFormatNotFound": "EXPORT_FORMAT_NOT_FOUND",
+    "ExportReportUnreadable": "EXPORT_REPORT_UNREADABLE",
+    "ExportReportVersionUnsupported": "EXPORT_REPORT_VERSION_UNSUPPORTED",
+    "ExportSourceUnreadable": "EXPORT_SOURCE_UNREADABLE",
+    "ExportTargetConflict": "EXPORT_TARGET_CONFLICT",
+    "ExportTargetNotFound": "EXPORT_TARGET_NOT_FOUND",
+    "FrameContentConflict": "FRAME_CONTENT_CONFLICT",
+    "FrameOccurrenceNotFound": "FRAME_OCCURRENCE_NOT_FOUND",
+    "FrameOrdinalOutOfRange": "FRAME_ORDINAL_OUT_OF_RANGE",
+    "FrameTimestampOffGrid": "FRAME_TIMESTAMP_OFF_GRID",
+    "GeometryNotProduced": "GEOMETRY_NOT_PRODUCED",
+    "ImportFormatNotFound": "IMPORT_FORMAT_NOT_FOUND",
+    "ImportNotConsented": "IMPORT_NOT_CONSENTED",
+    "ImportSourceUnreadable": "IMPORT_SOURCE_UNREADABLE",
+    "InferenceConnectionInvalid": "INFERENCE_CONNECTION_INVALID",
+    "InferenceConnectionModelFixed": "INFERENCE_CONNECTION_MODEL_FIXED",
+    "InferenceConnectionNameTaken": "INFERENCE_CONNECTION_NAME_TAKEN",
+    "InferenceConnectionNotCheckable": "INFERENCE_CONNECTION_NOT_CHECKABLE",
+    "InferenceConnectionNotDownloadable": "INFERENCE_CONNECTION_NOT_DOWNLOADABLE",
+    "InferenceConnectionNotFound": "INFERENCE_CONNECTION_NOT_FOUND",
+    "InferenceConnectionNotRunnable": "INFERENCE_CONNECTION_NOT_RUNNABLE",
+    "InferenceConnectionNotSetUp": "INFERENCE_CONNECTION_NOT_SET_UP",
+    "InferenceConnectionNotTestable": "INFERENCE_CONNECTION_NOT_TESTABLE",
+    "InferenceEndpointUnavailable": "INFERENCE_ENDPOINT_UNAVAILABLE",
+    "InferenceOutOfMemory": "INFERENCE_OUT_OF_MEMORY",
+    "IngestJobNotFound": "INGEST_JOB_NOT_FOUND",
+    "InvalidAnnotation": "INVALID_ANNOTATION",
+    "InvalidAttributeValue": "INVALID_ATTRIBUTE_VALUE",
+    "InvalidExportTarget": "INVALID_EXPORT_TARGET",
+    "InvalidName": "INVALID_NAME",
+    "InvalidPartition": "INVALID_PARTITION",
+    "InvalidSchema": "INVALID_SCHEMA",
+    "InvalidTransition": "INVALID_TRANSITION",
+    "JobFinished": "JOB_FINISHED",
+    "JobNotComplete": "JOB_NOT_COMPLETE",
+    "JobNotFound": "JOB_NOT_FOUND",
+    "KeypointCountMismatch": "KEYPOINT_COUNT_MISMATCH",
+    "LabelClassNotInSchema": "LABEL_CLASS_NOT_IN_SCHEMA",
+    "LocalInferenceUnavailable": "LOCAL_INFERENCE_UNAVAILABLE",
+    "LossyExportNotConsented": "LOSSY_EXPORT_NOT_CONSENTED",
+    "MediaError": "MEDIA_ERROR",
+    "MissingRequiredAttribute": "MISSING_REQUIRED_ATTRIBUTE",
+    "ModelNotFound": "MODEL_NOT_FOUND",
+    "NoSplitRecipe": "NO_SPLIT_RECIPE",
+    "NotAWorkspace": "NOT_A_WORKSPACE",
+    "ObservationNotFound": "OBSERVATION_NOT_FOUND",
+    "OccurrenceAlreadyObserved": "OCCURRENCE_ALREADY_OBSERVED",
+    "PreprocessingDriverNotFound": "PREPROCESSING_DRIVER_NOT_FOUND",
+    "PreprocessingRecipeNameTaken": "PREPROCESSING_RECIPE_NAME_TAKEN",
+    "PreprocessingRecipeNotFound": "PREPROCESSING_RECIPE_NOT_FOUND",
+    "PreprocessingStepUnsupportedGeometry": "PREPROCESSING_STEP_UNSUPPORTED_GEOMETRY",
+    "ProjectNameTaken": "PROJECT_NAME_TAKEN",
+    "ProjectNotFound": "PROJECT_NOT_FOUND",
+    "PromptPointOutOfBounds": "PROMPT_POINT_OUT_OF_BOUNDS",
+    "ReleaseContentWouldViolateSchema": "RELEASE_CONTENT_WOULD_VIOLATE_SCHEMA",
+    "ReleaseHasUnreviewedWork": "RELEASE_HAS_UNREVIEWED_WORK",
+    "ReleaseNotFound": "RELEASE_NOT_FOUND",
+    "ReleaseTagTaken": "RELEASE_TAG_TAKEN",
+    "RestoreDestinationRefused": "RESTORE_DESTINATION_REFUSED",
+    "SchemaChangeWouldOrphan": "SCHEMA_CHANGE_WOULD_ORPHAN",
+    "SchemaDraftNotFound": "SCHEMA_DRAFT_NOT_FOUND",
+    "SchemaHasNoDetectableClass": "SCHEMA_HAS_NO_DETECTABLE_CLASS",
+    "SchemaNotFound": "SCHEMA_NOT_FOUND",
+    "SchemaVersionConflict": "SCHEMA_VERSION_CONFLICT",
+    "SourceNotFound": "SOURCE_NOT_FOUND",
+    "SourceNotSequence": "SOURCE_NOT_SEQUENCE",
+    "StaleWrite": "STALE_WRITE",
+    "ThumbnailNotCached": "THUMBNAIL_NOT_CACHED",
+    "TokenNameTaken": "TOKEN_NAME_TAKEN",
+    "TokenNotFound": "TOKEN_NOT_FOUND",
+    "TooManyOpenVideoImports": "TOO_MANY_OPEN_VIDEO_IMPORTS",
+    "TrackClassMismatch": "TRACK_CLASS_MISMATCH",
+    "TrackExternalIdTaken": "TRACK_EXTERNAL_ID_TAKEN",
+    "TrackGeometryMismatch": "TRACK_GEOMETRY_MISMATCH",
+    "TrackMergeWithItself": "TRACK_MERGE_WITH_ITSELF",
+    "TrackNotFound": "TRACK_NOT_FOUND",
+    "TrackSourceMismatch": "TRACK_SOURCE_MISMATCH",
+    "TrackSplitEmpty": "TRACK_SPLIT_EMPTY",
+    "TrackingUnavailable": "TRACKING_UNAVAILABLE",
+    "UnknownAttribute": "UNKNOWN_ATTRIBUTE",
+    "UnknownJobType": "UNKNOWN_JOB_TYPE",
+    "UnserializableManifest": "UNSERIALIZABLE_MANIFEST",
+    "UnsupportedGeometry": "UNSUPPORTED_GEOMETRY",
+    "UnsupportedMedia": "UNSUPPORTED_MEDIA",
+    "UnsupportedPrompt": "UNSUPPORTED_PROMPT",
+    "UploadTooLarge": "UPLOAD_TOO_LARGE",
+    "VideoImportIncomplete": "VIDEO_IMPORT_INCOMPLETE",
+    "VideoImportNotFound": "VIDEO_IMPORT_NOT_FOUND",
+    "VideoImportNotOpen": "VIDEO_IMPORT_NOT_OPEN",
+    "VideoImportTooLarge": "VIDEO_IMPORT_TOO_LARGE",
+    "WeightsDamaged": "WEIGHTS_DAMAGED",
+    "WorkspaceAlreadyExists": "WORKSPACE_ALREADY_EXISTS",
+    "WorkspaceBusy": "WORKSPACE_BUSY",
+    "WorkspaceCorrupt": "WORKSPACE_CORRUPT",
+    "WorkspaceDiskFull": "WORKSPACE_DISK_FULL",
+    "WorkspaceFormatTooNew": "WORKSPACE_FORMAT_TOO_NEW",
+    "WorkspaceNotEmpty": "WORKSPACE_NOT_EMPTY",
+    "WorkspaceNotWritable": "WORKSPACE_NOT_WRITABLE",
+    "WorkspaceSchemaMismatch": "WORKSPACE_SCHEMA_MISMATCH"
+  },
+  "service_constants": {
+    "BACKUPS_DIRNAME": "'backups'",
+    "BLOBS_DIRNAME": "'blobs'",
+    "DB_FILENAME": "'visionset.db'",
+    "EXPORTS_DIRNAME": "'exports'",
+    "EXPORT_REPORT_FILENAME": "'visionset-export-report.json'",
+    "WORKSPACE_ENV_VAR": "'VISIONSET_WORKSPACE'"
+  },
+  "service_functions": {
+    "export_environment": {
+      "parameters": [
+        {"annotation": "Mapping[str, PreprocessingDriver]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "drivers"}
+      ],
+      "returns": "ExportEnvironment"
+    },
+    "resolve_workspace_root": {
+      "parameters": [
+        {"annotation": "Path | str | None", "default": "None", "kind": "POSITIONAL_OR_KEYWORD", "name": "explicit"}
+      ],
+      "returns": "Path"
+    }
+  },
+  "services": {
+    "AnnotationService": {
+      "bases": [
+        "object"
+      ],
+      "constructor": {
+        "parameters": [{"annotation": "WorkspaceService", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "workspace"}],
+        "returns": "None"
+      },
+      "members": {
+        "add": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}, {"annotation": "Sequence[Annotation]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "annotations"}], "returns": "list[Annotation]"},
+        "add_imported": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "batch_id"}, {"annotation": "Sequence[Annotation]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "annotations"}], "returns": "list[Annotation]"},
+        "add_imported_in": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UnitOfWork", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "uow"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "batch_id"}, {"annotation": "Sequence[Annotation]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "annotations"}], "returns": "list[Annotation]"},
+        "announce": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "batch_id"}, {"annotation": "AnnotationOperation", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "operation"}, {"annotation": "Sequence[Annotation]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "written"}], "returns": "None"},
+        "delete": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}, {"annotation": "Sequence[UUID]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "annotation_ids"}], "returns": "int"},
+        "delete_in": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UnitOfWork", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "uow"}, {"annotation": "AnnotationJob", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job"}, {"annotation": "Sequence[UUID]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "annotation_ids"}], "returns": "list[Annotation]"},
+        "enter_unreviewed": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}, {"annotation": "Sequence[Annotation]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "annotations"}, {"annotation": "Collection[UUID]", "default": "()", "kind": "KEYWORD_ONLY", "name": "replacing"}], "returns": "list[Annotation]"},
+        "for_asset": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "asset_id"}], "returns": "list[Annotation]"},
+        "get": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "annotation_id"}], "returns": "Annotation"},
+        "pinned_schema": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "Batch", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "batch"}], "returns": "AnnotationSchema"},
+        "require_annotation": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UnitOfWork", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "uow"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "annotation_id"}], "returns": "Annotation"},
+        "update": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}, {"annotation": "Sequence[Annotation]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "annotations"}], "returns": "list[Annotation]"},
+        "update_in": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UnitOfWork", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "uow"}, {"annotation": "AnnotationJob", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job"}, {"annotation": "Batch", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "batch"}, {"annotation": "Sequence[Annotation]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "annotations"}], "returns": "list[Annotation]"}
+      }
+    },
+    "BackupService": {
+      "bases": [
+        "object"
+      ],
+      "constructor": {
+        "parameters": [{"annotation": "DatabaseArchive", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "database_archive"}],
+        "returns": "None"
+      },
+      "members": {
+        "back_up_before_migrating": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "Path", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "workspace_root"}, {"annotation": "Path", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "destination"}], "returns": "BackupSummary"},
+        "backup": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "Path | str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "workspace_root"}, {"annotation": "Path | str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "destination"}, {"annotation": "bool", "default": "False", "kind": "KEYWORD_ONLY", "name": "link_blobs"}], "returns": "BackupSummary"},
+        "restore": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "Path | str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "backup"}, {"annotation": "Path | str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "destination"}], "returns": "RestoreSummary"},
+        "verify": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "Path | str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "path"}], "returns": "WorkspaceVerification"}
+      }
+    },
+    "BatchService": {
+      "bases": [
+        "object"
+      ],
+      "constructor": {
+        "parameters": [{"annotation": "WorkspaceService", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "workspace"}],
+        "returns": "None"
+      },
+      "members": {
+        "add_assets": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "batch_id"}, {"annotation": "Sequence[UUID]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "asset_ids"}], "returns": "MembershipChange"},
+        "approve": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "batch_id"}, {"annotation": "Partition | None", "default": "None", "kind": "POSITIONAL_OR_KEYWORD", "name": "partition"}], "returns": "Batch"},
+        "approve_in": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UnitOfWork", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "uow"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "batch_id"}, {"annotation": "Partition | None", "default": "None", "kind": "POSITIONAL_OR_KEYWORD", "name": "partition"}], "returns": "tuple[Batch, BatchApproved]"},
+        "asset_page": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "batch_id"}, {"annotation": "UUID | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "job"}, {"annotation": "frozenset[AssetProgress] | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "progress"}, {"annotation": "AssetSort", "default": "<AssetSort.MEMBERSHIP: 'membership'>", "kind": "KEYWORD_ONLY", "name": "sort"}, {"annotation": "int | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "limit"}, {"annotation": "int", "default": "0", "kind": "KEYWORD_ONLY", "name": "offset"}], "returns": "tuple[list[PlacedAsset], int]"},
+        "assets": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "batch_id"}], "returns": "list[Asset]"},
+        "complete": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "batch_id"}], "returns": "Batch"},
+        "create": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "name"}, {"annotation": "Sequence[UUID]", "default": "()", "kind": "POSITIONAL_OR_KEYWORD", "name": "asset_ids"}], "returns": "Batch"},
+        "create_correction": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "batch_id"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "name"}, {"annotation": "Sequence[UUID]", "default": "()", "kind": "POSITIONAL_OR_KEYWORD", "name": "asset_ids"}], "returns": "Batch"},
+        "delete": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "batch_id"}, {"annotation": "bool", "default": "False", "kind": "KEYWORD_ONLY", "name": "confirm"}], "returns": "None"},
+        "finish": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "batch_id"}], "returns": "FinishedBatch"},
+        "get": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "batch_id"}], "returns": "Batch"},
+        "hold_draft": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UnitOfWork", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "uow"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "batch_id"}], "returns": "Batch"},
+        "holding": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "asset_id"}], "returns": "list[Batch]"},
+        "jobs": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "batch_id"}], "returns": "list[AnnotationJob]"},
+        "latest_pre_label_job": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "batch_id"}], "returns": "PreLabelRun | None"},
+        "list": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}], "returns": "list[Batch]"},
+        "modalities": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}], "returns": "Mapping[UUID, tuple[Modality, ...]]"},
+        "pre_label_runs": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}], "returns": "Mapping[UUID, PreLabelRun]"},
+        "remove_assets": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "batch_id"}, {"annotation": "Sequence[UUID]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "asset_ids"}], "returns": "MembershipChange"},
+        "repin": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "batch_id"}, {"annotation": "bool", "default": "False", "kind": "KEYWORD_ONLY", "name": "allow_destructive"}], "returns": "Batch"},
+        "require_batch": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UnitOfWork", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "uow"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "batch_id"}], "returns": "Batch"},
+        "require_draft": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UnitOfWork", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "uow"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "batch_id"}], "returns": "Batch"},
+        "require_pre_labelable": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "batch_id"}], "returns": "Batch"},
+        "start": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "batch_id"}], "returns": "Batch"}
+      }
+    },
+    "CalibrationService": {
+      "bases": [
+        "object"
+      ],
+      "constructor": {
+        "parameters": [{"annotation": "WorkspaceService", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "workspace"}],
+        "returns": "None"
+      },
+      "members": {
+        "asset_calibration": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "asset_id"}], "returns": "AssetCalibration"},
+        "clear_asset_calibration": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "asset_id"}], "returns": "AssetCalibration"},
+        "clear_source_calibration": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "source_id"}, {"annotation": "UUID | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "project_id"}], "returns": "Source"},
+        "set_asset_calibration": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "asset_id"}, {"annotation": "Calibration", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "calibration"}], "returns": "AssetCalibration"},
+        "set_source_calibration": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "source_id"}, {"annotation": "Calibration", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "calibration"}, {"annotation": "UUID | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "project_id"}], "returns": "Source"},
+        "source_calibration": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "source_id"}, {"annotation": "UUID | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "project_id"}], "returns": "Calibration | None"}
+      }
+    },
+    "DatasetService": {
+      "bases": [
+        "object"
+      ],
+      "constructor": {
+        "parameters": [{"annotation": "WorkspaceService", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "workspace"}],
+        "returns": "None"
+      },
+      "members": {
+        "annotations_for": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "dataset_id"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "asset_id"}], "returns": "list[Annotation]"},
+        "asset_page": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "dataset_id"}, {"annotation": "int | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "limit"}, {"annotation": "int", "default": "0", "kind": "KEYWORD_ONLY", "name": "offset"}, {"annotation": "str | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "name"}, {"annotation": "Collection[str]", "default": "()", "kind": "KEYWORD_ONLY", "name": "label_classes"}, {"annotation": "frozenset[UUID] | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "only"}], "returns": "tuple[list[TrunkAsset], int]"},
+        "assets": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "dataset_id"}], "returns": "list[Asset]"},
+        "changes": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "dataset_id"}], "returns": "list[DatasetChange]"},
+        "get": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "dataset_id"}], "returns": "Dataset"},
+        "member_asset_ids": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "dataset_id"}], "returns": "frozenset[UUID]"},
+        "promote": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "batch_id"}, {"annotation": "str | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "actor"}], "returns": "list[Asset]"},
+        "promoted_asset_ids": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}], "returns": "frozenset[UUID]"},
+        "remove_asset": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "dataset_id"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "asset_id"}, {"annotation": "str | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "actor"}], "returns": "bool"},
+        "require_dataset": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UnitOfWork", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "uow"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "dataset_id"}], "returns": "Dataset"},
+        "stats": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "dataset_id"}], "returns": "DatasetStats"}
+      }
+    },
+    "FinishedBatch": {
+      "bases": [
+        "BaseModel"
+      ],
+      "constructor": {
+        "parameters": [{"annotation": "visionset.kernel.domain.batch.Batch", "default": null, "kind": "KEYWORD_ONLY", "name": "batch"}, {"annotation": "int", "default": null, "kind": "KEYWORD_ONLY", "name": "jobs_completed"}],
+        "returns": "None"
+      },
+      "members": {
+        "construct": {"kind": "method", "parameters": [{"annotation": "set[str] | None", "default": "None", "kind": "POSITIONAL_OR_KEYWORD", "name": "_fields_set"}, {"annotation": "Any", "default": null, "kind": "VAR_KEYWORD", "name": "values"}], "returns": "Self"},
+        "copy": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "AbstractSetIntStr | MappingIntStrAny | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "include"}, {"annotation": "AbstractSetIntStr | MappingIntStrAny | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "exclude"}, {"annotation": "Dict[str, Any] | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "update"}, {"annotation": "bool", "default": "False", "kind": "KEYWORD_ONLY", "name": "deep"}], "returns": "Self"},
+        "dict": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "IncEx | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "include"}, {"annotation": "IncEx | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "exclude"}, {"annotation": "bool", "default": "False", "kind": "KEYWORD_ONLY", "name": "by_alias"}, {"annotation": "bool", "default": "False", "kind": "KEYWORD_ONLY", "name": "exclude_unset"}, {"annotation": "bool", "default": "False", "kind": "KEYWORD_ONLY", "name": "exclude_defaults"}, {"annotation": "bool", "default": "False", "kind": "KEYWORD_ONLY", "name": "exclude_none"}], "returns": "Dict[str, Any]"},
+        "from_orm": {"kind": "method", "parameters": [{"annotation": "Any", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "obj"}], "returns": "Self"},
+        "json": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "IncEx | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "include"}, {"annotation": "IncEx | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "exclude"}, {"annotation": "bool", "default": "False", "kind": "KEYWORD_ONLY", "name": "by_alias"}, {"annotation": "bool", "default": "False", "kind": "KEYWORD_ONLY", "name": "exclude_unset"}, {"annotation": "bool", "default": "False", "kind": "KEYWORD_ONLY", "name": "exclude_defaults"}, {"annotation": "bool", "default": "False", "kind": "KEYWORD_ONLY", "name": "exclude_none"}, {"annotation": "Callable[[Any], Any] | None", "default": "PydanticUndefined", "kind": "KEYWORD_ONLY", "name": "encoder"}, {"annotation": "bool", "default": "PydanticUndefined", "kind": "KEYWORD_ONLY", "name": "models_as_dict"}, {"annotation": "Any", "default": null, "kind": "VAR_KEYWORD", "name": "dumps_kwargs"}], "returns": "str"},
+        "model_construct": {"kind": "method", "parameters": [{"annotation": "set[str] | None", "default": "None", "kind": "POSITIONAL_OR_KEYWORD", "name": "_fields_set"}, {"annotation": "Any", "default": null, "kind": "VAR_KEYWORD", "name": "values"}], "returns": "Self"},
+        "model_copy": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "Mapping[str, Any] | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "update"}, {"annotation": "bool", "default": "False", "kind": "KEYWORD_ONLY", "name": "deep"}], "returns": "Self"},
+        "model_dump": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "Literal['json', 'python'] | str", "default": "'python'", "kind": "KEYWORD_ONLY", "name": "mode"}, {"annotation": "IncEx | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "include"}, {"annotation": "IncEx | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "exclude"}, {"annotation": "Any | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "context"}, {"annotation": "bool | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "by_alias"}, {"annotation": "bool", "default": "False", "kind": "KEYWORD_ONLY", "name": "exclude_unset"}, {"annotation": "bool", "default": "False", "kind": "KEYWORD_ONLY", "name": "exclude_defaults"}, {"annotation": "bool", "default": "False", "kind": "KEYWORD_ONLY", "name": "exclude_none"}, {"annotation": "bool", "default": "False", "kind": "KEYWORD_ONLY", "name": "exclude_computed_fields"}, {"annotation": "bool", "default": "False", "kind": "KEYWORD_ONLY", "name": "round_trip"}, {"annotation": "bool | Literal['none', 'warn', 'error']", "default": "True", "kind": "KEYWORD_ONLY", "name": "warnings"}, {"annotation": "Callable[[Any], Any] | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "fallback"}, {"annotation": "bool", "default": "False", "kind": "KEYWORD_ONLY", "name": "serialize_as_any"}, {"annotation": "bool | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "polymorphic_serialization"}], "returns": "Dict[str, Any]"},
+        "model_dump_json": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "int | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "indent"}, {"annotation": "bool", "default": "False", "kind": "KEYWORD_ONLY", "name": "ensure_ascii"}, {"annotation": "IncEx | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "include"}, {"annotation": "IncEx | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "exclude"}, {"annotation": "Any | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "context"}, {"annotation": "bool | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "by_alias"}, {"annotation": "bool", "default": "False", "kind": "KEYWORD_ONLY", "name": "exclude_unset"}, {"annotation": "bool", "default": "False", "kind": "KEYWORD_ONLY", "name": "exclude_defaults"}, {"annotation": "bool", "default": "False", "kind": "KEYWORD_ONLY", "name": "exclude_none"}, {"annotation": "bool", "default": "False", "kind": "KEYWORD_ONLY", "name": "exclude_computed_fields"}, {"annotation": "bool", "default": "False", "kind": "KEYWORD_ONLY", "name": "round_trip"}, {"annotation": "bool | Literal['none', 'warn', 'error']", "default": "True", "kind": "KEYWORD_ONLY", "name": "warnings"}, {"annotation": "Callable[[Any], Any] | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "fallback"}, {"annotation": "bool", "default": "False", "kind": "KEYWORD_ONLY", "name": "serialize_as_any"}, {"annotation": "bool | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "polymorphic_serialization"}], "returns": "str"},
+        "model_extra": {"kind": "property"},
+        "model_fields_set": {"kind": "property"},
+        "model_json_schema": {"kind": "method", "parameters": [{"annotation": "bool | None", "default": "None", "kind": "POSITIONAL_OR_KEYWORD", "name": "by_alias"}, {"annotation": "str", "default": "'#/$defs/{model}'", "kind": "POSITIONAL_OR_KEYWORD", "name": "ref_template"}, {"annotation": "type[GenerateJsonSchema]", "default": "<class 'pydantic.json_schema.GenerateJsonSchema'>", "kind": "POSITIONAL_OR_KEYWORD", "name": "schema_generator"}, {"annotation": "JsonSchemaMode", "default": "'validation'", "kind": "POSITIONAL_OR_KEYWORD", "name": "mode"}, {"annotation": "Literal['any_of', 'primitive_type_array']", "default": "'any_of'", "kind": "KEYWORD_ONLY", "name": "union_format"}], "returns": "Dict[str, Any]"},
+        "model_parametrized_name": {"kind": "method", "parameters": [{"annotation": "tuple[TypeForm[Any], ...]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "params"}], "returns": "str"},
+        "model_post_init": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_ONLY", "name": "self"}, {"annotation": "Any", "default": null, "kind": "POSITIONAL_ONLY", "name": "context"}], "returns": "None"},
+        "model_rebuild": {"kind": "method", "parameters": [{"annotation": "bool", "default": "False", "kind": "KEYWORD_ONLY", "name": "force"}, {"annotation": "bool", "default": "True", "kind": "KEYWORD_ONLY", "name": "raise_errors"}, {"annotation": "int", "default": "2", "kind": "KEYWORD_ONLY", "name": "_parent_namespace_depth"}, {"annotation": "MappingNamespace | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "_types_namespace"}], "returns": "bool | None"},
+        "model_validate": {"kind": "method", "parameters": [{"annotation": "Any", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "obj"}, {"annotation": "bool | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "strict"}, {"annotation": "ExtraValues | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "extra"}, {"annotation": "bool | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "from_attributes"}, {"annotation": "Any | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "context"}, {"annotation": "bool | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "by_alias"}, {"annotation": "bool | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "by_name"}], "returns": "Self"},
+        "model_validate_json": {"kind": "method", "parameters": [{"annotation": "str | bytes | bytearray", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "json_data"}, {"annotation": "bool | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "strict"}, {"annotation": "ExtraValues | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "extra"}, {"annotation": "Any | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "context"}, {"annotation": "bool | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "by_alias"}, {"annotation": "bool | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "by_name"}], "returns": "Self"},
+        "model_validate_strings": {"kind": "method", "parameters": [{"annotation": "Any", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "obj"}, {"annotation": "bool | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "strict"}, {"annotation": "ExtraValues | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "extra"}, {"annotation": "Any | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "context"}, {"annotation": "bool | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "by_alias"}, {"annotation": "bool | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "by_name"}], "returns": "Self"},
+        "parse_file": {"kind": "method", "parameters": [{"annotation": "str | Path", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "path"}, {"annotation": "str | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "content_type"}, {"annotation": "str", "default": "'utf8'", "kind": "KEYWORD_ONLY", "name": "encoding"}, {"annotation": "DeprecatedParseProtocol | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "proto"}, {"annotation": "bool", "default": "False", "kind": "KEYWORD_ONLY", "name": "allow_pickle"}], "returns": "Self"},
+        "parse_obj": {"kind": "method", "parameters": [{"annotation": "Any", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "obj"}], "returns": "Self"},
+        "parse_raw": {"kind": "method", "parameters": [{"annotation": "str | bytes", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "b"}, {"annotation": "str | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "content_type"}, {"annotation": "str", "default": "'utf8'", "kind": "KEYWORD_ONLY", "name": "encoding"}, {"annotation": "DeprecatedParseProtocol | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "proto"}, {"annotation": "bool", "default": "False", "kind": "KEYWORD_ONLY", "name": "allow_pickle"}], "returns": "Self"},
+        "schema": {"kind": "method", "parameters": [{"annotation": "bool", "default": "True", "kind": "POSITIONAL_OR_KEYWORD", "name": "by_alias"}, {"annotation": "str", "default": "'#/$defs/{model}'", "kind": "POSITIONAL_OR_KEYWORD", "name": "ref_template"}], "returns": "Dict[str, Any]"},
+        "schema_json": {"kind": "method", "parameters": [{"annotation": "bool", "default": "True", "kind": "KEYWORD_ONLY", "name": "by_alias"}, {"annotation": "str", "default": "'#/$defs/{model}'", "kind": "KEYWORD_ONLY", "name": "ref_template"}, {"annotation": "Any", "default": null, "kind": "VAR_KEYWORD", "name": "dumps_kwargs"}], "returns": "str"},
+        "update_forward_refs": {"kind": "method", "parameters": [{"annotation": "Any", "default": null, "kind": "VAR_KEYWORD", "name": "localns"}], "returns": "None"},
+        "validate": {"kind": "method", "parameters": [{"annotation": "Any", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "value"}], "returns": "Self"}
+      }
+    },
+    "ImportService": {
+      "bases": [
+        "object"
+      ],
+      "constructor": {
+        "parameters": [{"annotation": "WorkspaceService", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "workspace"}],
+        "returns": "None"
+      },
+      "members": {
+        "commit": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "Importer", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "importer"}, {"annotation": "Path", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "src"}, {"annotation": "ImportConsent | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "consent"}, {"annotation": "Callable[[int, int], None] | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "on_progress"}], "returns": "ImportRun"},
+        "inspect": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "Importer", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "importer"}, {"annotation": "Path", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "src"}], "returns": "ImportPlan"}
+      }
+    },
+    "InferenceConnectionService": {
+      "bases": [
+        "object"
+      ],
+      "constructor": {
+        "parameters": [{"annotation": "WorkspaceService", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "workspace"}],
+        "returns": "None"
+      },
+      "members": {
+        "connection_jobs": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}], "returns": "ConnectionJobs"},
+        "create": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "name"}, {"annotation": "ConnectionType", "default": null, "kind": "KEYWORD_ONLY", "name": "connection_type"}, {"annotation": "str", "default": null, "kind": "KEYWORD_ONLY", "name": "model_id"}, {"annotation": "str", "default": null, "kind": "KEYWORD_ONLY", "name": "model_revision"}, {"annotation": "str | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "device"}, {"annotation": "str | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "precision"}, {"annotation": "str | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "endpoint_url"}, {"annotation": "str | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "provider_id"}, {"annotation": "str | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "credential_env"}, {"annotation": "ModelOrigin | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "origin"}], "returns": "InferenceConnection"},
+        "delete": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "connection_id"}], "returns": "None"},
+        "get": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "connection_id"}], "returns": "InferenceConnection"},
+        "get_by_name": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "name"}], "returns": "InferenceConnection"},
+        "list": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}], "returns": "list[InferenceConnection]"},
+        "live_job": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "connection_id"}, {"annotation": "str", "default": null, "kind": "KEYWORD_ONLY", "name": "job_type"}], "returns": "BackgroundJob | None"},
+        "record_endpoint_answer": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "connection_id"}, {"annotation": "str", "default": null, "kind": "KEYWORD_ONLY", "name": "model_family"}, {"annotation": "str", "default": null, "kind": "KEYWORD_ONLY", "name": "provider_id"}], "returns": "InferenceConnection"},
+        "record_weights_missing": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "connection_id"}], "returns": "InferenceConnection"},
+        "record_weights_ready": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "connection_id"}, {"annotation": "str | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "model_family"}, {"annotation": "str | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "provider_id"}], "returns": "InferenceConnection"},
+        "require_checkable": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "connection_id"}], "returns": "InferenceConnection"},
+        "require_connection": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UnitOfWork", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "uow"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "connection_id"}], "returns": "InferenceConnection"},
+        "require_connection_named": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UnitOfWork", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "uow"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "name"}], "returns": "InferenceConnection"},
+        "require_downloadable": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "connection_id"}], "returns": "InferenceConnection"},
+        "require_endpoint_testable": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "connection_id"}], "returns": "InferenceConnection"},
+        "resolve": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "reference"}], "returns": "InferenceConnection"},
+        "update": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "connection_id"}, {"annotation": "str | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "name"}, {"annotation": "str | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "model_id"}, {"annotation": "str | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "model_revision"}, {"annotation": "str | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "device"}, {"annotation": "str | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "precision"}, {"annotation": "str | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "endpoint_url"}, {"annotation": "str | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "provider_id"}, {"annotation": "str | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "credential_env"}], "returns": "InferenceConnection"}
+      }
+    },
+    "IngestService": {
+      "bases": [
+        "object"
+      ],
+      "constructor": {
+        "parameters": [{"annotation": "WorkspaceService", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "workspace"}],
+        "returns": "None"
+      },
+      "members": {
+        "asset": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "asset_id"}], "returns": "Asset"},
+        "assets": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "UUID | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "source_id"}], "returns": "list[Asset]"},
+        "backfill_thumbnails": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}], "returns": "ThumbnailBackfill"},
+        "enqueue": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "source_id"}, {"annotation": "UUID | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "batch_id"}, {"annotation": "str | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "batch_name"}], "returns": "IngestJob"},
+        "get": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}], "returns": "IngestJob"},
+        "ingest": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "source_id"}, {"annotation": "UUID | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "batch_id"}, {"annotation": "str | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "batch_name"}], "returns": "IngestResult"},
+        "list": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "source_id"}], "returns": "list[IngestJob]"},
+        "open_content": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "Asset", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "asset"}], "returns": "BinaryIO"},
+        "open_thumbnail": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "Asset", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "asset"}], "returns": "BinaryIO"},
+        "points": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "asset_id"}, {"annotation": "int", "default": "500000", "kind": "KEYWORD_ONLY", "name": "max_points"}], "returns": "PointSample"},
+        "require_job": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UnitOfWork", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "uow"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}], "returns": "IngestJob"},
+        "resumable": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}], "returns": "IngestJob"},
+        "resume": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}], "returns": "IngestResult"}
+      }
+    },
+    "JobService": {
+      "bases": [
+        "object"
+      ],
+      "constructor": {
+        "parameters": [{"annotation": "WorkspaceService", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "workspace"}],
+        "returns": "None"
+      },
+      "members": {
+        "assign": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}, {"annotation": "str | None", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "assignee"}], "returns": "AnnotationJob"},
+        "batch": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}], "returns": "Batch"},
+        "batch_of": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UnitOfWork", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "uow"}, {"annotation": "AnnotationJob", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job"}], "returns": "Batch"},
+        "batch_progress": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "batch_id"}], "returns": "dict[AssetProgress, int]"},
+        "complete": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}], "returns": "AnnotationJob"},
+        "get": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}], "returns": "AnnotationJob"},
+        "hold_open_job": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UnitOfWork", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "uow"}, {"annotation": "AnnotationJob", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job"}], "returns": "None"},
+        "job_progress": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}], "returns": "dict[AssetProgress, int]"},
+        "latest_pre_label_run": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}], "returns": "PreLabelRun | None"},
+        "live_job": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}, {"annotation": "str", "default": null, "kind": "KEYWORD_ONLY", "name": "job_type"}], "returns": "BackgroundJob | None"},
+        "mark": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "asset_id"}, {"annotation": "AssetProgress", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "progress"}], "returns": "AnnotationJob"},
+        "next_pending": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}, {"annotation": "int", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "count"}], "returns": "list[Asset]"},
+        "pre_label_runs": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}], "returns": "Mapping[UUID, PreLabelRun]"},
+        "project_progress": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}], "returns": "dict[AssetProgress, int]"},
+        "require_job": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UnitOfWork", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "uow"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}], "returns": "AnnotationJob"},
+        "require_open_batch": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UnitOfWork", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "uow"}, {"annotation": "AnnotationJob", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job"}], "returns": "Batch"},
+        "require_open_job": {"kind": "method", "parameters": [{"annotation": "AnnotationJob", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job"}], "returns": "None"},
+        "require_pre_labelable": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}], "returns": "tuple[AnnotationJob, Batch]"},
+        "require_settled": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}], "returns": "None"},
+        "start": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}], "returns": "AnnotationJob"},
+        "start_if_pending": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}], "returns": "bool"}
+      }
+    },
+    "PreprocessingRecipeService": {
+      "bases": [
+        "object"
+      ],
+      "constructor": {
+        "parameters": [{"annotation": "WorkspaceService", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "workspace"}],
+        "returns": "None"
+      },
+      "members": {
+        "create": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "name"}, {"annotation": "RecipeSpec", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "spec"}], "returns": "PreprocessingRecipe"},
+        "delete": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "name"}], "returns": "PreprocessingRecipe"},
+        "for_release": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "release_id"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "name"}], "returns": "PreprocessingRecipe"},
+        "get": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "name"}], "returns": "PreprocessingRecipe"},
+        "list": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}], "returns": "list[PreprocessingRecipe]"},
+        "preview": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "RecipeSpec", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "spec"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "asset_id"}, {"annotation": "int", "default": null, "kind": "KEYWORD_ONLY", "name": "variant"}, {"annotation": "Mapping[str, PreprocessingDriver]", "default": null, "kind": "KEYWORD_ONLY", "name": "drivers"}, {"annotation": "int", "default": "512", "kind": "KEYWORD_ONLY", "name": "max_edge"}, {"annotation": "bool", "default": "False", "kind": "KEYWORD_ONLY", "name": "showcase"}], "returns": "PreprocessingPreview"},
+        "update": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "name"}, {"annotation": "RecipeSpec", "default": null, "kind": "KEYWORD_ONLY", "name": "spec"}, {"annotation": "str | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "new_name"}], "returns": "PreprocessingRecipe"},
+        "usage": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}], "returns": "dict[str, RecipeUsage]"}
+      }
+    },
+    "ProjectService": {
+      "bases": [
+        "object"
+      ],
+      "constructor": {
+        "parameters": [{"annotation": "WorkspaceService", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "workspace"}],
+        "returns": "None"
+      },
+      "members": {
+        "create": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "name"}, {"annotation": "str | None", "default": "None", "kind": "POSITIONAL_OR_KEYWORD", "name": "description"}], "returns": "Project"},
+        "delete": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "bool", "default": "False", "kind": "KEYWORD_ONLY", "name": "confirm"}], "returns": "None"},
+        "digests": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}], "returns": "dict[UUID, ProjectDigest]"},
+        "get": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}], "returns": "Project"},
+        "get_by_name": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "name"}], "returns": "Project"},
+        "get_dataset": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}], "returns": "Dataset"},
+        "list": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}], "returns": "list[Project]"},
+        "preview": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}], "returns": "ProjectPreview | None"},
+        "previews": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}], "returns": "dict[UUID, ProjectPreview]"},
+        "rename": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "name"}], "returns": "Project"},
+        "require_dataset": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UnitOfWork", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "uow"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}], "returns": "Dataset"},
+        "require_project_named": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UnitOfWork", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "uow"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "name"}], "returns": "Project"},
+        "resolve": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "reference"}], "returns": "Project"},
+        "stats": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}], "returns": "ProjectStats"},
+        "update": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "str | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "name"}, {"annotation": "str | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "description"}], "returns": "Project"}
+      }
+    },
+    "ReleaseService": {
+      "bases": [
+        "object"
+      ],
+      "constructor": {
+        "parameters": [{"annotation": "WorkspaceService", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "workspace"}],
+        "returns": "None"
+      },
+      "members": {
+        "assess_recipe": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "release_id"}, {"annotation": "Exporter", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "exporter"}, {"annotation": "RecipeSpec", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "recipe"}, {"annotation": "ExportTarget | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "target"}, {"annotation": "Mapping[str, PreprocessingDriver] | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "drivers"}], "returns": "RecipeAssessment"},
+        "assignment": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "release_id"}], "returns": "SplitAssignment"},
+        "check_export": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "release_id"}, {"annotation": "Exporter", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "exporter"}, {"annotation": "ExportTarget | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "target"}, {"annotation": "RecipeSpec | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "recipe"}, {"annotation": "Mapping[str, PreprocessingDriver] | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "drivers"}], "returns": "ExportCompatibility"},
+        "export": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "release_id"}, {"annotation": "Exporter", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "exporter"}, {"annotation": "Path", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "dest"}, {"annotation": "bool", "default": "False", "kind": "KEYWORD_ONLY", "name": "allow_lossy"}, {"annotation": "bool", "default": "False", "kind": "KEYWORD_ONLY", "name": "allow_non_empty"}, {"annotation": "bool", "default": "False", "kind": "KEYWORD_ONLY", "name": "owned_by_workspace"}, {"annotation": "ExportTarget | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "target"}, {"annotation": "RecipeSpec | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "recipe"}, {"annotation": "str | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "recipe_name"}, {"annotation": "Mapping[str, PreprocessingDriver] | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "drivers"}], "returns": "ExportResult"},
+        "get": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "release_id"}], "returns": "Release"},
+        "get_by_tag": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "dataset_id"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "tag"}], "returns": "Release"},
+        "list": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "dataset_id"}], "returns": "list[Release]"},
+        "manifest": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "release_id"}], "returns": "Manifest"},
+        "member_asset_ids": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "dataset_id"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "release_id"}], "returns": "frozenset[UUID]"},
+        "open_manifest": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "Release", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "release"}], "returns": "BinaryIO"},
+        "publish": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "dataset_id"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "tag"}, {"annotation": "SplitRecipe | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "split"}, {"annotation": "bool", "default": "False", "kind": "KEYWORD_ONLY", "name": "allow_unreviewed"}], "returns": "Release"},
+        "recipe_compatibility": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "release_id"}, {"annotation": "Exporter", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "exporter"}, {"annotation": "RecipeSpec", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "recipe"}, {"annotation": "ExportTarget | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "target"}, {"annotation": "Mapping[str, PreprocessingDriver] | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "drivers"}], "returns": "AugmentationResolution"},
+        "require_export_consent": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "release_id"}, {"annotation": "Exporter", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "exporter"}, {"annotation": "bool", "default": null, "kind": "KEYWORD_ONLY", "name": "allow_lossy"}, {"annotation": "ExportTarget | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "target"}, {"annotation": "RecipeSpec | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "recipe"}, {"annotation": "Mapping[str, PreprocessingDriver] | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "drivers"}], "returns": "ExportCompatibility"},
+        "resolve": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_reference"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "tag"}], "returns": "Release"},
+        "split_report": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "release_id"}], "returns": "SplitReport"},
+        "tags_naming": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "dataset_id"}, {"annotation": "Collection[UUID]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "asset_ids"}], "returns": "dict[UUID, tuple[str, ...]]"},
+        "verify": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "release_id"}], "returns": "ReleaseVerification"}
+      }
+    },
+    "SchemaDraftService": {
+      "bases": [
+        "object"
+      ],
+      "constructor": {
+        "parameters": [{"annotation": "WorkspaceService", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "workspace"}],
+        "returns": "None"
+      },
+      "members": {
+        "discard": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "SchemaProvenance", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "kind"}], "returns": "bool"},
+        "get": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "SchemaProvenance", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "kind"}], "returns": "SchemaDraft | None"},
+        "publish": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "SchemaProvenance", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "kind"}, {"annotation": "int", "default": null, "kind": "KEYWORD_ONLY", "name": "expected_revision"}, {"annotation": "bool", "default": "False", "kind": "KEYWORD_ONLY", "name": "allow_destructive"}], "returns": "SchemaPublication"},
+        "save": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "SchemaProvenance", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "kind"}, {"annotation": "Sequence[DraftLabelClass]", "default": null, "kind": "KEYWORD_ONLY", "name": "classes"}, {"annotation": "str", "default": "''", "kind": "KEYWORD_ONLY", "name": "note"}, {"annotation": "int | None | _Omitted", "default": "<_Omitted>", "kind": "KEYWORD_ONLY", "name": "based_on"}, {"annotation": "int | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "expected_revision"}], "returns": "SchemaDraft"}
+      }
+    },
+    "SchemaService": {
+      "bases": [
+        "object"
+      ],
+      "constructor": {
+        "parameters": [{"annotation": "WorkspaceService", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "workspace"}],
+        "returns": "None"
+      },
+      "members": {
+        "active": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UnitOfWork", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "uow"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}], "returns": "AnnotationSchema | None"},
+        "allowed_geometries": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "int | None", "default": "None", "kind": "POSITIONAL_OR_KEYWORD", "name": "version"}], "returns": "frozenset[GeometryType]"},
+        "blocking_assets": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "Sequence[LabelClass]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "classes"}], "returns": "tuple[BlockingAsset, ...]"},
+        "compare": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "int", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "from_version"}, {"annotation": "int", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "to_version"}], "returns": "SchemaDiff"},
+        "create_version": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "Sequence[LabelClass]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "classes"}, {"annotation": "str | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "description"}, {"annotation": "SchemaProvenance | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "provenance"}, {"annotation": "bool", "default": "False", "kind": "KEYWORD_ONLY", "name": "allow_destructive"}], "returns": "SchemaPublication"},
+        "get": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "int", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "version"}], "returns": "AnnotationSchema"},
+        "get_active": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}], "returns": "AnnotationSchema"},
+        "list_versions": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}], "returns": "list[AnnotationSchema]"},
+        "preview": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "Sequence[LabelClass]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "classes"}], "returns": "SchemaChangePreview"},
+        "publish_in": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UnitOfWork", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "uow"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "Sequence[LabelClass]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "classes"}, {"annotation": "str | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "description"}, {"annotation": "SchemaProvenance | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "provenance"}, {"annotation": "bool", "default": "False", "kind": "KEYWORD_ONLY", "name": "allow_destructive"}], "returns": "SchemaPublication"},
+        "require_active": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UnitOfWork", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "uow"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}], "returns": "AnnotationSchema"},
+        "require_coherent": {"kind": "method", "parameters": [{"annotation": "Sequence[LabelClass]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "classes"}], "returns": "None"}
+      }
+    },
+    "SourceService": {
+      "bases": [
+        "object"
+      ],
+      "constructor": {
+        "parameters": [{"annotation": "WorkspaceService", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "workspace"}],
+        "returns": "None"
+      },
+      "members": {
+        "add_image_sequence_in": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UnitOfWork", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "uow"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "display_name"}], "returns": "Source"},
+        "add_occurrences_in": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UnitOfWork", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "uow"}, {"annotation": "Source", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "source"}, {"annotation": "Sequence[tuple[int, float | None, UUID]]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "occurrences"}], "returns": "list[FrameOccurrence]"},
+        "add_point_cloud_sequence_in": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UnitOfWork", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "uow"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "display_name"}], "returns": "Source"},
+        "asset_occurrences": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "asset_id"}], "returns": "list[FrameOccurrence]"},
+        "get": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "source_id"}], "returns": "Source"},
+        "list": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}], "returns": "list[Source]"},
+        "occurrences": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "source_id"}], "returns": "list[FrameOccurrence]"},
+        "point_cloud_source_of": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UnitOfWork", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "uow"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "Path", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "directory"}], "returns": "Source | None"},
+        "register_images": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "Path", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "directory"}, {"annotation": "Mapping[str, str] | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "capture_params"}, {"annotation": "str | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "display_name"}], "returns": "Source"},
+        "register_point_clouds": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "Path", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "directory"}, {"annotation": "ScanFrame", "default": null, "kind": "KEYWORD_ONLY", "name": "frame"}, {"annotation": "Mapping[str, str] | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "capture_params"}, {"annotation": "str | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "display_name"}], "returns": "Source"},
+        "register_point_clouds_in": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UnitOfWork", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "uow"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "Path", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "directory"}, {"annotation": "ScanFrame", "default": null, "kind": "KEYWORD_ONLY", "name": "frame"}], "returns": "Source"},
+        "require_source": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UnitOfWork", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "uow"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "source_id"}], "returns": "Source"}
+      }
+    },
+    "SummaryService": {
+      "bases": [
+        "object"
+      ],
+      "constructor": {
+        "parameters": [{"annotation": "WorkspaceService", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "workspace"}],
+        "returns": "None"
+      },
+      "members": {
+        "summary": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}], "returns": "WorkspaceSummary"}
+      }
+    },
+    "TokenService": {
+      "bases": [
+        "object"
+      ],
+      "constructor": {
+        "parameters": [{"annotation": "WorkspaceService", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "workspace"}],
+        "returns": "None"
+      },
+      "members": {
+        "create": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "name"}], "returns": "IssuedToken"},
+        "get": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "token_id"}], "returns": "Token"},
+        "get_by_name": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "name"}], "returns": "Token"},
+        "list": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}], "returns": "list[Token]"},
+        "require_token": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UnitOfWork", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "uow"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "token_id"}], "returns": "Token"},
+        "require_token_named": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UnitOfWork", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "uow"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "name"}], "returns": "Token"},
+        "revoke": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "token_id"}, {"annotation": "bool", "default": "False", "kind": "KEYWORD_ONLY", "name": "confirm"}], "returns": "Token"}
+      }
+    },
+    "TrackService": {
+      "bases": [
+        "object"
+      ],
+      "constructor": {
+        "parameters": [{"annotation": "WorkspaceService", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "workspace"}],
+        "returns": "None"
+      },
+      "members": {
+        "add_imported_in": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UnitOfWork", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "uow"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "batch_id"}, {"annotation": "Sequence[tuple[Track, Sequence[TrackObservation]]]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "tracks"}], "returns": "tuple[TrackDetail, ...]"},
+        "change_class": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "track_id"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "label_class"}], "returns": "TrackDetail"},
+        "create": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "source_id"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "label_class"}, {"annotation": "str | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "external_id"}], "returns": "TrackDetail"},
+        "delete": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "track_id"}], "returns": "None"},
+        "delete_with_annotations": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "track_id"}], "returns": "int"},
+        "get": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "track_id"}], "returns": "TrackDetail"},
+        "list": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "source_id"}], "returns": "list[TrackDetail]"},
+        "merge": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "track_id"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "absorbed_id"}], "returns": "TrackDetail"},
+        "observe": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "track_id"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "occurrence_id"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "annotation_id"}], "returns": "TrackDetail"},
+        "split": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "track_id"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "occurrence_id"}], "returns": "tuple[TrackDetail, TrackDetail]"},
+        "start": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "occurrence_id"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "annotation_id"}], "returns": "TrackDetail"},
+        "status": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "track_id"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "batch_id"}], "returns": "TrackStatus"},
+        "unobserve": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "track_id"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "occurrence_id"}], "returns": "TrackDetail"}
+      }
+    },
+    "VideoImportService": {
+      "bases": [
+        "object"
+      ],
+      "constructor": {
+        "parameters": [{"annotation": "WorkspaceService", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "workspace"}],
+        "returns": "None"
+      },
+      "members": {
+        "abort": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "import_id"}], "returns": "VideoImport"},
+        "append_frames": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "import_id"}, {"annotation": "Sequence[IncomingFrame]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "frames"}], "returns": "VideoImport"},
+        "commit": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "import_id"}], "returns": "Batch"},
+        "get": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "import_id"}], "returns": "VideoImport"},
+        "require_import": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UnitOfWork", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "uow"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "import_id"}], "returns": "VideoImport"},
+        "start": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "str", "default": null, "kind": "KEYWORD_ONLY", "name": "display_name"}, {"annotation": "VideoMetadata", "default": null, "kind": "KEYWORD_ONLY", "name": "metadata"}, {"annotation": "float", "default": null, "kind": "KEYWORD_ONLY", "name": "extraction_fps"}, {"annotation": "Sequence[TimeRange]", "default": "()", "kind": "KEYWORD_ONLY", "name": "ranges"}, {"annotation": "int", "default": "100", "kind": "KEYWORD_ONLY", "name": "scale_percent"}, {"annotation": "UUID | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "batch_id"}, {"annotation": "str | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "batch_name"}, {"annotation": "str | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "materializer"}], "returns": "VideoImport"}
+      }
+    },
+    "WorkspaceService": {
+      "bases": [
+        "object"
+      ],
+      "constructor": {
+        "parameters": [{"annotation": "Path", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "root"}, {"annotation": "Workspace", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "workspace"}, {"annotation": "MetadataStore", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "metadata_store"}, {"annotation": "BlobStore", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "blob_store"}, {"annotation": "EventBus", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "event_bus"}, {"annotation": "ImageProcessor", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "image_processor"}, {"annotation": "AuthProvider", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "auth_provider"}, {"annotation": "JobQueue", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_queue"}, {"annotation": "PointCloudProcessor", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "point_cloud_processor"}],
+        "returns": "None"
+      },
+      "members": {
+        "auth_provider": {"kind": "property"},
+        "backups": {"kind": "method", "parameters": [{"annotation": "DatabaseArchiveFactory", "default": "<class 'visionset.kernel.adapters.sqlite_database_archive.SqliteDatabaseArchive'>", "kind": "KEYWORD_ONLY", "name": "database_archive_factory"}], "returns": "BackupService"},
+        "blob_store": {"kind": "property"},
+        "close": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}], "returns": "None"},
+        "event_bus": {"kind": "property"},
+        "format_version": {"kind": "property"},
+        "image_processor": {"kind": "property"},
+        "init": {"kind": "method", "parameters": [{"annotation": "Path | str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "path"}, {"annotation": "str | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "name"}, {"annotation": "MetadataStoreFactory", "default": "<class 'visionset.kernel.adapters.sqlite_metadata_store.SqliteMetadataStore'>", "kind": "KEYWORD_ONLY", "name": "metadata_store_factory"}, {"annotation": "BlobStoreFactory", "default": "<class 'visionset.kernel.adapters.filesystem_blob_store.FilesystemBlobStore'>", "kind": "KEYWORD_ONLY", "name": "blob_store_factory"}, {"annotation": "EventBusFactory", "default": "<class 'visionset.kernel.adapters.in_process_event_bus.InProcessEventBus'>", "kind": "KEYWORD_ONLY", "name": "event_bus_factory"}, {"annotation": "ImageProcessorFactory", "default": "<class 'visionset.kernel.adapters.pillow_image_processor.PillowImageProcessor'>", "kind": "KEYWORD_ONLY", "name": "image_processor_factory"}, {"annotation": "AuthProviderFactory", "default": "<class 'visionset.kernel.adapters.stored_token_auth_provider.StoredTokenAuthProvider'>", "kind": "KEYWORD_ONLY", "name": "auth_provider_factory"}, {"annotation": "JobQueueFactory", "default": "<class 'visionset.kernel.adapters.sqlite_job_queue.SqliteJobQueue'>", "kind": "KEYWORD_ONLY", "name": "job_queue_factory"}, {"annotation": "PointCloudProcessorFactory", "default": "<class 'visionset.kernel.adapters.point_cloud_processor.StdlibPointCloudProcessor'>", "kind": "KEYWORD_ONLY", "name": "point_cloud_processor_factory"}], "returns": "WorkspaceService"},
+        "job_queue": {"kind": "property"},
+        "metadata_store": {"kind": "property"},
+        "normalize_project_name": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "name"}], "returns": "str"},
+        "open": {"kind": "method", "parameters": [{"annotation": "Path | str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "path"}, {"annotation": "MetadataStoreFactory", "default": "<class 'visionset.kernel.adapters.sqlite_metadata_store.SqliteMetadataStore'>", "kind": "KEYWORD_ONLY", "name": "metadata_store_factory"}, {"annotation": "BlobStoreFactory", "default": "<class 'visionset.kernel.adapters.filesystem_blob_store.FilesystemBlobStore'>", "kind": "KEYWORD_ONLY", "name": "blob_store_factory"}, {"annotation": "EventBusFactory", "default": "<class 'visionset.kernel.adapters.in_process_event_bus.InProcessEventBus'>", "kind": "KEYWORD_ONLY", "name": "event_bus_factory"}, {"annotation": "ImageProcessorFactory", "default": "<class 'visionset.kernel.adapters.pillow_image_processor.PillowImageProcessor'>", "kind": "KEYWORD_ONLY", "name": "image_processor_factory"}, {"annotation": "AuthProviderFactory", "default": "<class 'visionset.kernel.adapters.stored_token_auth_provider.StoredTokenAuthProvider'>", "kind": "KEYWORD_ONLY", "name": "auth_provider_factory"}, {"annotation": "JobQueueFactory", "default": "<class 'visionset.kernel.adapters.sqlite_job_queue.SqliteJobQueue'>", "kind": "KEYWORD_ONLY", "name": "job_queue_factory"}, {"annotation": "PointCloudProcessorFactory", "default": "<class 'visionset.kernel.adapters.point_cloud_processor.StdlibPointCloudProcessor'>", "kind": "KEYWORD_ONLY", "name": "point_cloud_processor_factory"}, {"annotation": "DatabaseArchiveFactory", "default": "<class 'visionset.kernel.adapters.sqlite_database_archive.SqliteDatabaseArchive'>", "kind": "KEYWORD_ONLY", "name": "database_archive_factory"}], "returns": "WorkspaceService"},
+        "point_cloud_processor": {"kind": "property"},
+        "point_samples": {"kind": "property"},
+        "require_project_name": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UnitOfWork", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "uow"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "name"}, {"annotation": "UUID | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "exclude"}], "returns": "str"},
+        "root": {"kind": "property"},
+        "unit_of_work": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}], "returns": "AbstractContextManager[UnitOfWork]"},
+        "workspace": {"kind": "property"},
+        "workspace_id": {"kind": "property"}
+      }
+    }
+  }
+}

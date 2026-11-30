@@ -167,6 +167,7 @@ from visionset.kernel import (
     UnsupportedGeometry,
     UnsupportedMedia,
     UnsupportedPrompt,
+    UploadTooLarge,
     VideoImportIncomplete,
     VideoImportNotFound,
     VideoImportNotOpen,
@@ -512,8 +513,9 @@ _HTTP: Final[dict[type[VisionSetError], _Http]] = {
     MediaError: _Http(422),
     # Not a 415: every raise site reads a file *on disk* during ingest, and 415
     # is about the request's own Content-Type. On a future direct-upload route
-    # 415 becomes right for one of this error's three readings and 413 for
-    # another — which is what ``error_response(exc, status=...)`` is for.
+    # 415 becomes right for one of this error's three readings — which is what
+    # ``error_response(exc, status=...)`` is for. An upload's byte size is not
+    # one of them: that is UploadTooLarge, 413.
     UnsupportedMedia: _Http(422),
     CorruptMedia: _Http(422),
     # A detector asked by pointing, or a segmenter asked in words. The payload is
@@ -543,6 +545,11 @@ _HTTP: Final[dict[type[VisionSetError], _Http]] = {
     TrackSourceMismatch: _Http(422),
     AnnotationNotAtOccurrence: _Http(422),
     TrackMergeWithItself: _Http(422),
+    # --- 413: the request is larger than this server will read -------------
+    # Only the upload routes raise it, and they declare 413 themselves. Not 422:
+    # nothing about the payload's content was judged, and a client told 413 knows
+    # to split the upload rather than to change what is in it.
+    UploadTooLarge: _Http(413),
     # --- 502: the other end did not answer the contract ---------------------
     # The first 502 in this table, and the only honest status for it: the
     # request was fine and this program is fine; the upstream an `http`
@@ -637,6 +644,7 @@ ERROR_RESPONSES: Final[dict[int | str, dict[str, Any]]] = {
     401: {"model": ErrorBody, "description": "Missing or invalid bearer token"},
     404: {"model": ErrorBody, "description": "No such resource"},
     409: {"model": ErrorBody, "description": "The resource's state refuses this request"},
+    413: {"model": ErrorBody, "description": "The upload is over the size a request may hold"},
     422: {"model": ErrorBody, "description": "The request payload is not processable"},
     500: {"model": ErrorBody, "description": "Unhandled server error, with an incident id"},
     502: {"model": ErrorBody, "description": "An http connection's endpoint did not answer"},
