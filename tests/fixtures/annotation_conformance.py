@@ -241,4 +241,36 @@ REFUSALS: Final[list[tuple[str, str, dict[str, Any], str]]] = [
         {"geometry": {"type": "keypoints", "points": []}},
         VALIDATION,
     ),
+    *(
+        (
+            f"keypoints-visibility-{fault}",
+            "face",
+            {"geometry": {**SHAPES["face"], "visibility": visibility}},
+            VALIDATION,
+        )
+        for fault, visibility in (
+            ("outside-the-three-states", [2, 1, 3]),
+            ("a-boolean", [2, 1, True]),
+            ("short-of-the-points", [2, 1]),
+            ("explicitly-null", None),
+        )
+    ),
+    (
+        "polyline-visibility-short-of-the-points",
+        "centerline",
+        {"geometry": {**SHAPES["centerline"], "visibility": [2, 1]}},
+        VALIDATION,
+    ),
+    (
+        "tag-carrying-a-coordinate",
+        "tag",
+        {"geometry": {"type": "classification_tag", "x": 1.0}},
+        VALIDATION,
+    ),
+    (
+        "mask-with-malformed-counts",
+        "road",
+        {"geometry": {"type": "mask", "size": [FRAME_HEIGHT, FRAME_WIDTH], "counts": "Q"}},
+        VALIDATION,
+    ),
 ]

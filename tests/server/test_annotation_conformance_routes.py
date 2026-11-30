@@ -26,6 +26,7 @@ from tests.fixtures.annotation_conformance import (
     payload,
     shape,
 )
+from tests.formats.test_report_agreement import COUNTERS
 from tests.server._api import api_client
 from tests.server._flow import asset_ids, dataset_of, open_job
 from tests.server._jobs import InlineDispatcher
@@ -579,6 +580,70 @@ def test_publishing_after_a_correction_and_a_new_schema_version_leaves_the_older
     assert verdict["manifest_intact"] is True
     export_after = _archive(exported(client, first["id"], format="coco", allow_lossy=True).content)
     assert export_after == export_before
+
+
+def _unpacked(files: dict[str, bytes], root: Path) -> Path:
+    for name, content in files.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
+    return root
+
+
+@pytest.mark.parametrize(("label_class", "format_name"), [("plate", "yolo-obb"), ("face", "coco")])
+def test_a_label_deleted_in_a_correction_leaves_the_next_release_and_not_the_earlier_one(
+    client: TestClient,
+    working: tuple[str, str],
+    assets: list[str],
+    tmp_path: Path,
+    label_class: str,
+    format_name: str,
+) -> None:
+    batch_id, job_id = working
+    project_id = client.get(f"/batches/{batch_id}").json()["project_id"]
+    kept, target = _post(
+        client, job_id, [payload(assets[0], "sign"), payload(assets[0], label_class)]
+    ).json()["items"]
+    for other in assets[1:]:
+        _mark(client, job_id, other, "skipped")
+    _finish(client, batch_id, job_id)
+    client.post(f"/batches/{batch_id}/promote")
+    dataset_id = dataset_of(client, project_id)
+    first = _publish(client, dataset_id, "v1")
+    manifest_before = client.get(f"/releases/{first['id']}/manifest").content
+    export_before = _archive(
+        exported(client, first["id"], format=format_name, allow_lossy=True).content
+    )
+    assert COUNTERS[format_name](_unpacked(export_before, tmp_path / "v1"))[label_class] == 1
+
+    correction = client.post(
+        f"/batches/{batch_id}/corrections", json={"name": "fix", "asset_ids": [assets[0]]}
+    ).json()["id"]
+    client.post(f"/batches/{correction}/approve")
+    client.post(f"/batches/{correction}/start")
+    fix_job = client.get(f"/batches/{correction}/jobs").json()["items"][0]["id"]
+    client.post(f"/jobs/{fix_job}/start")
+    deleted = client.delete(f"/jobs/{fix_job}/annotations", params={"id": target["id"]})
+    assert deleted.status_code == 204, deleted.text
+    assert _stored(client, fix_job, assets[0]) == [kept]
+    _finish(client, correction, fix_job)
+    client.post(f"/batches/{correction}/promote")
+    second = _publish(client, dataset_id, "v2")
+
+    held = [
+        one["id"]
+        for asset in client.get(f"/releases/{second['id']}/manifest").json()["assets"]
+        for one in asset["annotations"]
+    ]
+    assert held == [kept["id"]]
+    export_after = _archive(
+        exported(client, second["id"], format=format_name, allow_lossy=True).content
+    )
+    assert COUNTERS[format_name](_unpacked(export_after, tmp_path / "v2"))[label_class] == 0
+    assert client.get(f"/releases/{first['id']}/manifest").content == manifest_before
+    assert client.get(f"/releases/{first['id']}/verify").json()["ok"] is True
+    again = _archive(exported(client, first["id"], format=format_name, allow_lossy=True).content)
+    assert again == export_before
 
 
 # --- schema versions: the pin is what an annotation was judged against ---

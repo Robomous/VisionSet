@@ -28,8 +28,10 @@ from tests.fixtures.annotation_conformance import (
     shape,
 )
 from tests.fixtures.media import write_image
+from tests.formats.test_report_agreement import COUNTERS, LANE_COUNTERS
 
 from visionset.formats.coco import CocoExporter
+from visionset.formats.registry import exporters
 from visionset.formats.ultralytics import UltralyticsExporter
 from visionset.formats.yolo_obb import YoloObbExporter
 from visionset.kernel import (
@@ -38,10 +40,12 @@ from visionset.kernel import (
     BatchNotComplete,
     BatchNotInAnnotation,
     DisallowedGeometry,
+    ExportSourceUnreadable,
     InvalidTransition,
     JobFinished,
     JobNotComplete,
     LabelClassNotInSchema,
+    LossyExportNotConsented,
     ReleaseContentWouldViolateSchema,
     SchemaChangeWouldOrphan,
 )
@@ -49,6 +53,7 @@ from visionset.kernel.domain import (
     Annotation,
     AnnotationJob,
     AssetProgress,
+    ClassExportStatus,
     Geometry,
     GeometryType,
     LabelClass,
@@ -58,6 +63,7 @@ from visionset.kernel.domain import (
     obb_corners,
 )
 from visionset.kernel.error_codes import error_code
+from visionset.kernel.ports import resolve_target
 from visionset.kernel.services import (
     AnnotationService,
     BatchService,
@@ -335,6 +341,35 @@ def test_a_box_straddling_the_frame_edge_is_stored_not_refused(tmp_path: Path) -
 def test_a_classification_tag_has_no_frame_to_fall_outside_of() -> None:
     assert "tag" in SHAPES
     assert "tag" not in SPATIAL
+
+
+_COMMON_FAULTS = (
+    "missing-required-attribute",
+    "attribute-outside-its-options",
+    "undeclared-attribute",
+    "carrying-the-geometry-of",
+    "shape-under-a-class-the-schema-lacks",
+)
+
+
+@pytest.mark.parametrize("name", sorted(SHAPES))
+def test_every_2d_geometry_has_each_common_refusal_and_a_shape_fault_of_its_own(
+    name: str,
+) -> None:
+    """The REST twin runs the same table, so a geometry missing here is unchecked at both doors."""
+    ids = {case[0] for case in REFUSALS}
+    for fault in _COMMON_FAULTS:
+        assert any(one.startswith(f"{name}-{fault}") for one in ids), (name, fault)
+    own = [
+        case
+        for case in REFUSALS
+        if case[1] == name and case[3] == VALIDATION and "geometry" in case[2]
+    ]
+    assert own, f"no shape-level fault of {name} is driven through both doors"
+    if name in SPATIAL:
+        assert any(
+            case[1] == name and case[3] == "ANNOTATION_GEOMETRY_OUT_OF_BOUNDS" for case in REFUSALS
+        )
 
 
 # --- a label is not a review: empty and unreviewed are different facts ---
@@ -730,6 +765,191 @@ def test_publishing_after_a_correction_and_a_new_schema_version_leaves_the_older
     fixture.releases.export(first.id, CocoExporter(), exported_after, allow_lossy=True)
     assert _tree_bytes(exported_after) == snapshot
     fixture.close()
+
+
+@pytest.mark.parametrize(("label_class", "format_name"), [("plate", "yolo-obb"), ("face", "coco")])
+def test_a_label_deleted_in_a_correction_leaves_the_next_release_and_not_the_earlier_one(
+    tmp_path: Path, label_class: str, format_name: str
+) -> None:
+    fixture = Fixture(tmp_path, images=1)
+    job = fixture.working()
+    (asset_id,) = fixture.assets
+    kept, target = fixture.annotations.add(
+        job.id, [_valid(asset_id, "sign"), _valid(asset_id, label_class)]
+    )
+    fixture.close_out(job)
+    first = fixture.releases.publish(fixture.dataset_id, "v1")
+    bytes_before = fixture.workspace.blob_store.get(first.manifest_hash).read()
+    plugin = exporters()[format_name]
+    before = tmp_path / "before"
+    fixture.releases.export(first.id, plugin, before, allow_lossy=True)
+    snapshot = _tree_bytes(before)
+    assert COUNTERS[format_name](before)[label_class] == 1
+
+    correction = fixture.batches.create_correction(fixture.batch_id, "fix", [asset_id])
+    fix_job = fixture.working(correction.id)
+    fixture.annotations.delete(fix_job.id, [target.id])
+    assert fixture.annotations.for_asset(fix_job.id, asset_id) == [kept]
+    fixture.close_out(fix_job, correction.id)
+    second = fixture.releases.publish(fixture.dataset_id, "v2")
+    fixture.close()
+
+    reopened = WorkspaceService.open(fixture.root)
+    annotations = AnnotationService(reopened)
+    releases = ReleaseService(reopened)
+    assert annotations.for_asset(fix_job.id, asset_id) == [kept]
+    with pytest.raises(AnnotationNotFound):
+        annotations.get(target.id)
+    held = [one for asset in releases.manifest(second.id).assets for one in asset.annotations]
+    assert [one.id for one in held] == [kept.id]
+    after = tmp_path / "after"
+    releases.export(second.id, plugin, after, allow_lossy=True)
+    assert COUNTERS[format_name](after)[label_class] == 0
+
+    assert reopened.blob_store.get(first.manifest_hash).read() == bytes_before
+    assert canonical_bytes(releases.manifest(first.id)) == bytes_before
+    assert target.id in {
+        one.id for asset in releases.manifest(first.id).assets for one in asset.annotations
+    }
+    assert releases.verify(first.id).ok
+    again = tmp_path / "again"
+    releases.export(first.id, plugin, again, allow_lossy=True)
+    assert _tree_bytes(again) == snapshot
+    reopened.close()
+
+
+# --- every 2D geometry on one asset, through every exporter ---
+
+#: Formats that write a label only where a track observes it; nothing in the mixed asset is tracked.
+_TRACK_ONLY = frozenset({"cvat-video", "mot"})
+#: Formats that write scans only, so an image asset reaches none of them.
+_SCAN_ONLY = frozenset({"kitti"})
+#: Formats that refuse the mixed release outright, before writing, and the documented reason.
+_REFUSING = {
+    "tusimple": "not sorted by ascending Y",
+    "ultralytics": "pose export writes keypoints labels only",
+}
+_SHIPPED = sorted(
+    name
+    for name, plugin in exporters().items()
+    if type(plugin).__module__.startswith("visionset.formats.")
+)
+_GEOMETRY_OF_CLASS = {name: GeometryType(document["type"]) for name, document in SHAPES.items()}
+
+
+def _released_mixed(fixture: Fixture) -> UUID:
+    job = fixture.working()
+    _mixed(fixture, job, fixture.assets[0])
+    fixture.close_out(job)
+    return fixture.releases.publish(fixture.dataset_id, "v1").id
+
+
+def _documented_status(format_name: str, label_class: str) -> ClassExportStatus:
+    plugin = exporters()[format_name]
+    geometry = _GEOMETRY_OF_CLASS[label_class]
+    if format_name in _TRACK_ONLY | _SCAN_ONLY:
+        return ClassExportStatus.DROPPED
+    if geometry in plugin.supported_geometries:
+        return ClassExportStatus.SUPPORTED
+    if geometry in plugin.degraded_geometries:
+        return ClassExportStatus.DEGRADED
+    return ClassExportStatus.DROPPED
+
+
+def _written(format_name: str, dest: Path) -> dict[str, int]:
+    if format_name in LANE_COUNTERS:
+        return {"centerline": LANE_COUNTERS[format_name](dest)}
+    if format_name in _SCAN_ONLY:
+        return {}
+    return dict(COUNTERS[format_name](dest))
+
+
+def test_every_shipped_exporter_is_classified_for_the_mixed_asset() -> None:
+    assert set(_SHIPPED) == (set(COUNTERS) | set(LANE_COUNTERS) | _SCAN_ONLY)
+    assert set(_REFUSING) <= set(_SHIPPED)
+
+
+@pytest.mark.parametrize("format_name", _SHIPPED)
+def test_a_mixed_asset_is_refused_by_every_exporter_without_lossy_consent(
+    tmp_path: Path, format_name: str
+) -> None:
+    fixture = Fixture(tmp_path, images=1)
+    release_id = _released_mixed(fixture)
+    dest = tmp_path / "out"
+
+    with pytest.raises(LossyExportNotConsented):
+        fixture.releases.export(release_id, exporters()[format_name], dest)
+
+    assert not dest.exists()
+    fixture.close()
+
+
+@pytest.mark.parametrize("format_name", sorted(set(_SHIPPED) - set(_REFUSING)))
+def test_a_mixed_asset_exports_what_each_format_declares_and_drops_the_rest(
+    tmp_path: Path, format_name: str
+) -> None:
+    fixture = Fixture(tmp_path, images=1)
+    release_id = _released_mixed(fixture)
+    dest = tmp_path / "out"
+
+    report = fixture.releases.export(
+        release_id, exporters()[format_name], dest, allow_lossy=True
+    ).compatibility
+    written = _written(format_name, dest)
+    fixture.close()
+
+    statuses = {one.label_class: one.status for one in report.classes}
+    assert statuses == {name: _documented_status(format_name, name) for name in SHAPES}
+    expected = 0 if format_name in _SCAN_ONLY else 1
+    assert {one.label_class: one.annotations for one in report.classes} == dict.fromkeys(
+        SHAPES, expected
+    )
+    for one in report.classes:
+        if one.status is ClassExportStatus.DROPPED:
+            assert written.get(one.label_class, 0) == 0, one.label_class
+        else:
+            assert written.get(one.label_class, 0) == 1, one.label_class
+    assert report.excluded_annotations == sum(
+        status is ClassExportStatus.DROPPED for status in statuses.values()
+    )
+    assert not report.compatible
+
+
+@pytest.mark.parametrize("format_name", sorted(_REFUSING))
+def test_a_mixed_asset_is_refused_by_a_format_with_no_layout_for_it(
+    tmp_path: Path, format_name: str
+) -> None:
+    fixture = Fixture(tmp_path, images=1)
+    release_id = _released_mixed(fixture)
+    dest = tmp_path / "out"
+
+    with pytest.raises(ExportSourceUnreadable) as refused:
+        fixture.releases.export(release_id, exporters()[format_name], dest, allow_lossy=True)
+    fixture.close()
+
+    assert _REFUSING[format_name] in str(refused.value)
+    assert [path for path in dest.rglob("*") if path.is_file() and path.suffix != ".png"] == []
+
+
+def test_a_mixed_asset_exports_to_ultralytics_through_a_target_without_pose(
+    tmp_path: Path,
+) -> None:
+    fixture = Fixture(tmp_path, images=1)
+    release_id = _released_mixed(fixture)
+    plugin, target = resolve_target(exporters(), "yolov5")
+    dest = tmp_path / "out"
+
+    report = fixture.releases.export(
+        release_id, plugin, dest, allow_lossy=True, target=target
+    ).compatibility
+    written = COUNTERS["ultralytics"](dest)
+    fixture.close()
+
+    kept = {
+        one.label_class for one in report.classes if one.status is not ClassExportStatus.DROPPED
+    }
+    assert kept == {"sign", "lane"}
+    assert dict(written) == {"sign": 1, "lane": 1}
 
 
 # --- schema versions: the pin is what an annotation was judged against ---
