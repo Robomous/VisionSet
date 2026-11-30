@@ -475,6 +475,43 @@ class BuildTest(unittest.TestCase):
             ],
         )
 
+    def test_the_install_policy_is_one_pinned_requirement_and_no_source_flags(self) -> None:
+        self.m.env["PIP_INDEX_URL"] = INDEX
+        self.m.env["PIP_EXTRA_INDEX_URL"] = "https://mirror.example/simple"
+        self.m.bootstrap()
+        (argv,) = self.m.run.install_calls()
+        options = [part for part in argv[argv.index("install") + 1 :] if part.startswith("-")]
+        self.assertEqual(
+            options,
+            ["--no-input", "--disable-pip-version-check", "--progress-bar", "--no-user"],
+        )
+        self.assertEqual(argv[1], "-I")
+        positional = argv[argv.index("install") + 1 :]
+        self.assertEqual(
+            [part for part in positional if part not in options and part != "off"],
+            ["visionset==0.0.1b5"],
+        )
+        for part in argv:
+            self.assertFalse(part.startswith(("-r", "-c", "-e", "--index", "--extra-index")), part)
+            self.assertNotIn("find-links", part)
+            self.assertNotIn("require-hashes", part)
+        self.assertEqual(self.m.run.envs[-1]["PIP_INDEX_URL"], INDEX)
+
+    def test_the_pip_allow_list_names_no_variable_that_adds_or_moves_packages(self) -> None:
+        for name in (
+            "PIP_REQUIREMENT",
+            "PIP_CONSTRAINT",
+            "PIP_EDITABLE",
+            "PIP_TARGET",
+            "PIP_PREFIX",
+            "PIP_ROOT",
+            "PIP_USER",
+            "PIP_NO_DEPS",
+            "PIP_PRE",
+            "PIP_UPGRADE",
+        ):
+            self.assertNotIn(name, PIP_ENV_KEEP)
+
     def test_only_allow_listed_pip_variables_reach_any_process(self) -> None:
         dropped = [
             "PIP_REQUIREMENT",

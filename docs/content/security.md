@@ -102,7 +102,11 @@ MCP is therefore as trusted as the user who launched the server. Its tools take 
 - **Residual.** Non-destructive tools can still read any path the user can. Run an untrusted
   agent in a sandbox or a separate OS account. The fix covers the server child only: the parent
   `visionset` process runs with the caller's environment, so a relative `PYTHONPATH` entry still
-  lets a `visionset/` package in the working directory shadow the installed one there.
+  lets a `visionset/` package in the working directory shadow the installed one there. The child
+  runs `python -P`, not `-I` ([#1334](https://github.com/Robomous/VisionSet/issues/1334), decided):
+  absolute `PYTHONPATH` entries and the user site-packages still apply, because `-I` would stop a
+  `pip install --user` install, which the plugin launcher accepts, from starting its own server,
+  and the user site is not writable by a hostile project.
 
 ### Agent plugin launcher
 
@@ -113,9 +117,19 @@ The bundle under `agent-plugins/` builds a private virtual environment and insta
 - **Controls.** The version is pinned; only allow-listed `PIP_*` variables are honored and a
   `pip.conf` that redirects the install target fails setup; `VISIONSET_PLUGIN_NO_BOOTSTRAP`
   refuses to create a runtime (`agent-plugins/README.md`).
-- **Residual.** The `visionset` version is pinned, but its dependencies resolve from the index without hashes (see the table below). Conformance and security
-  checks for plugins are tracked in
-  [#1266](https://github.com/Robomous/VisionSet/issues/1266), which is open.
+- **Decision ([#1334](https://github.com/Robomous/VisionSet/issues/1334)).** The install uses
+  no forced index and no `--require-hashes`. The requirement is the exact pin
+  `visionset==<version>` from the bundle metadata. The bootstrap deliberately honours the user's
+  `PIP_INDEX_URL`, `PIP_EXTRA_INDEX_URL`, proxy and `pip.conf` (corporate mirrors, air-gapped
+  `PIP_FIND_LINKS`), which forcing PyPI would break. `--require-hashes` needs every transitive
+  dependency hashed, which needs a hashed lock of the dependency closure
+  ([#1266](https://github.com/Robomous/VisionSet/issues/1266)), and the `visionset` wheel hash is
+  not known when the bundle is built. `agent-plugins/tests/test_bootstrap.py` pins the argv
+  policy: `-I`, `--no-user`, `--no-input`, one `visionset==<version>` requirement, and no index,
+  find-links, requirements-file or hash flag added by the bootstrap itself.
+- **Residual.** The `visionset` version is pinned, but its dependencies resolve from the index
+  without hashes (see the table below); a compromised index or mirror can serve other bytes for
+  the pinned version. Tracked in #1266, which is open.
 
 ### HTTP inference endpoint (optional)
 
@@ -349,7 +363,7 @@ with an owner; S3 findings are tracked.
 | --- | --- | --- |
 | An authenticated caller can aim an inference connection at loopback, a private range or any DNS name, including any `https` host on the internet, and name any process variable outside the reserved list as its credential, so that variable's value is sent there. Unspecified, link-local and the listed metadata addresses are refused, and a credential goes over plain `http` only to loopback, unless `VISIONSET_INFERENCE_ALLOWED_HOSTS` says otherwise; `VISIONSET_INFERENCE_CREDENTIAL_ENVS` closes the variable half. The resolved address is checked before the request resolves again, so DNS rebinding between the two is narrowed, not closed | S2 | maintainers, operator, [#1331](https://github.com/Robomous/VisionSet/issues/1331) |
 | `POST /video-imports/{id}/frames` has no byte cap on its body, chunked or declared: Starlette spools the whole request before each frame's size is checked, so only a reverse proxy bounds it | S3 | maintainers, reverse proxy, [#1320](https://github.com/Robomous/VisionSet/issues/1320) |
-| The plugin launcher's `pip install` pins `visionset` only: dependencies are unpinned and no hashes are required | S3 | maintainers, [#1334](https://github.com/Robomous/VisionSet/issues/1334), with [#1266](https://github.com/Robomous/VisionSet/issues/1266) |
+| The plugin launcher's `pip install` pins `visionset` only: its dependency closure is unpinned and unhashed, by decision ([#1334](https://github.com/Robomous/VisionSet/issues/1334)); a hashed lock is the remaining work | S3 | maintainers, [#1266](https://github.com/Robomous/VisionSet/issues/1266) |
 | The recorded model digest is taken, at download time, from the hub that serves the file | S3 | maintainers, [#1320](https://github.com/Robomous/VisionSet/issues/1320) |
 | Twelve licence exceptions and four reviewed secret-scan false positives are carried in `security/exceptions.toml`, each with an expiry: the NVIDIA CUDA libraries the optional `local-inference` extra pulls in on Linux are proprietary, `fsspec` declares no licence and nine packages declare only the generic "BSD License" classifier | S3 | maintainers, [#1333](https://github.com/Robomous/VisionSet/issues/1333) |
 | Time-of-check to time-of-use gaps remain: a format reader resolves a path and checks it against the source, and the reader or the import later opens it by name, so a link swapped in between by a local writer to the source directory is not caught. Closing it needs descriptor-based opens through every reader, the importer contract and the media copy, plus a per-platform check of what the descriptor names, so it is not done | S3 | maintainers, [#1320](https://github.com/Robomous/VisionSet/issues/1320) |

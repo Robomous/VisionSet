@@ -195,6 +195,14 @@ nothing was being distributed. This is the first version that is.
   `FileExistsError`; it now raises `BACKUP_DESTINATION_REFUSED`, and the workspace stays unmigrated. A backup or
   restore whose destination has a file where a parent directory belongs is refused the same way.
 
+### Security
+
+- **The plugin bootstrap's install policy and the `visionset mcp` child's isolation are decided (#1334).**
+  The bootstrap keeps installing the exact `visionset==<version>` pin without a forced index or
+  `--require-hashes`, so a user's mirror, proxy and `pip.conf` keep working; a test pins that argv. The unhashed
+  dependency closure stays a documented limit, tracked in #1266. The child keeps `python -P` rather than `-I`,
+  which would break `pip install --user` installs.
+
 ## [0.0.1b5] — 2026-11-29
 
 ### Security
