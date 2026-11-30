@@ -182,7 +182,8 @@ Datasets and media arrive from outside the trust boundary through ingest, import
   source (`contained`, `src/visionset/formats/_reading.py`; a link that stays inside the source
   keeps working). Directory ingest skips, unread, a symbolic link whose target is outside the
   directory, so a folder of such links ingests nothing
-  (`src/visionset/kernel/services/ingest_service.py`).
+  (`src/visionset/kernel/services/ingest_service.py`). The check comes before the open, so it
+  assumes nobody rewrites the source while it is read (see the known limits).
 - **Caps.**
 
 | Limit | Value | Where |
@@ -282,7 +283,8 @@ with an owner; S3 findings are tracked.
 | The plugin launcher's `pip install` pins `visionset` only: dependencies are unpinned and no hashes are required | S3 | maintainers, [#1334](https://github.com/Robomous/VisionSet/issues/1334), with [#1266](https://github.com/Robomous/VisionSet/issues/1266) |
 | The recorded model digest is taken, at download time, from the hub that serves the file | S3 | maintainers, [#1320](https://github.com/Robomous/VisionSet/issues/1320) |
 | No CI vulnerability, license or secret scanning | S3 | maintainers, [#1333](https://github.com/Robomous/VisionSet/issues/1333) |
-| Time-of-check to time-of-use gaps remain: a path is resolved and then opened, so a link swapped in between by a local writer is not caught | S3 | maintainers, [#1335](https://github.com/Robomous/VisionSet/issues/1335) |
+| Time-of-check to time-of-use gaps remain: a format reader resolves a path and checks it against the source, and the reader or the import later opens it by name, so a link swapped in between by a local writer to the source directory is not caught. Closing it needs descriptor-based opens through every reader, the importer contract and the media copy, plus a per-platform check of what the descriptor names, so it is not done | S3 | maintainers, [#1320](https://github.com/Robomous/VisionSet/issues/1320) |
+| A source directory that changes during an import or ingest is read as it is at each moment: a file added, removed or replaced mid-run is seen or missed, and nothing takes a snapshot first. Each file is still checked against the source when it is reached | S3 | maintainers, [#1320](https://github.com/Robomous/VisionSet/issues/1320) |
 | Staged uploads under `uploads/<digest>/` are never deleted, by the decision in [workspaces.md](workspaces.md); only the `.staging-` and `.parts-` directories a killed request leaves are removed, at the next server start once 24 hours old | S3 | maintainers, [#1320](https://github.com/Robomous/VisionSet/issues/1320) |
 | `VISIONSET_UI_SESSION=always` and non-loopback binds rely on the operator's front door | S3 | operator |
 
@@ -291,6 +293,7 @@ with an owner; S3 findings are tracked.
 ```bash
 uv run pytest tests/security -q
 uv run pytest tests/formats/test_reading_contained.py tests/kernel/test_ingest_service.py tests/cli/test_server.py tests/tracking/test_tracking_settings.py -q
+uv run pytest tests/inference/test_integrity.py tests/formats/test_open_images.py tests/server/test_uploads.py -q
 uv run pytest tests/packaging/test_wheel.py -q   # needs a built wheel, see CONTRIBUTING.md
 uv run pytest tests/architecture -q
 ```

@@ -93,6 +93,9 @@ nothing was being distributed. This is the first version that is.
   starts, beside the blob and export temporaries, once nothing inside has changed for 24 hours. Staged sets under
   `uploads/<digest>/` are still never deleted, as [workspaces.md](docs/content/workspaces.md) decides; that stays in
   the security page's known limits. Part of #1335.
+- **The security page states the two path-race limits the audit left open.** A link swapped into a source
+  directory between the containment check and the open, and a source that changes while it is read, are listed in
+  the known limits with an owner, with why descriptor-based opens are not done. Part of #1335.
 - **An oversized upload is refused with 413 `UPLOAD_TOO_LARGE`, chunked or not.** A body sent without a
   `Content-Length` was spooled in full before any cap applied, so only a reverse proxy bounded it. The two
   source-upload routes now count the body as it arrives and refuse it once it passes 16 GiB, leaving nothing under
