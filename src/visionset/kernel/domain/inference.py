@@ -28,6 +28,7 @@ saying which workspace that is.
 
 from __future__ import annotations
 
+import ipaddress
 import re
 import unicodedata
 from collections.abc import Mapping
@@ -267,6 +268,220 @@ def endpoint_url_problem(url: str) -> str | None:
         return "an endpoint URL's port must be a number"
     if not parts.hostname:
         return "an endpoint URL needs a host"
+    return None
+
+
+ALLOWED_HOSTS_ENV_VAR: Final = "VISIONSET_INFERENCE_ALLOWED_HOSTS"
+CREDENTIAL_ENVS_ENV_VAR: Final = "VISIONSET_INFERENCE_CREDENTIAL_ENVS"
+
+#: Process variables that are never a credential and are worth not sending:
+#: they name the user, the machine's layout, or a live agent socket.
+NON_CREDENTIAL_ENV_NAMES: Final = frozenset(
+    {
+        "PATH",
+        "HOME",
+        "USER",
+        "USERNAME",
+        "LOGNAME",
+        "SHELL",
+        "PWD",
+        "OLDPWD",
+        "LANG",
+        "LANGUAGE",
+        "LC_ALL",
+        "TERM",
+        "TMPDIR",
+        "TMP",
+        "TEMP",
+        "HOSTNAME",
+        "DISPLAY",
+        "SSH_AUTH_SOCK",
+        "SSH_AGENT_PID",
+        "XDG_RUNTIME_DIR",
+        "LD_PRELOAD",
+        "LD_LIBRARY_PATH",
+        "PYTHONPATH",
+        "VIRTUAL_ENV",
+    }
+)
+
+_IPv4 = ipaddress.IPv4Address
+_IPv6 = ipaddress.IPv6Address
+_THIS_NETWORK: Final = ipaddress.IPv4Network("0.0.0.0/8")
+_HOST_LABEL: Final = re.compile(r"(?!-)[a-z0-9_-]{1,63}(?<!-)")
+_HEX_PART: Final = re.compile(r"0[xX][0-9a-fA-F]*")
+_OCTAL_PART: Final = re.compile(r"0[0-7]+")
+_DECIMAL_PART: Final = re.compile(r"0|[1-9][0-9]*")
+
+
+def _inet_aton_part(part: str) -> int | None:
+    if _HEX_PART.fullmatch(part):
+        return int(part[2:] or "0", 16)
+    if _OCTAL_PART.fullmatch(part):
+        return int(part, 8)
+    if _DECIMAL_PART.fullmatch(part):
+        return int(part, 10)
+    return None
+
+
+def _inet_aton(host: str) -> _IPv4 | None:
+    """``host`` read the way the C resolver reads a numeric IPv4 spelling.
+
+    ``2852039166``, ``0xA9FEA9FE``, ``0251.0376.0251.0376`` and ``169.254.43518``
+    are all ``169.254.169.254`` to ``getaddrinfo``, and ``ipaddress`` accepts
+    none of them, so the classifier has to.
+    """
+    parts = host.split(".")
+    if not 1 <= len(parts) <= 4:
+        return None
+    values = [_inet_aton_part(part) for part in parts]
+    if any(value is None for value in values):
+        return None
+    numbers = [value for value in values if value is not None]
+    *head, last = numbers
+    if any(value > 0xFF for value in head) or last >= 1 << (8 * (5 - len(numbers))):
+        return None
+    total = 0
+    for value in head:
+        total = (total << 8) | value
+    return _IPv4((total << (8 * (5 - len(numbers)))) | last)
+
+
+def _address_of(host: str) -> _IPv4 | _IPv6 | None:
+    """The address ``host`` spells, folded to IPv4 where IPv6 merely wraps one."""
+    host = host.strip("[]").split("%", 1)[0]
+    try:
+        address: _IPv4 | _IPv6 = ipaddress.ip_address(host)
+    except ValueError:
+        parsed = _inet_aton(host.rstrip("."))
+        if parsed is None:
+            return None
+        address = parsed
+    if isinstance(address, _IPv6):
+        if address.ipv4_mapped is not None:
+            return address.ipv4_mapped
+        if int(address) >> 32 == 0 and int(address) > 1:
+            return _IPv4(int(address) & 0xFFFFFFFF)
+    return address
+
+
+def _normalized_host(host: str) -> str:
+    address = _address_of(host)
+    return str(address) if address is not None else host.strip("[]").rstrip(".").casefold()
+
+
+def address_problem(address: str) -> str | None:
+    """Why an endpoint may not reach ``address``, or ``None``.
+
+    Unspecified addresses (which Linux connects to this machine) and link-local
+    ones (where a cloud's metadata service answers) are never an endpoint.
+    A name that is not an address is not this function's to judge.
+    """
+    parsed = _address_of(address)
+    if parsed is None:
+        return None
+    if parsed.is_unspecified or (isinstance(parsed, _IPv4) and parsed in _THIS_NETWORK):
+        return "an endpoint cannot be an unspecified address"
+    if parsed.is_link_local:
+        return "an endpoint cannot be a link-local address, where a cloud metadata service answers"
+    return None
+
+
+def _is_loopback_host(host: str) -> bool:
+    if host.strip("[]").rstrip(".").casefold() == "localhost":
+        return True
+    address = _address_of(host)
+    return address is not None and address.is_loopback
+
+
+def parse_allowed_hosts(raw: str | None) -> frozenset[str]:
+    """The operator's allow-list, normalized for exact comparison.
+
+    Raises:
+        ValueError: an entry is not a bare hostname or IP literal. Naming the
+            variable and the entry, because a typo here would otherwise read as
+            the policy refusing a host the operator believes they allowed.
+    """
+    allowed: set[str] = set()
+    for entry in (raw or "").split(","):
+        entry = entry.strip()
+        if not entry:
+            continue
+        bracketed = entry.startswith("[") and entry.endswith("]")
+        literal = entry[1:-1] if bracketed else entry
+        address = None if any(c in literal for c in "%[]") else _address_of(literal.rstrip("."))
+        if address is not None:
+            allowed.add(str(address))
+            continue
+        name = literal.rstrip(".").casefold()
+        if not bracketed and name and all(_HOST_LABEL.fullmatch(part) for part in name.split(".")):
+            allowed.add(name)
+            continue
+        raise ValueError(
+            f"{ALLOWED_HOSTS_ENV_VAR} entry {entry!r} is not a hostname or IP address; "
+            "list bare hosts separated by commas, with no scheme, port, path or wildcard"
+        )
+    return frozenset(allowed)
+
+
+def endpoint_host_allowed(url: str, allowed_hosts: AbstractSet[str]) -> bool:
+    """Whether ``url``'s host is one the operator listed, in any spelling of it."""
+    return _normalized_host(urlsplit(url).hostname or "") in allowed_hosts
+
+
+def endpoint_host_problem(
+    url: str, *, carries_credential: bool, allowed_hosts: AbstractSet[str]
+) -> str | None:
+    """Why ``url``'s host may not be an endpoint under the host policy, or ``None``.
+
+    Loopback, private ranges and DNS names are allowed; unspecified and
+    link-local addresses are not, and a credential over plain ``http`` goes
+    only to loopback. A host the operator listed in ``allowed_hosts`` (see
+    :func:`parse_allowed_hosts`) is exempt from both. Assumes
+    :func:`endpoint_url_problem` already passed, and never quotes the URL.
+    """
+    parts = urlsplit(url)
+    host = parts.hostname or ""
+    if endpoint_host_allowed(url, allowed_hosts):
+        return None
+    problem = address_problem(host)
+    if problem is not None:
+        return f"{problem}; an operator can allow it in {ALLOWED_HOSTS_ENV_VAR}"
+    if carries_credential and parts.scheme == "http" and not _is_loopback_host(host):
+        return (
+            "a credential is sent to a host other than this machine only over https; "
+            f"use https, or an operator can allow the host in {ALLOWED_HOSTS_ENV_VAR}"
+        )
+    return None
+
+
+def parse_credential_envs(raw: str | None) -> frozenset[str] | None:
+    """The operator's list of variables a connection may name, or ``None`` for any.
+
+    Raises:
+        ValueError: an entry is not a variable name.
+    """
+    if raw is None or not raw.strip():
+        return None
+    names = [entry.strip() for entry in raw.split(",") if entry.strip()]
+    for name in names:
+        if not _ENV_NAME_PATTERN.fullmatch(name):
+            raise ValueError(
+                f"{CREDENTIAL_ENVS_ENV_VAR} entry {name!r} is not an environment variable name; "
+                "list names separated by commas"
+            )
+    return frozenset(names)
+
+
+def credential_env_problem(name: str, *, allowed: AbstractSet[str] | None) -> str | None:
+    """Why a connection may not read its credential from ``name``, or ``None``."""
+    if name.upper() in NON_CREDENTIAL_ENV_NAMES:
+        return (
+            f"credential_env {name} is a process variable, not a credential; "
+            "name a variable that holds only the endpoint's token"
+        )
+    if allowed is not None and name not in allowed:
+        return f"credential_env {name} is not among the names {CREDENTIAL_ENVS_ENV_VAR} allows"
     return None
 
 

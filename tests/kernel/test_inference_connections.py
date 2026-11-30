@@ -27,11 +27,14 @@ from visionset.kernel import (
 from visionset.kernel.adapters import _mappers as m
 from visionset.kernel.adapters import _tables as t
 from visionset.kernel.domain import (
+    ALLOWED_HOSTS_ENV_VAR,
     BATCH_JOB_KEY,
     CONNECTION_JOB_KEY,
     CPU,
+    CREDENTIAL_ENVS_ENV_VAR,
     CUDA,
     MPS,
+    NON_CREDENTIAL_ENV_NAMES,
     PRE_LABEL_CONFIDENCE_KEY,
     PRE_LABEL_GEOMETRIES_KEY,
     ConnectionAction,
@@ -42,6 +45,10 @@ from visionset.kernel.domain import (
     ModelOrigin,
     Precision,
     connection_actions,
+    credential_env_problem,
+    endpoint_host_problem,
+    parse_allowed_hosts,
+    parse_credential_envs,
     pre_label_job_payload,
     precisions_for,
 )
@@ -944,3 +951,222 @@ def test_a_name_stored_before_the_rules_does_not_block_another_edit(
     assert (edited.name, edited.device) == (name, "mps")
     with pytest.raises(InvalidName):
         connections.update(legacy.id, name=name + "\nmore")
+
+
+# --- the endpoint host policy and the credential variable (#1331) ---------------
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://127.0.0.1:8000/predict",
+        "http://localhost:8000/predict",
+        "http://[::1]:8000/predict",
+        "http://10.0.0.5/predict",
+        "http://172.16.0.9/predict",
+        "http://192.168.1.20/predict",
+        "http://[fd00::5]/predict",
+        "https://models.example.com/predict",
+    ],
+)
+def test_loopback_private_ranges_and_names_are_endpoints_by_default(url: str) -> None:
+    assert endpoint_host_problem(url, carries_credential=False, allowed_hosts=frozenset()) is None
+
+
+@pytest.mark.parametrize(
+    ("url", "said"),
+    [
+        ("http://169.254.169.254/latest/meta-data", "link-local"),
+        ("http://[fe80::1]/predict", "link-local"),
+        ("http://[fe80::1%25eth0]/predict", "link-local"),
+        ("http://[::ffff:169.254.169.254]/predict", "link-local"),
+        ("http://[::ffff:a9fe:a9fe]/predict", "link-local"),
+        ("http://2852039166/predict", "link-local"),
+        ("http://0xA9FEA9FE/predict", "link-local"),
+        ("http://0251.0376.0251.0376/predict", "link-local"),
+        ("http://169.254.43518/predict", "link-local"),
+        ("http://169.254.169.254./predict", "link-local"),
+        ("http://0.0.0.0:8000/predict", "unspecified"),
+        ("http://0/predict", "unspecified"),
+        ("http://[::]:8000/predict", "unspecified"),
+        ("http://[::ffff:0.0.0.0]/predict", "unspecified"),
+    ],
+)
+def test_unspecified_and_link_local_hosts_are_refused_in_every_spelling(
+    url: str, said: str
+) -> None:
+    problem = endpoint_host_problem(url, carries_credential=False, allowed_hosts=frozenset())
+    assert problem is not None and said in problem
+    assert ALLOWED_HOSTS_ENV_VAR in problem
+
+
+@pytest.mark.parametrize(
+    ("url", "refused"),
+    [
+        ("http://192.168.1.20/predict", True),
+        ("http://models.example.com/predict", True),
+        ("http://127.0.0.1:8000/predict", False),
+        ("http://localhost:8000/predict", False),
+        ("http://[::1]/predict", False),
+        ("https://192.168.1.20/predict", False),
+        ("https://models.example.com/predict", False),
+    ],
+)
+def test_a_credential_goes_over_plain_http_only_to_loopback(url: str, refused: bool) -> None:
+    problem = endpoint_host_problem(url, carries_credential=True, allowed_hosts=frozenset())
+    assert (problem is not None) is refused
+    if refused:
+        assert "https" in (problem or "")
+
+
+def test_an_allowed_host_is_exempt_in_any_spelling_and_only_that_host() -> None:
+    allowed = parse_allowed_hosts(" 169.254.169.254 , Models.Example.COM, [fe80::1] ,")
+    assert allowed == {"169.254.169.254", "models.example.com", "fe80::1"}
+    for url in (
+        "http://169.254.169.254/x",
+        "http://2852039166/x",
+        "http://[::ffff:169.254.169.254]/x",
+        "http://models.example.com/x",
+        "http://[fe80::1]/x",
+    ):
+        assert endpoint_host_problem(url, carries_credential=True, allowed_hosts=allowed) is None
+    assert endpoint_host_problem(
+        "http://169.254.170.2/x", carries_credential=False, allowed_hosts=allowed
+    )
+    assert endpoint_host_problem(
+        "http://other.example.com/x", carries_credential=True, allowed_hosts=allowed
+    )
+
+
+@pytest.mark.parametrize(
+    "entry", ["*.example.com", "example.com:8080", "http://example.com", "a/b", "[example]", "a b"]
+)
+def test_a_malformed_allow_list_entry_fails_loudly(entry: str) -> None:
+    with pytest.raises(ValueError, match=ALLOWED_HOSTS_ENV_VAR) as refused:
+        parse_allowed_hosts(f"ok.example.com,{entry}")
+    assert repr(entry) in str(refused.value)
+
+
+def test_an_unset_or_blank_allow_list_allows_nothing_extra() -> None:
+    assert parse_allowed_hosts(None) == frozenset()
+    assert parse_allowed_hosts("  ") == frozenset()
+
+
+@pytest.mark.parametrize("name", ["PATH", "HOME", "SSH_AUTH_SOCK", "path", "LD_PRELOAD"])
+def test_a_process_variable_is_never_a_credential(name: str) -> None:
+    assert name.upper() in NON_CREDENTIAL_ENV_NAMES
+    problem = credential_env_problem(name, allowed=None)
+    assert problem is not None and "not a credential" in problem
+
+
+def test_the_operator_list_is_the_only_names_accepted_when_set() -> None:
+    allowed = parse_credential_envs("ACME_TOKEN, OTHER_TOKEN")
+    assert allowed == {"ACME_TOKEN", "OTHER_TOKEN"}
+    assert credential_env_problem("ACME_TOKEN", allowed=allowed) is None
+    problem = credential_env_problem("STRAY_TOKEN", allowed=allowed)
+    assert problem is not None and CREDENTIAL_ENVS_ENV_VAR in problem
+    assert credential_env_problem("STRAY_TOKEN", allowed=None) is None
+    assert parse_credential_envs(None) is None
+    assert parse_credential_envs(" ") is None
+    with pytest.raises(ValueError, match=CREDENTIAL_ENVS_ENV_VAR):
+        parse_credential_envs("ACME_TOKEN,1BAD")
+
+
+def test_the_host_policy_is_applied_on_create_and_on_an_edit_that_moves_the_endpoint(
+    connections,  # noqa: ANN001
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv(ALLOWED_HOSTS_ENV_VAR, raising=False)
+    metadata = "http://169.254.169.254/latest/meta-data"
+    with pytest.raises(InferenceConnectionInvalid, match="link-local"):
+        connections.create("remote", **(HTTP | {"endpoint_url": metadata}))
+    assert connections.list() == []
+    made = connections.create("lan", **(HTTP | {"endpoint_url": "http://192.168.1.20/predict"}))
+    with pytest.raises(InferenceConnectionInvalid, match="link-local"):
+        connections.update(made.id, endpoint_url="http://[::ffff:169.254.169.254]/x")
+    assert connections.get(made.id).endpoint_url == "http://192.168.1.20/predict"
+
+    monkeypatch.setenv(ALLOWED_HOSTS_ENV_VAR, "169.254.169.254")
+    assert connections.update(made.id, endpoint_url=metadata).endpoint_url == metadata
+
+
+def test_a_credential_over_plain_http_is_refused_whichever_edit_brings_them_together(
+    connections,  # noqa: ANN001
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv(ALLOWED_HOSTS_ENV_VAR, raising=False)
+    lan = HTTP | {"endpoint_url": "http://192.168.1.20/predict"}
+    with pytest.raises(InferenceConnectionInvalid, match="https"):
+        connections.create("remote", **lan, credential_env="ACME_TOKEN")
+    made = connections.create("remote", **lan)
+    with pytest.raises(InferenceConnectionInvalid, match="https"):
+        connections.update(made.id, credential_env="ACME_TOKEN")
+    secured = connections.create("secured", **HTTP, credential_env="ACME_TOKEN")
+    with pytest.raises(InferenceConnectionInvalid, match="https"):
+        connections.update(secured.id, endpoint_url="http://192.168.1.20/predict")
+    looped = connections.create(
+        "looped",
+        **(HTTP | {"endpoint_url": "http://127.0.0.1:8000/p"}),
+        credential_env="ACME_TOKEN",
+    )
+    assert looped.credential_env == "ACME_TOKEN"
+
+    monkeypatch.setenv(ALLOWED_HOSTS_ENV_VAR, "192.168.1.20")
+    assert connections.update(made.id, credential_env="ACME_TOKEN").credential_env == "ACME_TOKEN"
+
+
+def test_a_malformed_allow_list_refuses_every_http_write(
+    connections,  # noqa: ANN001
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(ALLOWED_HOSTS_ENV_VAR, "*.example.com")
+    with pytest.raises(InferenceConnectionInvalid, match=ALLOWED_HOSTS_ENV_VAR):
+        connections.create("remote", **HTTP)
+    assert connections.create("here", **LOCAL).connection_type is ConnectionType.LOCAL
+
+
+def test_the_credential_variable_rules_are_applied_on_write(
+    connections,  # noqa: ANN001
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv(CREDENTIAL_ENVS_ENV_VAR, raising=False)
+    with pytest.raises(InferenceConnectionInvalid, match="not a credential"):
+        connections.create("remote", **HTTP, credential_env="HOME")
+    made = connections.create("remote", **HTTP)
+    with pytest.raises(InferenceConnectionInvalid, match="not a credential"):
+        connections.update(made.id, credential_env="PATH")
+
+    monkeypatch.setenv(CREDENTIAL_ENVS_ENV_VAR, "ACME_TOKEN")
+    with pytest.raises(InferenceConnectionInvalid, match=CREDENTIAL_ENVS_ENV_VAR):
+        connections.update(made.id, credential_env="STRAY_TOKEN")
+    assert connections.update(made.id, credential_env="ACME_TOKEN").credential_env == "ACME_TOKEN"
+    assert connections.update(made.id, credential_env="").credential_env is None
+
+    monkeypatch.setenv(CREDENTIAL_ENVS_ENV_VAR, "ACME_TOKEN,not valid")
+    with pytest.raises(InferenceConnectionInvalid, match=CREDENTIAL_ENVS_ENV_VAR):
+        connections.update(made.id, credential_env="ACME_TOKEN")
+
+
+def test_a_row_that_predates_the_policy_stays_editable_for_everything_else(
+    connections,  # noqa: ANN001
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(ALLOWED_HOSTS_ENV_VAR, "169.254.169.254")
+    made = connections.create(
+        "old", **(HTTP | {"endpoint_url": "http://169.254.169.254/x"}), credential_env="HOME_TOKEN"
+    )
+    monkeypatch.delenv(ALLOWED_HOSTS_ENV_VAR)
+    renamed = connections.update(made.id, name="renamed", endpoint_url="http://169.254.169.254/x")
+    assert renamed.name == "renamed"
+
+
+def test_a_refusal_never_echoes_the_url_or_the_credential(
+    connections,  # noqa: ANN001
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("ACME_TOKEN", "not-a-real-secret")
+    url = "http://192.168.1.20/predict?key=also-not-a-secret"
+    with pytest.raises(InferenceConnectionInvalid) as refused:
+        connections.create("remote", **(HTTP | {"endpoint_url": url}), credential_env="ACME_TOKEN")
+    assert "not-a-real-secret" not in str(refused.value)
+    assert "also-not-a-secret" not in str(refused.value)
