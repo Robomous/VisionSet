@@ -84,12 +84,17 @@ weights as needed. See [workspaces](workspaces.md) for the full layout and how V
 
 ## Upgrading
 
-Upgrade with `python -m pip install --pre --upgrade visionset`. The first time a newer VisionSet
-opens a workspace written by an older one, it backs the workspace up into
-`backups/pre-migration-v<old>-to-v<new>-<time>-<suffix>/` and then migrates it in place; the older
+Stop the server, then upgrade with `python -m pip install --pre --upgrade visionset`. The first
+time a newer VisionSet opens a workspace written by an older one, it checks on a temporary copy
+that the workspace can be upgraded, backs it up into
+`backups/pre-migration-v<old>-to-v<new>-<time>-<suffix>/`, and then migrates it in place; the older
 VisionSet can no longer open the migrated workspace, but it can open that backup once restored.
-To keep a copy on another disk as well, run `visionset workspace backup DEST` before upgrading.
-See [backup, verify and restore](workspaces.md#backup-verify-and-restore).
+Workspaces written by every published beta, 0.0.1b1 to 0.0.1b5, are tested to upgrade.
+
+To keep a copy on another disk as well, run `visionset workspace backup DEST` after installing the
+new version and before anything opens the workspace: `workspace backup` does not open or migrate
+it, and builds before this command existed do not have it. Rolling an upgrade back, and what to do
+when the new version refuses a workspace, are in [Recovering a workspace](recovery.md#upgrading).
 
 ## Next
 

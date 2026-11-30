@@ -169,7 +169,8 @@ a directory that already held something is never touched.
 | the database is not readable as SQLite | `WorkspaceCorrupt` |
 | `format_version` is `UNINITIALIZED` | `WorkspaceCorrupt` - "carries no VisionSet schema" |
 | stored version > `FORMAT_VERSION` | `WorkspaceFormatTooNew`, and no backup is taken |
-| stored version < `FORMAT_VERSION` | backed up into `backups/`, then migrated forward in place, restamped and opened |
+| stored version < `FORMAT_VERSION` | rehearsed on a copy, backed up into `backups/`, then migrated forward in place, restamped and opened |
+| the rehearsal refuses | what the migration would have raised, before any backup is written: `WorkspaceSchemaMismatch` (the schema is not the one the stamp names, including a 0.0.1b1 or 0.0.1b2 file whose tables differ from what those builds wrote), `WorkspaceCorrupt` (such a file fails its quick check or a foreign key), `WorkspaceBusy` (the copy waited out the busy timeout), or `WorkspaceDiskFull` / `WorkspaceNotWritable` naming the temporary directory |
 | that backup fails | its own error, saying the backup before the migration failed, and nothing is migrated: `WorkspaceDiskFull`, `WorkspaceNotWritable`, `WorkspaceBusy`, `WorkspaceCorrupt` (an unreadable database, or a symbolic link under `blobs/` or `exports/`), `BackupVerificationFailed` (the snapshot fails its quick check) or `BackupDestinationRefused` |
 | `workspace` rows ≠ 1 | `WorkspaceCorrupt` - "expected exactly one" |
 | `blobs/` missing | recreated; not an error |
@@ -187,8 +188,8 @@ A missing `blobs/` is repaired rather than rejected: zip archives and git both d
 directories, so its absence says nothing about the workspace's health.
 
 **Older workspaces are migrated, not refused** — that is what the migration list is for. It
-holds eight entries today: the baseline, and seven that have appended a column or a table since.
-A workspace stamped below `FORMAT_VERSION` is first backed up, then runs whatever is pending
+holds twenty-six entries today: the baseline, and twenty-five that have changed a column, a table
+or an index since. A workspace stamped below `FORMAT_VERSION` is first rehearsed and backed up, then runs whatever is pending
 and is restamped, in place and on the way in. See
 [persistence.md](persistence.md#migrations-and-format_version) for the list itself and for the
 rules a new entry has to satisfy. An in-place upgrade leaves a workspace the older build can no
@@ -198,6 +199,44 @@ backup is taken in `open` rather than by one surface, because the browser, REST,
 all open workspaces the same way - see
 [A workspace backup is a verified directory](architecture/decisions/a-workspace-backup-is-a-verified-directory.md).
 A fresh `init` and a workspace that is already current take no backup.
+
+### What `open` writes, and in what order
+
+Every write `open` makes to an older workspace comes after every check that could refuse it, and
+the migration itself is one transaction:
+
+```mermaid
+sequenceDiagram
+    participant C as caller (any surface)
+    participant O as WorkspaceService.open
+    participant T as temporary copy, outside the workspace
+    participant B as backups/
+    participant D as visionset.db
+
+    C->>O: open(path)
+    O->>O: layout checks, creating nothing
+    O->>D: read format_version (a read, no write)
+    alt stamped newer than this build
+        O-->>C: WorkspaceFormatTooNew, file unchanged
+    else stamped older than this build
+        O->>T: copy the database and its WAL under a read lock
+        T->>T: run the migration on the copy, then delete it
+        Note over O,T: a refusal here is raised and nothing in the workspace was written
+        O->>B: build a hidden staging directory: database snapshot, linked blobs and exports, manifest last
+        B->>B: rename it to pre-migration-v(old)-to-v(new)-(time)-(suffix)
+        Note over O,B: if the backup fails it is raised and the workspace stays at its old generation
+    end
+    O->>D: initialize: read the stamp again and refuse a newer one
+    O->>D: PRAGMA journal_mode = WAL, the first write to the file
+    O->>D: BEGIN, convert a 0.0.1b1 or 0.0.1b2 file, run pending migrations, check the conversion, stamp, COMMIT
+    O->>D: compare the schema with what this build declares, on its own connection
+    O->>D: read the one workspace row
+    O-->>C: an open WorkspaceService
+```
+
+A failure inside the migration transaction rolls the whole generation back, and the
+pre-migration backup is still there. What to do with each refusal is in
+[Recovering a workspace](recovery.md#when-open-refuses).
 
 ### `root` is authoritative, `root_dir` is advisory
 
@@ -394,9 +433,10 @@ enforcement, is still open.
 
 ### One server per workspace
 
-The supported model is **one server process per workspace**. Nothing enforces it - there is no
-lock file, lease or heartbeat, and adding one is an architectural decision, not an oversight - so
-the consequence of ignoring it is stated here. When a server starts, the job dispatcher settles
+The supported model is **one server process per workspace**. It is documented, not enforced, and
+that is a limitation of this release: there is no lock file, lease or heartbeat, and adding one is
+an architectural decision that has not been taken, not an oversight - so the consequence of
+ignoring it is stated here. When a server starts, the job dispatcher settles
 every background job still marked `running` as failed ("left running by a previous process"),
 because in the supported model such a row can only belong to a process that is gone. A second
 server started on the same workspace cannot tell a live job of the first from a dead one, so
@@ -414,7 +454,9 @@ dispatcher, so they never settle another process's jobs.
 
 A full disk is `WORKSPACE_DISK_FULL` and a refused write is `WORKSPACE_NOT_WRITABLE`; neither is
 corruption, and the recovery steps are in
-[persistence.md](persistence.md#when-a-write-fails-disk-full-and-permissions).
+[persistence.md](persistence.md#when-a-write-fails-disk-full-and-permissions). Every recovery
+procedure - backup, restore, rolling an upgrade back, interrupted work and the leftovers it leaves -
+is collected in [Recovering a workspace](recovery.md).
 
 ## Backup, verify and restore
 
@@ -458,8 +500,10 @@ A symbolic link anywhere under `blobs/` or `exports/` refuses the backup with `W
 rather than being silently skipped - replace it with the files it points at. A backup directory
 is not a workspace and cannot be backed up as one. The destination must
 not exist or must be an empty directory, and must not be inside the workspace. The backup is
-built in a hidden sibling of the destination and renamed into place last, so an interrupted
-backup never leaves something that looks complete. A full disk or a refused write at the
+built in a hidden sibling of the destination, `.<name>.tmp-<32 hex>`, and renamed into place
+last, so an interrupted backup never leaves something that looks complete. A backup that fails
+removes that sibling; one whose process is killed leaves it, and nothing sweeps it (see
+[Recovering a workspace](recovery.md#leftovers-nothing-removes)). A full disk or a refused write at the
 destination is `WORKSPACE_DISK_FULL` or `WORKSPACE_NOT_WRITABLE`, naming the destination; any
 other refusal of the destination is `BACKUP_DESTINATION_REFUSED`.
 
@@ -481,7 +525,8 @@ not one (`BACKUP_VERIFICATION_FAILED`).
 `WORKSPACE_FORMAT_TOO_NEW`. The destination must not exist or must be empty
 (`RESTORE_DESTINATION_REFUSED`): a restore never overwrites a workspace, including the one the
 backup came from - restore beside it, then swap the directories yourself. Each file is
-re-hashed as it is copied, and the result is renamed into place last. An older backup is
+re-hashed as it is copied, and the result is built in the same kind of hidden sibling and renamed
+into place last. An older backup is
 restored as it is, and migrates the first time it is opened, after its own pre-migration backup.
 
 **`backups/` is never pruned.** Like blobs and exports, nothing deletes a pre-migration backup:

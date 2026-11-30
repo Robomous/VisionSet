@@ -681,7 +681,7 @@ Eleven errors opt out and expose their real message, each because that message *
 | --- | --- |
 | `WORKSPACE_BUSY` | Names the contention; and the whole point is that a retry works. |
 | `WORKSPACE_FORMAT_TOO_NEW` | Says which of the two things happened - a later VisionSet wrote it, or one that numbered its generations differently - and only one of those has a fix. |
-| `WORKSPACE_SCHEMA_MISMATCH` | Names the table and column the workspace lacks. Opaque, this is a 500 with no cause on a route with no connection to it, and the answer is only in the server's log. |
+| `WORKSPACE_SCHEMA_MISMATCH` | Names what the schema lacks: the table and column a current-stamped workspace is missing, or the migration that found one missing in an older one. For a 0.0.1b1 or 0.0.1b2 workspace it lists the tables and columns those builds wrote that are missing and the ones that would not be carried, or what a conversion failed to carry intact. A refused upgrade also says the file was left unmigrated. Opaque, this is a 500 with no cause on a route with no connection to it, and the answer is only in the server's log. |
 | `WORKSPACE_DISK_FULL` | The disk holding the workspace is full, and the message is the remedy: free space, then repeat. A 500 rather than a 507 or a 503 - a new status would have to be documented on every route, and 503 is `WORKSPACE_BUSY`'s alone. It names what was being written and never a path. |
 | `WORKSPACE_NOT_WRITABLE` | The operating system refused a write (a permission error or a read-only file system). Names the part of the workspace that refused - database, blob store, exports or uploads - and never a path. |
 | `LOCAL_INFERENCE_UNAVAILABLE` | Carries the `pip install` for the optional runtime it is missing. |

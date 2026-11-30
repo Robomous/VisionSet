@@ -1553,8 +1553,10 @@ same paths with the same codes:
 
 Even with consent the directory is **not** emptied - deleting files under a path a caller named
 is not the kernel's to do - so `ExportResult`'s counts then describe the directory once the
-plugin has run rather than this run alone. The REST route clears its own path first, because it
-built the path itself.
+plugin has run rather than this run alone. The REST export job replaces its own path instead,
+building into a temp sibling and swapping it in, because it built the path itself. An export into
+a caller's directory is written in place, so one that was interrupted leaves a partial directory:
+delete it, or choose a fresh one, and export again.
 
 Every image blob the release names is then **hash-checked**, the check `verify` makes, and a
 missing, unreadable or altered one is `EXPORT_SOURCE_UNREADABLE` naming the asset - before `dest`
@@ -1726,7 +1728,9 @@ one. Each run builds into a `.tmp-` sibling, swaps the directory in and renames 
 last, so the zip a job names is always whole and a failed run leaves the previous export. Two
 concurrent runs of one release and format need no lock, but if they differ in target or recipe
 the directory and the zip may come from different runs, each whole. A kill between the
-directory's two renames leaves no directory at the final path, and `.tmp-` leftovers are not swept.
+directory's two renames leaves no directory at the final path; a server's start-up sweep renames
+the retired `.tmp-<format>-<token>.old` back when nothing took its place, and removes other `.tmp-` leftovers a day after their
+last change (see [persistence.md](persistence.md#temporary-files-a-killed-process-leaves-behind)).
 The archive is a sibling of that directory
 rather than a file inside it, so a re-export cannot sweep the previous one into the new one.
 

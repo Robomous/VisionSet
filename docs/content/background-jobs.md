@@ -152,6 +152,47 @@ ever wrote. The final numbers never depend on the throttle: they come off the
 outcome, precisely because the last item's write is the one most likely to be
 swallowed.
 
+## After a crash
+
+Nothing is repaired in place. A job that was running when its process died is settled `failed`,
+and recovery is a new job: queued automatically for an idempotent handler, launched again by a
+person otherwise.
+
+```mermaid
+flowchart TD
+    Start["visionset server starts"] --> Open["WorkspaceService.open<br/>an older workspace is rehearsed, backed up, then migrated"]
+    Open --> Temps["sweep stale temporaries<br/>blobs/.put-* and exports/*/.tmp-* untouched for 24 h<br/>a lone .tmp-*.old export directory is renamed back"]
+    Temps --> Orphans["sweep_orphans, before the first claim<br/>one transaction over every row still running"]
+    Orphans --> Failed["row settled failed<br/>the server stopped while this job was running"]
+    Failed --> Idem{"idempotent?"}
+    Idem -->|"export, weights, integrity,<br/>thumbnails, pre-label"| Requeue["a new queued row,<br/>same type and payload"]
+    Idem -->|"ingest.resume"| Stuck["no new row; the ingest run stays running<br/>remedy: ingest the source again"]
+    Requeue --> Claim["the dispatcher claims and runs it"]
+    Claim --> Export["an export builds under .tmp-, swaps its directory in<br/>and renames the zip into place last"]
+
+    Live["a worker dies while the server runs"] --> Broken["its job fails on its own row<br/>BackgroundJobFailed, no new row"]
+    Broken --> Pool["the pool is now broken: every later claim fails at once<br/>until the server is restarted"]
+```
+
+- **A server restart** is the upper path. The orphan sweep logs what it settled and publishes no
+  `BackgroundJobFailed`; the failed row is the record.
+- **A killed worker under a live server** fails its job through the pool's own error and
+  announces it, but it is not re-queued, even for an idempotent handler: only the start-up sweep
+  re-queues. The `ProcessPoolExecutor` cannot be used after one of its workers died, so every job
+  claimed afterwards fails with "the worker pool would not accept the job" until the server is
+  restarted; launch those again after the restart.
+- **An ingest left at `running`** is the one run nothing resumes - see above, and
+  [ingest.md](ingest.md#what-a-run-that-fails-partway-leaves) for what each interruption leaves.
+  An ingest that *failed* (its row reads `failed`, for example after a full disk) is resumable on
+  its own row: `POST /ingest-jobs/{id}/resume`, or **Resume** in the browser.
+
+**A failure carries a code when the kernel classified it.** A handler's exception settles the job
+`failed` with its message, and `error_code` is the code the surfaces would answer for that
+exception - `WORKSPACE_DISK_FULL` when the disk filled, `WORKSPACE_NOT_WRITABLE` when a write was
+refused, and so on. Neither leaves the workspace damaged: free space or restore write access,
+then launch the job again. A crash has no code, because no exception reached the dispatcher.
+[Recovering a workspace](recovery.md#interrupted-work) collects the remedies per operation.
+
 ## Handlers
 
 ```python
@@ -255,9 +296,14 @@ answered them.
   column now would mean every future caller choosing a number for no reason.
 - **No scheduled or recurring jobs.** A job exists because a request made one.
 - **No hard cancellation.** See above.
+- **One server per workspace, documented and not enforced.** No lease or lock stops a second
+  server, whose start-up sweep fails the first one's running jobs. See
+  [workspaces.md](workspaces.md#one-server-per-workspace).
+- **A killed worker breaks the pool until a restart.** See [After a crash](#after-a-crash).
 - **Events are process-local.** The API dispatcher publishes its own success and failure events.
 - **No artifact retention policy.** What a job leaves in `<workspace>/exports/`
-  stays there until somebody deletes it - no TTL, no size cap, no sweeper, and no
+  stays there until somebody deletes it - no TTL, no size cap, no sweeper of published
+  exports (the start-up sweep removes only a killed run's `.tmp-` entries), and no
   `DELETE` route. Deliberate: the disk is the user's, and it is the posture blobs
   and staged uploads already have. `docs/content/releases.md` and `docs/content/workspaces.md`
   argue it; a deployment that wants a policy owns one, over plain files.

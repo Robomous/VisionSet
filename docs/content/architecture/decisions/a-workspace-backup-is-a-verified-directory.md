@@ -4,7 +4,8 @@ Status: **accepted** (#1319). A workspace backup is a plain directory whose mani
 file with its size and SHA-256, and `WorkspaceService.open` takes one before it migrates an older
 workspace. Behaviour is documented in
 [workspaces](../../workspaces.md#backup-verify-and-restore) and
-[persistence](../../persistence.md#the-backup-before-a-migration).
+[persistence](../../persistence.md#the-backup-before-a-migration), and the procedures in
+[Recovering a workspace](../../recovery.md).
 
 This supersedes the earlier note in [workspaces](../../workspaces.md#open---the-decision-table)
 that backup-before-migrate belonged with the CLI. Every surface opens a workspace through the same
@@ -37,7 +38,9 @@ without one.
 - **`open` backs up before it migrates, and does not migrate without the backup.** The backup goes
   into `backups/pre-migration-v<old>-to-v<new>-<UTC time>-<suffix>/` with blobs and published
   exports hard-linked, and is never
-  deleted automatically.
+  deleted automatically. The migration is rehearsed on a copy outside the workspace first, so a
+  workspace this build cannot upgrade is refused before a backup is written, and a retried
+  refusal never fills `backups/`.
 
 ## What this forbids
 

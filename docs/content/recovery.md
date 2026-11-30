@@ -1,0 +1,229 @@
+# Recovering a workspace
+
+What to do when something has gone wrong with a workspace, or before something can: back it up,
+check it, restore it, upgrade it and roll the upgrade back, and recover from a full disk, a refused
+write, a damaged file or a process that was killed mid-operation. Each section says what VisionSet
+does on its own and what is left to you. How each mechanism works is on the pages linked from it;
+this page is the procedure.
+
+VisionSet is local-first: one workspace directory on one machine, served by one server process.
+Nothing here offers replication, failover or high availability.
+
+## Before you touch a damaged workspace
+
+1. **Stop everything that has it open** - the server, and any CLI or MCP process pointed at it.
+2. **Copy the whole directory aside** with `cp -a`, including `visionset.db-wal` and
+   `visionset.db-shm` if they exist. The write-ahead log holds committed data that is not in
+   `visionset.db` yet, so copying the database alone loses it.
+3. **Never delete `visionset.db-wal`**, and never delete anything under `blobs/`, which is the
+   data.
+
+There is no in-place repair. Recovery is restoring a backup into a fresh directory, never
+writing over a workspace - see
+[A workspace backup is a verified directory](architecture/decisions/a-workspace-backup-is-a-verified-directory.md).
+
+## Back up
+
+```bash
+visionset workspace backup /mnt/backups/road-signs-2026-11-30
+```
+
+MCP: `backup_workspace`. There is no REST route and no browser control: a backup reads and writes
+directories on the machine that holds the workspace.
+
+- Safe while a server is running. The database is copied as one consistent snapshot, write-ahead
+  log included.
+- The destination must not exist or must be empty, and must be outside the workspace. Put it on
+  another disk: that is what protects against losing this one.
+- The backup holds `visionset.db`, `blobs/`, `exports/` and `backup-manifest.json`. It leaves out
+  `uploads/`, `models/`, `.ui-session`, `backups/` and temporaries, none of which is workspace
+  content - a restored workspace fetches model weights again and has no staged uploads.
+- It does not open or migrate the workspace, so it works on a workspace this build would migrate.
+
+Details: [workspaces.md](workspaces.md#backup-verify-and-restore).
+
+## Verify
+
+```bash
+visionset workspace verify /mnt/backups/road-signs-2026-11-30   # a backup
+visionset workspace verify                                       # the current workspace
+```
+
+MCP: `verify_workspace`. A backup is re-hashed file by file against its manifest. A workspace has
+every blob re-hashed against its name, every blob the database names looked for, and the database
+run through `PRAGMA integrity_check`, on a read-only connection - nothing is migrated or written.
+
+The answer is a report - `missing`, `mismatched`, `unexpected`, `database` and `ok` - and the CLI
+**exits 1 when anything does not match**, so `verify ... && echo intact` works in a script. A
+closed workspace is read without a lock, so a server that starts writing during the check can make
+it report damage that is not there: run it again before acting on a finding.
+
+## Restore
+
+```bash
+visionset workspace verify /mnt/backups/road-signs-2026-11-30
+visionset workspace restore /mnt/backups/road-signs-2026-11-30 ~/datasets/road-signs-restored
+```
+
+MCP: `restore_workspace`. The backup is verified first and any finding refuses the restore with
+`BACKUP_VERIFICATION_FAILED`, before anything is written. The destination must not exist or must be
+empty (`RESTORE_DESTINATION_REFUSED`), so a restore can never overwrite a workspace: restore beside
+it, stop the server, then swap the two directories yourself. A backup taken by a later VisionSet
+is `WORKSPACE_FORMAT_TOO_NEW`. A backup from an older one is restored as it is and migrates, after
+its own pre-migration backup, the first time it is opened.
+
+## Upgrading
+
+Stop the server and install the new version. The first time it opens a workspace written by an
+older one, it:
+
+1. **rehearses the migration** on a copy of the database in the system's temporary directory, so a
+   workspace it cannot upgrade is refused before anything is written to it;
+2. **backs the workspace up** into
+   `<workspace>/backups/pre-migration-v<old>-to-v<new>-<UTC time>-<suffix>/`, with blobs and
+   published exports hard-linked where the file system allows;
+3. **migrates it in place**, in one transaction.
+
+If the rehearsal or the backup fails, the workspace is left at its old generation, unchanged. The
+older VisionSet cannot open a migrated workspace. Pre-migration backups are never deleted
+automatically; delete one yourself once you no longer need to go back. Because its blobs are hard
+links, it shares the workspace's disk: for a copy elsewhere, run `visionset workspace backup` after
+installing the new version and before anything opens the workspace.
+
+Workspaces written by every published beta are tested to upgrade. The stamp in a backup's name and
+manifest says which build wrote it:
+
+| Written by | `format_version` |
+| --- | --- |
+| 0.0.1b1, 0.0.1b2 | 12, of the numbering 0.0.1b3 replaced - converted when opened |
+| 0.0.1b3 | 18 |
+| 0.0.1b4 | 20 |
+| 0.0.1b5 | 26 |
+
+### Rolling an upgrade back
+
+The way back is the pre-migration backup. Work done after the upgrade is not in it.
+
+```bash
+# with the new version still installed: it has the restore command, and restoring does not migrate
+visionset workspace verify ~/datasets/road-signs/backups/pre-migration-v20-to-v26-20261130T091500Z-1a2b3c4d
+visionset workspace restore ~/datasets/road-signs/backups/pre-migration-v20-to-v26-20261130T091500Z-1a2b3c4d \
+    ~/datasets/road-signs-v20
+
+# then go back to the build that wrote format_version 20
+python -m pip install --pre "visionset==0.0.1b4"
+cd ~/datasets/road-signs-v20 && visionset server
+```
+
+Keep the migrated workspace until the restored one is confirmed to work. Opening the restored
+directory with the new version again migrates it again, after another backup.
+
+## When open refuses
+
+A refusal on open leaves the workspace's data as it was. The CLI prints the message as its
+one-line error and exits 1. Over REST, `WORKSPACE_BUSY`, `WORKSPACE_FORMAT_TOO_NEW`,
+`WORKSPACE_SCHEMA_MISMATCH`, `WORKSPACE_DISK_FULL` and `WORKSPACE_NOT_WRITABLE` publish their
+message; for the others the full message is in the server's log under the `incident_id` the response
+carries ([api.md](api.md#the-5xx-contract)).
+
+| Code | What it means | What to do |
+| --- | --- | --- |
+| `WORKSPACE_FORMAT_TOO_NEW` | A later VisionSet wrote it, or one that numbered its generations differently. The file is unchanged and no backup is taken. | Install the version that wrote it, or a later one. If the message says the numbering differs, no build will open it. |
+| `WORKSPACE_SCHEMA_MISMATCH` | The schema is not the one its stamp names: a migration found a table or column missing, a 0.0.1b1 or 0.0.1b2 workspace holds tables or columns those builds did not write (or lacks ones they did), or the conversion could not carry it intact. Refused during the rehearsal, before any backup. | Keep using the build that wrote it, or create a new workspace and import the data again. The message names the difference. |
+| `WORKSPACE_CORRUPT` | The database is not readable, carries no VisionSet schema, does not hold exactly one workspace row, fails its quick check or a foreign key (a 0.0.1b1 or 0.0.1b2 file), or `blobs/` or `exports/` holds a symbolic link the backup will not follow. | See [A damaged workspace](#a-damaged-workspace). For a symbolic link, replace it with the files it points at. |
+| `WORKSPACE_BUSY` | Another process held the database past the 5 s busy timeout while it was being copied for the rehearsal or the backup. | Stop the other process - a second server, a long CLI command - and open again. |
+| `WORKSPACE_DISK_FULL`, `WORKSPACE_NOT_WRITABLE` | The rehearsal's temporary directory, or `backups/`, has no room or refuses writes. The message names which. | See [A full disk](#a-full-disk) and [A refused write](#a-refused-write). |
+| `BACKUP_DESTINATION_REFUSED` | `backups/` is a file, or the backup's directory already exists. | Move the file named `backups` aside and open again. |
+| `BACKUP_VERIFICATION_FAILED` | The pre-migration snapshot fails SQLite's quick check, or a blob does not match its name. No backup was kept and nothing was migrated. | Treat the workspace as damaged: [A damaged workspace](#a-damaged-workspace). |
+| `NOT_A_WORKSPACE` | No `visionset.db`, or the directory is a backup. | Point at the workspace, or restore the backup first. |
+
+## A full disk
+
+`WORKSPACE_DISK_FULL`. Nothing is damaged: the write that hit it was rolled back or its
+half-written file removed. Free space on the disk the message names, then repeat the operation -
+for a job, launch it again; for a failed ingest, resume it. Do not free space by deleting from
+`blobs/`. `uploads/` and `exports/` are reproducible and safe to delete.
+
+The upgrade rehearsal needs three times the size of the database and its write-ahead log free in
+the system's temporary directory, not on the workspace's disk. When that is the disk that is full, free space there or
+point `TMPDIR` at a larger one for the open.
+
+A quota (`EDQUOT`) on the database file is reported by SQLite as a disk I/O error and arrives as
+`WORKSPACE_CORRUPT`. If a workspace on a quota-limited volume reports corruption, check the quota
+first. Details: [persistence.md](persistence.md#when-a-write-fails-disk-full-and-permissions).
+
+## A refused write
+
+`WORKSPACE_NOT_WRITABLE`: a permission error or a read-only file system. The message names the
+part that refused - database, blob store, exports, uploads, a backup or restore destination, or the
+temporary directory - and never a path. Make sure the user running VisionSet owns the workspace
+and everything under it (`chown -R`), and that the volume is not mounted read-only, then repeat
+the operation. Nothing is damaged.
+
+## A damaged workspace
+
+`WORKSPACE_CORRUPT` is the error for a workspace that cannot be used for a reason waiting will not
+fix: an unreadable database, a disk I/O error, a schema that is not VisionSet's.
+
+1. Do the three steps in [Before you touch a damaged workspace](#before-you-touch-a-damaged-workspace).
+2. Run `visionset workspace verify` on it. It never refuses for damage; it reports which blobs are
+   missing or changed and what `integrity_check` says about the database.
+3. Verify your most recent backup, then restore it into a fresh directory and serve that one.
+   Work done after the backup is lost; the report from step 2 says which blobs differ.
+
+A pre-migration backup under `backups/` is a backup like any other and can be restored the same
+way.
+
+## Interrupted work
+
+A process killed mid-operation never leaves a half-applied transaction, and never leaves a partly
+written file at a path inside the workspace that VisionSet reads or serves. What it can leave, and the remedy:
+
+| Interrupted | What is left | What to do |
+| --- | --- | --- |
+| A background job, by a server restart | The job row `failed` with "the server stopped while this job was running". An idempotent job - export, weight download, integrity check, thumbnail backfill, pre-labeling - is queued again as a new row automatically. | Nothing for those. For an ingest, see below. |
+| A background job, by its worker being killed while the server runs | The job row `failed`; no automatic retry. The worker pool is broken, so every job claimed after it fails with "the worker pool would not accept the job". | Restart the server, then launch the failed jobs again. |
+| An ingest, by a crash | The `ingest_job` row stuck at `running`, which nothing resumes; blobs already stored, possibly assets in no batch. | Ingest the source again - the same `visionset ingest` line, `POST /sources/{id}/ingest-jobs`, or the browser. Nothing is created twice. See [ingest.md](ingest.md#what-a-run-that-fails-partway-leaves). |
+| An ingest that failed (its row reads `failed`) | The run's counters and report where it stopped. | Fix the cause, then resume it on its own row: `POST /ingest-jobs/{id}/resume`, or **Resume** in the browser. |
+| An export job | The previous zip and directory, untouched; `.tmp-` entries beside them. | Nothing after a restart, which re-queues it. Otherwise launch it again. The start-up sweep cleans the temporaries. |
+| An export into your own directory (CLI `--out`, MCP `dest`) | A partly written directory. | Delete it, or choose a fresh one, and export again. |
+| An upload | `uploads/.staging-<hex>` and `uploads/.parts-<hex>`. Nothing is registered over them. | Upload again. Remove the leftovers - see below. |
+| Publishing a release, promoting a batch | Nothing: each is one transaction, rolled back. A publish may leave its manifest blob with no release naming it, which is harmless. | Repeat it. |
+| A migration on open | Nothing: the migration transaction rolled back and the workspace keeps its old generation. The pre-migration backup may be there. | Open again. Another backup is taken first. |
+| A pre-migration backup | A hidden staging directory under `backups/`; the workspace unmigrated. | Open again, and remove the staging directory. |
+| `workspace backup` or `workspace restore` | A hidden `.<name>.tmp-<32 hex>` directory beside the destination; nothing at the destination. | Remove it and run the command again. |
+| A video import | A session at `open`, holding what had arrived. | See [ingest.md](ingest.md#a-video-import-that-stops-halfway-leaves-a-session-not-a-partial-batch). |
+
+## Leftovers nothing removes
+
+When a server starts it removes the blob and export temporaries a killed process left, once
+nothing has touched them for 24 hours, and it renames a lone retired export directory back
+([persistence.md](persistence.md#temporary-files-a-killed-process-leaves-behind)). Nothing removes
+the entries below. Each is removed by its writer when that writer fails normally, so only a killed
+process leaves one, and none of them is ever read as data. Delete them by hand once you are sure
+the writer is not running.
+
+| Entry | Where | Safe to delete when |
+| --- | --- | --- |
+| `.<name>.tmp-<32 hex>/` | beside a `workspace backup` or `workspace restore` destination | no backup or restore to that destination is running |
+| `.pre-migration-v<old>-to-v<new>-<time>-<suffix>.tmp-<32 hex>/` | `<workspace>/backups/` | nothing is opening the workspace |
+| `.staging-<32 hex>/`, `.parts-<32 hex>/` | `<workspace>/uploads/` | the server is stopped |
+| `visionset-upgrade-check-*/` | the system's temporary directory (`$TMPDIR`, usually `/tmp`) | nothing is opening a workspace |
+
+A hidden backup directory may even hold a manifest, if the kill came after it was written and
+before the rename: it is still not a finished backup. Delete it and back up again rather than
+renaming it into place.
+
+Never delete `visionset.db-wal` or `visionset.db-shm`: they are part of an open workspace, and the
+next open or close checkpoints them.
+
+## Limits, stated
+
+- **One server per workspace is documented, not enforced.** No lock file, lease or heartbeat
+  stops a second `visionset server` on the same workspace, and its start-up sweep fails the first
+  server's running jobs. Run one; if you started a second, stop it and launch the first one's jobs
+  again. See [workspaces.md](workspaces.md#one-server-per-workspace).
+- **No automatic retention.** Nothing deletes pre-migration backups, published exports, staged
+  uploads or blobs.
+- **No downgrade migration.** Going back is restoring a backup taken before the upgrade.
+- **No repair.** A damaged workspace is replaced from a backup, never fixed in place.

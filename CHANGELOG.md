@@ -39,6 +39,25 @@ nothing was being distributed. This is the first version that is.
   and runs the migration on the copy, so a refused open writes no `backups/` directory, however often it is
   retried. A temporary directory without room for the copy is refused with `WORKSPACE_DISK_FULL`. A fresh or
   current workspace is not copied.
+- **A workspace can be backed up, verified and restored, and is backed up before every migration.** A backup is a
+  directory: a consistent snapshot of `visionset.db` taken with SQLite's online backup API (safe beside a running
+  server), every blob, the `exports/` tree, and `backup-manifest.json` naming each file's size and SHA-256.
+  `uploads/`, `models/`, `.ui-session`, `backups/` and writer temporaries are left out. CLI `workspace backup DEST`,
+  `workspace verify [PATH]` and `workspace restore BACKUP DEST`; MCP `backup_workspace`, `verify_workspace` and
+  `restore_workspace`; SDK `WorkspaceService.backups()`. No REST route: it is a host-level operation. `verify` re-hashes a backup
+  against its manifest, or a workspace's blobs and database, without migrating or writing, and reports damage rather
+  than refusing; the CLI exits 1 when anything does not match. `restore` verifies first and writes only into a fresh
+  directory, so it never overwrites a workspace, and refuses a backup from a later VisionSet. Opening a workspace
+  stamped at an older generation now backs it up into `backups/pre-migration-v<old>-to-v<new>-<UTC time>-<suffix>/` first,
+  with blobs and exports hard-linked where the file system allows, and refuses to migrate when that backup fails. A
+  backup directory is never opened as a workspace.
+  Those backups are never deleted automatically. New codes `BACKUP_DESTINATION_REFUSED`, `BACKUP_VERIFICATION_FAILED`
+  and `RESTORE_DESTINATION_REFUSED` (#1319).
+- **A recovery runbook.** `docs/content/recovery.md` collects the procedures for backing up, verifying and
+  restoring a workspace, rolling an upgrade back with its pre-migration backup, a full disk, a refused write, a
+  damaged or too-new workspace, work a killed process interrupted, and the temporaries nothing removes (a killed
+  backup or restore's hidden `.<name>.tmp-<hex>` directory, upload staging, the upgrade rehearsal's copy). The
+  workspace-open and job-recovery sequences are now drawn on their pages (#1319).
 
 ### Fixed
 
@@ -79,20 +98,6 @@ nothing was being distributed. This is the first version that is.
 
 - **Tracking and lane exports now have a reader that is not VisionSet's own.** The `format smoke` job loads a `mot` export with `motmetrics` (a new `mot` dependency group; it loads but cannot score, as 1.4.0 needs NumPy 1). The five 2D lane exporters (`tusimple`, `culane`, `curvelanes`, `bdd100k-lane`, `openlane-2d`) are read back by test-local readers of the published layouts, with a re-implementation of TuSimple's accuracy formula; they are not third-party tools. The `openlane-2d` reader records that its `uv` is `[u, v]` points where upstream OpenLane uses `[[u...], [v...]]`. No status changed (#1322).
 - **CI now trains on the exports it used to only load.** A new `format smoke` test runs one CPU epoch of `ultralytics` at a tiny image size, from yaml-built models with no pretrained weights and no network, on detect, segment, pose, `yolo-obb` and `classification-dir` exports, and asserts finite training and validation losses and the exported class map. The verification matrix records it as the reader `ultralytics trainer`, apart from the `ultralytics` loader; it is a smoke test, not a quality claim.
-- **A workspace can be backed up, verified and restored, and is backed up before every migration.** A backup is a
-  directory: a consistent snapshot of `visionset.db` taken with SQLite's online backup API (safe beside a running
-  server), every blob, the `exports/` tree, and `backup-manifest.json` naming each file's size and SHA-256.
-  `uploads/`, `models/`, `.ui-session`, `backups/` and writer temporaries are left out. CLI `workspace backup DEST`,
-  `workspace verify [PATH]` and `workspace restore BACKUP DEST`; MCP `backup_workspace`, `verify_workspace` and
-  `restore_workspace`; SDK `WorkspaceService.backups()`. No REST route: it is a host-level operation. `verify` re-hashes a backup
-  against its manifest, or a workspace's blobs and database, without migrating or writing, and reports damage rather
-  than refusing; the CLI exits 1 when anything does not match. `restore` verifies first and writes only into a fresh
-  directory, so it never overwrites a workspace, and refuses a backup from a later VisionSet. Opening a workspace
-  stamped at an older generation now backs it up into `backups/pre-migration-v<old>-to-v<new>-<UTC time>-<suffix>/` first,
-  with blobs and exports hard-linked where the file system allows, and refuses to migrate when that backup fails. A
-  backup directory is never opened as a workspace.
-  Those backups are never deleted automatically. New codes `BACKUP_DESTINATION_REFUSED`, `BACKUP_VERIFICATION_FAILED`
-  and `RESTORE_DESTINATION_REFUSED` (#1319).
 - **A release's split report says what the cut came to.** `ReleaseService.split_report` (REST `GET
   /releases/{id}/split-report`, CLI `release split-report TAG`, MCP `get_split_report`) answers, per fold, the assets,
   the units the fractions were applied to, the annotations per class name, and the requested and actual share of
