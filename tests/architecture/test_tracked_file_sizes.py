@@ -67,6 +67,12 @@ ALLOWLIST: dict[str, int] = {
     # as a *media* guard refusing a lockfile, which reads as a broken check rather than as a
     # deliberate limit.
     "docs/pnpm-lock.yaml": 1024 * 1024,
+    # The augmentation goldens, written by tests/fixtures/augmentation_goldens.py: text, machine-
+    # generated, and append-only by design, since every registered operation adds recipes whose
+    # hashes, draws, label views and pixel digests must never change afterwards. The spatial and
+    # crop operations (#1241, #1242) took it from 199.5 KB, already grouped to stay under the
+    # default limit, to 214 KiB; splitting it would only move the same bytes into a second file.
+    "tests/fixtures/augmentation_goldens.json": 256 * 1024,
 }
 """Path -> its own ceiling. An entry here is a deliberate exception and owes a reason above it;
 an exemption raises the limit for one file, it never removes it."""

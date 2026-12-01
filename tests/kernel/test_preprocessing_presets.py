@@ -1,0 +1,100 @@
+"""The preset catalog: ordinary recipes, each resolving for every task and kind it claims."""
+
+from __future__ import annotations
+
+import pytest
+
+from visionset.kernel.domain import (
+    KIND_LABELS,
+    RECIPE_PRESETS,
+    AugmentOp,
+    AugmentStep,
+    CarriedExport,
+    CarriedLabels,
+    CarriedModality,
+    RecipePreset,
+    RecipeSpec,
+    SemanticEffect,
+    Task,
+    Verdict,
+    recipe_preset,
+    resolve_augmentation,
+)
+
+PRESETS = {preset.name: preset for preset in RECIPE_PRESETS}
+
+
+def _carried(preset: RecipePreset) -> CarriedExport:
+    labels = []
+    for kind in preset.kinds:
+        label = KIND_LABELS[kind]
+        assert label is not None, f"{preset.name} claims the gated kind {kind.value}"
+        geometry, modality = label
+        labels.append(
+            CarriedLabels(
+                label_class=kind.value,
+                geometry=geometry,
+                modality=modality,
+                annotations=1,
+                augmented=1,
+            )
+        )
+    return CarriedExport(
+        split=True,
+        modalities=(CarriedModality(modality="image", assets=1, augmented=1),),
+        labels=tuple(labels),
+    )
+
+
+def test_names_are_unique_and_every_preset_says_what_it_serves() -> None:
+    assert len(PRESETS) == len(RECIPE_PRESETS)
+    for preset in RECIPE_PRESETS:
+        assert preset.kinds, preset.name
+        assert preset.spec.balance is None, f"{preset.name} balances without being asked"
+        assert preset.spec.variants_per_asset >= 1
+
+
+@pytest.mark.parametrize("preset", RECIPE_PRESETS, ids=lambda one: one.name)
+def test_every_preset_is_a_valid_recipe_that_resolves_for_what_it_claims(
+    preset: RecipePreset,
+) -> None:
+    assert RecipeSpec.model_validate(preset.spec.model_dump(mode="json")) == preset.spec
+    task_sets: list[frozenset[Task] | None] = [frozenset({task}) for task in preset.tasks] or [None]
+    for tasks in task_sets:
+        resolution = resolve_augmentation(preset.spec, _carried(preset), target_tasks=tasks)
+        assert resolution.refusals() == (), [one.message for one in resolution.refusals()]
+        assert all(one.verdict is not Verdict.REFUSED for one in resolution.entries)
+    for step in preset.spec.steps:
+        assert isinstance(step, AugmentStep)
+        assert set(preset.tasks) <= set(step.operation.tasks), (preset.name, step.op)
+
+
+@pytest.mark.parametrize("preset", RECIPE_PRESETS, ids=lambda one: one.name)
+def test_no_preset_recolors_or_cuts_after_its_holes(preset: RecipePreset) -> None:
+    ops = [step.op for step in preset.spec.steps if isinstance(step, AugmentStep)]
+    assert all(
+        AugmentOp(op) not in {AugmentOp.RANDOM_CROP, AugmentOp.RANDOM_RESIZED_CROP} for op in ops
+    )
+    for step in preset.spec.steps:
+        assert isinstance(step, AugmentStep)
+        assert step.operation.semantics is not SemanticEffect.RECOLORS, (preset.name, step.op)
+    if AugmentOp.COARSE_DROPOUT in ops:
+        assert ops[-1] is AugmentOp.COARSE_DROPOUT
+
+
+def test_the_lane_preset_keeps_its_moves_small_and_mirrors_nothing() -> None:
+    lanes = PRESETS["lanes"]
+    by_op = {step.op: step for step in lanes.spec.steps if isinstance(step, AugmentStep)}
+    assert by_op[AugmentOp.TRANSLATE].parameter_value("max_translate") <= 0.05
+    assert by_op[AugmentOp.ZOOM].parameter_value("max_zoom") <= 0.05
+    assert all(
+        step.operation.semantics is not SemanticEffect.MIRRORS
+        for step in lanes.spec.steps
+        if isinstance(step, AugmentStep)
+    )
+
+
+def test_an_unknown_preset_names_the_catalog() -> None:
+    with pytest.raises(ValueError, match="classification, detection"):
+        recipe_preset("nope")
+    assert recipe_preset("detection") is PRESETS["detection"]

@@ -32,6 +32,7 @@ from visionset.kernel.domain import (
     augment_operation,
     augment_operations,
     recipe_hash,
+    recipe_presets,
     variant_seed,
 )
 from visionset.server.models import RecipeSpecBody
@@ -318,3 +319,90 @@ def test_the_legacy_hash_is_pinned_and_survives_rest_storage(client: TestClient)
     )
     assert recipe_hash(RecipeSpec.model_validate(stored)) == ALL_V1_HASH
     assert recipe_hash(RecipeSpec.model_validate(document)) == ALL_V1_HASH
+
+
+# --- presets and balance ----------------------------------------------------------
+
+BALANCED: dict[str, Any] = {
+    "target": None,
+    "steps": [{"kind": "augment", "op": "hflip"}],
+    "variants_per_asset": 3,
+    "balance": {"policy": "class_target", "targets": {"sign": 9}},
+}
+BALANCED_READ_BACK = {"policy": "class_target", "targets": {"sign": 9}, "max_variants": None}
+
+
+def test_every_surface_publishes_the_preset_catalog_as_the_kernel_serializes_it(
+    client: TestClient,
+) -> None:
+    expected = wire.page([wire.recipe_preset(one) for one in recipe_presets()])
+    response = client.get("/recipe-presets")
+    printed = CliRunner().invoke(app, ["recipe", "presets", "--json"])
+
+    assert response.status_code == 200, response.text
+    assert printed.exit_code == 0, printed.output
+    assert {
+        "rest": response.json(),
+        "cli": json.loads(printed.stdout),
+        "mcp": mcp.payload(mcp.call("list_recipe_presets")),
+    } == {"rest": expected, "cli": expected, "mcp": expected}
+    assert [
+        RecipeSpecBody.model_validate(row["spec"]).to_domain() for row in expected["items"]
+    ] == [one.spec for one in recipe_presets()]
+
+
+def test_rest_and_mcp_store_a_balance_and_read_it_back(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    base = f"/projects/{_project(client)}/preprocessing-recipes"
+    named = mcp.project(monkeypatch, tmp_path)
+
+    stored = client.post(base, json={"name": "bal", "spec": BALANCED})
+    told = mcp.payload(
+        mcp.call("create_preprocessing_recipe", project=named, name="bal", spec=BALANCED)
+    )
+
+    assert stored.status_code == 201, stored.text
+    assert stored.json()["spec"]["balance"] == told["spec"]["balance"] == BALANCED_READ_BACK
+    assert client.get(f"{base}/bal").json()["spec"] == stored.json()["spec"]
+
+
+@pytest.mark.parametrize(
+    ("balance", "reason"),
+    [
+        ({"policy": "uniform", "targets": {"sign": 2}}, "names no targets"),
+        ({"policy": "class_target"}, "at least one class"),
+        ({"policy": "most"}, "policy"),
+    ],
+)
+def test_rest_refuses_a_balance_that_cannot_mean_anything(
+    client: TestClient, balance: dict[str, Any], reason: str
+) -> None:
+    spec = {**BALANCED, "balance": balance}
+
+    stored = client.post(
+        f"/projects/{_project(client)}/preprocessing-recipes", json={"name": "bad", "spec": spec}
+    )
+
+    assert stored.status_code == 422, stored.text
+    assert stored.json()["code"] == "VALIDATION_ERROR"
+    assert reason in stored.text
+
+
+@pytest.mark.parametrize(
+    "balance",
+    [
+        {"policy": "class_target", "targets": {"sign": True}},
+        {"policy": "class_target", "targets": {"sign": 2.0}},
+        {"policy": "uniform", "max_variants": True},
+    ],
+)
+def test_rest_refuses_a_balance_count_that_is_not_a_whole_number(
+    client: TestClient, balance: dict[str, Any]
+) -> None:
+    stored = client.post(
+        f"/projects/{_project(client)}/preprocessing-recipes",
+        json={"name": "bad", "spec": {**BALANCED, "balance": balance}},
+    )
+
+    assert stored.status_code == 422, stored.text

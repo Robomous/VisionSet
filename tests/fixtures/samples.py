@@ -28,6 +28,9 @@ from visionset.kernel.domain import (
     AugmentationResolution,
     AugmentOp,
     AugmentStep,
+    BalancedClass,
+    BalancePolicy,
+    BalanceReport,
     Batch,
     BatchState,
     BboxGeometry,
@@ -71,6 +74,7 @@ from visionset.kernel.domain import (
     PolylineGeometry,
     PreprocessingPreview,
     PreprocessingRecipe,
+    PreviewLoss,
     Project,
     ProjectPreview,
     QualityIssue,
@@ -536,6 +540,8 @@ PREPROCESSING_RECIPE = PreprocessingRecipe(
     updated_at=_WHEN,
 )
 
+_PREVIEW_PLAN = sample_plan(PREPROCESSING_SPEC, content_hash=ASSET.content_hash, variant=1)
+
 PREPROCESSING_PREVIEW = PreprocessingPreview(
     asset_id=ASSET.id,
     variant=1,
@@ -559,6 +565,19 @@ PREPROCESSING_PREVIEW = PreprocessingPreview(
     original_height=1080,
     frame_index=1188,
     source_name="clip.mp4",
+    content_hash=ASSET.content_hash,
+    recipe_hash=_PREVIEW_PLAN.recipe_hash,
+    plan=_PREVIEW_PLAN,
+    export_width=640,
+    export_height=640,
+    losses=(
+        PreviewLoss(
+            annotation_id=ANNOTATION.id,
+            label_class=ANNOTATION.label_class,
+            step="resize",
+            dropped=False,
+        ),
+    ),
 )
 
 RECIPE_USAGE = RecipeUsage(
@@ -688,6 +707,15 @@ RECIPE_ASSESSMENT = RecipeAssessment(
         test_images=1,
         dropped_labels=1,
         clipped_labels=2,
+    ),
+    balance=BalanceReport(
+        policy=BalancePolicy.CLASS_TARGET,
+        variants=6,
+        images=3,
+        classes=(
+            BalancedClass(label_class="car", before=4, after=10, target=None),
+            BalancedClass(label_class="sign", before=2, after=8, target=8),
+        ),
     ),
 )
 

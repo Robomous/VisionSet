@@ -41,6 +41,7 @@ directories of still images or point-cloud scans. See [Ingest](ingest.md).
 | Preprocessing recipes | yes | yes | `recipe ...` | `*_preprocessing_recipe` |
 | Assess a draft recipe against a release | no | `POST /releases/{id}/recipe-assessment` | `recipe assess` | `assess_recipe` |
 | List the registered augmentation operations | no | `GET /augmentation-operations` | `recipe operations` | `list_augmentation_operations` |
+| List the recipe presets | yes | `GET /recipe-presets` | `recipe presets` | `list_recipe_presets` |
 | Create or revoke API tokens | - | - | `token ...` | - |
 | Back up, verify and restore a workspace | - | - | `workspace backup`, `workspace verify`, `workspace restore` | `backup_workspace`, `verify_workspace`, `restore_workspace` |
 | Start the server | - | - | `server` | - |

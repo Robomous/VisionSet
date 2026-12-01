@@ -6,9 +6,21 @@ import json
 from pathlib import Path
 
 import pytest
-from tests.cli._flow import ok, payload, plain, project, run, usage_error, workspace
+from tests.cli._flow import (
+    app,
+    ok,
+    payload,
+    plain,
+    project,
+    run,
+    runner,
+    usage_error,
+    workspace,
+)
 from tests.cli.test_export_commands import _labeled_release
 
+from visionset import wire
+from visionset.kernel.domain import recipe_preset
 from visionset.kernel.services import EXPORT_REPORT_FILENAME
 
 
@@ -64,6 +76,7 @@ def test_create_from_flags_prints_the_name_and_list_shows_it(root: Path) -> None
             },
         ],
         "variants_per_asset": 2,
+        "balance": None,
     }
 
 
@@ -249,6 +262,21 @@ def test_export_with_a_recipe_writes_variants_and_records_the_recipe(
     assert any(path.stem.endswith("-aug1") for path in (out / "labels" / "train").glob("*.txt"))
     report = json.loads((out / EXPORT_REPORT_FILENAME).read_text(encoding="utf-8"))
     assert report["preprocessing"]["recipe_hash"] == result["preprocessing"]["recipe_hash"]
+
+    replayed = runner.invoke(app, ["recipe", "replay", str(out), "--json"])
+    assert replayed.exit_code == 0, replayed.output
+    assert json.loads(replayed.stdout)["outcome"] == "match"
+    assert json.loads(replayed.stdout)["plans_checked"] == result["augmented_file_count"]
+    tampered = tmp_path / "tampered.json"
+    report["preprocessing"]["recipe_hash"] = "0" * 64
+    tampered.write_text(json.dumps(report), encoding="utf-8")
+    refused = runner.invoke(app, ["recipe", "replay", str(tampered)])
+    assert refused.exit_code == 1
+    assert "mismatch" in refused.output
+    tampered.write_text("[]", encoding="utf-8")
+    unreadable = runner.invoke(app, ["recipe", "replay", str(tampered), "--json"])
+    assert unreadable.exit_code == 1
+    assert "EXPORT_REPORT_UNREADABLE" in unreadable.output
 
 
 def test_an_augmenting_recipe_over_an_unsplit_release_exits_one_on_check_and_export(
@@ -491,3 +519,85 @@ def test_an_invalid_budget_variable_is_a_clean_refusal_not_a_traceback(
     assert assessed.exit_code == 1, assessed.output
     assert "VISIONSET_EXPORT_MAX_BYTES must be a positive integer" in assessed.output
     assert "Traceback" not in assessed.output
+
+
+def test_a_preset_starts_a_recipe_that_flags_adjust_and_a_balance_is_stored(root: Path) -> None:
+    name = project(root)
+
+    ok(
+        root,
+        "recipe",
+        "create",
+        "det",
+        "-p",
+        name,
+        "--preset",
+        "detection",
+        "--resize",
+        "letterbox:640x640",
+        "--variants",
+        "4",
+        "--balance",
+        "class_target:sign=40,car=10",
+        "--max-variants",
+        "100",
+    )
+
+    spec = payload(root, "recipe", "show", "det", "-p", name)["spec"]
+    preset = wire.recipe_spec(recipe_preset("detection").spec)
+    assert spec["steps"][0]["kind"] == "resize"
+    assert spec["steps"][1:] == preset["steps"]
+    assert spec["variants_per_asset"] == 4
+    assert spec["balance"] == {
+        "policy": "class_target",
+        "targets": {"sign": 40, "car": 10},
+        "max_variants": 100,
+    }
+
+
+@pytest.mark.parametrize(
+    ("argv", "message"),
+    [
+        (("--preset", "detection", "--augment", "hflip"), "drop --augment"),
+        (("--augment", "hflip", "--variants", "1", "--max-variants", "2"), "give --balance"),
+        (("--augment", "hflip", "--variants", "1", "--balance", "most"), "policy must be"),
+        (("--augment", "hflip", "--variants", "1", "--balance", "class_target:car"), "CLASS=N"),
+        (("--augment", "hflip", "--balance", "uniform"), "variants_per_asset 0"),
+        (("--preset", "nope"), "no recipe preset is named"),
+        (
+            ("--augment", "hflip", "--variants", "1", "--balance", "class_target:car=1,car=2"),
+            "twice",
+        ),
+    ],
+)
+def test_a_preset_or_balance_the_line_cannot_mean_is_a_usage_error(
+    root: Path, argv: tuple[str, ...], message: str
+) -> None:
+    name = project(root)
+
+    result = run(root, "recipe", "create", "x", "-p", name, *argv)
+
+    assert result.exit_code == 2
+    assert message in usage_error(result)
+
+
+def test_assess_prints_each_class_before_and_after_a_balance(root: Path, tmp_path: Path) -> None:
+    name, _ = _labeled_release(root, tmp_path)
+    ok(root, "release", "publish", "--tag", "split", "--project", name, "--split", "0.6,0.2,0.2")
+    argv = ("-p", name, "--release", "split", "-f", "ultralytics")
+    flags = ("--augment", "hflip", "--variants", "2", "--balance", "class_target:sign=1000,bus=5")
+
+    assessed = payload(root, "recipe", "assess", *argv, *flags)
+    human = run(root, "recipe", "assess", *argv, *flags)
+
+    balance = assessed["balance"]
+    sign = next(one for one in balance["classes"] if one["label_class"] == "sign")
+    assert sign["after"] == sign["before"] * 3
+    assert balance["variants"] == assessed["counts"]["augmented_files"]
+    bus = next(one for one in balance["classes"] if one["label_class"] == "bus")
+    assert (bus["before"], bus["after"], bus["target"]) == (0, 0, 5)
+    assert human.exit_code == 0, human.output
+    text = " ".join(plain(human.output).split())
+    assert "CLASS BEFORE AFTER TARGET sign 4 12 1000 bus 0 0 5" in text
+    assert "Balance (class_target)" in text
+    assert "No train label to copy for: bus." in text

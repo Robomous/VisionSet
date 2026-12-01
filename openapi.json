@@ -987,7 +987,24 @@
           "brightness_contrast",
           "rot90",
           "vflip",
-          "rotate"
+          "rotate",
+          "hue_saturation",
+          "gamma",
+          "grayscale",
+          "channel_shift",
+          "autocontrast",
+          "gaussian_blur",
+          "motion_blur",
+          "noise",
+          "jpeg",
+          "downscale",
+          "coarse_dropout",
+          "shadow",
+          "translate",
+          "zoom",
+          "shear",
+          "random_crop",
+          "random_resized_crop"
         ],
         "title": "AugmentOp",
         "type": "string"
@@ -1375,6 +1392,82 @@
         ],
         "title": "BackgroundJobState",
         "type": "string"
+      },
+      "BalancePolicy": {
+        "description": "How a balanced recipe sets each class's target count of training labels.\n\n``uniform`` raises every class toward the train fold's largest class.\n``class_target`` raises the classes it names toward the counts it names,\nand leaves every other class to whatever co-occurrence gives it.",
+        "enum": [
+          "uniform",
+          "class_target"
+        ],
+        "title": "BalancePolicy",
+        "type": "string"
+      },
+      "BalanceReportOut": {
+        "description": "What a balance plans over the train fold: variants, images given one, and every class.\n\n`after` adds the copies the planned variants carry, before any loss a lossy\nstep causes, so a class sharing images with a rare one rises with it. A\nclass with no train label stays at 0 whatever its target.",
+        "properties": {
+          "classes": {
+            "items": {
+              "$ref": "#/components/schemas/BalancedClassOut"
+            },
+            "title": "Classes",
+            "type": "array"
+          },
+          "images": {
+            "title": "Images",
+            "type": "integer"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/BalancePolicy"
+          },
+          "variants": {
+            "title": "Variants",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "policy",
+          "variants",
+          "images",
+          "classes"
+        ],
+        "title": "BalanceReportOut",
+        "type": "object"
+      },
+      "BalancedClassOut": {
+        "description": "One class's training labels before and after a balance, and its target if it has one.",
+        "properties": {
+          "after": {
+            "title": "After",
+            "type": "integer"
+          },
+          "before": {
+            "title": "Before",
+            "type": "integer"
+          },
+          "label_class": {
+            "title": "Label Class",
+            "type": "string"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target"
+          }
+        },
+        "required": [
+          "label_class",
+          "before",
+          "after",
+          "target"
+        ],
+        "title": "BalancedClassOut",
+        "type": "object"
       },
       "BatchAction": {
         "description": "What can be asked of a batch. Declaration order is display order.",
@@ -2335,6 +2428,43 @@
         ],
         "title": "ChangeKind",
         "type": "string"
+      },
+      "ClassBalanceBody": {
+        "additionalProperties": false,
+        "description": "How many variants each train image gets, planned toward each class's target.\n\n`uniform` raises every class toward the train fold's largest; `class_target`\nraises the classes `targets` names toward those label counts. The spec's\n`variants_per_asset` is then the most one image gets, and `max_variants`\ncaps the whole export.",
+        "properties": {
+          "max_variants": {
+            "anyOf": [
+              {
+                "maximum": 100000000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Variants"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/BalancePolicy"
+          },
+          "targets": {
+            "additionalProperties": {
+              "maximum": 100000000.0,
+              "minimum": 1.0,
+              "type": "integer"
+            },
+            "default": {},
+            "title": "Targets",
+            "type": "object"
+          }
+        },
+        "required": [
+          "policy"
+        ],
+        "title": "ClassBalanceBody",
+        "type": "object"
       },
       "ClassCompatibilityOut": {
         "description": "One class of a release, judged against one format's capabilities.",
@@ -5225,6 +5355,25 @@
         "title": "LabelClassBody",
         "type": "object"
       },
+      "LabelKind": {
+        "description": "A row of the published compatibility table: one kind of label a dataset can hold.\n\nOpen on the wire because it travels only as a recipe preset's list of the\nkinds it serves, which a client renders member by member.",
+        "enum": [
+          "classification",
+          "bbox",
+          "obb",
+          "polygon",
+          "mask",
+          "lane",
+          "keypoints",
+          "image_3d",
+          "scan",
+          "text",
+          "panoptic"
+        ],
+        "title": "LabelKind",
+        "type": "string",
+        "x-visionset-open": true
+      },
       "LossPolicy": {
         "description": "Whether an augmentation can cut a label it supports down or away.\n\n``lossless`` never does, over every geometry it declares. ``lossy`` may,\nand a recipe holding it asks for the same explicit consent a cropping\nresize does.",
         "enum": [
@@ -6231,7 +6380,7 @@
         "type": "object"
       },
       "PreprocessingPreviewOut": {
-        "description": "One asset through a recipe, rendered for a screen.\n\n`image_base64` is the transformed image, encoded as `media_type`, capped to\n512 pixels on its longer side with `annotations` scaled to match. `width`\nand `height` are the rendered size; they are null only when the asset never\nrecorded a size and no resize step decided one. `original_width` and\n`original_height` are the size the asset recorded, null when it recorded\nnone. `frame_index` and `source_name` say where the sample came from \u2014 the\nframe of a clip, and the name of the source it was ingested from \u2014 and are\nnull for a still image or an asset with no recorded source.",
+        "description": "One asset through a recipe, rendered for a screen.\n\n`image_base64` is the transformed image, encoded as `media_type`, capped to\n512 pixels on its longer side with `annotations` scaled to match. `width`\nand `height` are the rendered size and `export_width` and `export_height`\nthe size the export writes; `downsampled` says the cap shrank it, so the\nbytes are not the export's. The sizes are null only when the asset never\nrecorded a size and no resize step decided one. `original_width` and\n`original_height` are the size the asset recorded, null when it recorded\nnone. `frame_index` and `source_name` say where the sample came from \u2014 the\nframe of a clip, and the name of the source it was ingested from \u2014 and are\nnull for a still image or an asset with no recorded source.\n\n`content_hash`, `recipe_hash` and `variant` are the key an export report\nrecords the variant's plan under, and `draws` is that plan: one entry per\naugmentation step, empty for the base image. With `showcase` true the draws\nare each step at its declared strength, which no export writes. `losses`\nnames every label the steps cut away or down on this image.",
         "properties": {
           "annotations": {
             "items": {
@@ -6244,6 +6393,43 @@
             "format": "uuid",
             "title": "Asset Id",
             "type": "string"
+          },
+          "content_hash": {
+            "title": "Content Hash",
+            "type": "string"
+          },
+          "downsampled": {
+            "title": "Downsampled",
+            "type": "boolean"
+          },
+          "draws": {
+            "items": {
+              "$ref": "#/components/schemas/SampledDrawOut"
+            },
+            "title": "Draws",
+            "type": "array"
+          },
+          "export_height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Export Height"
+          },
+          "export_width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Export Width"
           },
           "frame_index": {
             "anyOf": [
@@ -6271,6 +6457,13 @@
             "title": "Image Base64",
             "type": "string"
           },
+          "losses": {
+            "items": {
+              "$ref": "#/components/schemas/PreviewLossOut"
+            },
+            "title": "Losses",
+            "type": "array"
+          },
           "media_type": {
             "title": "Media Type",
             "type": "string"
@@ -6296,6 +6489,14 @@
               }
             ],
             "title": "Original Width"
+          },
+          "recipe_hash": {
+            "title": "Recipe Hash",
+            "type": "string"
+          },
+          "showcase": {
+            "title": "Showcase",
+            "type": "boolean"
           },
           "source_name": {
             "anyOf": [
@@ -6335,7 +6536,15 @@
           "source_name",
           "annotations",
           "image_base64",
-          "media_type"
+          "media_type",
+          "content_hash",
+          "recipe_hash",
+          "showcase",
+          "draws",
+          "export_width",
+          "export_height",
+          "downsampled",
+          "losses"
         ],
         "title": "PreprocessingPreviewOut",
         "type": "object"
@@ -6574,6 +6783,36 @@
           "confidence"
         ],
         "title": "PreviewAnnotationOut",
+        "type": "object"
+      },
+      "PreviewLossOut": {
+        "description": "A label of the asset a step cut away (`dropped`) or cut down and kept, on the shown image.\n\n`step` is `resize` for a cropping resize, which every image of the asset\nloses alike, or the augmentation's `op`, which cut the shown variant alone.",
+        "properties": {
+          "annotation_id": {
+            "format": "uuid",
+            "title": "Annotation Id",
+            "type": "string"
+          },
+          "dropped": {
+            "title": "Dropped",
+            "type": "boolean"
+          },
+          "label_class": {
+            "title": "Label Class",
+            "type": "string"
+          },
+          "step": {
+            "title": "Step",
+            "type": "string"
+          }
+        },
+        "required": [
+          "annotation_id",
+          "label_class",
+          "step",
+          "dropped"
+        ],
+        "title": "PreviewLossOut",
         "type": "object"
       },
       "ProgressCounts": {
@@ -7371,6 +7610,16 @@
       "RecipeAssessmentOut": {
         "description": "What a recipe would do to one release, for one target or format.\n\nExactly one of `counts` and `refusal` is set. `resolution` lists every\nverdict either way, so a refused recipe still says which steps and labels\nare at fault.",
         "properties": {
+          "balance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BalanceReportOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "counts": {
             "anyOf": [
               {
@@ -7425,7 +7674,8 @@
           "target",
           "resolution",
           "counts",
-          "refusal"
+          "refusal",
+          "balance"
         ],
         "title": "RecipeAssessmentOut",
         "type": "object"
@@ -7517,6 +7767,72 @@
         "title": "RecipeCountsOut",
         "type": "object"
       },
+      "RecipePresetOut": {
+        "description": "A ready-made recipe to start a draft from: its spec and what it serves.\n\n`spec` is an ordinary recipe; creating a recipe from it copies the spec.\n`tasks` are the trainer tasks it suits, empty for a preset aimed at a label\nkind no task trains, and `kinds` the label kinds every step supports.",
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "kinds": {
+            "items": {
+              "$ref": "#/components/schemas/LabelKind"
+            },
+            "title": "Kinds",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/RecipeSpecBody"
+          },
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/Task"
+            },
+            "title": "Tasks",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "title",
+          "description",
+          "tasks",
+          "kinds",
+          "spec"
+        ],
+        "title": "RecipePresetOut",
+        "type": "object"
+      },
+      "RecipePresetPage": {
+        "description": "Every recipe preset, in the order a picker lists them.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RecipePresetOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "RecipePresetPage",
+        "type": "object"
+      },
       "RecipeRefusalOut": {
         "description": "The refusal an export of the recipe would answer with: its error code and message.",
         "properties": {
@@ -7540,6 +7856,16 @@
         "additionalProperties": false,
         "description": "What a recipe does to every exported image, and how many variants it makes.\n\nAt most one `resize` step, and it comes first. `variants_per_asset` counts\naugmented outputs \u2014 0 to 8 \u2014 and requires at least one `augment` step,\nwhich in turn requires at least one variant; each augmentation appears at\nmost once. `target` records which export target's hints the recipe was\nwritten from and is informational: a recipe applies to any export.",
         "properties": {
+          "balance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClassBalanceBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "steps": {
             "default": [],
             "items": {
@@ -7984,6 +8310,46 @@
         "title": "ResumeTargetOut",
         "type": "object"
       },
+      "SampledDrawOut": {
+        "description": "What one augmentation step drew for the shown variant.\n\n`values` are the draw's sampled values, a nested one named by its path \u2014\na crop's `window.x`, the second dropout hole's `holes.2.width`. They are\nthe values an export report's plan records for the same variant.",
+        "properties": {
+          "op": {
+            "title": "Op",
+            "type": "string"
+          },
+          "values": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            },
+            "title": "Values",
+            "type": "object"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "op",
+          "version",
+          "values"
+        ],
+        "title": "SampledDrawOut",
+        "type": "object"
+      },
       "ScanFrame": {
         "description": "The axis convention a point-cloud source's coordinates are written in.\n\nDeclared by the source, never inferred, and never normalised away: a label\non a scan is stored in exactly these axes, and a ``cuboid_3d`` yaw is a\nrotation about :attr:`up`, counter-clockwise seen from above.",
         "enum": [
@@ -8350,11 +8716,13 @@
         "type": "object"
       },
       "SemanticEffect": {
-        "description": "What an augmentation does to what a label *means*, beyond where it is.\n\n``preserves`` changes no meaning. ``mirrors`` swaps the frame's handedness,\nso a class or keypoint named for a side \u2014 ``left_turn``, ``right_eye`` \u2014\nnow names the other one. ``reorients`` turns the frame's axes, so a class\nwhose meaning is tied to up, down or reading direction may not survive it.\nA compatibility check reads this; the operation never renames anything.",
+        "description": "What an augmentation does to what a label *means*, beyond where it is.\n\n``preserves`` changes no meaning. ``mirrors`` swaps the frame's handedness,\nso a class or keypoint named for a side \u2014 ``left_turn``, ``right_eye`` \u2014\nnow names the other one. ``reorients`` turns the frame's axes, so a class\nwhose meaning is tied to up, down or reading direction may not survive it.\n``recolors`` changes hue, saturation or colour balance, so a class defined\nby its colour \u2014 a traffic light's state, a ripe fruit \u2014 may not survive it.\n``occludes`` hides part of the picture, so what a label covers may no\nlonger be visible. A compatibility check reads this; the operation never\nrenames anything.",
         "enum": [
           "preserves",
           "mirrors",
-          "reorients"
+          "reorients",
+          "recolors",
+          "occludes"
         ],
         "title": "SemanticEffect",
         "type": "string"
@@ -21107,6 +21475,73 @@
         "summary": "Start Video Import",
         "tags": [
           "video imports"
+        ]
+      }
+    },
+    "/recipe-presets": {
+      "get": {
+        "description": "Every ready-made recipe a draft can start from, for the tasks and label kinds each serves.\n\nA preset is an ordinary spec built from the registered operations: create a\nrecipe with its `spec`, edit it like any other, and save it under a name.\nNothing balances unless a recipe asks for it, so no preset does.",
+        "operationId": "list_recipe_presets",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecipePresetPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Recipe Presets",
+        "tags": [
+          "preprocessing"
         ]
       }
     },

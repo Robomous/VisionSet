@@ -69,14 +69,17 @@ identifies it. Three consequences follow, and all three are by design:
 | Step | Fields | What it does |
 | --- | --- | --- |
 | `resize` | `strategy` (`letterbox`, `stretch`, `fill` or `center_crop`), `width`, `height` (32 to 8192), `pad_value` (0 to 255, default 114) | Every exported image, base and variant, lands at `width × height`. `stretch` scales each axis on its own; `letterbox` keeps the aspect, scales to fit, and pads the rest with `pad_value` - the grey YOLO trainers letterbox with themselves. `fill` keeps the aspect, scales by `max(W'/W, H'/H)` so the image covers the canvas, and crops the overflow, centred. `center_crop` does not scale: it cuts a centred `width × height` window out of the source, and pads with `pad_value` along an axis where the source is smaller than the window. The two cropping strategies can cut labels down or away - see [Cropping](#cropping-what-survives-the-cut). |
-| `augment` | `op` (`hflip`, `brightness_contrast`, `rot90`, `vflip`, `rotate`), `amount` (above 0 and at most 0.5, default 0.2), `version` (default 1), `params` (default none) | One augmentation applied when generating variants. `amount` bounds the brightness and contrast factors and means nothing to the others. `version` names which [registered version](#the-augmentation-registry) of the op runs, and `params` holds the parameters that version declares beyond `amount` - `rotate`'s `max_degrees` (0.01 to 45, default 15) and none for every other op. A parameter left out takes its declared default, but is not written into the step, so a step
+| `augment` | `op` (one the [registry](#the-augmentation-registry) holds), `amount` (above 0 and at most 0.5, default 0.2), `version` (default 1), `params` (default none) | One augmentation applied when generating variants. `amount` bounds the brightness and contrast factors and means nothing to the others. `version` names which [registered version](#the-augmentation-registry) of the op runs, and `params` holds the parameters that version declares beyond `amount` - `rotate`'s `max_degrees` (0.01 to 45, default 15), each later op's own (see the registry's parameter table), and none for `hflip`, `brightness_contrast`, `rot90`, `vflip` or `grayscale`. A parameter left out takes its declared default, but is not written into the step, so a step
 that leaves it out and one that spells the default out hash as two recipes. The REST body, MCP's recipe tools and the CLI's `--spec FILE` accept and validate both, and every surface's read-back carries both, so a recipe written with them reads back as it was written. The CLI flag form writes version 1 with no params. |
 
 Cross-field rules, refused with the rule named: at most one `resize` step, and it comes first;
-each `op` at most once; an `augment` step needs `variants_per_asset` of at least 1; and
+each `op` at most once; `coarse_dropout` after `rotate`, `translate`, `zoom`, `shear`,
+`random_crop` and `random_resized_crop` when a recipe holds it with any of them, because what a hole
+hides is judged once and a later cut could cut away the part left showing; an `augment` step needs `variants_per_asset` of at least 1; and
 `variants_per_asset` (0 to 8) needs at least one `augment` step. `target` records which export
 target's hints the recipe was written from and is informational - nothing resolves it, and a
-recipe applies to any export.
+recipe applies to any export. `balance` is optional and plans how many variants each training
+image gets instead - see [Balancing classes](#balancing-classes).
 
 A step's `version` must be one the registry holds for its `op`, and every key in `params` must be
 a parameter that version declares, of its declared type and inside its range; `amount` is the
@@ -104,7 +107,7 @@ it in its stable order: by op, then version), and never inferred from the code t
 | `modalities` | What the operation can run on. `image` only; a scan is refused. |
 | `geometries` | What it can transform - read from `AUGMENT_GEOMETRIES`, the table the geometry transform refuses by, never restated. |
 | `tasks` | The trainer tasks it can serve. A task not listed is unsupported, not assumed. |
-| `semantics` | What it does to a label's meaning: `preserves`, `mirrors` (a class named for a side now names the other) or `reorients` (a class tied to up or down may not survive). |
+| `semantics` | What it does to a label's meaning: `preserves`, `mirrors` (a class named for a side now names the other), `reorients` (a class tied to up or down may not survive), `recolors` (a class defined by its colour may not survive) or `occludes` (part of what a label covers may be hidden). |
 | `loss` | `lossless` (never cuts a label it supports) or `lossy` (asks the same explicit consent a cropping resize does). |
 | `drivers` | The built-in drivers that apply it. |
 | `preview` | Whether a preview's `showcase` can show it at its declared strength. |
@@ -116,13 +119,58 @@ it in its stable order: by op, then version), and never inferred from the code t
 | `rot90` | 1 | spatial | inert | reorients | lossless | detect, segment, classify, obb, semantic |
 | `vflip` | 1 | spatial | inert | mirrors | lossless | detect, segment, classify, obb, semantic |
 | `rotate` | 1 | spatial | inert; `max_degrees` bounds the angle | reorients | lossy | detect, segment, classify, obb, semantic |
+| `hue_saturation` | 1 | photometric | inert | recolors | lossless | detect, segment, classify, pose, obb, semantic |
+| `gamma` | 1 | photometric | inert | preserves | lossless | detect, segment, classify, pose, obb, semantic |
+| `grayscale` | 1 | photometric | inert | recolors | lossless | detect, segment, classify, pose, obb, semantic |
+| `channel_shift` | 1 | photometric | inert | recolors | lossless | detect, segment, classify, pose, obb, semantic |
+| `autocontrast` | 1 | photometric | inert | preserves | lossless | detect, segment, classify, pose, obb, semantic |
+| `gaussian_blur` | 1 | photometric | inert | preserves | lossless | detect, segment, classify, pose, obb, semantic |
+| `motion_blur` | 1 | photometric | inert | preserves | lossless | detect, segment, classify, pose, obb, semantic |
+| `noise` | 1 | photometric | inert | preserves | lossless | detect, segment, classify, pose, obb, semantic |
+| `jpeg` | 1 | photometric | inert | preserves | lossless | detect, segment, classify, pose, obb, semantic |
+| `downscale` | 1 | photometric | inert | preserves | lossless | detect, segment, classify, pose, obb, semantic |
+| `coarse_dropout` | 1 | photometric | inert | occludes | lossy | detect, pose, obb |
+| `shadow` | 1 | photometric | inert | preserves | lossless | detect, segment, classify, pose, obb, semantic |
+| `translate` | 1 | spatial | inert | preserves | lossy | detect, segment, classify, pose, obb, semantic |
+| `zoom` | 1 | spatial | inert | preserves | lossy | detect, segment, classify, pose, obb, semantic |
+| `shear` | 1 | spatial | inert | preserves | lossy | detect, segment, classify, pose, obb, semantic |
+| `random_crop` | 1 | spatial | inert | preserves | lossy | detect, segment, pose, obb, semantic |
+| `random_resized_crop` | 1 | spatial | inert | preserves | lossy | detect, segment, pose, obb, semantic |
 
-All five run on images, are applied by the built-in Pillow driver and can be previewed. `pose` is
-absent from the spatial ops because no keypoint geometry yet says which point becomes which
-under a mirror or a turn, and `depth` from all of them because no label the system carries is a
-depth map. `rotate` is the one `lossy` op: its turned canvas no longer covers the source's
+The parameters each op after `rotate` declares, every one in `params`, each draw bounded by them:
+
+| op | parameter (default, range) | What each variant draws |
+| --- | --- | --- |
+| `hue_saturation` | `max_hue` (10, 0 to 180 degrees), `max_saturation` (0.3, 0 to 0.9) | A hue turn in `[-max_hue, max_hue]` degrees, then a saturation factor in `[1 - max_saturation, 1 + max_saturation]`. |
+| `gamma` | `max_gamma` (1.5, 1.01 to 3) | A gamma log-uniform in `[1 / max_gamma, max_gamma]`, applied to every colour channel - an exposure curve. |
+| `grayscale` | none | Nothing: every variant loses its colour, kept as three equal channels. |
+| `channel_shift` | `max_shift` (0.1, 0.01 to 0.5) | Three gains, red, green and blue, each in `[1 - max_shift, 1 + max_shift]` - a white-balance error. |
+| `autocontrast` | `cutoff` (1, 0 to 20 percent) | Nothing: the darkest and lightest `cutoff` percent are clipped and the tones stretched to the full range, keeping hue. Pillow's `ImageOps.autocontrast`; histogram equalization and CLAHE are not offered. |
+| `gaussian_blur` | `max_radius` (2, 0.1 to 10 pixels) | A Gaussian radius in `(0, max_radius]` pixels. |
+| `motion_blur` | `max_length` (9, 3 to 63 pixels) | A smear length in `[3, max_length]` pixels and an axis, horizontal or vertical; diagonal smears are not offered. |
+| `noise` | `max_sigma` (10, 0.5 to 50 grey levels) | A standard deviation in `(0, max_sigma]` and a 32-bit key the noise samples are derived from, independently per channel. |
+| `jpeg` | `min_quality` (30, 5 to 95) | A JPEG quality in `[min_quality, 95]`. |
+| `downscale` | `min_scale` (0.5, 0.1 to 0.9) | A factor in `[min_scale, 1)`: the picture is shrunk by it and scaled back to its own size. |
+| `coarse_dropout` | `holes` (4, 1 to 8), `max_size` (0.2, 0.02 to 0.5), `fill` (0, 0 to 255) | `holes` rectangles, each side in `(0, max_size]` of the picture's, placed anywhere on it and filled with the grey `fill`. They may overlap. |
+| `shadow` | `max_strength` (0.5, 0.05 to 0.8) | A darkening in `(0, max_strength]` at one side of the frame, fading linearly to none at the other, along a direction drawn from a full turn. |
+| `translate` | `max_translate` (0.1, 0.01 to 0.5), `fill` (0, 0 to 255) | A share of the width and a share of the height, each in `[-max_translate, max_translate]`, rounded to whole pixels; the canvas the picture leaves bare is filled with the grey `fill`. |
+| `zoom` | `max_zoom` (0.2, 0.01 to 0.5), `fill` (0, 0 to 255) | A factor in `[1 - max_zoom, 1 + max_zoom]`, never 1, about the centre: above 1 crops the edges away, below 1 pads them with `fill`. |
+| `shear` | `max_shear` (10, 0.01 to 30 degrees), `fill` (0, 0 to 255) | An angle in `[-max_shear, max_shear]`, never 0, and an axis, horizontal or vertical, about the centre; the bare corners are filled with `fill`. |
+| `random_crop` | `min_size` (0.6, 0.1 to 0.95) | A window whose width and height are the same share of the picture's, in `[min_size, 1)`, placed anywhere on it. The variant is the window's size. |
+| `random_resized_crop` | `min_area` (0.5, 0.1 to 0.95), `max_aspect` (1.33, 1 to 2) | A window covering a share of the area in `[min_area, 1)`, its width-to-height ratio log-uniform in `[1 / max_aspect, max_aspect]` relative to the picture's own, scaled back to the picture's size. A window that does not fit is drawn again, at most 10 times; after that the window of the first area at the picture's own ratio is kept, centred, and the draw says `fallback`. |
+
+All twenty-two run on images, are applied by the built-in Pillow driver and can be previewed. `pose` is
+absent from the mirrors and turns because no keypoint geometry yet says which point becomes which
+under a mirror, and the turns were registered before that question was separated from it; a move,
+a zoom, a shear and the crops neither mirror nor re-axis the frame, so every keypoint keeps its
+identity and they serve `pose`. `classify` is absent from the crops, because a window can leave out
+what an image-level class names. `depth` is absent from all of them because no label the system carries is a
+depth map. Seven ops are `lossy`: `rotate`, whose turned canvas no longer covers the source's
 corners, so a label near an edge can be cut down or away - see
-[Rotating: what survives the turn](#rotating-what-survives-the-turn). A registered version is never changed: a different default, draw or behaviour is a
+[Rotating: what survives the turn](#rotating-what-survives-the-turn) - `coarse_dropout`,
+whose holes can hide a label past keeping - see [Hiding: what survives the holes](#hiding-what-survives-the-holes) - and
+`translate`, `zoom`, `shear`, `random_crop` and `random_resized_crop`, whose map can carry part of
+the picture off the canvas - see [Moving, zooming, shearing and cropping](#moving-zooming-shearing-and-cropping-what-survives-the-map). A registered version is never changed: a different default, draw or behaviour is a
 new version beside it, so a stored recipe keeps meaning what it meant. `modalities`, `geometries`,
 `tasks`, `loss` and `drivers` are what the [compatibility resolver](#which-step-serves-which-label)
 refuses an export by. See
@@ -197,7 +245,7 @@ also trains pose, and refused over its keypoints.
 | `task_unsupported` | refused | The target trains the label for a task the op does not declare. |
 | `semantics_unrepresentable` | refused | The op's semantic effect would change what the label means, and nothing in the data model can say how. |
 | `driver_unavailable` | refused | No installed driver applies the step's kind, or none is declared for the op. Judged only when the caller hands the installed drivers; the export always does. |
-| `loss_requires_consent` | conditional | The step can cut a label down or away: a `fill` or `center_crop` resize, or a `lossy` op such as `rotate`, over any geometry it supports but `classification_tag`. The loss is counted in the compatibility report and consented to with `allow_lossy`. |
+| `loss_requires_consent` | conditional | The step can cut a label down or away: a `fill` or `center_crop` resize, or a `lossy` op - `rotate`, `translate`, `zoom`, `shear`, `random_crop`, `random_resized_crop`, or `coarse_dropout`, which hides rather than cuts - over any geometry it supports but `classification_tag`. The loss is counted in the compatibility report and consented to with `allow_lossy`. |
 | `requires_split` | refused | The recipe augments and the release has no split. |
 | `unknown_combination` | refused | Nothing declares the combination supported. |
 
@@ -210,27 +258,35 @@ tasks the target trains none of is judged against every task it does train. A la
 feeds nothing, so a target training pose or depth refuses a spatial op over it. `depth` is
 refused by every op, because no op declares it and no label feeds it.
 `text` and `panoptic` are gated: no geometry carries them yet, and every op refuses them until one
-does.
+does - with `semantics_unrepresentable` besides where the op's effect would change what one means: a
+mirror, a turn or a hole for text, a hole for a panoptic segment. A caller whose format writes a
+geometry *as* a gated kind - masks written as panoptic segments - passes
+`judged_as={GeometryType.MASK: LabelKind.PANOPTIC}`, and every step of the recipe, a resize
+included, is then refused over those labels with the reasons the gated row publishes, before
+anything is written. The resolver offers it; which formats pass it is the format's to declare.
 
 <!-- augmentation-matrix:begin — generated by scripts/export_augmentation_matrix.py; do not edit -->
-| Label | Feeds | `hflip` v1 | `brightness_contrast` v1 | `rot90` v1 | `vflip` v1 | `rotate` v1 |
-| --- | --- | --- | --- | --- | --- | --- |
-| classification (`classification_tag` on image) | classify | supported; `task_unsupported` under a target training none of classify and training pose or depth | supported; `task_unsupported` under a target training none of classify and training depth | supported; `task_unsupported` under a target training none of classify and training pose or depth | supported; `task_unsupported` under a target training none of classify and training pose or depth | supported; `task_unsupported` under a target training none of classify and training pose or depth |
-| bbox (`bbox` on image) | detect | supported; `task_unsupported` under a target training none of detect and training pose or depth | supported; `task_unsupported` under a target training none of detect and training depth | supported; `task_unsupported` under a target training none of detect and training pose or depth | supported; `task_unsupported` under a target training none of detect and training pose or depth | conditional: `loss_requires_consent`; `task_unsupported` under a target training none of detect and training pose or depth |
-| obb (`obb` on image) | obb | supported; `task_unsupported` under a target training none of obb and training pose or depth | supported; `task_unsupported` under a target training none of obb and training depth | supported; `task_unsupported` under a target training none of obb and training pose or depth | supported; `task_unsupported` under a target training none of obb and training pose or depth | conditional: `loss_requires_consent`; `task_unsupported` under a target training none of obb and training pose or depth |
-| polygon (`polygon` on image) | detect, segment | supported; `task_unsupported` under a target training none of detect or segment and training pose or depth | supported; `task_unsupported` under a target training none of detect or segment and training depth | supported; `task_unsupported` under a target training none of detect or segment and training pose or depth | supported; `task_unsupported` under a target training none of detect or segment and training pose or depth | conditional: `loss_requires_consent`; `task_unsupported` under a target training none of detect or segment and training pose or depth |
-| mask (`mask` on image) | segment, semantic | supported; `task_unsupported` under a target training none of segment or semantic and training pose or depth | supported; `task_unsupported` under a target training none of segment or semantic and training depth | supported; `task_unsupported` under a target training none of segment or semantic and training pose or depth | supported; `task_unsupported` under a target training none of segment or semantic and training pose or depth | conditional: `loss_requires_consent`; `task_unsupported` under a target training none of segment or semantic and training pose or depth |
-| lane (`polyline` on image) | nothing | supported; `task_unsupported` under a target training pose or depth | supported; `task_unsupported` under a target training depth | refused: `geometry_unsupported`; `task_unsupported` under a target training pose or depth | supported; `task_unsupported` under a target training pose or depth | refused: `geometry_unsupported`; `task_unsupported` under a target training pose or depth |
-| keypoints (`keypoints` on image) | pose | supported; `task_unsupported` when trained for pose; `task_unsupported` under a target training none of pose and training depth | supported; `task_unsupported` under a target training none of pose and training depth | supported; `task_unsupported` when trained for pose; `task_unsupported` under a target training none of pose and training depth | supported; `task_unsupported` when trained for pose; `task_unsupported` under a target training none of pose and training depth | conditional: `loss_requires_consent`; `task_unsupported` when trained for pose; `task_unsupported` under a target training none of pose and training depth |
-| image_3d (`cuboid_3d` on image) | nothing | refused: `geometry_unsupported`; `task_unsupported` under a target training pose or depth | supported; `task_unsupported` under a target training depth | refused: `geometry_unsupported`; `task_unsupported` under a target training pose or depth | refused: `geometry_unsupported`; `task_unsupported` under a target training pose or depth | refused: `geometry_unsupported`; `task_unsupported` under a target training pose or depth |
-| scan (`cuboid_3d` on point_cloud) | nothing | refused: `modality_unsupported`, `geometry_unsupported`; `task_unsupported` under a target training pose or depth | refused: `modality_unsupported`; `task_unsupported` under a target training depth | refused: `modality_unsupported`, `geometry_unsupported`; `task_unsupported` under a target training pose or depth | refused: `modality_unsupported`, `geometry_unsupported`; `task_unsupported` under a target training pose or depth | refused: `modality_unsupported`, `geometry_unsupported`; `task_unsupported` under a target training pose or depth |
-| text (gated) | — | refused: `unknown_combination`, `semantics_unrepresentable` | refused: `unknown_combination` | refused: `unknown_combination`, `semantics_unrepresentable` | refused: `unknown_combination`, `semantics_unrepresentable` | refused: `unknown_combination`, `semantics_unrepresentable` |
-| panoptic (gated) | — | refused: `unknown_combination` | refused: `unknown_combination` | refused: `unknown_combination` | refused: `unknown_combination` | refused: `unknown_combination` |
+| Label | Feeds | `hflip` v1 | `brightness_contrast` v1 | `rot90` v1 | `vflip` v1 | `rotate` v1 | `hue_saturation` v1 | `gamma` v1 | `grayscale` v1 | `channel_shift` v1 | `autocontrast` v1 | `gaussian_blur` v1 | `motion_blur` v1 | `noise` v1 | `jpeg` v1 | `downscale` v1 | `coarse_dropout` v1 | `shadow` v1 | `translate` v1 | `zoom` v1 | `shear` v1 | `random_crop` v1 | `random_resized_crop` v1 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| classification (`classification_tag` on image) | classify | supported; `task_unsupported` under a target training none of classify and training pose or depth | supported; `task_unsupported` under a target training none of classify and training depth | supported; `task_unsupported` under a target training none of classify and training pose or depth | supported; `task_unsupported` under a target training none of classify and training pose or depth | supported; `task_unsupported` under a target training none of classify and training pose or depth | supported; `task_unsupported` under a target training none of classify and training depth | supported; `task_unsupported` under a target training none of classify and training depth | supported; `task_unsupported` under a target training none of classify and training depth | supported; `task_unsupported` under a target training none of classify and training depth | supported; `task_unsupported` under a target training none of classify and training depth | supported; `task_unsupported` under a target training none of classify and training depth | supported; `task_unsupported` under a target training none of classify and training depth | supported; `task_unsupported` under a target training none of classify and training depth | supported; `task_unsupported` under a target training none of classify and training depth | supported; `task_unsupported` under a target training none of classify and training depth | refused: `geometry_unsupported`; `task_unsupported` when trained for classify; `task_unsupported` under a target training none of classify and training segment or semantic or depth | supported; `task_unsupported` under a target training none of classify and training depth | supported; `task_unsupported` under a target training none of classify and training depth | supported; `task_unsupported` under a target training none of classify and training depth | supported; `task_unsupported` under a target training none of classify and training depth | refused: `geometry_unsupported`; `task_unsupported` when trained for classify; `task_unsupported` under a target training none of classify and training depth | refused: `geometry_unsupported`; `task_unsupported` when trained for classify; `task_unsupported` under a target training none of classify and training depth |
+| bbox (`bbox` on image) | detect | supported; `task_unsupported` under a target training none of detect and training pose or depth | supported; `task_unsupported` under a target training none of detect and training depth | supported; `task_unsupported` under a target training none of detect and training pose or depth | supported; `task_unsupported` under a target training none of detect and training pose or depth | conditional: `loss_requires_consent`; `task_unsupported` under a target training none of detect and training pose or depth | supported; `task_unsupported` under a target training none of detect and training depth | supported; `task_unsupported` under a target training none of detect and training depth | supported; `task_unsupported` under a target training none of detect and training depth | supported; `task_unsupported` under a target training none of detect and training depth | supported; `task_unsupported` under a target training none of detect and training depth | supported; `task_unsupported` under a target training none of detect and training depth | supported; `task_unsupported` under a target training none of detect and training depth | supported; `task_unsupported` under a target training none of detect and training depth | supported; `task_unsupported` under a target training none of detect and training depth | supported; `task_unsupported` under a target training none of detect and training depth | conditional: `loss_requires_consent`; `task_unsupported` under a target training none of detect and training segment or classify or semantic or depth | supported; `task_unsupported` under a target training none of detect and training depth | conditional: `loss_requires_consent`; `task_unsupported` under a target training none of detect and training depth | conditional: `loss_requires_consent`; `task_unsupported` under a target training none of detect and training depth | conditional: `loss_requires_consent`; `task_unsupported` under a target training none of detect and training depth | conditional: `loss_requires_consent`; `task_unsupported` under a target training none of detect and training classify or depth | conditional: `loss_requires_consent`; `task_unsupported` under a target training none of detect and training classify or depth |
+| obb (`obb` on image) | obb | supported; `task_unsupported` under a target training none of obb and training pose or depth | supported; `task_unsupported` under a target training none of obb and training depth | supported; `task_unsupported` under a target training none of obb and training pose or depth | supported; `task_unsupported` under a target training none of obb and training pose or depth | conditional: `loss_requires_consent`; `task_unsupported` under a target training none of obb and training pose or depth | supported; `task_unsupported` under a target training none of obb and training depth | supported; `task_unsupported` under a target training none of obb and training depth | supported; `task_unsupported` under a target training none of obb and training depth | supported; `task_unsupported` under a target training none of obb and training depth | supported; `task_unsupported` under a target training none of obb and training depth | supported; `task_unsupported` under a target training none of obb and training depth | supported; `task_unsupported` under a target training none of obb and training depth | supported; `task_unsupported` under a target training none of obb and training depth | supported; `task_unsupported` under a target training none of obb and training depth | supported; `task_unsupported` under a target training none of obb and training depth | conditional: `loss_requires_consent`; `task_unsupported` under a target training none of obb and training segment or classify or semantic or depth | supported; `task_unsupported` under a target training none of obb and training depth | conditional: `loss_requires_consent`; `task_unsupported` under a target training none of obb and training depth | conditional: `loss_requires_consent`; `task_unsupported` under a target training none of obb and training depth | refused: `geometry_unsupported`; `task_unsupported` under a target training none of obb and training depth | conditional: `loss_requires_consent`; `task_unsupported` under a target training none of obb and training classify or depth | refused: `geometry_unsupported`; `task_unsupported` under a target training none of obb and training classify or depth |
+| polygon (`polygon` on image) | detect, segment | supported; `task_unsupported` under a target training none of detect or segment and training pose or depth | supported; `task_unsupported` under a target training none of detect or segment and training depth | supported; `task_unsupported` under a target training none of detect or segment and training pose or depth | supported; `task_unsupported` under a target training none of detect or segment and training pose or depth | conditional: `loss_requires_consent`; `task_unsupported` under a target training none of detect or segment and training pose or depth | supported; `task_unsupported` under a target training none of detect or segment and training depth | supported; `task_unsupported` under a target training none of detect or segment and training depth | supported; `task_unsupported` under a target training none of detect or segment and training depth | supported; `task_unsupported` under a target training none of detect or segment and training depth | supported; `task_unsupported` under a target training none of detect or segment and training depth | supported; `task_unsupported` under a target training none of detect or segment and training depth | supported; `task_unsupported` under a target training none of detect or segment and training depth | supported; `task_unsupported` under a target training none of detect or segment and training depth | supported; `task_unsupported` under a target training none of detect or segment and training depth | supported; `task_unsupported` under a target training none of detect or segment and training depth | refused: `geometry_unsupported`; `task_unsupported` when trained for segment; `task_unsupported` under a target training none of detect or segment and training classify or semantic or depth | supported; `task_unsupported` under a target training none of detect or segment and training depth | conditional: `loss_requires_consent`; `task_unsupported` under a target training none of detect or segment and training depth | conditional: `loss_requires_consent`; `task_unsupported` under a target training none of detect or segment and training depth | conditional: `loss_requires_consent`; `task_unsupported` under a target training none of detect or segment and training depth | conditional: `loss_requires_consent`; `task_unsupported` under a target training none of detect or segment and training classify or depth | conditional: `loss_requires_consent`; `task_unsupported` under a target training none of detect or segment and training classify or depth |
+| mask (`mask` on image) | segment, semantic | supported; `task_unsupported` under a target training none of segment or semantic and training pose or depth | supported; `task_unsupported` under a target training none of segment or semantic and training depth | supported; `task_unsupported` under a target training none of segment or semantic and training pose or depth | supported; `task_unsupported` under a target training none of segment or semantic and training pose or depth | conditional: `loss_requires_consent`; `task_unsupported` under a target training none of segment or semantic and training pose or depth | supported; `task_unsupported` under a target training none of segment or semantic and training depth | supported; `task_unsupported` under a target training none of segment or semantic and training depth | supported; `task_unsupported` under a target training none of segment or semantic and training depth | supported; `task_unsupported` under a target training none of segment or semantic and training depth | supported; `task_unsupported` under a target training none of segment or semantic and training depth | supported; `task_unsupported` under a target training none of segment or semantic and training depth | supported; `task_unsupported` under a target training none of segment or semantic and training depth | supported; `task_unsupported` under a target training none of segment or semantic and training depth | supported; `task_unsupported` under a target training none of segment or semantic and training depth | supported; `task_unsupported` under a target training none of segment or semantic and training depth | refused: `geometry_unsupported`; `task_unsupported` when trained for segment, semantic; `task_unsupported` under a target training none of segment or semantic and training classify or depth | supported; `task_unsupported` under a target training none of segment or semantic and training depth | conditional: `loss_requires_consent`; `task_unsupported` under a target training none of segment or semantic and training depth | conditional: `loss_requires_consent`; `task_unsupported` under a target training none of segment or semantic and training depth | conditional: `loss_requires_consent`; `task_unsupported` under a target training none of segment or semantic and training depth | conditional: `loss_requires_consent`; `task_unsupported` under a target training none of segment or semantic and training classify or depth | conditional: `loss_requires_consent`; `task_unsupported` under a target training none of segment or semantic and training classify or depth |
+| lane (`polyline` on image) | nothing | supported; `task_unsupported` under a target training pose or depth | supported; `task_unsupported` under a target training depth | refused: `geometry_unsupported`; `task_unsupported` under a target training pose or depth | supported; `task_unsupported` under a target training pose or depth | refused: `geometry_unsupported`; `task_unsupported` under a target training pose or depth | supported; `task_unsupported` under a target training depth | supported; `task_unsupported` under a target training depth | supported; `task_unsupported` under a target training depth | supported; `task_unsupported` under a target training depth | supported; `task_unsupported` under a target training depth | supported; `task_unsupported` under a target training depth | supported; `task_unsupported` under a target training depth | supported; `task_unsupported` under a target training depth | supported; `task_unsupported` under a target training depth | supported; `task_unsupported` under a target training depth | refused: `geometry_unsupported`; `task_unsupported` under a target training segment or classify or semantic or depth | supported; `task_unsupported` under a target training depth | conditional: `loss_requires_consent`; `task_unsupported` under a target training depth | conditional: `loss_requires_consent`; `task_unsupported` under a target training depth | conditional: `loss_requires_consent`; `task_unsupported` under a target training depth | conditional: `loss_requires_consent`; `task_unsupported` under a target training classify or depth | conditional: `loss_requires_consent`; `task_unsupported` under a target training classify or depth |
+| keypoints (`keypoints` on image) | pose | supported; `task_unsupported` when trained for pose; `task_unsupported` under a target training none of pose and training depth | supported; `task_unsupported` under a target training none of pose and training depth | supported; `task_unsupported` when trained for pose; `task_unsupported` under a target training none of pose and training depth | supported; `task_unsupported` when trained for pose; `task_unsupported` under a target training none of pose and training depth | conditional: `loss_requires_consent`; `task_unsupported` when trained for pose; `task_unsupported` under a target training none of pose and training depth | supported; `task_unsupported` under a target training none of pose and training depth | supported; `task_unsupported` under a target training none of pose and training depth | supported; `task_unsupported` under a target training none of pose and training depth | supported; `task_unsupported` under a target training none of pose and training depth | supported; `task_unsupported` under a target training none of pose and training depth | supported; `task_unsupported` under a target training none of pose and training depth | supported; `task_unsupported` under a target training none of pose and training depth | supported; `task_unsupported` under a target training none of pose and training depth | supported; `task_unsupported` under a target training none of pose and training depth | supported; `task_unsupported` under a target training none of pose and training depth | conditional: `loss_requires_consent`; `task_unsupported` under a target training none of pose and training segment or classify or semantic or depth | supported; `task_unsupported` under a target training none of pose and training depth | conditional: `loss_requires_consent`; `task_unsupported` under a target training none of pose and training depth | conditional: `loss_requires_consent`; `task_unsupported` under a target training none of pose and training depth | conditional: `loss_requires_consent`; `task_unsupported` under a target training none of pose and training depth | conditional: `loss_requires_consent`; `task_unsupported` under a target training none of pose and training classify or depth | conditional: `loss_requires_consent`; `task_unsupported` under a target training none of pose and training classify or depth |
+| image_3d (`cuboid_3d` on image) | nothing | refused: `geometry_unsupported`; `task_unsupported` under a target training pose or depth | supported; `task_unsupported` under a target training depth | refused: `geometry_unsupported`; `task_unsupported` under a target training pose or depth | refused: `geometry_unsupported`; `task_unsupported` under a target training pose or depth | refused: `geometry_unsupported`; `task_unsupported` under a target training pose or depth | supported; `task_unsupported` under a target training depth | supported; `task_unsupported` under a target training depth | supported; `task_unsupported` under a target training depth | supported; `task_unsupported` under a target training depth | supported; `task_unsupported` under a target training depth | supported; `task_unsupported` under a target training depth | supported; `task_unsupported` under a target training depth | supported; `task_unsupported` under a target training depth | supported; `task_unsupported` under a target training depth | supported; `task_unsupported` under a target training depth | refused: `geometry_unsupported`; `task_unsupported` under a target training segment or classify or semantic or depth | supported; `task_unsupported` under a target training depth | refused: `geometry_unsupported`; `task_unsupported` under a target training depth | refused: `geometry_unsupported`; `task_unsupported` under a target training depth | refused: `geometry_unsupported`; `task_unsupported` under a target training depth | refused: `geometry_unsupported`; `task_unsupported` under a target training classify or depth | refused: `geometry_unsupported`; `task_unsupported` under a target training classify or depth |
+| scan (`cuboid_3d` on point_cloud) | nothing | refused: `modality_unsupported`, `geometry_unsupported`; `task_unsupported` under a target training pose or depth | refused: `modality_unsupported`; `task_unsupported` under a target training depth | refused: `modality_unsupported`, `geometry_unsupported`; `task_unsupported` under a target training pose or depth | refused: `modality_unsupported`, `geometry_unsupported`; `task_unsupported` under a target training pose or depth | refused: `modality_unsupported`, `geometry_unsupported`; `task_unsupported` under a target training pose or depth | refused: `modality_unsupported`; `task_unsupported` under a target training depth | refused: `modality_unsupported`; `task_unsupported` under a target training depth | refused: `modality_unsupported`; `task_unsupported` under a target training depth | refused: `modality_unsupported`; `task_unsupported` under a target training depth | refused: `modality_unsupported`; `task_unsupported` under a target training depth | refused: `modality_unsupported`; `task_unsupported` under a target training depth | refused: `modality_unsupported`; `task_unsupported` under a target training depth | refused: `modality_unsupported`; `task_unsupported` under a target training depth | refused: `modality_unsupported`; `task_unsupported` under a target training depth | refused: `modality_unsupported`; `task_unsupported` under a target training depth | refused: `modality_unsupported`, `geometry_unsupported`; `task_unsupported` under a target training segment or classify or semantic or depth | refused: `modality_unsupported`; `task_unsupported` under a target training depth | refused: `modality_unsupported`, `geometry_unsupported`; `task_unsupported` under a target training depth | refused: `modality_unsupported`, `geometry_unsupported`; `task_unsupported` under a target training depth | refused: `modality_unsupported`, `geometry_unsupported`; `task_unsupported` under a target training depth | refused: `modality_unsupported`, `geometry_unsupported`; `task_unsupported` under a target training classify or depth | refused: `modality_unsupported`, `geometry_unsupported`; `task_unsupported` under a target training classify or depth |
+| text (gated) | — | refused: `unknown_combination`, `semantics_unrepresentable` | refused: `unknown_combination` | refused: `unknown_combination`, `semantics_unrepresentable` | refused: `unknown_combination`, `semantics_unrepresentable` | refused: `unknown_combination`, `semantics_unrepresentable` | refused: `unknown_combination` | refused: `unknown_combination` | refused: `unknown_combination` | refused: `unknown_combination` | refused: `unknown_combination` | refused: `unknown_combination` | refused: `unknown_combination` | refused: `unknown_combination` | refused: `unknown_combination` | refused: `unknown_combination` | refused: `unknown_combination`, `semantics_unrepresentable` | refused: `unknown_combination` | refused: `unknown_combination` | refused: `unknown_combination` | refused: `unknown_combination` | refused: `unknown_combination` | refused: `unknown_combination` |
+| panoptic (gated) | — | refused: `unknown_combination` | refused: `unknown_combination` | refused: `unknown_combination` | refused: `unknown_combination` | refused: `unknown_combination` | refused: `unknown_combination` | refused: `unknown_combination` | refused: `unknown_combination` | refused: `unknown_combination` | refused: `unknown_combination` | refused: `unknown_combination` | refused: `unknown_combination` | refused: `unknown_combination` | refused: `unknown_combination` | refused: `unknown_combination` | refused: `unknown_combination`, `semantics_unrepresentable` | refused: `unknown_combination` | refused: `unknown_combination` | refused: `unknown_combination` | refused: `unknown_combination` | refused: `unknown_combination` | refused: `unknown_combination` |
 <!-- augmentation-matrix:end -->
 
 What the data model cannot say is not refused. Nothing marks a class as orientation-bound - a lane
 whose meaning is its driving side, a sign whose meaning is its reading direction, a label defined
-by a colour - so every op treats such a class like any other of its geometry. `hflip` over keypoints is supported when no target trains pose, as described below:
+by a colour - so every op treats such a class like any other of its geometry. The registry says
+which ops put such a class at risk instead: `hue_saturation`, `grayscale` and `channel_shift` are
+`recolors`, and the recipe editor says so beside each, so a dataset whose classes are colours - a
+traffic light's state, a ripe fruit - should leave them out. `hflip` over keypoints is supported when no target trains pose, as described below:
 no metadata says which points mirror each other.
 
 A refusal keeps the class it has always had, and the order an export always met them in. A scan
@@ -265,21 +321,29 @@ nearest-neighbour through the same inverse in the kernel.
 
 | step | bbox | obb | polygon | polyline | mask | keypoints | polyline_3d, cuboid_3d | classification_tag |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| stretch | scale x, y | **refused** | scale | scale | **refused** | scale | **refused** | unchanged |
-| letterbox | scale then offset | centre and sides scaled, centre offset, angle kept | same | same | **refused** | same | **refused** | unchanged |
-| fill, center_crop | scale then offset, clipped to the canvas | **refused** | same, clipped; the largest piece kept | **refused** | **refused** | **refused** | **refused** | unchanged |
+| stretch | scale x, y | **refused** | scale | scale | resampled nearest-neighbour | scale | **refused** | unchanged |
+| letterbox | scale then offset | centre and sides scaled, centre offset, angle kept | same | same | resampled nearest-neighbour, padding background | same | **refused** | unchanged |
+| fill, center_crop | scale then offset, clipped to the canvas | **refused** | same, clipped; the largest piece kept | **refused** | resampled nearest-neighbour; dropped when under half its pixels' centres stay | **refused** | **refused** | unchanged |
 | hflip | `x' = W - x - w` | `cx' = W - cx`, `angle' = -angle` | mirror points | mirror points, order kept | mirrored, exact | mirror points, order and visibility kept | **refused** | unchanged |
 | brightness_contrast | unchanged | unchanged | unchanged | unchanged | unchanged | unchanged | unchanged, calibration kept | unchanged |
 | rot90 | rotate corners, rebuilt axis-aligned | `(cx, cy)' = (cy, W - cx)`, `angle' = angle - pi/2` | rotate points | **refused** | turned, exact; `size` swaps | rotate points, order and visibility kept | **refused** | unchanged |
 | vflip | `y' = H - y - h` | `cy' = H - cy`, `angle' = -angle` | mirror points | mirror points, order kept | mirrored, exact | mirror points, order and visibility kept | **refused** | unchanged |
 | rotate | turn corners, refit axis-aligned, clipped to the canvas | centre turned, `angle' = angle - θ`; dropped if a corner leaves the canvas | turn points, clipped; the largest piece kept | **refused** | resampled nearest-neighbour, corners background | turn points; dropped if a labelled point leaves the canvas | **refused** | unchanged |
+| every photometric op but `coarse_dropout` | unchanged | unchanged | unchanged | unchanged | unchanged | unchanged | unchanged, calibration kept | unchanged |
+| coarse_dropout | unchanged; dropped if the holes hide more than half of it | unchanged; dropped if the holes hide more than half of it | **refused** | **refused** | **refused** | unchanged; dropped if a visible point is hidden | **refused** | **refused** |
+| translate, zoom | move or scale corners, exact, clipped to the canvas | centre moved, sides scaled, angle kept; dropped if a corner leaves the canvas | map points, clipped; the largest piece kept | map points, order kept; dropped if a labelled point leaves the canvas | resampled nearest-neighbour, bare canvas background | map points, order and visibility kept; dropped if a labelled point leaves the canvas | **refused** | unchanged |
+| shear | lean corners, refit axis-aligned, clipped | **refused** | as `translate` | as `translate` | as `translate` | as `translate` | **refused** | unchanged |
+| random_crop | moved into the window, clipped | as `translate`; the window is the canvas | as `translate` | as `translate` | as `translate`; `size` is the window's | as `translate` | **refused** | **refused** |
+| random_resized_crop | window scaled to the canvas, clipped | **refused** | as `translate` | as `translate` | as `translate` | as `translate` | **refused** | **refused** |
 
 `hflip` mirrors a keypoints label's coordinates and nothing else. It does not swap the points a
-class's spec names left and right, because no metadata says which pairs mirror each other yet, so a
-flipped `left_eye` is still point `1` and now sits on the right of the picture. A dataset whose
-keypoints are handed (left and right limbs) should not use `hflip` until that exists. An export to a
-target that trains pose, the Ultralytics YOLO targets among them, refuses every spatial op over
-keypoints for that reason.
+class's spec names left and right, because no metadata says which pairs mirror each other yet - a
+`KeypointSpec` holds names and a skeleton, no left/right pairs - so a flipped `left_eye` is still
+point `1` and now sits on the right of the picture. A dataset whose keypoints are handed (left and
+right limbs) should not use `hflip` until that exists. An export to a target that trains pose, the
+Ultralytics YOLO targets among them, refuses `hflip` and `vflip` over keypoints for that reason,
+and the refusal says so; `rot90` and `rotate` are refused there too. `translate`, `zoom`, `shear`
+and the crops serve pose: none of them changes which side a point is on.
 
 A step declares what it can transform, and a geometry it cannot is a **typed refusal, never a
 consent**: `PreprocessingStepUnsupportedGeometry` names the step, the geometry and the first asset
@@ -289,12 +353,13 @@ pieces with no rule for which piece is the lane - a resize's reach depends on it
 rotated box (`obb`) under `stretch`, which scales the axes apart and turns a rotated rectangle
 into a parallelogram, and under `fill` or `center_crop`, whose canvas edge cuts one into a shape
 that is no longer a rectangle - only `letterbox` carries it, exactly, since its one scale keeps
-every angle; every resize strategy - `stretch`, `letterbox`, `fill` and `center_crop` - over a
-`mask`, which is not resized (`hflip`, `vflip` and `rot90` move one exactly, and
-`rot90` swaps its `size`; `rotate` resamples one; `brightness_contrast` leaves it); a `fill` or `center_crop` resize over
+every angle; a `fill` or `center_crop` resize over
 `keypoints` (#1158), because a keypoint cut away keeps its slot in the list and nothing in a crop
 can say whether it became occluded or unlabeled - so no step ever moves a point out of the frame and
-a keypoint's visibility is never rewritten; and every pixel-moving step over a
+a keypoint's visibility is never rewritten; and `shear` and `random_resized_crop` over a rotated box, which
+they would turn into a parallelogram; `random_crop` and `random_resized_crop` over a
+`classification_tag`, because a window can leave out what an image-level class names and keeping
+the tag would claim it survived; every pixel-moving step over a
 3D label: a resize changes the
 intrinsics it is read through, and a mirror or a quarter turn changes the frame's handedness or
 axes, so each would need a new calibration per variant. Only `brightness_contrast` keeps one, and
@@ -307,8 +372,8 @@ that cannot *follow its image* is not something to consent to.
 
 ### Cropping: what survives the cut
 
-`fill` and `center_crop` are the only resize steps that lose labels; `rotate` is the one
-augmentation that does, below. Each label is placed on the canvas by the same arithmetic as the
+`fill` and `center_crop` are the only resize steps that lose labels; the `lossy` augmentations
+are below. Each label is placed on the canvas by the same arithmetic as the
 pixels and then cut to the canvas rectangle:
 
 - a **box** is clipped to the canvas;
@@ -322,6 +387,11 @@ pixels and then cut to the canvas rectangle:
 - a label left with **less than half** its area on the canvas (`CROP_KEEP_FRACTION`, a fixed 0.5
   measured against the label as scaled, before the cut; for a polygon, the piece kept) is
   **dropped**, and so is one wholly off it. Exactly half is kept;
+- a **mask** is resampled nearest-neighbour onto the canvas - every output pixel takes the source
+  pixel under its centre, so the mask stays one label's pixels and two masks of one image never
+  come to share one - and judged by its foreground pixels' own centres, like a turned mask below:
+  cut when one lands off the canvas, dropped when fewer than half stay on it. `stretch` and
+  `letterbox` resample a mask too and never cut one; a letterbox's padding is background;
 - a `classification_tag` has no coordinates and always passes.
 
 A label cut down and kept is reported **degraded**; a label cut away is reported **dropped**. The
@@ -382,6 +452,102 @@ recipe assessment's `counts` carry `augment_dropped_labels` and `augment_clipped
 images and the val and test folds are never turned, so their bytes and labels are those of the
 same recipe without `rotate`.
 
+### Hiding: what survives the holes
+
+`coarse_dropout` fills its rectangles in the pixels and moves no label. Each hole is drawn as
+fractions of the canvas it lands on and placed on whole pixel edges by `dropout_rects`, which the
+geometry transform judges labels against and the pixel driver fills, so a label and the pixels
+hiding it cannot disagree by a rounding. Every label is then kept exactly as it was annotated, or
+dropped:
+
+- a **box** or **rotated box** is dropped when the holes hide more than half its area
+  (`CROP_KEEP_FRACTION`, the crop's own share; exactly half is kept), measured exactly over the
+  union of the holes, so two overlapping holes are never counted twice, and against the part of
+  the label on the canvas, so a box mostly off the picture is judged by what the picture shows. A box the holes touch and
+  do not hide past keeping is kept whole and reported **degraded**: nothing in the label says which
+  part of it is still visible, and no visibility or amodal flag is written;
+- **keypoints** are kept only wholly visible: a point judged visible, or one with no visibility
+  recorded, under a hole would now be occluded, and a step never rewrites a visibility, so the
+  annotation is **dropped**. A point already `occluded` or `unlabeled` changes nothing;
+- a **polygon** or **mask** is refused: kept over a hole, it would still name the hidden pixels as
+  the object, and segmentation would learn the fill as the object. A **polyline**, a
+  **classification tag** and every **3D label** are refused too - a path or a tag has no area to
+  judge, and a whole-image tag cannot say whether the hole hid what it names. So the op serves
+  `detect`, `obb` and `pose` only, and a target training `segment`, `semantic` or `classify` from a
+  release refuses it.
+
+What the holes cost is counted like a turn's, per variant copy, in `augmented_by` rows whose reason
+says the op *hides* the copies rather than cuts them, and it asks for `allow_lossy` whenever it
+hid anything. Pre-flight, the recipe assessment and the export count it from the same plan, so
+the counts a person consents to are the counts written. A hole is filled opaque in a picture with
+alpha, as a turn's uncovered corners are.
+
+### Moving, zooming, shearing and cropping: what survives the map
+
+`translate`, `zoom`, `shear`, `random_crop` and `random_resized_crop` are each one affine map of
+the canvas, `spatial_map(draw, width, height)` in the kernel: where it sends a point, the canvas
+it lands on, whether it moves whole pixels and the fill. The geometry transform moves every label
+through it; the pixel driver resamples through its inverse onto that canvas - nearest for
+`translate` and `random_crop`, which move whole pixels, so the variant is an exact copy of the
+source's pixels, and bilinear for the rest. A crop window is drawn as fractions of the canvas and
+placed on whole pixel edges by `crop_rect`, the way `dropout_rects` places a hole, so a label and
+the pixels around it cannot disagree by a rounding. `random_crop`'s variant is the window's size;
+every other map keeps the canvas size, and the canvas it leaves bare is the step's `fill` in the
+pixels and background in a mask. Every label is then judged by the rules `rotate` judges by,
+[above](#rotating-what-survives-the-turn), with `CROP_KEEP_FRACTION`:
+
+- a **box** maps its corners and is refitted, exactly for a move, a zoom or a crop and looser for a
+  shear, then clipped to the canvas, cut or dropped by the share left;
+- a **rotated box** keeps its angle, its centre moved and its sides scaled by a zoom's factor, and
+  is kept only whole. `shear` and `random_resized_crop` refuse one: a shear, or a window scaled back
+  to the canvas along two axes apart, turns a rotated rectangle into a parallelogram;
+- a **polygon** is clipped, the largest piece kept, dropped under half;
+- **keypoints** and a **lane** (`polyline`) map every point in its own order, every visibility
+  carried as it was, and are kept only whole: a point with a position carried off the canvas drops
+  the annotation, because nothing in a crop can say whether it became occluded or unlabeled, or
+  which piece of a cut lane is the lane. A point marked `unlabeled` never drops one. No new
+  truncation rule is introduced for a lane: one the map cuts is dropped and counted, never clipped;
+- a **mask** is resampled nearest-neighbour onto the output canvas, and cut or dropped by its
+  pixels' carried centres; no value but the label's own and background is ever written, and two
+  masks of one image never come to share a pixel, so a class map composed from them keeps every
+  class and instance id. A mask whose resample lights nothing is written as its carried centres,
+  as a turned one is, minus every pixel another mask of the image already holds, and is dropped
+  when none is left (a resize does the same);
+- a **classification tag** passes a move, a zoom and a shear, and is **refused** by both crops,
+  which therefore serve no classifier.
+
+Each step judges the share left against the label it was handed, not the one annotated, so a
+label cut by several steps of one recipe can be kept with less than half of its original area;
+it is reported cut by the last step that cut it. What a map cuts is counted per variant copy, exactly as a turn's is, in `augmented_by` rows, the
+export report's `augment_dropped_annotations` and `augment_clipped_annotations` and a recipe
+assessment's `augment_dropped_labels` and `augment_clipped_labels`, and asks for `allow_lossy`
+before anything is written.
+
+**An object-safe crop is not offered.** A crop that keeps at least one whole object would have to
+choose its window from the image's labels, and a variant's draws are a function of the recipe, the
+image's content hash and the variant index alone, read by a pixel driver that never sees a label;
+two assets sharing one content hash share one variant file. It needs a decision on that rule
+first.
+
+### Changing pixel values: colour, tone and camera
+
+The ops that change pixel values keep every pixel where it is, so each
+label - a 3D label and its calibration included - is written exactly as the base image's, and no
+label is ever lost. Alpha is carried untouched, and a colour change (`hue_saturation`,
+`channel_shift`, `grayscale`) leaves a grey picture as it is, because it has no colour to change.
+`noise` is derived from the draw alone: every sample is the mean of four bytes of SHAKE-256 output
+keyed by the draw's `key`, close to Gaussian, so the same plan adds the same noise on every
+machine without a random source. `jpeg` compresses through the JPEG codec at the drawn quality;
+a JPEG source comes back as those compressed bytes themselves rather than being encoded a second
+time at quality 95, and any other source is decoded from them and written in its own format,
+so the artefacts survive losslessly. `downscale` shrinks by box averaging and scales back
+bilinearly.
+
+**The camera ops can hide small things.** A blur, a smear, noise, heavy compression or a low
+resolution can leave a small object or a line of text unreadable in a variant while its label is
+still written, because nothing in the pixels is judged. Keep their bounds modest for datasets of
+small objects, and preview the strongest setting before exporting.
+
 Drivers are plugins on the `PreprocessingDriver` port, discovered over the
 `visionset.preprocessing` entry-point group the way exporters are, and the kernel takes driver
 instances rather than names. The built-in pair uses Pillow, the only image dependency: a JPEG
@@ -400,7 +566,9 @@ neither draws for itself. An operation registered after these three reads its ow
 `StepStream` instead - an index-addressed sequence of words derived from the variant seed and the
 step's `(op, version)` under a domain tag - so under one variant seed a step's draw never depends
 on which other steps the recipe holds: `rotate` v1 reads its magnitude from word 0 as
-`max_degrees · (w + 1) / 2^32` and its sign from the low bit of word 1, and `vflip` draws nothing.
+`max_degrees · (w + 1) / 2^32` and its sign from the low bit of word 1, and `vflip` and
+`grayscale` draw nothing. A bound drawn as `(0, max]` reads its word as `max · (w + 1) / 2^32`, so
+it is never 0; `coarse_dropout` reads four words per hole - width, height, then where it lies.
 The seed digests the recipe hash, so changing the steps
 still changes every variant, as it always has. Nothing draws from a global random source. `hflip` draws nothing and always mirrors, for the reason `rot90` never
 draws zero turns: a variant that came out identical to its source would be the base image under a
@@ -419,7 +587,8 @@ fact about one run rather than a promise about the next.
 every plan the report records with `sample_plan`, from the report's own spec, and compares it
 with the recorded one. A plan depends on the spec, the source hash and `k` alone, so a plan that
 differs is a `mismatch` wherever the replay runs, and so is a `recipe_hash` the spec does not
-produce or a variant outside `1..variants_per_asset`. The plans must also name every variant row
+produce or a variant outside `1..variants_per_asset` - or, in a version-3 report of a balancing
+recipe, outside `1..n` for the `variants` its source records. The plans must also name every variant row
 of `mapping` exactly once: a plan missing, repeated, or naming a file the export did not write is
 a `mismatch`, listed in `missing_plans`, `duplicate_plans` or `unexpected_plans`. That includes an
 empty `plans` beside variant rows in a version-2 report, which contradicts itself rather than
@@ -429,7 +598,105 @@ differs from the environment the replay runs in (`export_environment(drivers)`),
 `environment_differs`, with each difference listed, not a mismatch. Otherwise it is `match`. A
 version-1 report, or one without a recipe, records no plans, and its outcome is `unrecorded`.
 A replay checks plans, not bytes: to compare the bytes, export again in the same environment and
-compare `mapping`.
+compare `mapping`. Every registered operation's draw is a plan entry like any other, so the
+moves, zooms, shears, crops, colour, camera and occlusion operations replay exactly as the
+original three do, and a report written before them still reads and replays.
+
+`visionset recipe replay PATH` and the MCP tool `replay_export_report` replay a report against
+the drivers installed where they run, without opening a workspace: `PATH` is the report itself
+or the directory the export wrote it into. Both answer the outcome and every list above; the
+CLI exits 1 on `mismatch` only. The [preview](#previewing-a-recipe) of variant `k` of a training
+image is that same variant, drawn from the same plan, so a recorded variant can be looked at
+again without exporting.
+
+## Presets
+
+A preset is a ready-made recipe for a common trainer task, to start a draft from. It is an
+ordinary `RecipeSpec` built from the [registry](#the-augmentation-registry): choosing one copies
+its spec into a draft, which is edited and saved like any recipe, and nothing remembers which
+preset a saved recipe came from. A test holds that every preset is a valid spec and that the
+[resolver](#which-step-serves-which-label) supports every step over every label kind the preset
+claims, under every task it claims.
+
+| Preset | Tasks | Kinds | Steps | Variants |
+| --- | --- | --- | --- | --- |
+| `classification` | classify | classification | `hflip`, `rotate` (10°), `zoom` (0.1), `brightness_contrast`, `gamma` | 2 |
+| `detection` | detect | bbox | `hflip`, `translate` (0.1), `zoom` (0.2), `brightness_contrast`, `gamma`, `coarse_dropout` (3 holes, 0.1) | 3 |
+| `segmentation` | segment, semantic | polygon, mask | `hflip`, `translate` (0.1), `zoom` (0.15), `brightness_contrast`, `gamma` | 2 |
+| `oriented-detection` | obb | obb | `hflip`, `vflip`, `rot90`, `translate` (0.1), `brightness_contrast`, `gamma` | 3 |
+| `pose` | pose | keypoints | `translate` (0.1), `zoom` (0.15), `brightness_contrast`, `gamma`, `coarse_dropout` (2 holes, 0.1) | 2 |
+| `lanes` | - | lane | `translate` (0.03), `zoom` (0.05), `brightness_contrast`, `gamma`, `shadow` | 2 |
+| `camera` | every image task | every 2D kind | `motion_blur`, `noise`, `jpeg` | 2 |
+
+What the catalog leaves out is deliberate. No preset holds a `recolors` op, because a class
+defined by its colour - a traffic light's state - would not survive one. No preset crops: a crop
+sets the variant's size and serves no classifier. `coarse_dropout` comes last, after every op
+that can cut, and never in a segmentation preset, whose polygons and masks it refuses. `pose`
+neither mirrors nor turns, because no keypoint schema says which point becomes which. `lanes`
+mirrors nothing, because a lane is named for its side, and keeps its move and zoom small, because
+a lane a map cuts is dropped whole. `detection` and `classification` mirror: a class named for a
+side - `left_turn` - needs `hflip` removed. A preset that cuts still needs `allow_lossy` at export
+for what it cuts, like any recipe. No preset balances.
+
+`GET /recipe-presets`, `visionset recipe presets` (`--json` for the document) and the MCP tool
+`list_recipe_presets` list the catalog; `visionset recipe create NAME -p P --preset detection`
+stores a copy, which `--resize`, `--variants` and `--balance` adjust. The recipe editor offers
+the same list.
+
+## Balancing classes
+
+Without a `balance`, every training image gets `variants_per_asset` variants. With one, the
+export plans a count per training image instead, so a class the train fold holds few labels of
+gains more copies than one it holds many of. Balancing runs only when a recipe asks for it, and
+only over the train fold: validation and test images, the release and its source images are
+never touched, and every variant is drawn from the same [plan](#determinism-and-its-scope) it
+would be drawn from without a balance.
+
+```json
+{
+  "target": null,
+  "steps": [ { "kind": "augment", "op": "hflip" } ],
+  "variants_per_asset": 4,
+  "balance": { "policy": "class_target", "targets": { "pedestrian": 400, "cyclist": 200 }, "max_variants": 5000 }
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `policy` | `uniform` raises every class toward the train fold's largest class, counted in labels. `class_target` raises the classes `targets` names toward the label counts it names, and aims at no other class. |
+| `targets` | `class_target` only: a class name and its target label count, at least 1. A `uniform` balance names none. |
+| `max_variants` | Optional: the most variants the whole export draws. |
+
+`variants_per_asset` becomes the most variants any one image gets, and must be at least 1. The
+plan is a pure function of the manifest the export hands its format, the release's folds and the
+spec, so the same release, format, target and recipe always plan the same counts:
+
+1. Each class's labels are counted on the train fold's base images, over the labels the export
+   writes: those its target carries, or without a target those its format writes whole or
+   degraded. A class the export drops neither sets a target nor draws a variant.
+2. Each training image is driven by one class: of the classes it holds that have a target, the
+   one furthest below its target, as a share of it, ties broken by name. An image holding no
+   such class gets no variant.
+3. In rounds, every image whose driving class is still short of its target gets one more variant,
+   in manifest order, until no image qualifies, `variants_per_asset` rounds have run, or
+   `max_variants` is reached. Each variant counts every label the image holds toward its class.
+
+A variant copies every label on its image, so a class sharing images with a rare class rises
+with it: balancing **cannot** raise one class alone where labels co-occur, and the plan says so
+rather than hiding it. A class with no label on the train fold cannot gain any - there is
+nothing to copy - and stays at 0 whatever its target; a target naming a class the schema does
+not hold, such as a misspelt one, is reported the same way rather than refused. The last image granted can overshoot a
+target by its own labels, and a cap can leave a class short.
+
+The plan is reported, never assumed. A [recipe assessment](#previewing-a-recipe) carries
+`balance` - the policy, `variants`, `images` (training images given at least one variant) and
+per class `before`, `after` and `target` - whether or not the export would refuse, and the
+export report records the same under `preprocessing.balance`. `after` counts the copies the
+planned variants carry, before any loss a lossy step causes, which the counts beside it report.
+The [export budget](#the-export-budget), the assessment's file counts and the files written all
+sum the same per-image counts. A [preview](#previewing-a-recipe) shows any variant
+`1..variants_per_asset` of an image, drawn under the balanced recipe's own hash, whether or not
+the plan gives that image so many.
 
 ## The train fold, and nothing else
 
@@ -466,7 +733,8 @@ descriptors included. `visionset-export-report.json` gains a `preprocessing` blo
 an export that applied no recipe. `dropped_annotations` and `clipped_annotations` count the
 release's labels a cropping resize cut away, and cut down and kept; both are 0 for any other
 recipe. `augment_dropped_annotations` and `augment_clipped_annotations` count the variant copies a
-lossy augmentation - `rotate` - cut away and cut down, over every variant written:
+lossy augmentation - `rotate`, or `coarse_dropout` - cut away or hid past keeping, and cut down or
+hid in part, over every variant written:
 
 ```json
 {
@@ -497,7 +765,7 @@ lossy augmentation - `rotate` - cut away and cut down, over every variant writte
         "skipped": [ { "reason": "base_image", "images": 1 } ] }
     ]
   },
-  "report_version": 2
+  "report_version": 3
 }
 ```
 
@@ -517,12 +785,19 @@ afterwards:
 | `drivers` | The driver that applied each step kind: its class qualified by module, and its `version` when the driver declares one. The built-in drivers declare the distribution's version. |
 | `steps` | Per recipe step, in order: `index`, `kind`, `name`, `version` (augmentations only), how many written images it was `applied` to, and how many it `skipped`, by `reason`. Today the one reason is `base_image`: an augmentation runs over variants `1..n` only. |
 
-`read_export_report` in the kernel reads a report of either version into one typed value, with
-the version-2 fields empty for a version-1 report. A report naming a `report_version` newer than
+Version 3 adds what a [balancing](#balancing-classes) recipe planned, and nothing for one that
+does not balance: `preprocessing.balance` holds the policy, the variants drawn, the training
+images given at least one and every class's `before`, `after` and `target`, and each `sources`
+entry gains `variants`, the count its bytes were given - the most any asset holding them got.
+Both are left out of the file when the recipe does not balance.
+
+`read_export_report` in the kernel reads a report of any of the three versions into one typed
+value, with the later fields empty for an earlier report. A report naming a `report_version` newer than
 the build reads is refused with `EXPORT_REPORT_VERSION_UNSUPPORTED`, carrying `report_version` and
 `supported_version` in its detail; a document that is not a report is refused with
 `EXPORT_REPORT_UNREADABLE`, whose message names how many problems were found and where the first
-is, never the offending value. No surface reads a report yet, so both are kernel refusals only.
+is, never the offending value. `visionset recipe replay` and MCP's `replay_export_report` read a
+report and answer both refusals by code; REST has no route that reads one.
 
 The CLI's `--json` and MCP's `export_release` result carry `sources`, `drivers` and `steps` as
 written, but in place of `plans` only `plan_count`: a plan per variant is the largest part of the
@@ -533,7 +808,13 @@ report, and the full list is in the file the export wrote.
 `POST /projects/{id}/preprocessing-preview` takes a spec, an asset and a variant index and answers
 the image and its placed annotations, rendered on the export's own kernel path over a one-asset
 manifest with the asset in the train fold - so every variant a spec declares can be looked at
-whether or not a release exists. The image is capped to 512 pixels on its longer side, labels
+whether or not a release exists. The geometry is `transform_manifest`'s and the pixels
+`transformed_bytes`', both reading the variant's `sample_plan`, so no operation has a preview of
+its own: variant `k` of a training image, previewed without `showcase` and under the cap, is the
+same draws and the same bytes the export writes for it. Its labels are the asset's as they stand
+now, placed by the same plan, so they match the export's only while the asset's labels are still
+the ones the release froze and the export's target keeps them all. Choosing the image and `k`
+therefore chooses one of the export's own deterministic seeds. The image is capped to 512 pixels on its longer side, labels
 scaled to match - a rotated box by the cap's one ratio on both axes, so it stays a rectangle and
 may sit under half a pixel off on the short axis, where the capped size was rounded, and a
 mask is resampled nearest-neighbour to the capped size, which is lossy and a preview-only
@@ -542,14 +823,36 @@ response is never cached: the spec is the request's own. `width` and
 `height` are the rendered size; `original_width` and `original_height` are the size the asset
 recorded, and `frame_index` and `source_name` say where the sample came from - the frame of a
 clip, and the name of the source it was ingested from. Each is null when the asset recorded none.
+`export_width` and `export_height` are the size the export writes, and `downsampled` is true when
+the cap shrank the image, so its bytes are not the export's.
+
+The response also says what the variant drew and lost. `content_hash`, `recipe_hash` and
+`variant` are the key the [report](#naming-counting-and-the-report) records the variant's plan
+under, and `draws` is that plan: one entry per augmentation step, in recipe order, with the
+step's `op`, `version` and sampled `values` - a nested value named by its path, a crop's
+`window.x` or the second hole's `holes.2.width` - and empty for the base image. `losses` names
+every label a step cut away (`dropped`) or cut down and kept on the shown image, with its
+`label_class` and the `step`: `resize` for a cropping resize, which every image of the asset
+loses alike, or the op that cut this variant alone; one label can have an entry for each. Under
+the same two conditions, the entries an op made, summed over a release's training images and
+variants, are the report's `augment_dropped_annotations` and `augment_clipped_annotations`.
+Because the labels are taken before an export's target narrows them, a label the target would
+drop anyway can still be listed; whether the target accepts the recipe at all is the
+recipe assessment's answer, which the browser shows beside the preview.
 
 The body also takes `showcase`, false by default. With it true the variant's draws are fixed at
 each step's declared strength - `hflip` and `vflip` mirror, `rot90` makes one quarter turn,
-`rotate` turns `max_degrees` counter-clockwise, brightness and contrast use the full `amount` - so the picture shows what a step *does* rather than one seeded
+`rotate` turns `max_degrees` counter-clockwise, brightness and contrast use the full `amount`, and
+every later op takes its bound: the largest hue turn, gamma, blur, smear, noise and shadow, the
+lowest JPEG quality and scale, three channel gains of `1 + max_shift`, `1` and `1 - max_shift`, a
+shadow on the left edge, `holes` rectangles of `max_size` along the diagonal, a move of
+`max_translate` right and down, a zoom in by `1 + max_zoom`, a horizontal shear of `max_shear`, and
+the centred window of `min_size` or of `min_area` at the picture's own ratio - so the picture shows what a step *does* rather than one seeded
 draw of it. That is a preview's concern only: an export always takes the seeded path above, and
 the kernel spells the fixed draws as one sentinel seed (`SHOWCASE_SEED`) that every draw
 recognises, sampled into a plan with `showcase` set, so the pixel driver and the geometry
-transform still agree through the same code.
+transform still agree through the same code. The response's `showcase` is true only for such a
+plan, never for the base image: a showcase picture is an illustration, and no export writes it.
 
 ## Measured cost
 
@@ -614,7 +917,8 @@ server.
 A recipe is where an export multiplies: each train image is written again for every variant, up to
 eight. An export that runs a recipe is therefore held to a budget, and an export without one is
 not. The defaults are 100,000 files and 64 GiB. The file count is the number of distinct files the
-export hands its format: one per asset, plus `variants_per_asset` more for each train-fold asset,
+export hands its format: one per asset, plus one more per variant each train-fold asset gets -
+`variants_per_asset`, or the count a [balance](#balancing-classes) plans for it -
 with assets that share a content hash counted once. A format that leaves an image out writes fewer,
 so it is an upper bound, and the refusal says "up to". The size is an estimate over the same files:
 each is counted at the size of the source blob it is made from, a variant at its source's, read
@@ -627,7 +931,8 @@ export refuses on the missing blob when it runs.
 
 Over either limit the export is refused with `ExportBudgetExceeded` (`EXPORT_BUDGET_EXCEEDED`, 409)
 before anything is written. The message gives the file count, the estimate and both limits, and
-names the remedy: fewer `variants_per_asset`, or a larger budget. The check sits in the transform
+names the remedy: fewer `variants_per_asset`, or a larger budget, and for a balancing recipe its
+`max_variants` too. The check sits in the transform
 every entry point shares, so the SDK, REST, the CLI and MCP agree, and a recipe assessment reports
 it as its `refusal` with the same code and sentence.
 
@@ -659,7 +964,7 @@ and not pixels. `done` counts distinct files read and `total` is the upper bound
 | `PreprocessingRecipeNotFound` | The project has no recipe under that name. 404. |
 | `PreprocessingRecipeNameTaken` | Another recipe of the project carries that name, or a rename lands on one. Checked before writing and refused by a unique index, the `ReleaseTagTaken` shape. 409. |
 | `InvalidName` | The name is not a slug: lowercase letters, digits, dots, hyphens and underscores, starting with a letter or digit, at most 64 characters. 422. |
-| `VALIDATION_ERROR` | The spec breaks the grammar: two resize steps, a resize after an augmentation, an augmentation repeated, augmentation steps with `variants_per_asset` 0, variants with no augmentation step, an unknown `op`, a `version` the registry does not hold for it, or a `params` key the version does not declare or a value of the wrong type or out of its range. The rule that was broken is the message, in the words above. Refused by the spec model itself, so every surface says the same thing. 422. |
+| `VALIDATION_ERROR` | The spec breaks the grammar: two resize steps, a resize after an augmentation, an augmentation repeated, augmentation steps with `variants_per_asset` 0, variants with no augmentation step, an unknown `op`, a `version` the registry does not hold for it, or a `params` key the version does not declare or a value of the wrong type or out of its range; a `balance` with `variants_per_asset` 0, a `uniform` balance naming targets, a `class_target` balance naming none, an empty class name, or a target or `max_variants` below 1. The rule that was broken is the message, in the words above. Refused by the spec model itself, so every surface says the same thing. 422. |
 | `AugmentationRequiresSplit` | The recipe augments and the release was published without a split recipe. Raised at pre-flight and at export. 409. |
 | `AugmentationIncompatible` | The [compatibility resolver](#which-step-serves-which-label) refuses a step for a label the export carries, for a reason none of the refusals around it names. Today that is one cause: the export's target trains the label for a task the op does not serve - a spatial op over keypoints a target trains for pose, or any op under a target that trains depth. Carries every refused entry as `offenders`. Raised at pre-flight and at export. 409. |
 | `PreprocessingStepUnsupportedGeometry` | A step met a geometry outside the set it declares it can transform - every step declares `supported_geometries` the way an exporter does, and today the exclusions are those the table above marks refused: a `stretch` resize over a rotated box, every resize over a mask, a `fill` or `center_crop` resize over a rotated box, a polyline or keypoints, `rot90` or `rotate` over a polyline, and every step but `brightness_contrast` over a 3D label. Carries `step`, `geometry` and the first `asset_id`. 409. |
@@ -672,9 +977,9 @@ and not pixels. `done` counts distinct files read and `total` is the upper bound
 
 | | |
 | --- | --- |
-| UI | In a release's **Export** section, choose a saved recipe or create one from the **Recipe** list. The dialog shows the name, model, resize, and augmentation controls on one page. When a training image is available, the preview shows how the recipe transforms it and estimates the output counts for each fold. Select **Create recipe** or **Save changes** to keep the draft. Use **Edit** or **Delete** beside the selected recipe to manage it. See [exporting in the browser](ui.md#the-dataset-its-releases-and-getting-the-data-out). |
-| REST | `POST`/`GET /projects/{id}/preprocessing-recipes`, `GET`/`PUT`/`DELETE /projects/{id}/preprocessing-recipes/{name}`, `POST /projects/{id}/preprocessing-preview`; `recipe=` on `POST /releases/{id}/export` and `GET /releases/{id}/export-compatibility`; `POST /releases/{id}/recipe-assessment` judges a draft spec. The job carries the recipe as a snapshot. |
-| CLI | `visionset recipe create NAME -p P --spec FILE` or `--resize letterbox:640x640 --augment hflip,brightness_contrast --variants 2 --target yolo11`; `recipe list`, `show`, `update`, `delete`; `recipe assess`; `export --recipe NAME`. See [cli.md](cli.md#visionset-release-and-visionset-export). |
-| MCP | `create_preprocessing_recipe`, `list_preprocessing_recipes`, `get_preprocessing_recipe`, `update_preprocessing_recipe`, `delete_preprocessing_recipe` (only with `--allow-destructive`); `assess_recipe` for a draft; `recipe` on `export_release` and `check_export`. See [mcp.md](mcp.md#datasets-releases-and-export). |
+| UI | In a release's **Export** section, choose a saved recipe or create one from the **Recipe** list, starting from a preset if you like; turn on class balancing in the editor to see each class's labels before and after. The dialog shows the name, model, resize, and augmentation controls on one page. When a training image is available, the preview shows how the recipe transforms it and estimates the output counts for each fold: choose one of the first training images and a variant to see exactly what the export draws for it, with the sampled values and any labels cut, or switch to full strength for an illustration no export writes. Select **Create recipe** or **Save changes** to keep the draft. Use **Edit** or **Delete** beside the selected recipe to manage it. See [exporting in the browser](ui.md#the-dataset-its-releases-and-getting-the-data-out). |
+| REST | `GET /recipe-presets`; `POST`/`GET /projects/{id}/preprocessing-recipes`, `GET`/`PUT`/`DELETE /projects/{id}/preprocessing-recipes/{name}`, `POST /projects/{id}/preprocessing-preview`; `recipe=` on `POST /releases/{id}/export` and `GET /releases/{id}/export-compatibility`; `POST /releases/{id}/recipe-assessment` judges a draft spec. The job carries the recipe as a snapshot. |
+| CLI | `visionset recipe create NAME -p P --spec FILE` or `--resize letterbox:640x640 --augment hflip,brightness_contrast --variants 2 --target yolo11`; `--preset detection`, `--balance uniform` or `--balance class_target:car=500`, `--max-variants N`; `recipe presets`, `recipe list`, `show`, `update`, `delete`; `recipe assess`; `export --recipe NAME`; `recipe replay PATH` replays an export's report. See [cli.md](cli.md#visionset-release-and-visionset-export). |
+| MCP | `list_recipe_presets`, `create_preprocessing_recipe`, `list_preprocessing_recipes`, `get_preprocessing_recipe`, `update_preprocessing_recipe`, `delete_preprocessing_recipe` (only with `--allow-destructive`); `assess_recipe` for a draft; `recipe` on `export_release` and `check_export`; `replay_export_report` replays an export's report. See [mcp.md](mcp.md#datasets-releases-and-export). |
 
 The export half is described with the rest of exporting in [releases.md](releases.md#exporting).

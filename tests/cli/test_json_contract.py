@@ -44,6 +44,7 @@ from tests.fixtures.samples import (
     DATASET_STATS,
     DRAFT_KEYPOINT_CLASS,
     EXPORT_COMPATIBILITY,
+    EXPORT_PREPROCESSING,
     EXPORT_RESULT,
     EXPORT_RESULT_WITH_RECIPE,
     INFERENCE_CONNECTION,
@@ -100,6 +101,7 @@ from visionset.kernel.domain import (
     BackgroundJobState,
     BackupSummary,
     DraftLabelClass,
+    EnvironmentDifference,
     ExecutorStatus,
     ExecutorVariable,
     FrameOccurrence,
@@ -116,8 +118,12 @@ from visionset.kernel.domain import (
     ObservedFrame,
     ObservedLabel,
     ParameterKind,
+    PlanKey,
+    PlanMismatch,
     PolylineGeometry,
     PreLabelRun,
+    ReplayOutcome,
+    ReplayResult,
     RestoreSummary,
     Track,
     TrackDetail,
@@ -130,6 +136,7 @@ from visionset.kernel.domain import (
     WorkspaceVerification,
     augment_operation,
     augment_operations,
+    recipe_presets,
 )
 from visionset.server import models
 from visionset.wire import shapes
@@ -440,6 +447,11 @@ PAIRS: list[tuple[str, Mapping[str, Any], type[BaseModel]]] = [
         models.AugmentOperationOut,
     ),
     (
+        "recipe_preset",
+        wire.recipe_preset(recipe_presets()[1]),
+        models.RecipePresetOut,
+    ),
+    (
         "augment_parameter",
         wire.augment_parameter(augment_operations()[0].parameters[0]),
         models.AugmentParameterOut,
@@ -718,6 +730,24 @@ RESTORE_SUMMARY = RestoreSummary(
 )
 
 
+_TAMPERED = EXPORT_PREPROCESSING.plans[0]
+EXPORT_REPLAY = ReplayResult(
+    outcome=ReplayOutcome.MISMATCH,
+    recipe_hash_matches=False,
+    plans_checked=1,
+    mismatches=(
+        PlanMismatch(
+            content_hash=_TAMPERED.content_hash,
+            variant=_TAMPERED.variant,
+            recorded=_TAMPERED,
+            replayed=None,
+        ),
+    ),
+    missing_plans=(PlanKey(content_hash=_TAMPERED.content_hash, variant=2),),
+    environment=(EnvironmentDifference(subject="pillow", recorded="11.0.0", current=None),),
+)
+
+
 SURFACE_DEFINED: list[tuple[str, Mapping[str, Any]]] = [
     ("export_result", wire.export_result(EXPORT_RESULT)),
     ("export_result_with_recipe", wire.export_result(EXPORT_RESULT_WITH_RECIPE)),
@@ -728,6 +758,7 @@ SURFACE_DEFINED: list[tuple[str, Mapping[str, Any]]] = [
     ("backup_summary", wire.backup_summary(BACKUP_SUMMARY)),
     ("workspace_verification", wire.workspace_verification(WORKSPACE_VERIFICATION)),
     ("restore_summary", wire.restore_summary(RESTORE_SUMMARY)),
+    ("export_replay", wire.export_replay(EXPORT_REPLAY)),
 ]
 
 
@@ -808,6 +839,7 @@ SHAPES: dict[str, Any] = {
     "recipe_assessment_refused": shapes.RecipeAssessment,
     "step_compatibility": shapes.StepCompatibility,
     "augment_operation": shapes.AugmentOperation,
+    "recipe_preset": shapes.RecipePreset,
     "augment_parameter": shapes.AugmentParameter,
     "pre_label_plan": shapes.PreLabelPlan,
     "frame_occurrence": shapes.FrameOccurrence,
@@ -827,6 +859,7 @@ SHAPES: dict[str, Any] = {
     "backup_summary": shapes.BackupSummary,
     "workspace_verification": shapes.WorkspaceVerification,
     "restore_summary": shapes.RestoreSummary,
+    "export_replay": shapes.ExportReplay,
 }
 
 EVERY_PAYLOAD = [(label, payload) for label, payload, _ in PAIRS] + SURFACE_DEFINED

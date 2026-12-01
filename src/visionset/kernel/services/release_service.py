@@ -78,6 +78,7 @@ from visionset.kernel.domain import (
     Asset,
     AugmentationResolution,
     AugmentLoss,
+    AugmentOp,
     AugmentStep,
     ClassCompatibility,
     ClassCount,
@@ -114,8 +115,10 @@ from visionset.kernel.domain import (
     Release,
     ReleasePublished,
     ReleaseVerification,
+    ReplayResult,
     ResizeStep,
     ResizeStrategy,
+    SemanticEffect,
     SourceKind,
     SplitAssignment,
     SplitRecipe,
@@ -127,6 +130,7 @@ from visionset.kernel.domain import (
     UnreviewedConsent,
     VariantPlan,
     assign_split,
+    augment_operation,
     canonical_bytes,
     carried_by,
     geometry_needs_calibration,
@@ -135,8 +139,11 @@ from visionset.kernel.domain import (
     manifest_version_for,
     manifest_within,
     normalize_release_tag,
+    plan_balance,
     plugin_manifest,
+    read_export_report,
     recipe_hash,
+    replay_export_report,
     require_calibration,
     require_scan_frame,
     resolve_augmentation,
@@ -149,6 +156,7 @@ from visionset.kernel.domain import (
     transform_manifest,
     validate_schema_annotation,
     variant_content_hash,
+    variant_counts,
     variant_seed,
 )
 from visionset.kernel.domain.layout import EXPORTS_DIRNAME
@@ -933,6 +941,7 @@ class ReleaseService:
                         variant_content_hash(row.source_content_hash, row.variant)
                         for row in mapping
                     ]
+                    balanced = plan_balance(_balanced_over(addressed, exporter), recipe, assignment)
                     preprocessing = ExportPreprocessing(
                         recipe_name=recipe_name,
                         spec=recipe,
@@ -948,9 +957,10 @@ class ReleaseService:
                         if view is None
                         else view.augment_clipped_count,
                         plans=reader.plans(keys),
-                        sources=reader.sources(keys),
+                        sources=reader.sources(keys, None if balanced is None else balanced.counts),
                         drivers=reader.drivers(keys),
                         steps=reader.steps(recipe, keys),
+                        balance=None if balanced is None else balanced.report,
                     )
                 with _workspace_write_faults(owned_by_workspace):
                     _write_report(dest, compatibility, preprocessing)
@@ -1746,7 +1756,9 @@ def _transform_handed(
             ``transform_manifest``.
     """
     _refuse_before_transform(handed, exporter, recipe, assignment, resolution, drivers, budgeted)
-    return transform_manifest(handed, recipe, assignment)
+    return transform_manifest(
+        handed, recipe, assignment, counts=_variant_counts(handed, exporter, recipe, assignment)
+    )
 
 
 def _refuse_before_transform(
@@ -1770,7 +1782,7 @@ def _refuse_before_transform(
             f"transforms images only; export to {exporter.format_name} without a recipe"
         )
     _refuse_unresolved(resolution, handed, recipe, assignment, drivers)
-    _require_within_budget(handed, recipe, assignment, budgeted)
+    _require_within_budget(handed, exporter, recipe, assignment, budgeted)
 
 
 @dataclass(frozen=True)
@@ -1815,6 +1827,7 @@ def _estimated_bytes(hashes: Iterable[str], blobs: BlobStore) -> tuple[int, bool
 
 def _require_within_budget(
     handed: Manifest,
+    exporter: Exporter,
     recipe: RecipeSpec,
     assignment: SplitAssignment | None,
     budgeted: _Budgeted,
@@ -1822,24 +1835,25 @@ def _require_within_budget(
     """Refuse a recipe export larger than the budget, counting what it would hand the plugin.
 
     One file for each distinct ``(content hash, variant)`` key: every asset is
-    handed once and every train-fold asset ``variants_per_asset`` more times,
-    which is what ``transform_manifest`` emits, and assets sharing a content
-    hash share their keys, as the plugin reads them once. A format that leaves
-    an image out writes fewer files, so the count is an upper bound, and the
-    size of each is estimated as its source blob's. The bytes are summed over
-    those same keys as the assessment's ``estimated_bytes`` is over the keys
-    the plugin read, so the two differ only by what a format leaves out. A
-    blob that is gone adds nothing, but the sizes that are known still refuse.
+    handed once and every train-fold asset once more per variant
+    :func:`_variant_counts` gives it, which is what ``transform_manifest``
+    emits, and assets sharing a content hash share their keys, as the plugin
+    reads them once. A format that leaves an image out writes fewer files,
+    so the count is an upper bound, and the size of each is estimated as its
+    source blob's. The bytes are summed over those same keys as the
+    assessment's ``estimated_bytes`` is over the keys the plugin read, so the
+    two differ only by what a format leaves out. A blob that is gone adds
+    nothing, but the sizes that are known still refuse.
 
     Raises:
         ExportBudgetExceeded: the file count or the estimated size is over.
         ExportSourceUnreadable: a source blob's size cannot be read.
     """
-    train = frozenset() if assignment is None else frozenset(assignment.train)
+    counts = _variant_counts(handed, exporter, recipe, assignment)
     keys = {
         (asset.content_hash, variant)
         for asset in handed.assets
-        for variant in range(1 + (recipe.variants_per_asset if asset.asset_id in train else 0))
+        for variant in range(1 + counts.get(asset.asset_id, 0))
     }
     budget = budgeted.budget
     known, complete = _estimated_bytes((content_hash for content_hash, _ in keys), budgeted.blobs)
@@ -1849,12 +1863,35 @@ def _require_within_budget(
     raise ExportBudgetExceeded(
         f"the export would hand its format up to {len(keys):,} files "
         f"(limit {budget.max_files:,}), {size} (limit {_gib(budget.max_bytes)}); "
-        "lower variants_per_asset or raise the export budget",
+        + (
+            "lower variants_per_asset or raise the export budget"
+            if recipe.balance is None
+            else "lower variants_per_asset, set the balance's max_variants or raise the "
+            "export budget"
+        ),
         files=len(keys),
         max_files=budget.max_files,
         estimated_bytes=known if complete else None,
         max_bytes=budget.max_bytes,
     )
+
+
+def _balanced_over(handed: Manifest, exporter: Exporter) -> Manifest:
+    """The labels a balance counts: those of ``handed`` the format writes, whole or degraded.
+
+    A target has already narrowed ``handed`` to what it carries; without one,
+    ``handed`` keeps every 2D label for the plugin to drop, and a class the
+    format never writes must neither set nor chase a target.
+    """
+    return _addressed_to(handed, exporter.supported_geometries | exporter.degraded_geometries)
+
+
+def _variant_counts(
+    handed: Manifest, exporter: Exporter, recipe: RecipeSpec, assignment: SplitAssignment | None
+) -> Mapping[UUID, int]:
+    """Each train asset's variant count, the one spelling transform, budget and report share."""
+    counted = handed if recipe.balance is None else _balanced_over(handed, exporter)
+    return variant_counts(counted, recipe, assignment)
 
 
 def _gib(value: int) -> str:
@@ -1894,11 +1931,17 @@ def _assessed(
     handed = _handed(manifest, exporter, target)
     resolution = _resolved(handed, recipe, assignment, target, drivers)
     budgeted = _Budgeted(budgeted.budget, cast(BlobStore, _SizeMemo(budgeted.blobs)))
+    balanced = (
+        None
+        if assignment is None
+        else plan_balance(_balanced_over(handed, exporter), recipe, assignment)
+    )
     addressed = {
         "release_id": release.id,
         "format_name": exporter.format_name,
         "target": None if target is None else target.name,
         "resolution": resolution,
+        "balance": None if balanced is None else balanced.report,
     }
     try:
         _refuse_before_transform(
@@ -1964,7 +2007,9 @@ def _dry_run(
     """The transform and the plugin's run into scratch, or the recipe refusal either raised."""
     reader = _DryReader()
     try:
-        view = transform_manifest(handed, recipe, assignment)
+        view = transform_manifest(
+            handed, recipe, assignment, counts=_variant_counts(handed, exporter, recipe, assignment)
+        )
         with tempfile.TemporaryDirectory(prefix="visionset-assessment-") as scratch:
             _hand_over(
                 exporter,
@@ -2490,16 +2535,28 @@ class _RecordingReader:
         plans = [run.plan for run in self._runs(keys) if run.plan is not None]
         return tuple(sorted(plans, key=lambda plan: (plan.content_hash, plan.variant)))
 
-    def sources(self, keys: Collection[str]) -> tuple[ExportSource, ...]:
-        """The manifest assets behind every source hash the written keys read."""
+    def sources(
+        self, keys: Collection[str], counts: Mapping[UUID, int] | None = None
+    ) -> tuple[ExportSource, ...]:
+        """The manifest assets behind every source hash the written keys read.
+
+        ``counts`` is a balance's variants per asset, recorded per source as the
+        most any of its assets got; ``None`` when the recipe does not balance.
+        """
         hashes = sorted({self._produced[key].source_content_hash for key in keys})
-        return tuple(
-            ExportSource(
-                content_hash=content_hash,
-                asset_ids=tuple(sorted(self._asset_ids.get(content_hash, ()), key=str)),
+        sources: list[ExportSource] = []
+        for content_hash in hashes:
+            asset_ids = tuple(sorted(self._asset_ids.get(content_hash, ()), key=str))
+            sources.append(
+                ExportSource(
+                    content_hash=content_hash,
+                    asset_ids=asset_ids,
+                    variants=None
+                    if counts is None
+                    else max((counts.get(one, 0) for one in asset_ids), default=0),
+                )
             )
-            for content_hash in hashes
-        )
+        return tuple(sources)
 
     def drivers(self, keys: Collection[str]) -> tuple[ExportDriver, ...]:
         """The driver that applied each step kind over the written keys."""
@@ -2642,6 +2699,22 @@ def export_environment(drivers: Mapping[str, PreprocessingDriver]) -> ExportEnvi
             for kind, driver in sorted(drivers.items())
         ),
     )
+
+
+def replay_report(raw: str | bytes, drivers: Mapping[str, PreprocessingDriver]) -> ReplayResult:
+    """Read an export report of any version and replay it against the installed ``drivers``.
+
+    :func:`~visionset.kernel.domain.read_export_report` and then
+    :func:`~visionset.kernel.domain.replay_export_report` under
+    :func:`export_environment`: every recorded plan re-derived from the report's
+    own spec, and the codec and drivers compared with the ones that wrote it.
+    Plans only, never bytes; see the replay's own description.
+
+    Raises:
+        ExportReportVersionUnsupported: the report is newer than this build reads.
+        ExportReportUnreadable: the bytes are not an export report.
+    """
+    return replay_export_report(read_export_report(raw), export_environment(drivers))
 
 
 def _write_report(
@@ -3040,11 +3113,6 @@ def _augmented_rows(
         tallies.items(),
         key=lambda item: (item[0][0], item[0][1].value, item[0][2], _LOSS_ORDER[item[0][3]]),
     ):
-        cut = (
-            "off the canvas"
-            if status is ClassExportStatus.DROPPED
-            else "down to the part on the canvas"
-        )
         rows.setdefault((name, geometry), []).append(
             ClassCompatibility(
                 label_class=name,
@@ -3052,11 +3120,23 @@ def _augmented_rows(
                 status=status,
                 annotations=count,
                 assets=len(assets),
-                reason=f"the {op} augmentation cuts {count} variant copies of these {cut}",
+                reason=_augment_reason(op, status, count),
                 augmented_by=op,
             )
         )
     return rows
+
+
+def _augment_reason(op: str, status: ClassExportStatus, count: int) -> str:
+    if augment_operation(AugmentOp(op)).semantics is SemanticEffect.OCCLUDES:
+        hidden = "too much of" if status is ClassExportStatus.DROPPED else "part of"
+        return f"the {op} augmentation hides {hidden} {count} variant copies of these"
+    cut = (
+        "off the canvas"
+        if status is ClassExportStatus.DROPPED
+        else "down to the part on the canvas"
+    )
+    return f"the {op} augmentation cuts {count} variant copies of these {cut}"
 
 
 def _augmented_assets(

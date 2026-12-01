@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
 from typing import Any
@@ -10,10 +11,12 @@ from uuid import UUID, uuid4
 import pytest
 from tests.fixtures.media import write_image
 from tests.fixtures.samples import SOURCE
+from tests.kernel.test_export_seam import ImageWriter
 from tests.kernel.test_release_service import SIGN, Fixture
 
 from visionset.kernel.domain import (
     EXPORT_JOB_TYPE,
+    Annotation,
     Asset,
     AugmentOp,
     AugmentStep,
@@ -21,6 +24,7 @@ from visionset.kernel.domain import (
     BackgroundJobOutcome,
     BackgroundJobSpec,
     BackgroundJobState,
+    BboxGeometry,
     RecipeSpec,
     RecipeUsage,
     Release,
@@ -29,6 +33,7 @@ from visionset.kernel.domain import (
     SplitRecipe,
     export_job_payload,
     recipe_usage,
+    sample_plan,
 )
 from visionset.kernel.errors import (
     InvalidName,
@@ -388,3 +393,142 @@ def test_recipe_usage_reads_only_succeeded_exports_newest_first() -> None:
             export_count=2, release_id=release.id, release_tag="v1", target=None, format="yolov8"
         )
     }
+
+
+# --- the preview is the export's variant --------------------------------------------
+
+
+class _Pictured(Fixture):
+    """The release fixture with real pictures, so the installed drivers can run over them."""
+
+    def _asset(self, seed: str) -> UUID:
+        image = write_image(
+            self.root.parent / f"{seed}.png", size=(64, 48), seed=int(seed.rsplit("-", 1)[1])
+        )
+        content_hash = self.workspace.blob_store.put(BytesIO(image.read_bytes()))
+        with self.workspace.unit_of_work() as uow:
+            return uow.assets.add(
+                Asset(
+                    project_id=self.project.id,
+                    content_hash=content_hash,
+                    uri=str(image),
+                    width=64,
+                    height=48,
+                )
+            ).id
+
+
+def _variants(step: AugmentStep) -> RecipeSpec:
+    return RecipeSpec(target=None, steps=(step,), variants_per_asset=2)
+
+
+@pytest.mark.parametrize(
+    "step",
+    [AugmentStep(op=AugmentOp.HFLIP), AugmentStep(op=AugmentOp.RANDOM_CROP)],
+    ids=["lossless-hflip", "lossy-random-crop"],
+)
+def test_a_preview_is_the_exported_variant_byte_for_byte(tmp_path: Path, step: AugmentStep) -> None:
+    fixture = _Pictured(tmp_path)
+    release = fixture.releases.publish(
+        fixture.ready(), "v1", split=SplitRecipe(train=0.6, val=0.2, test=0.2, seed=3)
+    )
+    spec = _variants(step)
+    plugin = ImageWriter()
+    result = fixture.releases.export(
+        release.id, plugin, tmp_path / "out", allow_lossy=True, recipe=spec, drivers=drivers()
+    )
+
+    preprocessing = result.preprocessing
+    assert preprocessing is not None and plugin.handed is not None
+    written = {(row.source_content_hash, row.variant): row for row in preprocessing.mapping}
+    plans = {(plan.content_hash, plan.variant): plan.draws for plan in preprocessing.plans}
+    handed = {asset.content_hash: asset for asset in plugin.handed.assets}
+    recipes = PreprocessingRecipeService(fixture.workspace)
+    dropped = clipped = 0
+    train = fixture.releases.assignment(release.id).train
+    assert train
+    for asset_id in train:
+        for k in (1, 2):
+            preview = recipes.preview(
+                fixture.project.id, spec, asset_id, variant=k, drivers=drivers()
+            )
+            key = (preview.content_hash, k)
+            assert not preview.downsampled and not preview.showcase
+            assert preview.recipe_hash == preprocessing.recipe_hash
+            assert sha256(preview.image).hexdigest() == written[key].exported_sha256
+            assert preview.plan is not None and preview.plan.draws == plans[key]
+            exported = handed[f"{preview.content_hash}-aug{k}"]
+            assert [one.geometry for one in preview.annotations] == [
+                one.geometry for one in exported.annotations
+            ]
+            dropped += sum(loss.dropped for loss in preview.losses)
+            clipped += sum(not loss.dropped for loss in preview.losses)
+    assert (dropped, clipped) == (
+        preprocessing.augment_dropped_annotations,
+        preprocessing.augment_clipped_annotations,
+    )
+    assert (dropped + clipped > 0) is (step.op is AugmentOp.RANDOM_CROP)
+    fixture.close()
+
+
+def test_a_chosen_variant_previews_the_same_draw_every_time_and_the_showcase_says_so(
+    workspace: WorkspaceService, tmp_path: Path
+) -> None:
+    project = ProjectService(workspace).create("p")
+    asset_id = _stored_asset(workspace, project.id, tmp_path)
+    spec = _variants(AugmentStep(op=AugmentOp.ROTATE))
+    recipes = PreprocessingRecipeService(workspace)
+
+    def shown(variant: int, *, showcase: bool = False):
+        return recipes.preview(
+            project.id, spec, asset_id, variant=variant, drivers=drivers(), showcase=showcase
+        )
+
+    first, again, second = shown(1), shown(1), shown(2)
+    illustrative = shown(1, showcase=True)
+    base = shown(0, showcase=True)
+
+    assert first == again
+    assert first.plan == sample_plan(spec, content_hash=first.content_hash, variant=1)
+    assert first.plan != second.plan and first.image != second.image
+    assert illustrative.showcase and illustrative.plan is not None
+    assert illustrative.plan.showcase and illustrative.plan != first.plan
+    assert (base.showcase, base.plan) == (False, None)
+
+
+def test_the_preview_names_each_label_a_step_cut_and_says_when_it_was_shrunk(
+    workspace: WorkspaceService, tmp_path: Path
+) -> None:
+    project = ProjectService(workspace).create("p")
+    asset_id = _stored_asset(workspace, project.id, tmp_path)
+    with workspace.unit_of_work() as uow:
+        label = uow.annotations.add(
+            Annotation(
+                asset_id=asset_id,
+                label_class="sign",
+                schema_version=1,
+                geometry=BboxGeometry(x=20.0, y=2.0, width=40.0, height=40.0),
+                provenance="human",
+            )
+        )
+    spec = RecipeSpec(
+        target=None,
+        steps=(
+            ResizeStep(strategy=ResizeStrategy.FILL, width=48, height=48),
+            AugmentStep(op=AugmentOp.RANDOM_CROP),
+        ),
+        variants_per_asset=1,
+    )
+    recipes = PreprocessingRecipeService(workspace)
+
+    cut = recipes.preview(project.id, spec, asset_id, variant=1, drivers=drivers(), showcase=True)
+    capped = recipes.preview(project.id, LETTERBOX, asset_id, variant=0, drivers=drivers())
+
+    assert [(loss.step, loss.dropped) for loss in cut.losses][0] == ("resize", False)
+    assert [loss.step for loss in cut.losses] == ["resize", "random_crop"]
+    assert all((loss.annotation_id, loss.label_class) == (label.id, "sign") for loss in cut.losses)
+    assert not cut.downsampled
+    assert cut.export_width == cut.export_height == cut.width < 48
+    assert capped.downsampled
+    assert (capped.export_width, capped.export_height) == (640, 640)
+    assert (capped.width, capped.height) == (512, 512)

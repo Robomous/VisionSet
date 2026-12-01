@@ -69,7 +69,7 @@
     "1": "PNG:RGB:23x37:96e0ef0f765fa99d4f207435c8bbc7516293965a76fce2a30c32df4931455136",
     "showcase": "PNG:RGB:23x37:7dfa1d44826f32c53b17f2c4644adf009c75e169c3ea26d2cfb4633ab225e406"
    },
-   "wire": "{\"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"hflip\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"brightness_contrast\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"rot90\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 1}"
+   "wire": "{\"balance\": null, \"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"hflip\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"brightness_contrast\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"rot90\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 1}"
   },
   "all-v2": {
    "canonical": "{\"steps\":[{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"hflip\"},{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"brightness_contrast\"},{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"rot90\"}],\"target\":null,\"variants_per_asset\":2}",
@@ -161,7 +161,7 @@
     "2": "PNG:RGB:37x23:303af88cbe75da1f0893e7740ab4a4fe302cf290d57c8e1634d4467bbf122215",
     "showcase": "PNG:RGB:23x37:7dfa1d44826f32c53b17f2c4644adf009c75e169c3ea26d2cfb4633ab225e406"
    },
-   "wire": "{\"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"hflip\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"brightness_contrast\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"rot90\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 2}"
+   "wire": "{\"balance\": null, \"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"hflip\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"brightness_contrast\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"rot90\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 2}"
   },
   "all-v3": {
    "canonical": "{\"steps\":[{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"hflip\"},{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"brightness_contrast\"},{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"rot90\"}],\"target\":null,\"variants_per_asset\":3}",
@@ -274,7 +274,7 @@
     "3": "PNG:RGB:37x23:c02d9629c43435057d6ef0776a6b1b4a7b9cfb97f9f0dccec763a4b57fa907f5",
     "showcase": "PNG:RGB:23x37:7dfa1d44826f32c53b17f2c4644adf009c75e169c3ea26d2cfb4633ab225e406"
    },
-   "wire": "{\"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"hflip\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"brightness_contrast\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"rot90\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 3}"
+   "wire": "{\"balance\": null, \"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"hflip\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"brightness_contrast\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"rot90\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 3}"
   },
   "all-v4": {
    "canonical": "{\"steps\":[{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"hflip\"},{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"brightness_contrast\"},{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"rot90\"}],\"target\":null,\"variants_per_asset\":4}",
@@ -408,7 +408,7 @@
     "4": "PNG:RGB:37x23:bd17566e57291e440a97d93b6173326ef910d074446b27401cf87510980917bf",
     "showcase": "PNG:RGB:23x37:7dfa1d44826f32c53b17f2c4644adf009c75e169c3ea26d2cfb4633ab225e406"
    },
-   "wire": "{\"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"hflip\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"brightness_contrast\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"rot90\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 4}"
+   "wire": "{\"balance\": null, \"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"hflip\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"brightness_contrast\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"rot90\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 4}"
   },
   "all-v5": {
    "canonical": "{\"steps\":[{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"hflip\"},{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"brightness_contrast\"},{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"rot90\"}],\"target\":null,\"variants_per_asset\":5}",
@@ -563,7 +563,7 @@
     "5": "PNG:RGB:23x37:9345d9448bc4645e4a59bc3c3b4b1ea38310820e0abb0c424f8953edf070b46a",
     "showcase": "PNG:RGB:23x37:7dfa1d44826f32c53b17f2c4644adf009c75e169c3ea26d2cfb4633ab225e406"
    },
-   "wire": "{\"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"hflip\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"brightness_contrast\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"rot90\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 5}"
+   "wire": "{\"balance\": null, \"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"hflip\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"brightness_contrast\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"rot90\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 5}"
   },
   "all-v6": {
    "canonical": "{\"steps\":[{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"hflip\"},{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"brightness_contrast\"},{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"rot90\"}],\"target\":null,\"variants_per_asset\":6}",
@@ -739,7 +739,7 @@
     "6": "PNG:RGB:23x37:e9571788afae80e52fbf8c137cfa03da86e7f62f183557587df81bf4b4ddaaf6",
     "showcase": "PNG:RGB:23x37:7dfa1d44826f32c53b17f2c4644adf009c75e169c3ea26d2cfb4633ab225e406"
    },
-   "wire": "{\"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"hflip\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"brightness_contrast\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"rot90\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 6}"
+   "wire": "{\"balance\": null, \"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"hflip\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"brightness_contrast\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"rot90\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 6}"
   },
   "all-v7": {
    "canonical": "{\"steps\":[{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"hflip\"},{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"brightness_contrast\"},{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"rot90\"}],\"target\":null,\"variants_per_asset\":7}",
@@ -936,7 +936,7 @@
     "7": "PNG:RGB:23x37:68a1965f48cf07cc57d2e8b0ff4fb139db5938d402a5a00d53cc30cac9fce815",
     "showcase": "PNG:RGB:23x37:7dfa1d44826f32c53b17f2c4644adf009c75e169c3ea26d2cfb4633ab225e406"
    },
-   "wire": "{\"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"hflip\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"brightness_contrast\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"rot90\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 7}"
+   "wire": "{\"balance\": null, \"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"hflip\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"brightness_contrast\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"rot90\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 7}"
   },
   "all-v8": {
    "canonical": "{\"steps\":[{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"hflip\"},{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"brightness_contrast\"},{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"rot90\"}],\"target\":null,\"variants_per_asset\":8}",
@@ -1154,7 +1154,151 @@
     "8": "PNG:RGB:23x37:f1053556f64dffc62bd1d513ce023ee41e2b3c4f0e64ea97ab0334f88b6dc9f2",
     "showcase": "PNG:RGB:23x37:7dfa1d44826f32c53b17f2c4644adf009c75e169c3ea26d2cfb4633ab225e406"
    },
-   "wire": "{\"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"hflip\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"brightness_contrast\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"rot90\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 8}"
+   "wire": "{\"balance\": null, \"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"hflip\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"brightness_contrast\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"rot90\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 8}"
+  },
+  "balance-class-target": {
+   "canonical": "{\"balance\":{\"max_variants\":5,\"policy\":\"class_target\",\"targets\":{\"car\":3}},\"steps\":[{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"hflip\"}],\"target\":null,\"variants_per_asset\":2}",
+   "document": {
+    "balance": {
+     "max_variants": 5,
+     "policy": "class_target",
+     "targets": {
+      "car": 3
+     }
+    },
+    "steps": [
+     {
+      "kind": "augment",
+      "op": "hflip"
+     }
+    ],
+    "target": null,
+    "variants_per_asset": 2
+   },
+   "draws": [
+    {
+     "content_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+     "k": 1,
+     "rot90": 3,
+     "seed": "a28b5fc560c19e3350e8c2c7603bd059c4351150d1a8d784d383453dfe91027d"
+    },
+    {
+     "content_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+     "k": 2,
+     "rot90": 1,
+     "seed": "2148675543d54be75340368dae3b7f8aac297bb3af4079a280aab0eaa4d9c27e"
+    },
+    {
+     "content_hash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+     "k": 1,
+     "rot90": 2,
+     "seed": "3c789627c057da6fe42c666c08ebb70d329accc975476735bcd4211db608225b"
+    },
+    {
+     "content_hash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+     "k": 2,
+     "rot90": 1,
+     "seed": "1b76deb1cba81a53af0f09cb5244fee55d3179fa7a117c8762ca6ccfb780f456"
+    }
+   ],
+   "geometry": {
+    "bbox": "5219c67880b6a0c79151f8d096ec5b4addfa98319d06f0dd3a5c8a2d98197d57",
+    "classification_tag": "ac6881f523d3f928c5a5cc8774b98b297be0e9dbe59c34bb4afab83ea327d962",
+    "cuboid_3d": "36c5bb0bc42740798f6e53f2fae040bf6c6148ea9994b887ea5704f8fc49e115",
+    "mask": "69775275004f962a30b0577f7e6d9a4f41d51e8514b967124638bf3ff401d513",
+    "obb": "c266400eb40686162d69df0f1c5445de93957b173b4b28cbaa80110351bd60ab",
+    "polygon": "579c11bb55ad0840cd8081d3fc2fa8267953f2632970b92dd1b5442339901eb4",
+    "polyline": "279cdd603f56bf4fe13a5c09921729ba89d37675df5ef6128f465e3fd12679b5",
+    "polyline_3d": "489e4bd19f8476c3508fb3a7940754300add5be52dad106b32935ea952af75ff"
+   },
+   "geometry_showcase": {
+    "bbox": "5219c67880b6a0c79151f8d096ec5b4addfa98319d06f0dd3a5c8a2d98197d57",
+    "classification_tag": "ac6881f523d3f928c5a5cc8774b98b297be0e9dbe59c34bb4afab83ea327d962",
+    "cuboid_3d": "36c5bb0bc42740798f6e53f2fae040bf6c6148ea9994b887ea5704f8fc49e115",
+    "mask": "69775275004f962a30b0577f7e6d9a4f41d51e8514b967124638bf3ff401d513",
+    "obb": "c266400eb40686162d69df0f1c5445de93957b173b4b28cbaa80110351bd60ab",
+    "polygon": "579c11bb55ad0840cd8081d3fc2fa8267953f2632970b92dd1b5442339901eb4",
+    "polyline": "279cdd603f56bf4fe13a5c09921729ba89d37675df5ef6128f465e3fd12679b5",
+    "polyline_3d": "489e4bd19f8476c3508fb3a7940754300add5be52dad106b32935ea952af75ff"
+   },
+   "hash": "8bfb552f913e36e2a589841d376fcd8593a08e722f942686cffac17712be954f",
+   "pixels": {
+    "0": "PNG:RGB:37x23:716a23fd20769b6edcd276d01efe233c563327ab82865717860eb08667ffddbf",
+    "1": "PNG:RGB:37x23:a2cd7fff8ee8d020ae58e6a33d14995b21770b0691ea3f57d3b60fcbed9515e9",
+    "2": "PNG:RGB:37x23:a2cd7fff8ee8d020ae58e6a33d14995b21770b0691ea3f57d3b60fcbed9515e9",
+    "showcase": "PNG:RGB:37x23:a2cd7fff8ee8d020ae58e6a33d14995b21770b0691ea3f57d3b60fcbed9515e9"
+   },
+   "wire": "{\"balance\": {\"max_variants\": 5, \"policy\": \"class_target\", \"targets\": {\"car\": 3}}, \"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"hflip\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 2}"
+  },
+  "balance-uniform": {
+   "canonical": "{\"balance\":{\"policy\":\"uniform\"},\"steps\":[{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"hflip\"}],\"target\":null,\"variants_per_asset\":2}",
+   "document": {
+    "balance": {
+     "policy": "uniform"
+    },
+    "steps": [
+     {
+      "kind": "augment",
+      "op": "hflip"
+     }
+    ],
+    "target": null,
+    "variants_per_asset": 2
+   },
+   "draws": [
+    {
+     "content_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+     "k": 1,
+     "rot90": 3,
+     "seed": "2cd85fd4af47381b6d3390e7a44efefa6ff8cc125bdc0f49a69b90be5761176b"
+    },
+    {
+     "content_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+     "k": 2,
+     "rot90": 3,
+     "seed": "0a93e8dac77c10835478f40dcee07e7f913211fe2da32c49190720ab5bc6dbe5"
+    },
+    {
+     "content_hash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+     "k": 1,
+     "rot90": 3,
+     "seed": "4b869564ec3272f6aa677086b8fd77cd7102b96ad9cbdb8567708172c6983c8f"
+    },
+    {
+     "content_hash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+     "k": 2,
+     "rot90": 1,
+     "seed": "279c362c07c1e25b40a8be82c073ffceabc0556ed62094932ecf8371484eb035"
+    }
+   ],
+   "geometry": {
+    "bbox": "5219c67880b6a0c79151f8d096ec5b4addfa98319d06f0dd3a5c8a2d98197d57",
+    "classification_tag": "ac6881f523d3f928c5a5cc8774b98b297be0e9dbe59c34bb4afab83ea327d962",
+    "cuboid_3d": "36c5bb0bc42740798f6e53f2fae040bf6c6148ea9994b887ea5704f8fc49e115",
+    "mask": "69775275004f962a30b0577f7e6d9a4f41d51e8514b967124638bf3ff401d513",
+    "obb": "c266400eb40686162d69df0f1c5445de93957b173b4b28cbaa80110351bd60ab",
+    "polygon": "579c11bb55ad0840cd8081d3fc2fa8267953f2632970b92dd1b5442339901eb4",
+    "polyline": "279cdd603f56bf4fe13a5c09921729ba89d37675df5ef6128f465e3fd12679b5",
+    "polyline_3d": "489e4bd19f8476c3508fb3a7940754300add5be52dad106b32935ea952af75ff"
+   },
+   "geometry_showcase": {
+    "bbox": "5219c67880b6a0c79151f8d096ec5b4addfa98319d06f0dd3a5c8a2d98197d57",
+    "classification_tag": "ac6881f523d3f928c5a5cc8774b98b297be0e9dbe59c34bb4afab83ea327d962",
+    "cuboid_3d": "36c5bb0bc42740798f6e53f2fae040bf6c6148ea9994b887ea5704f8fc49e115",
+    "mask": "69775275004f962a30b0577f7e6d9a4f41d51e8514b967124638bf3ff401d513",
+    "obb": "c266400eb40686162d69df0f1c5445de93957b173b4b28cbaa80110351bd60ab",
+    "polygon": "579c11bb55ad0840cd8081d3fc2fa8267953f2632970b92dd1b5442339901eb4",
+    "polyline": "279cdd603f56bf4fe13a5c09921729ba89d37675df5ef6128f465e3fd12679b5",
+    "polyline_3d": "489e4bd19f8476c3508fb3a7940754300add5be52dad106b32935ea952af75ff"
+   },
+   "hash": "ab17e36e177ac693384ee62eca14df1b11f1b23a96254e7af9bcb5ea4a5f71cb",
+   "pixels": {
+    "0": "PNG:RGB:37x23:716a23fd20769b6edcd276d01efe233c563327ab82865717860eb08667ffddbf",
+    "1": "PNG:RGB:37x23:a2cd7fff8ee8d020ae58e6a33d14995b21770b0691ea3f57d3b60fcbed9515e9",
+    "2": "PNG:RGB:37x23:a2cd7fff8ee8d020ae58e6a33d14995b21770b0691ea3f57d3b60fcbed9515e9",
+    "showcase": "PNG:RGB:37x23:a2cd7fff8ee8d020ae58e6a33d14995b21770b0691ea3f57d3b60fcbed9515e9"
+   },
+   "wire": "{\"balance\": {\"max_variants\": null, \"policy\": \"uniform\", \"targets\": {}}, \"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"hflip\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 2}"
   },
   "bc-0.05": {
    "canonical": "{\"steps\":[{\"amount\":0.05,\"kind\":\"augment\",\"op\":\"brightness_contrast\"}],\"target\":null,\"variants_per_asset\":2}",
@@ -1238,7 +1382,7 @@
     "2": "PNG:RGB:37x23:306107202a37738f0d40436d68f1cf9448c72c82df74f6e2a2b271544183b107",
     "showcase": "PNG:RGB:37x23:880fcf3611c4da86b3c3271c4691fe26d45e6b86f0f2fb6921159198c3114a79"
    },
-   "wire": "{\"steps\": [{\"amount\": 0.05, \"kind\": \"augment\", \"op\": \"brightness_contrast\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 2}"
+   "wire": "{\"balance\": null, \"steps\": [{\"amount\": 0.05, \"kind\": \"augment\", \"op\": \"brightness_contrast\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 2}"
   },
   "bc-0.2": {
    "canonical": "{\"steps\":[{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"brightness_contrast\"}],\"target\":null,\"variants_per_asset\":2}",
@@ -1322,7 +1466,7 @@
     "2": "PNG:RGB:37x23:9f7855b3d73135af3d3662d3f52e148cc6ec0f8de80bfda3bd3880318e4b2fb7",
     "showcase": "PNG:RGB:37x23:527a2d7becc1805d33de0cdbc53a2ba45541b76924611c7004f4b363b30ba784"
    },
-   "wire": "{\"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"brightness_contrast\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 2}"
+   "wire": "{\"balance\": null, \"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"brightness_contrast\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 2}"
   },
   "bc-0.25": {
    "canonical": "{\"steps\":[{\"amount\":0.25,\"kind\":\"augment\",\"op\":\"brightness_contrast\"}],\"target\":null,\"variants_per_asset\":2}",
@@ -1406,7 +1550,7 @@
     "2": "PNG:RGB:37x23:902df4a967c80651e84673f42729e0bd119055f89cb94b24a07ff824419ba402",
     "showcase": "PNG:RGB:37x23:3dc7a9d7ce80b55126572f8e091b75d1feba89726b3fa477fc1dff73792f582c"
    },
-   "wire": "{\"steps\": [{\"amount\": 0.25, \"kind\": \"augment\", \"op\": \"brightness_contrast\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 2}"
+   "wire": "{\"balance\": null, \"steps\": [{\"amount\": 0.25, \"kind\": \"augment\", \"op\": \"brightness_contrast\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 2}"
   },
   "bc-0.333": {
    "canonical": "{\"steps\":[{\"amount\":0.333,\"kind\":\"augment\",\"op\":\"brightness_contrast\"}],\"target\":null,\"variants_per_asset\":2}",
@@ -1490,7 +1634,7 @@
     "2": "PNG:RGB:37x23:2ac3722c1cc416ee0673d0f1b8e06e6d41f0dc92924c52dcda501aff2ef58ad8",
     "showcase": "PNG:RGB:37x23:115b67eec04c5f31492373130d2a34ad14dc9828c9859dd39c264376819c7904"
    },
-   "wire": "{\"steps\": [{\"amount\": 0.333, \"kind\": \"augment\", \"op\": \"brightness_contrast\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 2}"
+   "wire": "{\"balance\": null, \"steps\": [{\"amount\": 0.333, \"kind\": \"augment\", \"op\": \"brightness_contrast\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 2}"
   },
   "bc-0.5": {
    "canonical": "{\"steps\":[{\"amount\":0.5,\"kind\":\"augment\",\"op\":\"brightness_contrast\"}],\"target\":null,\"variants_per_asset\":2}",
@@ -1574,7 +1718,7 @@
     "2": "PNG:RGB:37x23:b7acd86f564ce8e4eac44053bb40f62b43370112c30f9572ad77acda6d9fc047",
     "showcase": "PNG:RGB:37x23:9ec5063d0a0d9748702e98e8ca82913b8c56471d6f5af8289d647e225c104479"
    },
-   "wire": "{\"steps\": [{\"amount\": 0.5, \"kind\": \"augment\", \"op\": \"brightness_contrast\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 2}"
+   "wire": "{\"balance\": null, \"steps\": [{\"amount\": 0.5, \"kind\": \"augment\", \"op\": \"brightness_contrast\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 2}"
   },
   "bc-default": {
    "canonical": "{\"steps\":[{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"brightness_contrast\"}],\"target\":null,\"variants_per_asset\":2}",
@@ -1657,7 +1801,7 @@
     "2": "PNG:RGB:37x23:9f7855b3d73135af3d3662d3f52e148cc6ec0f8de80bfda3bd3880318e4b2fb7",
     "showcase": "PNG:RGB:37x23:527a2d7becc1805d33de0cdbc53a2ba45541b76924611c7004f4b363b30ba784"
    },
-   "wire": "{\"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"brightness_contrast\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 2}"
+   "wire": "{\"balance\": null, \"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"brightness_contrast\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 2}"
   },
   "bc-rot90": {
    "canonical": "{\"steps\":[{\"amount\":0.3,\"kind\":\"augment\",\"op\":\"brightness_contrast\"},{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"rot90\"}],\"target\":null,\"variants_per_asset\":2}",
@@ -1745,7 +1889,760 @@
     "2": "PNG:RGB:23x37:d1049684db808db3e9a3f429652194739e758b60a9b512d96174b07b37698bfc",
     "showcase": "PNG:RGB:23x37:12d879cd888f8a5635fa99679a36b4d3410fcff0c641e281970f8d05b9bf884d"
    },
-   "wire": "{\"steps\": [{\"amount\": 0.3, \"kind\": \"augment\", \"op\": \"brightness_contrast\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"rot90\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 2}"
+   "wire": "{\"balance\": null, \"steps\": [{\"amount\": 0.3, \"kind\": \"augment\", \"op\": \"brightness_contrast\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"rot90\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 2}"
+  },
+  "camera": {
+   "canonical": "{\"steps\":[{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"gaussian_blur\"},{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"motion_blur\"},{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"noise\"},{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"jpeg\"},{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"downscale\"}],\"target\":null,\"variants_per_asset\":2}",
+   "document": {
+    "steps": [
+     {
+      "kind": "augment",
+      "op": "gaussian_blur"
+     },
+     {
+      "kind": "augment",
+      "op": "motion_blur"
+     },
+     {
+      "kind": "augment",
+      "op": "noise"
+     },
+     {
+      "kind": "augment",
+      "op": "jpeg"
+     },
+     {
+      "kind": "augment",
+      "op": "downscale"
+     }
+    ],
+    "target": null,
+    "variants_per_asset": 2
+   },
+   "draws": [
+    {
+     "content_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+     "k": 1,
+     "plan": [
+      {
+       "op": "gaussian_blur",
+       "radius": 0.3666983018629253,
+       "version": 1
+      },
+      {
+       "axis": "horizontal",
+       "length": 8,
+       "op": "motion_blur",
+       "version": 1
+      },
+      {
+       "key": 788066660,
+       "op": "noise",
+       "sigma": 6.970995010342449,
+       "version": 1
+      },
+      {
+       "op": "jpeg",
+       "quality": 60,
+       "version": 1
+      },
+      {
+       "op": "downscale",
+       "scale": 0.6523280653636903,
+       "version": 1
+      }
+     ],
+     "rot90": 1,
+     "seed": "2d6ee9d415926e4387cd82b21a34ad1c4e840cee330433cbf2f4018a7c825dca"
+    },
+    {
+     "content_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+     "k": 2,
+     "plan": [
+      {
+       "op": "gaussian_blur",
+       "radius": 0.3321989616379142,
+       "version": 1
+      },
+      {
+       "axis": "horizontal",
+       "length": 8,
+       "op": "motion_blur",
+       "version": 1
+      },
+      {
+       "key": 1045642882,
+       "op": "noise",
+       "sigma": 8.671226750593632,
+       "version": 1
+      },
+      {
+       "op": "jpeg",
+       "quality": 79,
+       "version": 1
+      },
+      {
+       "op": "downscale",
+       "scale": 0.7144164155470207,
+       "version": 1
+      }
+     ],
+     "rot90": 1,
+     "seed": "6e39a2fb0559749bbcc867033bbb21423666510e1de155b91fbc383cf59cbbdf"
+    },
+    {
+     "content_hash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+     "k": 1,
+     "plan": [
+      {
+       "op": "gaussian_blur",
+       "radius": 1.644862927030772,
+       "version": 1
+      },
+      {
+       "axis": "vertical",
+       "length": 6,
+       "op": "motion_blur",
+       "version": 1
+      },
+      {
+       "key": 3110586878,
+       "op": "noise",
+       "sigma": 0.10808029677718878,
+       "version": 1
+      },
+      {
+       "op": "jpeg",
+       "quality": 32,
+       "version": 1
+      },
+      {
+       "op": "downscale",
+       "scale": 0.7804223985876888,
+       "version": 1
+      }
+     ],
+     "rot90": 1,
+     "seed": "a4d7a4205a7e5221593e13e82b41c69fc68b34f8b1661908cc68672bdfe0ab34"
+    },
+    {
+     "content_hash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+     "k": 2,
+     "plan": [
+      {
+       "op": "gaussian_blur",
+       "radius": 0.63439308013767,
+       "version": 1
+      },
+      {
+       "axis": "vertical",
+       "length": 6,
+       "op": "motion_blur",
+       "version": 1
+      },
+      {
+       "key": 613378518,
+       "op": "noise",
+       "sigma": 7.232162754517049,
+       "version": 1
+      },
+      {
+       "op": "jpeg",
+       "quality": 88,
+       "version": 1
+      },
+      {
+       "op": "downscale",
+       "scale": 0.9392746356315911,
+       "version": 1
+      }
+     ],
+     "rot90": 2,
+     "seed": "e40ba92e49bf7346bcb40a61cb877ebfa1d6d66733dff26893d54fbdff867707"
+    }
+   ],
+   "geometry": {
+    "bbox": "ac51381f57a3e325233d040981d8b7ac0d81c951a21fe0e1a3f7f742e5c6befa",
+    "classification_tag": "e12b46b1dc25e06ad0c6a4140c8ca1db1b4de9976d7a97afdc5b773e251b01f7",
+    "cuboid_3d": "112a1756b87de85b8cb134450f331fb8fc9ebad8a2acbff9ebf27e87b5fde54c",
+    "mask": "c644d37c6307be62fb832da215b8621f02a7457e1fa117b3949d3cf548b78400",
+    "obb": "ed4baad35a050c455f69ead5e7e37f6383abcd1ee35bcf286bf8681d51fde0c1",
+    "polygon": "de81b996e0e8287190f16dc06a22617b7f46d0dc95a2a6f49cde7a42fa3ad86f",
+    "polyline": "0c29a7fab68d4e617a2206990e8463ffa7ad26611cbbeb89e87ac1689ace6e68",
+    "polyline_3d": "a5c383a73804fb82e427b44227ed7d0bb66c25095ef54c9ecd6108de4c2567dd"
+   },
+   "geometry_showcase": {
+    "bbox": "ac51381f57a3e325233d040981d8b7ac0d81c951a21fe0e1a3f7f742e5c6befa",
+    "classification_tag": "e12b46b1dc25e06ad0c6a4140c8ca1db1b4de9976d7a97afdc5b773e251b01f7",
+    "cuboid_3d": "112a1756b87de85b8cb134450f331fb8fc9ebad8a2acbff9ebf27e87b5fde54c",
+    "mask": "c644d37c6307be62fb832da215b8621f02a7457e1fa117b3949d3cf548b78400",
+    "obb": "ed4baad35a050c455f69ead5e7e37f6383abcd1ee35bcf286bf8681d51fde0c1",
+    "polygon": "de81b996e0e8287190f16dc06a22617b7f46d0dc95a2a6f49cde7a42fa3ad86f",
+    "polyline": "0c29a7fab68d4e617a2206990e8463ffa7ad26611cbbeb89e87ac1689ace6e68",
+    "polyline_3d": "a5c383a73804fb82e427b44227ed7d0bb66c25095ef54c9ecd6108de4c2567dd"
+   },
+   "hash": "a3e75e241b28b92c0a354a93afc785e5d53a93dd36de1a9a36989653b91e5add",
+   "pixels": {
+    "0": "PNG:RGB:37x23:716a23fd20769b6edcd276d01efe233c563327ab82865717860eb08667ffddbf",
+    "1": "PNG:RGB:37x23:edf1e4d3173d66cb305a6483f206d3f57c2edf7dfb0deb7a6e6f9861d5222e4d",
+    "2": "PNG:RGB:37x23:aadc0a84383a097b19cb1f291517c290800f028dbd057687771fd098903cbd64",
+    "showcase": "PNG:RGB:37x23:06374ebe3da56b1447badbdef2a26070e40a85844e6fb64bb026b58ea7c98545"
+   },
+   "wire": "{\"balance\": null, \"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"gaussian_blur\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"motion_blur\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"noise\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"jpeg\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"downscale\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 2}"
+  },
+  "coarse_dropout": {
+   "canonical": "{\"steps\":[{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"coarse_dropout\"}],\"target\":null,\"variants_per_asset\":2}",
+   "document": {
+    "steps": [
+     {
+      "kind": "augment",
+      "op": "coarse_dropout"
+     }
+    ],
+    "target": null,
+    "variants_per_asset": 2
+   },
+   "draws": [
+    {
+     "content_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+     "k": 1,
+     "plan": [
+      {
+       "fill": 0,
+       "holes": [
+        {
+         "height": 0.1873266588896513,
+         "width": 0.006653266912326217,
+         "x": 0.20680489310151207,
+         "y": 0.5947027802313516
+        },
+        {
+         "height": 0.1615771851502359,
+         "width": 0.18457387140952053,
+         "x": 0.3945926906754199,
+         "y": 0.20487716141159165
+        },
+        {
+         "height": 0.1538243748713285,
+         "width": 0.08668215065263213,
+         "x": 0.7529000724003335,
+         "y": 0.2801881209667137
+        },
+        {
+         "height": 0.09585908283479512,
+         "width": 0.08072583479806782,
+         "x": 0.4349930129219233,
+         "y": 0.7343012326790082
+        }
+       ],
+       "op": "coarse_dropout",
+       "version": 1
+      }
+     ],
+     "rot90": 2,
+     "seed": "fefc7e4e98c50c6a5b24430d77029f09a8b2d214dfe86c2fcde6700d03cf6c68"
+    },
+    {
+     "content_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+     "k": 2,
+     "plan": [
+      {
+       "fill": 0,
+       "holes": [
+        {
+         "height": 0.08189338082447649,
+         "width": 0.030336839146912098,
+         "x": 0.0542287362529054,
+         "y": 0.633286881035568
+        },
+        {
+         "height": 0.12805342073552312,
+         "width": 0.15133495875634254,
+         "x": 0.10759914142992072,
+         "y": 0.49682130874787955
+        },
+        {
+         "height": 0.016384916426613928,
+         "width": 0.17925685620866716,
+         "x": 0.0743590530925797,
+         "y": 0.0594855452450496
+        },
+        {
+         "height": 0.14121430129744114,
+         "width": 0.07900650906376541,
+         "x": 0.9074819079029021,
+         "y": 0.2066621036153585
+        }
+       ],
+       "op": "coarse_dropout",
+       "version": 1
+      }
+     ],
+     "rot90": 3,
+     "seed": "0bac0e03ef17ee32e255e742c51a240d99f0c4da323e1031e2a48548397d2c0d"
+    },
+    {
+     "content_hash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+     "k": 1,
+     "plan": [
+      {
+       "fill": 0,
+       "holes": [
+        {
+         "height": 0.09531456730328501,
+         "width": 0.018136388389393687,
+         "x": 0.9585307169446969,
+         "y": 0.1414735891393641
+        },
+        {
+         "height": 0.05005788472481072,
+         "width": 0.06142824492417276,
+         "x": 0.46575439356351933,
+         "y": 0.021314796722491584
+        },
+        {
+         "height": 0.17839440046809615,
+         "width": 0.049283027602359655,
+         "x": 0.44013452016210564,
+         "y": 0.525131330722548
+        },
+        {
+         "height": 0.06996501409448684,
+         "width": 0.16572366100735964,
+         "x": 0.6532246383633395,
+         "y": 0.6756059670086256
+        }
+       ],
+       "op": "coarse_dropout",
+       "version": 1
+      }
+     ],
+     "rot90": 2,
+     "seed": "02057d6d39177f273f1ebb1b32d0604c024413009731a862e023c85776694f9f"
+    },
+    {
+     "content_hash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+     "k": 2,
+     "plan": [
+      {
+       "fill": 0,
+       "holes": [
+        {
+         "height": 0.07875466938130558,
+         "width": 0.022655341867357494,
+         "x": 0.6666370362416089,
+         "y": 0.29676204730362976
+        },
+        {
+         "height": 0.04634445798583329,
+         "width": 0.08964109658263625,
+         "x": 0.5382321553945602,
+         "y": 0.558634659710322
+        },
+        {
+         "height": 0.17202831986360254,
+         "width": 0.13908833586610855,
+         "x": 0.11804183749514718,
+         "y": 0.6891875577275232
+        },
+        {
+         "height": 0.18613003357313573,
+         "width": 0.16256939424201847,
+         "x": 0.6655134897138185,
+         "y": 0.650520302518587
+        }
+       ],
+       "op": "coarse_dropout",
+       "version": 1
+      }
+     ],
+     "rot90": 1,
+     "seed": "1cd76485255d4d0be26a8b44aac3f5cb0076bcc425bdf3d256d1d42b27288fed"
+    }
+   ],
+   "geometry": {
+    "bbox": "ac51381f57a3e325233d040981d8b7ac0d81c951a21fe0e1a3f7f742e5c6befa",
+    "classification_tag": "refused PreprocessingStepUnsupportedGeometry: the 'coarse_dropout' step cannot transform a classification_tag (asset 00000000-0000-0000-0000-00000000b008 carries one). Remove the step, or export a release without classification_tag labels",
+    "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'coarse_dropout' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
+    "mask": "refused PreprocessingStepUnsupportedGeometry: the 'coarse_dropout' step cannot transform a mask (asset 00000000-0000-0000-0000-00000000b003 carries one). Remove the step, or export a release without mask labels",
+    "obb": "0e44f28c142428f8e356b6f952093e2dfe2715a9efa451fb3e9a62b3858f8974",
+    "polygon": "refused PreprocessingStepUnsupportedGeometry: the 'coarse_dropout' step cannot transform a polygon (asset 00000000-0000-0000-0000-00000000b002 carries one). Remove the step, or export a release without polygon labels",
+    "polyline": "refused PreprocessingStepUnsupportedGeometry: the 'coarse_dropout' step cannot transform a polyline (asset 00000000-0000-0000-0000-00000000b004 carries one). Remove the step, or export a release without polyline labels",
+    "polyline_3d": "refused PreprocessingStepUnsupportedGeometry: the 'coarse_dropout' step cannot transform a polyline_3d (asset 00000000-0000-0000-0000-00000000b007 carries one). Remove the step, or export a release without polyline_3d labels"
+   },
+   "geometry_showcase": {
+    "bbox": "f9d90bd85de04297e393a2dec22b2fece27f9a81f977489bf5482b46f5c5e271",
+    "classification_tag": "refused PreprocessingStepUnsupportedGeometry: the 'coarse_dropout' step cannot transform a classification_tag (asset 00000000-0000-0000-0000-00000000b008 carries one). Remove the step, or export a release without classification_tag labels",
+    "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'coarse_dropout' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
+    "mask": "refused PreprocessingStepUnsupportedGeometry: the 'coarse_dropout' step cannot transform a mask (asset 00000000-0000-0000-0000-00000000b003 carries one). Remove the step, or export a release without mask labels",
+    "obb": "e0fb201f5c361f703f1792cd3ccd35335b942bc2fb2cd002f6d556f39d4871a3",
+    "polygon": "refused PreprocessingStepUnsupportedGeometry: the 'coarse_dropout' step cannot transform a polygon (asset 00000000-0000-0000-0000-00000000b002 carries one). Remove the step, or export a release without polygon labels",
+    "polyline": "refused PreprocessingStepUnsupportedGeometry: the 'coarse_dropout' step cannot transform a polyline (asset 00000000-0000-0000-0000-00000000b004 carries one). Remove the step, or export a release without polyline labels",
+    "polyline_3d": "refused PreprocessingStepUnsupportedGeometry: the 'coarse_dropout' step cannot transform a polyline_3d (asset 00000000-0000-0000-0000-00000000b007 carries one). Remove the step, or export a release without polyline_3d labels"
+   },
+   "hash": "364871a4d1f7f32b919cf150892cc4bc78746bf8e9bce87c1517f03b5d3a29ea",
+   "pixels": {
+    "0": "PNG:RGB:37x23:716a23fd20769b6edcd276d01efe233c563327ab82865717860eb08667ffddbf",
+    "1": "PNG:RGB:37x23:54a58a48942b49feea6bfdb4b80f72fec1cb176121a60cc853b9a967fa0018da",
+    "2": "PNG:RGB:37x23:b2da5acb824344370f2f8b659e916ede511c033aa890f3b086c807a392b97c6c",
+    "showcase": "PNG:RGB:37x23:0da64802c729f7bda75fbe2a98e1cff8083588f4f1469dcccdd067f8f79aea95"
+   },
+   "wire": "{\"balance\": null, \"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"coarse_dropout\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 2}"
+  },
+  "coarse_dropout-wide": {
+   "canonical": "{\"steps\":[{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"coarse_dropout\",\"params\":{\"fill\":114,\"holes\":2,\"max_size\":0.5}}],\"target\":null,\"variants_per_asset\":2}",
+   "document": {
+    "steps": [
+     {
+      "kind": "augment",
+      "op": "coarse_dropout",
+      "params": {
+       "fill": 114,
+       "holes": 2,
+       "max_size": 0.5
+      }
+     }
+    ],
+    "target": null,
+    "variants_per_asset": 2
+   },
+   "draws": [
+    {
+     "content_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+     "k": 1,
+     "plan": [
+      {
+       "fill": 114,
+       "holes": [
+        {
+         "height": 0.37387648364529014,
+         "width": 0.18840351747348905,
+         "x": 0.5495239226767298,
+         "y": 0.5866900093565054
+        },
+        {
+         "height": 0.16064939100760967,
+         "width": 0.053423286066390574,
+         "x": 0.27631812102711545,
+         "y": 0.6065545544643741
+        }
+       ],
+       "op": "coarse_dropout",
+       "version": 1
+      }
+     ],
+     "rot90": 1,
+     "seed": "56a9ecef9ded307cbac06b943364654ebf70e2318751faab6e0e362f756e573a"
+    },
+    {
+     "content_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+     "k": 2,
+     "plan": [
+      {
+       "fill": 114,
+       "holes": [
+        {
+         "height": 0.17770838271826506,
+         "width": 0.3523173285648227,
+         "x": 0.29990275673264,
+         "y": 0.712101450780267
+        },
+        {
+         "height": 0.23899207811336964,
+         "width": 0.09648732445202768,
+         "x": 0.10156168601954822,
+         "y": 0.7137711085765441
+        }
+       ],
+       "op": "coarse_dropout",
+       "version": 1
+      }
+     ],
+     "rot90": 3,
+     "seed": "d5740fd971f3a93bafb48ad42dd9d651c42f497290f0513877fea93f7644041e"
+    },
+    {
+     "content_hash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+     "k": 1,
+     "plan": [
+      {
+       "fill": 114,
+       "holes": [
+        {
+         "height": 0.44114016834646463,
+         "width": 0.3877018253551796,
+         "x": 0.3123947609498971,
+         "y": 0.34304839598206577
+        },
+        {
+         "height": 0.05977125559002161,
+         "width": 0.09199193806853145,
+         "x": 0.39648504229566117,
+         "y": 0.19835898285278436
+        }
+       ],
+       "op": "coarse_dropout",
+       "version": 1
+      }
+     ],
+     "rot90": 2,
+     "seed": "0679d334c11c4d31d6112d36106e4bbec7b69757d699e3339aa13180c8118807"
+    },
+    {
+     "content_hash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+     "k": 2,
+     "plan": [
+      {
+       "fill": 114,
+       "holes": [
+        {
+         "height": 0.3050962130073458,
+         "width": 0.18545114563312382,
+         "x": 0.24152564508809968,
+         "y": 0.6308883358667841
+        },
+        {
+         "height": 0.09366995457094163,
+         "width": 0.385210674139671,
+         "x": 0.49940902785924873,
+         "y": 0.5192247562911827
+        }
+       ],
+       "op": "coarse_dropout",
+       "version": 1
+      }
+     ],
+     "rot90": 1,
+     "seed": "4ab3a37a59d9594c6a5e3ca973fb358e12dd46b9a02a9b89fd4d8bfc1b538048"
+    }
+   ],
+   "geometry": {
+    "bbox": "2669a882dea09c6ea755880f2ce690a52bb8f409fd73c0ed5aa27a567e292bc1",
+    "classification_tag": "refused PreprocessingStepUnsupportedGeometry: the 'coarse_dropout' step cannot transform a classification_tag (asset 00000000-0000-0000-0000-00000000b008 carries one). Remove the step, or export a release without classification_tag labels",
+    "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'coarse_dropout' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
+    "mask": "refused PreprocessingStepUnsupportedGeometry: the 'coarse_dropout' step cannot transform a mask (asset 00000000-0000-0000-0000-00000000b003 carries one). Remove the step, or export a release without mask labels",
+    "obb": "d9af56e905e7065ce8c70771fbfbb0f4fe22b6dae2b4e54126c499fe920dcba4",
+    "polygon": "refused PreprocessingStepUnsupportedGeometry: the 'coarse_dropout' step cannot transform a polygon (asset 00000000-0000-0000-0000-00000000b002 carries one). Remove the step, or export a release without polygon labels",
+    "polyline": "refused PreprocessingStepUnsupportedGeometry: the 'coarse_dropout' step cannot transform a polyline (asset 00000000-0000-0000-0000-00000000b004 carries one). Remove the step, or export a release without polyline labels",
+    "polyline_3d": "refused PreprocessingStepUnsupportedGeometry: the 'coarse_dropout' step cannot transform a polyline_3d (asset 00000000-0000-0000-0000-00000000b007 carries one). Remove the step, or export a release without polyline_3d labels"
+   },
+   "geometry_showcase": {
+    "bbox": "f9d90bd85de04297e393a2dec22b2fece27f9a81f977489bf5482b46f5c5e271",
+    "classification_tag": "refused PreprocessingStepUnsupportedGeometry: the 'coarse_dropout' step cannot transform a classification_tag (asset 00000000-0000-0000-0000-00000000b008 carries one). Remove the step, or export a release without classification_tag labels",
+    "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'coarse_dropout' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
+    "mask": "refused PreprocessingStepUnsupportedGeometry: the 'coarse_dropout' step cannot transform a mask (asset 00000000-0000-0000-0000-00000000b003 carries one). Remove the step, or export a release without mask labels",
+    "obb": "e0fb201f5c361f703f1792cd3ccd35335b942bc2fb2cd002f6d556f39d4871a3",
+    "polygon": "refused PreprocessingStepUnsupportedGeometry: the 'coarse_dropout' step cannot transform a polygon (asset 00000000-0000-0000-0000-00000000b002 carries one). Remove the step, or export a release without polygon labels",
+    "polyline": "refused PreprocessingStepUnsupportedGeometry: the 'coarse_dropout' step cannot transform a polyline (asset 00000000-0000-0000-0000-00000000b004 carries one). Remove the step, or export a release without polyline labels",
+    "polyline_3d": "refused PreprocessingStepUnsupportedGeometry: the 'coarse_dropout' step cannot transform a polyline_3d (asset 00000000-0000-0000-0000-00000000b007 carries one). Remove the step, or export a release without polyline_3d labels"
+   },
+   "hash": "b42d26795c2d84ea061808b58f6a6e3a2e14703c59f8def40d7bfc99c1eb42a1",
+   "pixels": {
+    "0": "PNG:RGB:37x23:716a23fd20769b6edcd276d01efe233c563327ab82865717860eb08667ffddbf",
+    "1": "PNG:RGB:37x23:4f9fcb83090c2aec6e5fc578960b7e77d9963b19aa14426139aa66dd4d9df9e9",
+    "2": "PNG:RGB:37x23:0259c74d75ac6a8c1c94f8911317b28fdd6c0c4e665739c72665f1f996706d23",
+    "showcase": "PNG:RGB:37x23:40d45f2f2c27b6b89787e3939dbef57ef127b1d13a5ed9567deb4282c75e6e8e"
+   },
+   "wire": "{\"balance\": null, \"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"coarse_dropout\", \"params\": {\"fill\": 114, \"holes\": 2, \"max_size\": 0.5}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 2}"
+  },
+  "colour": {
+   "canonical": "{\"steps\":[{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"hue_saturation\"},{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"gamma\"},{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"grayscale\"},{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"channel_shift\"},{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"autocontrast\"}],\"target\":null,\"variants_per_asset\":2}",
+   "document": {
+    "steps": [
+     {
+      "kind": "augment",
+      "op": "hue_saturation"
+     },
+     {
+      "kind": "augment",
+      "op": "gamma"
+     },
+     {
+      "kind": "augment",
+      "op": "grayscale"
+     },
+     {
+      "kind": "augment",
+      "op": "channel_shift"
+     },
+     {
+      "kind": "augment",
+      "op": "autocontrast"
+     }
+    ],
+    "target": null,
+    "variants_per_asset": 2
+   },
+   "draws": [
+    {
+     "content_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+     "k": 1,
+     "plan": [
+      {
+       "hue_degrees": -1.2856296522742205,
+       "op": "hue_saturation",
+       "saturation": 1.0028308666084964,
+       "version": 1
+      },
+      {
+       "gamma": 0.905364298217656,
+       "op": "gamma",
+       "version": 1
+      },
+      {
+       "op": "grayscale",
+       "version": 1
+      },
+      {
+       "blue": 1.0272336148021821,
+       "green": 1.063435062478165,
+       "op": "channel_shift",
+       "red": 1.0408713971592654,
+       "version": 1
+      },
+      {
+       "cutoff": 1.0,
+       "op": "autocontrast",
+       "version": 1
+      }
+     ],
+     "rot90": 1,
+     "seed": "b967fcb5e5de244c09e660d74915e6c6210ee0737a56c3a387280b17d0af5814"
+    },
+    {
+     "content_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+     "k": 2,
+     "plan": [
+      {
+       "hue_degrees": -4.764098994146124,
+       "op": "hue_saturation",
+       "saturation": 0.8484924363783776,
+       "version": 1
+      },
+      {
+       "gamma": 1.4255209066365089,
+       "op": "gamma",
+       "version": 1
+      },
+      {
+       "op": "grayscale",
+       "version": 1
+      },
+      {
+       "blue": 1.022985530254195,
+       "green": 0.9531901573420479,
+       "op": "channel_shift",
+       "red": 0.9735715056940847,
+       "version": 1
+      },
+      {
+       "cutoff": 1.0,
+       "op": "autocontrast",
+       "version": 1
+      }
+     ],
+     "rot90": 2,
+     "seed": "061238bc8b8110006296366510f873a26808d78d99166f539f8ad6be81b1d40c"
+    },
+    {
+     "content_hash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+     "k": 1,
+     "plan": [
+      {
+       "hue_degrees": -7.3025908082031155,
+       "op": "hue_saturation",
+       "saturation": 1.2222322835405897,
+       "version": 1
+      },
+      {
+       "gamma": 0.8847827557354339,
+       "op": "gamma",
+       "version": 1
+      },
+      {
+       "op": "grayscale",
+       "version": 1
+      },
+      {
+       "blue": 0.9902605693997492,
+       "green": 0.9786568399236204,
+       "op": "channel_shift",
+       "red": 0.9809485636374329,
+       "version": 1
+      },
+      {
+       "cutoff": 1.0,
+       "op": "autocontrast",
+       "version": 1
+      }
+     ],
+     "rot90": 3,
+     "seed": "ee58973a23dd2a39b653d3bf751ab69abeb9a18260eaf795c1e0f7ca4a6c5f0c"
+    },
+    {
+     "content_hash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+     "k": 2,
+     "plan": [
+      {
+       "hue_degrees": 7.4547913431783215,
+       "op": "hue_saturation",
+       "saturation": 0.8666850131393142,
+       "version": 1
+      },
+      {
+       "gamma": 1.1705004518044617,
+       "op": "gamma",
+       "version": 1
+      },
+      {
+       "op": "grayscale",
+       "version": 1
+      },
+      {
+       "blue": 1.015684186833837,
+       "green": 1.093763703478911,
+       "op": "channel_shift",
+       "red": 0.9269411969061339,
+       "version": 1
+      },
+      {
+       "cutoff": 1.0,
+       "op": "autocontrast",
+       "version": 1
+      }
+     ],
+     "rot90": 2,
+     "seed": "b7efa474cd5f616f92ad4704af44c478499af4deb6fb6184522faa8bf3fb2e21"
+    }
+   ],
+   "geometry": {
+    "bbox": "ac51381f57a3e325233d040981d8b7ac0d81c951a21fe0e1a3f7f742e5c6befa",
+    "classification_tag": "e12b46b1dc25e06ad0c6a4140c8ca1db1b4de9976d7a97afdc5b773e251b01f7",
+    "cuboid_3d": "112a1756b87de85b8cb134450f331fb8fc9ebad8a2acbff9ebf27e87b5fde54c",
+    "mask": "c644d37c6307be62fb832da215b8621f02a7457e1fa117b3949d3cf548b78400",
+    "obb": "ed4baad35a050c455f69ead5e7e37f6383abcd1ee35bcf286bf8681d51fde0c1",
+    "polygon": "de81b996e0e8287190f16dc06a22617b7f46d0dc95a2a6f49cde7a42fa3ad86f",
+    "polyline": "0c29a7fab68d4e617a2206990e8463ffa7ad26611cbbeb89e87ac1689ace6e68",
+    "polyline_3d": "a5c383a73804fb82e427b44227ed7d0bb66c25095ef54c9ecd6108de4c2567dd"
+   },
+   "geometry_showcase": {
+    "bbox": "ac51381f57a3e325233d040981d8b7ac0d81c951a21fe0e1a3f7f742e5c6befa",
+    "classification_tag": "e12b46b1dc25e06ad0c6a4140c8ca1db1b4de9976d7a97afdc5b773e251b01f7",
+    "cuboid_3d": "112a1756b87de85b8cb134450f331fb8fc9ebad8a2acbff9ebf27e87b5fde54c",
+    "mask": "c644d37c6307be62fb832da215b8621f02a7457e1fa117b3949d3cf548b78400",
+    "obb": "ed4baad35a050c455f69ead5e7e37f6383abcd1ee35bcf286bf8681d51fde0c1",
+    "polygon": "de81b996e0e8287190f16dc06a22617b7f46d0dc95a2a6f49cde7a42fa3ad86f",
+    "polyline": "0c29a7fab68d4e617a2206990e8463ffa7ad26611cbbeb89e87ac1689ace6e68",
+    "polyline_3d": "a5c383a73804fb82e427b44227ed7d0bb66c25095ef54c9ecd6108de4c2567dd"
+   },
+   "hash": "46e955aac062c6c00f764ddf3c17c69d7a6bd3b90caf9c664d91abad40b4d206",
+   "pixels": {
+    "0": "PNG:RGB:37x23:716a23fd20769b6edcd276d01efe233c563327ab82865717860eb08667ffddbf",
+    "1": "PNG:RGB:37x23:dca94551131d3841cd5e7c6f826ab4226019284131c8f8b6e1b3b12af85457d8",
+    "2": "PNG:RGB:37x23:56c2455764514073f97c1b738a20322a59784dc6d2f29664e6682a4ba8db022c",
+    "showcase": "PNG:RGB:37x23:a6b46e783ae4133235e766b9a17967c1e49ea80fdaff4d8ba8ba31922fdf415b"
+   },
+   "wire": "{\"balance\": null, \"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"hue_saturation\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"gamma\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"grayscale\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"channel_shift\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"autocontrast\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 2}"
   },
   "empty": {
    "canonical": "{\"steps\":[],\"target\":null,\"variants_per_asset\":0}",
@@ -1770,7 +2667,7 @@
    "pixels": {
     "0": "PNG:RGB:37x23:716a23fd20769b6edcd276d01efe233c563327ab82865717860eb08667ffddbf"
    },
-   "wire": "{\"steps\": [], \"target\": null, \"variants_per_asset\": 0}"
+   "wire": "{\"balance\": null, \"steps\": [], \"target\": null, \"variants_per_asset\": 0}"
   },
   "hflip": {
    "canonical": "{\"steps\":[{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"hflip\"}],\"target\":null,\"variants_per_asset\":1}",
@@ -1824,7 +2721,7 @@
     "1": "PNG:RGB:37x23:a2cd7fff8ee8d020ae58e6a33d14995b21770b0691ea3f57d3b60fcbed9515e9",
     "showcase": "PNG:RGB:37x23:a2cd7fff8ee8d020ae58e6a33d14995b21770b0691ea3f57d3b60fcbed9515e9"
    },
-   "wire": "{\"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"hflip\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 1}"
+   "wire": "{\"balance\": null, \"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"hflip\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 1}"
   },
   "hflip-amount": {
    "canonical": "{\"steps\":[{\"amount\":0.45,\"kind\":\"augment\",\"op\":\"hflip\"}],\"target\":null,\"variants_per_asset\":2}",
@@ -1892,7 +2789,7 @@
     "2": "PNG:RGB:37x23:a2cd7fff8ee8d020ae58e6a33d14995b21770b0691ea3f57d3b60fcbed9515e9",
     "showcase": "PNG:RGB:37x23:a2cd7fff8ee8d020ae58e6a33d14995b21770b0691ea3f57d3b60fcbed9515e9"
    },
-   "wire": "{\"steps\": [{\"amount\": 0.45, \"kind\": \"augment\", \"op\": \"hflip\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 2}"
+   "wire": "{\"balance\": null, \"steps\": [{\"amount\": 0.45, \"kind\": \"augment\", \"op\": \"hflip\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 2}"
   },
   "hflip-rot90": {
    "canonical": "{\"steps\":[{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"hflip\"},{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"rot90\"}],\"target\":null,\"variants_per_asset\":4}",
@@ -1989,7 +2886,7 @@
     "4": "PNG:RGB:23x37:dce3b0684b5e3843b7f62b90ddb931c8a0bd0d36061a9f5aa089492e2396bd03",
     "showcase": "PNG:RGB:23x37:04314fa7f9b29a865f8158fcdb9573ecbb37a3daaccd9ad889addc230dee69ab"
    },
-   "wire": "{\"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"hflip\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"rot90\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 4}"
+   "wire": "{\"balance\": null, \"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"hflip\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"rot90\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 4}"
   },
   "hflip-vflip-rotate": {
    "canonical": "{\"steps\":[{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"hflip\"},{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"vflip\"},{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"rotate\"}],\"target\":null,\"variants_per_asset\":2}",
@@ -2068,7 +2965,244 @@
     "2": "PNG:RGB:37x23:11115b5845fc2b0439b0b138f318b64ea1ff929a23d860a61c35084a6c0c000f",
     "showcase": "PNG:RGB:37x23:5b7a50ddeee67a0ea7b804e1d539743822d88af983d8a9f466bab6720fd090ad"
    },
-   "wire": "{\"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"hflip\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"vflip\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"rotate\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 2}"
+   "wire": "{\"balance\": null, \"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"hflip\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"vflip\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"rotate\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 2}"
+  },
+  "random_crop": {
+   "canonical": "{\"steps\":[{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"random_crop\"}],\"target\":null,\"variants_per_asset\":2}",
+   "document": {
+    "steps": [
+     {
+      "kind": "augment",
+      "op": "random_crop"
+     }
+    ],
+    "target": null,
+    "variants_per_asset": 2
+   },
+   "draws": [
+    {
+     "content_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+     "k": 1,
+     "plan": [
+      {
+       "op": "random_crop",
+       "version": 1,
+       "window": {
+        "height": 0.9677721123211086,
+        "width": 0.9677721123211086,
+        "x": 0.007859119143016227,
+        "y": 0.012879464438213965
+       }
+      }
+     ],
+     "rot90": 1,
+     "seed": "239d6784a382f9a2c6ae617733008388f19e998d0ec4dba92ba1bb2a081a7884"
+    },
+    {
+     "content_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+     "k": 2,
+     "plan": [
+      {
+       "op": "random_crop",
+       "version": 1,
+       "window": {
+        "height": 0.7967196541838348,
+        "width": 0.7967196541838348,
+        "x": 0.07471671251804674,
+        "y": 0.10713016926673768
+       }
+      }
+     ],
+     "rot90": 1,
+     "seed": "27bd1bc9891c64398bea395c69f6d8ae24be702cd4b4e4405bafa6275004fe0a"
+    },
+    {
+     "content_hash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+     "k": 1,
+     "plan": [
+      {
+       "op": "random_crop",
+       "version": 1,
+       "window": {
+        "height": 0.9999533761292696,
+        "width": 0.9999533761292696,
+        "x": 4.0626250401145796e-05,
+        "y": 3.067737536565059e-05
+       }
+      }
+     ],
+     "rot90": 3,
+     "seed": "d35672c3d1b1dc9c2b021a2c11456849b3c98093a70df0fa4c33ff47547cae8a"
+    },
+    {
+     "content_hash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+     "k": 2,
+     "plan": [
+      {
+       "op": "random_crop",
+       "version": 1,
+       "window": {
+        "height": 0.6413415348157286,
+        "width": 0.6413415348157286,
+        "x": 0.20728402948065872,
+        "y": 0.3539319090263074
+       }
+      }
+     ],
+     "rot90": 2,
+     "seed": "7685b1308095f7f632a5529d412babb22ebcd7d10cfdbc1dd4e4bd79c06ced1b"
+    }
+   ],
+   "geometry": {
+    "bbox": "3bd1c5f1cad58abdf4983ca67e46a5a2b1a0bd17d018a8b080e53697164685a5",
+    "classification_tag": "refused PreprocessingStepUnsupportedGeometry: the 'random_crop' step cannot transform a classification_tag (asset 00000000-0000-0000-0000-00000000b008 carries one). Remove the step, or export a release without classification_tag labels",
+    "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'random_crop' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
+    "mask": "3f1c2577dd9c07d952864da33cd087105e5800392f6871a8b4642bd324e94fe3",
+    "obb": "3fcab777881c85a1c4e7de886c609167f0db429f6a36a576bd84f079ba9eccbe",
+    "polygon": "57985661e6e0071bcb3fa3f3afc5ddfe6e162c343b058af5573b5fdec3fdd6b7",
+    "polyline": "ed31f8788fe0379b9cb5451c4134578d67862097506720836fc9e53e6b5bdd55",
+    "polyline_3d": "refused PreprocessingStepUnsupportedGeometry: the 'random_crop' step cannot transform a polyline_3d (asset 00000000-0000-0000-0000-00000000b007 carries one). Remove the step, or export a release without polyline_3d labels"
+   },
+   "geometry_showcase": {
+    "bbox": "a5da873cfd51467e7d6852d64a50fd0640cb7b14496db869c371e69577dd6210",
+    "classification_tag": "refused PreprocessingStepUnsupportedGeometry: the 'random_crop' step cannot transform a classification_tag (asset 00000000-0000-0000-0000-00000000b008 carries one). Remove the step, or export a release without classification_tag labels",
+    "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'random_crop' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
+    "mask": "d0d82cbb1a4c097e374a9d7d350c5018170961a87e824252611622d3fb709e79",
+    "obb": "99baccee3dcf81f2eb5babb66b3e12872e8da76e01e52467d8eead62b190729a",
+    "polygon": "d0fbdb8c9b12bc7d6e37cef8f0a09eb5b99b47c174d94d453893bc58637d030f",
+    "polyline": "1ec7ed3648cf91c555a619973e9ace993756c6f5a5cc993a57659106c9c498fd",
+    "polyline_3d": "refused PreprocessingStepUnsupportedGeometry: the 'random_crop' step cannot transform a polyline_3d (asset 00000000-0000-0000-0000-00000000b007 carries one). Remove the step, or export a release without polyline_3d labels"
+   },
+   "hash": "6ae2075aab36680eaa066bdceaecbcfdc73128865687d963871e305f172270ed",
+   "pixels": {
+    "0": "PNG:RGB:37x23:716a23fd20769b6edcd276d01efe233c563327ab82865717860eb08667ffddbf",
+    "1": "PNG:RGB:36x23:2902835574927534f97a86e4ec92097229cb1a99960c0256ebe92dee16569807",
+    "2": "PNG:RGB:28x17:c6d1f336e4a19730f1238c6cedd532cac7c742a2501dba774128510711d55bc5",
+    "showcase": "PNG:RGB:23x13:a5e7b6416f7d9bce454faa3dd48d783fdbbdbb0bafa0a92f12d903e86f606146"
+   },
+   "wire": "{\"balance\": null, \"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"random_crop\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 2}"
+  },
+  "random_resized_crop": {
+   "canonical": "{\"steps\":[{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"random_resized_crop\",\"params\":{\"max_aspect\":2.0}}],\"target\":null,\"variants_per_asset\":2}",
+   "document": {
+    "steps": [
+     {
+      "kind": "augment",
+      "op": "random_resized_crop",
+      "params": {
+       "max_aspect": 2.0
+      }
+     }
+    ],
+    "target": null,
+    "variants_per_asset": 2
+   },
+   "draws": [
+    {
+     "content_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+     "k": 1,
+     "plan": [
+      {
+       "fallback": false,
+       "op": "random_resized_crop",
+       "version": 1,
+       "window": {
+        "height": 0.7767358128824499,
+        "width": 0.7223559564065913,
+        "x": 0.24849251511885048,
+        "y": 0.04186880158416093
+       }
+      }
+     ],
+     "rot90": 1,
+     "seed": "c94517ad0d2b7eda33de93fa101a3aadf7356483f0e017a035a7062c92a2cb18"
+    },
+    {
+     "content_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+     "k": 2,
+     "plan": [
+      {
+       "fallback": false,
+       "op": "random_resized_crop",
+       "version": 1,
+       "window": {
+        "height": 0.6610901195038921,
+        "width": 0.7800049789301092,
+        "x": 0.10784523002025673,
+        "y": 0.1259648569137494
+       }
+      }
+     ],
+     "rot90": 3,
+     "seed": "d184714bb063fc3c44b65fc6aec7438d72dd6429ac5bd6cc167ed8e0b3ca7a60"
+    },
+    {
+     "content_hash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+     "k": 1,
+     "plan": [
+      {
+       "fallback": false,
+       "op": "random_resized_crop",
+       "version": 1,
+       "window": {
+        "height": 0.7727383343571017,
+        "width": 0.9858323970126418,
+        "x": 0.009360712148320792,
+        "y": 0.13267297618330462
+       }
+      }
+     ],
+     "rot90": 3,
+     "seed": "827a23e144d7a44c92aceae9d6441514a101fd985bb06835750aef1016e22f6d"
+    },
+    {
+     "content_hash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+     "k": 2,
+     "plan": [
+      {
+       "fallback": false,
+       "op": "random_resized_crop",
+       "version": 1,
+       "window": {
+        "height": 0.9483221303520155,
+        "width": 0.9014857256404566,
+        "x": 0.07175870227525138,
+        "y": 0.034846949936180094
+       }
+      }
+     ],
+     "rot90": 3,
+     "seed": "aae791f0688c1dc858be1ec2b4e4f209dd32f66d1d1c937eb042212ad4e4c281"
+    }
+   ],
+   "geometry": {
+    "bbox": "48a5f3c1b1fd2a300581d9f5d62d3c0c277432aa62f24a514c5963ad367741a7",
+    "classification_tag": "refused PreprocessingStepUnsupportedGeometry: the 'random_resized_crop' step cannot transform a classification_tag (asset 00000000-0000-0000-0000-00000000b008 carries one). Remove the step, or export a release without classification_tag labels",
+    "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'random_resized_crop' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
+    "mask": "9956e5444cc60cb3bd9d7f71d16c9b715c2ca666dc0c8bbff4a5f05f27f9e9c7",
+    "obb": "refused PreprocessingStepUnsupportedGeometry: the 'random_resized_crop' step cannot transform a obb (asset 00000000-0000-0000-0000-00000000b001 carries one). Remove the step, or export a release without obb labels",
+    "polygon": "a06ba759549d227ef88075c4285e456626be867411b1aa25d2b113b0ec673955",
+    "polyline": "6b7a0ce51bf8d849512fd899cd2abf85f7cfe885f558f7010c599487282e7376",
+    "polyline_3d": "refused PreprocessingStepUnsupportedGeometry: the 'random_resized_crop' step cannot transform a polyline_3d (asset 00000000-0000-0000-0000-00000000b007 carries one). Remove the step, or export a release without polyline_3d labels"
+   },
+   "geometry_showcase": {
+    "bbox": "3723bd4af5f850025f35faa3ea4fb6c64d201234faa0ceebf6f47611ad80e575",
+    "classification_tag": "refused PreprocessingStepUnsupportedGeometry: the 'random_resized_crop' step cannot transform a classification_tag (asset 00000000-0000-0000-0000-00000000b008 carries one). Remove the step, or export a release without classification_tag labels",
+    "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'random_resized_crop' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
+    "mask": "e4cd4d01b13407599e03935eb6ac6824de343dc501f59d356cf356d1523d77dd",
+    "obb": "refused PreprocessingStepUnsupportedGeometry: the 'random_resized_crop' step cannot transform a obb (asset 00000000-0000-0000-0000-00000000b001 carries one). Remove the step, or export a release without obb labels",
+    "polygon": "bc231183f3d9582d2ec92c4444916b16ba635af57eae4a64dd03c9fcb581b38d",
+    "polyline": "6b7a0ce51bf8d849512fd899cd2abf85f7cfe885f558f7010c599487282e7376",
+    "polyline_3d": "refused PreprocessingStepUnsupportedGeometry: the 'random_resized_crop' step cannot transform a polyline_3d (asset 00000000-0000-0000-0000-00000000b007 carries one). Remove the step, or export a release without polyline_3d labels"
+   },
+   "hash": "7ff27425cced7d9a1ceb1c59eac87e044b9caf144e084606d6f705a449617552",
+   "pixels": {
+    "0": "PNG:RGB:37x23:716a23fd20769b6edcd276d01efe233c563327ab82865717860eb08667ffddbf",
+    "1": "PNG:RGB:37x23:e629f5b68e41308355e55b8f041d440f16b32cc7fbf55fcc2025fd92e722e97e",
+    "2": "PNG:RGB:37x23:84e087c45ffa28ca8edd3915c2845f5337acee80e0b38b882a4b0deb00e80442",
+    "showcase": "PNG:RGB:37x23:924ca89bcb6432b5d2205a13e98e4da7024ab636e33a857ec3fb0a594f3ff26e"
+   },
+   "wire": "{\"balance\": null, \"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"random_resized_crop\", \"params\": {\"max_aspect\": 2.0}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 2}"
   },
   "resize-center_crop": {
    "canonical": "{\"steps\":[{\"height\":48,\"kind\":\"resize\",\"pad_value\":114,\"strategy\":\"center_crop\",\"width\":64}],\"target\":null,\"variants_per_asset\":0}",
@@ -2089,7 +3223,7 @@
     "bbox": "d48938cb15afaf3577675aa1582fb5bceb5a6f65fe645ec0b216956601927cb5",
     "classification_tag": "c25ee64be65c1a6671e6a7043a19b6008b2c80f0ea18b0f5d804d574df4fcdfc",
     "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
-    "mask": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a mask (asset 00000000-0000-0000-0000-00000000b003 carries one). Remove the step, or export a release without mask labels",
+    "mask": "ce53b025fb39af6a07258c0c10a46e3474307cf96902d094b83bb8bab2214133",
     "obb": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a obb (asset 00000000-0000-0000-0000-00000000b001 carries one). Remove the step, or export a release without obb labels",
     "polygon": "61e274f52952e8e530898477d428fb72b0c179246d5b7a6c8daa114d31bd01a4",
     "polyline": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a polyline (asset 00000000-0000-0000-0000-00000000b004 carries one). Remove the step, or export a release without polyline labels",
@@ -2100,7 +3234,7 @@
    "pixels": {
     "0": "PNG:RGB:64x48:2e590b10f135fe35ea055909c6d4a915a1524dbbbed70945c4319aec6caf80d9"
    },
-   "wire": "{\"steps\": [{\"height\": 48, \"kind\": \"resize\", \"pad_value\": 114, \"strategy\": \"center_crop\", \"width\": 64}], \"target\": null, \"variants_per_asset\": 0}"
+   "wire": "{\"balance\": null, \"steps\": [{\"height\": 48, \"kind\": \"resize\", \"pad_value\": 114, \"strategy\": \"center_crop\", \"width\": 64}], \"target\": null, \"variants_per_asset\": 0}"
   },
   "resize-center_crop-all": {
    "canonical": "{\"steps\":[{\"height\":64,\"kind\":\"resize\",\"pad_value\":7,\"strategy\":\"center_crop\",\"width\":48},{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"rot90\"},{\"amount\":0.4,\"kind\":\"augment\",\"op\":\"brightness_contrast\"},{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"hflip\"}],\"target\":\"ultralytics\",\"variants_per_asset\":2}",
@@ -2176,7 +3310,7 @@
     "bbox": "0aefc602004c79e635d73804f19323a62a03513f03307b0c1f3fa8cb481fe3dc",
     "classification_tag": "ca9ba7e9f3b47e34de22c12a62777895a20cda8f01f23e576a13d9199b4bc477",
     "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
-    "mask": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a mask (asset 00000000-0000-0000-0000-00000000b003 carries one). Remove the step, or export a release without mask labels",
+    "mask": "2b48c304831b77dca728b861b78ad9ae2af1f827be2563e610e4373ef160c0b3",
     "obb": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a obb (asset 00000000-0000-0000-0000-00000000b001 carries one). Remove the step, or export a release without obb labels",
     "polygon": "e67294ec357d2c26c9edab95f70f4067bfe4331ca154037f49574b0fc1197c38",
     "polyline": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a polyline (asset 00000000-0000-0000-0000-00000000b004 carries one). Remove the step, or export a release without polyline labels",
@@ -2186,7 +3320,7 @@
     "bbox": "50518dbb74779b2744b7a364362624f37b450f53491a9d58909b8b2ed28bf43d",
     "classification_tag": "5ca99525cb9bc8b02c71feab6a2d8ac5470e88640a95df083b8794726587b535",
     "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
-    "mask": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a mask (asset 00000000-0000-0000-0000-00000000b003 carries one). Remove the step, or export a release without mask labels",
+    "mask": "a9b5947fd4511c987f479c452754e2ea3a2a352860cb5a885ea6763e0c99e29e",
     "obb": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a obb (asset 00000000-0000-0000-0000-00000000b001 carries one). Remove the step, or export a release without obb labels",
     "polygon": "4e8cd239f80c97c31c47f7191c4d01615427d53938335072b4b40470a5570159",
     "polyline": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a polyline (asset 00000000-0000-0000-0000-00000000b004 carries one). Remove the step, or export a release without polyline labels",
@@ -2199,7 +3333,7 @@
     "2": "PNG:RGB:64x48:91e7cc13450f1f407cca8a579919f4302b1decf493f66b650afe483938d2d0e6",
     "showcase": "PNG:RGB:64x48:e88b1aace12c4df921e6b8179913f92d2130e69414142116a26f6c704cf876e5"
    },
-   "wire": "{\"steps\": [{\"height\": 64, \"kind\": \"resize\", \"pad_value\": 7, \"strategy\": \"center_crop\", \"width\": 48}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"rot90\", \"params\": {}, \"version\": 1}, {\"amount\": 0.4, \"kind\": \"augment\", \"op\": \"brightness_contrast\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"hflip\", \"params\": {}, \"version\": 1}], \"target\": \"ultralytics\", \"variants_per_asset\": 2}"
+   "wire": "{\"balance\": null, \"steps\": [{\"height\": 64, \"kind\": \"resize\", \"pad_value\": 7, \"strategy\": \"center_crop\", \"width\": 48}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"rot90\", \"params\": {}, \"version\": 1}, {\"amount\": 0.4, \"kind\": \"augment\", \"op\": \"brightness_contrast\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"hflip\", \"params\": {}, \"version\": 1}], \"target\": \"ultralytics\", \"variants_per_asset\": 2}"
   },
   "resize-fill": {
    "canonical": "{\"steps\":[{\"height\":48,\"kind\":\"resize\",\"pad_value\":114,\"strategy\":\"fill\",\"width\":64}],\"target\":null,\"variants_per_asset\":0}",
@@ -2220,7 +3354,7 @@
     "bbox": "884ae01a2749db5d4d0a1c8268ac8899bbc34c369ee4263ef5a81e8d598e50d4",
     "classification_tag": "c25ee64be65c1a6671e6a7043a19b6008b2c80f0ea18b0f5d804d574df4fcdfc",
     "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
-    "mask": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a mask (asset 00000000-0000-0000-0000-00000000b003 carries one). Remove the step, or export a release without mask labels",
+    "mask": "0142346d3b8ecda31ed625289a4fa36e87b0b5c2dc2adbc8960bf5254b74afe9",
     "obb": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a obb (asset 00000000-0000-0000-0000-00000000b001 carries one). Remove the step, or export a release without obb labels",
     "polygon": "40e85e7eac3c8fcc408668c874407976b39cae2c35b7f499759616cea47fe886",
     "polyline": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a polyline (asset 00000000-0000-0000-0000-00000000b004 carries one). Remove the step, or export a release without polyline labels",
@@ -2231,7 +3365,7 @@
    "pixels": {
     "0": "PNG:RGB:64x48:5a6741a28687ec6d196385a01391c791a2bc896e4f2e415b3c7a719556c781ed"
    },
-   "wire": "{\"steps\": [{\"height\": 48, \"kind\": \"resize\", \"pad_value\": 114, \"strategy\": \"fill\", \"width\": 64}], \"target\": null, \"variants_per_asset\": 0}"
+   "wire": "{\"balance\": null, \"steps\": [{\"height\": 48, \"kind\": \"resize\", \"pad_value\": 114, \"strategy\": \"fill\", \"width\": 64}], \"target\": null, \"variants_per_asset\": 0}"
   },
   "resize-fill-all": {
    "canonical": "{\"steps\":[{\"height\":64,\"kind\":\"resize\",\"pad_value\":7,\"strategy\":\"fill\",\"width\":48},{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"rot90\"},{\"amount\":0.4,\"kind\":\"augment\",\"op\":\"brightness_contrast\"},{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"hflip\"}],\"target\":\"ultralytics\",\"variants_per_asset\":2}",
@@ -2307,7 +3441,7 @@
     "bbox": "ba264e0b8b4d9ca302bb45ed4d91762a8ab46761efaf696f718d9c8a8fec7b5e",
     "classification_tag": "5ca99525cb9bc8b02c71feab6a2d8ac5470e88640a95df083b8794726587b535",
     "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
-    "mask": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a mask (asset 00000000-0000-0000-0000-00000000b003 carries one). Remove the step, or export a release without mask labels",
+    "mask": "f6dc14279f79512ca924ae68c9ace574b0605a9342b805937547ed066eab34f5",
     "obb": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a obb (asset 00000000-0000-0000-0000-00000000b001 carries one). Remove the step, or export a release without obb labels",
     "polygon": "d50a7714b9c38b987a25f7df110a7ed5af46073d88e1422097004bd6ebad4de9",
     "polyline": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a polyline (asset 00000000-0000-0000-0000-00000000b004 carries one). Remove the step, or export a release without polyline labels",
@@ -2317,7 +3451,7 @@
     "bbox": "a5ee3827a397a608020d830250133c7545056783556733c4b4b232fdd57c83bd",
     "classification_tag": "5ca99525cb9bc8b02c71feab6a2d8ac5470e88640a95df083b8794726587b535",
     "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
-    "mask": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a mask (asset 00000000-0000-0000-0000-00000000b003 carries one). Remove the step, or export a release without mask labels",
+    "mask": "d1a3237c94e9c141cb477ef88dfd9577200aa0d4ff795fca0dace846fb8c3099",
     "obb": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a obb (asset 00000000-0000-0000-0000-00000000b001 carries one). Remove the step, or export a release without obb labels",
     "polygon": "fc1c33f6acf55faec7b818717497e84088923bd92c6d0778ae39bf6fc993980f",
     "polyline": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a polyline (asset 00000000-0000-0000-0000-00000000b004 carries one). Remove the step, or export a release without polyline labels",
@@ -2330,7 +3464,7 @@
     "2": "PNG:RGB:64x48:d6c6206e3cd1132e252cee2c7cc76540a047f5f7ff71e1cecf65ab60e94a8c2a",
     "showcase": "PNG:RGB:64x48:70821ae2573eb6614b6b0b9677090ed441e05d09d233e1b290fe6f8176db26eb"
    },
-   "wire": "{\"steps\": [{\"height\": 64, \"kind\": \"resize\", \"pad_value\": 7, \"strategy\": \"fill\", \"width\": 48}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"rot90\", \"params\": {}, \"version\": 1}, {\"amount\": 0.4, \"kind\": \"augment\", \"op\": \"brightness_contrast\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"hflip\", \"params\": {}, \"version\": 1}], \"target\": \"ultralytics\", \"variants_per_asset\": 2}"
+   "wire": "{\"balance\": null, \"steps\": [{\"height\": 64, \"kind\": \"resize\", \"pad_value\": 7, \"strategy\": \"fill\", \"width\": 48}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"rot90\", \"params\": {}, \"version\": 1}, {\"amount\": 0.4, \"kind\": \"augment\", \"op\": \"brightness_contrast\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"hflip\", \"params\": {}, \"version\": 1}], \"target\": \"ultralytics\", \"variants_per_asset\": 2}"
   },
   "resize-letterbox": {
    "canonical": "{\"steps\":[{\"height\":48,\"kind\":\"resize\",\"pad_value\":114,\"strategy\":\"letterbox\",\"width\":64}],\"target\":null,\"variants_per_asset\":0}",
@@ -2351,7 +3485,7 @@
     "bbox": "884ae01a2749db5d4d0a1c8268ac8899bbc34c369ee4263ef5a81e8d598e50d4",
     "classification_tag": "c25ee64be65c1a6671e6a7043a19b6008b2c80f0ea18b0f5d804d574df4fcdfc",
     "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
-    "mask": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a mask (asset 00000000-0000-0000-0000-00000000b003 carries one). Remove the step, or export a release without mask labels",
+    "mask": "0142346d3b8ecda31ed625289a4fa36e87b0b5c2dc2adbc8960bf5254b74afe9",
     "obb": "273def3e5a5a107f1af3e97a4f8978b6e0ccd5f76cd0e7f4e52f10bfc55149a6",
     "polygon": "40e85e7eac3c8fcc408668c874407976b39cae2c35b7f499759616cea47fe886",
     "polyline": "736ec01dedafebd95f38869a0967d8fae103cabc36db745382f410afcdad0629",
@@ -2362,7 +3496,7 @@
    "pixels": {
     "0": "PNG:RGB:64x48:1cd07e5e54c7fbeb06bc8655bac4907ed89acc892256a11c59900756ab900ece"
    },
-   "wire": "{\"steps\": [{\"height\": 48, \"kind\": \"resize\", \"pad_value\": 114, \"strategy\": \"letterbox\", \"width\": 64}], \"target\": null, \"variants_per_asset\": 0}"
+   "wire": "{\"balance\": null, \"steps\": [{\"height\": 48, \"kind\": \"resize\", \"pad_value\": 114, \"strategy\": \"letterbox\", \"width\": 64}], \"target\": null, \"variants_per_asset\": 0}"
   },
   "resize-letterbox-all": {
    "canonical": "{\"steps\":[{\"height\":64,\"kind\":\"resize\",\"pad_value\":7,\"strategy\":\"letterbox\",\"width\":48},{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"rot90\"},{\"amount\":0.4,\"kind\":\"augment\",\"op\":\"brightness_contrast\"},{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"hflip\"}],\"target\":\"ultralytics\",\"variants_per_asset\":2}",
@@ -2438,7 +3572,7 @@
     "bbox": "b31867edfd141fc7c44c1b7c50ff0e4ffc2aecf10218327f2f6c2a01cf7c7f78",
     "classification_tag": "5ca99525cb9bc8b02c71feab6a2d8ac5470e88640a95df083b8794726587b535",
     "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
-    "mask": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a mask (asset 00000000-0000-0000-0000-00000000b003 carries one). Remove the step, or export a release without mask labels",
+    "mask": "f288c74a67ccfe532f0cd7182df420c780ae457dfd4d7d5122d04eb7df6da58e",
     "obb": "fdecc3a39df4edbc710904d9c5ad20c88e2c914d97977b8308af031e2596bfec",
     "polygon": "b61f46585fe24287facd9d27a72da45069a6ec027f9d94e82734ac8e2540b4ca",
     "polyline": "refused PreprocessingStepUnsupportedGeometry: the 'rot90' step cannot transform a polyline (asset 00000000-0000-0000-0000-00000000b004 carries one). Remove the step, or export a release without polyline labels",
@@ -2448,7 +3582,7 @@
     "bbox": "7bb5d134a35c0a7011c3e4bb8672ad7248e4c20e93134859a20f33eedf22e812",
     "classification_tag": "5ca99525cb9bc8b02c71feab6a2d8ac5470e88640a95df083b8794726587b535",
     "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
-    "mask": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a mask (asset 00000000-0000-0000-0000-00000000b003 carries one). Remove the step, or export a release without mask labels",
+    "mask": "b1b7de64ebfdb32088780c33309c876a5fefd27557659927331fd425dd2f25e6",
     "obb": "59012c6178533900cb807a9573d32f8c9a8fdc3dd3eeec7b70161da22188d90b",
     "polygon": "196ed30cc2117b1e391e4e1948d9389b4757997126284e7a7be7e7dfff41ca1b",
     "polyline": "refused PreprocessingStepUnsupportedGeometry: the 'rot90' step cannot transform a polyline (asset 00000000-0000-0000-0000-00000000b004 carries one). Remove the step, or export a release without polyline labels",
@@ -2461,7 +3595,7 @@
     "2": "PNG:RGB:48x64:3b9ebd51d5a85df8300cd07a3299e9ddec1ba174f69fd4cd4b3d7c5d451355ec",
     "showcase": "PNG:RGB:64x48:31aeb0d9b343abf4c4496c7443af788ed9223af20d72fc4d14a564e3cc8bf1f4"
    },
-   "wire": "{\"steps\": [{\"height\": 64, \"kind\": \"resize\", \"pad_value\": 7, \"strategy\": \"letterbox\", \"width\": 48}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"rot90\", \"params\": {}, \"version\": 1}, {\"amount\": 0.4, \"kind\": \"augment\", \"op\": \"brightness_contrast\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"hflip\", \"params\": {}, \"version\": 1}], \"target\": \"ultralytics\", \"variants_per_asset\": 2}"
+   "wire": "{\"balance\": null, \"steps\": [{\"height\": 64, \"kind\": \"resize\", \"pad_value\": 7, \"strategy\": \"letterbox\", \"width\": 48}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"rot90\", \"params\": {}, \"version\": 1}, {\"amount\": 0.4, \"kind\": \"augment\", \"op\": \"brightness_contrast\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"hflip\", \"params\": {}, \"version\": 1}], \"target\": \"ultralytics\", \"variants_per_asset\": 2}"
   },
   "resize-letterbox-rotate": {
    "canonical": "{\"steps\":[{\"height\":64,\"kind\":\"resize\",\"pad_value\":7,\"strategy\":\"letterbox\",\"width\":48},{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"rotate\"}],\"target\":null,\"variants_per_asset\":2}",
@@ -2516,7 +3650,7 @@
     "bbox": "b13713503ff22de9972249beb48d7e881353ea641ea5a1412e6f606c4e49ac23",
     "classification_tag": "ca9ba7e9f3b47e34de22c12a62777895a20cda8f01f23e576a13d9199b4bc477",
     "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
-    "mask": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a mask (asset 00000000-0000-0000-0000-00000000b003 carries one). Remove the step, or export a release without mask labels",
+    "mask": "65dafc9f47be89e9128d7c1fb883b1eb2a1d004a8da275af5e857adb42ba5068",
     "obb": "108481aa9344cc49d2e0a9cfe801e15869bdf7789c86b666d30ec2dbd3f9107a",
     "polygon": "f34644d3e812d893ea363d6ba054a34daffe58eba552906cf6017c48d306c201",
     "polyline": "refused PreprocessingStepUnsupportedGeometry: the 'rotate' step cannot transform a polyline (asset 00000000-0000-0000-0000-00000000b004 carries one). Remove the step, or export a release without polyline labels",
@@ -2526,7 +3660,7 @@
     "bbox": "38eabddd866d81c90fa4b3fde3a701a3b50efce3071ed85292217286c2c63f7e",
     "classification_tag": "ca9ba7e9f3b47e34de22c12a62777895a20cda8f01f23e576a13d9199b4bc477",
     "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
-    "mask": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a mask (asset 00000000-0000-0000-0000-00000000b003 carries one). Remove the step, or export a release without mask labels",
+    "mask": "5ad6283c010c8688d42c3eadd8fb56e283b7681947654f51efd2e8c5cbce22af",
     "obb": "993bb4ff62223a59cac51656045178427cc81888e4b88b50cf73018048c19a45",
     "polygon": "fafbfb1530c95c4d8c6638da9fe349a6080cd3d48b404489c1ba267e679fc975",
     "polyline": "refused PreprocessingStepUnsupportedGeometry: the 'rotate' step cannot transform a polyline (asset 00000000-0000-0000-0000-00000000b004 carries one). Remove the step, or export a release without polyline labels",
@@ -2539,7 +3673,7 @@
     "2": "PNG:RGB:48x64:dfdec109ac09fcc0d33c41fa3afb3a7419fdff081b97362849811191e25f8a85",
     "showcase": "PNG:RGB:48x64:832afc8c831d9d1c91cec1beaaa182a64a48f756bd008e8fa446d48dbe7acba6"
    },
-   "wire": "{\"steps\": [{\"height\": 64, \"kind\": \"resize\", \"pad_value\": 7, \"strategy\": \"letterbox\", \"width\": 48}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"rotate\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 2}"
+   "wire": "{\"balance\": null, \"steps\": [{\"height\": 64, \"kind\": \"resize\", \"pad_value\": 7, \"strategy\": \"letterbox\", \"width\": 48}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"rotate\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 2}"
   },
   "resize-stretch": {
    "canonical": "{\"steps\":[{\"height\":48,\"kind\":\"resize\",\"pad_value\":114,\"strategy\":\"stretch\",\"width\":64}],\"target\":null,\"variants_per_asset\":0}",
@@ -2560,7 +3694,7 @@
     "bbox": "884ae01a2749db5d4d0a1c8268ac8899bbc34c369ee4263ef5a81e8d598e50d4",
     "classification_tag": "c25ee64be65c1a6671e6a7043a19b6008b2c80f0ea18b0f5d804d574df4fcdfc",
     "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
-    "mask": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a mask (asset 00000000-0000-0000-0000-00000000b003 carries one). Remove the step, or export a release without mask labels",
+    "mask": "0142346d3b8ecda31ed625289a4fa36e87b0b5c2dc2adbc8960bf5254b74afe9",
     "obb": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a obb (asset 00000000-0000-0000-0000-00000000b001 carries one). Remove the step, or export a release without obb labels",
     "polygon": "40e85e7eac3c8fcc408668c874407976b39cae2c35b7f499759616cea47fe886",
     "polyline": "736ec01dedafebd95f38869a0967d8fae103cabc36db745382f410afcdad0629",
@@ -2571,7 +3705,7 @@
    "pixels": {
     "0": "PNG:RGB:64x48:bd95455a8562726a2dbc3a6a51549a7ccdee98d9141aef6d12fee5a3fa3cca61"
    },
-   "wire": "{\"steps\": [{\"height\": 48, \"kind\": \"resize\", \"pad_value\": 114, \"strategy\": \"stretch\", \"width\": 64}], \"target\": null, \"variants_per_asset\": 0}"
+   "wire": "{\"balance\": null, \"steps\": [{\"height\": 48, \"kind\": \"resize\", \"pad_value\": 114, \"strategy\": \"stretch\", \"width\": 64}], \"target\": null, \"variants_per_asset\": 0}"
   },
   "resize-stretch-all": {
    "canonical": "{\"steps\":[{\"height\":64,\"kind\":\"resize\",\"pad_value\":7,\"strategy\":\"stretch\",\"width\":48},{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"rot90\"},{\"amount\":0.4,\"kind\":\"augment\",\"op\":\"brightness_contrast\"},{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"hflip\"}],\"target\":\"ultralytics\",\"variants_per_asset\":2}",
@@ -2647,7 +3781,7 @@
     "bbox": "1905482b157326b416483dcc64c338a59d98d1291af0b9bcbc3a09d20ce8358a",
     "classification_tag": "ff53319c0df64b4ffc516f2110904420ee7328e6ae79e72754b66ae1a2bca6b9",
     "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
-    "mask": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a mask (asset 00000000-0000-0000-0000-00000000b003 carries one). Remove the step, or export a release without mask labels",
+    "mask": "a209f10125559adbc84b31dbc1604c0f446aa63ab3bdb74e0b7499a71209d47f",
     "obb": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a obb (asset 00000000-0000-0000-0000-00000000b001 carries one). Remove the step, or export a release without obb labels",
     "polygon": "147762ec9696b98044978d523c725baaf883f10f088d7069032f71880e05ba6b",
     "polyline": "refused PreprocessingStepUnsupportedGeometry: the 'rot90' step cannot transform a polyline (asset 00000000-0000-0000-0000-00000000b004 carries one). Remove the step, or export a release without polyline labels",
@@ -2657,7 +3791,7 @@
     "bbox": "c3e9b7324330b59f3e79ebd105fc4b8dfbe498a187396d32a37b164deb0af92a",
     "classification_tag": "5ca99525cb9bc8b02c71feab6a2d8ac5470e88640a95df083b8794726587b535",
     "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
-    "mask": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a mask (asset 00000000-0000-0000-0000-00000000b003 carries one). Remove the step, or export a release without mask labels",
+    "mask": "933e43cbfa1c374be7231804d330f3e9270418f43057d0228018098f0147cd09",
     "obb": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a obb (asset 00000000-0000-0000-0000-00000000b001 carries one). Remove the step, or export a release without obb labels",
     "polygon": "e3dfdef064c39d3cc1ede421e84a2eadd63ee65002aa4f0325afddb9dac19f42",
     "polyline": "refused PreprocessingStepUnsupportedGeometry: the 'rot90' step cannot transform a polyline (asset 00000000-0000-0000-0000-00000000b004 carries one). Remove the step, or export a release without polyline labels",
@@ -2670,7 +3804,7 @@
     "2": "PNG:RGB:64x48:cbb836eb2855054d58ef23a6a2b776dbf0e981875301802f04e15b724e7c32e6",
     "showcase": "PNG:RGB:64x48:25ee83e36887c4b5c665175653cd3dd707f3b8df2c2a0b02386909a999a58b58"
    },
-   "wire": "{\"steps\": [{\"height\": 64, \"kind\": \"resize\", \"pad_value\": 7, \"strategy\": \"stretch\", \"width\": 48}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"rot90\", \"params\": {}, \"version\": 1}, {\"amount\": 0.4, \"kind\": \"augment\", \"op\": \"brightness_contrast\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"hflip\", \"params\": {}, \"version\": 1}], \"target\": \"ultralytics\", \"variants_per_asset\": 2}"
+   "wire": "{\"balance\": null, \"steps\": [{\"height\": 64, \"kind\": \"resize\", \"pad_value\": 7, \"strategy\": \"stretch\", \"width\": 48}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"rot90\", \"params\": {}, \"version\": 1}, {\"amount\": 0.4, \"kind\": \"augment\", \"op\": \"brightness_contrast\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"hflip\", \"params\": {}, \"version\": 1}], \"target\": \"ultralytics\", \"variants_per_asset\": 2}"
   },
   "rot90": {
    "canonical": "{\"steps\":[{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"rot90\"}],\"target\":null,\"variants_per_asset\":3}",
@@ -2750,7 +3884,7 @@
     "3": "PNG:RGB:23x37:df4f605c0d137097b6c4ebfde6444cb1b798b1fc54ae3830830b34d0136ae77f",
     "showcase": "PNG:RGB:23x37:c7f5a6911e3f3c12ae9a7611d20d792303b75003eab8148548543ebc51c29c32"
    },
-   "wire": "{\"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"rot90\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 3}"
+   "wire": "{\"balance\": null, \"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"rot90\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 3}"
   },
   "rot90-amount": {
    "canonical": "{\"steps\":[{\"amount\":0.1,\"kind\":\"augment\",\"op\":\"rot90\"}],\"target\":null,\"variants_per_asset\":1}",
@@ -2805,7 +3939,7 @@
     "1": "PNG:RGB:37x23:ae975197e69bc453ead285baca833f290a9dfb9552cbae7c2ec84a941f0db659",
     "showcase": "PNG:RGB:23x37:c7f5a6911e3f3c12ae9a7611d20d792303b75003eab8148548543ebc51c29c32"
    },
-   "wire": "{\"steps\": [{\"amount\": 0.1, \"kind\": \"augment\", \"op\": \"rot90\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 1}"
+   "wire": "{\"balance\": null, \"steps\": [{\"amount\": 0.1, \"kind\": \"augment\", \"op\": \"rot90\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 1}"
   },
   "rot90-hflip": {
    "canonical": "{\"steps\":[{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"rot90\"},{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"hflip\"}],\"target\":null,\"variants_per_asset\":4}",
@@ -2902,7 +4036,7 @@
     "4": "PNG:RGB:23x37:dce3b0684b5e3843b7f62b90ddb931c8a0bd0d36061a9f5aa089492e2396bd03",
     "showcase": "PNG:RGB:23x37:dce3b0684b5e3843b7f62b90ddb931c8a0bd0d36061a9f5aa089492e2396bd03"
    },
-   "wire": "{\"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"rot90\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"hflip\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 4}"
+   "wire": "{\"balance\": null, \"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"rot90\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"hflip\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 4}"
   },
   "rotate": {
    "canonical": "{\"steps\":[{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"rotate\"}],\"target\":null,\"variants_per_asset\":3}",
@@ -2988,7 +4122,7 @@
     "3": "PNG:RGB:37x23:ccb01c134d7ebe480c3a6dface031fe2e8e61ceb4805f336ac5266a89222198f",
     "showcase": "PNG:RGB:37x23:966a8845a593e1093dd57a838c312550d0b8d5413f445bdfdc6775c4da0db5b0"
    },
-   "wire": "{\"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"rotate\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 3}"
+   "wire": "{\"balance\": null, \"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"rotate\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 3}"
   },
   "rotate-max-40": {
    "canonical": "{\"steps\":[{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"rotate\",\"params\":{\"max_degrees\":40.0}}],\"target\":null,\"variants_per_asset\":2}",
@@ -3062,7 +4196,212 @@
     "2": "PNG:RGB:37x23:d82f4d2a10b2b220d048a30fb5fda1b7abe31cba3d8adc10af076d252a304f97",
     "showcase": "PNG:RGB:37x23:b598cf80f7fa507b81b16de8af0cedc19c9b8af5a8d901d3bc9c5b98d83207ab"
    },
-   "wire": "{\"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"rotate\", \"params\": {\"max_degrees\": 40.0}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 2}"
+   "wire": "{\"balance\": null, \"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"rotate\", \"params\": {\"max_degrees\": 40.0}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 2}"
+  },
+  "shadow": {
+   "canonical": "{\"steps\":[{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"shadow\"}],\"target\":null,\"variants_per_asset\":2}",
+   "document": {
+    "steps": [
+     {
+      "kind": "augment",
+      "op": "shadow"
+     }
+    ],
+    "target": null,
+    "variants_per_asset": 2
+   },
+   "draws": [
+    {
+     "content_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+     "k": 1,
+     "plan": [
+      {
+       "degrees": 167.38863450475037,
+       "op": "shadow",
+       "strength": 0.4140465554082766,
+       "version": 1
+      }
+     ],
+     "rot90": 3,
+     "seed": "4c780e46ac898e2cb93c2bf9d9809e5d15745630f6e317971c52cfb05978c1d3"
+    },
+    {
+     "content_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+     "k": 2,
+     "plan": [
+      {
+       "degrees": 255.23265277035534,
+       "op": "shadow",
+       "strength": 0.08818441478069872,
+       "version": 1
+      }
+     ],
+     "rot90": 3,
+     "seed": "c4446a0c18210d25b579b58224c938e46948d82a3fd3ab1a7db06d26c8a726a6"
+    },
+    {
+     "content_hash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+     "k": 1,
+     "plan": [
+      {
+       "degrees": 266.7041013110429,
+       "op": "shadow",
+       "strength": 0.12468754954170436,
+       "version": 1
+      }
+     ],
+     "rot90": 3,
+     "seed": "bf480529a8c61482a18715a2863c71132f1ce97b094e9aee5d00424547a7c39f"
+    },
+    {
+     "content_hash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+     "k": 2,
+     "plan": [
+      {
+       "degrees": 147.40900363773108,
+       "op": "shadow",
+       "strength": 0.1582379814935848,
+       "version": 1
+      }
+     ],
+     "rot90": 1,
+     "seed": "34d153bd6f97579ff248efe191ace52d182a76bbf9b468dbd6c1c969710a3c1a"
+    }
+   ],
+   "geometry": {
+    "bbox": "ac51381f57a3e325233d040981d8b7ac0d81c951a21fe0e1a3f7f742e5c6befa",
+    "classification_tag": "e12b46b1dc25e06ad0c6a4140c8ca1db1b4de9976d7a97afdc5b773e251b01f7",
+    "cuboid_3d": "112a1756b87de85b8cb134450f331fb8fc9ebad8a2acbff9ebf27e87b5fde54c",
+    "mask": "c644d37c6307be62fb832da215b8621f02a7457e1fa117b3949d3cf548b78400",
+    "obb": "ed4baad35a050c455f69ead5e7e37f6383abcd1ee35bcf286bf8681d51fde0c1",
+    "polygon": "de81b996e0e8287190f16dc06a22617b7f46d0dc95a2a6f49cde7a42fa3ad86f",
+    "polyline": "0c29a7fab68d4e617a2206990e8463ffa7ad26611cbbeb89e87ac1689ace6e68",
+    "polyline_3d": "a5c383a73804fb82e427b44227ed7d0bb66c25095ef54c9ecd6108de4c2567dd"
+   },
+   "geometry_showcase": {
+    "bbox": "ac51381f57a3e325233d040981d8b7ac0d81c951a21fe0e1a3f7f742e5c6befa",
+    "classification_tag": "e12b46b1dc25e06ad0c6a4140c8ca1db1b4de9976d7a97afdc5b773e251b01f7",
+    "cuboid_3d": "112a1756b87de85b8cb134450f331fb8fc9ebad8a2acbff9ebf27e87b5fde54c",
+    "mask": "c644d37c6307be62fb832da215b8621f02a7457e1fa117b3949d3cf548b78400",
+    "obb": "ed4baad35a050c455f69ead5e7e37f6383abcd1ee35bcf286bf8681d51fde0c1",
+    "polygon": "de81b996e0e8287190f16dc06a22617b7f46d0dc95a2a6f49cde7a42fa3ad86f",
+    "polyline": "0c29a7fab68d4e617a2206990e8463ffa7ad26611cbbeb89e87ac1689ace6e68",
+    "polyline_3d": "a5c383a73804fb82e427b44227ed7d0bb66c25095ef54c9ecd6108de4c2567dd"
+   },
+   "hash": "ec1ab67bd5ccc659be6fe5e0974e83cfad7c1339dbbd2388e80a60c92866e035",
+   "pixels": {
+    "0": "PNG:RGB:37x23:716a23fd20769b6edcd276d01efe233c563327ab82865717860eb08667ffddbf",
+    "1": "PNG:RGB:37x23:1177061c7282d99408904ff817cf2c7ea4d067a105ec3f566a9524025b3faf5f",
+    "2": "PNG:RGB:37x23:60655e33b3ac14acf92646e5a64b51658ed0cd3eea752be9040dae3dc6754f01",
+    "showcase": "PNG:RGB:37x23:174e4592c902bc91fd7e85d2d4c70b5d96cc1336fda90e2561415ee82e9557bb"
+   },
+   "wire": "{\"balance\": null, \"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"shadow\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 2}"
+  },
+  "shear": {
+   "canonical": "{\"steps\":[{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"shear\",\"params\":{\"max_shear\":30.0}}],\"target\":null,\"variants_per_asset\":2}",
+   "document": {
+    "steps": [
+     {
+      "kind": "augment",
+      "op": "shear",
+      "params": {
+       "max_shear": 30.0
+      }
+     }
+    ],
+    "target": null,
+    "variants_per_asset": 2
+   },
+   "draws": [
+    {
+     "content_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+     "k": 1,
+     "plan": [
+      {
+       "axis": "horizontal",
+       "degrees": -19.983174107037485,
+       "fill": 0,
+       "op": "shear",
+       "version": 1
+      }
+     ],
+     "rot90": 1,
+     "seed": "6d191d56473d045bf95ff67c6d97c47820a25612218b94838a8705c0e09eefe5"
+    },
+    {
+     "content_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+     "k": 2,
+     "plan": [
+      {
+       "axis": "horizontal",
+       "degrees": 19.6092875325121,
+       "fill": 0,
+       "op": "shear",
+       "version": 1
+      }
+     ],
+     "rot90": 2,
+     "seed": "4b83c54bf34b5eba7e2dd9785f5b93828e22eabea6c04ae880534a2aca744903"
+    },
+    {
+     "content_hash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+     "k": 1,
+     "plan": [
+      {
+       "axis": "horizontal",
+       "degrees": -25.262727274093777,
+       "fill": 0,
+       "op": "shear",
+       "version": 1
+      }
+     ],
+     "rot90": 3,
+     "seed": "bbf8313ed411dfbe294deb2a6f072f1a218080562e1283328e38fdb3f12cc111"
+    },
+    {
+     "content_hash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+     "k": 2,
+     "plan": [
+      {
+       "axis": "vertical",
+       "degrees": -16.199688487686217,
+       "fill": 0,
+       "op": "shear",
+       "version": 1
+      }
+     ],
+     "rot90": 3,
+     "seed": "8f230cf508a24a1cbe7cf61831efdef2790743a9a2544ad33bde9f6c756c0776"
+    }
+   ],
+   "geometry": {
+    "bbox": "3a01b55051bf4532d8242933429e7187d2b880f1c6af0c3fc525aace61967057",
+    "classification_tag": "e12b46b1dc25e06ad0c6a4140c8ca1db1b4de9976d7a97afdc5b773e251b01f7",
+    "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'shear' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
+    "mask": "39917cdef12db8f4bbf2d82b699d4038198da6bdb2561643b3d30063029e6b30",
+    "obb": "refused PreprocessingStepUnsupportedGeometry: the 'shear' step cannot transform a obb (asset 00000000-0000-0000-0000-00000000b001 carries one). Remove the step, or export a release without obb labels",
+    "polygon": "83675d8fe8f2286eb84cec754f6dc5898bf98b17d745624351c4287899d15fae",
+    "polyline": "d2a1e428101952a5f8ac3f4f386a4fc07fa9fc19f7ad63ce189ad05b45274d4e",
+    "polyline_3d": "refused PreprocessingStepUnsupportedGeometry: the 'shear' step cannot transform a polyline_3d (asset 00000000-0000-0000-0000-00000000b007 carries one). Remove the step, or export a release without polyline_3d labels"
+   },
+   "geometry_showcase": {
+    "bbox": "867e8226b1cc9133e8e7c89db2e02f4439bc904d6988b3f4ea3661b74b794bf3",
+    "classification_tag": "e12b46b1dc25e06ad0c6a4140c8ca1db1b4de9976d7a97afdc5b773e251b01f7",
+    "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'shear' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
+    "mask": "8c169f448992f343daeaadd519b6450351d2bcc9c9d6a61f626f55147ad5a1e8",
+    "obb": "refused PreprocessingStepUnsupportedGeometry: the 'shear' step cannot transform a obb (asset 00000000-0000-0000-0000-00000000b001 carries one). Remove the step, or export a release without obb labels",
+    "polygon": "515eba3e59c9dc3414225391987b40d514d754945a0f9531317129446db81983",
+    "polyline": "d2a1e428101952a5f8ac3f4f386a4fc07fa9fc19f7ad63ce189ad05b45274d4e",
+    "polyline_3d": "refused PreprocessingStepUnsupportedGeometry: the 'shear' step cannot transform a polyline_3d (asset 00000000-0000-0000-0000-00000000b007 carries one). Remove the step, or export a release without polyline_3d labels"
+   },
+   "hash": "117c5d2054ab37956b9234fd9c87c733f56f266fc15d44ff26eba0429b4821ca",
+   "pixels": {
+    "0": "PNG:RGB:37x23:716a23fd20769b6edcd276d01efe233c563327ab82865717860eb08667ffddbf",
+    "1": "PNG:RGB:37x23:7dbd5208094fd4d1b9a83e6ba86ce9fa108efee91345a845a4ad71eb612ff88b",
+    "2": "PNG:RGB:37x23:d37d91bec962a2e608087aa7bf30bee13b7d06c78257e1d2dc456a5fc06bf546",
+    "showcase": "PNG:RGB:37x23:066d2077106753dfbade3e08f462ba696db413c5d099d846864d333ce6065f61"
+   },
+   "wire": "{\"balance\": null, \"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"shear\", \"params\": {\"max_shear\": 30.0}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 2}"
   },
   "target-coco-resize": {
    "canonical": "{\"steps\":[{\"height\":640,\"kind\":\"resize\",\"pad_value\":114,\"strategy\":\"letterbox\",\"width\":640}],\"target\":\"coco\",\"variants_per_asset\":0}",
@@ -3083,7 +4422,7 @@
     "bbox": "241f5ba91a0e639627e17259bf8499ec475ac58b0bd9d0a5d43f8fb415e9d364",
     "classification_tag": "915893ead43812d78972d15bbff58cc7086c72869f5fef0d8d2a7cd7bf78847a",
     "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
-    "mask": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a mask (asset 00000000-0000-0000-0000-00000000b003 carries one). Remove the step, or export a release without mask labels",
+    "mask": "55b8d3ec5b4a9d9fad9772e67f37acd4011e13d4ac5c00aa56791776b0cec918",
     "obb": "10cc389cf9e109b2381377b27f4ceb3567bfb50aaa973d3d340f985ec69e75e0",
     "polygon": "04e3382ccc7840b5e3c8fef43e49ce328a300667ffaa68fce7308a01975ea539",
     "polyline": "d9c0ed176391852e169d94e9f25fa17e92b272cc313469245658b8510b203fa4",
@@ -3094,7 +4433,7 @@
    "pixels": {
     "0": "PNG:RGB:640x640:b70baa4a77d55cf1b3ca55ff0eeeae8902b8b3a7f2d6fceedebcc46844c6a109"
    },
-   "wire": "{\"steps\": [{\"height\": 640, \"kind\": \"resize\", \"pad_value\": 114, \"strategy\": \"letterbox\", \"width\": 640}], \"target\": \"coco\", \"variants_per_asset\": 0}"
+   "wire": "{\"balance\": null, \"steps\": [{\"height\": 640, \"kind\": \"resize\", \"pad_value\": 114, \"strategy\": \"letterbox\", \"width\": 640}], \"target\": \"coco\", \"variants_per_asset\": 0}"
   },
   "target-yolo": {
    "canonical": "{\"steps\":[{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"hflip\"}],\"target\":\"ultralytics\",\"variants_per_asset\":1}",
@@ -3148,7 +4487,142 @@
     "1": "PNG:RGB:37x23:a2cd7fff8ee8d020ae58e6a33d14995b21770b0691ea3f57d3b60fcbed9515e9",
     "showcase": "PNG:RGB:37x23:a2cd7fff8ee8d020ae58e6a33d14995b21770b0691ea3f57d3b60fcbed9515e9"
    },
-   "wire": "{\"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"hflip\", \"params\": {}, \"version\": 1}], \"target\": \"ultralytics\", \"variants_per_asset\": 1}"
+   "wire": "{\"balance\": null, \"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"hflip\", \"params\": {}, \"version\": 1}], \"target\": \"ultralytics\", \"variants_per_asset\": 1}"
+  },
+  "translate-zoom": {
+   "canonical": "{\"steps\":[{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"translate\",\"params\":{\"fill\":114,\"max_translate\":0.25}},{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"zoom\"}],\"target\":null,\"variants_per_asset\":2}",
+   "document": {
+    "steps": [
+     {
+      "kind": "augment",
+      "op": "translate",
+      "params": {
+       "fill": 114,
+       "max_translate": 0.25
+      }
+     },
+     {
+      "kind": "augment",
+      "op": "zoom"
+     }
+    ],
+    "target": null,
+    "variants_per_asset": 2
+   },
+   "draws": [
+    {
+     "content_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+     "k": 1,
+     "plan": [
+      {
+       "fill": 114,
+       "op": "translate",
+       "version": 1,
+       "x": 0.11251177903323245,
+       "y": 0.07401836985350085
+      },
+      {
+       "factor": 1.1597725812811404,
+       "fill": 0,
+       "op": "zoom",
+       "version": 1
+      }
+     ],
+     "rot90": 1,
+     "seed": "aa8fde77223130919c10687fe8bc2400e91deac0dfcb263f92d4f55dd93241cf"
+    },
+    {
+     "content_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+     "k": 2,
+     "plan": [
+      {
+       "fill": 114,
+       "op": "translate",
+       "version": 1,
+       "x": 0.19287565896354514,
+       "y": 0.030620402605417263
+      },
+      {
+       "factor": 1.0662741623353214,
+       "fill": 0,
+       "op": "zoom",
+       "version": 1
+      }
+     ],
+     "rot90": 3,
+     "seed": "4b48db0903ed2f8963010ade877577d2ddf7e21fac5e03a3a3a13b242b62ba5c"
+    },
+    {
+     "content_hash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+     "k": 1,
+     "plan": [
+      {
+       "fill": 114,
+       "op": "translate",
+       "version": 1,
+       "x": -0.12768012457007544,
+       "y": 0.045390189112022084
+      },
+      {
+       "factor": 0.9637297496665269,
+       "fill": 0,
+       "op": "zoom",
+       "version": 1
+      }
+     ],
+     "rot90": 3,
+     "seed": "02ba0b4b9521f2e52cb2fba831b615da1efe2e1f798349d6e9c1b1dfb02a19ec"
+    },
+    {
+     "content_hash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+     "k": 2,
+     "plan": [
+      {
+       "fill": 114,
+       "op": "translate",
+       "version": 1,
+       "x": 0.23090339940527999,
+       "y": -0.1447800954093179
+      },
+      {
+       "factor": 1.09360517966561,
+       "fill": 0,
+       "op": "zoom",
+       "version": 1
+      }
+     ],
+     "rot90": 1,
+     "seed": "da246ebf3b8a3b4e256b385b96892ddc46e0ea76e5df5ea80076ab432c094318"
+    }
+   ],
+   "geometry": {
+    "bbox": "4291937a4e63630307f78fe48641911cdca509ac79b1fac5b81dae8c1c5a60b8",
+    "classification_tag": "e12b46b1dc25e06ad0c6a4140c8ca1db1b4de9976d7a97afdc5b773e251b01f7",
+    "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'translate' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
+    "mask": "f85cddeea4577aa6151cb80fad01185a16a583c02b528a5b7275932014539765",
+    "obb": "6ad8f0d3786516cb4f917464a8c6a38b74daf61ee79c66a7b2d3fd4fa647a601",
+    "polygon": "c4c59a8ea3bd47581fd2d55925d18211b2247eae7c3536b8aca531d32a68fada",
+    "polyline": "cff5a738e7f2d3e51e358249b06dacdd2a8f00909bbed56af7613e6b7de3dcfd",
+    "polyline_3d": "refused PreprocessingStepUnsupportedGeometry: the 'translate' step cannot transform a polyline_3d (asset 00000000-0000-0000-0000-00000000b007 carries one). Remove the step, or export a release without polyline_3d labels"
+   },
+   "geometry_showcase": {
+    "bbox": "2ffacd95cac57b6b8b5506e89bf9097686e218a40a4ad4395c6929fb23dab129",
+    "classification_tag": "e12b46b1dc25e06ad0c6a4140c8ca1db1b4de9976d7a97afdc5b773e251b01f7",
+    "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'translate' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
+    "mask": "8b78d474763bc0880251ed372646d811d0a9b01abf3bb04d1a602fe110762f1f",
+    "obb": "398c24eedcdd7b54171df4f31465cddde1c30723820e4904df751a411cdd1af7",
+    "polygon": "ab61053d36db432ec7e182c59bbbabb39b6e706aa55bc4771470afbe1398b174",
+    "polyline": "cff5a738e7f2d3e51e358249b06dacdd2a8f00909bbed56af7613e6b7de3dcfd",
+    "polyline_3d": "refused PreprocessingStepUnsupportedGeometry: the 'translate' step cannot transform a polyline_3d (asset 00000000-0000-0000-0000-00000000b007 carries one). Remove the step, or export a release without polyline_3d labels"
+   },
+   "hash": "11a0cebb1b75a1663b9ad6e9fc362d7856ffdc7c9d83a7a7e240126e18ba23d3",
+   "pixels": {
+    "0": "PNG:RGB:37x23:716a23fd20769b6edcd276d01efe233c563327ab82865717860eb08667ffddbf",
+    "1": "PNG:RGB:37x23:037d32eaf6764a7eb0ee63d9c65fd12eae49744a1e94f58f8a4c8842560235b0",
+    "2": "PNG:RGB:37x23:731ed04a390f5717029f6eec7cdbf4f4d958fbc7efd1684b79c90f5ee01e686d",
+    "showcase": "PNG:RGB:37x23:de27a847314d28d6a706e9556a7dd87c85700000a0f3efd0dfacad7986957869"
+   },
+   "wire": "{\"balance\": null, \"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"translate\", \"params\": {\"fill\": 114, \"max_translate\": 0.25}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"zoom\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 2}"
   },
   "vflip": {
    "canonical": "{\"steps\":[{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"vflip\"}],\"target\":null,\"variants_per_asset\":2}",
@@ -3215,7 +4689,7 @@
     "2": "PNG:RGB:37x23:ea5e4c9c7ee8e73f9241ec0e34c1e33e3ae618f980cd5c48bd00677d5a3b81e9",
     "showcase": "PNG:RGB:37x23:ea5e4c9c7ee8e73f9241ec0e34c1e33e3ae618f980cd5c48bd00677d5a3b81e9"
    },
-   "wire": "{\"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"vflip\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 2}"
+   "wire": "{\"balance\": null, \"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"vflip\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 2}"
   }
  },
  "showcase": {

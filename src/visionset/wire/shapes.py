@@ -828,10 +828,44 @@ RecipeStep = ResizeStep | AugmentStep
 
 
 @closed
+class ClassBalance(TypedDict):
+    policy: str
+    targets: dict[str, int]
+    max_variants: int | None
+
+
+@closed
 class RecipeSpec(TypedDict):
     target: str | None
     steps: list[RecipeStep]
     variants_per_asset: int
+    balance: ClassBalance | None
+
+
+@closed
+class BalancedClass(TypedDict):
+    label_class: str
+    before: int
+    after: int
+    target: int | None
+
+
+@closed
+class BalanceReport(TypedDict):
+    policy: str
+    variants: int
+    images: int
+    classes: list[BalancedClass]
+
+
+@closed
+class RecipePreset(TypedDict):
+    name: str
+    title: str
+    description: str
+    tasks: list[str]
+    kinds: list[str]
+    spec: RecipeSpec
 
 
 @closed
@@ -902,6 +936,7 @@ class RecipeAssessment(TypedDict):
     resolution: list[StepCompatibility]
     counts: RecipeCounts | None
     refusal: RecipeRefusal | None
+    balance: BalanceReport | None
 
 
 @closed
@@ -937,6 +972,21 @@ class TransformedAnnotation(TypedDict):
 
 
 @closed
+class SampledDraw(TypedDict):
+    op: str
+    version: int
+    values: dict[str, bool | int | float | str]
+
+
+@closed
+class PreviewLoss(TypedDict):
+    annotation_id: str
+    label_class: str
+    step: str
+    dropped: bool
+
+
+@closed
 class PreprocessingPreview(TypedDict):
     asset_id: str
     variant: int
@@ -949,6 +999,14 @@ class PreprocessingPreview(TypedDict):
     annotations: list[TransformedAnnotation]
     image_base64: str
     media_type: str
+    content_hash: str
+    recipe_hash: str
+    showcase: bool
+    draws: list[SampledDraw]
+    export_width: int | None
+    export_height: int | None
+    downsampled: bool
+    losses: list[PreviewLoss]
 
 
 @closed
@@ -963,6 +1021,7 @@ class ExportFileMapping(TypedDict):
 class ExportSource(TypedDict):
     content_hash: str
     asset_ids: list[str]
+    variants: int | None
 
 
 @closed
@@ -1003,6 +1062,47 @@ class ExportPreprocessing(TypedDict):
     sources: list[ExportSource]
     drivers: list[ExportDriver]
     steps: list[ExportStepOutcome]
+    balance: BalanceReport | None
+
+
+@closed
+class ReplayedPlan(TypedDict):
+    content_hash: str
+    variant: int
+    draws: list[SampledDraw]
+
+
+@closed
+class PlanMismatch(TypedDict):
+    content_hash: str
+    variant: int
+    recorded: ReplayedPlan
+    replayed: ReplayedPlan | None
+
+
+@closed
+class PlanKey(TypedDict):
+    content_hash: str
+    variant: int
+
+
+@closed
+class EnvironmentDifference(TypedDict):
+    subject: str
+    recorded: str | None
+    current: str | None
+
+
+@closed
+class ExportReplay(TypedDict):
+    outcome: str
+    recipe_hash_matches: bool
+    plans_checked: int
+    mismatches: list[PlanMismatch]
+    missing_plans: list[PlanKey]
+    unexpected_plans: list[PlanKey]
+    duplicate_plans: list[PlanKey]
+    environment: list[EnvironmentDifference]
 
 
 @closed

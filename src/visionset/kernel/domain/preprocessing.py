@@ -89,8 +89,14 @@ export can produce it by accident. Never written by an export.
 """
 
 
-RESIZABLE_GEOMETRIES: Final[frozenset[GeometryType]] = PIXEL_GEOMETRIES - {GeometryType.MASK}
-"""What a resize can transform at all: a mask would have to be resampled, which loses pixels."""
+RESIZABLE_GEOMETRIES: Final[frozenset[GeometryType]] = PIXEL_GEOMETRIES
+"""What a resize can transform at all.
+
+A mask is resampled nearest-neighbour, so it stays one class's pixels and
+never gains a value between two; a feature thinner than the step between
+sampled pixel centres can thin or thicken, and one the resample would lose
+entirely is kept as the pixels under its own carried centres.
+"""
 
 _UNCROPPABLE: Final = frozenset({GeometryType.POLYLINE, GeometryType.OBB, GeometryType.KEYPOINTS})
 
@@ -149,6 +155,51 @@ class AugmentOp(StrEnum):
     ROT90 = "rot90"
     VFLIP = "vflip"
     ROTATE = "rotate"
+    HUE_SATURATION = "hue_saturation"
+    GAMMA = "gamma"
+    GRAYSCALE = "grayscale"
+    CHANNEL_SHIFT = "channel_shift"
+    AUTOCONTRAST = "autocontrast"
+    GAUSSIAN_BLUR = "gaussian_blur"
+    MOTION_BLUR = "motion_blur"
+    NOISE = "noise"
+    JPEG = "jpeg"
+    DOWNSCALE = "downscale"
+    COARSE_DROPOUT = "coarse_dropout"
+    SHADOW = "shadow"
+    TRANSLATE = "translate"
+    ZOOM = "zoom"
+    SHEAR = "shear"
+    RANDOM_CROP = "random_crop"
+    RANDOM_RESIZED_CROP = "random_resized_crop"
+
+
+#: The ops that change pixel values and never a coordinate, so they keep every
+#: label where it is, a 3D label's calibration included.
+PIXEL_VALUE_OPS: Final[frozenset[AugmentOp]] = frozenset(
+    {
+        AugmentOp.BRIGHTNESS_CONTRAST,
+        AugmentOp.HUE_SATURATION,
+        AugmentOp.GAMMA,
+        AugmentOp.GRAYSCALE,
+        AugmentOp.CHANNEL_SHIFT,
+        AugmentOp.AUTOCONTRAST,
+        AugmentOp.GAUSSIAN_BLUR,
+        AugmentOp.MOTION_BLUR,
+        AugmentOp.NOISE,
+        AugmentOp.JPEG,
+        AugmentOp.DOWNSCALE,
+        AugmentOp.SHADOW,
+    }
+)
+
+#: What a hole punched in the pixels can be judged against: a label whose
+#: hidden share is measurable and whose kept form makes no claim about which
+#: pixels are the object. A mask or polygon kept over a hole would still name
+#: the hidden pixels as the object; a path or a tag has no area to measure.
+OCCLUDABLE_GEOMETRIES: Final[frozenset[GeometryType]] = frozenset(
+    {GeometryType.BBOX, GeometryType.OBB, GeometryType.KEYPOINTS}
+)
 
 
 AUGMENT_GEOMETRIES: Final[Mapping[AugmentOp, frozenset[GeometryType]]] = {
@@ -163,8 +214,38 @@ AUGMENT_GEOMETRIES: Final[Mapping[AugmentOp, frozenset[GeometryType]]] = {
     # carry part of it off the canvas, where which piece is the lane is not a
     # question the arithmetic can answer.
     AugmentOp.ROTATE: PIXEL_GEOMETRIES - {GeometryType.POLYLINE},
+    **{
+        op: EVERY_GEOMETRY
+        for op in AugmentOp
+        if op in PIXEL_VALUE_OPS and op is not AugmentOp.BRIGHTNESS_CONTRAST
+    },
+    AugmentOp.COARSE_DROPOUT: OCCLUDABLE_GEOMETRIES,
+    # A move or a uniform zoom keeps the frame's axes, so a path keeps its
+    # meaning; a path, a rotated box or a keypoint set it cuts is dropped whole.
+    AugmentOp.TRANSLATE: PIXEL_GEOMETRIES,
+    AugmentOp.ZOOM: PIXEL_GEOMETRIES,
+    # A sheared rotated rectangle is a parallelogram, which no rotated box is.
+    AugmentOp.SHEAR: PIXEL_GEOMETRIES - {GeometryType.OBB},
+    # A crop can keep a window holding none of what an image-level tag names.
+    AugmentOp.RANDOM_CROP: PIXEL_GEOMETRIES - {GeometryType.CLASSIFICATION_TAG},
+    # Scaled back to the canvas, the window's two axes scale apart.
+    AugmentOp.RANDOM_RESIZED_CROP: PIXEL_GEOMETRIES
+    - {GeometryType.CLASSIFICATION_TAG, GeometryType.OBB},
 }
 """Which geometries each augmentation can transform, per :class:`AugmentOp`."""
+
+#: The ops that move pixels by an affine map that can carry part of the
+#: picture off the canvas, so a label can be cut down or away.
+CUTTING_SPATIAL_OPS: Final[frozenset[AugmentOp]] = frozenset(
+    {
+        AugmentOp.ROTATE,
+        AugmentOp.TRANSLATE,
+        AugmentOp.ZOOM,
+        AugmentOp.SHEAR,
+        AugmentOp.RANDOM_CROP,
+        AugmentOp.RANDOM_RESIZED_CROP,
+    }
+)
 
 
 ParameterValue = float | int | bool
@@ -253,12 +334,18 @@ class SemanticEffect(StrEnum):
     so a class or keypoint named for a side — ``left_turn``, ``right_eye`` —
     now names the other one. ``reorients`` turns the frame's axes, so a class
     whose meaning is tied to up, down or reading direction may not survive it.
-    A compatibility check reads this; the operation never renames anything.
+    ``recolors`` changes hue, saturation or colour balance, so a class defined
+    by its colour — a traffic light's state, a ripe fruit — may not survive it.
+    ``occludes`` hides part of the picture, so what a label covers may no
+    longer be visible. A compatibility check reads this; the operation never
+    renames anything.
     """
 
     PRESERVES = "preserves"
     MIRRORS = "mirrors"
     REORIENTS = "reorients"
+    RECOLORS = "recolors"
+    OCCLUDES = "occludes"
 
 
 class LossPolicy(StrEnum):
@@ -364,6 +451,8 @@ _COORDINATE_FREE_TASKS: Final = frozenset(Task) - {Task.DEPTH}
 #: point becomes which under a mirror or a turn, and no geometry does.
 _SPATIAL_TASKS: Final = _COORDINATE_FREE_TASKS - {Task.POSE}
 
+_CROP_TASKS: Final = _COORDINATE_FREE_TASKS - {Task.CLASSIFY}
+
 
 MAX_DEGREES: Final = AugmentParameter(
     name="max_degrees",
@@ -379,6 +468,183 @@ MAX_DEGREES: Final = AugmentParameter(
     ),
 )
 """``rotate``'s bound on the angle it draws."""
+
+
+def _float(
+    name: str, default: float, minimum: float, maximum: float, description: str
+) -> AugmentParameter:
+    return AugmentParameter(
+        name=name,
+        kind=ParameterKind.FLOAT,
+        default=default,
+        minimum=minimum,
+        maximum=maximum,
+        description=description,
+    )
+
+
+def _int(name: str, default: int, minimum: int, maximum: int, description: str) -> AugmentParameter:
+    return AugmentParameter(
+        name=name,
+        kind=ParameterKind.INT,
+        default=default,
+        minimum=minimum,
+        maximum=maximum,
+        description=description,
+    )
+
+
+MAX_HUE: Final = _float(
+    "max_hue",
+    10.0,
+    0.0,
+    180.0,
+    "Each variant turns every hue by an angle drawn from [-max_hue, max_hue] degrees.",
+)
+MAX_SATURATION: Final = _float(
+    "max_saturation",
+    0.3,
+    0.0,
+    0.9,
+    "Each variant scales saturation by a factor drawn from "
+    "[1 - max_saturation, 1 + max_saturation].",
+)
+MAX_GAMMA: Final = _float(
+    "max_gamma",
+    1.5,
+    1.01,
+    3.0,
+    "Each variant raises every channel to a gamma drawn log-uniformly from "
+    "[1 / max_gamma, max_gamma]; above 1 darkens the mid-tones, below 1 lifts them.",
+)
+MAX_SHIFT: Final = _float(
+    "max_shift",
+    0.1,
+    0.01,
+    0.5,
+    "Each variant scales the red, green and blue channels by three gains drawn apart "
+    "from [1 - max_shift, 1 + max_shift], a white-balance error.",
+)
+CUTOFF: Final = _float(
+    "cutoff",
+    1.0,
+    0.0,
+    20.0,
+    "The percent of the darkest and of the lightest pixels clipped before the tones "
+    "are stretched to the full range; hue is kept.",
+)
+MAX_RADIUS: Final = _float(
+    "max_radius",
+    2.0,
+    0.1,
+    10.0,
+    "Each variant blurs with a Gaussian radius drawn from (0, max_radius] pixels.",
+)
+MAX_LENGTH: Final = _int(
+    "max_length",
+    9,
+    3,
+    63,
+    "Each variant smears along one axis, horizontal or vertical, over a length drawn "
+    "from [3, max_length] pixels.",
+)
+MAX_SIGMA: Final = _float(
+    "max_sigma",
+    10.0,
+    0.5,
+    50.0,
+    "Each variant adds noise of a standard deviation drawn from (0, max_sigma] grey "
+    "levels, independently per channel.",
+)
+MIN_QUALITY: Final = _int(
+    "min_quality",
+    30,
+    5,
+    95,
+    "Each variant is JPEG-compressed at a quality drawn from [min_quality, 95].",
+)
+MIN_SCALE: Final = _float(
+    "min_scale",
+    0.5,
+    0.1,
+    0.9,
+    "Each variant is shrunk by a factor drawn from [min_scale, 1) and scaled back up "
+    "to its own size, losing detail and keeping every coordinate.",
+)
+HOLES: Final = _int("holes", 4, 1, 8, "How many rectangles each variant fills; they may overlap.")
+MAX_SIZE: Final = _float(
+    "max_size",
+    0.2,
+    0.02,
+    0.5,
+    "Each rectangle's width and height are drawn from (0, max_size] of the image's.",
+)
+FILL: Final = _int("fill", 0, 0, 255, "The grey the rectangles are filled with.")
+PAD_FILL: Final = _int(
+    "fill",
+    0,
+    0,
+    255,
+    "The grey the part of the canvas the moved picture leaves bare is filled with.",
+)
+MAX_TRANSLATE: Final = _float(
+    "max_translate",
+    0.1,
+    0.01,
+    0.5,
+    "Each variant moves by a share of the image's width and a share of its height, each "
+    "drawn from [-max_translate, max_translate] and rounded to whole pixels.",
+)
+MAX_ZOOM: Final = _float(
+    "max_zoom",
+    0.2,
+    0.01,
+    0.5,
+    "Each variant is scaled about its centre by a factor drawn from "
+    "[1 - max_zoom, 1 + max_zoom]; above 1 crops the edges away, below 1 pads them.",
+)
+MAX_SHEAR: Final = _float(
+    "max_shear",
+    10.0,
+    0.01,
+    30.0,
+    "Each variant is sheared along one axis, horizontal or vertical, by an angle drawn from "
+    "[-max_shear, max_shear] degrees, never 0, about its centre.",
+)
+MIN_SIZE: Final = _float(
+    "min_size",
+    0.6,
+    0.1,
+    0.95,
+    "Each variant keeps a window whose width and height are the same share of the image's, "
+    "drawn from [min_size, 1), placed anywhere on it; the variant is the window's size.",
+)
+MIN_AREA: Final = _float(
+    "min_area",
+    0.5,
+    0.1,
+    0.95,
+    "Each variant keeps a window covering a share of the image's area drawn from "
+    "[min_area, 1), scaled back to the image's size.",
+)
+MAX_ASPECT: Final = _float(
+    "max_aspect",
+    1.33,
+    1.0,
+    2.0,
+    "The window's width-to-height ratio, relative to the image's own, is drawn "
+    "log-uniformly from [1 / max_aspect, max_aspect]; a window that does not fit is drawn "
+    "again, at most 10 times, and then the window of the first area with the image's own "
+    "ratio is kept, centred.",
+)
+MAX_STRENGTH: Final = _float(
+    "max_strength",
+    0.5,
+    0.05,
+    0.8,
+    "Each variant darkens one side of the frame by a share drawn from (0, max_strength], "
+    "fading linearly to none on the opposite side, in a direction drawn from a full turn.",
+)
 
 
 def _operation(
@@ -447,6 +713,69 @@ AUGMENT_OPERATIONS: Final[Mapping[tuple[AugmentOp, int], AugmentOperation]] = {
             # The turned canvas no longer covers every corner of the source, so
             # a label near an edge can be cut down or cut away.
             loss=LossPolicy.LOSSY,
+        ),
+        *(
+            _operation(
+                op,
+                family=AugmentFamily.PHOTOMETRIC,
+                amount=_INERT_AMOUNT,
+                tasks=_COORDINATE_FREE_TASKS,
+                semantics=semantics,
+                parameters=parameters,
+            )
+            for op, semantics, parameters in (
+                (AugmentOp.HUE_SATURATION, SemanticEffect.RECOLORS, (MAX_HUE, MAX_SATURATION)),
+                (AugmentOp.GAMMA, SemanticEffect.PRESERVES, (MAX_GAMMA,)),
+                (AugmentOp.GRAYSCALE, SemanticEffect.RECOLORS, ()),
+                (AugmentOp.CHANNEL_SHIFT, SemanticEffect.RECOLORS, (MAX_SHIFT,)),
+                (AugmentOp.AUTOCONTRAST, SemanticEffect.PRESERVES, (CUTOFF,)),
+                (AugmentOp.GAUSSIAN_BLUR, SemanticEffect.PRESERVES, (MAX_RADIUS,)),
+                (AugmentOp.MOTION_BLUR, SemanticEffect.PRESERVES, (MAX_LENGTH,)),
+                (AugmentOp.NOISE, SemanticEffect.PRESERVES, (MAX_SIGMA,)),
+                (AugmentOp.JPEG, SemanticEffect.PRESERVES, (MIN_QUALITY,)),
+                (AugmentOp.DOWNSCALE, SemanticEffect.PRESERVES, (MIN_SCALE,)),
+            )
+        ),
+        _operation(
+            AugmentOp.COARSE_DROPOUT,
+            family=AugmentFamily.PHOTOMETRIC,
+            amount=_INERT_AMOUNT,
+            # Segmentation is absent: its polygons and masks are refused, and a
+            # box kept over a hole is a detection label, never a pixel claim.
+            tasks=frozenset({Task.DETECT, Task.OBB, Task.POSE}),
+            semantics=SemanticEffect.OCCLUDES,
+            parameters=(HOLES, MAX_SIZE, FILL),
+            loss=LossPolicy.LOSSY,
+        ),
+        _operation(
+            AugmentOp.SHADOW,
+            family=AugmentFamily.PHOTOMETRIC,
+            amount=_INERT_AMOUNT,
+            tasks=_COORDINATE_FREE_TASKS,
+            semantics=SemanticEffect.PRESERVES,
+            parameters=(MAX_STRENGTH,),
+        ),
+        *(
+            _operation(
+                op,
+                family=AugmentFamily.SPATIAL,
+                amount=_INERT_AMOUNT,
+                # Neither mirrors nor re-axes the frame, so every keypoint keeps
+                # its identity and a pose label can follow.
+                tasks=tasks,
+                semantics=SemanticEffect.PRESERVES,
+                parameters=parameters,
+                loss=LossPolicy.LOSSY,
+            )
+            for op, tasks, parameters in (
+                (AugmentOp.TRANSLATE, _COORDINATE_FREE_TASKS, (MAX_TRANSLATE, PAD_FILL)),
+                (AugmentOp.ZOOM, _COORDINATE_FREE_TASKS, (MAX_ZOOM, PAD_FILL)),
+                (AugmentOp.SHEAR, _COORDINATE_FREE_TASKS, (MAX_SHEAR, PAD_FILL)),
+                # A crop does not say whether what an image-level class names is
+                # still in the window, so it serves no classifier.
+                (AugmentOp.RANDOM_CROP, _CROP_TASKS, (MIN_SIZE,)),
+                (AugmentOp.RANDOM_RESIZED_CROP, _CROP_TASKS, (MIN_AREA, MAX_ASPECT)),
+            )
         ),
     )
 }
@@ -564,6 +893,60 @@ Step = Annotated[ResizeStep | AugmentStep, Field(discriminator="kind")]
 """Every step a recipe can hold, discriminated the way ``Geometry`` is."""
 
 
+class BalancePolicy(StrEnum):
+    """How a balanced recipe sets each class's target count of training labels.
+
+    ``uniform`` raises every class toward the train fold's largest class.
+    ``class_target`` raises the classes it names toward the counts it names,
+    and leaves every other class to whatever co-occurrence gives it.
+    """
+
+    UNIFORM = "uniform"
+    CLASS_TARGET = "class_target"
+
+
+#: How many classes a ``class_target`` balance can name.
+MAX_BALANCE_TARGETS: Final = 1000
+
+
+class ClassBalance(BaseModel):
+    """Which train images a recipe draws variants for, and how many each.
+
+    Without it every train image gets ``variants_per_asset`` variants. With
+    it, ``variants_per_asset`` is the most any one image gets and the counts
+    are planned per image toward each class's target, counted in labels;
+    ``max_variants`` caps the variants the whole export draws. ``targets``
+    holds the count per class for ``class_target`` and is empty for
+    ``uniform``. Both are left out of the serialized balance while they hold
+    their defaults.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    policy: BalancePolicy
+    targets: dict[str, Annotated[StrictInt, Field(ge=1, le=100_000_000)]] = Field(
+        default_factory=dict, exclude_if=lambda value: not value
+    )
+    max_variants: StrictInt | None = Field(
+        default=None, ge=1, le=100_000_000, exclude_if=lambda value: value is None
+    )
+
+    @model_validator(mode="after")
+    def _targets_fit_the_policy(self) -> ClassBalance:
+        if self.policy is BalancePolicy.UNIFORM and self.targets:
+            raise ValueError("a uniform balance targets the largest class and names no targets")
+        if self.policy is BalancePolicy.CLASS_TARGET and not self.targets:
+            raise ValueError("a class_target balance names at least one class and its target")
+        if len(self.targets) > MAX_BALANCE_TARGETS:
+            raise ValueError(f"a balance names at most {MAX_BALANCE_TARGETS} classes")
+        if any(not name.strip() for name in self.targets):
+            raise ValueError("a balance target names a class, not an empty string")
+        return self
+
+    def __hash__(self) -> int:
+        return hash((self.policy, tuple(sorted(self.targets.items())), self.max_variants))
+
+
 class RecipeSpec(BaseModel):
     """The value an export snapshots: the steps, and how many variants they make.
 
@@ -572,6 +955,10 @@ class RecipeSpec(BaseModel):
     export. ``variants_per_asset`` counts *augmented* outputs: variant 0 is the
     base image and always exists, variants 1..n exist only when augmentation
     does, which is what the cross-field rules below hold in both directions.
+
+    ``balance`` plans how many of those variants each train image gets; see
+    :class:`ClassBalance`. It is left out of the serialized spec while it is
+    ``None``, so every recipe written before it existed keeps its hash.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -579,6 +966,7 @@ class RecipeSpec(BaseModel):
     target: str | None
     steps: tuple[Step, ...]
     variants_per_asset: int = Field(default=0, ge=0, le=8)
+    balance: ClassBalance | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def _steps_and_variants_agree(self) -> RecipeSpec:
@@ -597,10 +985,23 @@ class RecipeSpec(BaseModel):
                 "augmentation steps with variants_per_asset 0 would never run; "
                 "ask for at least one variant or drop the steps"
             )
+        if AugmentOp.COARSE_DROPOUT in ops:
+            # A share hidden is judged once, so a later cut could leave a kept
+            # label showing less than the keep fraction.
+            for op in ops[ops.index(AugmentOp.COARSE_DROPOUT) + 1 :]:
+                if op in CUTTING_SPATIAL_OPS:
+                    raise ValueError(
+                        f"coarse_dropout comes after {op.value} in a recipe holding both"
+                    )
         if self.variants_per_asset >= 1 and not ops:
             raise ValueError(
                 "variants_per_asset asks for augmented outputs and no augmentation "
                 "step says what they are; add one or set it to 0"
+            )
+        if self.balance is not None and self.variants_per_asset < 1:
+            raise ValueError(
+                "a balance plans augmented variants and variants_per_asset 0 allows none; "
+                "set variants_per_asset to the most one image may get"
             )
         return self
 

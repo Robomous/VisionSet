@@ -12,7 +12,11 @@ from visionset.kernel.domain import (
     REPORT_VERSION,
     AugmentOp,
     AugmentStep,
+    BalancedClass,
+    BalancePolicy,
+    BalanceReport,
     BrightnessContrastDraw,
+    ClassBalance,
     EnvironmentDifference,
     ExportDriver,
     ExportEnvironment,
@@ -20,11 +24,13 @@ from visionset.kernel.domain import (
     ExportPlan,
     ExportPreprocessing,
     ExportReport,
+    ExportSource,
     PlanKey,
     RecipeSpec,
     ReplayOutcome,
     ResizeStep,
     ResizeStrategy,
+    draw_values,
     read_export_report,
     recipe_hash,
     replay_export_report,
@@ -158,8 +164,76 @@ def test_a_current_report_reads_back_into_the_value_that_wrote_it() -> None:
 
     raw = _raw(report)
 
-    assert json.loads(raw)["report_version"] == REPORT_VERSION == 2
+    assert json.loads(raw)["report_version"] == REPORT_VERSION == 3
+    assert "balance" not in json.loads(raw)["preprocessing"]
     assert read_export_report(raw) == report
+
+
+def test_a_version_2_report_reads_and_still_replays_its_plans() -> None:
+    document = _report().document()
+    document["report_version"] = 2
+
+    report = read_export_report(json.dumps(document))
+
+    assert (report.report_version, report.preprocessing.balance) == (2, None)  # type: ignore[union-attr]
+    assert replay_export_report(report, HERE).outcome is ReplayOutcome.MATCH
+
+
+BALANCED = SPEC.model_copy(update={"balance": ClassBalance(policy=BalancePolicy.UNIFORM)})
+
+
+def _balanced(given: int) -> ExportReport:
+    plans = tuple(
+        ExportPlan(
+            content_hash=SOURCE,
+            variant=k,
+            draws=sample_plan(BALANCED, content_hash=SOURCE, variant=k).draws,
+        )
+        for k in (1, 2)
+    )
+    return _report(
+        spec=BALANCED,
+        recipe_hash=recipe_hash(BALANCED),
+        plans=plans,
+        sources=(ExportSource(content_hash=SOURCE, asset_ids=(UUID(int=1),), variants=given),),
+        balance=BalanceReport(
+            policy=BalancePolicy.UNIFORM,
+            variants=given,
+            images=1,
+            classes=(BalancedClass(label_class="car", before=1, after=1 + given, target=3),),
+        ),
+    )
+
+
+def test_a_balanced_report_reads_back_with_its_counts_and_replays_by_them() -> None:
+    report = _balanced(2)
+    raw = _raw(report)
+
+    assert json.loads(raw)["preprocessing"]["balance"]["classes"] == [
+        {"label_class": "car", "before": 1, "after": 3, "target": 3}
+    ]
+    assert read_export_report(raw) == report
+    assert replay_export_report(report, HERE).outcome is ReplayOutcome.MATCH
+
+
+def test_a_balanced_report_whose_source_records_no_count_is_a_mismatch() -> None:
+    honest = _balanced(2)
+    assert honest.preprocessing is not None
+    stripped = honest.preprocessing.model_copy(
+        update={"sources": (ExportSource(content_hash=SOURCE, asset_ids=(UUID(int=1),)),)}
+    )
+
+    result = replay_export_report(honest.model_copy(update={"preprocessing": stripped}), HERE)
+
+    assert result.outcome is ReplayOutcome.MISMATCH
+    assert [one.variant for one in result.mismatches] == [1, 2]
+
+
+def test_a_plan_past_the_count_a_balance_gave_its_source_is_a_mismatch() -> None:
+    result = replay_export_report(_balanced(1), HERE)
+
+    assert result.outcome is ReplayOutcome.MISMATCH
+    assert [(one.variant, one.replayed) for one in result.mismatches] == [(2, None)]
 
 
 def test_a_report_from_a_newer_build_is_refused_with_its_version() -> None:
@@ -369,3 +443,44 @@ def test_a_report_written_before_consent_required_derives_it(
     report = read_export_report(json.dumps(document))
 
     assert report.compatibility.consent_required is expected
+
+
+@pytest.mark.parametrize("op", list(AugmentOp), ids=str)
+def test_every_registered_op_replays_from_its_written_report(op: AugmentOp) -> None:
+    spec = RecipeSpec(target=None, steps=(AugmentStep(op=op),), variants_per_asset=2)
+    first, second = (
+        ExportPlan(
+            content_hash=SOURCE,
+            variant=k,
+            draws=sample_plan(spec, content_hash=SOURCE, variant=k).draws,
+        )
+        for k in (1, 2)
+    )
+    report = _report(spec=spec, recipe_hash=recipe_hash(spec), plans=(first, second))
+    retagged = first.draws[0].model_copy(update={"version": 2})
+    tampered_plans = (first.model_copy(update={"draws": (retagged,)}), second)
+    swapped = _report(spec=spec, recipe_hash=recipe_hash(spec), plans=tampered_plans)
+
+    read = read_export_report(_raw(report))
+
+    assert read == report
+    assert replay_export_report(read, HERE).outcome is ReplayOutcome.MATCH
+    tampered = replay_export_report(read_export_report(_raw(swapped)), HERE)
+    assert tampered.outcome is ReplayOutcome.MISMATCH
+    assert [(one.content_hash, one.variant) for one in tampered.mismatches] == [(SOURCE, 1)]
+
+
+def test_a_draws_values_are_scalars_named_by_their_path() -> None:
+    spec = RecipeSpec(
+        target=None,
+        steps=(
+            AugmentStep(op=AugmentOp.RANDOM_CROP),
+            AugmentStep(op=AugmentOp.COARSE_DROPOUT, params={"holes": 2}),
+        ),
+        variants_per_asset=1,
+    )
+    crop, dropout = sample_plan(spec, content_hash=SOURCE, variant=1).draws
+
+    assert set(draw_values(crop)) == {"window.x", "window.y", "window.width", "window.height"}
+    assert {"holes.2.width", "fill"} <= set(draw_values(dropout))
+    assert draw_values(crop)["window.x"] == crop.window.x  # type: ignore[union-attr]

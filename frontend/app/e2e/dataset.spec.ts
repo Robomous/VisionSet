@@ -227,6 +227,7 @@ function assessment(body: Wire["RecipeSpecBody"], target: string | null): Wire["
     target,
     format: "openlane",
     resolution,
+    balance: null,
     counts: refused ? null : { source_files: 3, augmented_files: 0, train_images: null, val_images: null, test_images: null, dropped_labels: 0, clipped_labels: 0, augment_dropped_labels: 0, augment_clipped_labels: 0, estimated_bytes: null },
     refusal: refused ? { code: "AUGMENTATION_INCOMPATIBLE", message: "rot90 cannot move polyline labels." } : null,
   };
@@ -323,6 +324,9 @@ async function serveApi(page: Page): Promise<void> {
     }
     if (path === "/formats") {
       return route.fulfill({ json: { items: [LANE_FORMAT], total: 1 } satisfies Wire["FormatPage"] });
+    }
+    if (path === "/recipe-presets") {
+      return route.fulfill({ json: { items: [], total: 0 } satisfies Wire["RecipePresetPage"] });
     }
     if (path === "/augmentation-operations") {
       return route.fulfill({ json: { items: AUGMENTATIONS, total: AUGMENTATIONS.length } satisfies Wire["AugmentOperationPage"] });
@@ -645,8 +649,9 @@ for (const viewport of [
 
     expect(layout.width).toBeLessThanOrEqual(viewport.width - 32);
     expect(layout.past).toEqual([]);
-    // Five fits, five common sizes, eight variant counts: the clip check has something to measure.
-    expect(layout.radios).toBe(18);
+    // Five fits, five common sizes, eight variant counts, the preview's original and one variant,
+    // three balance policies: the clip check has something to measure.
+    expect(layout.radios).toBe(23);
     expect(layout.clipped).toEqual([]);
     expect(layout.switches).toHaveLength(AUGMENTATIONS.length);
     expect(new Set(layout.switches).size).toBe(1);

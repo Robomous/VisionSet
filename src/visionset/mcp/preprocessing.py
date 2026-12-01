@@ -21,7 +21,7 @@ from pydantic import ConfigDict, Field, StrictBool, with_config
 from typing_extensions import TypedDict
 
 from visionset import wire
-from visionset.kernel.domain import RecipeSpec, augment_operations
+from visionset.kernel.domain import RecipeSpec, augment_operations, recipe_presets
 from visionset.kernel.errors import ConfirmationRequired
 from visionset.kernel.services import (
     PreprocessingRecipeService,
@@ -62,6 +62,16 @@ def list_augmentation_operations() -> shapes.Page[shapes.AugmentOperation]:
     return wire.page([wire.augment_operation(one) for one in augment_operations()])
 
 
+def list_recipe_presets() -> shapes.Page[shapes.RecipePreset]:
+    """List ready-made recipes to start a draft from, and the tasks and label kinds each serves.
+
+    Each `spec` is an ordinary recipe built from `list_augmentation_operations`:
+    pass it to `create_preprocessing_recipe`, edited or not. No preset balances
+    classes; add `balance` to the spec to ask for it.
+    """
+    return wire.page([wire.recipe_preset(one) for one in recipe_presets()])
+
+
 def create_preprocessing_recipe(
     project: ProjectRef,
     name: NameRef,
@@ -72,13 +82,16 @@ def create_preprocessing_recipe(
                 "What the recipe does. `steps` is a list of `{kind: 'resize', strategy: "
                 "'letterbox'|'stretch'|'fill'|'center_crop', width, height, pad_value?}` "
                 "(at most one, first) and "
-                "`{kind: 'augment', op: 'hflip'|'brightness_contrast'|'rot90'|'vflip'|'rotate', "
-                "amount?, "
-                "version?, params?}` (each op at most once; `version` and `params` as "
-                "`list_augmentation_operations` declares them); `variants_per_asset` "
+                "`{kind: 'augment', op, amount?, version?, params?}` (each op at most once; "
+                "`op`, `version` and `params` as `list_augmentation_operations` declares "
+                "them); `variants_per_asset` "
                 "(0 to 8) is how many augmented variants each train-fold image gets and "
-                "requires an augment step; `target` "
-                "records which export target's hints the recipe was written from."
+                "requires an augment step; `balance`, `{policy: 'uniform'|'class_target', "
+                "targets?: {class: label count}, max_variants?}`, plans variants per image "
+                "toward class counts instead, `variants_per_asset` then being the most one "
+                "image gets; `target` "
+                "records which export target's hints the recipe was written from. "
+                "`list_recipe_presets` holds ready-made specs to start from."
             )
         ),
     ],

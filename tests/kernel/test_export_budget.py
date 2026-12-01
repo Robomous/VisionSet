@@ -28,21 +28,26 @@ from visionset.kernel.domain import (
     DEFAULT_EXPORT_BUDGET,
     AugmentOp,
     AugmentStep,
+    BalancePolicy,
+    ClassBalance,
     ExportBudget,
     RecipeSpec,
+    ReplayOutcome,
     ResizeStep,
     ResizeStrategy,
     assign_split,
     canonical_bytes,
+    read_export_report,
     transform_manifest,
 )
 from visionset.kernel.error_codes import error_code
-from visionset.kernel.services import ReleaseService, WorkspaceService
+from visionset.kernel.services import EXPORT_REPORT_FILENAME, ReleaseService, WorkspaceService
 from visionset.kernel.services.assessment_cache import AssessmentCache
 from visionset.kernel.services.release_service import (
     ExportInterrupted,
     _assessed,
     _Budgeted,
+    replay_report,
 )
 
 #: Each fixture asset's blob is its seed text, "ws-0" to "ws-4".
@@ -361,10 +366,18 @@ def test_assets_sharing_a_content_hash_are_one_file_per_variant_key() -> None:
     folds = SplitAssignment(train=(first.asset_id, second.asset_id))
     recipe = RecipeSpec(target=None, steps=(AugmentStep(op=AugmentOp.HFLIP),), variants_per_asset=2)
 
-    _require_within_budget(manifest, recipe, folds, _Budgeted(ExportBudget(max_files=3), _Sized(5)))  # type: ignore[arg-type]
+    writer = ImageWriter()
+    _require_within_budget(
+        manifest,
+        writer,
+        recipe,
+        folds,
+        _Budgeted(ExportBudget(max_files=3), _Sized(5)),  # type: ignore[arg-type]
+    )
     with pytest.raises(ExportBudgetExceeded) as caught:
         _require_within_budget(
             manifest,
+            writer,
             recipe,
             folds,
             _Budgeted(ExportBudget(max_files=2), _Sized(5)),  # type: ignore[arg-type]
@@ -505,3 +518,53 @@ def test_a_checkpoint_that_stops_an_export_midway_leaves_nothing_behind(
     assert len({total for _, total in seen}) == 1
     assert seen[-1][1] > _EXPORTED_ASSETS
     assert not (tmp_path / "out").exists()
+
+
+def test_a_balanced_export_writes_budgets_and_assesses_the_same_planned_variants(
+    tmp_path: Path,
+) -> None:
+    fixture, _, release, _ = _released(tmp_path)
+    folds = fixture.releases.assignment(release.id)
+    before = len(folds.train)
+    balanced = AUGMENTED.model_copy(
+        update={
+            "balance": ClassBalance(policy=BalancePolicy.CLASS_TARGET, targets={"sign": before + 4})
+        }
+    )
+    planned = 4
+    files = 5 + planned
+    driver = drivers_of(MarkingDriver())
+    at = ReleaseService(fixture.workspace, ExportBudget(max_files=files))
+    over = ReleaseService(fixture.workspace, ExportBudget(max_files=files - 1))
+
+    assessment = at.assess_recipe(release.id, ImageWriter(), balanced, drivers=driver)
+    result = at.export(release.id, ImageWriter(), tmp_path / "ok", recipe=balanced, drivers=driver)
+    with pytest.raises(ExportBudgetExceeded, match="max_variants"):
+        over.check_export(release.id, ImageWriter(), recipe=balanced, drivers=driver)
+
+    assert assessment.counts is not None and assessment.balance is not None
+    assert assessment.counts.augmented_files == result.augmented_file_count == planned
+    assert assessment.balance.variants == planned
+    assert [(one.before, one.after) for one in assessment.balance.classes] == [
+        (before, before + planned)
+    ]
+    report = read_export_report((result.directory / EXPORT_REPORT_FILENAME).read_bytes())
+    preprocessing = report.preprocessing
+    assert preprocessing is not None
+    assert (report.report_version, preprocessing.balance) == (3, assessment.balance)
+    held_out = set(folds.val) | set(folds.test)
+    variant_sources = {row.source_content_hash for row in preprocessing.mapping if row.variant}
+    assert (
+        not {
+            one.content_hash
+            for one in fixture.releases.manifest(release.id).assets
+            if one.asset_id in held_out
+        }
+        & variant_sources
+    )
+    assert sum(source.variants or 0 for source in preprocessing.sources) == planned
+    assert (
+        replay_report((result.directory / EXPORT_REPORT_FILENAME).read_bytes(), driver).outcome
+        is ReplayOutcome.MATCH
+    )
+    fixture.close()

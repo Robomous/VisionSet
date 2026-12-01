@@ -19,7 +19,7 @@
  * it, so no row is held empty waiting for one.
  */
 
-import { Contrast, FlipHorizontal2, FlipVertical2, Move, RotateCcw, RotateCw, SunMedium, type LucideIcon } from "lucide-react";
+import { Aperture, Blend, Contrast, Crop, ZoomIn, Eclipse, FlipHorizontal2, FlipVertical2, Grip, ImageDown, Move, MoveDiagonal, Palette, Proportions, RotateCcw, RotateCw, Scaling, ScanEye, Shrink, SquareDashed, SunDim, SunMedium, Waves, Wind, type LucideIcon } from "lucide-react";
 import { useState, type JSX, type ReactNode } from "react";
 
 import {
@@ -58,6 +58,23 @@ const ICONS: Partial<Record<AugmentOp, LucideIcon>> = {
   rot90: RotateCw,
   vflip: FlipVertical2,
   rotate: RotateCcw,
+  hue_saturation: Palette,
+  gamma: SunDim,
+  grayscale: Eclipse,
+  channel_shift: Blend,
+  autocontrast: Aperture,
+  gaussian_blur: ScanEye,
+  motion_blur: Wind,
+  noise: Grip,
+  jpeg: ImageDown,
+  downscale: Shrink,
+  coarse_dropout: SquareDashed,
+  shadow: Waves,
+  translate: MoveDiagonal,
+  zoom: ZoomIn,
+  shear: Proportions,
+  random_crop: Crop,
+  random_resized_crop: Scaling,
 };
 
 const VARIANT_CHOICES = Array.from({ length: VARIANTS_MAX }, (_, index) => String(index + 1));

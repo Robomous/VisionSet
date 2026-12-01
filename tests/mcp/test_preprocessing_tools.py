@@ -181,6 +181,14 @@ def test_an_export_with_a_recipe_reports_the_recipe(
     assert result["preprocessing"]["mapping"] == []
     assert (result["source_file_count"], result["augmented_file_count"]) == (0, 0)
 
+    replayed = payload(call("replay_export_report", report=str(tmp_path / "out")))
+    assert (replayed["outcome"], replayed["plans_checked"]) == ("match", 0)
+    assert error(call("replay_export_report", report="out"))["code"] == "VALIDATION_ERROR"
+    assert error(call("replay_export_report", report="/dev/zero"))["code"] == "VALIDATION_ERROR"
+    (tmp_path / "not-a-report.json").write_text("[]", encoding="utf-8")
+    unreadable = error(call("replay_export_report", report=str(tmp_path / "not-a-report.json")))
+    assert unreadable["code"] == "EXPORT_REPORT_UNREADABLE"
+
 
 def test_a_draft_recipe_is_assessed_with_its_counts_and_nothing_is_saved(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch

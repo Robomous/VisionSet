@@ -46,6 +46,47 @@ const OP_COPY: Partial<Record<AugmentOp, { readonly label: string; readonly titl
     title: "Small turns",
     body: "Each variant turns by up to its angle. Labels the frame's edge cuts are trimmed or dropped, so the export asks first.",
   },
+  hue_saturation: { label: "Colour shift", title: "Shifts hue and saturation" },
+  gamma: { label: "Gamma", title: "Brightens or darkens the midtones" },
+  grayscale: { label: "Grayscale", title: "Drops the colour" },
+  channel_shift: { label: "Colour cast", title: "Shifts each colour channel" },
+  autocontrast: { label: "Auto contrast", title: "Stretches the tones to fill the range" },
+  gaussian_blur: { label: "Blur", title: "Softens the picture", body: "Small objects and text can become hard to see." },
+  motion_blur: { label: "Motion blur", title: "Smears the picture along a line", body: "Small objects and text can become hard to see." },
+  noise: { label: "Noise", title: "Adds grain", body: "Small objects and text can become hard to see." },
+  jpeg: { label: "JPEG artifacts", title: "Recompresses at lower quality", body: "Small objects and text can become hard to see." },
+  downscale: { label: "Low resolution", title: "Shrinks, then scales back up", body: "Small objects and text can become hard to see." },
+  coarse_dropout: {
+    label: "Cutout",
+    title: "Hides rectangles of the picture",
+    body: "Boxes more than half hidden are dropped from the variant, so the export asks first.",
+  },
+  shadow: { label: "Shadow", title: "Casts a soft shadow across the picture" },
+  translate: {
+    label: "Move",
+    title: "Slides the picture sideways or up and down",
+    body: "Each variant shifts by up to its share of the frame. Labels the frame's edge cuts are trimmed or dropped, so the export asks first.",
+  },
+  zoom: {
+    label: "Zoom",
+    title: "Zooms in or out about the centre",
+    body: "Zooming in crops the edges. Labels the frame's edge cuts are trimmed or dropped, so the export asks first.",
+  },
+  shear: {
+    label: "Shear",
+    title: "Slants the picture along one axis",
+    body: "Each variant slants by up to its angle. Labels the frame's edge cuts are trimmed or dropped, so the export asks first.",
+  },
+  random_crop: {
+    label: "Random crop",
+    title: "Keeps a random window of the picture",
+    body: "Labels the window cuts are trimmed or dropped, so the export asks first. Image-level tags are refused, as a crop cannot say the tagged object is still in view.",
+  },
+  random_resized_crop: {
+    label: "Resized crop",
+    title: "Keeps a random window and scales it back up",
+    body: "Labels the window cuts are trimmed or dropped, so the export asks first. Image-level tags are refused, as a crop cannot say the tagged object is still in view.",
+  },
 };
 
 const FAMILY_WORDS: Record<AugmentFamily, string> = {
@@ -57,6 +98,8 @@ const SEMANTICS_WORDS: Record<SemanticEffect, string> = {
   preserves: "Its labels stay where they are.",
   mirrors: "Its labels are mirrored with it.",
   reorients: "Its labels turn with it.",
+  recolors: "Its labels stay where they are, but a class defined by its colour, such as a traffic light's state, may not survive.",
+  occludes: "Its labels stay where they are, but parts of the picture are hidden.",
 };
 
 export interface OpWords {
@@ -192,5 +235,5 @@ export function sizeProblem(flow: RecipeFlow): string | undefined {
 
 /** What holds the save: the first problem down the page. */
 export function pageProblem(flow: RecipeFlow): string | undefined {
-  return flow.problems.name ?? sizeProblem(flow) ?? flow.problems.augment[0];
+  return flow.problems.name ?? sizeProblem(flow) ?? flow.problems.augment[0] ?? flow.problems.balance[0];
 }

@@ -24,7 +24,7 @@ import { probeSpec, verdictsByStep } from "./dataset/recipe/assessment";
 import { AugmentFields } from "./dataset/recipe/fields";
 import { suggestName, useRecipeFlow } from "./dataset/recipe/flow";
 import { opWords, reasonLines } from "./dataset/recipe/words";
-import type { AugmentOperation, AugmentParameter, ExportTarget, StepCompatibility } from "./queries";
+import type { AugmentOperation, AugmentParameter, ExportTarget, RecipePreset, StepCompatibility } from "./queries";
 import {
   applyTargetHints,
   canonicalSpec,
@@ -32,6 +32,8 @@ import {
   draftFromSpec,
   draftToSpec,
   EMPTY_DRAFT,
+  newAugment,
+  occludersLast,
   touch,
   type AugmentOp,
   type DraftAugment,
@@ -92,6 +94,7 @@ const LETTERBOX: RecipeSpec = {
     { kind: "augment", op: "brightness_contrast", amount: 0.3, version: 1, params: {} },
   ],
   variants_per_asset: 2,
+  balance: null,
 };
 
 // --- the augmentation catalog, as `GET /augmentation-operations` lists it -----------
@@ -250,6 +253,7 @@ describe("recipeDraft", () => {
       target: null,
       steps: [{ kind: "resize", strategy: "center_crop", width: 512, height: 512, pad_value: 0 }],
       variants_per_asset: 0,
+      balance: null,
     };
     const draft = draftFromSpec("crop", crop);
     const outcome = draftToSpec(draft);
@@ -301,6 +305,7 @@ describe("recipeDraft", () => {
         { kind: "augment", op: "brightness_contrast", amount: 0.1, version: 2, params: { per_channel: true, gamma: 1.25 } },
       ],
       variants_per_asset: 3,
+      balance: null,
     };
     const outcome = draftToSpec(draftFromSpec("v2", stored), CATALOG_V2);
     expect(outcome.kind === "spec" && outcome.spec).toEqual(stored);
@@ -396,7 +401,19 @@ describe("the resolver's verdicts, per operation", () => {
         { kind: "augment", op: "rot90", amount: 0.2, version: 1, params: {} },
       ],
       variants_per_asset: 1,
+      balance: null,
     });
+  });
+
+  it("puts an occluding operation after every other step, in the probe and in the draft, because the kernel refuses it before a cut", () => {
+    const catalog = [
+      operation("coarse_dropout", { family: "photometric", semantics: "occludes", loss: "lossy", parameters: [INERT_AMOUNT] }),
+      operation("translate", { family: "spatial", loss: "lossy", parameters: [INERT_AMOUNT] }),
+      operation("hflip"),
+    ];
+    expect(probeSpec(catalog).steps.map((one) => (one.kind === "augment" ? one.op : null))).toEqual(["translate", "hflip", "coarse_dropout"]);
+    const steps = [newAugment(catalog[0]!), newAugment(catalog[1]!), newAugment(catalog[2]!)];
+    expect(occludersLast(steps, catalog).map((one) => one.op)).toEqual(["translate", "hflip", "coarse_dropout"]);
   });
 });
 
@@ -508,7 +525,7 @@ async function chooseTarget(label: RegExp): Promise<void> {
   await userEvent.click(await screen.findByRole("option", { name: label }));
 }
 
-const PLAIN: RecipeSpec = { target: null, steps: [], variants_per_asset: 0 };
+const PLAIN: RecipeSpec = { target: null, steps: [], variants_per_asset: 0, balance: null };
 
 /**
  * The recipe dialog and the question that guards it, hosted as the export
@@ -1292,6 +1309,14 @@ describe("what the recipe makes for the release it was opened from", () => {
     original_width: 640,
     source_name: null,
     variant: 0,
+    content_hash: "9f8e7d6c5b4a39281706f5e4d3c2b1a0",
+    recipe_hash: "1a2b3c4d5e6f70819293a4b5c6d7e8f9",
+    showcase: false,
+    draws: [],
+    export_width: 64,
+    export_height: 48,
+    downsampled: false,
+    losses: [],
   };
 
   /** The Dataset page with `v1` split three ways, and a new recipe opened from its export. */
@@ -1313,7 +1338,7 @@ describe("what the recipe makes for the release it was opened from", () => {
     // The server's answer, as a function of what it was sent: two train, one val, one test, and the variants it was asked for.
     handlers.push((request) => {
       if (request.method !== "POST" || !pathOf(request).endsWith("/recipe-assessment")) return undefined;
-      return { status: 200, body: { release_id: RELEASE, target: "yolo11", format: "ultralytics", resolution: [], refusal: null, counts: { source_files: 4, augmented_files: 6, train_images: 8, val_images: 1, test_images: 1, dropped_labels: 0, clipped_labels: 0, augment_dropped_labels: 0, augment_clipped_labels: 0, estimated_bytes: null } } };
+      return { status: 200, body: { release_id: RELEASE, target: "yolo11", format: "ultralytics", resolution: [], refusal: null, balance: null, counts: { source_files: 4, augmented_files: 6, train_images: 8, val_images: 1, test_images: 1, dropped_labels: 0, clipped_labels: 0, augment_dropped_labels: 0, augment_clipped_labels: 0, estimated_bytes: null } } };
     });
     const dialog = await openFromSplitRelease();
     // No model, here or in the export: nothing to count against, and nothing asked.
@@ -1340,7 +1365,7 @@ describe("what the recipe makes for the release it was opened from", () => {
   it("says the refusal an export of the draft would answer with, in prose, never its code", async () => {
     on("POST", /\/recipe-assessment$/, {
       status: 200,
-      body: { release_id: RELEASE, target: "yolo11", format: "ultralytics", resolution: [], counts: null, refusal: { code: "AUGMENTATION_REQUIRES_SPLIT", message: "release v1 has no split" } },
+      body: { release_id: RELEASE, target: "yolo11", format: "ultralytics", resolution: [], balance: null, counts: null, refusal: { code: "AUGMENTATION_REQUIRES_SPLIT", message: "release v1 has no split" } },
     });
     baseline();
     const exported = await openExport();
@@ -1375,6 +1400,101 @@ describe("what the recipe makes for the release it was opened from", () => {
     await waitFor(() => expect(previews().at(-1)).toMatchObject({ asset_id: ASSET_B, variant: 2, spec: { variants_per_asset: 2 } }));
   });
 
+  describe("the preview's account of the draw", () => {
+    const previews = (): Record<string, unknown>[] => sent.filter((r) => r.method === "POST" && pathOf(r).endsWith("/preprocessing-preview")).map(bodyOf);
+
+    async function openOnVariant(body: Record<string, unknown>): Promise<HTMLElement> {
+      handlers.push((request) => {
+        if (request.method !== "POST" || !pathOf(request).endsWith("/preprocessing-preview")) return undefined;
+        const asked = JSON.parse(bodies.get(request) ?? "{}") as { variant: number; showcase: boolean };
+        return { status: 200, body: { ...PICTURE, ...body, variant: asked.variant, showcase: asked.showcase && asked.variant > 0 } };
+      });
+      const dialog = await openFromSplitRelease();
+      await userEvent.click(within(dialog).getByTestId("augment-hflip"));
+      await chooseVariants(dialog, 2);
+      const tabs = await within(dialog).findByTestId("recipe-preview-tabs", {}, { timeout: 2000 });
+      await userEvent.click(within(tabs).getByRole("radio", { name: "Variant 2" }));
+      await waitFor(() => expect(previews().at(-1)).toMatchObject({ variant: 2 }));
+      return dialog;
+    }
+
+    it("captions the exact draw, lists what was sampled and the key that finds it in the export report", async () => {
+      const dialog = await openOnVariant({ draws: [{ op: "rotate", version: 1, values: { angle: 12.34567, "window.x": 4, flip: true } }] });
+      await waitFor(() => expect(within(dialog).getByTestId("recipe-preview-caption").textContent).toBe("Variant 2 of this image, drawn exactly as the export draws it."));
+      expect(previews().at(-1)).toMatchObject({ showcase: false });
+      expect(within(dialog).getByTestId("recipe-preview-draw-0").textContent).toBe("angle 12.346 · window x 4 · flip true");
+      expect(within(dialog).getByTestId("recipe-preview-key").textContent).toBe("recipe 1a2b3c4d · image 9f8e7d6c · variant 2");
+    });
+
+    it("sends showcase and says it is illustrative, with no reproduce key", async () => {
+      const dialog = await openOnVariant({ draws: [{ op: "rotate", version: 1, values: { angle: 30 } }] });
+      await userEvent.click(within(dialog).getByTestId("recipe-preview-mode-showcase"));
+      await waitFor(() => expect(previews().at(-1)).toMatchObject({ variant: 2, showcase: true }));
+      await waitFor(() => expect(within(dialog).getByTestId("recipe-preview-caption").textContent).toBe("Illustrative: every step at its full strength. No export writes this image."));
+      expect(within(dialog).queryByTestId("recipe-preview-key")).toBeNull();
+    });
+
+    it("lists each label a step cut, with the class and the step", async () => {
+      const dialog = await openOnVariant({
+        losses: [
+          { annotation_id: ASSET_A, label_class: "car", step: "rotate", dropped: true },
+          { annotation_id: ASSET_C, label_class: "dog", step: "resize", dropped: false },
+          { annotation_id: ASSET_D, label_class: "cat", step: "coarse_dropout", dropped: false },
+          { annotation_id: ASSET_C, label_class: "dog", step: "rotate", dropped: true },
+        ],
+      });
+      const losses = await within(dialog).findByTestId("recipe-preview-losses");
+      expect(losses.textContent).toContain("3 labels affected");
+      expect(within(losses).getAllByTestId("recipe-preview-loss").map((one) => one.textContent)).toEqual([
+        "car: cut away by Tilt",
+        "dog: cut down by the resize",
+        "cat: hidden by Cutout",
+        "dog: cut away by Tilt",
+      ]);
+    });
+
+    it("keeps the image selector after a refusal, so another image can be chosen", async () => {
+      handlers.push((request) => {
+        if (request.method !== "POST" || !pathOf(request).endsWith("/preprocessing-preview")) return undefined;
+        const asked = JSON.parse(bodies.get(request) ?? "{}") as { asset_id: string };
+        return asked.asset_id === ASSET_B
+          ? { status: 409, body: { code: "EXPORT_SOURCE_UNREADABLE", message: "asset bytes are gone" } }
+          : { status: 200, body: PICTURE };
+      });
+      const dialog = await openFromSplitRelease();
+      await within(dialog).findByTestId("recipe-preview-error", {}, { timeout: 2000 });
+      const samples = within(dialog).getByTestId("recipe-preview-samples");
+      await userEvent.click(within(samples).getByRole("radio", { name: "Image 2" }));
+      await waitFor(() => expect(previews().at(-1)).toMatchObject({ asset_id: ASSET_A }));
+      await within(dialog).findByTestId("recipe-preview-image", {}, { timeout: 2000 });
+    });
+
+    it("says the shown size is not the export's when the preview was shrunk", async () => {
+      const dialog = await openOnVariant({ downsampled: true, width: 512, height: 384, export_width: 2048, export_height: 1536 });
+      expect((await within(dialog).findByTestId("recipe-preview-downsampled")).textContent).toBe("Shown at 512×384; the export writes 2048×1536.");
+    });
+
+    it("previews the second training image when it is chosen", async () => {
+      on("POST", /\/preprocessing-preview$/, { status: 200, body: PICTURE });
+      const dialog = await openFromSplitRelease();
+      const samples = await within(dialog).findByTestId("recipe-preview-samples", {}, { timeout: 2000 });
+      expect(within(samples).getAllByRole("radio").map((one) => one.textContent)).toEqual(["Image 1", "Image 2"]);
+      await userEvent.click(within(samples).getByRole("radio", { name: "Image 2" }));
+      await waitFor(() => expect(previews().at(-1)).toMatchObject({ asset_id: ASSET_A }));
+    });
+
+    it("says an export would refuse the recipe beside the picture", async () => {
+      on("POST", /\/preprocessing-preview$/, { status: 200, body: PICTURE });
+      on("POST", /\/recipe-assessment$/, {
+        status: 200,
+        body: { release_id: RELEASE, target: "yolo11", format: "ultralytics", resolution: [], balance: null, counts: null, refusal: { code: "AUGMENTATION_REQUIRES_SPLIT", message: "release v1 has no split" } },
+      });
+      const dialog = await openFromSplitRelease();
+      await chooseTarget(/YOLO11/);
+      expect((await within(dialog).findByTestId("recipe-preview-refused", {}, { timeout: 2000 })).textContent).toContain("would refuse this recipe");
+    });
+  });
+
   it("draws the fit instead when the server refuses the picture, says why quietly, and the save is not held", async () => {
     on("POST", /\/preprocessing-preview$/, {
       status: 409,
@@ -1393,7 +1513,7 @@ describe("what the recipe makes for the release it was opened from", () => {
   it("says an unsplit release's count without folds, and asks for no folds", async () => {
     on("POST", /\/recipe-assessment$/, {
       status: 200,
-      body: { release_id: RELEASE, target: "yolo11", format: "ultralytics", resolution: [], refusal: null, counts: { source_files: 4, augmented_files: 0, train_images: null, val_images: null, test_images: null, dropped_labels: 1, clipped_labels: 0, augment_dropped_labels: 0, augment_clipped_labels: 0, estimated_bytes: null } },
+      body: { release_id: RELEASE, target: "yolo11", format: "ultralytics", resolution: [], refusal: null, balance: null, counts: { source_files: 4, augmented_files: 0, train_images: null, val_images: null, test_images: null, dropped_labels: 1, clipped_labels: 0, augment_dropped_labels: 0, augment_clipped_labels: 0, estimated_bytes: null } },
     });
     baseline();
     const exported = await openExport();
@@ -1449,6 +1569,7 @@ describe("the augment rows read the catalog", () => {
           target: new URL(request.url).searchParams.get("target"),
           format: "ultralytics",
           resolution,
+          balance: null,
           counts: refused ? null : { source_files: 4, augmented_files: 0, train_images: null, val_images: null, test_images: null, dropped_labels: 0, clipped_labels: 0, augment_dropped_labels: 0, augment_clipped_labels: 0, estimated_bytes: null },
           refusal: refused ? { code: "AUGMENTATION_INCOMPATIBLE", message: ROT90_REFUSED } : null,
         },
@@ -1648,6 +1769,47 @@ describe("the augment rows read the catalog", () => {
     expect(rotate?.kind === "augment" ? rotate.params?.max_degrees : undefined).toBeGreaterThan(15);
   });
 
+  it("gives the photometric ops their own words and drawing, and says what recolouring and cutout do to labels", async () => {
+    const more = [
+      ...CATALOG,
+      operation("grayscale", { family: "photometric", semantics: "recolors", parameters: [INERT_AMOUNT] }),
+      operation("coarse_dropout", { family: "photometric", semantics: "occludes", loss: "lossy", geometries: ["bbox"], tasks: ["detect"], parameters: [INERT_AMOUNT] }),
+      operation("gaussian_blur", { family: "photometric", parameters: [INERT_AMOUNT] }),
+    ];
+    on("GET", /\/augmentation-operations$/, { status: 200, body: { items: more, total: more.length } });
+    baseline();
+    const dialog = await openNew();
+
+    expect(dialog.querySelector("#augment-grayscale-detail")?.textContent?.trim()).toBe(
+      "Drops the colour. Its labels stay where they are, but a class defined by its colour, such as a traffic light's state, may not survive.",
+    );
+    expect(dialog.querySelector("#augment-coarse_dropout-detail")?.textContent).toContain("so the export asks first");
+    expect(dialog.querySelector("#augment-gaussian_blur-detail")?.textContent).toContain("Small objects and text can become hard to see.");
+    for (const op of ["grayscale", "coarse_dropout", "gaussian_blur"]) {
+      expect(within(dialog).getByTestId(`augment-row-${op}`).querySelector(`svg[data-op="${op}"], svg.lucide`)).not.toBeNull();
+    }
+    expect(within(dialog).getByRole("switch", { name: "Cutout" })).toBeTruthy();
+  });
+
+  it("gives the spatial ops their own words and drawing, and says the export asks before a cut", async () => {
+    const more = [
+      ...CATALOG,
+      operation("zoom", { family: "spatial", loss: "lossy", parameters: [INERT_AMOUNT] }),
+      operation("random_crop", { family: "spatial", loss: "lossy", parameters: [INERT_AMOUNT] }),
+    ];
+    on("GET", /\/augmentation-operations$/, { status: 200, body: { items: more, total: more.length } });
+    baseline();
+    const dialog = await openNew();
+
+    for (const op of ["zoom", "random_crop"]) {
+      expect(dialog.querySelector(`#augment-${op}-detail`)?.textContent).toContain("so the export asks first");
+      expect(within(dialog).getByTestId(`augment-row-${op}`).querySelector(`svg[data-op="${op}"], svg.lucide`)).not.toBeNull();
+    }
+    expect(dialog.querySelector("#augment-random_crop-detail")?.textContent).toContain("Image-level tags are refused");
+    expect(within(dialog).getByRole("switch", { name: "Zoom" })).toBeTruthy();
+    expect(within(dialog).getByRole("switch", { name: "Random crop" })).toBeTruthy();
+  });
+
   it("opens a stored recipe's version and params as they are, saves nothing unchanged, and sends them back with an edit", async () => {
     const stored: RecipeSpec = {
       target: "yolo11",
@@ -1656,6 +1818,7 @@ describe("the augment rows read the catalog", () => {
         { kind: "augment", op: "brightness_contrast", amount: 0.1, version: 2, params: { gamma: 1.5 } },
       ],
       variants_per_asset: 2,
+      balance: null,
     };
     on("GET", /\/augmentation-operations$/, { status: 200, body: { items: CATALOG_V2, total: CATALOG_V2.length } });
     on("PUT", /\/preprocessing-recipes\/v2$/, { status: 200, body: recipeRow("v2", { ...stored, variants_per_asset: 3 }) });
@@ -1823,5 +1986,197 @@ describe("deleting a recipe", () => {
     await waitFor(() => expect(screen.queryByTestId("delete-recipe-dialog")).toBeNull());
     expect(sent.some((r) => r.method === "DELETE")).toBe(false);
     expect(chosen(exported)).toBe("yolo-640");
+  });
+});
+
+const PRESET: RecipePreset = {
+  name: "detection",
+  title: "Detection",
+  description: "Flips and light colour changes for boxes.",
+  tasks: ["detect"],
+  kinds: ["bbox"],
+  spec: {
+    target: null,
+    steps: [
+      { kind: "augment", op: "hflip", amount: 0.2, version: 1, params: {} },
+      { kind: "augment", op: "brightness_contrast", amount: 0.3, version: 1, params: {} },
+    ],
+    variants_per_asset: 3,
+    balance: null,
+  },
+};
+
+function stubPresets(): void {
+  on("GET", /\/recipe-presets$/, { status: 200, body: { items: [PRESET], total: 1 } });
+}
+
+function stubSchemaVersions(): void {
+  on("GET", /\/schema\/versions$/, {
+    status: 200,
+    body: {
+      items: [
+        {
+          project_id: PROJECT,
+          version: 1,
+          classes: [
+            { name: "car", geometries: ["bbox"], color: null, attributes: [] },
+            { name: "lane", geometries: ["polygon"], color: null, attributes: [] },
+          ],
+        },
+      ],
+      total: 1,
+    },
+  });
+}
+
+const createdBodies = (): Record<string, unknown>[] => sent.filter((r) => r.method === "POST" && pathOf(r).endsWith("/preprocessing-recipes")).map(bodyOf);
+
+describe("starting from a preset", () => {
+  it("copies the preset's steps and variants into an editable draft, and saves that spec", async () => {
+    baseline();
+    stubPresets();
+    on("POST", /\/preprocessing-recipes$/, { status: 201, body: recipeRow("detection-recipe", PRESET.spec) });
+    const dialog = await openNew();
+    await userEvent.click(await within(dialog).findByTestId("recipe-preset"));
+    await userEvent.click(await screen.findByTestId("recipe-preset-detection"));
+
+    expect(within(dialog).getByRole("switch", { name: "Flip" }).getAttribute("aria-checked")).toBe("true");
+    expect(within(dialog).getByRole("switch", { name: "Brightness" }).getAttribute("aria-checked")).toBe("true");
+    expect(variantsOf(dialog)).toBe("3");
+    expect(within(dialog).getByTestId("recipe-preset-note").textContent).toContain("Started from Detection");
+
+    await userEvent.clear(within(dialog).getByTestId("recipe-name"));
+    await userEvent.type(within(dialog).getByTestId("recipe-name"), "detection-recipe");
+    await userEvent.click(within(dialog).getByTestId("recipe-save"));
+    await waitFor(() => expect(createdBodies()).toHaveLength(1));
+    expect(createdBodies()[0]).toEqual({ name: "detection-recipe", spec: PRESET.spec });
+  });
+
+  it("applies nothing until one is chosen, and keeps the draft's resize", async () => {
+    baseline();
+    stubPresets();
+    const dialog = await openNew();
+    await chooseTarget(/YOLO11/);
+    await within(dialog).findByTestId("recipe-preset");
+    expect(within(dialog).getByRole("switch", { name: "Flip" }).getAttribute("aria-checked")).toBe("false");
+
+    await userEvent.click(within(dialog).getByTestId("recipe-preset"));
+    await userEvent.click(await screen.findByTestId("recipe-preset-detection"));
+    expect(within(dialog).getByTestId("resize-letterbox").getAttribute("data-state")).toBe("on");
+    expect(within(dialog).getByTestId("resize-width")).toHaveProperty("value", "640");
+  });
+});
+
+describe("balancing", () => {
+  it("is off by default and sends no balance", async () => {
+    baseline();
+    on("POST", /\/preprocessing-recipes$/, { status: 201, body: recipeRow("plain", PLAIN) });
+    const dialog = await openNew();
+    expect(within(dialog).getByTestId("recipe-balance-off").getAttribute("data-state")).toBe("on");
+    await userEvent.clear(within(dialog).getByTestId("recipe-name"));
+    await userEvent.type(within(dialog).getByTestId("recipe-name"), "plain");
+    await userEvent.click(within(dialog).getByTestId("recipe-save"));
+    await waitFor(() => expect(createdBodies()).toHaveLength(1));
+    expect(createdBodies()[0]).toEqual({ name: "plain", spec: PLAIN });
+  });
+
+  it("sends class targets and a cap for the schema's classes, and holds the save without a target", async () => {
+    baseline();
+    stubSchemaVersions();
+    on("POST", /\/preprocessing-recipes$/, { status: 201, body: recipeRow("balanced", PLAIN) });
+    const dialog = await openNew();
+    await userEvent.click(within(dialog).getByRole("switch", { name: "Flip" }));
+    await userEvent.click(within(dialog).getByTestId("recipe-balance-class_target"));
+    await userEvent.clear(within(dialog).getByTestId("recipe-name"));
+    await userEvent.type(within(dialog).getByTestId("recipe-name"), "balanced");
+
+    expect(await within(dialog).findByTestId("recipe-balance-target-lane")).not.toBeNull();
+    expect(within(dialog).getByTestId("recipe-problem").textContent).toContain("target for at least one class");
+    expect(within(dialog).getByTestId("recipe-save")).toHaveProperty("disabled", true);
+
+    await userEvent.type(within(dialog).getByTestId("recipe-balance-target-lane"), "500");
+    await userEvent.type(within(dialog).getByTestId("recipe-balance-max"), "40");
+    await userEvent.click(within(dialog).getByTestId("recipe-save"));
+    await waitFor(() => expect(createdBodies()).toHaveLength(1));
+    expect(createdBodies()[0]).toMatchObject({
+      spec: { balance: { policy: "class_target", targets: { lane: 500 }, max_variants: 40 }, variants_per_asset: 1 },
+    });
+  });
+
+  it("reads a stored balance back into the editor", async () => {
+    stubSchemaVersions();
+    baseline([
+      recipeRow("balanced", {
+        ...LETTERBOX,
+        balance: { policy: "class_target", targets: { lane: 500 }, max_variants: 40 },
+      }),
+    ]);
+    const dialog = await openStored("balanced");
+    expect(within(dialog).getByTestId("recipe-balance-class_target").getAttribute("data-state")).toBe("on");
+    expect(await within(dialog).findByTestId("recipe-balance-target-lane")).toHaveProperty("value", "500");
+    expect(within(dialog).getByTestId("recipe-balance-target-car")).toHaveProperty("value", "");
+    expect(within(dialog).getByTestId("recipe-balance-max")).toHaveProperty("value", "40");
+    expect(within(dialog).getByTestId("recipe-save")).toHaveProperty("disabled", true);
+  });
+
+  it("draftToSpec refuses uniform without an augmentation and sends uniform with no targets", () => {
+    const base = draftFromSpec("b", { ...LETTERBOX, balance: { policy: "uniform", targets: {}, max_variants: null } });
+    const outcome = draftToSpec(base);
+    expect(outcome.kind === "spec" && outcome.spec.balance).toEqual({ policy: "uniform", targets: {}, max_variants: null });
+    expect(draftToSpec({ ...base, augments: [], variants: "0" }).kind).toBe("problems");
+  });
+});
+
+describe("the distribution a balance plans", () => {
+  const SPLIT_RELEASE = { ...RELEASE_ROW, split: { train: 0.5, val: 0.25, test: 0.25, seed: 0, group_by: null } };
+  const REPORT = {
+    policy: "class_target",
+    variants: 12,
+    images: 8,
+    classes: [
+      { label_class: "car", before: 100, after: 100, target: null },
+      { label_class: "lane", before: 20, after: 45, target: 60 },
+      { label_class: "cone", before: 0, after: 0, target: 30 },
+    ],
+  };
+
+  async function openWith(refused: boolean): Promise<HTMLElement> {
+    on("GET", /\/releases$/, { status: 200, body: { items: [SPLIT_RELEASE], total: 1 } });
+    on("GET", new RegExp(`/releases/${RELEASE}/assignment$`), { status: 200, body: { train: [ASSET_B], val: [ASSET_C], test: [ASSET_D] } });
+    on("POST", /\/recipe-assessment$/, {
+      status: 200,
+      body: {
+        release_id: RELEASE,
+        target: "yolo11",
+        format: "ultralytics",
+        resolution: [],
+        balance: REPORT,
+        counts: refused ? null : { source_files: 4, augmented_files: 12, train_images: 14, val_images: 1, test_images: 1, dropped_labels: 0, clipped_labels: 0, augment_dropped_labels: 0, augment_clipped_labels: 0, estimated_bytes: null },
+        refusal: refused ? { code: "AUGMENTATION_INCOMPATIBLE", message: "Refused." } : null,
+      },
+    });
+    baseline();
+    const exported = await openExport();
+    await userEvent.click(within(exported).getByTestId("recipe-new"));
+    const dialog = await screen.findByTestId("recipe-dialog");
+    await within(dialog).findByTestId("recipe-editor");
+    await chooseTarget(/YOLO11/);
+    return dialog;
+  }
+
+  it("lists each class before and after with its target, and marks the ones that cannot rise or fall short", async () => {
+    const dialog = await openWith(false);
+    const report = await within(dialog).findByTestId("recipe-balance-report", {}, { timeout: 2000 });
+    expect(within(report).getByTestId("recipe-balance-summary").textContent).toBe("12 variants for 8 train images");
+    const lane = within(report).getByTestId("recipe-balance-class-lane");
+    expect(Array.from(lane.querySelectorAll("td")).map((cell) => cell.textContent)).toEqual(["lanebelow target", "20", "45", "60"]);
+    expect(within(report).getByTestId("recipe-balance-note-cone").textContent).toBe("no train label to copy");
+    expect(within(report).queryByTestId("recipe-balance-note-car")).toBeNull();
+  });
+
+  it("shows it for a refused recipe too", async () => {
+    const dialog = await openWith(true);
+    await within(dialog).findByTestId("recipe-tally-refused", {}, { timeout: 2000 });
+    expect(within(dialog).getByTestId("recipe-balance-summary")).not.toBeNull();
   });
 });

@@ -304,6 +304,10 @@ def test_a_step_transforms_exactly_the_geometries_it_declares(
     if geometry.type in step.supported_geometries:
         view = transform_manifest(_manifest(asset), spec, _train(asset))
         (variant,) = [file for file in view.files if file.variant == 1]
+        if not variant.annotations:
+            # A lossy step may cut the label away, and then it says so.
+            assert [loss.dropped for loss in variant.augment_losses] == [True]
+            return
         assert variant.annotations[0].geometry.type is geometry.type
         return
     with pytest.raises(PreprocessingStepUnsupportedGeometry) as caught:

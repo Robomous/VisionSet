@@ -77,6 +77,7 @@ def test_a_recipe_is_created_listed_and_read_back_whole(client: TestClient, proj
             }
         ],
         "variants_per_asset": 0,
+        "balance": None,
     }
     assert body["created_at"] == body["updated_at"]
 
@@ -240,6 +241,11 @@ def test_a_showcase_preview_renders_and_the_default_is_the_seeded_draw(
             {"spec": spec, "asset_id": asset_id, "variant": 1, "showcase": False},
         ).json()
     )
+    assert (shown.json()["showcase"], seeded.json()["showcase"]) == (True, False)
+    assert shown.json()["draws"] == [{"op": "rot90", "version": 1, "values": {"quarter_turns": 1}}]
+    assert [draw["op"] for draw in seeded.json()["draws"]] == ["rot90"]
+    assert seeded.json()["recipe_hash"] == shown.json()["recipe_hash"]
+    assert seeded.json()["losses"] == []
 
 
 def test_the_preview_is_capped_to_512_on_its_longer_side(
@@ -255,6 +261,8 @@ def test_the_preview_is_capped_to_512_on_its_longer_side(
     body = _preview(client, project_id, {"spec": wide, "asset_id": asset_id}).json()
 
     assert (body["width"], body["height"]) == (512, 256)
+    assert (body["export_width"], body["export_height"], body["downsampled"]) == (2048, 1024, True)
+    assert body["draws"] == []
     with Image.open(io.BytesIO(base64.b64decode(body["image_base64"]))) as image:
         assert image.size == (512, 256)
 

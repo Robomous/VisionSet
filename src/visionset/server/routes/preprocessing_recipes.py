@@ -5,8 +5,9 @@ Two routers, the ``sources.py`` split: the recipes hang off the project and are
 addressed by name, and the preview is a project operation that takes a spec
 rather than a stored recipe — a person tuning a recipe wants to see it before
 saving it, and a preview of a saved one is the same call with the saved spec.
-A third, the augmentation catalog, is not nested under anything: the registry
-is a property of this build, the same for every project.
+A third and a fourth, the augmentation catalog and the preset catalog, are not
+nested under anything: both are properties of this build, the same for every
+project.
 
 Nothing here is state-gated. A recipe has no lifecycle and nothing depends on
 the stored value — an export keeps its own copy — so there is no
@@ -22,7 +23,7 @@ from uuid import UUID
 
 from fastapi import Path, Response, status
 
-from visionset.kernel.domain import PreprocessingRecipe, augment_operations
+from visionset.kernel.domain import PreprocessingRecipe, augment_operations, recipe_presets
 from visionset.kernel.services import PreprocessingRecipeService
 from visionset.server.dependencies import DriversDep, WorkspaceDep, protected_router
 from visionset.server.errors import documented
@@ -35,6 +36,8 @@ from visionset.server.models import (
     PreprocessingRecipeOut,
     PreprocessingRecipePage,
     PreprocessingRecipeUpdate,
+    RecipePresetOut,
+    RecipePresetPage,
 )
 
 router = protected_router(
@@ -42,6 +45,7 @@ router = protected_router(
 )
 preview_router = protected_router(prefix="/projects/{project_id}", tags=["preprocessing"])
 operations_router = protected_router(prefix="/augmentation-operations", tags=["preprocessing"])
+presets_router = protected_router(prefix="/recipe-presets", tags=["preprocessing"])
 
 NamePath = Annotated[str, Path(description="The recipe's name, unique within the project.")]
 
@@ -189,3 +193,15 @@ def list_augmentation_operations() -> AugmentOperationPage:
     """
     rows = [AugmentOperationOut.of(one) for one in augment_operations()]
     return AugmentOperationPage(items=rows, total=len(rows))
+
+
+@presets_router.get("")
+def list_recipe_presets() -> RecipePresetPage:
+    """Every ready-made recipe a draft can start from, for the tasks and label kinds each serves.
+
+    A preset is an ordinary spec built from the registered operations: create a
+    recipe with its `spec`, edit it like any other, and save it under a name.
+    Nothing balances unless a recipe asks for it, so no preset does.
+    """
+    rows = [RecipePresetOut.of(one) for one in recipe_presets()]
+    return RecipePresetPage(items=rows, total=len(rows))

@@ -9,8 +9,12 @@ compares. A golden that has to change is a broken promise to every export
 already written, not a fixture to refresh.
 
 An operation registered later adds recipes of its own when it lands (``vflip``
-and ``rotate`` with #1241), and only adds: every entry already in the file
-stays byte for byte what it was.
+and ``rotate`` with #1241, the photometric, camera-degradation and occlusion
+ops with #1243, #1244 and #1245, the moves, zoom, shear and crops with #1241 and
+#1242), and only adds: every entry already in the file stays byte for byte what
+it was. The one kind of entry that may change is a refusal a later issue lifts,
+because no export was ever written under it: #1246 let a resize carry a mask,
+so the ``mask`` views of the resize recipes went from a refusal to a digest.
 
     uv run python -m tests.fixtures.augmentation_goldens   # rewrite the JSON
 """
@@ -52,6 +56,7 @@ from visionset.kernel.domain import (
     recipe_hash,
     rot90_quarter_turns,
     rotate_degrees,
+    sample_step,
     transform_manifest,
     variant_seed,
 )
@@ -69,6 +74,18 @@ IMAGE_HASH = "c0ffee" + "0" * 58
 DRIVERS = {"resize": PillowResizeDriver(), "augment": PillowAugmentDriver()}
 
 GEOMETRY_WIDTH, GEOMETRY_HEIGHT = 40, 30
+
+#: The ops whose draws the entries above record by name. Every op after them
+#: records its whole draw under ``plan``, so their entries stay as they were.
+_BEFORE_1243 = frozenset(
+    {
+        AugmentOp.HFLIP,
+        AugmentOp.BRIGHTNESS_CONTRAST,
+        AugmentOp.ROT90,
+        AugmentOp.VFLIP,
+        AugmentOp.ROTATE,
+    }
+)
 
 
 def _augment(
@@ -145,6 +162,69 @@ def recipe_documents() -> dict[str, dict[str, Any]]:
             "resize-letterbox-rotate": _doc(
                 _resize("letterbox", 48, 64, pad=7), _augment("rotate"), variants=2
             ),
+        }
+    )
+    # Grouped rather than one recipe per op: each op's draw is still recorded
+    # whole under ``plan``, and the file stays under the tracked-size limit.
+    documents.update(
+        {
+            "colour": _doc(
+                *(
+                    _augment(op)
+                    for op in (
+                        "hue_saturation",
+                        "gamma",
+                        "grayscale",
+                        "channel_shift",
+                        "autocontrast",
+                    )
+                ),
+                variants=2,
+            ),
+            "camera": _doc(
+                *(
+                    _augment(op)
+                    for op in ("gaussian_blur", "motion_blur", "noise", "jpeg", "downscale")
+                ),
+                variants=2,
+            ),
+            "shadow": _doc(_augment("shadow"), variants=2),
+            "coarse_dropout": _doc(_augment("coarse_dropout"), variants=2),
+        }
+    )
+    documents.update(
+        {
+            "coarse_dropout-wide": _doc(
+                _augment("coarse_dropout", params={"holes": 2, "max_size": 0.5, "fill": 114}),
+                variants=2,
+            ),
+        }
+    )
+    documents.update(
+        {
+            "translate-zoom": _doc(
+                _augment("translate", params={"max_translate": 0.25, "fill": 114}),
+                _augment("zoom"),
+                variants=2,
+            ),
+            "shear": _doc(_augment("shear", params={"max_shear": 30.0}), variants=2),
+            "random_crop": _doc(_augment("random_crop"), variants=2),
+            "random_resized_crop": _doc(
+                _augment("random_resized_crop", params={"max_aspect": 2.0}), variants=2
+            ),
+        }
+    )
+    # The two balance policies, grouped: a balance changes the hash and never a draw.
+    documents.update(
+        {
+            "balance-uniform": {
+                **_doc(_augment("hflip"), variants=2),
+                "balance": {"policy": "uniform"},
+            },
+            "balance-class-target": {
+                **_doc(_augment("hflip"), variants=2),
+                "balance": {"policy": "class_target", "targets": {"car": 3}, "max_variants": 5},
+            },
         }
     )
     return documents
@@ -271,6 +351,9 @@ def _draws(spec: RecipeSpec, spec_hash: str) -> list[dict[str, Any]]:
     rotates = [
         step for step in spec.steps if isinstance(step, AugmentStep) and step.op is AugmentOp.ROTATE
     ]
+    later = [
+        step for step in spec.steps if isinstance(step, AugmentStep) and step.op not in _BEFORE_1243
+    ]
     draws: list[dict[str, Any]] = []
     for content_hash in CONTENT_HASHES:
         for k in range(1, spec.variants_per_asset + 1):
@@ -287,6 +370,8 @@ def _draws(spec: RecipeSpec, spec_hash: str) -> list[dict[str, Any]]:
                 ]
             if rotates:
                 entry["rotate"] = rotate_degrees(rotates[0], seed).hex()
+            if later:
+                entry["plan"] = [sample_step(step, seed).model_dump(mode="json") for step in later]
             draws.append(entry)
     return draws
 

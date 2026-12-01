@@ -32,8 +32,10 @@ from visionset.kernel.domain import (
     geometry_fits_modality,
     geometry_needs_calibration,
     manifest_version_for,
+    mask_area,
     mask_from_rows,
     mask_mirrored,
+    mask_resampled,
     mask_rotated_once,
     mask_rows,
     recipe_hash,
@@ -41,7 +43,6 @@ from visionset.kernel.domain import (
     transform_manifest,
     variant_seed,
 )
-from visionset.kernel.errors import PreprocessingStepUnsupportedGeometry
 from visionset.server.models import GeometryBody, MaskBody, geometry_of
 from visionset.wire import geometry as wire_geometry
 
@@ -157,13 +158,28 @@ def test_a_mask_round_trips_through_the_canonical_manifest_bytes() -> None:
 
 
 @pytest.mark.parametrize("strategy", list(ResizeStrategy))
-def test_every_resize_refuses_a_mask(strategy: ResizeStrategy) -> None:
+def test_every_resize_carries_a_mask_nearest_neighbour_onto_its_canvas(
+    strategy: ResizeStrategy,
+) -> None:
     step = ResizeStep(strategy=strategy, width=64, height=96)
     asset = _asset(MASK)
-    with pytest.raises(PreprocessingStepUnsupportedGeometry) as caught:
-        transform_manifest(Manifest(schema_version=1, assets=(asset,)), _spec(step), None)
-    assert (caught.value.step, caught.value.geometry) == ("resize", "mask")
-    assert caught.value.asset_id == str(asset.asset_id)
+    view = transform_manifest(Manifest(schema_version=1, assets=(asset,)), _spec(step), None)
+    (file,) = view.files
+    if strategy is ResizeStrategy.FILL:
+        # 32 times, so the window keeps the middle 2 of 5 columns: under half the
+        # lit pixels' centres stay, and the cut is counted rather than written.
+        assert (file.annotations, file.dropped) == ((), (asset.annotations[0].id,))
+        return
+    moved = _only_mask(file)
+    assert moved.size == (96, 64)
+    rows = mask_rows(moved)
+    if strategy is ResizeStrategy.STRETCH:
+        assert moved == mask_resampled(MASK, height=96, width=64)
+    if strategy is ResizeStrategy.LETTERBOX:
+        # 12.8 times, content 64 by 38 placed 29 rows down: nothing lit in the pad.
+        assert not any(any(row) for row in rows[:29] + rows[29 + 38 :])
+    assert set(b"".join(rows)) <= {0, 1}
+    assert mask_area(moved) > 0
 
 
 def test_hflip_and_rot90_variants_move_the_mask_exactly() -> None:

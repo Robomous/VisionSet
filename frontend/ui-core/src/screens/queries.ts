@@ -70,6 +70,7 @@ import {
   checkListDatasetAssetAnnotations,
   checkListDatasetAssets,
   checkListAugmentationOperations,
+  checkListRecipePresets,
   checkListExportTargets,
   checkListFormats,
   checkListGeometries,
@@ -2481,6 +2482,8 @@ export type SplitAssignment = components["schemas"]["SplitAssignmentOut"];
 export type AugmentOperation = components["schemas"]["AugmentOperationOut"];
 export type AugmentParameter = components["schemas"]["AugmentParameterOut"];
 export type RecipeAssessment = components["schemas"]["RecipeAssessmentOut"];
+export type RecipePreset = components["schemas"]["RecipePresetOut"];
+export type BalanceReport = components["schemas"]["BalanceReportOut"];
 export type StepCompatibility = components["schemas"]["StepCompatibilityOut"];
 type RecipeSpecBody = components["schemas"]["RecipeSpecBody"];
 
@@ -2492,6 +2495,7 @@ export const recipeKeys = {
     ["projects", projectId, "preprocessing-preview", assetId, variant, spec, showcase] as const,
   assignment: (releaseId: string) => ["releases", releaseId, "assignment"] as const,
   operations: () => ["augmentation-operations"] as const,
+  presets: () => ["recipe-presets"] as const,
   assessment: (releaseId: string, target: string, spec: string) => ["releases", releaseId, "recipe-assessment", target, spec] as const,
 };
 
@@ -2618,6 +2622,16 @@ export function useAugmentationOperations(): UseQueryResult<AugmentOperation[], 
     queryKey: recipeKeys.operations(),
     staleTime: Infinity,
     queryFn: async () => unwrap(await client.GET("/augmentation-operations", {}), checkListAugmentationOperations).items,
+  });
+}
+
+/** The ready-made recipes to start a draft from. A property of the build, like the operations: read once. */
+export function useRecipePresets(): UseQueryResult<RecipePreset[], Error> {
+  const client = useApiClient();
+  return useQuery({
+    queryKey: recipeKeys.presets(),
+    staleTime: Infinity,
+    queryFn: async () => unwrap(await client.GET("/recipe-presets", {}), checkListRecipePresets).items,
   });
 }
 

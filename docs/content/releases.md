@@ -711,9 +711,11 @@ zero" true, and keeps exporting twice into one directory agreeing with itself.
 recipe](preprocessing.md): every image is resized as the recipe says, and augmented variants of
 the train-fold images are written beside their sources as `<hash>-aug<k>`. The recipe is a
 value the export snapshots - the report carries the spec it ran with, its hash, the Pillow
-version, the drivers and every variant's plan (see
-[the report](preprocessing.md#naming-counting-and-the-report)) - so editing or deleting the
-stored recipe afterwards changes nothing here. The narrowing
+version, the drivers, every variant's plan and, for a recipe that
+[balances classes](preprocessing.md#balancing-classes), each class's train labels before and
+after (see [the report](preprocessing.md#naming-counting-and-the-report), version 3) - so editing
+or deleting the stored recipe afterwards changes nothing here. Balancing changes how many
+variants a train image gets, never the release, its manifest or which fold an asset is in. The narrowing
 above runs first and the recipe runs over what is left, so a geometry the target drops can never
 make a step refuse; consent is asked before any transform. `check_export(..., recipe=)` refuses
 now what the export would refuse: `AugmentationRequiresSplit` for an augmenting recipe over a
@@ -738,6 +740,12 @@ An unknown release or a damaged manifest still raises. Over REST it is
 `POST /releases/{id}/recipe-assessment`, with the spec as the body and the export's `target` or
 `format`; the CLI's `recipe assess` and MCP's `assess_recipe` answer from the same call. See
 [preprocessing.md](preprocessing.md#which-step-serves-which-label).
+
+The report an augmenting export writes records every variant's plan, so it can be checked later:
+`replay_report(raw, drivers)` in `visionset.kernel.services` reads a report of any version and
+replays it against the installed drivers, which is what `visionset recipe replay` and MCP's
+`replay_export_report` call. See
+[determinism](preprocessing.md#determinism-and-its-scope).
 
 ### Export targets
 
@@ -1905,7 +1913,7 @@ carries the identical body under `detail.compatibility`.
 | `LossyExportNotConsented` | The chosen format cannot carry everything the release holds, and the caller has not passed `allow_lossy`. Raised when the format declares itself lossy **or** when this release's own report is not clean, and it carries that report. Retryable with the flag, which is why a client must branch on the code and never on the 409. |
 | `PreprocessingRecipeNotFound` | The release's project has no recipe under the name the export was given. Resolved through the project the release's dataset hangs off. |
 | `AugmentationRequiresSplit` | The recipe asks for augmented variants and the release was published without a split recipe, so there is no train fold to augment. Raised at pre-flight and again at export. |
-| `PreprocessingStepUnsupportedGeometry` | A recipe step cannot transform a geometry the export would carry - `rot90` or `rotate` over a polyline, a `fill` or `center_crop` resize over a polyline, a rotated box or keypoints, or a resize, flip or turn over a 3D label. A refusal, never a consent: a label that cannot follow its image is not something to consent to. Carries the step, the geometry and the first asset. |
+| `PreprocessingStepUnsupportedGeometry` | A recipe step cannot transform a geometry the export would carry - `rot90` or `rotate` over a polyline, a `fill` or `center_crop` resize over a polyline, a rotated box or keypoints, a resize, flip or turn over a 3D label, `coarse_dropout` over anything but a box, a rotated box or keypoints, `shear` or `random_resized_crop` over a rotated box, or `random_crop` or `random_resized_crop` over a classification tag. A refusal, never a consent: a label that cannot follow its image is not something to consent to. Carries the step, the geometry and the first asset. |
 | `AugmentationIncompatible` | The [compatibility resolver](preprocessing.md#which-step-serves-which-label) refuses a recipe step for a label the export would carry, for a reason other than a missing split, a geometry the step cannot move, a scan or a missing driver - today, the export's target training the label for a task the op does not serve. Carries every refused entry, never just the first. Raised at pre-flight and again at export. |
 | `PreprocessingDriverNotFound` | No installed driver applies a step kind the recipe holds. A fact about the installation rather than the request, 500 over HTTP; the message lists the kinds that are installed. |
 

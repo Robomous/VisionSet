@@ -34,7 +34,7 @@ poll needs a row to poll, a row needs a table, and a table needs a migration.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Final
 
 from pydantic import Field, StrictBool
 
@@ -46,16 +46,21 @@ from visionset.jobs.settings import export_budget
 from visionset.kernel.domain import ExportTarget, RecipeSpec, SplitRecipe
 from visionset.kernel.ports import Exporter, resolve_target
 from visionset.kernel.services import (
+    EXPORT_REPORT_FILENAME,
     PreprocessingRecipeService,
     ProjectService,
     QualityService,
     ReleaseService,
+    replay_report,
 )
 from visionset.mcp._errors import Refusal, refused
 from visionset.mcp._resolve import ProjectRef
 from visionset.mcp._workspace import opened_workspace
 from visionset.preprocessing import registry as preprocessing_registry
 from visionset.wire import shapes
+
+#: Far above any report a budgeted export writes, and a bound on what one call reads.
+_REPORT_MAX_BYTES: Final = 512 * 1024 * 1024
 
 TagRef = Annotated[str, Field(description="The release tag. Compared case-sensitively.")]
 """Module-level for the ``inspect.signature`` reason."""
@@ -352,7 +357,9 @@ def assess_recipe(
     with `reasons`. Then exactly one of: `counts`, the files the export would write
     (base images, augmented variants, each fold's images, labels cut away or
     down), or `refusal`, the `code` and `message` `export_release` with
-    `allow_lossy=true` would refuse the same recipe with. A recipe problem is
+    `allow_lossy=true` would refuse the same recipe with. For a spec with a
+    `balance`, `balance` gives each class's train labels `before` and `after`
+    the planned variants, refused or not. A recipe problem is
     never an error here; whether the export needs `allow_lossy` is `check_export`'s
     answer.
 
@@ -371,6 +378,47 @@ def assess_recipe(
             drivers=preprocessing_registry.drivers(),
         )
     return wire.recipe_assessment(assessment)
+
+
+def replay_export_report(
+    report: Annotated[
+        str,
+        Field(
+            description=(
+                "An absolute path to an export's `visionset-export-report.json`, or to the "
+                "directory `export_release` wrote it into."
+            )
+        ),
+    ],
+) -> shapes.ExportReplay | Refusal:
+    """Check that an export's augmented variants are reproducible here, from its report alone.
+
+    Re-derives every plan the report recorded from the report's own recipe and compares
+    it, then compares the codec and drivers that wrote the export with the installed
+    ones. `outcome` is `match` (every variant draws here as recorded, under the same
+    codec and drivers), `environment_differs` (same draws, but the listed codec or driver
+    differs, so the bytes may), `mismatch` (a plan, the recipe hash or the plan list
+    disagrees; see the lists) or `unrecorded` (a report older than plans, or no recipe).
+    Plans only: to compare bytes, export again and compare the report's `mapping`. A
+    report from a newer VisionSet refuses with `EXPORT_REPORT_VERSION_UNSUPPORTED`, a
+    file that is not a report with `EXPORT_REPORT_UNREADABLE`. Opens no workspace.
+
+    Details: visionset://export
+    """
+    path = Path(report)
+    if not path.is_absolute():
+        return refused(f"report must be an absolute path, not {report!r}")
+    if path.is_dir():
+        path = path / EXPORT_REPORT_FILENAME
+    if not path.is_file():
+        return refused(f"{path} is not a file; give an export report or its directory")
+    try:
+        if path.stat().st_size > _REPORT_MAX_BYTES:
+            return refused(f"{path} is larger than any export report this tool reads")
+        raw = path.read_bytes()
+    except OSError as exc:
+        return refused(f"cannot read {path}: {exc.strerror or type(exc).__name__}")
+    return wire.export_replay(replay_report(raw, preprocessing_registry.drivers()))
 
 
 def export_release(

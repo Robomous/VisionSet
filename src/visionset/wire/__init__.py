@@ -83,6 +83,7 @@ from visionset.kernel.domain import (
     AugmentOperation,
     AugmentParameter,
     BackupSummary,
+    BalanceReport,
     Batch,
     BatchState,
     BboxGeometry,
@@ -100,6 +101,7 @@ from visionset.kernel.domain import (
     DraftLabelClass,
     ExportCompatibility,
     ExportFileMapping,
+    ExportPlan,
     ExportPreprocessing,
     ExportResult,
     ExportTarget,
@@ -120,6 +122,7 @@ from visionset.kernel.domain import (
     ObbGeometry,
     ObservedFrame,
     ObservedLabel,
+    PlanKey,
     PointCloudMetadata,
     PolygonGeometry,
     Polyline3DGeometry,
@@ -128,16 +131,19 @@ from visionset.kernel.domain import (
     PreprocessingHints,
     PreprocessingPreview,
     PreprocessingRecipe,
+    PreviewLoss,
     Project,
     ProjectPreview,
     QualityIssue,
     QualityReport,
     RecipeAssessment,
     RecipeCounts,
+    RecipePreset,
     RecipeSpec,
     RecipeUsage,
     Release,
     ReleaseVerification,
+    ReplayResult,
     ResizeStep,
     RestoreSummary,
     SchemaChange,
@@ -152,6 +158,7 @@ from visionset.kernel.domain import (
     SplitWarning,
     Step,
     StepCompatibility,
+    StepDraw,
     ThumbnailBackfill,
     TrackDetail,
     TrackStatus,
@@ -165,6 +172,7 @@ from visionset.kernel.domain import (
     asset_withheld,
     batch_actions,
     connection_actions,
+    draw_values,
     job_actions,
     loss_kinds,
 )
@@ -1279,6 +1287,43 @@ def recipe_spec(value: RecipeSpec) -> shapes.RecipeSpec:
         "target": value.target,
         "steps": [recipe_step(step) for step in value.steps],
         "variants_per_asset": value.variants_per_asset,
+        "balance": None
+        if value.balance is None
+        else {
+            "policy": value.balance.policy.value,
+            "targets": dict(value.balance.targets),
+            "max_variants": value.balance.max_variants,
+        },
+    }
+
+
+def balance_report(value: BalanceReport) -> shapes.BalanceReport:
+    """What a balance plans over the train fold: its variants and every class's counts."""
+    return {
+        "policy": value.policy.value,
+        "variants": value.variants,
+        "images": value.images,
+        "classes": [
+            {
+                "label_class": one.label_class,
+                "before": one.before,
+                "after": one.after,
+                "target": one.target,
+            }
+            for one in value.classes
+        ],
+    }
+
+
+def recipe_preset(value: RecipePreset) -> shapes.RecipePreset:
+    """A ready-made recipe to start a draft from, and the tasks and label kinds it serves."""
+    return {
+        "name": value.name,
+        "title": value.title,
+        "description": value.description,
+        "tasks": [one.value for one in value.tasks],
+        "kinds": [one.value for one in value.kinds],
+        "spec": recipe_spec(value.spec),
     }
 
 
@@ -1355,6 +1400,7 @@ def recipe_assessment(value: RecipeAssessment) -> shapes.RecipeAssessment:
         "refusal": None
         if value.refusal is None
         else {"code": value.refusal.code, "message": value.refusal.message},
+        "balance": None if value.balance is None else balance_report(value.balance),
     }
 
 
@@ -1417,6 +1463,66 @@ def preprocessing_preview(value: PreprocessingPreview) -> shapes.PreprocessingPr
         "annotations": [transformed_annotation(one) for one in value.annotations],
         "image_base64": base64.b64encode(value.image).decode("ascii"),
         "media_type": value.media_type,
+        "content_hash": value.content_hash,
+        "recipe_hash": value.recipe_hash,
+        "showcase": value.showcase,
+        "draws": [] if value.plan is None else [sampled_draw(one) for one in value.plan.draws],
+        "export_width": value.export_width,
+        "export_height": value.export_height,
+        "downsampled": value.downsampled,
+        "losses": [preview_loss(one) for one in value.losses],
+    }
+
+
+def sampled_draw(value: StepDraw) -> shapes.SampledDraw:
+    """What one augmentation step drew, its values flattened by ``draw_values``."""
+    return {"op": value.op.value, "version": value.version, "values": draw_values(value)}
+
+
+def preview_loss(value: PreviewLoss) -> shapes.PreviewLoss:
+    """A label a step cut away or down on a previewed image."""
+    return {
+        "annotation_id": str(value.annotation_id),
+        "label_class": value.label_class,
+        "step": value.step,
+        "dropped": value.dropped,
+    }
+
+
+def _replayed_plan(value: ExportPlan) -> shapes.ReplayedPlan:
+    return {
+        "content_hash": value.content_hash,
+        "variant": value.variant,
+        "draws": [sampled_draw(one) for one in value.draws],
+    }
+
+
+def _plan_key(value: PlanKey) -> shapes.PlanKey:
+    return {"content_hash": value.content_hash, "variant": value.variant}
+
+
+def export_replay(value: ReplayResult) -> shapes.ExportReplay:
+    """What replaying an export report found. **Surface-defined**: no route reads a report."""
+    return {
+        "outcome": value.outcome.value,
+        "recipe_hash_matches": value.recipe_hash_matches,
+        "plans_checked": value.plans_checked,
+        "mismatches": [
+            {
+                "content_hash": one.content_hash,
+                "variant": one.variant,
+                "recorded": _replayed_plan(one.recorded),
+                "replayed": None if one.replayed is None else _replayed_plan(one.replayed),
+            }
+            for one in value.mismatches
+        ],
+        "missing_plans": [_plan_key(one) for one in value.missing_plans],
+        "unexpected_plans": [_plan_key(one) for one in value.unexpected_plans],
+        "duplicate_plans": [_plan_key(one) for one in value.duplicate_plans],
+        "environment": [
+            {"subject": one.subject, "recorded": one.recorded, "current": one.current}
+            for one in value.environment
+        ],
     }
 
 
@@ -1447,6 +1553,7 @@ def export_preprocessing(value: ExportPreprocessing) -> shapes.ExportPreprocessi
             {
                 "content_hash": one.content_hash,
                 "asset_ids": [str(asset_id) for asset_id in one.asset_ids],
+                "variants": one.variants,
             }
             for one in value.sources
         ],
@@ -1467,6 +1574,7 @@ def export_preprocessing(value: ExportPreprocessing) -> shapes.ExportPreprocessi
             }
             for one in value.steps
         ],
+        "balance": None if value.balance is None else balance_report(value.balance),
     }
 
 

@@ -35,18 +35,22 @@ from visionset.kernel.domain import (
     ManifestAsset,
     PreprocessingPreview,
     PreprocessingRecipe,
+    PreviewLoss,
     Project,
     RecipeSpec,
     RecipeUsage,
     ResizeStep,
     ResizeStrategy,
     SplitAssignment,
+    TransformedFile,
     fit_within,
     geometry_needs_calibration,
     normalize_name,
+    recipe_hash,
     recipe_usage,
     require_calibration,
     require_image,
+    sample_plan,
     transform_manifest,
 )
 from visionset.kernel.errors import (
@@ -221,8 +225,10 @@ class PreprocessingRecipeService:
         pixels scaled together, which is the one step an export does not take.
 
         ``variant`` 0 is the base image; ``1..variants_per_asset`` are the
-        augmented outputs. Asking for a variant the spec does not make is a
-        caller's error and is refused by the surface before it reaches here.
+        augmented outputs, every one of them whatever a balance would give
+        this image in an export, drawn under the balanced spec's own hash.
+        Asking for a variant the spec does not make is a caller's error and is
+        refused by the surface before it reaches here.
         ``showcase`` fixes the variant's draws at each step's declared strength
         — hflip mirrors, rot90 makes one quarter turn, brightness and contrast
         use the full ``amount`` — so the picture shows what a step does rather
@@ -268,9 +274,25 @@ class PreprocessingRecipeService:
             )
         manifest = Manifest(schema_version=1, assets=(manifest_asset,))
         view = transform_manifest(
-            manifest, spec, SplitAssignment(train=(asset.id,)), showcase=showcase
+            manifest,
+            spec,
+            SplitAssignment(train=(asset.id,)),
+            showcase=showcase,
+            counts={asset.id: spec.variants_per_asset},
         )
         file = next(one for one in view.files if one.variant == variant)
+        spec_hash = recipe_hash(spec)
+        plan = (
+            sample_plan(
+                spec,
+                content_hash=asset.content_hash,
+                variant=variant,
+                showcase=showcase,
+                spec_hash=spec_hash,
+            )
+            if variant > 0
+            else None
+        )
         try:
             with self._workspace.blob_store.get(asset.content_hash) as stream:
                 pixels = stream.read()
@@ -305,6 +327,13 @@ class PreprocessingRecipeService:
             annotations=fitted.annotations,
             image=image,
             media_type=_media_type(image),
+            content_hash=asset.content_hash,
+            recipe_hash=spec_hash,
+            showcase=showcase and plan is not None,
+            plan=plan,
+            export_width=file.width,
+            export_height=file.height,
+            losses=_losses(file, {one.id: one.label_class for one in annotations}),
         )
 
     def usage(self, project_id: UUID) -> dict[str, RecipeUsage]:
@@ -402,6 +431,23 @@ def _manifest_annotation(annotation: Annotation) -> ManifestAnnotation:
         provenance=annotation.provenance,
         model_ref=annotation.model_ref,
         confidence=annotation.confidence,
+    )
+
+
+def _losses(file: TransformedFile, classes: Mapping[UUID, str]) -> tuple[PreviewLoss, ...]:
+    """What the shown image lost: the resize's cuts first, then the variant's own."""
+    by_resize = [(one, True) for one in file.dropped] + [(one, False) for one in file.clipped]
+    return tuple(
+        PreviewLoss(annotation_id=one, label_class=classes[one], step="resize", dropped=dropped)
+        for one, dropped in by_resize
+    ) + tuple(
+        PreviewLoss(
+            annotation_id=loss.annotation_id,
+            label_class=classes[loss.annotation_id],
+            step=loss.op.value,
+            dropped=loss.dropped,
+        )
+        for loss in file.augment_losses
     )
 
 

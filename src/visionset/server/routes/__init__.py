@@ -84,6 +84,7 @@ ROUTERS: Final[tuple[APIRouter, ...]] = (
     preprocessing_recipes.router,
     preprocessing_recipes.preview_router,
     preprocessing_recipes.operations_router,
+    preprocessing_recipes.presets_router,
     # Outside the pipeline order too, and for its own reason: a connection is not
     # a stage of the data's life but a piece of this workspace's configuration,
     # which the pipeline reads rather than produces.

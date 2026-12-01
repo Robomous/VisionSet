@@ -142,7 +142,7 @@ words, a schema with nothing askable, and a deployment without the local runtime
 EXPORT: Final = """\
 # Exporting a release
 
-Applies to `check_export`, `assess_recipe` and `export_release`.
+Applies to `check_export`, `assess_recipe`, `export_release` and `replay_export_report`.
 
 ## Target or format
 
@@ -226,6 +226,9 @@ keypoints a target trains for pose. `check_export` with the same
 `recipe` refuses what the export would, and its report is otherwise unchanged by it.
 `list_augmentation_operations` lists every `op` and `version` an `augment` step can
 name, the parameters it takes and the geometries and tasks it serves.
+`list_recipe_presets` lists ready-made specs for common tasks to start from. A spec's
+`balance` plans how many variants each train image gets toward class counts, never
+automatically, and `preprocessing.balance` records each class's labels before and after.
 
 ## Assessing a draft recipe
 
@@ -237,14 +240,27 @@ geometry. When nothing refuses, `counts` says what the export would write:
 `source_files` (the images the format reads), `augmented_files`, the files in each
 fold (null without a split) and the labels a cropping resize cuts away
 (`dropped_labels`) or down (`clipped_labels`), and the variant copies a lossy
-augmentation such as `rotate` cuts away (`augment_dropped_labels`) or down
-(`augment_clipped_labels`), and `estimated_bytes`, an estimate and not a count:
+augmentation such as `rotate` or `coarse_dropout` cuts away or hides past keeping
+(`augment_dropped_labels`) or cuts down or hides in part (`augment_clipped_labels`),
+and `estimated_bytes`, an estimate and not a count:
 the source blobs' sizes summed over the files written, null when one is missing.
 An export over the budget (`VISIONSET_EXPORT_MAX_FILES`, `VISIONSET_EXPORT_MAX_BYTES`)
 comes back as a `refusal` with code `EXPORT_BUDGET_EXCEEDED`, as `export_release` would
 raise it. Consent is not judged: without `allow_lossy`, a lossy
 format, a cropping resize or a lossy augmentation is refused for the loss first,
 and `check_export` says whether it will be.
+
+## Reproducing an export
+
+The report of an export that augmented records, per written variant, the plan it was
+drawn from (`plans`), with the Pillow version and the drivers that ran. Each variant
+`k` of an image is seeded by the recipe, the image's content hash and `k` alone, so
+`replay_export_report` re-derives every plan from the report's own recipe, without a
+workspace, and compares. `match` means re-exporting the same release with the same
+recipe here draws every variant as recorded, under the same codec and drivers;
+`environment_differs` lists the codec or driver that differs, so the bytes may;
+`mismatch` names the plans that disagree; `unrecorded` is a report from before plans
+were recorded, or an export without a recipe.
 """
 
 SCHEMA_CHANGES: Final = """\

@@ -1197,3 +1197,138 @@ def test_a_driver_whose_version_raises_is_recorded_without_one(tmp_path: Path) -
     assert (driver.step_kind, driver.version) == ("resize", None)
     assert driver.name.endswith("._BrokenVersion")
     fixture.close()
+
+
+#: The whole canvas: every hole lands on it and none can hide half of it, so each
+#: variant copy is hidden in part and kept; the centred box may be hidden past keeping.
+WHOLE = BboxGeometry(x=0.0, y=0.0, width=640.0, height=480.0)
+DROPOUT = RecipeSpec(
+    target=None,
+    steps=(AugmentStep(op=AugmentOp.COARSE_DROPOUT, params={"max_size": 0.5}),),
+    variants_per_asset=2,
+)
+
+
+def test_coarse_dropout_counts_the_same_hidden_copies_before_and_after_writing(
+    tmp_path: Path,
+) -> None:
+    fixture = Fixture(tmp_path)
+    fixture.schemas.create_version(fixture.project.id, [SIGN])
+    batch = fixture.batches.create(fixture.project.id, "hidden", fixture.asset_ids)
+    fixture.batches.approve(batch.id)
+    (job,) = fixture.batches.jobs(batch.id)
+    fixture.batches.start(batch.id)
+    fixture.jobs.start(job.id)
+    for asset_id in fixture.asset_ids:
+        fixture.annotations.add(
+            job.id, [_annotation(asset_id, "sign", WHOLE), _annotation(asset_id, "sign", CENTRED)]
+        )
+    fixture.jobs.complete(job.id)
+    fixture.batches.complete(batch.id)
+    fixture.datasets.promote(batch.id)
+    release = fixture.releases.publish(fixture.dataset_id, "v1", split=SPLIT)
+    dest = tmp_path / "out"
+
+    with pytest.raises(LossyExportNotConsented, match="coarse_dropout augmentation") as caught:
+        fixture.releases.require_export_consent(
+            release.id, ImageWriter(), allow_lossy=False, recipe=DROPOUT
+        )
+    checked = fixture.releases.check_export(release.id, ImageWriter(), recipe=DROPOUT)
+    assessed = fixture.releases.assess_recipe(release.id, ImageWriter(), DROPOUT)
+    result = fixture.releases.export(
+        release.id,
+        ImageWriter(),
+        dest,
+        allow_lossy=True,
+        recipe=DROPOUT,
+        drivers=drivers_of(MarkingDriver()),
+    )
+
+    assert caught.value.compatibility == checked == result.compatibility
+    report = _report(dest)
+    hidden = [
+        (one["status"], one["annotations"], one["reason"])
+        for one in report["classes"]
+        if one["augmented_by"] == "coarse_dropout"
+    ]
+    dropped = sum(count for status, count, _ in hidden if status == "dropped")
+    clipped = sum(count for status, count, _ in hidden if status == "degraded")
+    train = len(assign_split(SPLIT, fixture.releases.manifest(release.id).assets).train)
+    assert clipped >= 2 * train
+    assert all("hides" in reason for _, _, reason in hidden)
+    preprocessing = report["preprocessing"]
+    assert assessed.counts is not None
+    assert (
+        preprocessing["augment_dropped_annotations"],
+        preprocessing["augment_clipped_annotations"],
+    ) == (dropped, clipped)
+    assert (assessed.counts.augment_dropped_labels, assessed.counts.augment_clipped_labels) == (
+        dropped,
+        clipped,
+    )
+    fixture.close()
+
+
+#: A move, a zoom and a crop, which between them cut the whole-canvas box on
+#: most variants and leave the centred one alone or cut it away.
+MOVED = RecipeSpec(
+    target=None,
+    steps=(
+        AugmentStep(op=AugmentOp.TRANSLATE, params={"max_translate": 0.4}),
+        AugmentStep(op=AugmentOp.ZOOM, params={"max_zoom": 0.5}),
+        AugmentStep(op=AugmentOp.RANDOM_CROP, params={"min_size": 0.3}),
+    ),
+    variants_per_asset=3,
+)
+
+
+def test_the_affine_ops_count_the_same_cuts_before_writing_after_it_and_on_replay(
+    tmp_path: Path,
+) -> None:
+    fixture = Fixture(tmp_path)
+    fixture.schemas.create_version(fixture.project.id, [SIGN])
+    batch = fixture.batches.create(fixture.project.id, "moved", fixture.asset_ids)
+    fixture.batches.approve(batch.id)
+    (job,) = fixture.batches.jobs(batch.id)
+    fixture.batches.start(batch.id)
+    fixture.jobs.start(job.id)
+    for asset_id in fixture.asset_ids:
+        fixture.annotations.add(
+            job.id, [_annotation(asset_id, "sign", WHOLE), _annotation(asset_id, "sign", CENTRED)]
+        )
+    fixture.jobs.complete(job.id)
+    fixture.batches.complete(batch.id)
+    fixture.datasets.promote(batch.id)
+    release = fixture.releases.publish(fixture.dataset_id, "v1", split=SPLIT)
+    dest = tmp_path / "out"
+    drivers = drivers_of(MarkingDriver())
+
+    with pytest.raises(LossyExportNotConsented, match="translate augmentation"):
+        fixture.releases.require_export_consent(
+            release.id, ImageWriter(), allow_lossy=False, recipe=MOVED
+        )
+    checked = fixture.releases.check_export(release.id, ImageWriter(), recipe=MOVED)
+    assessed = fixture.releases.assess_recipe(release.id, ImageWriter(), MOVED)
+    result = fixture.releases.export(
+        release.id, ImageWriter(), dest, allow_lossy=True, recipe=MOVED, drivers=drivers
+    )
+
+    assert checked == result.compatibility
+    report = read_export_report((dest / EXPORT_REPORT_FILENAME).read_bytes())
+    assert report.preprocessing == result.preprocessing
+    assert report.preprocessing is not None
+    assert assessed.counts is not None
+    assert (
+        report.preprocessing.augment_dropped_annotations,
+        report.preprocessing.augment_clipped_annotations,
+    ) == (assessed.counts.augment_dropped_labels, assessed.counts.augment_clipped_labels)
+    assert assessed.counts.augment_clipped_labels > 0
+    assert {type(draw).__name__ for plan in report.preprocessing.plans for draw in plan.draws} == {
+        "TranslateDraw",
+        "ZoomDraw",
+        "RandomCropDraw",
+    }
+    replayed = replay_export_report(report, export_environment(drivers))
+    assert replayed.outcome is ReplayOutcome.MATCH
+    assert replayed.plans_checked == len(report.preprocessing.plans) > 0
+    fixture.close()
