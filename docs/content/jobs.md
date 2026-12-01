@@ -38,7 +38,7 @@ Underneath it, each asset moves through `ASSET_PROGRESS_TRANSITIONS`:
 
 | From | Can become | Why |
 | --- | --- | --- |
-| `unannotated` | `annotated`, `skipped`, `pre_labeled` | It was labeled, decided against, or a model wrote unjudged labels onto it. |
+| `unannotated` | `annotated`, `skipped`, `pre_labeled` | It was labeled, marked reviewed with nothing to label (a negative sample - see [annotations.md](annotations.md#a-frame-can-be-reviewed-and-hold-nothing)), decided against, or a model wrote unjudged labels onto it. |
 | `pre_labeled` | `annotated`, `unannotated`, `skipped` | A person's edit took it over; its last label was deleted; it was decided against. |
 | `annotated` | `unannotated`, `skipped`, `review_pending` | Its last annotation was deleted; it was decided against after all; it was submitted. |
 | `skipped` | `unannotated` | The decision was reversed while the job is open. |

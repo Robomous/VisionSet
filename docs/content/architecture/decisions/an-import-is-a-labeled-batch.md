@@ -35,7 +35,8 @@ source. An importer without `open` behaves exactly as before.
 ## Fidelity is computed per dataset
 
 Whether an import is lossy depends on the file in hand, not on the format: a COCO file with
-keypoints or RLE masks loses something, one with boxes does not. So the loss report is computed
+crowd regions, multi-part polygons or keypoints rows (whose boxes are not kept) loses something, one
+with boxes, polygons and RLE masks does not. So the loss report is computed
 from the content, and an import that would drop a class, a geometry or a label is refused
 unless the caller passes explicit consent. An `inspect` step returns the same report without
 writing anything. Nothing is dropped silently.

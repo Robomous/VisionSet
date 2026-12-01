@@ -11,7 +11,7 @@ and slice 4, tracks in the release manifest at version 7, are implemented - see
 and [releases](../../releases.md#the-manifests-own-format-version). So is
 [#1170](https://github.com/Robomous/VisionSet/issues/1170), MOTChallenge sequences in and out with
 2D boxes over image-sequence sources - see [import](../../import.md#formats) and
-[releases](../../releases.md#the-motchallenge-format); MOTS waits for raster masks. So is
+[releases](../../releases.md#the-motchallenge-format); MOTS, which tracks masks, is not supported. So is
 [#1171](https://github.com/Robomous/VisionSet/issues/1171), CVAT XML 1.1 in and out as two named
 dialects, CVAT for video's tracks over image-sequence sources with interpolation left unexpanded -
 see [import](../../import.md#formats) and [releases](../../releases.md#the-cvat-xml-formats). So is
