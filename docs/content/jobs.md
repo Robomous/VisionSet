@@ -274,6 +274,16 @@ review, it must move back to `annotated` or forward to `accepted` before the job
 In the browser, the annotation page offers **Submit for review** or **Accept** when the asset
 allows the action.
 
+**A reviewer's "no" is `return_to_annotator`**, the `review_pending → annotated` edge. It keeps
+every label and makes the frame writable again; while the frame waits in `review_pending`, every
+label write is refused with `ASSET_NOT_WRITABLE`. The browser offers it as **Return to annotator**
+in the page's *More actions* menu, on a frame that declares it.
+
+**A pre-label has no reject verb.** `pre_labeled` declares `annotate`, `skip` and `confirm` and
+nothing that discards: rejecting a model's labels means deleting them, and deleting the last one
+returns the frame to `unannotated`. A frame in that state is not a reviewed negative; it still
+blocks the job until a person marks it `annotated` (reviewed, nothing to label) or skips it.
+
 ## Completing a job does not complete its batch
 
 `BatchService.complete` derives that from its jobs when asked. Cascading upward from here would
