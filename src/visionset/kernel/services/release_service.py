@@ -115,6 +115,7 @@ from visionset.kernel.domain import (
     Release,
     ReleasePublished,
     ReleaseVerification,
+    ReplayResult,
     ResizeStep,
     ResizeStrategy,
     SemanticEffect,
@@ -139,7 +140,9 @@ from visionset.kernel.domain import (
     manifest_within,
     normalize_release_tag,
     plugin_manifest,
+    read_export_report,
     recipe_hash,
+    replay_export_report,
     require_calibration,
     require_scan_frame,
     resolve_augmentation,
@@ -2645,6 +2648,22 @@ def export_environment(drivers: Mapping[str, PreprocessingDriver]) -> ExportEnvi
             for kind, driver in sorted(drivers.items())
         ),
     )
+
+
+def replay_report(raw: str | bytes, drivers: Mapping[str, PreprocessingDriver]) -> ReplayResult:
+    """Read an export report of any version and replay it against the installed ``drivers``.
+
+    :func:`~visionset.kernel.domain.read_export_report` and then
+    :func:`~visionset.kernel.domain.replay_export_report` under
+    :func:`export_environment`: every recorded plan re-derived from the report's
+    own spec, and the codec and drivers compared with the ones that wrote it.
+    Plans only, never bytes; see the replay's own description.
+
+    Raises:
+        ExportReportVersionUnsupported: the report is newer than this build reads.
+        ExportReportUnreadable: the bytes are not an export report.
+    """
+    return replay_export_report(read_export_report(raw), export_environment(drivers))
 
 
 def _write_report(

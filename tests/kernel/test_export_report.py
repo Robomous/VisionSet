@@ -25,6 +25,7 @@ from visionset.kernel.domain import (
     ReplayOutcome,
     ResizeStep,
     ResizeStrategy,
+    draw_values,
     read_export_report,
     recipe_hash,
     replay_export_report,
@@ -369,3 +370,45 @@ def test_a_report_written_before_consent_required_derives_it(
     report = read_export_report(json.dumps(document))
 
     assert report.compatibility.consent_required is expected
+
+
+@pytest.mark.parametrize("op", list(AugmentOp), ids=str)
+def test_every_registered_op_replays_from_its_written_report(op: AugmentOp) -> None:
+    spec = RecipeSpec(target=None, steps=(AugmentStep(op=op),), variants_per_asset=2)
+    first, second = (
+        ExportPlan(
+            content_hash=SOURCE,
+            variant=k,
+            draws=sample_plan(spec, content_hash=SOURCE, variant=k).draws,
+        )
+        for k in (1, 2)
+    )
+    report = _report(spec=spec, recipe_hash=recipe_hash(spec), plans=(first, second))
+    swapped = _report(
+        spec=spec,
+        recipe_hash=recipe_hash(spec),
+        plans=(first.model_copy(update={"draws": second.draws}), second),
+    )
+
+    read = read_export_report(_raw(report))
+
+    assert read == report
+    assert replay_export_report(read, HERE).outcome is ReplayOutcome.MATCH
+    tampered = replay_export_report(read_export_report(_raw(swapped)), HERE)
+    assert (tampered.outcome is ReplayOutcome.MISMATCH) is (first.draws != second.draws)
+
+
+def test_a_draws_values_are_scalars_named_by_their_path() -> None:
+    spec = RecipeSpec(
+        target=None,
+        steps=(
+            AugmentStep(op=AugmentOp.RANDOM_CROP),
+            AugmentStep(op=AugmentOp.COARSE_DROPOUT, params={"holes": 2}),
+        ),
+        variants_per_asset=1,
+    )
+    crop, dropout = sample_plan(spec, content_hash=SOURCE, variant=1).draws
+
+    assert set(draw_values(crop)) == {"window.x", "window.y", "window.width", "window.height"}
+    assert {"holes.2.width", "fill"} <= set(draw_values(dropout))
+    assert draw_values(crop)["window.x"] == crop.window.x  # type: ignore[union-attr]

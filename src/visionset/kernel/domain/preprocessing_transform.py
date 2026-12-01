@@ -324,6 +324,22 @@ class TransformedView(BaseModel):
         return sum(not loss.dropped for file in self.files for loss in file.augment_losses)
 
 
+class PreviewLoss(BaseModel):
+    """A label a step cut away (``dropped``) or cut down and kept, on the shown image.
+
+    ``step`` is the step's name: ``resize`` for a cropping resize, which every
+    image of the asset loses alike, or the augmentation's op, which cut this
+    variant alone.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    annotation_id: UUID
+    label_class: str
+    step: str
+    dropped: bool
+
+
 class PreprocessingPreview(BaseModel):
     """One asset through a recipe, rendered for a person to look at.
 
@@ -331,11 +347,18 @@ class PreprocessingPreview(BaseModel):
     for that variant, capped to a preview size — and ``annotations`` are placed
     on them. ``media_type`` says what the bytes are encoded as.
 
-    ``width``/``height`` are the rendered size; ``original_width``/
-    ``original_height`` are the size the asset recorded, null when it recorded
-    none. ``frame_index`` and ``source_name`` say where the sample came from —
-    a frame of a clip, from a named source — and are null for a still or an
-    asset that predates source tracking.
+    ``width``/``height`` are the rendered size and ``export_width``/
+    ``export_height`` the size the export writes, before the cap;
+    ``original_width``/``original_height`` are the size the asset recorded,
+    null when it recorded none. ``frame_index`` and ``source_name`` say where
+    the sample came from — a frame of a clip, from a named source — and are
+    null for a still or an asset that predates source tracking.
+
+    ``content_hash``, ``recipe_hash`` and ``variant`` are the key an export
+    report records the variant's plan under. ``plan`` is what the variant drew,
+    ``None`` for the base image; with ``showcase`` set it is every step at its
+    declared strength, which no export writes. ``losses`` names the labels the
+    steps cut away or down on this image.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -351,6 +374,18 @@ class PreprocessingPreview(BaseModel):
     annotations: tuple[TransformedAnnotation, ...] = ()
     image: bytes
     media_type: str
+    content_hash: str
+    recipe_hash: str
+    showcase: bool = False
+    plan: VariantPlan | None = None
+    export_width: int | None = None
+    export_height: int | None = None
+    losses: tuple[PreviewLoss, ...] = ()
+
+    @property
+    def downsampled(self) -> bool:
+        """Whether the image was shrunk to fit the preview cap, so it is not the export's bytes."""
+        return (self.width, self.height) != (self.export_width, self.export_height)
 
 
 def transform_manifest(

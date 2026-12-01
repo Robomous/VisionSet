@@ -839,6 +839,33 @@ def sample_step(step: AugmentStep, seed: bytes) -> StepDraw:
             assert_never(step.op)
 
 
+DrawValue = bool | int | float | str
+"""One sampled value of a draw, as :func:`draw_values` lists it."""
+
+
+def draw_values(draw: StepDraw) -> dict[str, DrawValue]:
+    """What one draw sampled, as scalars under dotted names, without ``op`` and ``version``.
+
+    A nested value is named by its path: a crop's ``window.x``, the second
+    dropout hole's ``holes.2.width``, counting from 1. Generic over every draw,
+    so an operation registered later is listed without a change here.
+    """
+    values: dict[str, DrawValue] = {}
+
+    def walk(name: str, value: object) -> None:
+        if isinstance(value, dict):
+            for key, inner in value.items():
+                walk(f"{name}.{key}" if name else str(key), inner)
+        elif isinstance(value, list | tuple):
+            for index, inner in enumerate(value, start=1):
+                walk(f"{name}.{index}", inner)
+        elif isinstance(value, bool | int | float | str):
+            values[name] = value
+
+    walk("", draw.model_dump(mode="json", exclude={"op", "version"}))
+    return values
+
+
 def sample_plan(
     spec: RecipeSpec,
     *,

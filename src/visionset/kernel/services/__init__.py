@@ -29,6 +29,7 @@ from visionset.kernel.services.release_service import (
     EXPORT_REPORT_FILENAME,
     ReleaseService,
     export_environment,
+    replay_report,
 )
 from visionset.kernel.services.schema_draft_service import SchemaDraftService
 from visionset.kernel.services.schema_service import SchemaService
@@ -73,5 +74,6 @@ __all__ = [
     "VideoImportService",
     "WorkspaceService",
     "export_environment",
+    "replay_report",
     "resolve_workspace_root",
 ]
