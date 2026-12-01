@@ -1218,6 +1218,47 @@ def test_identical_frames_at_two_ordinals_collapse_into_one_asset(fixture: Fixtu
     assert len(fixture.ingest.assets(fixture.project.id)) == 2
 
 
+def test_a_declared_group_label_lands_on_every_frame_the_commit_creates(
+    fixture: Fixture,
+) -> None:
+    import_id = fixture.start(group_label="  drive-1  ")
+    fixture.imports.append_frames(import_id, [_frame(0), _frame(1), _frame(2)])
+    fixture.imports.commit(import_id)
+
+    assets = fixture.ingest.assets(fixture.project.id)
+    assert len(assets) == 3
+    assert {asset.group_label for asset in assets} == {"drive-1"}
+
+
+def test_a_clip_declares_no_group_unless_it_is_told_one(fixture: Fixture) -> None:
+    import_id = fixture.start()
+    fixture.imports.append_frames(import_id, [_frame(0), _frame(1), _frame(2)])
+    fixture.imports.commit(import_id)
+
+    assert {a.group_label for a in fixture.ingest.assets(fixture.project.id)} == {None}
+
+
+def test_a_frame_the_project_already_holds_keeps_the_group_it_arrived_with(
+    fixture: Fixture,
+) -> None:
+    first = fixture.start(group_label="clip-a")
+    fixture.imports.append_frames(first, [_frame(0, seed=1), _frame(1, seed=2), _frame(2, seed=5)])
+    fixture.imports.commit(first)
+    second = fixture.start(display_name="again.webm", group_label="clip-b")
+    fixture.imports.append_frames(second, [_frame(0, seed=2), _frame(1, seed=3), _frame(2, seed=6)])
+    fixture.imports.commit(second)
+
+    labels = sorted(
+        (asset.group_label or "") for asset in fixture.ingest.assets(fixture.project.id)
+    )
+    assert labels == ["clip-a", "clip-a", "clip-a", "clip-b", "clip-b"]
+
+
+def test_a_blank_group_label_is_refused_before_a_session_opens(fixture: Fixture) -> None:
+    with pytest.raises(InvalidName):
+        fixture.start(group_label="   ")
+
+
 def test_a_thumbnail_is_cached_for_every_frame(fixture: Fixture) -> None:
     import_id = fixture.start()
     fixture.imports.append_frames(import_id, [_frame(0), _frame(1), _frame(2)])

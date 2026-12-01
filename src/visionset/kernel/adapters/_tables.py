@@ -914,6 +914,8 @@ class VideoImportRow(Base):
     #: ISO-8601 with offset, never SQLite ``DATETIME``. See the module docstring.
     started_at: Mapped[str] = mapped_column(String, nullable=False)
     updated_at: Mapped[str] = mapped_column(String, nullable=False)
+    #: The capture group the session declared for the frames it creates; NULL is nobody said.
+    group_label: Mapped[str | None] = mapped_column(String, nullable=True)
 
 
 class VideoImportFrameRow(Base):

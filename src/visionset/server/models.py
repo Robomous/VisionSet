@@ -1419,6 +1419,7 @@ class VideoImportStart(BaseModel):
     scale_percent: int = Field(default=100, ge=1, le=100)
     batch_id: UUID | None = None
     batch_name: WireText | None = None
+    group_label: WireText | None = None
     #: What decoded the frames, recorded as provenance beside the sampling policy
     #: — ``"mediabunny/1.56.1"`` and the like. Frame bytes are not reproducible
     #: across decoders, so the honest record is which one produced them.

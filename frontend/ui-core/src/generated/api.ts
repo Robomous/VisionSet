@@ -3449,7 +3449,12 @@ export interface paths {
          *     commit: the alternative is telling somebody their target was unusable after
          *     they have spent minutes decoding a clip.
          *
-         *     `display_name`, `batch_name`, `materializer` and `metadata.codec` are each
+         *     `group_label` declares the clip one capture group, which a split with
+         *     `group_by="group_label"` keeps in one fold. It is written on each frame the
+         *     commit creates and never rewritten, so a frame the project already holds keeps
+         *     its first label; a blank one is 422 `INVALID_NAME`.
+         *
+         *     `display_name`, `batch_name`, `materializer`, `group_label` and `metadata.codec` are each
          *     at most 255 characters, and a longer one is 422 `VALIDATION_ERROR`.
          *
          *     Every import registers a source of its own, so starting twice over one file
@@ -8842,6 +8847,8 @@ export interface components {
              * @default 1
              */
             extraction_fps: number;
+            /** Group Label */
+            group_label?: string | null;
             /** Materializer */
             materializer?: string | null;
             metadata: components["schemas"]["VideoMetadataBody"];

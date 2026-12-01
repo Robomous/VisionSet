@@ -254,6 +254,7 @@ class VideoImportService:
         batch_id: UUID | None = None,
         batch_name: str | None = None,
         materializer: str | None = None,
+        group_label: str | None = None,
     ) -> VideoImport:
         """Declare a clip and open a session to receive its frames.
 
@@ -295,6 +296,12 @@ class VideoImportService:
         batch has been cut into jobs already, and finding that out after the
         decoding is finding it out after the work.
 
+        ``group_label`` declares the clip one capture group, with the meaning and
+        the first-label-wins rule it has on ``IngestService.ingest``: it is stored
+        on the session, written on every frame asset the commit creates, and a
+        frame whose bytes the project already holds keeps the label it arrived
+        with. Nothing infers one, because a clip's own identity is not stored.
+
         **The session is also what a caller could make unboundedly many of**, so
         three refusals guard the row store rather than the dataset. A *selected
         cut* holding more than ``MAX_IMPORT_FRAMES`` grid points is refused — the
@@ -315,8 +322,8 @@ class VideoImportService:
                 sessions it may.
             VideoImportTooLarge: the selected cut would stage more frames than
                 one session may hold, or frames larger than one may decode.
-            InvalidName: ``display_name``, or a provided ``batch_name``, is
-                blank once stripped.
+            InvalidName: ``display_name``, or a provided ``batch_name`` or
+                ``group_label``, is blank once stripped.
             ValueError: the declared metadata or cut parameters are not usable —
                 a non-positive rate, a scale outside 1-100, or a selection that
                 holds no grid point at all.
@@ -390,6 +397,7 @@ class VideoImportService:
                 f"{provenance.extraction_fps} fps; widen them or raise the rate"
             )
         name = normalize_name(display_name, what="source name")
+        label = None if group_label is None else normalize_name(group_label, what="capture group")
         with self._workspace.unit_of_work() as uow:
             self._require_project(uow, project_id)
             self._make_room(uow, project_id)
@@ -415,6 +423,7 @@ class VideoImportService:
                     source_id=source.id,
                     expected_frame_count=expected,
                     target_batch_id=batch_id,
+                    group_label=label,
                     batch_name=(
                         None
                         if batch_id is not None or batch_name is None
@@ -654,6 +663,7 @@ class VideoImportService:
                     frame_index=frame.ordinal,
                     frame_timestamp=frame.timestamp,
                     thumbnail_hash=frame.thumbnail_hash,
+                    group_label=session.group_label,
                 )
                 for frame in frames
             ]

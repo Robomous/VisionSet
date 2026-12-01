@@ -342,7 +342,9 @@ def _declared_with(field: str, value: str) -> dict[str, Any]:
     return {field: value}
 
 
-@pytest.mark.parametrize("field", ["display_name", "batch_name", "materializer", "codec"])
+@pytest.mark.parametrize(
+    "field", ["display_name", "batch_name", "materializer", "codec", "group_label"]
+)
 def test_a_declared_string_is_bounded_at_the_wire(
     client: TestClient, project: str, field: str
 ) -> None:
@@ -353,6 +355,13 @@ def test_a_declared_string_is_bounded_at_the_wire(
     assert over.status_code == 422, over.text
     assert over.json()["code"] == "VALIDATION_ERROR"
     assert over.json()["detail"]["errors"][0]["type"] == "string_too_long"
+
+
+def test_a_blank_group_label_is_a_422_invalid_name(client: TestClient, project: str) -> None:
+    response = start(client, project, group_label="   ")
+
+    assert response.status_code == 422, response.text
+    assert response.json()["code"] == "INVALID_NAME"
 
 
 def test_naming_a_batch_twice_over_is_a_422(client: TestClient, project: str) -> None:
