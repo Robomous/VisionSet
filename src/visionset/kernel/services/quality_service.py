@@ -425,7 +425,9 @@ _TABLE: Final[dict[str, tuple[QualitySeverity, str, str]]] = {
     QualityCode.UNREVIEWED_WORK: (
         _B,
         "Open batches hold saved work on assets the dataset contains.",
-        "Finish and promote the open batches, or publish with allow_unreviewed to snapshot as is.",
+        "Complete or correct the open batches, or re-label or remove the assets from the dataset; "
+        "allow_unreviewed snapshots the saved work as it stands, but never lifts "
+        "RELEASE_HAS_DELETED_LABELS for a member emptied under open work.",
     ),
     QualityCode.CALIBRATION_MISSING: (
         _B,

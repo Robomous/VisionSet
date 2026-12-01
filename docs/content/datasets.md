@@ -173,7 +173,8 @@ skipping drops no labels. Review the work before completing the batch.
 
 To snapshot the saved work as it stands anyway, consent: `allow_unreviewed: true` on `POST
 /datasets/{id}/releases`, `--allow-unreviewed` on `visionset release publish`, `allow_unreviewed`
-on the MCP `publish_release` tool. It is the responsible person's decision, not an agent's. The
+on the MCP `publish_release` tool, or the *Publish anyway* tick in the browser's publish dialog, which
+sends the same flag once and does not remember it. It is the responsible person's decision, not an agent's. The
 labels frozen are the ones publishing would have frozen without the guard, and **the manifest
 records the consent**: when consent lifted the guard, it carries `unreviewed_consent.asset_ids`,
 every member the refusal would have counted, uncapped and sorted, and is written as manifest

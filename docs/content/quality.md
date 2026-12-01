@@ -8,6 +8,8 @@ else is labeled report-only.
 
 The report never changes data and never fixes anything. It adds no new refusal: publishing refuses
 exactly what it refused before, and the report tells you in advance.
+A `remedy` is advice: the fix is made where the work lives (annotating, completing or promoting
+batches, editing dataset membership, publishing a schema), through the CLI, REST, MCP or the browser.
 
 ```python
 from visionset.kernel.services import QualityService
@@ -64,7 +66,7 @@ place the finding is made, and nothing refuses on it.
 | `DATASET_EMPTY` | blocking | draft | `EMPTY_RELEASE` on publish | the trunk is empty |
 | `SCHEMA_MISSING` | blocking | draft | `SCHEMA_NOT_FOUND` on publish | the project has no schema |
 | `ANNOTATION_SCHEMA_VIOLATION` | blocking | draft | `RELEASE_CONTENT_WOULD_VIOLATE_SCHEMA` on publish | the function publish calls to judge labels against the active schema; evidence is the class names |
-| `UNREVIEWED_WORK` | blocking | draft | `RELEASE_HAS_UNREVIEWED_WORK` on publish, consent `allow_unreviewed` | the function publish calls; same rule, same cap |
+| `UNREVIEWED_WORK` | blocking | draft | `RELEASE_HAS_UNREVIEWED_WORK` on publish, consent `allow_unreviewed` | the function publish calls; same rule, same cap. The remedy is to complete or correct the open batches (or re-label or remove the assets); consent covers this finding only and never lifts `RELEASE_HAS_DELETED_LABELS` for a member emptied under open work. Evidence is asset ids; the open batch ids are in the publish refusal's `detail`, not in the report |
 | `CALIBRATION_MISSING`, `CALIBRATION_RESOLUTION_MISMATCH` | blocking | draft | the same codes on publish | building the frozen asset |
 | `MEDIA_MISSING` | blocking | draft, release | report-only | draft: the blob is absent. Release: `verify`'s `missing` |
 | `MEDIA_CORRUPT` | blocking | release | report-only | `verify`'s `corrupt` |

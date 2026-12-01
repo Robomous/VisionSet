@@ -172,6 +172,9 @@ def test_a_dirty_draft_reports_exactly_the_seeded_defects(tmp_path: Path) -> Non
     assert by_code["UNREVIEWED_WORK"].guard == "RELEASE_HAS_UNREVIEWED_WORK"
     assert by_code["UNREVIEWED_WORK"].consent == "allow_unreviewed"
     assert by_code["UNREVIEWED_WORK"].evidence == (str(assets[0]),)
+    remedy = by_code["UNREVIEWED_WORK"].remedy
+    assert "Complete or correct the open batches" in remedy
+    assert "never lifts RELEASE_HAS_DELETED_LABELS" in remedy
     assert by_code["MEDIA_MISSING"].evidence == (str(unlabeled),)
     assert by_code["MEDIA_MISSING"].guard is None
     assert by_code["UNLABELED_ASSET"].evidence == (str(unlabeled),)
