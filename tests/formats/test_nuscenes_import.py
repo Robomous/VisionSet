@@ -242,6 +242,28 @@ def test_what_the_domain_cannot_hold_is_counted_by_kind(tmp_path: Path) -> None:
     }
 
 
+def test_sweeps_and_other_sensors_are_reported_not_imported(tmp_path: Path) -> None:
+    src = build(
+        tmp_path / "src",
+        [Keyframe("n015-0001", (CAR, PEDESTRIAN)), Keyframe("n015-0002", (CAR,))],
+        sweeps=3,
+    ).write(tmp_path / "src")
+
+    dataset = NuScenesImporter().read(src)
+
+    assert len(dataset.scans) == 2
+    assert [len(scan.labels) for scan in dataset.scans] == [2, 1]
+    reasons = {(loss.kind, loss.subject): (loss.count, loss.reason) for loss in dataset.losses}
+    assert reasons[(ImportLossKind.SCAN, "LIDAR_TOP")] == (
+        6,
+        "a sweep between keyframes has no annotations and is not imported",
+    )
+    assert reasons[(ImportLossKind.IMAGE, "CAM_FRONT")] == (
+        2,
+        "camera data is not imported; only LIDAR_TOP keyframes are",
+    )
+
+
 def test_each_keyframe_carries_its_scene_name_as_its_group(tmp_path: Path) -> None:
     src = build(
         tmp_path / "src",
