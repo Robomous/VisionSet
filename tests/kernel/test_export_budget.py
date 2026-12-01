@@ -36,6 +36,7 @@ from visionset.kernel.domain import (
 )
 from visionset.kernel.error_codes import error_code
 from visionset.kernel.services import ReleaseService
+from visionset.kernel.services.assessment_cache import AssessmentCache
 from visionset.kernel.services.release_service import _assessed, _Budgeted
 
 #: Each fixture asset's blob is its seed text, "ws-0" to "ws-4".
@@ -227,7 +228,14 @@ def test_refusing_a_very_large_export_stays_cheap_and_names_the_numbers() -> Non
     started = time.perf_counter()
     try:
         assessment = _assessed(
-            release, manifest, ImageWriter(), EIGHT_VARIANTS, None, _drivers(), budgeted
+            release,
+            manifest,
+            ImageWriter(),
+            EIGHT_VARIANTS,
+            None,
+            _drivers(),
+            budgeted,
+            AssessmentCache(),
         )
         elapsed = time.perf_counter() - started
         _, peak = tracemalloc.get_traced_memory()
