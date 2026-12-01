@@ -63,7 +63,7 @@ def list_augmentation_operations() -> shapes.Page[shapes.AugmentOperation]:
 
 
 def list_recipe_presets() -> shapes.Page[shapes.RecipePreset]:
-    """List the ready-made recipes a draft can start from, and the tasks and label kinds each serves.
+    """List ready-made recipes to start a draft from, and the tasks and label kinds each serves.
 
     Each `spec` is an ordinary recipe built from `list_augmentation_operations`:
     pass it to `create_preprocessing_recipe`, edited or not. No preset balances
