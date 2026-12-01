@@ -1139,6 +1139,24 @@ describe("a pre_labeled frame opens editable, not viewed", () => {
     expect(screen.getByTestId("object-delete-0")).toHaveProperty("disabled", false);
   });
 
+  it("skipping a model's unjudged guess settles the frame skipped and never confirms it", async () => {
+    progress = "pre_labeled";
+    annotated = true;
+    modelBox = true;
+    assetCount = 2;
+    await open();
+
+    await userEvent.click(screen.getByTestId("skip"));
+
+    await waitFor(() =>
+      expect(sent.some((request) => request.path.endsWith("/progress"))).toBe(true),
+    );
+    const moves = sent.filter((request) => request.path.endsWith("/progress"));
+    expect(moves).toHaveLength(1);
+    expect(moves[0].body).toContain("skipped");
+    expect(moves[0].body).not.toContain("annotated");
+  });
+
   it("still offers the classes region a settled frame withholds", async () => {
     progress = "pre_labeled";
     annotated = true;
