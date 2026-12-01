@@ -1312,7 +1312,7 @@ describe("what the recipe makes for the release it was opened from", () => {
     // The server's answer, as a function of what it was sent: two train, one val, one test, and the variants it was asked for.
     handlers.push((request) => {
       if (request.method !== "POST" || !pathOf(request).endsWith("/recipe-assessment")) return undefined;
-      return { status: 200, body: { release_id: RELEASE, target: "yolo11", format: "ultralytics", resolution: [], refusal: null, counts: { source_files: 4, augmented_files: 6, train_images: 8, val_images: 1, test_images: 1, dropped_labels: 0, clipped_labels: 0, augment_dropped_labels: 0, augment_clipped_labels: 0 } } };
+      return { status: 200, body: { release_id: RELEASE, target: "yolo11", format: "ultralytics", resolution: [], refusal: null, counts: { source_files: 4, augmented_files: 6, train_images: 8, val_images: 1, test_images: 1, dropped_labels: 0, clipped_labels: 0, augment_dropped_labels: 0, augment_clipped_labels: 0, estimated_bytes: null } } };
     });
     const dialog = await openFromSplitRelease();
     // No model, here or in the export: nothing to count against, and nothing asked.
@@ -1392,7 +1392,7 @@ describe("what the recipe makes for the release it was opened from", () => {
   it("says an unsplit release's count without folds, and asks for no folds", async () => {
     on("POST", /\/recipe-assessment$/, {
       status: 200,
-      body: { release_id: RELEASE, target: "yolo11", format: "ultralytics", resolution: [], refusal: null, counts: { source_files: 4, augmented_files: 0, train_images: null, val_images: null, test_images: null, dropped_labels: 1, clipped_labels: 0, augment_dropped_labels: 0, augment_clipped_labels: 0 } },
+      body: { release_id: RELEASE, target: "yolo11", format: "ultralytics", resolution: [], refusal: null, counts: { source_files: 4, augmented_files: 0, train_images: null, val_images: null, test_images: null, dropped_labels: 1, clipped_labels: 0, augment_dropped_labels: 0, augment_clipped_labels: 0, estimated_bytes: null } },
     });
     baseline();
     const exported = await openExport();
@@ -1448,7 +1448,7 @@ describe("the augment rows read the catalog", () => {
           target: new URL(request.url).searchParams.get("target"),
           format: "ultralytics",
           resolution,
-          counts: refused ? null : { source_files: 4, augmented_files: 0, train_images: null, val_images: null, test_images: null, dropped_labels: 0, clipped_labels: 0, augment_dropped_labels: 0, augment_clipped_labels: 0 },
+          counts: refused ? null : { source_files: 4, augmented_files: 0, train_images: null, val_images: null, test_images: null, dropped_labels: 0, clipped_labels: 0, augment_dropped_labels: 0, augment_clipped_labels: 0, estimated_bytes: null },
           refusal: refused ? { code: "AUGMENTATION_INCOMPATIBLE", message: ROT90_REFUSED } : null,
         },
       };

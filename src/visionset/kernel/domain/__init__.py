@@ -110,6 +110,12 @@ from visionset.kernel.domain.events import (
     IngestCompleted,
     ReleasePublished,
 )
+from visionset.kernel.domain.export_budget import (
+    DEFAULT_EXPORT_BUDGET,
+    DEFAULT_EXPORT_MAX_BYTES,
+    DEFAULT_EXPORT_MAX_FILES,
+    ExportBudget,
+)
 from visionset.kernel.domain.export_job import (
     EXPORT_ALLOW_LOSSY_KEY,
     EXPORT_FORMAT_KEY,
@@ -762,6 +768,9 @@ __all__ = [
     "PointCloudField",
     "PointCloudFormat",
     "PointCloudMetadata",
+    "DEFAULT_EXPORT_BUDGET",
+    "DEFAULT_EXPORT_MAX_BYTES",
+    "DEFAULT_EXPORT_MAX_FILES",
     "DEFAULT_POINT_BUDGET",
     "MAX_POINT_BUDGET",
     "MIN_POINT_BUDGET",
@@ -829,6 +838,7 @@ __all__ = [
     "Precision",
     "ClassCompatibility",
     "ClassExportStatus",
+    "ExportBudget",
     "ExportCompatibility",
     "ExportFileMapping",
     "ExportPreprocessing",

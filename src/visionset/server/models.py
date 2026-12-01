@@ -3977,6 +3977,8 @@ class RecipeCountsOut(BaseModel):
     train image's variants included, and are null for a release published
     without a split. `augment_dropped_labels` and `augment_clipped_labels`
     count the variant copies a lossy augmentation cuts away or down.
+    `estimated_bytes` is an estimate, not a count: the recorded sizes of the
+    source blobs summed over the files written, null when one is missing.
     """
 
     source_files: int
@@ -3988,6 +3990,7 @@ class RecipeCountsOut(BaseModel):
     clipped_labels: int
     augment_dropped_labels: int
     augment_clipped_labels: int
+    estimated_bytes: int | None
 
     @classmethod
     def of(cls, counts: RecipeCounts) -> Self:
@@ -4001,6 +4004,7 @@ class RecipeCountsOut(BaseModel):
             clipped_labels=counts.clipped_labels,
             augment_dropped_labels=counts.augment_dropped_labels,
             augment_clipped_labels=counts.augment_clipped_labels,
+            estimated_bytes=counts.estimated_bytes,
         )
 
 

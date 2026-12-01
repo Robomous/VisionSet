@@ -80,6 +80,8 @@ from visionset.kernel import (
     EmptyRelease,
     EntityAlreadyExists,
     EntityNotFound,
+    ExportBudgetExceeded,
+    ExportBudgetInvalid,
     ExportDestinationNotEmpty,
     ExportDestinationRefused,
     ExportFormatNotFound,
@@ -407,6 +409,11 @@ _HTTP: Final[dict[type[VisionSetError], _Http]] = {
     # the point: it names the asset, and the remedy is `GET /releases/{id}/verify`
     # followed by restoring the blob.
     ExportSourceUnreadable: _Http(409),
+    # Before anything is written; the numbers and the remedy are in the message.
+    ExportBudgetExceeded: _Http(409),
+    # A mis-set environment variable: the server refuses to start on it, and the
+    # CLI and MCP name it. No route reads it per request.
+    ExportBudgetInvalid: _Http(500),
     # No route reads a report today; a caller-supplied document is the request.
     ExportReportUnreadable: _Http(422),
     ExportReportVersionUnsupported: _Http(422),

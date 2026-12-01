@@ -81,6 +81,13 @@ class FilesystemBlobStore:
     def exists(self, content_hash: str) -> bool:
         return self._path_for(content_hash).is_file()
 
+    def size(self, content_hash: str) -> int:
+        path = self._path_for(content_hash)
+        try:
+            return path.stat().st_size
+        except FileNotFoundError:
+            raise FileNotFoundError(f"no blob with hash {content_hash!r}") from None
+
     def sweep_stale_temporaries(self, older_than_s: float, *, now: float | None = None) -> int:
         return sweep_stale_temporaries(self._root, older_than_s, now=now)
 

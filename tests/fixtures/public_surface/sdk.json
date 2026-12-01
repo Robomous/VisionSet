@@ -108,6 +108,12 @@
     "EntityNotFound": [
       "VisionSetError"
     ],
+    "ExportBudgetExceeded": [
+      "VisionSetError"
+    ],
+    "ExportBudgetInvalid": [
+      "VisionSetError"
+    ],
     "ExportDestinationNotEmpty": [
       "VisionSetError"
     ],
@@ -478,6 +484,8 @@
     "EmptyRelease": "EMPTY_RELEASE",
     "EntityAlreadyExists": "ENTITY_ALREADY_EXISTS",
     "EntityNotFound": "ENTITY_NOT_FOUND",
+    "ExportBudgetExceeded": "EXPORT_BUDGET_EXCEEDED",
+    "ExportBudgetInvalid": "EXPORT_BUDGET_INVALID",
     "ExportDestinationNotEmpty": "EXPORT_DESTINATION_NOT_EMPTY",
     "ExportDestinationRefused": "EXPORT_DESTINATION_REFUSED",
     "ExportFormatNotFound": "EXPORT_FORMAT_NOT_FOUND",
@@ -912,7 +920,7 @@
         "object"
       ],
       "constructor": {
-        "parameters": [{"annotation": "WorkspaceService", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "workspace"}],
+        "parameters": [{"annotation": "WorkspaceService", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "workspace"}, {"annotation": "ExportBudget", "default": "ExportBudget(max_files=100000, max_bytes=68719476736)", "kind": "POSITIONAL_OR_KEYWORD", "name": "export_budget"}],
         "returns": "None"
       },
       "members": {

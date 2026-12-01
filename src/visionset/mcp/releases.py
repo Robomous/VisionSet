@@ -42,6 +42,7 @@ from visionset import wire
 from visionset.formats import registry
 from visionset.jobs import export as export_job
 from visionset.jobs.inline import Surface, tracked_run
+from visionset.jobs.settings import export_budget
 from visionset.kernel.domain import ExportTarget, RecipeSpec, SplitRecipe
 from visionset.kernel.ports import Exporter, resolve_target
 from visionset.kernel.services import (
@@ -264,7 +265,7 @@ def check_export(
             if recipe is None
             else PreprocessingRecipeService(workspace).for_release(release.id, recipe).spec
         )
-        report = ReleaseService(workspace).check_export(
+        report = ReleaseService(workspace, export_budget()).check_export(
             release.id,
             plugin,
             target=addressed,
@@ -360,7 +361,7 @@ def assess_recipe(
     with opened_workspace() as workspace:
         release = ReleaseService(workspace).resolve(project, tag)
         plugin, addressed = _addressed(target, format)
-        assessment = ReleaseService(workspace).assess_recipe(
+        assessment = ReleaseService(workspace, export_budget()).assess_recipe(
             release.id,
             plugin,
             spec,
@@ -413,7 +414,9 @@ def export_release(
     call `check_export` for the numbers. `recipe` applies a pre-processing recipe
     (`list_preprocessing_recipes`) and writes augmented variants for the train fold;
     an export that writes scans (`kitti`) refuses any recipe with
-    `EXPORT_SOURCE_UNREADABLE`. A report is written to `dest` as `visionset-export-report.json`.
+    `EXPORT_SOURCE_UNREADABLE`, and one that would write more files or an estimated size
+    than the export budget allows refuses with `EXPORT_BUDGET_EXCEEDED`. A report is written
+    to `dest` as `visionset-export-report.json`.
 
     Details: visionset://export
     """
@@ -436,7 +439,7 @@ def export_release(
             recipe=None if spec is None else (recipe, spec),
         )
         with tracked_run(Surface.MCP, export_job.JOB_TYPE, payload) as run:
-            result = ReleaseService(workspace).export(
+            result = ReleaseService(workspace, export_budget()).export(
                 release.id,
                 plugin,
                 Path(dest),

@@ -3570,7 +3570,8 @@ export interface paths {
          *     identical call plus `allow_lossy=true`. An unknown release is 404
          *     `RELEASE_NOT_FOUND`. None of these creates a job, so a caller holding a
          *     job id holds one that will run. A target two installed formats both
-         *     declare is 500 `EXPORT_TARGET_CONFLICT`, and a release whose manifest blob
+         *     declare is 500 `EXPORT_TARGET_CONFLICT`, a mis-set export budget variable is
+         *     500 `EXPORT_BUDGET_INVALID`, and a release whose manifest blob
          *     is gone is 500 `WORKSPACE_CORRUPT`.
          *
          *     **`recipe` applies a pre-processing recipe of the release's project**, by
@@ -3583,7 +3584,8 @@ export interface paths {
          *     `AUGMENTATION_INCOMPATIBLE` for a step the target's task or the registry
          *     cannot vouch for over a label the export would carry, 409
          *     `EXPORT_SOURCE_UNREADABLE` for a step needing a source size the manifest
-         *     never recorded or for any recipe on an export that writes scans, 404
+         *     never recorded or for any recipe on an export that writes scans, 409
+         *     `EXPORT_BUDGET_EXCEEDED` for a recipe export over the export budget, 404
          *     `PREPROCESSING_RECIPE_NOT_FOUND` for a name the project does not have, and
          *     500 `PREPROCESSING_DRIVER_NOT_FOUND` for a step kind no installed driver
          *     applies. The
@@ -3626,7 +3628,8 @@ export interface paths {
          *     would carry is 409 `AUGMENTATION_INCOMPATIBLE` with every offending step,
          *     class and geometry in `detail.offenders`, and a step needing a source size
          *     the manifest never recorded, or any recipe on an export that writes scans,
-         *     is 409 `EXPORT_SOURCE_UNREADABLE`. An unknown recipe is 404
+         *     is 409 `EXPORT_SOURCE_UNREADABLE`, and a recipe export over the export budget
+         *     (files or estimated size) is 409 `EXPORT_BUDGET_EXCEEDED`. An unknown recipe is 404
          *     `PREPROCESSING_RECIPE_NOT_FOUND`, and a step kind no installed driver
          *     applies is 500 `PREPROCESSING_DRIVER_NOT_FOUND`. A `fill` or `center_crop` resize is the
          *     one step that loses labels, and the report counts it: a label it cuts away
@@ -3639,7 +3642,8 @@ export interface paths {
          *     `target` on the report says which question it answers. An unknown target is
          *     404 `EXPORT_TARGET_NOT_FOUND`, an unknown format 404 `EXPORT_FORMAT_NOT_FOUND`,
          *     an unknown release 404 `RELEASE_NOT_FOUND`. A target two installed formats
-         *     both declare is 500 `EXPORT_TARGET_CONFLICT`, and a release whose manifest
+         *     both declare is 500 `EXPORT_TARGET_CONFLICT`, a mis-set export budget variable
+         *     is 500 `EXPORT_BUDGET_INVALID`, and a release whose manifest
          *     blob is gone is 500 `WORKSPACE_CORRUPT`; neither is something the request
          *     can fix.
          *
@@ -3739,6 +3743,11 @@ export interface paths {
          *     afterwards, so a format that leaves an image out is counted without it,
          *     and a layout the format refuses is reported as the export job would fail.
          *
+         *     `estimated_bytes` in the counts is an estimate and not a count: the
+         *     recorded sizes of the source blobs summed over the files written, null
+         *     when one is missing. An export of more files, or an estimated size, than
+         *     the export budget allows is a refusal with code `EXPORT_BUDGET_EXCEEDED`.
+         *
          *     A recipe problem is never an error status here. `refusal` is set exactly
          *     when an export of the same spec, with `allow_lossy=true`, would refuse it,
          *     and carries that refusal's code and message. Consent is not judged: an
@@ -3751,7 +3760,8 @@ export interface paths {
          *     An unknown release is 404 `RELEASE_NOT_FOUND`, an unknown target 404
          *     `EXPORT_TARGET_NOT_FOUND` and an unknown format 404
          *     `EXPORT_FORMAT_NOT_FOUND`. A target two installed formats both declare is
-         *     500 `EXPORT_TARGET_CONFLICT`, and a release whose manifest blob is gone
+         *     500 `EXPORT_TARGET_CONFLICT`, a mis-set export budget variable is 500
+         *     `EXPORT_BUDGET_INVALID`, and a release whose manifest blob is gone
          *     is 500 `WORKSPACE_CORRUPT`.
          *
          *     A POST because a draft is a body and not a stored name; it writes nothing
@@ -7713,6 +7723,8 @@ export interface components {
          *     train image's variants included, and are null for a release published
          *     without a split. `augment_dropped_labels` and `augment_clipped_labels`
          *     count the variant copies a lossy augmentation cuts away or down.
+         *     `estimated_bytes` is an estimate, not a count: the recorded sizes of the
+         *     source blobs summed over the files written, null when one is missing.
          */
         RecipeCountsOut: {
             /** Augment Clipped Labels */
@@ -7725,6 +7737,8 @@ export interface components {
             clipped_labels: number;
             /** Dropped Labels */
             dropped_labels: number;
+            /** Estimated Bytes */
+            estimated_bytes: number | null;
             /** Source Files */
             source_files: number;
             /** Test Images */

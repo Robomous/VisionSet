@@ -1120,6 +1120,53 @@ class ExportDestinationRefused(VisionSetError):
     """
 
 
+class ExportBudgetExceeded(VisionSetError):
+    """An export that runs a recipe would write more than its budget allows.
+
+    Raised before anything is written. The remedy is fewer ``variants_per_asset``
+    or a larger budget (``VISIONSET_EXPORT_MAX_FILES`` and
+    ``VISIONSET_EXPORT_MAX_BYTES`` for a server). ``files`` is the number of
+    files handed to the format, which a format that leaves an image out writes
+    fewer of, so an upper bound. ``estimated_bytes`` is an estimate over the
+    same files, and ``None`` when a source's size is unknown.
+    """
+
+    files: int
+    """How many files the export would hand its format."""
+
+    max_files: int
+    """The file limit it was held to."""
+
+    estimated_bytes: int | None
+    """The estimated size, or ``None`` when it could not be estimated."""
+
+    max_bytes: int
+    """The size limit it was held to."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        files: int = 0,
+        max_files: int = 0,
+        estimated_bytes: int | None = None,
+        max_bytes: int = 0,
+    ) -> None:
+        super().__init__(message)
+        self.files = files
+        self.max_files = max_files
+        self.estimated_bytes = estimated_bytes
+        self.max_bytes = max_bytes
+
+
+class ExportBudgetInvalid(VisionSetError):
+    """``VISIONSET_EXPORT_MAX_FILES`` or ``VISIONSET_EXPORT_MAX_BYTES`` is not a positive integer.
+
+    A deployment fault, not a request's: the message names the variable. An
+    empty value counts as unset.
+    """
+
+
 class ExportDestinationNotEmpty(VisionSetError):
     """The export directory already holds files, and the caller has not said that is fine.
 

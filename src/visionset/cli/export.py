@@ -59,6 +59,7 @@ from visionset.cli._workspace import WorkspaceOption, opened_workspace
 from visionset.formats import registry
 from visionset.jobs import export as export_job
 from visionset.jobs.inline import Surface, tracked_run
+from visionset.jobs.settings import export_budget
 from visionset.kernel.domain import ExportCompatibility, ExportTarget
 from visionset.kernel.ports import Exporter, resolve_target
 from visionset.kernel.services import (
@@ -178,7 +179,7 @@ def export(
             else PreprocessingRecipeService(service).for_release(found.id, recipe).spec
         )
         if check:
-            report = ReleaseService(service).check_export(
+            report = ReleaseService(service, export_budget()).check_export(
                 found.id,
                 plugin,
                 target=addressed,
@@ -204,7 +205,7 @@ def export(
             recipe=None if spec is None else (recipe, spec),
         )
         with tracked_run(Surface.CLI, export_job.JOB_TYPE, payload) as run:
-            result = ReleaseService(service).export(
+            result = ReleaseService(service, export_budget()).export(
                 found.id,
                 plugin,
                 out.expanduser().absolute(),

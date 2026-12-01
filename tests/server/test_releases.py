@@ -1032,6 +1032,7 @@ def test_a_draft_recipe_is_assessed_with_its_counts_and_creates_no_job(
         "clipped_labels": 0,
         "augment_dropped_labels": 0,
         "augment_clipped_labels": 0,
+        "estimated_bytes": 0,
     }
     assert {entry["step"] for entry in body["resolution"]} == {"resize"}
     assert {entry["verdict"] for entry in body["resolution"]} == {"supported"}
@@ -1100,3 +1101,75 @@ def test_the_assessment_judges_drivers_by_what_is_installed(
 
     assert response.status_code == 200, response.text
     assert response.json()["refusal"]["code"] == "PREPROCESSING_DRIVER_NOT_FOUND"
+
+
+def _budget(monkeypatch: pytest.MonkeyPatch, *, route: int, worker: int) -> None:
+    from visionset.kernel.domain import ExportBudget
+
+    monkeypatch.setattr(
+        "visionset.server.routes.releases.export_budget", lambda: ExportBudget(max_files=route)
+    )
+    monkeypatch.setattr(
+        "visionset.jobs.export.export_budget", lambda: ExportBudget(max_files=worker)
+    )
+
+
+def test_a_recipe_export_over_the_budget_is_refused_by_every_route_before_a_job_exists(
+    tmp_path: Path, client: TestClient, release: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with_exporters(client.app, WritingExporter())
+    _recipe(tmp_path, client, release, "lb", LETTERBOX)
+    _budget(monkeypatch, route=2, worker=2)
+    params = {"format": "writing", "recipe": "lb"}
+    before = client.get("/background-jobs").json()["total"]
+
+    checked = client.get(f"/releases/{release}/export-compatibility", params=params)
+    launched = client.post(f"/releases/{release}/export", params=params)
+    assessed = _assessed(client, release, LETTERBOX, format="writing")
+
+    for refused in (checked, launched):
+        assert refused.status_code == 409, refused.text
+        assert refused.json()["code"] == "EXPORT_BUDGET_EXCEEDED"
+        assert "variants_per_asset" in refused.json()["message"]
+    assert assessed.status_code == 200, assessed.text
+    assert assessed.json()["counts"] is None
+    assert assessed.json()["refusal"] == {
+        "code": "EXPORT_BUDGET_EXCEEDED",
+        "message": checked.json()["message"],
+    }
+    assert client.get("/background-jobs").json()["total"] == before
+    assert not (tmp_path / "ws" / "exports").exists()
+
+
+def test_a_recipe_export_under_the_budget_reports_bytes_for_the_files_the_format_reads(
+    client: TestClient, release: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with_exporters(client.app, WritingExporter())
+    _budget(monkeypatch, route=3, worker=3)
+
+    assessed = _assessed(client, release, LETTERBOX, format="writing")
+
+    assert assessed.status_code == 200, assessed.text
+    assert assessed.json()["counts"]["estimated_bytes"] == 0
+
+
+def test_a_budget_the_worker_refuses_fails_the_job_with_the_code_and_writes_nothing(
+    tmp_path: Path,
+    client: TestClient,
+    release: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with_exporters(client.app, WritingExporter())
+    _recipe(tmp_path, client, release, "lb", LETTERBOX)
+    _budget(monkeypatch, route=3, worker=2)
+
+    launched = client.post(
+        f"/releases/{release}/export", params={"format": "writing", "recipe": "lb"}
+    )
+
+    assert launched.status_code == 202, launched.text
+    settled = client.get(f"/background-jobs/{launched.json()['id']}").json()
+    assert settled["state"] == "failed"
+    assert settled["error_code"] == "EXPORT_BUDGET_EXCEEDED"
+    exports = tmp_path / "ws" / "exports"
+    assert not exports.exists() or not any(exports.rglob("*"))

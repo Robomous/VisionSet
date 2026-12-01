@@ -1339,6 +1339,7 @@ def recipe_counts(value: RecipeCounts) -> shapes.RecipeCounts:
         "clipped_labels": value.clipped_labels,
         "augment_dropped_labels": value.augment_dropped_labels,
         "augment_clipped_labels": value.augment_clipped_labels,
+        "estimated_bytes": value.estimated_bytes,
     }
 
 

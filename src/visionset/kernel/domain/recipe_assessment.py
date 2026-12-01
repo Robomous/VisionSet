@@ -29,6 +29,13 @@ class RecipeCounts(BaseModel):
     away or cuts down. ``augment_dropped_labels`` and ``augment_clipped_labels``
     count the variant copies a lossy augmentation cuts away or cuts down, over
     every augmented variant.
+
+    ``estimated_bytes`` is an **estimate**, unlike every count above it: the
+    sum, over the files the export writes, of the recorded byte size of the
+    blob each was made from, a variant counting its source's. The release
+    manifest records no sizes, so they come from the workspace's blob store.
+    It is ``None`` when any of those blobs is missing. The files written may
+    be larger or smaller, because a resize or an augmentation re-encodes.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -42,6 +49,7 @@ class RecipeCounts(BaseModel):
     clipped_labels: int = Field(default=0, ge=0)
     augment_dropped_labels: int = Field(default=0, ge=0)
     augment_clipped_labels: int = Field(default=0, ge=0)
+    estimated_bytes: int | None = Field(default=None, ge=0)
 
 
 class RecipeRefusal(BaseModel):
