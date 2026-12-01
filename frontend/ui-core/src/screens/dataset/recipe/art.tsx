@@ -119,6 +119,19 @@ function result(op: AugmentOp): string {
   return "scale(1)";
 }
 
+const FILTERS: Partial<Record<AugmentOp, string>> = {
+  hue_saturation: "hue-rotate(120deg) saturate(1.8)",
+  gamma: "brightness(1.35) contrast(0.85)",
+  grayscale: "grayscale(1)",
+  channel_shift: "sepia(0.8) hue-rotate(-30deg)",
+  autocontrast: "contrast(1.5)",
+  gaussian_blur: "blur(1.5px)",
+  motion_blur: "blur(1px)",
+  noise: "contrast(1.2) saturate(0.7)",
+  jpeg: "contrast(0.9) saturate(0.8)",
+  downscale: "blur(0.8px)",
+};
+
 /**
  * The original, an arrow, and what the augmentation makes of it, drawn to the
  * edges of a 120 × 48 box so a card holds no empty margin around it. Each
@@ -156,9 +169,16 @@ export function OpArt({ op, amount = 0.2, className }: { readonly op: AugmentOp;
       ) : (
         <>
           <g transform="translate(93 24) scale(0.5)">
-            <g style={{ transform: result(op) }}>
+            <g style={{ transform: result(op), filter: FILTERS[op] }}>
               <Photo clip={`${id}r`} />
             </g>
+            {op === "coarse_dropout" && (
+              <g className="fill-foreground/70">
+                <rect x={-30} y={-24} width={20} height={14} rx={1} />
+                <rect x={8} y={6} width={24} height={16} rx={1} />
+              </g>
+            )}
+            {op === "shadow" && <path d={`M${-PW / 2} ${PH / 2}V-4L10 ${-PH / 2}H${PW / 2}V${PH / 2}Z`} className="fill-foreground/35" clipPath={`url(#${id}r)`} />}
           </g>
           {op === "hflip" && <path d="M93 5v38" className="stroke-foreground/35" strokeWidth={1} strokeDasharray="2 2" />}
           {op === "vflip" && <path d="M74 24h38" className="stroke-foreground/35" strokeWidth={1} strokeDasharray="2 2" />}

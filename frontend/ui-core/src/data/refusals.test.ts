@@ -84,6 +84,11 @@ describe("describeTargetDrops — a lossy augmentation", () => {
     expect(sentence).toBe("The recipe's rotate would leave 4 boxes cut away and 2 polygons cut down in its variants.");
   });
 
+  it("says hidden, not cut, for the labels a dropout's rectangles cover", () => {
+    const sentence = describeTargetDrops(yolo, [row("dropped", 4, "coarse_dropout"), row("degraded", 2, "coarse_dropout")]);
+    expect(sentence).toBe("The recipe's coarse_dropout would leave 4 boxes hidden past keeping and 2 boxes partly hidden in its variants.");
+  });
+
   it("keeps the target's losses, the crop's and the augmentation's apart", () => {
     const cropped = { ...row("dropped", 5, null), cropped_by: "fill" } as ClassCompatibility;
     const sentence = describeTargetDrops(yolo, [row("dropped", 3, null, "polyline"), cropped, row("dropped", 1, "rotate")]);

@@ -1648,6 +1648,28 @@ describe("the augment rows read the catalog", () => {
     expect(rotate?.kind === "augment" ? rotate.params?.max_degrees : undefined).toBeGreaterThan(15);
   });
 
+  it("gives the photometric ops their own words and drawing, and says what recolouring and cutout do to labels", async () => {
+    const more = [
+      ...CATALOG,
+      operation("grayscale", { family: "photometric", semantics: "recolors", parameters: [INERT_AMOUNT] }),
+      operation("coarse_dropout", { family: "photometric", semantics: "occludes", loss: "lossy", geometries: ["bbox"], tasks: ["detect"], parameters: [INERT_AMOUNT] }),
+      operation("gaussian_blur", { family: "photometric", parameters: [INERT_AMOUNT] }),
+    ];
+    on("GET", /\/augmentation-operations$/, { status: 200, body: { items: more, total: more.length } });
+    baseline();
+    const dialog = await openNew();
+
+    expect(dialog.querySelector("#augment-grayscale-detail")?.textContent?.trim()).toBe(
+      "Drops the colour. Its labels stay where they are, but a class defined by its colour, such as a traffic light's state, may not survive.",
+    );
+    expect(dialog.querySelector("#augment-coarse_dropout-detail")?.textContent).toContain("so the export asks first");
+    expect(dialog.querySelector("#augment-gaussian_blur-detail")?.textContent).toContain("Small objects and text can become hard to see.");
+    for (const op of ["grayscale", "coarse_dropout", "gaussian_blur"]) {
+      expect(within(dialog).getByTestId(`augment-row-${op}`).querySelector(`svg[data-op="${op}"], svg.lucide`)).not.toBeNull();
+    }
+    expect(within(dialog).getByRole("switch", { name: "Cutout" })).toBeTruthy();
+  });
+
   it("opens a stored recipe's version and params as they are, saves nothing unchanged, and sends them back with an edit", async () => {
     const stored: RecipeSpec = {
       target: "yolo11",

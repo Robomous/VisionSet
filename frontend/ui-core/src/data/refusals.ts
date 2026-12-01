@@ -528,10 +528,16 @@ function classDrops(
     const cut = listed(summed(cropped, (status) => (status === "degraded" ? "cut down" : "cut away")));
     recipe.push(`The recipe's ${crops} resize would leave ${cut}.`);
   }
-  if (augmented.length > 0) {
-    const ops = listed([...new Set(augmented.map((one) => one.augmented_by))].map((one) => `${one}`));
-    const cut = listed(summed(augmented, (status) => (status === "degraded" ? "cut down" : "cut away")));
+  const hidden = augmented.filter((one) => one.augmented_by === "coarse_dropout");
+  const trimmed = augmented.filter((one) => one.augmented_by !== "coarse_dropout");
+  if (trimmed.length > 0) {
+    const ops = listed([...new Set(trimmed.map((one) => one.augmented_by))].map((one) => `${one}`));
+    const cut = listed(summed(trimmed, (status) => (status === "degraded" ? "cut down" : "cut away")));
     recipe.push(`The recipe's ${ops} would leave ${cut} in its variants.`);
+  }
+  if (hidden.length > 0) {
+    const covered = listed(summed(hidden, (status) => (status === "degraded" ? "partly hidden" : "hidden past keeping")));
+    recipe.push(`The recipe's coarse_dropout would leave ${covered} in its variants.`);
   }
   if (recipe.length === 0) return sentence;
   return refused.length === 0 ? recipe.join(" ") : `${sentence} ${recipe.join(" ")}`;

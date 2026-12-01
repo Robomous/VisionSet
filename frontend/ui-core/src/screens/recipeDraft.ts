@@ -296,6 +296,18 @@ const OP_WORDS: Partial<Record<AugmentOp, string>> = {
   rot90: "rot90",
   vflip: "vflip",
   rotate: "rotate",
+  hue_saturation: "hue/saturation",
+  gamma: "gamma",
+  grayscale: "grayscale",
+  channel_shift: "channel shift",
+  autocontrast: "autocontrast",
+  gaussian_blur: "blur",
+  motion_blur: "motion blur",
+  noise: "noise",
+  jpeg: "jpeg",
+  downscale: "downscale",
+  coarse_dropout: "dropout",
+  shadow: "shadow",
 };
 
 /** A spec in one line: `letterbox 640×640 · flip, brightness/contrast · 2 variants`. */
