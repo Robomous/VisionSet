@@ -385,6 +385,15 @@ Audited base: `516e49ce` (`main` after [#1369](https://github.com/Robomous/Visio
 added only a benchmark script, its test and docs, after the artifact audit at `c01635de`, the
 commit of [#1372](https://github.com/Robomous/VisionSet/pull/1372)). The wheel is unaffected by it.
 
+Re-verified at `5f646277` (`main` after 32 further commits). What changed in the audited surface:
+the export budget and its preflight ([#1248](https://github.com/Robomous/VisionSet/issues/1248)),
+the inference token handling and the offline-weights error ([#1317](https://github.com/Robomous/VisionSet/issues/1317)),
+and the `pnpm` override that takes `cross-spawn` 7.1.0 for `GHSA-ghv9-86vm-4v8m`
+([#1404](https://github.com/Robomous/VisionSet/pull/1404)). The `wheel-python-versions` CI job now also
+checks the built files against `dist/SHA256SUMS` (`scripts/build_dist.sh`): that is the integrity of the
+artifact CI built, not a statement of where it came from. Nothing else in the 32 commits changed a
+control this page describes. Where a count below was re-taken at `5f646277`, it says so.
+
 **Scope.** What the slices [#1332](https://github.com/Robomous/VisionSet/issues/1332), [#1335](https://github.com/Robomous/VisionSet/issues/1335), [#1331](https://github.com/Robomous/VisionSet/issues/1331), [#1333](https://github.com/Robomous/VisionSet/issues/1333) and [#1334](https://github.com/Robomous/VisionSet/issues/1334) shipped, plus an audit of the built
 artifacts. The threat models behind them are [#1308](https://github.com/Robomous/VisionSet/issues/1308)
 (the `visionset mcp` child imports from the working directory), [#1266](https://github.com/Robomous/VisionSet/issues/1266)
@@ -393,7 +402,7 @@ artifacts. The threat models behind them are [#1308](https://github.com/Robomous
 
 **Artifact audit.** Method and result:
 
-- The wheel built from that commit has 330 files: `visionset/` (324) and its `dist-info` (6). It
+- The wheel built from that commit has 331 files at `5f646277` (330 before the export budget): `visionset/` (325) and its `dist-info` (6); the new file is `kernel/domain/export_budget.py`. It
   has no `.map` file, tests, fixtures, `.env`, key material, workspace data or personal path. Two
   bundled browser files contain `/home/web_user`, the Emscripten default home, not a developer path.
 - `METADATA` declares `Apache-2.0`. The `local-inference` and `mlflow` extras are not required by
