@@ -35,6 +35,7 @@ from visionset.cli._output import JsonOption, document, moment, note, table
 from visionset.cli._resolve import ProjectOption
 from visionset.cli._workspace import WorkspaceOption, opened_workspace
 from visionset.formats import registry
+from visionset.jobs.settings import export_budget
 from visionset.kernel.domain import (
     AugmentOp,
     AugmentOperation,
@@ -455,7 +456,7 @@ def recipe_assess(
     with opened_workspace(workspace) as service:
         plugin, addressed = _addressed(target, format_name)
         found = ReleaseService(service).resolve(project, release)
-        assessment = ReleaseService(service).assess_recipe(
+        assessment = ReleaseService(service, export_budget()).assess_recipe(
             found.id,
             plugin,
             built,
@@ -502,6 +503,8 @@ def _print_assessment(assessment: RecipeAssessment, *, json_out: bool) -> None:
         f"Would write {counts.source_files} source image(s) and "
         f"{counts.augmented_files} augmented variant(s)."
     )
+    if counts.estimated_bytes is not None:
+        note(f"Estimated size: about {counts.estimated_bytes:,} byte(s), not exact.")
     if counts.train_images is not None:
         note(
             f"Folds: {counts.train_images} train, {counts.val_images} val, "

@@ -40,6 +40,7 @@ from pydantic import ValidationError
 from visionset.cli._output import document, json_requested
 from visionset.kernel import (
     DestructiveSchemaChange,
+    ExportBudgetExceeded,
     ExportDestinationNotEmpty,
     ExportTargetNotFound,
     ImportNotConsented,
@@ -128,6 +129,10 @@ _HINTS: Final[dict[type[BaseException], str]] = {
     ),
     ReleaseContentWouldViolateSchema: (
         "Reconcile the annotations or restore a compatible active schema."
+    ),
+    ExportBudgetExceeded: (
+        "Lower variants_per_asset in the recipe, or raise VISIONSET_EXPORT_MAX_FILES "
+        "or VISIONSET_EXPORT_MAX_BYTES."
     ),
     ExportDestinationNotEmpty: (
         "Choose an empty --out, or re-run with --allow-non-empty to write beside what is there."

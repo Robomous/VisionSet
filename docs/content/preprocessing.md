@@ -556,11 +556,49 @@ transform still agree through the same code.
 On the [recorded baseline](performance.md#the-recorded-baseline), exporting a 5,000-image release
 with `letterbox` 640x640, `hflip` and `brightness_contrast` at two variants wrote 12,000 images in
 93 s, about 31 ms per source image and flat from 500 to 5,000. With the zip the background export
-adds, it took 153 s and peaked at 4.1 GiB of extra disk for a 594 MB release. Nothing estimates or
-bounds that size before the export runs; bounding it is
-[#1248](https://github.com/Robomous/VisionSet/issues/1248). A recipe assessment of the same release
+adds, it took 153 s and peaked at 4.1 GiB of extra disk for a 594 MB release. A recipe export is
+held to a [budget](#the-export-budget) that is checked before anything is written. A recipe assessment of the same release
 took 1.7 s, and asking again took as long, because nothing is cached
 ([#1293](https://github.com/Robomous/VisionSet/issues/1293)).
+
+## The export budget
+
+A recipe is where an export multiplies: each train image is written again for every variant, up to
+eight. An export that runs a recipe is therefore held to a budget, and an export without one is
+not. The defaults are 100,000 files and 64 GiB. The file count is the number of distinct files the
+export hands its format: one per asset, plus `variants_per_asset` more for each train-fold asset,
+with assets that share a content hash counted once. A format that leaves an image out writes fewer,
+so it is an upper bound, and the refusal says "up to". The size is an estimate over the same files:
+each is counted at the size of the source blob it is made from, a variant at its source's, read
+from the workspace's blob store because a release manifest records no sizes. A resize or an
+augmentation re-encodes, so the files written can be larger or smaller. The assessment's
+`estimated_bytes` sums the same sizes over the files the format actually read, so it is the
+refusal's figure less anything the format leaves out. It is null when a source blob is missing; the
+budget then still refuses if the known sizes alone are over the byte limit, and otherwise the
+export refuses on the missing blob when it runs.
+
+Over either limit the export is refused with `ExportBudgetExceeded` (`EXPORT_BUDGET_EXCEEDED`, 409)
+before anything is written. The message gives the file count, the estimate and both limits, and
+names the remedy: fewer `variants_per_asset`, or a larger budget. The check sits in the transform
+every entry point shares, so the SDK, REST, the CLI and MCP agree, and a recipe assessment reports
+it as its `refusal` with the same code and sentence.
+
+A server, the CLI and MCP read `VISIONSET_EXPORT_MAX_FILES` and `VISIONSET_EXPORT_MAX_BYTES`, each
+a positive integer; an empty value is the same as unset. The kernel reads no environment, so an SDK
+caller passes `ReleaseService(workspace, ExportBudget(max_files=..., max_bytes=...))`. The worker
+that runs the export job reads the same variables as the route that pre-flights it, so the two
+refuse alike. A server does not start on a value that is not a positive integer, and the CLI and
+MCP refuse with `EXPORT_BUDGET_INVALID` naming the variable. Unlike the executor's settings, these
+are not listed by `GET /settings`.
+
+A refused export leaves no output: the budget and every recipe refusal are answered before `dest`
+is created. A plugin or write failure after that removes, best effort, what the call added to
+`dest`: the directory itself when the call created it, otherwise only paths that were not there
+before. A file that was there and that the plugin overwrote keeps its new content, files reached
+through a symlinked subdirectory are not removed, and parent directories created for `dest` stay.
+A path that cannot be removed is logged and does not replace the original failure. Cancelling an
+export job is still checked once, before it starts, because the exporter port has no progress
+channel.
 
 ## Refusals
 
@@ -575,6 +613,7 @@ took 1.7 s, and asking again took as long, because nothing is cached
 | `PreprocessingStepUnsupportedGeometry` | A step met a geometry outside the set it declares it can transform - every step declares `supported_geometries` the way an exporter does, and today the exclusions are those the table above marks refused: a `stretch` resize over a rotated box, every resize over a mask, a `fill` or `center_crop` resize over a rotated box, a polyline or keypoints, `rot90` or `rotate` over a polyline, and every step but `brightness_contrast` over a 3D label. Carries `step`, `geometry` and the first `asset_id`. 409. |
 | `LossyExportNotConsented` | A `fill` or `center_crop` resize cuts a label down or away, or a `rotate` cuts a variant's copy of one, and `allow_lossy` is false - the same refusal, and the same report, as a format that cannot carry a label. Raised by `POST /releases/{id}/export` (before the job is queued), the CLI's `export` and MCP's `export_release`, before anything is written; `GET /releases/{id}/export-compatibility` and `--check` answer 200 with the report instead. 409. |
 | `ExportSourceUnreadable` | A step needs the source's pixel size and the manifest never recorded one, or the asset's bytes are gone. 409. |
+| `ExportBudgetExceeded` | The recipe export would hand its format more files, or an estimated size, than the [export budget](#the-export-budget) allows. Raised at pre-flight and at export, before anything is written; carries the counts and limits. 409. |
 | `PreprocessingDriverNotFound` | No installed driver applies a step kind the recipe holds. Raised at pre-flight when the surface hands its drivers - REST, the CLI and MCP all do - and at export before anything is written. A fact about the installation, not the request. 500. |
 
 ## On every surface

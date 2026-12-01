@@ -220,3 +220,12 @@ def test_a_temp_file_that_cannot_be_removed_does_not_stop_the_sweep(
 
 def test_a_missing_blob_root_sweeps_nothing(tmp_path: Path) -> None:
     assert blob_store_module.sweep_stale_temporaries(tmp_path / "absent", 86400) == 0
+
+
+def test_size_is_the_stored_byte_count_and_a_missing_blob_raises(tmp_path: Path) -> None:
+    store = FilesystemBlobStore(tmp_path / "blobs")
+    content_hash = store.put(io.BytesIO(b"x" * 1234))
+
+    assert store.size(content_hash) == 1234
+    with pytest.raises(FileNotFoundError):
+        store.size("0" * 64)

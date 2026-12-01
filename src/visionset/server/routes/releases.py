@@ -36,6 +36,7 @@ from fastapi.responses import StreamingResponse
 from visionset.formats.registry import pick
 from visionset.jobs.export import JOB_TYPE as export_job_type
 from visionset.jobs.export import payload_for as export_payload_for
+from visionset.jobs.settings import export_budget
 from visionset.kernel.domain import BackgroundJobSpec, ExportTarget, RecipeSpec
 from visionset.kernel.ports import Exporter, resolve_target
 from visionset.kernel.services import (
@@ -403,7 +404,8 @@ def check_export(
     would carry is 409 `AUGMENTATION_INCOMPATIBLE` with every offending step,
     class and geometry in `detail.offenders`, and a step needing a source size
     the manifest never recorded, or any recipe on an export that writes scans,
-    is 409 `EXPORT_SOURCE_UNREADABLE`. An unknown recipe is 404
+    is 409 `EXPORT_SOURCE_UNREADABLE`, and a recipe export over the export budget
+    (files or estimated size) is 409 `EXPORT_BUDGET_EXCEEDED`. An unknown recipe is 404
     `PREPROCESSING_RECIPE_NOT_FOUND`, and a step kind no installed driver
     applies is 500 `PREPROCESSING_DRIVER_NOT_FOUND`. A `fill` or `center_crop` resize is the
     one step that loses labels, and the report counts it: a label it cuts away
@@ -416,7 +418,8 @@ def check_export(
     `target` on the report says which question it answers. An unknown target is
     404 `EXPORT_TARGET_NOT_FOUND`, an unknown format 404 `EXPORT_FORMAT_NOT_FOUND`,
     an unknown release 404 `RELEASE_NOT_FOUND`. A target two installed formats
-    both declare is 500 `EXPORT_TARGET_CONFLICT`, and a release whose manifest
+    both declare is 500 `EXPORT_TARGET_CONFLICT`, a mis-set export budget variable
+    is 500 `EXPORT_BUDGET_INVALID`, and a release whose manifest
     blob is gone is 500 `WORKSPACE_CORRUPT`; neither is something the request
     can fix.
 
@@ -433,7 +436,7 @@ def check_export(
     exporter, target = _addressed(exporters, address)
     spec = _recipe_spec(workspace, release_id, recipe)
     return ExportCompatibilityOut.of(
-        ReleaseService(workspace).check_export(
+        ReleaseService(workspace, export_budget()).check_export(
             release_id, exporter, target=target, recipe=spec, drivers=drivers
         )
     )
@@ -461,6 +464,11 @@ def assess_recipe(
     afterwards, so a format that leaves an image out is counted without it,
     and a layout the format refuses is reported as the export job would fail.
 
+    `estimated_bytes` in the counts is an estimate and not a count: the
+    recorded sizes of the source blobs summed over the files written, null
+    when one is missing. An export of more files, or an estimated size, than
+    the export budget allows is a refusal with code `EXPORT_BUDGET_EXCEEDED`.
+
     A recipe problem is never an error status here. `refusal` is set exactly
     when an export of the same spec, with `allow_lossy=true`, would refuse it,
     and carries that refusal's code and message. Consent is not judged: an
@@ -473,7 +481,8 @@ def assess_recipe(
     An unknown release is 404 `RELEASE_NOT_FOUND`, an unknown target 404
     `EXPORT_TARGET_NOT_FOUND` and an unknown format 404
     `EXPORT_FORMAT_NOT_FOUND`. A target two installed formats both declare is
-    500 `EXPORT_TARGET_CONFLICT`, and a release whose manifest blob is gone
+    500 `EXPORT_TARGET_CONFLICT`, a mis-set export budget variable is 500
+    `EXPORT_BUDGET_INVALID`, and a release whose manifest blob is gone
     is 500 `WORKSPACE_CORRUPT`.
 
     A POST because a draft is a body and not a stored name; it writes nothing
@@ -481,7 +490,7 @@ def assess_recipe(
     """
     exporter, target = _addressed(exporters, address)
     return RecipeAssessmentOut.of(
-        ReleaseService(workspace).assess_recipe(
+        ReleaseService(workspace, export_budget()).assess_recipe(
             release_id, exporter, body.to_domain(), target=target, drivers=drivers
         )
     )
@@ -564,7 +573,8 @@ def export_release(
     identical call plus `allow_lossy=true`. An unknown release is 404
     `RELEASE_NOT_FOUND`. None of these creates a job, so a caller holding a
     job id holds one that will run. A target two installed formats both
-    declare is 500 `EXPORT_TARGET_CONFLICT`, and a release whose manifest blob
+    declare is 500 `EXPORT_TARGET_CONFLICT`, a mis-set export budget variable is
+    500 `EXPORT_BUDGET_INVALID`, and a release whose manifest blob
     is gone is 500 `WORKSPACE_CORRUPT`.
 
     **`recipe` applies a pre-processing recipe of the release's project**, by
@@ -577,7 +587,8 @@ def export_release(
     `AUGMENTATION_INCOMPATIBLE` for a step the target's task or the registry
     cannot vouch for over a label the export would carry, 409
     `EXPORT_SOURCE_UNREADABLE` for a step needing a source size the manifest
-    never recorded or for any recipe on an export that writes scans, 404
+    never recorded or for any recipe on an export that writes scans, 409
+    `EXPORT_BUDGET_EXCEEDED` for a recipe export over the export budget, 404
     `PREPROCESSING_RECIPE_NOT_FOUND` for a name the project does not have, and
     500 `PREPROCESSING_DRIVER_NOT_FOUND` for a step kind no installed driver
     applies. The
@@ -594,7 +605,7 @@ def export_release(
     # refusal the request makes. Discovering the consent gate in a
     # worker would put a 409 on a row somebody has to go and read. The worker
     # checks again; that one is the guarantee, this one is the answer.
-    ReleaseService(workspace).require_export_consent(
+    ReleaseService(workspace, export_budget()).require_export_consent(
         release_id,
         exporter,
         allow_lossy=allow_lossy,

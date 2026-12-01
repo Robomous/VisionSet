@@ -51,6 +51,7 @@ from pydantic import JsonValue
 from visionset.formats import registry
 from visionset.jobs.context import workspace_for
 from visionset.jobs.registry import HandlerRef, register
+from visionset.jobs.settings import export_budget
 from visionset.kernel.adapters.storage_faults import storage_faults
 from visionset.kernel.domain import (
     EXPORT_ALLOW_LOSSY_KEY,
@@ -286,7 +287,7 @@ def run(
     staged_archive = destination.with_name(f"{TEMP_PREFIX}{format_name}-{token}.zip")
     retired = destination.with_name(f"{TEMP_PREFIX}{format_name}-{token}.old")
     try:
-        result = ReleaseService(workspace).export(
+        result = ReleaseService(workspace, export_budget()).export(
             release_id,
             exporter,
             staging,

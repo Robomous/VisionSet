@@ -33,7 +33,7 @@ from starlette.requests import Request
 from visionset.formats.registry import exporters, importers
 from visionset.inference.registry import registered
 from visionset.jobs import JobRunner
-from visionset.jobs.settings import job_settings
+from visionset.jobs.settings import export_budget, job_settings
 from visionset.jobs.sweep import sweep_stale_temporaries
 from visionset.kernel.errors import TrackingUnavailable, VisionSetError
 from visionset.kernel.ports import (
@@ -206,6 +206,7 @@ class DispatcherHandle:
         if self._runner is not None:
             return
         settings = job_settings()
+        export_budget()
         try:
             workspace = self._workspace.get()
         except VisionSetError:

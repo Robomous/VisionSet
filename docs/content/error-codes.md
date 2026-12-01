@@ -16,7 +16,7 @@ tables the surfaces use, so it cannot drift from what they answer.
 The framework's own codes - `VALIDATION_ERROR`, `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `UNAUTHORIZED`
 and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md](api.md).
 
-137 codes, alphabetical.
+139 codes, alphabetical.
 
 | Code | Status | Meaning | Remedy | Retry with |
 | --- | --- | --- | --- | --- |
@@ -56,6 +56,8 @@ and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md
 | `EMPTY_RELEASE` | 409 | Publication was asked for on a dataset with nothing in it. | Nothing is in the dataset yet. Promote a completed batch with `promote_batch` (or `complete_batch` with `promote=true`), then publish. |  |
 | `ENTITY_ALREADY_EXISTS` | 500 | An insert collided with an existing primary key. |  |  |
 | `ENTITY_NOT_FOUND` | 500 | An operation addressed an entity id that is not in the store. |  |  |
+| `EXPORT_BUDGET_EXCEEDED` | 409 | An export that runs a recipe would write more than its budget allows. | Lower variants_per_asset in the recipe, or raise VISIONSET_EXPORT_MAX_FILES or VISIONSET_EXPORT_MAX_BYTES. |  |
+| `EXPORT_BUDGET_INVALID` | 500 | ``VISIONSET_EXPORT_MAX_FILES`` or ``VISIONSET_EXPORT_MAX_BYTES`` is not a positive integer. |  |  |
 | `EXPORT_DESTINATION_NOT_EMPTY` | 409 | The export directory already holds files, and the caller has not said that is fine. | Choose an empty --out, or re-run with --allow-non-empty to write beside what is there. | `allow_non_empty` |
 | `EXPORT_DESTINATION_REFUSED` | 422 | The directory an export was asked to write into cannot take one. |  |  |
 | `EXPORT_FORMAT_NOT_FOUND` | 404 | No exporter is registered under that format name. |  |  |

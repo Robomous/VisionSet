@@ -424,3 +424,70 @@ def test_assess_judges_drivers_by_what_is_installed(
 
     assert result.exit_code == 1, result.output
     assert json.loads(result.stdout)["refusal"]["code"] == "PREPROCESSING_DRIVER_NOT_FOUND"
+
+
+def test_assess_and_export_refuse_a_recipe_over_the_budget_and_write_nothing(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from visionset.jobs.settings import export_budget
+
+    name, out = _labeled_release(root, tmp_path)
+    ok(root, "recipe", "create", "lb", "-p", name, "--resize", "stretch:64x64")
+    argv = ("-p", name, "--release", "v1.0", "-f", "ultralytics")
+    monkeypatch.setenv("VISIONSET_EXPORT_MAX_FILES", "1")
+    export_budget.cache_clear()
+    try:
+        assessed = run(root, "recipe", "assess", *argv, "--resize", "stretch:64x64", "--json")
+        written = run(root, "export", *argv, "--recipe", "lb", "--allow-lossy", "--out", str(out))
+    finally:
+        export_budget.cache_clear()
+
+    assert assessed.exit_code == 1, assessed.output
+    body = json.loads(assessed.stdout)
+    assert body["counts"] is None
+    assert body["refusal"]["code"] == "EXPORT_BUDGET_EXCEEDED"
+    assert written.exit_code == 1, written.output
+    assert "VISIONSET_EXPORT_MAX_FILES" in written.output
+    assert not out.exists()
+
+
+def test_assess_prints_and_serializes_the_estimated_size(root: Path, tmp_path: Path) -> None:
+    name, _ = _labeled_release(root, tmp_path)
+    argv = ("-p", name, "--release", "v1.0", "-f", "ultralytics", "--resize", "stretch:64x64")
+
+    body = payload(root, "recipe", "assess", *argv)
+    human = run(root, "recipe", "assess", *argv)
+
+    assert isinstance(body["counts"]["estimated_bytes"], int)
+    assert f"{body['counts']['estimated_bytes']:,} byte(s), not exact" in human.stderr
+
+
+def test_an_invalid_budget_variable_is_a_clean_refusal_not_a_traceback(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from visionset.jobs.settings import export_budget
+
+    name, _ = _labeled_release(root, tmp_path)
+    monkeypatch.setenv("VISIONSET_EXPORT_MAX_BYTES", "lots")
+    export_budget.cache_clear()
+    try:
+        assessed = run(
+            root,
+            "recipe",
+            "assess",
+            "-p",
+            name,
+            "--release",
+            "v1.0",
+            "-f",
+            "ultralytics",
+            "--resize",
+            "stretch:64x64",
+            "--json",
+        )
+    finally:
+        export_budget.cache_clear()
+
+    assert assessed.exit_code == 1, assessed.output
+    assert "VISIONSET_EXPORT_MAX_BYTES must be a positive integer" in assessed.output
+    assert "Traceback" not in assessed.output

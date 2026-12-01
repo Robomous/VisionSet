@@ -42,7 +42,9 @@ from __future__ import annotations
 
 import inspect
 import json
+import logging
 import os
+import shutil
 import tempfile
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
@@ -59,6 +61,7 @@ from visionset import __version__
 from visionset.kernel.adapters.storage_faults import storage_faults, translate
 from visionset.kernel.domain import (
     CROPPING_STRATEGIES,
+    DEFAULT_EXPORT_BUDGET,
     IMPLEMENTED_GEOMETRIES,
     REPORT_VERSION,
     SHOWCASE_SEED,
@@ -74,6 +77,7 @@ from visionset.kernel.domain import (
     ClassCount,
     ClassExportStatus,
     Dataset,
+    ExportBudget,
     ExportCompatibility,
     ExportDriver,
     ExportEnvironment,
@@ -146,6 +150,7 @@ from visionset.kernel.errors import (
     AugmentationRequiresSplit,
     ConstraintViolated,
     EmptyRelease,
+    ExportBudgetExceeded,
     ExportDestinationNotEmpty,
     ExportDestinationRefused,
     ExportSourceUnreadable,
@@ -186,8 +191,11 @@ _TAG_INDEX_MESSAGE = "release.dataset_id, release.tag"
 class ReleaseService:
     """Publish immutable snapshots of a dataset, and check they are still intact."""
 
-    def __init__(self, workspace: WorkspaceService) -> None:
+    def __init__(
+        self, workspace: WorkspaceService, export_budget: ExportBudget = DEFAULT_EXPORT_BUDGET
+    ) -> None:
         self._workspace = workspace
+        self._export_budget = export_budget
         self._datasets = DatasetService(workspace)
         self._projects = ProjectService(workspace)
         self._schemas = SchemaService(workspace)
@@ -569,6 +577,8 @@ class ReleaseService:
             ExportSourceUnreadable: a recipe step needs a source size the
                 manifest never recorded, or a recipe was given for an export
                 that writes scans.
+            ExportBudgetExceeded: the recipe would make the export write more
+                files, or an estimated size, than the budget allows.
             WorkspaceCorrupt: the manifest blob is gone, or is not a manifest.
         """
         release = self.get(release_id)
@@ -576,7 +586,13 @@ class ReleaseService:
         compatibility = _compatibility(release, manifest, exporter, target)
         if recipe is not None:
             view = _transformed(
-                manifest, exporter, target, recipe, _split_of(release, manifest), drivers
+                manifest,
+                exporter,
+                target,
+                recipe,
+                _split_of(release, manifest),
+                drivers,
+                self._budgeted(),
             )
             compatibility = _compatibility(
                 release, manifest, exporter, target, cropping=_cropping_of(recipe, view)
@@ -637,13 +653,23 @@ class ReleaseService:
 
         ``drivers`` has :meth:`check_export`'s meaning: ``None`` leaves driver
         availability unjudged. Nothing is written and the recipe is not saved.
+        An export over the budget is a refusal here too, with code
+        ``EXPORT_BUDGET_EXCEEDED``.
 
         Raises:
             ReleaseNotFound: no such release in this workspace.
             WorkspaceCorrupt: the manifest blob is gone, or is not a manifest.
         """
         release = self.get(release_id)
-        return _assessed(release, self._read_manifest(release), exporter, recipe, target, drivers)
+        return _assessed(
+            release,
+            self._read_manifest(release),
+            exporter,
+            recipe,
+            target,
+            drivers,
+            self._budgeted(),
+        )
 
     def require_export_consent(
         self,
@@ -695,11 +721,15 @@ class ReleaseService:
             ExportSourceUnreadable: a recipe step needs a source size the
                 manifest never recorded, or a recipe was given for an export
                 that writes scans.
+            ExportBudgetExceeded: the recipe would make the export write more
+                files, or an estimated size, than the budget allows.
             WorkspaceCorrupt: the manifest blob is gone, or is not a manifest.
         """
         release = self.get(release_id)
         manifest = self._read_manifest(release)
-        return _consented(release, manifest, exporter, allow_lossy, target, recipe, drivers)[0]
+        return _consented(
+            release, manifest, exporter, allow_lossy, target, recipe, drivers, self._budgeted()
+        )[0]
 
     def export(
         self,
@@ -776,6 +806,10 @@ class ReleaseService:
         export writes nothing. An asset the format cannot open is not read, so
         its blob is not checked: an image export does not refuse over a scan.
 
+        A plugin or write failure after ``dest`` is created removes what this
+        call wrote there — the directory itself when it created it — and
+        leaves anything that was already in it.
+
         The plugin is handed the split assignment cut over the whole frozen
         manifest, the one :meth:`assignment` reports and the augmentation
         recipe generates train-fold variants from, so the folds it writes are
@@ -795,6 +829,8 @@ class ReleaseService:
                 would carry for a task a recipe step does not serve.
             PreprocessingDriverNotFound: no driver in ``drivers`` applies a
                 step the recipe holds.
+            ExportBudgetExceeded: the recipe would make the export write more
+                files, or an estimated size, than the budget allows.
             ExportSourceUnreadable: a recipe step needs a source size the
                 manifest never recorded, a recipe was given for an export that
                 writes scans, a blob the release names is missing or does
@@ -821,6 +857,7 @@ class ReleaseService:
             target,
             recipe,
             {} if drivers is None else drivers,
+            self._budgeted(),
         )
         addressed = _handed(manifest, exporter, target)
         assignment = _split_of(release, manifest)
@@ -834,6 +871,8 @@ class ReleaseService:
             dest, allow_non_empty=allow_non_empty, owned_by_workspace=owned_by_workspace
         )
         _require_intact_blobs(self._workspace.blob_store, addressed)
+        created = not dest.exists()
+        existing = frozenset() if created else frozenset(dest.rglob("*"))
         try:
             dest.mkdir(parents=True, exist_ok=True)
         except OSError as exc:
@@ -844,40 +883,46 @@ class ReleaseService:
             raise ExportDestinationRefused(
                 f"cannot create the export directory {dest}: {exc.strerror or exc}"
             ) from exc
-        with _workspace_write_faults(owned_by_workspace):
-            _hand_over(exporter, release, handed, dest, reader.read, assignment)
-        # The report is **excluded from the count**, on both sides: it is not
-        # written until after the walk, and a report left by an earlier run into
-        # the same directory is skipped. Both halves are needed for the same
-        # property — ``file_count`` describes what the *exporter* produced, so
-        # an exporter writing nothing reports zero rather than one, and exporting
-        # twice into one directory still agrees with itself.
-        written = [
-            path
-            for path in dest.rglob("*")
-            if path.is_file() and path.name != EXPORT_REPORT_FILENAME
-        ]
-        preprocessing = None
-        if recipe is not None:
-            mapping = reader.mapping(dest, written)
-            keys = [variant_content_hash(row.source_content_hash, row.variant) for row in mapping]
-            preprocessing = ExportPreprocessing(
-                recipe_name=recipe_name,
-                spec=recipe,
-                recipe_hash=recipe_hash(recipe),
-                pillow_version=PILLOW_VERSION,
-                mapping=mapping,
-                dropped_annotations=0 if view is None else view.dropped_count,
-                clipped_annotations=0 if view is None else view.clipped_count,
-                augment_dropped_annotations=0 if view is None else view.augment_dropped_count,
-                augment_clipped_annotations=0 if view is None else view.augment_clipped_count,
-                plans=reader.plans(keys),
-                sources=reader.sources(keys),
-                drivers=reader.drivers(keys),
-                steps=reader.steps(recipe, keys),
-            )
-        with _workspace_write_faults(owned_by_workspace):
-            _write_report(dest, compatibility, preprocessing)
+        try:
+            with _workspace_write_faults(owned_by_workspace):
+                _hand_over(exporter, release, handed, dest, reader.read, assignment)
+            # The report is **excluded from the count**, on both sides: it is not
+            # written until after the walk, and a report left by an earlier run into
+            # the same directory is skipped. Both halves are needed for the same
+            # property — ``file_count`` describes what the *exporter* produced, so
+            # an exporter writing nothing reports zero rather than one, and exporting
+            # twice into one directory still agrees with itself.
+            written = [
+                path
+                for path in dest.rglob("*")
+                if path.is_file() and path.name != EXPORT_REPORT_FILENAME
+            ]
+            preprocessing = None
+            if recipe is not None:
+                mapping = reader.mapping(dest, written)
+                keys = [
+                    variant_content_hash(row.source_content_hash, row.variant) for row in mapping
+                ]
+                preprocessing = ExportPreprocessing(
+                    recipe_name=recipe_name,
+                    spec=recipe,
+                    recipe_hash=recipe_hash(recipe),
+                    pillow_version=PILLOW_VERSION,
+                    mapping=mapping,
+                    dropped_annotations=0 if view is None else view.dropped_count,
+                    clipped_annotations=0 if view is None else view.clipped_count,
+                    augment_dropped_annotations=0 if view is None else view.augment_dropped_count,
+                    augment_clipped_annotations=0 if view is None else view.augment_clipped_count,
+                    plans=reader.plans(keys),
+                    sources=reader.sources(keys),
+                    drivers=reader.drivers(keys),
+                    steps=reader.steps(recipe, keys),
+                )
+            with _workspace_write_faults(owned_by_workspace):
+                _write_report(dest, compatibility, preprocessing)
+        except BaseException:
+            _discard_new_output(dest, existing, created)
+            raise
         source_annotations, augmented_annotations = _annotation_counts(handed, view)
         return ExportResult(
             compatibility=compatibility,
@@ -893,6 +938,9 @@ class ReleaseService:
             augmented_annotation_count=augmented_annotations,
             preprocessing=preprocessing,
         )
+
+    def _budgeted(self) -> _Budgeted:
+        return _Budgeted(self._export_budget, self._workspace.blob_store)
 
     def _require_destination(
         self, dest: Path, *, allow_non_empty: bool, owned_by_workspace: bool
@@ -1426,7 +1474,11 @@ _RECIPE_REFUSALS: Final = (
     AugmentationIncompatible,
     PreprocessingDriverNotFound,
     ExportSourceUnreadable,
+    ExportBudgetExceeded,
 )
+
+
+_logger = logging.getLogger(__name__)
 
 
 def _consented(
@@ -1437,6 +1489,7 @@ def _consented(
     target: ExportTarget | None,
     recipe: RecipeSpec | None,
     drivers: Mapping[str, PreprocessingDriver] | None,
+    budgeted: _Budgeted,
 ) -> tuple[ExportCompatibility, TransformedView | None]:
     """The report, and the recipe's view, or refuse an export nobody consented to.
 
@@ -1453,7 +1506,7 @@ def _consented(
         return compatibility, None
     try:
         view = _transformed(
-            manifest, exporter, target, recipe, _split_of(release, manifest), drivers
+            manifest, exporter, target, recipe, _split_of(release, manifest), drivers, budgeted
         )
     except _RECIPE_REFUSALS:
         _require_consent(release, exporter, compatibility, allow_lossy)
@@ -1532,6 +1585,7 @@ def _transformed(
     recipe: RecipeSpec,
     assignment: SplitAssignment | None,
     drivers: Mapping[str, PreprocessingDriver] | None,
+    budgeted: _Budgeted,
 ) -> TransformedView:
     """What the recipe makes of the manifest an export would hand the plugin.
 
@@ -1542,6 +1596,7 @@ def _transformed(
     :func:`_refuse_unresolved` before anything is transformed.
 
     Raises:
+        ExportBudgetExceeded: from :func:`_transform_handed`.
         ExportSourceUnreadable: the export would hand the plugin a point-cloud
             asset, which records no pixel size and is not an image.
         AugmentationRequiresSplit, PreprocessingStepUnsupportedGeometry,
@@ -1551,7 +1606,7 @@ def _transformed(
     """
     handed = _handed(manifest, exporter, target)
     resolution = _resolved(handed, recipe, assignment, target, drivers)
-    return _transform_handed(handed, exporter, recipe, assignment, resolution, drivers)
+    return _transform_handed(handed, exporter, recipe, assignment, resolution, drivers, budgeted)
 
 
 def _transform_handed(
@@ -1561,10 +1616,16 @@ def _transform_handed(
     assignment: SplitAssignment | None,
     resolution: AugmentationResolution,
     drivers: Mapping[str, PreprocessingDriver] | None,
+    budgeted: _Budgeted,
 ) -> TransformedView:
     """:func:`_transformed` over a manifest already handed and resolved.
 
+    The budget is checked from the manifest and the folds, before the view is
+    built, so a refused recipe costs one pass over the assets and not one
+    object per variant.
+
     Raises:
+        ExportBudgetExceeded: the export would write more than the budget allows.
         ExportSourceUnreadable: the export would hand the plugin a point-cloud
             asset, which records no pixel size and is not an image.
         AugmentationRequiresSplit, PreprocessingStepUnsupportedGeometry,
@@ -1579,7 +1640,98 @@ def _transform_handed(
             f"transforms images only; export to {exporter.format_name} without a recipe"
         )
     _refuse_unresolved(resolution, handed, recipe, assignment, drivers)
+    _require_within_budget(handed, recipe, assignment, budgeted)
     return transform_manifest(handed, recipe, assignment)
+
+
+@dataclass(frozen=True)
+class _Budgeted:
+    """The budget an export is held to, and the blob store its sizes are read from."""
+
+    budget: ExportBudget
+    blobs: BlobStore
+
+
+def _source_sizes(hashes: Iterable[str], blobs: BlobStore) -> dict[str, int | None]:
+    """Each distinct blob's size, ``None`` for one that is gone.
+
+    Raises:
+        ExportSourceUnreadable: a blob exists and its size cannot be read.
+    """
+    sizes: dict[str, int | None] = {}
+    for content_hash in hashes:
+        if content_hash not in sizes:
+            try:
+                sizes[content_hash] = blobs.size(content_hash)
+            except FileNotFoundError:
+                sizes[content_hash] = None
+            except OSError as exc:
+                raise ExportSourceUnreadable(
+                    f"content {content_hash} cannot be read: {exc.strerror or exc}"
+                ) from exc
+    return sizes
+
+
+def _estimated_bytes(hashes: Iterable[str], blobs: BlobStore) -> tuple[int, bool]:
+    """The source sizes of ``hashes`` summed, and whether every one was known.
+
+    Raises:
+        ExportSourceUnreadable: from :func:`_source_sizes`.
+    """
+    listed = list(hashes)
+    sizes = _source_sizes(listed, blobs)
+    known = sum(size for hash_ in listed if (size := sizes[hash_]) is not None)
+    return known, all(sizes[hash_] is not None for hash_ in listed)
+
+
+def _require_within_budget(
+    handed: Manifest,
+    recipe: RecipeSpec,
+    assignment: SplitAssignment | None,
+    budgeted: _Budgeted,
+) -> None:
+    """Refuse a recipe export larger than the budget, counting what it would hand the plugin.
+
+    One file for each distinct ``(content hash, variant)`` key: every asset is
+    handed once and every train-fold asset ``variants_per_asset`` more times,
+    which is what ``transform_manifest`` emits, and assets sharing a content
+    hash share their keys, as the plugin reads them once. A format that leaves
+    an image out writes fewer files, so the count is an upper bound, and the
+    size of each is estimated as its source blob's. The bytes are summed over
+    those same keys as the assessment's ``estimated_bytes`` is over the keys
+    the plugin read, so the two differ only by what a format leaves out. A
+    blob that is gone adds nothing, but the sizes that are known still refuse.
+
+    Raises:
+        ExportBudgetExceeded: the file count or the estimated size is over.
+        ExportSourceUnreadable: a source blob's size cannot be read.
+    """
+    train = frozenset() if assignment is None else frozenset(assignment.train)
+    keys = {
+        (asset.content_hash, variant)
+        for asset in handed.assets
+        for variant in range(1 + (recipe.variants_per_asset if asset.asset_id in train else 0))
+    }
+    budget = budgeted.budget
+    known, complete = _estimated_bytes((content_hash for content_hash, _ in keys), budgeted.blobs)
+    if len(keys) <= budget.max_files and known <= budget.max_bytes:
+        return
+    size = f"an estimated {_gib(known)}" if complete else f"at least {_gib(known)} of known sizes"
+    raise ExportBudgetExceeded(
+        f"the export would hand its format up to {len(keys):,} files "
+        f"(limit {budget.max_files:,}), {size} (limit {_gib(budget.max_bytes)}); "
+        "lower variants_per_asset or raise the export budget",
+        files=len(keys),
+        max_files=budget.max_files,
+        estimated_bytes=known if complete else None,
+        max_bytes=budget.max_bytes,
+    )
+
+
+def _gib(value: int) -> str:
+    if value < 1024**3:
+        return f"{value / 1024**2:.1f} MiB"
+    return f"{value / 1024**3:.1f} GiB"
 
 
 def _assessed(
@@ -1589,6 +1741,7 @@ def _assessed(
     recipe: RecipeSpec,
     target: ExportTarget | None,
     drivers: Mapping[str, PreprocessingDriver] | None,
+    budgeted: _Budgeted,
 ) -> RecipeAssessment:
     """The assessment :meth:`ReleaseService.assess_recipe` answers, over a manifest in hand.
 
@@ -1612,7 +1765,9 @@ def _assessed(
     }
     reader = _DryReader()
     try:
-        view = _transform_handed(handed, exporter, recipe, assignment, resolution, drivers)
+        view = _transform_handed(
+            handed, exporter, recipe, assignment, resolution, drivers, budgeted
+        )
         with tempfile.TemporaryDirectory(prefix="visionset-assessment-") as scratch:
             _hand_over(
                 exporter,
@@ -1629,12 +1784,20 @@ def _assessed(
             {**addressed, "refusal": RecipeRefusal(code=code, message=str(refused))}
         )
     return RecipeAssessment.model_validate(
-        {**addressed, "counts": _counted(view, reader, assignment)}
+        {**addressed, "counts": _counted(view, reader, assignment, budgeted.blobs)}
     )
 
 
+def _estimated_known(hashes: Iterable[str], blobs: BlobStore) -> int | None:
+    known, complete = _estimated_bytes(hashes, blobs)
+    return known if complete else None
+
+
 def _counted(
-    view: TransformedView, reader: _RecordingReader, assignment: SplitAssignment | None
+    view: TransformedView,
+    reader: _RecordingReader,
+    assignment: SplitAssignment | None,
+    blobs: BlobStore,
 ) -> RecipeCounts:
     """What the plugin read, counted as an export counts it, and per fold under a split."""
     fold_of = {file.content_hash: file.fold for file in view.files if file.variant == 0}
@@ -1654,6 +1817,7 @@ def _counted(
         clipped_labels=view.clipped_count,
         augment_dropped_labels=view.augment_dropped_count,
         augment_clipped_labels=view.augment_clipped_count,
+        estimated_bytes=_estimated_known(reader.read_sources(), blobs),
     )
 
 
@@ -1723,6 +1887,32 @@ def _workspace_write_faults(owned_by_workspace: bool) -> AbstractContextManager[
     if owned_by_workspace:
         return storage_faults("writing the export", "exports directory")
     return nullcontext()
+
+
+def _discard_new_output(dest: Path, existing: frozenset[Path], created: bool) -> None:
+    """Remove what a failed export wrote into ``dest``, leaving what was there before.
+
+    Best effort: a path that cannot be removed is logged and skipped, so the
+    failure being cleaned up after is never replaced by the cleanup's own.
+    """
+    if created:
+        shutil.rmtree(dest, ignore_errors=True)
+        return
+    try:
+        written = sorted(dest.rglob("*"), reverse=True)
+    except OSError:
+        _logger.warning("could not list %s to remove a failed export", dest, exc_info=True)
+        return
+    for path in written:
+        if path in existing:
+            continue
+        try:
+            if path.is_dir() and not path.is_symlink():
+                path.rmdir()
+            else:
+                path.unlink(missing_ok=True)
+        except OSError:
+            _logger.warning("could not remove %s after a failed export", path, exc_info=True)
 
 
 def _hand_over(

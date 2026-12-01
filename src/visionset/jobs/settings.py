@@ -29,7 +29,15 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from visionset import __version__
 from visionset.jobs.runner import DEFAULT_POLL_INTERVAL_S, DEFAULT_WORKERS
 from visionset.kernel.adapters.sqlite_progress_reporter import DEFAULT_MIN_INTERVAL_S
-from visionset.kernel.domain import ExecutorStatus, ExecutorVariable, WorkspaceSettings
+from visionset.kernel.domain import (
+    DEFAULT_EXPORT_MAX_BYTES,
+    DEFAULT_EXPORT_MAX_FILES,
+    ExecutorStatus,
+    ExecutorVariable,
+    ExportBudget,
+    WorkspaceSettings,
+)
+from visionset.kernel.errors import ExportBudgetInvalid
 from visionset.tracking import tracking_status
 
 _PREFIX: Final = "VISIONSET_"
@@ -87,6 +95,37 @@ def job_settings() -> JobSettings:
     ``job_settings.cache_clear()`` is what a test calls after ``monkeypatch.setenv``.
     """
     return JobSettings()
+
+
+class ExportBudgetSettings(BaseSettings):
+    """How large an export that runs a recipe may be, from ``VISIONSET_EXPORT_MAX_*``."""
+
+    model_config = SettingsConfigDict(env_prefix=_PREFIX, extra="ignore", env_ignore_empty=True)
+
+    export_max_files: int = Field(default=DEFAULT_EXPORT_MAX_FILES, ge=1)
+    export_max_bytes: int = Field(default=DEFAULT_EXPORT_MAX_BYTES, ge=1)
+
+
+@lru_cache(maxsize=1)
+def export_budget() -> ExportBudget:
+    """The budget this process holds recipe exports to.
+
+    Read here, never in the kernel, and by every process that exports: the
+    route's pre-flight, the CLI, MCP and the worker that runs the job all call
+    this, so they refuse the same export. A value that is not a positive
+    integer raises ``ExportBudgetInvalid`` naming the variable, and the server calls
+    this at start-up so it does not start on one. ``export_budget.cache_clear()``
+    is a test's seam, as for :func:`job_settings`.
+
+    Raises:
+        ExportBudgetInvalid: a variable is not a positive integer.
+    """
+    try:
+        settings = ExportBudgetSettings()
+    except ValidationError as exc:
+        refused = sorted({_variable(str(error["loc"][0])) for error in exc.errors()})
+        raise ExportBudgetInvalid(f"{', '.join(refused)} must be a positive integer") from exc
+    return ExportBudget(max_files=settings.export_max_files, max_bytes=settings.export_max_bytes)
 
 
 def _variable(field: str) -> str:

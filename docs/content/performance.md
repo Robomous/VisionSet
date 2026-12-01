@@ -425,6 +425,8 @@ differs from the constant in the code.
 | Frames in one video import | 100,000; 40,000,000 pixels per frame; 16 open imports | `MAX_IMPORT_FRAMES`, `MAX_FRAME_PIXELS`, `MAX_OPEN_IMPORTS` in [`video_import_service.py`](../../src/visionset/kernel/services/video_import_service.py) |
 | Variants per asset | 0 to 8 | [preprocessing.md](preprocessing.md#the-grammar) |
 | Upload request | 16 GiB, 4 GiB per part | [security.md](security.md#untrusted-imports-and-media) |
+| Files in one recipe export | 100,000 (`VISIONSET_EXPORT_MAX_FILES`) | [preprocessing.md](preprocessing.md#the-export-budget) |
+| Estimated size of one recipe export | 64 GiB (`VISIONSET_EXPORT_MAX_BYTES`) | [preprocessing.md](preprocessing.md#the-export-budget) |
 | Job workers | 1 by default (`VISIONSET_JOB_WORKERS`) | [background-jobs.md](background-jobs.md#settings) |
 
 ## The UI

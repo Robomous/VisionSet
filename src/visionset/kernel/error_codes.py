@@ -81,6 +81,8 @@ ERROR_CODES: Final[Mapping[type[errors.VisionSetError], str]] = {
     errors.EmptyRelease: "EMPTY_RELEASE",
     errors.EntityAlreadyExists: "ENTITY_ALREADY_EXISTS",
     errors.EntityNotFound: "ENTITY_NOT_FOUND",
+    errors.ExportBudgetExceeded: "EXPORT_BUDGET_EXCEEDED",
+    errors.ExportBudgetInvalid: "EXPORT_BUDGET_INVALID",
     errors.ExportDestinationNotEmpty: "EXPORT_DESTINATION_NOT_EMPTY",
     errors.ExportDestinationRefused: "EXPORT_DESTINATION_REFUSED",
     errors.ExportFormatNotFound: "EXPORT_FORMAT_NOT_FOUND",

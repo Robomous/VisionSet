@@ -252,3 +252,60 @@ def test_an_assessment_judges_drivers_by_what_is_installed(
     )
 
     assert assessed["refusal"]["code"] == "PREPROCESSING_DRIVER_NOT_FOUND"
+
+
+def test_an_export_over_the_budget_is_refused_by_assessment_check_and_export(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from visionset.jobs.settings import export_budget
+
+    named = promoted(monkeypatch, tmp_path)
+    payload(call("publish_release", project=named, tag="v1.0"))
+    payload(call("create_preprocessing_recipe", project=named, name="lb", spec=LETTERBOX))
+    monkeypatch.setenv("VISIONSET_EXPORT_MAX_FILES", "1")
+    export_budget.cache_clear()
+    out = tmp_path / "out"
+    try:
+        assessed = payload(
+            call("assess_recipe", project=named, tag="v1.0", format="dummy", spec=LETTERBOX)
+        )
+        checked = error(
+            call("check_export", project=named, tag="v1.0", format="dummy", recipe="lb")
+        )
+        exported = error(
+            call(
+                "export_release",
+                project=named,
+                tag="v1.0",
+                format="dummy",
+                recipe="lb",
+                dest=str(out),
+            )
+        )
+    finally:
+        export_budget.cache_clear()
+
+    assert checked["code"] == exported["code"] == "EXPORT_BUDGET_EXCEEDED"
+    assert assessed["counts"] is None
+    assert assessed["refusal"] == {"code": checked["code"], "message": checked["message"]}
+    assert not out.exists()
+
+
+def test_an_invalid_budget_variable_is_a_refusal_envelope(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from visionset.jobs.settings import export_budget
+
+    named = promoted(monkeypatch, tmp_path)
+    payload(call("publish_release", project=named, tag="v1.0"))
+    monkeypatch.setenv("VISIONSET_EXPORT_MAX_FILES", "0")
+    export_budget.cache_clear()
+    try:
+        refused = error(
+            call("assess_recipe", project=named, tag="v1.0", format="dummy", spec=LETTERBOX)
+        )
+    finally:
+        export_budget.cache_clear()
+
+    assert refused["code"] == "EXPORT_BUDGET_INVALID"
+    assert "VISIONSET_EXPORT_MAX_FILES must be a positive integer" in refused["message"]

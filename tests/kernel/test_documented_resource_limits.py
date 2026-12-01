@@ -23,12 +23,15 @@ from visionset.kernel.adapters.sqlite_progress_reporter import (
     SqliteProgressReporter,
 )
 from visionset.kernel.domain import (
+    DEFAULT_EXPORT_MAX_BYTES,
+    DEFAULT_EXPORT_MAX_FILES,
     DEFAULT_POINT_BUDGET,
     MAX_POINT_BUDGET,
     MIN_POINT_BUDGET,
     AugmentOp,
     AugmentStep,
     BackgroundJobSpec,
+    ExportBudget,
     RecipeSpec,
     VideoMetadata,
 )
@@ -97,6 +100,14 @@ EXPECTED: dict[str, list[str]] = {
     ],
     "Variants per asset": [f"{_VARIANT_BOUNDS[0]} to {_VARIANT_BOUNDS[1]}"],
     "Upload request": [_gib(MAX_REQUEST_BYTES), f"{_gib(MAX_PART_BYTES)} per part"],
+    "Files in one recipe export": [
+        f"{DEFAULT_EXPORT_MAX_FILES:,}",
+        "VISIONSET_EXPORT_MAX_FILES",
+    ],
+    "Estimated size of one recipe export": [
+        _gib(DEFAULT_EXPORT_MAX_BYTES),
+        "VISIONSET_EXPORT_MAX_BYTES",
+    ],
     "Job workers": [f"{DEFAULT_WORKERS} by default", "VISIONSET_JOB_WORKERS"],
 }
 
@@ -110,6 +121,13 @@ def test_the_page_states_the_value_the_code_enforces(limit: str) -> None:
     value = _limits_table()[limit]
     for fragment in EXPECTED[limit]:
         assert fragment in value, (limit, fragment, value)
+
+
+def test_the_default_export_budget_is_the_pair_of_numbers_the_page_states() -> None:
+    assert ExportBudget().max_files == 100_000
+    assert ExportBudget().max_bytes == 68_719_476_736
+    assert "100,000" in _limits_table()["Files in one recipe export"]
+    assert "64 GiB" in _limits_table()["Estimated size of one recipe export"]
 
 
 def test_the_page_states_the_progress_interval_and_the_decode_bound() -> None:

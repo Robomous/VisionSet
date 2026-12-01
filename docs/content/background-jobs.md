@@ -287,6 +287,14 @@ MCP tool can report each value beside its default.
 | `VISIONSET_JOB_POLL_INTERVAL_S` | `0.5` | How long the dispatcher sleeps with nothing to claim. An enqueue wakes it immediately, so this only governs the case nobody is watching. |
 | `VISIONSET_JOB_PROGRESS_MIN_INTERVAL_S` | `0.5` | How often a running job may touch its row. |
 
+Two more variables bound a recipe export: `VISIONSET_EXPORT_MAX_FILES` (default 100,000) and
+`VISIONSET_EXPORT_MAX_BYTES` (default 64 GiB), described in
+[the export budget](preprocessing.md#the-export-budget). They are read by the route's pre-flight and by
+the worker that runs `export.release`, so an export over the budget is refused with a 409 before a job
+is queued, and a job that meets it anyway fails with `EXPORT_BUDGET_EXCEEDED` having written nothing.
+The export's cancellation point is unchanged: once, before it starts, because the exporter has no
+progress channel. They are not part of `GET /settings`.
+
 With `VISIONSET_MLFLOW_ENABLED=true`, each execution attempt also opens a run on an
 MLflow tracking server. The dispatcher hands a worker the tracking settings and an
 attempt id, never a client, and the run is delivered from a thread beside the job

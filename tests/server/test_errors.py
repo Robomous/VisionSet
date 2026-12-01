@@ -101,6 +101,8 @@ EXPECTED: dict[str, tuple[int, str]] = {
     "ExportSourceUnreadable": (409, "EXPORT_SOURCE_UNREADABLE"),
     "ExportReportUnreadable": (422, "EXPORT_REPORT_UNREADABLE"),
     "ExportReportVersionUnsupported": (422, "EXPORT_REPORT_VERSION_UNSUPPORTED"),
+    "ExportBudgetExceeded": (409, "EXPORT_BUDGET_EXCEEDED"),
+    "ExportBudgetInvalid": (500, "EXPORT_BUDGET_INVALID"),
     "ExportDestinationNotEmpty": (409, "EXPORT_DESTINATION_NOT_EMPTY"),
     "ExportDestinationRefused": (422, "EXPORT_DESTINATION_REFUSED"),
     "BackupDestinationRefused": (422, "BACKUP_DESTINATION_REFUSED"),

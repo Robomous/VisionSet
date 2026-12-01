@@ -884,6 +884,7 @@ class RecipeCounts(TypedDict):
     clipped_labels: int
     augment_dropped_labels: int
     augment_clipped_labels: int
+    estimated_bytes: int | None
 
 
 @closed

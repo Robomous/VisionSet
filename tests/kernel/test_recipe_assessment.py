@@ -39,6 +39,7 @@ from visionset.kernel.domain import (
     ClassExportStatus,
     ClassificationGeometry,
     Cuboid3DGeometry,
+    ExportBudget,
     ExportTarget,
     GeometryType,
     KeypointsGeometry,
@@ -66,7 +67,7 @@ from visionset.kernel.domain import (
 from visionset.kernel.error_codes import error_code
 from visionset.kernel.ports import Exporter, PreprocessingDriver
 from visionset.kernel.services import CalibrationService, ReleaseService
-from visionset.kernel.services.release_service import _assessed
+from visionset.kernel.services.release_service import _assessed, _Budgeted
 from visionset.preprocessing import registry as preprocessing_registry
 
 SPLIT = SplitRecipe(train=0.6, val=0.2, test=0.2, seed=7)
@@ -586,6 +587,11 @@ _LARGE_ASSETS = 20_000
 _LARGE_BOUND_SECONDS = 120.0
 
 
+class _NoSizes:
+    def size(self, content_hash: str) -> int:
+        raise FileNotFoundError(content_hash)
+
+
 def _large_manifest() -> tuple[Release, Manifest]:
     sign = LabelClass(name="sign", geometries=(GeometryType.BBOX,))
     assets = tuple(
@@ -635,8 +641,9 @@ def test_an_assessment_of_a_large_release_at_the_variants_cap_is_measured() -> N
         variants_per_asset=8,
     )
 
+    unlimited = _Budgeted(ExportBudget(max_files=10**9, max_bytes=10**15), _NoSizes())  # type: ignore[arg-type]
     started = time.perf_counter()
-    assessment = _assessed(release, manifest, ImageWriter(), recipe, None, _drivers())
+    assessment = _assessed(release, manifest, ImageWriter(), recipe, None, _drivers(), unlimited)
     elapsed = time.perf_counter() - started
 
     assert assessment.counts is not None

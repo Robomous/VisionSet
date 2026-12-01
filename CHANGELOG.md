@@ -19,6 +19,11 @@ nothing was being distributed. This is the first version that is.
   architecture page no longer says EfficientSAM-Ti is the only model, and `test_browser_registry_parity.py` fails when a
   registry model has no row in the table or its status disagrees with the definitions (#1317).
 - **The platform and hashed-lock limits are stated.** Only Linux is exercised in CI, so macOS and Windows are unverified and the plugin launcher refuses Windows; no hashed lock of the dependency closure ships for 1.0.0, an accepted limitation recorded in `security.md` and `support-matrix.md`. The wheel matrix comment in `ci.yml` no longer claims it covers every OS. Part of #1266.
+- **A recipe export is bounded before it runs.** An export that runs a pre-processing recipe is refused with
+  `EXPORT_BUDGET_EXCEEDED` (409) when it would write more than 100,000 files or an estimated 64 GiB, before anything is
+  written, on the SDK, REST, the CLI and MCP alike. A server, the CLI and MCP read `VISIONSET_EXPORT_MAX_FILES` and
+  `VISIONSET_EXPORT_MAX_BYTES`; an SDK caller passes an `ExportBudget`. The recipe assessment's counts gain `estimated_bytes`, an estimate from the source blobs' sizes, and report
+  the refusal as data. An export that fails after its directory exists now removes, best effort, what it added there. Part of #1248.
 - **The inference docs say which models can pre-label.** Batch pre-labeling needs a text-detect model
   (Grounding DINO or a remote `text_detect` endpoint); the SAM families answer points and are refused with
   `UnsupportedPrompt`. `inference.md` no longer lists pre-label for "any local family" (#1317).
