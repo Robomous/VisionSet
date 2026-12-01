@@ -45,6 +45,7 @@ from uuid import UUID
 import pytest
 from PIL import Image
 
+from visionset.formats.dota import DotaExporter
 from visionset.formats.ultralytics import DATA_FILENAME, UltralyticsExporter
 from visionset.kernel.domain import (
     Annotation,
@@ -55,10 +56,13 @@ from visionset.kernel.domain import (
     KeypointSpec,
     LabelClass,
     Manifest,
+    ObbGeometry,
     PolygonGeometry,
     SplitRecipe,
     VertexVisibility,
+    obb_corners,
 )
+from visionset.kernel.ports import Exporter
 from visionset.kernel.services import (
     AnnotationService,
     BatchService,
@@ -131,7 +135,10 @@ from ultralytics.data.utils import (  # noqa: E402
 
 
 def _export(
-    tmp_path: Path, drawing: Drawing, classes: tuple[LabelClass, ...] = CLASSES
+    tmp_path: Path,
+    drawing: Drawing,
+    classes: tuple[LabelClass, ...] = CLASSES,
+    exporter: Exporter | None = None,
 ) -> tuple[Path, Manifest]:
     """A four-image release with a split, labelled by ``drawing``, written out.
 
@@ -177,7 +184,7 @@ def _export(
             split=SplitRecipe(train=0.5, val=0.25, test=0.25, seed=3),
         )
         out = tmp_path / "out"
-        releases.export(release.id, UltralyticsExporter(), out, allow_lossy=True)
+        releases.export(release.id, exporter or UltralyticsExporter(), out, allow_lossy=True)
         return out, releases.manifest(release.id)
     finally:
         workspace.close()
@@ -356,3 +363,91 @@ def test_ultralytics_reads_the_pose_rows_a_keypoints_release_becomes(
             )
             rows += 1
     assert rows == sum(_manifest_counts(manifest, KeypointsGeometry).values()) == 4
+
+
+# --- DOTA ----------------------------------------------------------------------
+
+#: The categories ``convert_dota_to_yolo_obb`` maps, in its index order. A class the
+#: converter does not know raises ``KeyError`` there, so the fixture uses two of these.
+DOTA_CATEGORIES = (
+    "plane", "ship", "storage-tank", "baseball-diamond", "tennis-court", "basketball-court",
+    "ground-track-field", "harbor", "bridge", "large-vehicle", "small-vehicle", "helicopter",
+    "roundabout", "soccer-ball-field", "swimming-pool", "container-crane", "airport", "helipad",
+)  # fmt: skip
+
+OBB_CLASSES = (
+    LabelClass(name="small vehicle", geometries=(GeometryType.OBB,)),
+    LabelClass(name="ship", geometries=(GeometryType.OBB,)),
+)
+
+
+def _rotated(position: int, asset_id: UUID) -> list[Annotation]:
+    angle = 0.2 + 0.3 * position
+    return [
+        _annotation(
+            asset_id,
+            "small vehicle",
+            ObbGeometry(cx=20.0, cy=18.0, width=18.0, height=8.0, angle=angle),
+        ),
+        _annotation(
+            asset_id, "ship", ObbGeometry(cx=44.0, cy=30.0, width=14.0, height=10.0, angle=-angle)
+        ),
+    ]
+
+
+def test_ultralytics_converts_the_dota_export_into_the_rotated_boxes_it_was_built_from(
+    tmp_path: Path,
+) -> None:
+    """``convert_dota_to_yolo_obb`` is ultralytics' own reader of the DOTA layout.
+
+    It reads ``labelTxt`` rows by DOTA's category names, normalizes the eight
+    corner values by the picture's size and writes YOLO OBB rows. The export's
+    folds are copied into the tree it expects - ``images/<fold>`` and
+    ``labels/<fold>_original`` - without parsing anything, and every row it writes
+    must be one of the release's rectangles: the class through the converter's
+    own category table, the corners as a set, since DOTA does not fix where a
+    ring starts. The class name with a space checks the hyphen DOTA spells it with.
+    """
+    exported, manifest = _export(tmp_path, _rotated, OBB_CLASSES, DotaExporter())
+    root = tmp_path / "DOTA"
+    folds = ("train", "val")
+    for fold in folds:
+        (root / "images").mkdir(parents=True, exist_ok=True)
+        (exported / fold / "images").rename(root / "images" / fold)
+        (root / "labels").mkdir(exist_ok=True)
+        (exported / fold / "labelTxt").rename(root / "labels" / f"{fold}_original")
+
+    from ultralytics.data.converter import convert_dota_to_yolo_obb
+
+    convert_dota_to_yolo_obb(str(root))
+
+    def corners(values: list[float]) -> list[tuple[float, float]]:
+        return sorted((values[i], values[i + 1]) for i in range(0, 8, 2))
+
+    written = {
+        (fold, path.stem): sorted(
+            (DOTA_CATEGORIES[int(row.split()[0])], corners([float(v) for v in row.split()[1:]]))
+            for row in path.read_text(encoding="utf-8").splitlines()
+        )
+        for fold in folds
+        for path in (root / "labels" / fold).glob("*.txt")
+    }
+    expected = {}
+    for asset in manifest.assets:
+        assert asset.width is not None and asset.height is not None
+        rows = []
+        for annotation in asset.annotations:
+            assert isinstance(annotation.geometry, ObbGeometry)
+            points = [
+                value
+                for x, y in obb_corners(annotation.geometry)
+                for value in (x / asset.width, y / asset.height)
+            ]
+            rows.append((annotation.label_class.replace(" ", "-"), corners(points)))
+        expected[asset.content_hash] = sorted(rows)
+    assert written, "the converter wrote no labels"
+    for (_fold, stem), rows in written.items():
+        assert [name for name, _ in rows] == [name for name, _ in expected[stem]], stem
+        assert [v for _, ring in rows for point in ring for v in point] == pytest.approx(
+            [v for _, ring in expected[stem] for point in ring for v in point], abs=1e-5
+        ), stem
