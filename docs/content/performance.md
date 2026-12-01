@@ -160,6 +160,23 @@ same as a fresh ingest, and the 2,000-image run agrees. The crash child's own pa
 2.5x between runs that did identical work. That spread on a desktop that was not idle is why
 the thresholds below have 3x headroom and not less.
 
+### Re-verified
+
+Re-run on 2026-11-30 at commit `9aaed686`, the same machine, the same command and the same work
+directory filesystem, as one run. Apart from three rows, every baseline row is within 10% of the table above in wall
+time (rows under 0.1 s aside) and every peak RSS is within 10%; no row is near its ceiling. The three:
+
+| Dataset | Scenario | Recorded wall (s) | Re-run wall (s) | Note |
+| --- | --- | ---: | ---: | --- |
+| images-large | recovery | 153.2 | 70.7 | The re-ingest is the outlier described above; 70.7 s sits with the repeat run's 64.1 s |
+| scans | ingest | 4.72 | 2.74 | Three further runs of only this scenario gave 2.80, 2.82 and 2.85 s |
+| scans | curate | 1.08 | 0.64 | Three further runs gave 0.65, 0.65 and 0.64 s |
+
+The large-scan table was re-run at the same commit as well (one run, three repeats): every time
+is within 6% of the one recorded and every peak RSS within 1 MiB, including 429 MiB for a viewer
+sample at the 10,000,000-point cap. The recorded table is left as it was; a faster re-run is not
+a reason to tighten the thresholds, which exist to absorb the variance above. The re-run's `report.json` is not committed; the figures above are copied from it.
+
 ### Scaling
 
 Per-item cost from 500 to 5,000 images, in ms per image:
@@ -386,7 +403,7 @@ This is what the shipped code does. The harness measured none of it beyond the c
 | Import (CLI, MCP) | inline. There is no REST import | MCP: one progress notification per stored file when the client sends a `progressToken` | None beyond interrupting the process. Nothing is written until the commit transaction |
 | Export over REST | `export.release` background job | Final count only. An exporter has no progress channel | Checked once, before writing. A refused or failed export leaves no partial directory |
 | Publish, verify, promote, recipe assessment | inside the request | none | none |
-| Pre-labeling | background job | per asset | Cooperative, polled between assets |
+| Pre-labeling | background job | assets considered, of the batch total | Cooperative, polled once up front and before every asset |
 | Weight download, integrity check | background jobs | bytes, files | Checked once, before starting |
 
 [Background jobs](background-jobs.md#limits-stated) states the dispatcher's own limits. Progress
@@ -396,7 +413,8 @@ writes from the generic reporter are throttled to one per `VISIONSET_JOB_PROGRES
 ## Limits the code enforces
 
 These are refusals or bounds in the code, not measured ceilings. Each page that owns one says why
-it is there.
+it is there. `tests/kernel/test_documented_resource_limits.py` reads this table and fails when a value here
+differs from the constant in the code.
 
 | Limit | Value | Owner |
 | --- | --- | --- |

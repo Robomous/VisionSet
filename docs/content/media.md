@@ -396,7 +396,7 @@ copied again, and one with some is filtered a column at a time.
 On the [recorded baseline](performance.md#the-recorded-baseline), ingest decoded, hashed and
 thumbnailed a 640x480 JPEG in about 13 ms, flat from 500 to 5,000 images (65 s for 5,000), and
 stored about 1.1 times the source bytes. A 120,000-point binary PCD scan cost about 79 ms to
-ingest, and a cold `points()` sample of it at the default budget about 13 ms (0.3 ms once
+ingest (about 46 ms in a later re-run), and a cold `points()` sample of it at the default budget about 13 ms (0.3 ms once
 cached). At the other end, [a single scan at the 10,000,000-point cap](performance.md#large-scans)
 took about 2.8 s to ingest and 1.3 s for a cold default sample, and a viewer sample of it peaked at
 about 429 MiB of resident memory, above the quarter of a gigabyte the cap's note describes for the
