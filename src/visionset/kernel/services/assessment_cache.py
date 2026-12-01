@@ -27,8 +27,8 @@ from visionset.kernel.domain import RecipeCounts, RecipeRefusal
 DEFAULT_ASSESSMENT_CACHE_BYTES: Final = 64 << 20
 DEFAULT_ASSESSMENT_CACHE_ENTRIES: Final = 256
 
-#: A source hash held in a tuple: the string object plus its slot.
-_BYTES_PER_SOURCE: Final = 128
+#: A ``(hash, count)`` pair: the tuple, the 64-character string and its slot.
+_BYTES_PER_SOURCE: Final = 192
 _BYTES_PER_ENTRY: Final = 1024
 
 AssessmentKey = tuple[str, ...]
@@ -38,13 +38,14 @@ AssessmentKey = tuple[str, ...]
 class DryRun:
     """What the format's dry run decided: a refusal, or counts and the sources it read.
 
-    ``counts`` carries no ``estimated_bytes``; ``sources`` are the content
-    hashes the plugin read, from which the caller sums sizes as they stand.
+    ``counts`` carries no ``estimated_bytes``; ``sources`` are the distinct
+    content hashes the plugin read, each with how many files it was read for,
+    from which the caller sums sizes as they stand.
     """
 
     refusal: RecipeRefusal | None = None
     counts: RecipeCounts | None = None
-    sources: tuple[str, ...] = ()
+    sources: tuple[tuple[str, int], ...] = ()
 
     @property
     def nbytes(self) -> int:

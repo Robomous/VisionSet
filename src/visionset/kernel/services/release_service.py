@@ -46,12 +46,13 @@ import logging
 import os
 import shutil
 import tempfile
+from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
-from typing import BinaryIO, Final, Literal
+from typing import BinaryIO, Final, Literal, cast
 from uuid import UUID
 
 from PIL import __version__ as PILLOW_VERSION
@@ -1783,6 +1784,7 @@ def _assessed(
     assignment = _split_of(release, manifest)
     handed = _handed(manifest, exporter, target)
     resolution = _resolved(handed, recipe, assignment, target, drivers)
+    budgeted = _Budgeted(budgeted.budget, cast(BlobStore, _SizeMemo(budgeted.blobs)))
     addressed = {
         "release_id": release.id,
         "format_name": exporter.format_name,
@@ -1820,7 +1822,11 @@ def _refused(addressed: Mapping[str, object], refused: Exception) -> RecipeAsses
 def _assessment_key(
     release: Release, exporter: Exporter, recipe: RecipeSpec, target: ExportTarget | None
 ) -> tuple[str, ...]:
-    """Every input :func:`_dry_run` reads, so an entry answers only the call it was made for."""
+    """Every input :func:`_dry_run` reads, so an entry answers only the call it was made for.
+
+    The exporter's identity is its class and the sets :func:`_handed` reads off the
+    instance, and the target's is its whole definition rather than its name.
+    """
     return (
         str(release.id),
         release.manifest_hash,
@@ -1828,8 +1834,15 @@ def _assessment_key(
         recipe_hash(recipe),
         exporter.format_name,
         f"{type(exporter).__module__}.{type(exporter).__qualname__}",
-        "" if target is None else target.name,
+        _names(exporter.supported_geometries),
+        _names(exporter.degraded_geometries),
+        _names(supported_modalities_of(exporter)),
+        "" if target is None else canonical_bytes(target).decode(),
     )
+
+
+def _names(members: Iterable[object]) -> str:
+    return ",".join(sorted(str(getattr(one, "value", one)) for one in members))
 
 
 def _dry_run(
@@ -1856,12 +1869,46 @@ def _dry_run(
         code = error_code(refused)
         assert code is not None, "every recipe refusal has a published code"
         return DryRun(refusal=RecipeRefusal(code=code, message=str(refused)))
-    return DryRun(counts=_counted(view, reader, assignment), sources=tuple(reader.read_sources()))
+    return DryRun(
+        counts=_counted(view, reader, assignment),
+        sources=tuple(Counter(reader.read_sources()).items()),
+    )
 
 
-def _estimated_known(hashes: Iterable[str], blobs: BlobStore) -> int | None:
-    known, complete = _estimated_bytes(hashes, blobs)
-    return known if complete else None
+def _estimated_known(sources: Iterable[tuple[str, int]], blobs: BlobStore) -> int | None:
+    """The source sizes summed once per file read, or ``None`` when any blob is gone.
+
+    Raises:
+        ExportSourceUnreadable: from :func:`_source_sizes`.
+    """
+    counted = list(sources)
+    sizes = _source_sizes((content_hash for content_hash, _ in counted), blobs)
+    total = 0
+    for content_hash, files in counted:
+        size = sizes[content_hash]
+        if size is None:
+            return None
+        total += size * files
+    return total
+
+
+class _SizeMemo:
+    """Blob sizes read once per assessment, so the budget and the estimate stat each blob once."""
+
+    def __init__(self, blobs: BlobStore) -> None:
+        self._blobs = blobs
+        self._sizes: dict[str, int | FileNotFoundError] = {}
+
+    def size(self, content_hash: str) -> int:
+        if content_hash not in self._sizes:
+            try:
+                self._sizes[content_hash] = self._blobs.size(content_hash)
+            except FileNotFoundError as gone:
+                self._sizes[content_hash] = gone
+        known = self._sizes[content_hash]
+        if isinstance(known, FileNotFoundError):
+            raise known
+        return known
 
 
 def _counted(
