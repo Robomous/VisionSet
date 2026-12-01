@@ -481,7 +481,7 @@ def recipe_operations(json_out: JsonOption = False) -> None:
         document(wire.page([wire.augment_operation(one) for one in operations]))
         return
     table(
-        ("OP", "VERSION", "FAMILY", "PARAMETERS", "SEMANTICS", "LOSS", "TASKS"),
+        ("OP", "VERSION", "FAMILY", "PARAMETERS", "SEMANTICS", "LOSS", "READS LABELS", "TASKS"),
         [
             (
                 one.op.value,
@@ -490,6 +490,7 @@ def recipe_operations(json_out: JsonOption = False) -> None:
                 _parameters_summary(one),
                 one.semantics.value,
                 one.loss.value,
+                "yes" if one.reads_labels else "no",
                 ",".join(task.value for task in one.tasks),
             )
             for one in operations

@@ -87,6 +87,11 @@ const OP_COPY: Partial<Record<AugmentOp, { readonly label: string; readonly titl
     title: "Keeps a random window and scales it back up",
     body: "Labels the window cuts are trimmed or dropped, so the export asks first. Image-level tags are refused, as a crop cannot say the tagged object is still in view.",
   },
+  object_safe_crop: {
+    label: "Object-safe crop",
+    title: "Keeps a window that holds at least one labelled object whole",
+    body: "The window is placed from each image's own labels, so it runs before any step that moves them. Other labels it cuts are trimmed or dropped, so the export asks first. An image with no labels gets a centred window. Image-level tags are refused.",
+  },
 };
 
 const FAMILY_WORDS: Record<AugmentFamily, string> = {

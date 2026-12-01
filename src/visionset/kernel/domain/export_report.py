@@ -18,17 +18,24 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from visionset.kernel.domain.preprocessing import RecipeSpec, recipe_hash
+from visionset.kernel.domain.preprocessing import RecipeSpec, recipe_hash, recipe_reads_labels
 from visionset.kernel.domain.preprocessing_balance import BalanceReport
-from visionset.kernel.domain.preprocessing_plan import StepDraw, sample_plan
+from visionset.kernel.domain.preprocessing_plan import ObjectSnapshot, StepDraw, sample_plan
 from visionset.kernel.domain.release import ExportCompatibility
 from visionset.kernel.errors import ExportReportUnreadable, ExportReportVersionUnsupported
 
-#: The ``report_version`` this build writes. A report without the key is version 1.
-REPORT_VERSION: Final = 3
+#: The newest ``report_version`` this build reads and writes. A report without
+#: the key is version 1.
+REPORT_VERSION: Final = 4
 
 #: The first version that records a plan per written variant.
 PLANS_VERSION: Final = 2
+
+#: The first version that records the label snapshot a plan was sampled from.
+#: An export writes it only when its recipe holds a step that reads labels, and
+#: version 3 otherwise, so every export of any other recipe writes the report it
+#: always did.
+OBJECTS_VERSION: Final = 4
 
 
 class ExportFileMapping(BaseModel):
@@ -39,6 +46,8 @@ class ExportFileMapping(BaseModel):
     were derived from — and ``exported_sha256`` is the digest of what was
     written, which differs from the source for every resized or augmented
     file. ``variant`` 0 is the base image; augmented variants count from 1.
+    ``objects`` is the digest of the label snapshot a variant's plan read,
+    left out for every variant whose plan read none.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -47,6 +56,7 @@ class ExportFileMapping(BaseModel):
     source_content_hash: str
     exported_sha256: str
     variant: int = Field(ge=0)
+    objects: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class ExportPlan(BaseModel):
@@ -54,14 +64,27 @@ class ExportPlan(BaseModel):
 
     A :class:`~visionset.kernel.domain.VariantPlan` without the fields every
     plan of one report shares: the recipe hash is the report's own, and an
-    export never samples a showcase plan.
+    export never samples a showcase plan. ``objects`` is the label snapshot a
+    recipe that reads labels sampled the plan from, recorded whole so a replay
+    re-derives the plan from the report alone; it is left out otherwise.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     content_hash: str
     variant: int = Field(ge=1)
+    objects: ObjectSnapshot | None = Field(default=None, exclude_if=lambda value: value is None)
     draws: tuple[StepDraw, ...]
+
+    @property
+    def objects_digest(self) -> str | None:
+        """The digest of :attr:`objects`, the value a mapping row records."""
+        return None if self.objects is None else self.objects.digest()
+
+
+def plan_order(plan: ExportPlan) -> tuple[str, str, int]:
+    """Where a plan sorts in a report: by source hash, label digest, then numerically by variant."""
+    return (plan.content_hash, plan.objects_digest or "", plan.variant)
 
 
 class ExportSource(BaseModel):
@@ -159,6 +182,10 @@ class ExportPreprocessing(BaseModel):
     ``balance`` arrived with version 3: the policy and every class's training
     labels before and after, for a recipe that balances, and ``None``
     otherwise. It is left out of the report while ``None``.
+
+    Version 4 added the label snapshot to a plan and its digest to a mapping
+    row, for a recipe holding a step that reads labels; see
+    :data:`OBJECTS_VERSION`.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -242,6 +269,18 @@ class ExportReport(BaseModel):
     report_version: int = Field(default=1, ge=1)
     compatibility: ExportCompatibility
     preprocessing: ExportPreprocessing | None = None
+
+    @classmethod
+    def written(
+        cls, compatibility: ExportCompatibility, preprocessing: ExportPreprocessing | None
+    ) -> ExportReport:
+        """The report an export writes: version 4 when its recipe reads labels, 3 otherwise."""
+        reads = preprocessing is not None and recipe_reads_labels(preprocessing.spec)
+        return cls(
+            report_version=OBJECTS_VERSION if reads else OBJECTS_VERSION - 1,
+            compatibility=compatibility,
+            preprocessing=preprocessing,
+        )
 
     def document(self) -> dict[str, Any]:
         """The JSON document the export writes."""
@@ -345,12 +384,13 @@ class PlanMismatch(BaseModel):
 
 
 class PlanKey(BaseModel):
-    """One variant, by source hash and index."""
+    """One variant, by source hash, label digest when its plan read labels, and index."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     content_hash: str
     variant: int
+    objects: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class EnvironmentDifference(BaseModel):
@@ -388,8 +428,10 @@ class ReplayResult(BaseModel):
 def replay_export_report(report: ExportReport, environment: ExportEnvironment) -> ReplayResult:
     """Re-derive every recorded plan from the report's own spec, and compare.
 
-    A plan is a function of the spec, the source hash and the variant alone, so
-    a differing plan is a mismatch wherever it is replayed. The codec and the
+    A plan is a function of the spec, the source hash and the variant alone -
+    and of the label snapshot it records, for a recipe that reads labels - so
+    a differing plan is a mismatch wherever it is replayed. A plan of such a
+    recipe that records no snapshot cannot be re-derived and is a mismatch. The codec and the
     drivers decide the bytes, never the plan: when they differ and every plan
     matches, the outcome is ``environment_differs``, not a mismatch.
 
@@ -415,16 +457,7 @@ def replay_export_report(report: ExportReport, environment: ExportEnvironment) -
     mismatches: list[PlanMismatch] = []
     for recorded in preprocessing.plans:
         replayed = (
-            ExportPlan(
-                content_hash=recorded.content_hash,
-                variant=recorded.variant,
-                draws=sample_plan(
-                    spec,
-                    content_hash=recorded.content_hash,
-                    variant=recorded.variant,
-                    spec_hash=spec_hash,
-                ).draws,
-            )
+            _replayed(spec, spec_hash, recorded)
             if recorded.variant <= _bound(spec, given, recorded.content_hash)
             else None
         )
@@ -438,9 +471,13 @@ def replay_export_report(report: ExportReport, environment: ExportEnvironment) -
                 )
             )
     written = {
-        (row.source_content_hash, row.variant) for row in preprocessing.mapping if row.variant >= 1
+        (row.source_content_hash, row.objects, row.variant)
+        for row in preprocessing.mapping
+        if row.variant >= 1
     }
-    named = Counter((plan.content_hash, plan.variant) for plan in preprocessing.plans)
+    named = Counter(
+        (plan.content_hash, plan.objects_digest, plan.variant) for plan in preprocessing.plans
+    )
     missing = _keys(written - set(named))
     unexpected = _keys(set(named) - written)
     duplicates = _keys({key for key, count in named.items() if count > 1})
@@ -464,14 +501,36 @@ def replay_export_report(report: ExportReport, environment: ExportEnvironment) -
     )
 
 
+def _replayed(spec: RecipeSpec, spec_hash: str, recorded: ExportPlan) -> ExportPlan | None:
+    try:
+        plan = sample_plan(
+            spec,
+            content_hash=recorded.content_hash,
+            variant=recorded.variant,
+            spec_hash=spec_hash,
+            objects=recorded.objects,
+        )
+    except ValueError:
+        return None
+    return ExportPlan(
+        content_hash=recorded.content_hash,
+        variant=recorded.variant,
+        objects=plan.objects,
+        draws=plan.draws,
+    )
+
+
 def _bound(spec: RecipeSpec, given: dict[str, int], content_hash: str) -> int:
     if spec.balance is None:
         return spec.variants_per_asset
     return min(spec.variants_per_asset, given.get(content_hash, 0))
 
 
-def _keys(keys: set[tuple[str, int]]) -> tuple[PlanKey, ...]:
-    return tuple(PlanKey(content_hash=hash_, variant=k) for hash_, k in sorted(keys))
+def _keys(keys: set[tuple[str, str | None, int]]) -> tuple[PlanKey, ...]:
+    return tuple(
+        PlanKey(content_hash=hash_, variant=k, objects=objects)
+        for hash_, objects, k in sorted(keys, key=lambda key: (key[0], key[1] or "", key[2]))
+    )
 
 
 def _environment_differences(

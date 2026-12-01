@@ -2790,11 +2790,14 @@ export interface paths {
          *     `ASSET_NOT_FOUND`. A step that cannot transform a geometry the asset carries
          *     is 409 `PREPROCESSING_STEP_UNSUPPORTED_GEOMETRY`, and a step needing a source
          *     size the asset never recorded, or an asset whose bytes are gone, is 409
-         *     `EXPORT_SOURCE_UNREADABLE`. A rendered image in an encoding this server
-         *     cannot name is 422 `UNSUPPORTED_MEDIA`, and a step kind no installed driver
-         *     applies is 500 `PREPROCESSING_DRIVER_NOT_FOUND`. An asset carrying a 3D label
-         *     with no calibration is 409 `CALIBRATION_MISSING`, and one whose calibration
-         *     was measured at another size is 422 `CALIBRATION_RESOLUTION_MISMATCH`.
+         *     `EXPORT_SOURCE_UNREADABLE`. `target` narrows the labels as an export to it
+         *     does; an unknown one is 404 `EXPORT_TARGET_NOT_FOUND`, and one two installed
+         *     formats declare 500 `EXPORT_TARGET_CONFLICT`. A rendered image in
+         *     an encoding this server cannot name is 422 `UNSUPPORTED_MEDIA`, and a step
+         *     kind no installed driver applies is 500 `PREPROCESSING_DRIVER_NOT_FOUND`. An
+         *     asset carrying a 3D label with no calibration is 409 `CALIBRATION_MISSING`,
+         *     and one whose calibration was measured at another size is 422
+         *     `CALIBRATION_RESOLUTION_MISMATCH`.
          */
         post: operations["preview_preprocessing"];
         delete?: never;
@@ -4659,7 +4662,7 @@ export interface components {
          * @description An augmentation a recipe can apply when generating variants.
          * @enum {string}
          */
-        AugmentOp: "hflip" | "brightness_contrast" | "rot90" | "vflip" | "rotate" | "hue_saturation" | "gamma" | "grayscale" | "channel_shift" | "autocontrast" | "gaussian_blur" | "motion_blur" | "noise" | "jpeg" | "downscale" | "coarse_dropout" | "shadow" | "translate" | "zoom" | "shear" | "random_crop" | "random_resized_crop";
+        AugmentOp: "hflip" | "brightness_contrast" | "rot90" | "vflip" | "rotate" | "hue_saturation" | "gamma" | "grayscale" | "channel_shift" | "autocontrast" | "gaussian_blur" | "motion_blur" | "noise" | "jpeg" | "downscale" | "coarse_dropout" | "shadow" | "translate" | "zoom" | "shear" | "random_crop" | "random_resized_crop" | "object_safe_crop";
         /**
          * AugmentOperationOut
          * @description One registered version of one augmentation, as the registry declares it.
@@ -4667,7 +4670,8 @@ export interface components {
          *     `op` and `version` are what an `augment` step names. `geometries`, `tasks`
          *     and `modalities` are what it can serve; anything not listed is refused.
          *     `drivers` names the built-in drivers that apply it, and `preview` whether a
-         *     preview's `showcase` can show it at its declared strength.
+         *     preview's `showcase` can show it at its declared strength. `reads_labels`
+         *     says it chooses its draw from the image's labels too.
          */
         AugmentOperationOut: {
             /** Drivers */
@@ -4683,6 +4687,8 @@ export interface components {
             parameters: components["schemas"]["AugmentParameterOut"][];
             /** Preview */
             preview: boolean;
+            /** Reads Labels */
+            reads_labels: boolean;
             semantics: components["schemas"]["SemanticEffect"];
             /** Tasks */
             tasks: components["schemas"]["Task"][];
@@ -7275,6 +7281,8 @@ export interface components {
              */
             showcase: boolean;
             spec: components["schemas"]["RecipeSpecBody"];
+            /** Target */
+            target?: string | null;
             /**
              * Variant
              * @default 0

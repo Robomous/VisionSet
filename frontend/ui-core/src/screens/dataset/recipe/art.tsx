@@ -121,6 +121,7 @@ function result(op: AugmentOp): string {
   if (op === "shear") return "skewX(-15deg)";
   if (op === "random_crop") return "scale(1.2)";
   if (op === "random_resized_crop") return "scale(1.35)";
+  if (op === "object_safe_crop") return "scale(1.2)";
   return "scale(1)";
 }
 

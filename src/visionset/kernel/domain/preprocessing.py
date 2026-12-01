@@ -172,6 +172,7 @@ class AugmentOp(StrEnum):
     SHEAR = "shear"
     RANDOM_CROP = "random_crop"
     RANDOM_RESIZED_CROP = "random_resized_crop"
+    OBJECT_SAFE_CROP = "object_safe_crop"
 
 
 #: The ops that change pixel values and never a coordinate, so they keep every
@@ -231,6 +232,7 @@ AUGMENT_GEOMETRIES: Final[Mapping[AugmentOp, frozenset[GeometryType]]] = {
     # Scaled back to the canvas, the window's two axes scale apart.
     AugmentOp.RANDOM_RESIZED_CROP: PIXEL_GEOMETRIES
     - {GeometryType.CLASSIFICATION_TAG, GeometryType.OBB},
+    AugmentOp.OBJECT_SAFE_CROP: PIXEL_GEOMETRIES - {GeometryType.CLASSIFICATION_TAG},
 }
 """Which geometries each augmentation can transform, per :class:`AugmentOp`."""
 
@@ -244,6 +246,7 @@ CUTTING_SPATIAL_OPS: Final[frozenset[AugmentOp]] = frozenset(
         AugmentOp.SHEAR,
         AugmentOp.RANDOM_CROP,
         AugmentOp.RANDOM_RESIZED_CROP,
+        AugmentOp.OBJECT_SAFE_CROP,
     }
 )
 
@@ -379,7 +382,10 @@ class AugmentOperation(BaseModel):
     ``tasks`` are what the operation can serve; a modality or task not listed
     is unsupported, never assumed. ``drivers`` names the built-in drivers that
     apply it, and ``preview`` says whether a preview's ``showcase`` can show it
-    at its declared strength. Every collection is a tuple in its vocabulary's
+    at its declared strength. ``reads_labels`` says its draw is chosen from the
+    labels as well as the seed, so a variant's identity carries the digest of
+    the :class:`~visionset.kernel.domain.preprocessing_plan.ObjectSnapshot` it
+    read. Every collection is a tuple in its vocabulary's
     declaration order, so the serialized registry is byte-stable.
     """
 
@@ -396,6 +402,7 @@ class AugmentOperation(BaseModel):
     loss: LossPolicy
     drivers: tuple[str, ...]
     preview: bool
+    reads_labels: bool = False
 
     def parameter(self, name: str) -> AugmentParameter | None:
         """The declared parameter of that name, if the operation has one."""
@@ -647,6 +654,18 @@ MAX_STRENGTH: Final = _float(
 )
 
 
+OBJECT_MIN_SIZE: Final = _float(
+    "min_size",
+    0.6,
+    0.1,
+    0.95,
+    "Each variant keeps a window whose width and height are the same share of the image's, "
+    "drawn from [min_size, 1) and placed so it holds one object's bounding box whole; a "
+    "window too small for the objects drawn is drawn again, at most 10 times, and then widened "
+    "to hold the first one. The variant is the window's size.",
+)
+
+
 def _operation(
     op: AugmentOp,
     *,
@@ -656,6 +675,7 @@ def _operation(
     semantics: SemanticEffect,
     parameters: tuple[AugmentParameter, ...] = (),
     loss: LossPolicy = LossPolicy.LOSSLESS,
+    reads_labels: bool = False,
 ) -> AugmentOperation:
     return AugmentOperation(
         op=op,
@@ -669,6 +689,7 @@ def _operation(
         loss=loss,
         drivers=("pillow",),
         preview=True,
+        reads_labels=reads_labels,
     )
 
 
@@ -776,6 +797,18 @@ AUGMENT_OPERATIONS: Final[Mapping[tuple[AugmentOp, int], AugmentOperation]] = {
                 (AugmentOp.RANDOM_CROP, _CROP_TASKS, (MIN_SIZE,)),
                 (AugmentOp.RANDOM_RESIZED_CROP, _CROP_TASKS, (MIN_AREA, MAX_ASPECT)),
             )
+        ),
+        _operation(
+            AugmentOp.OBJECT_SAFE_CROP,
+            family=AugmentFamily.SPATIAL,
+            amount=_INERT_AMOUNT,
+            # Holding one object whole says nothing about the others an
+            # image-level class may name, so it serves no classifier either.
+            tasks=_CROP_TASKS,
+            semantics=SemanticEffect.PRESERVES,
+            parameters=(OBJECT_MIN_SIZE,),
+            loss=LossPolicy.LOSSY,
+            reads_labels=True,
         ),
     )
 }
@@ -993,6 +1026,15 @@ class RecipeSpec(BaseModel):
                     raise ValueError(
                         f"coarse_dropout comes after {op.value} in a recipe holding both"
                     )
+        if AugmentOp.OBJECT_SAFE_CROP in ops:
+            # The window is chosen from the labels where the resize left them,
+            # so no step may move them before it draws.
+            for op in ops[: ops.index(AugmentOp.OBJECT_SAFE_CROP)]:
+                if op not in PIXEL_VALUE_OPS:
+                    raise ValueError(
+                        f"object_safe_crop comes before {op.value} in a recipe holding both: "
+                        "it chooses its window from the labels where the resize left them"
+                    )
         if self.variants_per_asset >= 1 and not ops:
             raise ValueError(
                 "variants_per_asset asks for augmented outputs and no augmentation "
@@ -1033,15 +1075,27 @@ def recipe_hash(spec: RecipeSpec) -> str:
     return sha256_hex(canonical_bytes(spec))
 
 
-def variant_seed(recipe_hash: str, content_hash: str, k: int) -> bytes:
+def variant_seed(recipe_hash: str, content_hash: str, k: int, objects: str | None = None) -> bytes:
     """The digest every draw for variant ``k`` of one image reads from.
 
     ``sha256(f"{recipe_hash}:{content_hash}:{k}")`` — the recipe, the image and
     the variant index, nothing else, so the same recipe over the same bytes
     draws the same variant on any machine. Variant 0 is the base image and
     never draws; variants are ``1..n``.
+
+    A recipe holding a step that reads labels passes ``objects``, the digest of
+    the snapshot its plan read, and the seed is
+    ``sha256(f"{recipe_hash}:{content_hash}:{objects}:{k}")``, so one image
+    under two different labels draws two different variants.
     """
-    return hashlib.sha256(f"{recipe_hash}:{content_hash}:{k}".encode()).digest()
+    if objects is None:
+        return hashlib.sha256(f"{recipe_hash}:{content_hash}:{k}".encode()).digest()
+    return hashlib.sha256(f"{recipe_hash}:{content_hash}:{objects}:{k}".encode()).digest()
+
+
+def recipe_reads_labels(spec: RecipeSpec) -> bool:
+    """Whether a step of ``spec`` chooses its draw from the labels as well as the seed."""
+    return any(step.operation.reads_labels for step in spec.steps if isinstance(step, AugmentStep))
 
 
 def brightness_contrast_factors(seed: bytes, amount: float) -> tuple[float, float]:

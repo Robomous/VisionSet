@@ -44,7 +44,6 @@ from visionset.kernel import (
 from visionset.kernel.domain import (
     CONSENT_MANIFEST_VERSION,
     MANIFEST_VERSION,
-    REPORT_VERSION,
     SPLIT_MANIFEST_VERSION,
     Annotation,
     AnnotationJob,
@@ -1708,7 +1707,8 @@ def test_the_report_is_written_into_the_export_directory(tmp_path: Path) -> None
     assert written == {
         **wire.export_compatibility(result.compatibility),
         "preprocessing": None,
-        "report_version": REPORT_VERSION,
+        # No plan read labels, so the export writes the version it always did.
+        "report_version": 3,
     }
     fixture.close()
 
@@ -1723,7 +1723,7 @@ def test_the_report_parses_back_into_the_model_that_wrote_it(tmp_path: Path) -> 
 
     report = read_export_report((dest / EXPORT_REPORT_FILENAME).read_bytes())
     assert report.compatibility == result.compatibility
-    assert (report.report_version, report.preprocessing) == (REPORT_VERSION, None)
+    assert (report.report_version, report.preprocessing) == (3, None)
     fixture.close()
 
 

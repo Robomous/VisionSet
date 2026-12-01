@@ -201,7 +201,20 @@ EXPECTED: dict[tuple[str, int], dict[str, Any]] = {
             ),
         )
     },
+    ("object_safe_crop", 1): {
+        "family": "spatial",
+        "semantics": "preserves",
+        "loss": "lossy",
+        "modalities": ("image",),
+        "tasks": ("detect", "segment", "pose", "obb", "semantic"),
+        "drivers": ("pillow",),
+        "preview": True,
+        "parameters": (INERT_AMOUNT, ("min_size", "float", 0.6, 0.1, 0.95, False, False)),
+        "reads_labels": True,
+    },
 }
+for _entry in EXPECTED.values():
+    _entry.setdefault("reads_labels", False)
 
 
 def _summary(operation: AugmentOperation) -> dict[str, Any]:
@@ -213,6 +226,7 @@ def _summary(operation: AugmentOperation) -> dict[str, Any]:
         "tasks": tuple(task.value for task in operation.tasks),
         "drivers": operation.drivers,
         "preview": operation.preview,
+        "reads_labels": operation.reads_labels,
         "parameters": tuple(
             (
                 one.name,

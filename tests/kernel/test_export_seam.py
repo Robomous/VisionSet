@@ -929,7 +929,8 @@ def test_the_report_on_disk_reads_back_into_the_result(tmp_path: Path) -> None:
     )
 
     report = read_export_report((dest / EXPORT_REPORT_FILENAME).read_bytes())
-    assert report.report_version == REPORT_VERSION
+    # No plan of SPATIAL reads labels, so the export writes the version it always did.
+    assert report.report_version == 3 == REPORT_VERSION - 1
     assert report.compatibility == result.compatibility
     assert report.preprocessing == result.preprocessing
     fixture.close()

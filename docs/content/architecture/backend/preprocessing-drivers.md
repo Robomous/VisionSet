@@ -59,7 +59,10 @@ else, would put its pixels where the geometry transform did not put the labels. 
 `rot90` turns counter-clockwise because the kernel's `_rotated_once` does, and a driver applying
 that op must turn the same way. A preview in `showcase` mode samples its plan from
 `SHOWCASE_SEED`, so the draws a driver is handed are the steps at their declared strength, and
-the port needs no second argument for it.
+the port needs no second argument for it. An operation that `reads_labels`, `object_safe_crop`,
+chooses its draw from the image's labels, which a driver never sees: its draw can only be handed,
+and `sample_step` refuses to sample one without the label snapshot, so a driver that takes no
+`draw` cannot apply it.
 
 The step grammar is closed. Which kinds exist, and which augmentation ops, is decided by the
 kernel's `Step` union, so a driver applies one of the kinds the kernel already names and cannot
@@ -163,7 +166,7 @@ negative offset puts part of the content off the canvas: pasting there is the `f
 augmentation driver applies the `draw` it is handed the same way - `brightness` then `contrast`,
 `quarter_turns` counter-clockwise, a mirror for every `hflip`, the holes `dropout_rects` places for
 a `coarse_dropout`, noise derived from the draw's `key` and never from a random source of its own,
-and for `translate`, `zoom`, `shear`, `random_crop` and `random_resized_crop` the map
+and for `translate`, `zoom`, `shear`, `random_crop`, `random_resized_crop` and `object_safe_crop` the map
 `spatial_map(draw, width, height)` names - its inverse resampled onto the canvas it names, the
 crop window placed by `crop_rect` - and samples one with
 `sample_step(step, seed)` only when called without it. Which `(op, version)` pairs the built-in

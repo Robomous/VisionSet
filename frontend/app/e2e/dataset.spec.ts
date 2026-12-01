@@ -180,6 +180,7 @@ function augmentation(op: Wire["AugmentOp"], family: Wire["AugmentFamily"], sema
     loss: "lossless",
     drivers: ["pillow"],
     preview: true,
+    reads_labels: false,
   };
 }
 

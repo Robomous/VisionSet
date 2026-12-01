@@ -33,7 +33,7 @@ import {
   draftToSpec,
   EMPTY_DRAFT,
   newAugment,
-  occludersLast,
+  inRecipeOrder,
   touch,
   type AugmentOp,
   type DraftAugment,
@@ -124,6 +124,7 @@ function operation(op: AugmentOp, rest: Partial<AugmentOperation> = {}): Augment
     loss: "lossless",
     drivers: ["pillow"],
     preview: true,
+    reads_labels: false,
     ...rest,
   };
 }
@@ -413,7 +414,18 @@ describe("the resolver's verdicts, per operation", () => {
     ];
     expect(probeSpec(catalog).steps.map((one) => (one.kind === "augment" ? one.op : null))).toEqual(["translate", "hflip", "coarse_dropout"]);
     const steps = [newAugment(catalog[0]!), newAugment(catalog[1]!), newAugment(catalog[2]!)];
-    expect(occludersLast(steps, catalog).map((one) => one.op)).toEqual(["translate", "hflip", "coarse_dropout"]);
+    expect(inRecipeOrder(steps, catalog).map((one) => one.op)).toEqual(["translate", "hflip", "coarse_dropout"]);
+  });
+
+  it("puts an operation that reads labels before every other step, because the kernel refuses one after a step that moves them", () => {
+    const catalog = [
+      operation("hflip"),
+      operation("coarse_dropout", { family: "photometric", semantics: "occludes", loss: "lossy", parameters: [INERT_AMOUNT] }),
+      operation("object_safe_crop", { loss: "lossy", parameters: [INERT_AMOUNT], reads_labels: true }),
+    ];
+    expect(probeSpec(catalog).steps.map((one) => (one.kind === "augment" ? one.op : null))).toEqual(["object_safe_crop", "hflip", "coarse_dropout"]);
+    const steps = catalog.map((one) => newAugment(one));
+    expect(inRecipeOrder(steps, catalog).map((one) => one.op)).toEqual(["object_safe_crop", "hflip", "coarse_dropout"]);
   });
 });
 

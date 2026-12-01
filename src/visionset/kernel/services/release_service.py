@@ -69,7 +69,6 @@ from visionset.kernel.domain import (
     CROPPING_STRATEGIES,
     DEFAULT_EXPORT_BUDGET,
     IMPLEMENTED_GEOMETRIES,
-    REPORT_VERSION,
     SHOWCASE_SEED,
     SPLIT_MANIFEST_VERSION,
     THREE_D,
@@ -139,7 +138,9 @@ from visionset.kernel.domain import (
     manifest_version_for,
     manifest_within,
     normalize_release_tag,
+    object_snapshot,
     plan_balance,
+    plan_order,
     plugin_manifest,
     read_export_report,
     recipe_hash,
@@ -798,7 +799,8 @@ class ReleaseService:
         frozen manifest — the same cut :meth:`assignment` answers — and
         augmented variants are generated for the train fold only. The plugin
         then sees one manifest asset per file to write: base images under
-        their source hash, variants under ``<hash>-aug<k>``, and ``content``
+        their source hash, variants under ``<hash>-aug<k>`` (``<hash>-obj<digest>-aug<k>``
+        when a step reads labels), and ``content``
         resolves either to the driver-transformed bytes. ``drivers`` are the
         installed :class:`PreprocessingDriver` instances keyed by step kind,
         composed by the caller because the kernel may not scan entry points.
@@ -907,7 +909,11 @@ class ReleaseService:
             handed = addressed
         else:
             handed = plugin_manifest(addressed, view)
-            reader.transform(recipe, drivers or {})
+            reader.transform(
+                recipe,
+                drivers or {},
+                {file.key: file.plan for file in view.files if file.plan is not None},
+            )
         read = (
             reader.read
             if checkpoint is None
@@ -938,7 +944,7 @@ class ReleaseService:
                 if recipe is not None:
                     mapping = reader.mapping(dest, written)
                     keys = [
-                        variant_content_hash(row.source_content_hash, row.variant)
+                        variant_content_hash(row.source_content_hash, row.variant, row.objects)
                         for row in mapping
                     ]
                     balanced = plan_balance(_balanced_over(addressed, exporter), recipe, assignment)
@@ -1838,25 +1844,30 @@ def _require_within_budget(
     handed once and every train-fold asset once more per variant
     :func:`_variant_counts` gives it, which is what ``transform_manifest``
     emits, and assets sharing a content hash share their keys, as the plugin
-    reads them once. A format that leaves an image out writes fewer files,
-    so the count is an upper bound, and the size of each is estimated as its
-    source blob's. The bytes are summed over those same keys as the
-    assessment's ``estimated_bytes`` is over the keys the plugin read, so the
-    two differ only by what a format leaves out. A blob that is gone adds
-    nothing, but the sizes that are known still refuse.
+    reads them once. Under a recipe that reads labels a variant's key carries
+    its label snapshot's digest too, as the file the plugin writes does, so
+    assets sharing bytes share variants only while they share that snapshot. A
+    format that leaves an image out writes fewer files, so the count is an
+    upper bound, and the size of each is estimated as its source blob's. The
+    bytes are summed over those same keys as the assessment's
+    ``estimated_bytes`` is over the keys the plugin read, so the two differ
+    only by what a format leaves out. A blob that is gone adds nothing, but
+    the sizes that are known still refuse.
 
     Raises:
         ExportBudgetExceeded: the file count or the estimated size is over.
         ExportSourceUnreadable: a source blob's size cannot be read.
     """
     counts = _variant_counts(handed, exporter, recipe, assignment)
-    keys = {
-        (asset.content_hash, variant)
-        for asset in handed.assets
-        for variant in range(1 + counts.get(asset.asset_id, 0))
-    }
+    keys: set[tuple[str, int, str | None]] = set()
+    for asset in handed.assets:
+        keys.add((asset.content_hash, 0, None))
+        variants = counts.get(asset.asset_id, 0)
+        objects = object_snapshot(asset, recipe) if variants else None
+        digest = None if objects is None else objects.digest()
+        keys.update((asset.content_hash, variant, digest) for variant in range(1, variants + 1))
     budget = budgeted.budget
-    known, complete = _estimated_bytes((content_hash for content_hash, _ in keys), budgeted.blobs)
+    known, complete = _estimated_bytes((key[0] for key in keys), budgeted.blobs)
     if len(keys) <= budget.max_files and known <= budget.max_bytes:
         return
     size = f"an estimated {_gib(known)}" if complete else f"at least {_gib(known)} of known sizes"
@@ -2307,6 +2318,7 @@ def transformed_bytes(
     content_hash: str,
     variant: int,
     showcase: bool = False,
+    plan: VariantPlan | None = None,
 ) -> bytes:
     """One image through the recipe's steps, for one variant.
 
@@ -2317,12 +2329,21 @@ def transformed_bytes(
     preview, which is what makes a preview show what an export will write.
     ``showcase`` samples the plan from ``SHOWCASE_SEED`` instead, the preview's
     way of showing each step at its declared strength; an export never sets it.
+    ``plan`` is that plan as the transform carried it on the variant's file,
+    which a recipe holding a step that reads labels must pass: the pixels
+    never see a label, only the plan sampled from them.
 
     Raises:
         PreprocessingDriverNotFound: no driver in ``drivers`` applies a step.
     """
     return _run(
-        spec, drivers, source, content_hash=content_hash, variant=variant, showcase=showcase
+        spec,
+        drivers,
+        source,
+        content_hash=content_hash,
+        variant=variant,
+        showcase=showcase,
+        plan=plan,
     ).image
 
 
@@ -2344,6 +2365,7 @@ def _run(
     content_hash: str,
     variant: int,
     showcase: bool = False,
+    plan: VariantPlan | None = None,
 ) -> _Transformed:
     """:func:`transformed_bytes`, keeping the plan, the drivers and the steps skipped.
 
@@ -2351,18 +2373,20 @@ def _run(
         PreprocessingDriverNotFound: no driver in ``drivers`` applies a step.
     """
     spec_hash = recipe_hash(spec)
-    seed = SHOWCASE_SEED if showcase else variant_seed(spec_hash, content_hash, variant)
-    plan = (
-        sample_plan(
+    if variant > 0 and plan is None:
+        plan = sample_plan(
             spec,
             content_hash=content_hash,
             variant=variant,
             showcase=showcase,
             spec_hash=spec_hash,
         )
-        if variant > 0
-        else None
-    )
+    elif variant == 0:
+        plan = None
+    if plan is not None:
+        seed = plan.seed()
+    else:
+        seed = SHOWCASE_SEED if showcase else variant_seed(spec_hash, content_hash, variant)
     image = source
     applied: list[tuple[int, str, PreprocessingDriver]] = []
     skipped: list[tuple[int, StepSkipReason]] = []
@@ -2398,6 +2422,7 @@ class _Produced:
     exported_sha256: str | None
     ran: bool = False
     plan: ExportPlan | None = None
+    objects: str | None = None
     applied: tuple[int, ...] = ()
     skipped: tuple[tuple[int, StepSkipReason], ...] = ()
 
@@ -2431,10 +2456,18 @@ class _RecordingReader:
         self._drivers: Mapping[str, PreprocessingDriver] = {}
         self._produced: dict[str, _Produced] = {}
         self._applied_by: dict[str, ExportDriver] = {}
+        self._plans: Mapping[str, VariantPlan] = {}
 
-    def transform(self, spec: RecipeSpec, drivers: Mapping[str, PreprocessingDriver]) -> None:
+    def transform(
+        self,
+        spec: RecipeSpec,
+        drivers: Mapping[str, PreprocessingDriver],
+        plans: Mapping[str, VariantPlan] | None = None,
+    ) -> None:
+        """Resolve every key through ``spec``, each variant by the plan its file carries."""
         self._spec = spec
         self._drivers = drivers
+        self._plans = {} if plans is None else plans
 
     def read(self, key: str) -> BinaryIO:
         source_hash, variant = source_of_content_hash(key)
@@ -2443,7 +2476,14 @@ class _RecordingReader:
             return self._open(source_hash)
         with self._open(source_hash) as stream:
             source = stream.read()
-        run = _run(self._spec, self._drivers, source, content_hash=source_hash, variant=variant)
+        run = _run(
+            self._spec,
+            self._drivers,
+            source,
+            content_hash=source_hash,
+            variant=variant,
+            plan=self._plans.get(key) if variant > 0 else None,
+        )
         for _, kind, driver in run.applied:
             if kind not in self._applied_by:
                 self._applied_by[kind] = ExportDriver(
@@ -2456,9 +2496,17 @@ class _RecordingReader:
             ran=True,
             plan=None
             if run.plan is None
-            else ExportPlan(content_hash=source_hash, variant=variant, draws=run.plan.draws),
+            else ExportPlan(
+                content_hash=source_hash,
+                variant=variant,
+                objects=run.plan.objects,
+                draws=run.plan.draws,
+            ),
             applied=tuple(index for index, _, _ in run.applied),
             skipped=run.skipped,
+            objects=None
+            if run.plan is None or run.plan.objects is None
+            else run.plan.objects.digest(),
         )
         return BytesIO(run.image)
 
@@ -2533,7 +2581,7 @@ class _RecordingReader:
         sorts before ``-aug2``.
         """
         plans = [run.plan for run in self._runs(keys) if run.plan is not None]
-        return tuple(sorted(plans, key=lambda plan: (plan.content_hash, plan.variant)))
+        return tuple(sorted(plans, key=plan_order))
 
     def sources(
         self, keys: Collection[str], counts: Mapping[UUID, int] | None = None
@@ -2614,11 +2662,7 @@ class _DryReader(_RecordingReader):
 
 
 def _key_of(produced: _Produced) -> str:
-    return (
-        produced.source_content_hash
-        if produced.variant == 0
-        else f"{produced.source_content_hash}-aug{produced.variant}"
-    )
+    return variant_content_hash(produced.source_content_hash, produced.variant, produced.objects)
 
 
 def _mapping_row(dest: Path, path: Path, produced: _Produced) -> ExportFileMapping:
@@ -2628,6 +2672,7 @@ def _mapping_row(dest: Path, path: Path, produced: _Produced) -> ExportFileMappi
         source_content_hash=produced.source_content_hash,
         exported_sha256=produced.exported_sha256,
         variant=produced.variant,
+        objects=produced.objects,
     )
 
 
@@ -2736,9 +2781,7 @@ def _write_report(
     to read — and ``report_version`` says which fields a reader may expect;
     :func:`~visionset.kernel.domain.read_export_report` reads every version.
     """
-    report = ExportReport(
-        report_version=REPORT_VERSION, compatibility=compatibility, preprocessing=preprocessing
-    )
+    report = ExportReport.written(compatibility, preprocessing)
     dest.joinpath(EXPORT_REPORT_FILENAME).write_text(
         # The compatibility keys are aliased by ``document``, so this file stays
         # key-for-key the document ``wire.export_compatibility`` and
@@ -3179,9 +3222,18 @@ def _handed(manifest: Manifest, exporter: Exporter, target: ExportTarget | None)
     """
     manifest = _openable(manifest, exporter)
     if target is not None:
-        return _addressed_to(manifest, target.supported_geometries)
+        return carried_by_target(manifest, target)
     written = exporter.supported_geometries | exporter.degraded_geometries
     return _addressed_to(manifest, (IMPLEMENTED_GEOMETRIES - THREE_D) | written)
+
+
+def carried_by_target(manifest: Manifest, target: ExportTarget) -> Manifest:
+    """``manifest`` narrowed to the labels ``target`` carries: what an export to it transforms.
+
+    The one narrowing an export and a preview addressed to a target share, so a
+    step that reads labels reads the same ones on both.
+    """
+    return _addressed_to(manifest, target.supported_geometries)
 
 
 def _addressed_to(manifest: Manifest, carried: frozenset[GeometryType]) -> Manifest:
