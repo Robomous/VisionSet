@@ -7,7 +7,7 @@
 
 import { formatCount } from "../../lib/format";
 import type { State } from "../../patterns/StateChip";
-import type { DatasetStats, Release, ReleaseVerification } from "../queries";
+import type { DatasetStats, QualityReport, Release, ReleaseVerification } from "../queries";
 import { versionNotes, type DatasetVersion, type VersionNote } from "./versions";
 
 /** One note of a version's history, as a line. */
@@ -82,6 +82,24 @@ export function integrityState(
   if (verify.data === undefined) return { tone: "draft", label: "Not verified", title: "Not checked this session", lines: ["Verifying re-reads every file and compares it with the manifest."] };
   if (verify.data.ok) return { tone: "done", label: "Intact", title: `${formatCount(verify.data.checked)} files re-hashed`, lines: ["Byte for byte what was published."] };
   return { tone: "failed", label: "Problems found", title: "It no longer matches its manifest", lines: [`${verify.data.missing.length} missing · ${verify.data.corrupt.length} corrupt`] };
+}
+
+/** What a quality report found, by its counts; a release's is on demand, so "not checked" means not asked. */
+export function qualityState(
+  quality: { readonly isFetching: boolean; readonly isError: boolean; readonly data: QualityReport | undefined },
+  scope: "draft" | "release" = "release",
+): State {
+  if (quality.isFetching && quality.data === undefined) return { tone: "progress", label: "Checking", title: "Reading the report", lines: ["Nothing is changed by it."] };
+  if (quality.isError) return { tone: "failed", label: "Couldn't check", title: "The report did not run", lines: ["Nothing was read."] };
+  if (quality.data === undefined) {
+    return scope === "draft"
+      ? { tone: "draft", label: "Not checked", title: "Not read yet", lines: ["The working copy's report is read with the rest of it."] }
+      : { tone: "draft", label: "Not checked", title: "Not checked this session", lines: ["Checking re-reads every file the release names."] };
+  }
+  const { blocking, warning, info } = quality.data.counts;
+  if (blocking > 0) return { tone: "failed", label: `${formatCount(blocking)} blocking`, title: "Needs attention", lines: [`${formatCount(warning)} ${warning === 1 ? "warning" : "warnings"} · ${formatCount(info)} info`] };
+  if (warning > 0) return { tone: "review", label: `${formatCount(warning)} ${warning === 1 ? "warning" : "warnings"}`, title: "Nothing blocking", lines: [`${formatCount(info)} info`] };
+  return { tone: "done", label: "No problems found", title: info === 0 ? "Nothing to report" : `${formatCount(info)} info`, lines: ["It does not say whether the labels are right."] };
 }
 
 /**

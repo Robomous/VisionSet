@@ -7,7 +7,8 @@
  * (`patterns/project/ClassRail.tsx`), read off the trunk — because what a
  * release would teach a model is the question before publishing — and, folded,
  * the membership log of how the trunk got there (`Changes.tsx`). A release's
- * are its proof and its export, each a panel that folds (`Fold.tsx`).
+ * are its proof and its export, each a panel that folds (`Fold.tsx`). Both
+ * carry the quality report as a folded panel of its own (`Quality.tsx`).
  *
  * ## A release's export is a panel too
  *
@@ -43,6 +44,7 @@ import { imbalanceNote } from "../imbalance";
 import { classRows } from "../overviewRows";
 import { useActiveSchema, useDatasetChanges, useDownloadManifest, useProjectDataset, useVerifyRelease, type DatasetStats, type Release } from "../queries";
 import { Changes } from "./Changes";
+import { DraftQuality, ReleaseQuality, type QualitySection } from "./Quality";
 import type { ExportParts } from "./ExportForm";
 import { Field, Fold } from "./Fold";
 import { Manifest } from "./Manifest";
@@ -52,20 +54,30 @@ import { StateChip } from "../../patterns/StateChip";
 import { Verification } from "./Verification";
 import type { DatasetVersion } from "./versions";
 
-export function VersionFacts({ projectId, version, stats, parts }: { readonly projectId: string; readonly version: DatasetVersion; readonly stats: DatasetStats | undefined; readonly parts: ExportParts | null }): JSX.Element {
-  if (version.release !== null) return <ReleaseFacts projectId={projectId} release={version.release} parts={parts} />;
+export interface VersionFactsProps {
+  readonly projectId: string;
+  readonly version: DatasetVersion;
+  readonly stats: DatasetStats | undefined;
+  readonly parts: ExportParts | null;
+  /** Where a quality finding is acted on; without it, findings offer no way there. */
+  readonly onOpenSection?: ((section: QualitySection) => void) | undefined;
+}
+
+export function VersionFacts({ projectId, version, stats, parts, onOpenSection }: VersionFactsProps): JSX.Element {
+  if (version.release !== null) return <ReleaseFacts projectId={projectId} release={version.release} parts={parts} onOpenSection={onOpenSection} />;
   if (stats === undefined) return <p className="px-4 py-3 text-xs text-muted-foreground md:px-6">Reading the dataset…</p>;
-  return <WorkingFacts projectId={projectId} stats={stats} />;
+  return <WorkingFacts projectId={projectId} stats={stats} onOpenSection={onOpenSection} />;
 }
 
 /** What the working copy would teach a model: its classes, as the Overview draws them. */
-function WorkingFacts({ projectId, stats }: { readonly projectId: string; readonly stats: DatasetStats }): JSX.Element {
+function WorkingFacts({ projectId, stats, onOpenSection }: { readonly projectId: string; readonly stats: DatasetStats; readonly onOpenSection: VersionFactsProps["onOpenSection"] }): JSX.Element {
   const schema = useActiveSchema(projectId);
   const dataset = useProjectDataset(projectId);
   const changes = useDatasetChanges(dataset.data?.id);
   return (
     <div className="flex flex-col divide-y divide-border/70" data-testid="dataset-stats">
       <ClassRail rows={classRows(stats, schema.data?.classes)} totalAnnotations={stats.annotation_count} note={imbalanceNote(stats.classes)} />
+      <DraftQuality datasetId={dataset.data?.id} onOpenSection={onOpenSection} />
       <Fold id="changes" icon={History} title="Changes" answer={changes.data === undefined ? undefined : `${formatCount(changes.data.total)} ${changes.data.total === 1 ? "entry" : "entries"}`} defaultOpen={false}>
         <Changes projectId={projectId} datasetId={dataset.data?.id} />
       </Fold>
@@ -73,7 +85,7 @@ function WorkingFacts({ projectId, stats }: { readonly projectId: string; readon
   );
 }
 
-function ReleaseFacts({ projectId, release, parts }: { readonly projectId: string; readonly release: Release; readonly parts: ExportParts | null }): JSX.Element {
+function ReleaseFacts({ projectId, release, parts, onOpenSection }: { readonly projectId: string; readonly release: Release; readonly parts: ExportParts | null; readonly onOpenSection: VersionFactsProps["onOpenSection"] }): JSX.Element {
   const verify = useVerifyRelease(release.id);
   const manifest = useDownloadManifest(release.id);
   const integrity = integrityState(release, verify);
@@ -106,6 +118,7 @@ function ReleaseFacts({ projectId, release, parts }: { readonly projectId: strin
         {/* A download that said nothing when it failed is indistinguishable from a browser that swallowed the save dialog. */}
         {manifest.isError && <FieldError data-testid={`manifest-error-${release.tag}`}>{refusalProse(manifest.error)}</FieldError>}
       </Fold>
+      <ReleaseQuality release={release} onOpenSection={onOpenSection} />
       {parts !== null && (
         <Fold
           id="export"

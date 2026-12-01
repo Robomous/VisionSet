@@ -295,6 +295,23 @@ async function serveApi(page: Page): Promise<void> {
         } satisfies Wire["DatasetStatsOut"],
       });
     }
+    if (path === `/datasets/${DATASET}/quality`) {
+      return route.fulfill({
+        json: {
+          version: 1,
+          scope: "draft",
+          subject_id: DATASET,
+          format: null,
+          target: null,
+          assets: trunk.size,
+          issues: [],
+          counts: { blocking: 0, warning: 0, info: 0 },
+          class_counts: [],
+          truncated: false,
+          limits: { evidence_per_issue: 20 },
+        } satisfies Wire["QualityReportOut"],
+      });
+    }
     if (path === `/datasets/${DATASET}/assets`) {
       const items = ASSETS.filter((asset) => trunk.has(asset.id)).map(assetRow);
       return route.fulfill({

@@ -338,7 +338,42 @@ function baseline(): void {
   on("GET", /\/preprocessing-recipes$/, { status: 200, body: { items: RECIPES, total: RECIPES.length } });
   on("GET", /\/changes$/, { status: 200, body: { items: [], total: 0 } });
   on("GET", /\/batches$/, { status: 200, body: { items: [], total: 0 } });
+  on("GET", /\/quality$/, { status: 200, body: qualityReport("draft", []) });
 }
+
+/** A quality report with every field `QualityReportOut` declares, its counts taken from its issues. */
+function qualityReport(scope: "draft" | "release", issues: readonly Record<string, unknown>[]): Record<string, unknown> {
+  const count = (severity: string): number => issues.filter((one) => one.severity === severity).length;
+  return {
+    version: 1,
+    scope,
+    subject_id: scope === "draft" ? DATASET : RELEASE,
+    format: null,
+    target: null,
+    assets: 12,
+    issues,
+    counts: { blocking: count("blocking"), warning: count("warning"), info: count("info") },
+    class_counts: [],
+    truncated: false,
+    limits: { evidence_per_issue: 20 },
+  };
+}
+
+/** The publish guard's finding, as the kernel words it. */
+const UNREVIEWED = {
+  code: "UNREVIEWED_WORK",
+  severity: "blocking",
+  scope: "draft",
+  message: "Open batches hold saved work on assets the dataset contains.",
+  remedy: "Complete or correct the open batches, or re-label or remove the assets from the dataset; allow_unreviewed snapshots the saved work as it stands.",
+  count: 3,
+  evidence: [ASSET],
+  evidence_total: 3,
+  truncated: false,
+  guard: "RELEASE_HAS_UNREVIEWED_WORK",
+  enforced: true,
+  consent: "allow_unreviewed",
+};
 
 /** The project's active schema: both classes the dataset's labels use, at the version the releases pin. */
 const SCHEMA = {
@@ -2319,5 +2354,58 @@ describe("the membership log", () => {
     renderWithData(<DatasetScreen projectId={PROJECT} />);
     await userEvent.click(await screen.findByRole("button", { name: /Changes/ }));
     expect((await screen.findByTestId("dataset-changes")).textContent).toContain("No changes yet");
+  });
+});
+
+describe("the quality report", () => {
+  it("says why the working copy needs attention, where to act on it, and retries a report that failed", async () => {
+    baseline();
+    let fail = true;
+    handlers.unshift((request) => {
+      if (!new URL(request.url).pathname.endsWith(`/datasets/${DATASET}/quality`)) return undefined;
+      if (fail) return { status: 500, body: { code: "INTERNAL", message: "boom" } };
+      return { status: 200, body: qualityReport("draft", [UNREVIEWED]) };
+    });
+    const openSection = vi.fn();
+    renderWithData(<DatasetScreen projectId={PROJECT} onOpenSection={openSection} />);
+
+    const section = await screen.findByTestId("section-quality");
+    await waitFor(() => expect(section.textContent).toContain("Couldn't check"));
+    await userEvent.click(sectionToggle(section));
+    fail = false;
+    await userEvent.click(within(section).getByRole("button", { name: "Try again" }));
+
+    const finding = await within(section).findByTestId("quality-issue-UNREVIEWED_WORK");
+    expect(within(section).getByTestId("quality-blocking").textContent).toContain("Blocking");
+    expect(finding.textContent).toContain(UNREVIEWED.message);
+    expect(within(finding).getByTestId("quality-remedy").textContent).toBe(UNREVIEWED.remedy);
+    expect(finding.textContent).toContain("3 found");
+    expect(finding.textContent).toContain("Refused unless someone consents");
+    await userEvent.click(within(finding).getByTestId("quality-open-UNREVIEWED_WORK"));
+    expect(openSection).toHaveBeenCalledWith("overview");
+    // A reading: nothing it shows writes anything.
+    expect(sent.filter((one) => one.method !== "GET")).toEqual([]);
+  });
+
+  it("reads a release's report only when asked, because it re-reads every blob", async () => {
+    baseline();
+    handlers.unshift((request) =>
+      new URL(request.url).pathname === `/releases/${RELEASE}/quality`
+        ? { status: 200, body: qualityReport("release", [{ ...UNREVIEWED, scope: "release" }]) }
+        : undefined,
+    );
+    renderWithData(<DatasetScreen projectId={PROJECT} onOpenSection={vi.fn()} />);
+    await openRelease();
+
+    const section = await screen.findByTestId("section-quality");
+    expect(section.textContent).toContain("Not checked");
+    expect(sent.some((one) => new URL(one.url).pathname.startsWith(`/releases/${RELEASE}/quality`))).toBe(false);
+    await userEvent.click(sectionToggle(section));
+    await userEvent.click(within(section).getByTestId("check-quality-v1"));
+
+    const finding = await within(section).findByTestId("quality-issue-UNREVIEWED_WORK");
+    expect(sent.some((one) => new URL(one.url).pathname === `/releases/${RELEASE}/quality`)).toBe(true);
+    expect(finding.textContent).toContain(UNREVIEWED.message);
+    expect(within(finding).queryByTestId("quality-open-UNREVIEWED_WORK")).toBeNull();
   });
 });

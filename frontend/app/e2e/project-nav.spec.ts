@@ -118,6 +118,23 @@ async function serveApi(page: Page, jobs: readonly string[] = [JOB]): Promise<vo
         json: { id: DATASET, project_id: PROJECT, name: "road-signs", description: null } satisfies Wire["DatasetOut"],
       });
     }
+    if (path === `/datasets/${DATASET}/quality`) {
+      return route.fulfill({
+        json: {
+          version: 1,
+          scope: "draft",
+          subject_id: DATASET,
+          format: null,
+          target: null,
+          assets: 0,
+          issues: [],
+          counts: { blocking: 0, warning: 0, info: 0 },
+          class_counts: [],
+          truncated: false,
+          limits: { evidence_per_issue: 20 },
+        } satisfies Wire["QualityReportOut"],
+      });
+    }
     if (path === `/datasets/${DATASET}/stats`) {
       return route.fulfill({
         json: {

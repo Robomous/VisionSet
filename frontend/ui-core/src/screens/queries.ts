@@ -110,6 +110,8 @@ import {
   checkStartVideoImport,
   checkStartJob,
   checkVerifyRelease,
+  checkDatasetQuality,
+  checkGetReleaseQuality,
 } from "../generated/checks";
 import type { components } from "../generated/api";
 import { jobKeys } from "../annotator/jobQueries";
@@ -2037,6 +2039,8 @@ export type Dataset = components["schemas"]["DatasetOut"];
 export type DatasetStats = components["schemas"]["DatasetStatsOut"];
 export type Release = components["schemas"]["ReleaseOut"];
 export type ReleaseVerification = components["schemas"]["ReleaseVerificationOut"];
+export type QualityReport = components["schemas"]["QualityReportOut"];
+export type QualityIssue = components["schemas"]["QualityIssueOut"];
 export type Format = components["schemas"]["FormatOut"];
 export type ExportTarget = components["schemas"]["ExportTargetOut"];
 export type SplitRecipe = components["schemas"]["SplitRecipeBody"];
@@ -2054,6 +2058,8 @@ export const datasetKeys = {
   releases: (datasetId: string) => ["datasets", datasetId, "releases"] as const,
   changes: (datasetId: string) => ["datasets", datasetId, "changes"] as const,
   verification: (releaseId: string) => ["releases", releaseId, "verify"] as const,
+  quality: (datasetId: string) => ["datasets", datasetId, "quality"] as const,
+  releaseQuality: (releaseId: string) => ["releases", releaseId, "quality"] as const,
   formats: () => ["formats"] as const,
   exportTargets: () => ["export-targets"] as const,
 };
@@ -2225,6 +2231,7 @@ export function useRemoveDatasetAsset(datasetId: string) {
       void queries.invalidateQueries({ queryKey: datasetKeys.allAssets(datasetId) });
       void queries.invalidateQueries({ queryKey: datasetKeys.stats(datasetId) });
       void queries.invalidateQueries({ queryKey: datasetKeys.changes(datasetId) });
+      void queries.invalidateQueries({ queryKey: datasetKeys.quality(datasetId) });
       void queries.invalidateQueries({ queryKey: ["batches"] });
     },
   });
@@ -2428,6 +2435,48 @@ export function useVerifyRelease(releaseId: string): UseQueryResult<ReleaseVerif
           params: { path: { release_id: releaseId } },
         }),
         checkVerifyRelease,
+      ),
+  });
+}
+
+/**
+ * What a publish of the dataset would freeze, judged now (`docs/content/quality.md`).
+ * Metadata only, so it is read with the rest of the working copy; it never
+ * changes data, and the publish guards re-check on their own.
+ */
+export function useDatasetQuality(datasetId: string | undefined): UseQueryResult<QualityReport, Error> {
+  const client = useApiClient();
+  return useQuery({
+    queryKey: datasetKeys.quality(datasetId ?? "none"),
+    enabled: datasetId !== undefined,
+    staleTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
+    queryFn: async () =>
+      unwrap(
+        await client.GET("/datasets/{dataset_id}/quality", {
+          params: { path: { dataset_id: datasetId ?? "" } },
+        }),
+        checkDatasetQuality,
+      ),
+  });
+}
+
+/**
+ * A release's quality report. On demand, as verify is: it re-reads every blob
+ * the manifest names. Release scope only — what one model's format loses is
+ * the Export panel's own preflight, from the same compatibility rows.
+ */
+export function useReleaseQuality(releaseId: string): UseQueryResult<QualityReport, Error> {
+  const client = useApiClient();
+  return useQuery({
+    queryKey: datasetKeys.releaseQuality(releaseId),
+    enabled: false,
+    queryFn: async () =>
+      unwrap(
+        await client.GET("/releases/{release_id}/quality", {
+          params: { path: { release_id: releaseId } },
+        }),
+        checkGetReleaseQuality,
       ),
   });
 }
