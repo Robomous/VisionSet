@@ -102,7 +102,16 @@ PIXEL_VALUE = (
     AugmentOp.SHADOW,
 )
 
-OPS = (*LEGACY_OPS, *PIXEL_VALUE, AugmentOp.COARSE_DROPOUT)
+#: The affine ops after rotate: the kinds each one cannot carry, without a target.
+SPATIAL: dict[AugmentOp, frozenset[LabelKind]] = {
+    AugmentOp.TRANSLATE: frozenset(),
+    AugmentOp.ZOOM: frozenset(),
+    AugmentOp.SHEAR: frozenset({LabelKind.OBB}),
+    AugmentOp.RANDOM_CROP: frozenset({LabelKind.CLASSIFICATION}),
+    AugmentOp.RANDOM_RESIZED_CROP: frozenset({LabelKind.CLASSIFICATION, LabelKind.OBB}),
+}
+
+OPS = (*LEGACY_OPS, *PIXEL_VALUE, AugmentOp.COARSE_DROPOUT, *SPATIAL)
 
 #: coarse_dropout without a target: only what a hole can be judged against runs.
 COARSE_DROPOUT: dict[LabelKind, tuple[ReasonCode, ...]] = {
@@ -123,6 +132,12 @@ COARSE_DROPOUT: dict[LabelKind, tuple[ReasonCode, ...]] = {
 def _without_a_target(kind: LabelKind, op: AugmentOp) -> tuple[ReasonCode, ...]:
     if op is AugmentOp.COARSE_DROPOUT:
         return COARSE_DROPOUT[kind]
+    if op in SPATIAL:
+        if kind in GATED:
+            return (U,)
+        if kind is LabelKind.SCAN:
+            return (M, G)
+        return (G,) if kind in SPATIAL[op] or kind is LabelKind.IMAGE_3D else ()
     if op in PIXEL_VALUE:
         op = AugmentOp.BRIGHTNESS_CONTRAST
     return WITHOUT_A_TARGET[kind][LEGACY_OPS.index(op)]
@@ -137,6 +152,11 @@ REFUSED_TASKS: dict[AugmentOp, frozenset[Task]] = {
     AugmentOp.ROTATE: frozenset({Task.POSE, Task.DEPTH}),
     **{op: frozenset({Task.DEPTH}) for op in PIXEL_VALUE},
     AugmentOp.COARSE_DROPOUT: frozenset({Task.SEGMENT, Task.CLASSIFY, Task.SEMANTIC, Task.DEPTH}),
+    AugmentOp.TRANSLATE: frozenset({Task.DEPTH}),
+    AugmentOp.ZOOM: frozenset({Task.DEPTH}),
+    AugmentOp.SHEAR: frozenset({Task.DEPTH}),
+    AugmentOp.RANDOM_CROP: frozenset({Task.CLASSIFY, Task.DEPTH}),
+    AugmentOp.RANDOM_RESIZED_CROP: frozenset({Task.CLASSIFY, Task.DEPTH}),
 }
 
 #: The kinds a lossy op can cut down or away, which run conditional on consent.
@@ -145,6 +165,20 @@ CUTTABLE: dict[AugmentOp, frozenset[LabelKind]] = {
         {LabelKind.BBOX, LabelKind.OBB, LabelKind.POLYGON, LabelKind.MASK, LabelKind.KEYPOINTS}
     ),
     AugmentOp.COARSE_DROPOUT: frozenset({LabelKind.BBOX, LabelKind.OBB, LabelKind.KEYPOINTS}),
+    **{
+        op: frozenset(
+            {
+                LabelKind.BBOX,
+                LabelKind.OBB,
+                LabelKind.POLYGON,
+                LabelKind.MASK,
+                LabelKind.LANE,
+                LabelKind.KEYPOINTS,
+            }
+        )
+        - refused
+        for op, refused in SPATIAL.items()
+    },
 }
 
 TARGETS: tuple[Task | None, ...] = (
@@ -318,7 +352,8 @@ def test_a_missing_driver_is_judged_only_when_drivers_are_known() -> None:
         (ResizeStrategy.CENTER_CROP, GeometryType.POLYGON, Verdict.CONDITIONAL),
         (ResizeStrategy.FILL, GeometryType.CLASSIFICATION_TAG, Verdict.SUPPORTED),
         (ResizeStrategy.LETTERBOX, GeometryType.BBOX, Verdict.SUPPORTED),
-        (ResizeStrategy.LETTERBOX, GeometryType.MASK, Verdict.REFUSED),
+        (ResizeStrategy.LETTERBOX, GeometryType.MASK, Verdict.SUPPORTED),
+        (ResizeStrategy.FILL, GeometryType.MASK, Verdict.CONDITIONAL),
         (ResizeStrategy.FILL, GeometryType.POLYLINE, Verdict.REFUSED),
         (ResizeStrategy.STRETCH, GeometryType.OBB, Verdict.REFUSED),
     ],

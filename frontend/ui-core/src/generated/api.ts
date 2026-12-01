@@ -4635,7 +4635,7 @@ export interface components {
          * @description An augmentation a recipe can apply when generating variants.
          * @enum {string}
          */
-        AugmentOp: "hflip" | "brightness_contrast" | "rot90" | "vflip" | "rotate" | "hue_saturation" | "gamma" | "grayscale" | "channel_shift" | "autocontrast" | "gaussian_blur" | "motion_blur" | "noise" | "jpeg" | "downscale" | "coarse_dropout" | "shadow";
+        AugmentOp: "hflip" | "brightness_contrast" | "rot90" | "vflip" | "rotate" | "hue_saturation" | "gamma" | "grayscale" | "channel_shift" | "autocontrast" | "gaussian_blur" | "motion_blur" | "noise" | "jpeg" | "downscale" | "coarse_dropout" | "shadow" | "translate" | "zoom" | "shear" | "random_crop" | "random_resized_crop";
         /**
          * AugmentOperationOut
          * @description One registered version of one augmentation, as the registry declares it.

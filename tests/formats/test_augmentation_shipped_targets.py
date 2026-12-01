@@ -87,9 +87,11 @@ def test_a_shipped_target_adds_no_refusal_to_any_registered_op(
                 and operation.family is AugmentFamily.SPATIAL
             )
             or (
-                # coarse_dropout declares only detect, obb and pose, so a target
-                # training segmentation or classification refuses it by task.
-                operation.op is AugmentOp.COARSE_DROPOUT
+                # coarse_dropout declares only detect, obb and pose, and a crop
+                # serves no classifier, so a target training a task they leave
+                # out refuses them by task.
+                operation.op
+                in {AugmentOp.COARSE_DROPOUT, AugmentOp.RANDOM_CROP, AugmentOp.RANDOM_RESIZED_CROP}
                 and ReasonCode.TASK_UNSUPPORTED in one.reasons
                 and not target.tasks <= set(operation.tasks)
             )

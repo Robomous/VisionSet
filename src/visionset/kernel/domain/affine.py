@@ -26,8 +26,8 @@ clockwise on screen, so a rotation by ``θ`` takes it to ``angle - θ``.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from math import cos, radians, sin
-from typing import Final
+from math import cos, radians, sin, tan
+from typing import Final, Literal
 
 Point = tuple[float, float]
 
@@ -105,6 +105,31 @@ def rotation(degrees: float, about: Point = (0.0, 0.0)) -> Affine:
 def rotation_about_centre(width: int, height: int, degrees: float) -> Affine:
     """A turn of ``degrees`` counter-clockwise about the centre of a ``width × height`` image."""
     return rotation(degrees, about=(width / 2, height / 2))
+
+
+def scaling(scale_x: float, scale_y: float, about: Point = (0.0, 0.0)) -> Affine:
+    """Each axis scaled about ``about``: by one factor, a uniform zoom; by two, a stretch."""
+    cx, cy = about
+    return (
+        translation(-cx, -cy)
+        .then(Affine(scale_x, 0.0, 0.0, 0.0, scale_y, 0.0))
+        .then(translation(cx, cy))
+    )
+
+
+def shearing(degrees: float, axis: Literal["horizontal", "vertical"], about: Point) -> Affine:
+    """A shear of ``degrees`` along one axis, fixing the line through ``about`` across it.
+
+    ``horizontal`` slides each row by ``tan θ`` times its distance below ``about``,
+    so a vertical line leans right as it goes down; ``vertical`` slides each
+    column by ``tan θ`` times its distance right of ``about``.
+    """
+    slope = tan(radians(degrees))
+    linear = Affine(1.0, slope, 0.0, 0.0, 1.0, 0.0)
+    if axis == "vertical":
+        linear = Affine(1.0, 0.0, 0.0, slope, 1.0, 0.0)
+    cx, cy = about
+    return translation(-cx, -cy).then(linear).then(translation(cx, cy))
 
 
 def horizontal_flip(width: float) -> Affine:

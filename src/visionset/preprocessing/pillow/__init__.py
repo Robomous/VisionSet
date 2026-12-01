@@ -48,18 +48,24 @@ from visionset.kernel.domain import (
     JpegDraw,
     MotionBlurDraw,
     NoiseDraw,
+    RandomCropDraw,
+    RandomResizedCropDraw,
     ResizeStep,
     ResizeStrategy,
     Rot90Draw,
     RotateDraw,
     ShadowDraw,
+    ShearDraw,
     Step,
     StepDraw,
+    TranslateDraw,
     VflipDraw,
+    ZoomDraw,
     canvas_fit,
     dropout_rects,
     rotation_about_centre,
     sample_step,
+    spatial_map,
 )
 from visionset.kernel.errors import UnsupportedMedia
 
@@ -244,6 +250,11 @@ class PillowAugmentDriver:
     ``rotate`` resamples bilinearly through the inverse of the kernel's own
     :func:`rotation_about_centre` map — the map the labels moved by — on a
     canvas of the source's size, the uncovered corners :data:`ROTATE_FILL`.
+    ``translate``, ``zoom``, ``shear``, ``random_crop`` and
+    ``random_resized_crop`` resample through the inverse of the kernel's
+    :func:`spatial_map` onto the canvas it names, the bare canvas the draw's
+    fill: nearest for a map that moves whole pixels, which is then an exact
+    copy, and bilinear otherwise.
 
     Every other op keeps the canvas and every pixel's position. Alpha is carried
     untouched except where ``coarse_dropout`` fills a hole, which is opaque. A
@@ -273,6 +284,11 @@ class PillowAugmentDriver:
             AugmentOp.DOWNSCALE,
             AugmentOp.COARSE_DROPOUT,
             AugmentOp.SHADOW,
+            AugmentOp.TRANSLATE,
+            AugmentOp.ZOOM,
+            AugmentOp.SHEAR,
+            AugmentOp.RANDOM_CROP,
+            AugmentOp.RANDOM_RESIZED_CROP,
         )
     )
 
@@ -362,6 +378,19 @@ def _augmented(source: Image.Image, draw: StepDraw) -> Image.Image:
             return filled
         case ShadowDraw(strength=strength, degrees=degrees):
             return _on_bands(source, lambda one: _shadowed(one, strength, degrees), whole=True)
+        case (
+            TranslateDraw() | ZoomDraw() | ShearDraw() | RandomCropDraw() | RandomResizedCropDraw()
+        ):
+            mapped = spatial_map(draw, source.width, source.height)
+            return source.transform(
+                (mapped.width, mapped.height),
+                Image.Transform.AFFINE,
+                mapped.transform.inverse().coefficients(),
+                resample=(
+                    Image.Resampling.NEAREST if mapped.whole_pixels else Image.Resampling.BILINEAR
+                ),
+                fillcolor=_pad_colour(source.mode, mapped.fill),
+            )
         case unreachable:
             assert_never(unreachable)
 

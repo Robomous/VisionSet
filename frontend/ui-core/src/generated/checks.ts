@@ -115,7 +115,7 @@ export const checkAugmentFamily: Check<Schemas["AugmentFamily"]> =
   /*#__PURE__*/ oneOf(["spatial", "photometric"] as const);
 
 export const checkAugmentOp: Check<Schemas["AugmentOp"]> =
-  /*#__PURE__*/ oneOf(["hflip", "brightness_contrast", "rot90", "vflip", "rotate", "hue_saturation", "gamma", "grayscale", "channel_shift", "autocontrast", "gaussian_blur", "motion_blur", "noise", "jpeg", "downscale", "coarse_dropout", "shadow"] as const);
+  /*#__PURE__*/ oneOf(["hflip", "brightness_contrast", "rot90", "vflip", "rotate", "hue_saturation", "gamma", "grayscale", "channel_shift", "autocontrast", "gaussian_blur", "motion_blur", "noise", "jpeg", "downscale", "coarse_dropout", "shadow", "translate", "zoom", "shear", "random_crop", "random_resized_crop"] as const);
 
 export const checkParameterKind: Check<Schemas["ParameterKind"]> =
   /*#__PURE__*/ oneOf(["float", "int", "bool"] as const);

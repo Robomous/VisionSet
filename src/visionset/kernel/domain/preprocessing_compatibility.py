@@ -27,7 +27,9 @@ not something the export can say.
 of every :class:`LabelKind`, the published compatibility table. Text and
 panoptic labels are kinds no geometry carries yet; they are rows of the
 table, refused for every operation, so a reader sees them gated rather than
-absent.
+absent. An export whose format writes a geometry *as* one of those kinds - a
+mask written as a panoptic segment - says so with ``judged_as``, and its
+labels are then judged as the published row says, before anything is written.
 """
 
 from __future__ import annotations
@@ -319,6 +321,20 @@ def _task_names(tasks: Iterable[Task]) -> str:
     return ", ".join(task.value for task in Task if task in set(tasks))
 
 
+def _judge_gated(name: str, semantics: SemanticEffect | None, kind: LabelKind) -> _Judged:
+    judged = _Judged()
+    judged.refuse(
+        ReasonCode.UNKNOWN_COMBINATION,
+        f"{name} is not known to keep a {kind.value} label what it was, and unknown is refused",
+    )
+    if semantics is not None and semantics in _GATED_SEMANTICS[kind]:
+        judged.refuse(
+            ReasonCode.SEMANTICS_UNREPRESENTABLE,
+            f"{name} {semantics.value} the picture, which changes what a {kind.value} label means",
+        )
+    return judged
+
+
 def _judge_augment(
     operation: AugmentOperation,
     geometry: GeometryType,
@@ -339,10 +355,16 @@ def _judge_augment(
     if target_tasks:
         missing = _served(geometry, target_tasks) - frozenset(operation.tasks)
         if missing:
+            why = ""
+            if Task.POSE in missing and operation.semantics is SemanticEffect.MIRRORS:
+                why = (
+                    ": a mirror swaps which side each keypoint names, and no keypoint schema "
+                    "declares the left/right pairs that would swap them back"
+                )
             judged.refuse(
                 ReasonCode.TASK_UNSUPPORTED,
                 f"{name} cannot serve the {_task_names(missing)} task the target trains "
-                f"{geometry.value} labels for",
+                f"{geometry.value} labels for{why}",
             )
     if (
         operation.loss is LossPolicy.LOSSY
@@ -418,6 +440,7 @@ def resolve_augmentation(
     *,
     target_tasks: frozenset[Task] | None = None,
     installed_step_kinds: frozenset[str] | None = None,
+    judged_as: Mapping[GeometryType, LabelKind] | None = None,
 ) -> AugmentationResolution:
     """Every step of ``recipe`` judged against everything ``carried`` holds.
 
@@ -426,15 +449,26 @@ def resolve_augmentation(
     came from. ``None`` or empty means no trainer constrains the export.
     ``installed_step_kinds`` is the step kinds an installed driver applies;
     ``None`` leaves driver availability unjudged, for a caller that holds no
-    drivers. Every problem is collected; nothing stops at the first.
+    drivers. ``judged_as`` names the gated :class:`LabelKind` a geometry is
+    written as by the export's format - ``{GeometryType.MASK: LabelKind.PANOPTIC}``
+    for a format writing masks as panoptic segments - and every step, a resize
+    included, is then refused over those labels as the published table refuses
+    the kind. Every problem is collected; nothing stops at the first.
+
+    Raises:
+        ValueError: ``judged_as`` names a kind that is not gated.
     """
+    kinds = dict(judged_as or {})
+    ungated = sorted(kind.value for kind in kinds.values() if kind not in GATED_KINDS)
+    if ungated:
+        raise ValueError(f"judged_as names only gated kinds, not {', '.join(ungated)}")
     entries: list[StepCompatibility] = []
     for step in recipe.steps:
         if isinstance(step, ResizeStep):
-            entries.extend(_resolve_resize(step, carried, installed_step_kinds))
+            entries.extend(_resolve_resize(step, carried, installed_step_kinds, kinds))
         else:
             entries.extend(
-                _resolve_augment(step, recipe, carried, target_tasks, installed_step_kinds)
+                _resolve_augment(step, recipe, carried, target_tasks, installed_step_kinds, kinds)
             )
     return AugmentationResolution(entries=tuple(entries))
 
@@ -471,12 +505,20 @@ def _unreadable_modalities(
 
 
 def _resolve_resize(
-    step: ResizeStep, carried: CarriedExport, installed_step_kinds: frozenset[str] | None
+    step: ResizeStep,
+    carried: CarriedExport,
+    installed_step_kinds: frozenset[str] | None,
+    kinds: Mapping[GeometryType, LabelKind],
 ) -> list[StepCompatibility]:
     entries = _driver_entry(step, None, installed_step_kinds)
     entries.extend(_unreadable_modalities(step, None, _RESIZE_MODALITIES, carried))
     for label in carried.labels:
-        judged = _judge_resize(step, label.geometry, label.modality)
+        gated = kinds.get(label.geometry)
+        judged = (
+            _judge_resize(step, label.geometry, label.modality)
+            if gated is None
+            else _judge_gated(f"a {step.strategy.value} resize", None, gated)
+        )
         entries.append(_label_entry(step, None, label, label.annotations, judged))
     return entries
 
@@ -487,6 +529,7 @@ def _resolve_augment(
     carried: CarriedExport,
     target_tasks: frozenset[Task] | None,
     installed_step_kinds: frozenset[str] | None,
+    kinds: Mapping[GeometryType, LabelKind],
 ) -> list[StepCompatibility]:
     operation = _operation_of(step)
     if operation is None:
@@ -530,7 +573,12 @@ def _resolve_augment(
     for label in carried.labels:
         if not label.augmented:
             continue
-        judged = _judge_augment(operation, label.geometry, label.modality, target_tasks)
+        gated = kinds.get(label.geometry)
+        judged = (
+            _judge_augment(operation, label.geometry, label.modality, target_tasks)
+            if gated is None
+            else _judge_gated(operation.op.value, operation.semantics, gated)
+        )
         entries.append(_label_entry(step, operation.version, label, label.augmented, judged))
     return entries
 
@@ -581,13 +629,10 @@ def augmentation_matrix(
         for kind in LabelKind:
             label = KIND_LABELS[kind]
             if label is None:
-                verdict = Verdict.REFUSED
-                reasons = (ReasonCode.UNKNOWN_COMBINATION,)
-                if operation.semantics in _GATED_SEMANTICS[kind]:
-                    reasons = (*reasons, ReasonCode.SEMANTICS_UNREPRESENTABLE)
+                judged = _judge_gated(operation.op.value, operation.semantics, kind)
             else:
                 judged = _judge_augment(operation, label[0], label[1], target_tasks)
-                verdict, reasons = judged.verdict(), judged.reasons()
+            verdict, reasons = judged.verdict(), judged.reasons()
             cells.append(
                 MatrixCell(
                     op=operation.op.value,

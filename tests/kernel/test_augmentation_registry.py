@@ -150,6 +150,57 @@ EXPECTED: dict[tuple[str, int], dict[str, Any]] = {
             ("max_strength", "float", 0.5, 0.05, 0.8, False, False),
         ),
     },
+    **{
+        (op, 1): {
+            "family": "spatial",
+            "semantics": "preserves",
+            "loss": "lossy",
+            "modalities": ("image",),
+            "tasks": tasks,
+            "drivers": ("pillow",),
+            "preview": True,
+            "parameters": (INERT_AMOUNT, *parameters),
+        }
+        for op, tasks, parameters in (
+            (
+                "translate",
+                ("detect", "segment", "classify", "pose", "obb", "semantic"),
+                (
+                    ("max_translate", "float", 0.1, 0.01, 0.5, False, False),
+                    ("fill", "int", 0, 0, 255, False, False),
+                ),
+            ),
+            (
+                "zoom",
+                ("detect", "segment", "classify", "pose", "obb", "semantic"),
+                (
+                    ("max_zoom", "float", 0.2, 0.01, 0.5, False, False),
+                    ("fill", "int", 0, 0, 255, False, False),
+                ),
+            ),
+            (
+                "shear",
+                ("detect", "segment", "classify", "pose", "obb", "semantic"),
+                (
+                    ("max_shear", "float", 10.0, 0.01, 30.0, False, False),
+                    ("fill", "int", 0, 0, 255, False, False),
+                ),
+            ),
+            (
+                "random_crop",
+                ("detect", "segment", "pose", "obb", "semantic"),
+                (("min_size", "float", 0.6, 0.1, 0.95, False, False),),
+            ),
+            (
+                "random_resized_crop",
+                ("detect", "segment", "pose", "obb", "semantic"),
+                (
+                    ("min_area", "float", 0.5, 0.1, 0.95, False, False),
+                    ("max_aspect", "float", 1.33, 1.0, 2.0, False, False),
+                ),
+            ),
+        )
+    },
 }
 
 

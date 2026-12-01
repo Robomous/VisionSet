@@ -410,22 +410,36 @@ def mask_flipped_vertically(geometry: MaskGeometry) -> MaskGeometry:
     return mask_from_bitmap(flipped, height=height, width=width)
 
 
-def mask_transformed(geometry: MaskGeometry, transform: Affine) -> MaskGeometry:
-    """The mask carried through ``transform`` onto a canvas of its own size, nearest-neighbour.
+def mask_transformed(
+    geometry: MaskGeometry,
+    transform: Affine,
+    *,
+    height: int | None = None,
+    width: int | None = None,
+) -> MaskGeometry:
+    """The mask carried through ``transform`` onto a ``height × width`` canvas, nearest-neighbour.
 
-    Each output pixel takes the source pixel under the point its centre came
-    from — ``floor`` of ``transform.inverse()`` at ``(x + 0.5, y + 0.5)`` — and
-    is background where that point is off the source: the background class is
-    the fill. Pillow's nearest resampling reads the same pixel for the same
-    map. Lossy whenever the map is not a whole-pixel permutation: a feature
-    thinner than a pixel can vanish or thicken, and what the map carries off
-    the canvas is gone.
+    The canvas is the mask's own size unless one is given. Each output pixel
+    takes the source pixel under the point its centre came from — ``floor`` of
+    ``transform.inverse()`` at ``(x + 0.5, y + 0.5)`` — and is background where
+    that point is off the source: the background class is the fill, and no
+    other value is ever written, so the mask stays one label's pixels. Pillow's
+    nearest resampling reads the same pixel for the same map, except where a
+    sample point falls exactly on a pixel edge and its arithmetic rounds the
+    other way. Lossy whenever
+    the map is not a whole-pixel permutation: a feature thinner than a pixel
+    can vanish or thicken, and what the map carries off the canvas is gone.
     """
-    height, width = geometry.size
+    source_height, source_width = geometry.size
+    height = source_height if height is None else height
+    width = source_width if width is None else width
+    check_mask_size(height, width)
     runs = mask_runs(geometry)
-    bounds = runs_bounds(runs, height)
+    bounds = runs_bounds(runs, source_height)
     if bounds is None:
-        return geometry
+        if (height, width) == geometry.size:
+            return geometry
+        return mask_from_bitmap(bytes(width * height), height=height, width=width)
     x0, y0, x1, y1 = bounds
     corners = [transform((x, y)) for x in (x0, x1) for y in (y0, y1)]
     left = max(0, floor(min(x for x, _ in corners)))
@@ -439,19 +453,29 @@ def mask_transformed(geometry: MaskGeometry, transform: Affine) -> MaskGeometry:
         for y in range(top, bottom):
             sx, sy = inverse((x + 0.5, y + 0.5))
             column, row = floor(sx), floor(sy)
-            if x0 <= column < x1 and y0 <= row < y1 and source[column * height + row]:
+            if x0 <= column < x1 and y0 <= row < y1 and source[column * source_height + row]:
                 result[x * height + y] = 1
     return mask_from_bitmap(result, height=height, width=width)
 
 
-def mask_centres_carried(geometry: MaskGeometry, transform: Affine) -> tuple[MaskGeometry, int]:
+def mask_centres_carried(
+    geometry: MaskGeometry,
+    transform: Affine,
+    *,
+    height: int | None = None,
+    width: int | None = None,
+) -> tuple[MaskGeometry, int]:
     """Where ``transform`` carries each foreground pixel's centre, and how many it carries off.
 
     The first value lights the pixel under every carried centre that lands on
-    the canvas — a forward splat that never loses a pixel the way a resample
-    can — and the second counts the centres that land off it.
+    the ``height × width`` canvas — the mask's own size unless one is given — a
+    forward splat that never loses a pixel the way a resample can; the second
+    counts the centres that land off it.
     """
-    height, width = geometry.size
+    source_height, _ = geometry.size
+    height = source_height if height is None else height
+    width = geometry.size[1] if width is None else width
+    check_mask_size(height, width)
     runs = mask_runs(geometry)
     result = bytearray(width * height)
     off = 0
@@ -459,7 +483,7 @@ def mask_centres_carried(geometry: MaskGeometry, transform: Affine) -> tuple[Mas
     for index, run in enumerate(runs):
         if index % 2 == 1:
             for pixel in range(start, start + run):
-                column, row = divmod(pixel, height)
+                column, row = divmod(pixel, source_height)
                 x, y = transform((column + 0.5, row + 0.5))
                 if 0.0 <= x < width and 0.0 <= y < height:
                     result[floor(x) * height + floor(y)] = 1

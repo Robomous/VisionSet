@@ -36,6 +36,7 @@ from visionset.kernel.domain import (
     Annotation,
     Asset,
     AugmentationResolution,
+    AugmentOp,
     AugmentStep,
     BboxGeometry,
     ClassExportStatus,
@@ -120,9 +121,12 @@ EVERYTHING = RecipeSpec(
     target=None,
     steps=(
         ResizeStep(strategy=ResizeStrategy.FILL, width=48, height=32),
+        # coarse_dropout judges what it hides once, so it comes after every cut.
         *(
             AugmentStep(op=operation.op, version=operation.version)
-            for operation in augment_operations()
+            for operation in sorted(
+                augment_operations(), key=lambda one: one.op is AugmentOp.COARSE_DROPOUT
+            )
         ),
     ),
     variants_per_asset=3,
@@ -853,7 +857,9 @@ def test_an_assessment_of_a_large_release_at_the_variants_cap_is_measured(
                 ResizeStep(strategy=ResizeStrategy.LETTERBOX, width=640, height=640),
                 *(
                     AugmentStep(op=operation.op, version=operation.version)
-                    for operation in augment_operations()
+                    for operation in sorted(
+                        augment_operations(), key=lambda one: one.op is AugmentOp.COARSE_DROPOUT
+                    )
                 ),
             ),
             variants_per_asset=8,

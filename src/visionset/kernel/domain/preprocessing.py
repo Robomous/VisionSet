@@ -89,8 +89,14 @@ export can produce it by accident. Never written by an export.
 """
 
 
-RESIZABLE_GEOMETRIES: Final[frozenset[GeometryType]] = PIXEL_GEOMETRIES - {GeometryType.MASK}
-"""What a resize can transform at all: a mask would have to be resampled, which loses pixels."""
+RESIZABLE_GEOMETRIES: Final[frozenset[GeometryType]] = PIXEL_GEOMETRIES
+"""What a resize can transform at all.
+
+A mask is resampled nearest-neighbour, so it stays one class's pixels and
+never gains a value between two; a feature thinner than the step between
+sampled pixel centres can thin or thicken, and one the resample would lose
+entirely is kept as the pixels under its own carried centres.
+"""
 
 _UNCROPPABLE: Final = frozenset({GeometryType.POLYLINE, GeometryType.OBB, GeometryType.KEYPOINTS})
 
@@ -161,6 +167,11 @@ class AugmentOp(StrEnum):
     DOWNSCALE = "downscale"
     COARSE_DROPOUT = "coarse_dropout"
     SHADOW = "shadow"
+    TRANSLATE = "translate"
+    ZOOM = "zoom"
+    SHEAR = "shear"
+    RANDOM_CROP = "random_crop"
+    RANDOM_RESIZED_CROP = "random_resized_crop"
 
 
 #: The ops that change pixel values and never a coordinate, so they keep every
@@ -209,8 +220,32 @@ AUGMENT_GEOMETRIES: Final[Mapping[AugmentOp, frozenset[GeometryType]]] = {
         if op in PIXEL_VALUE_OPS and op is not AugmentOp.BRIGHTNESS_CONTRAST
     },
     AugmentOp.COARSE_DROPOUT: OCCLUDABLE_GEOMETRIES,
+    # A move or a uniform zoom keeps the frame's axes, so a path keeps its
+    # meaning; a path, a rotated box or a keypoint set it cuts is dropped whole.
+    AugmentOp.TRANSLATE: PIXEL_GEOMETRIES,
+    AugmentOp.ZOOM: PIXEL_GEOMETRIES,
+    # A sheared rotated rectangle is a parallelogram, which no rotated box is.
+    AugmentOp.SHEAR: PIXEL_GEOMETRIES - {GeometryType.OBB},
+    # A crop can keep a window holding none of what an image-level tag names.
+    AugmentOp.RANDOM_CROP: PIXEL_GEOMETRIES - {GeometryType.CLASSIFICATION_TAG},
+    # Scaled back to the canvas, the window's two axes scale apart.
+    AugmentOp.RANDOM_RESIZED_CROP: PIXEL_GEOMETRIES
+    - {GeometryType.CLASSIFICATION_TAG, GeometryType.OBB},
 }
 """Which geometries each augmentation can transform, per :class:`AugmentOp`."""
+
+#: The ops that move pixels by an affine map that can carry part of the
+#: picture off the canvas, so a label can be cut down or away.
+CUTTING_SPATIAL_OPS: Final[frozenset[AugmentOp]] = frozenset(
+    {
+        AugmentOp.ROTATE,
+        AugmentOp.TRANSLATE,
+        AugmentOp.ZOOM,
+        AugmentOp.SHEAR,
+        AugmentOp.RANDOM_CROP,
+        AugmentOp.RANDOM_RESIZED_CROP,
+    }
+)
 
 
 ParameterValue = float | int | bool
@@ -416,6 +451,8 @@ _COORDINATE_FREE_TASKS: Final = frozenset(Task) - {Task.DEPTH}
 #: point becomes which under a mirror or a turn, and no geometry does.
 _SPATIAL_TASKS: Final = _COORDINATE_FREE_TASKS - {Task.POSE}
 
+_CROP_TASKS: Final = _COORDINATE_FREE_TASKS - {Task.CLASSIFY}
+
 
 MAX_DEGREES: Final = AugmentParameter(
     name="max_degrees",
@@ -543,6 +580,63 @@ MAX_SIZE: Final = _float(
     "Each rectangle's width and height are drawn from (0, max_size] of the image's.",
 )
 FILL: Final = _int("fill", 0, 0, 255, "The grey the rectangles are filled with.")
+PAD_FILL: Final = _int(
+    "fill",
+    0,
+    0,
+    255,
+    "The grey the part of the canvas the moved picture leaves bare is filled with.",
+)
+MAX_TRANSLATE: Final = _float(
+    "max_translate",
+    0.1,
+    0.01,
+    0.5,
+    "Each variant moves by a share of the image's width and a share of its height, each "
+    "drawn from [-max_translate, max_translate] and rounded to whole pixels.",
+)
+MAX_ZOOM: Final = _float(
+    "max_zoom",
+    0.2,
+    0.01,
+    0.5,
+    "Each variant is scaled about its centre by a factor drawn from "
+    "[1 - max_zoom, 1 + max_zoom]; above 1 crops the edges away, below 1 pads them.",
+)
+MAX_SHEAR: Final = _float(
+    "max_shear",
+    10.0,
+    0.01,
+    30.0,
+    "Each variant is sheared along one axis, horizontal or vertical, by an angle drawn from "
+    "[-max_shear, max_shear] degrees, never 0, about its centre.",
+)
+MIN_SIZE: Final = _float(
+    "min_size",
+    0.6,
+    0.1,
+    0.95,
+    "Each variant keeps a window whose width and height are the same share of the image's, "
+    "drawn from [min_size, 1), placed anywhere on it; the variant is the window's size.",
+)
+MIN_AREA: Final = _float(
+    "min_area",
+    0.5,
+    0.1,
+    0.95,
+    "Each variant keeps a window covering a share of the image's area drawn from "
+    "[min_area, 1), scaled back to the image's size.",
+)
+MAX_ASPECT: Final = _float(
+    "max_aspect",
+    1.33,
+    1.0,
+    2.0,
+    "The window's width-to-height ratio, relative to the image's own, is drawn "
+    "log-uniformly from [1 / max_aspect, max_aspect]; a window that does not fit is drawn "
+    "again, at most 10 times, and then the window of the first area with the image's own "
+    "ratio is kept, centred.",
+)
 MAX_STRENGTH: Final = _float(
     "max_strength",
     0.5,
@@ -660,6 +754,28 @@ AUGMENT_OPERATIONS: Final[Mapping[tuple[AugmentOp, int], AugmentOperation]] = {
             tasks=_COORDINATE_FREE_TASKS,
             semantics=SemanticEffect.PRESERVES,
             parameters=(MAX_STRENGTH,),
+        ),
+        *(
+            _operation(
+                op,
+                family=AugmentFamily.SPATIAL,
+                amount=_INERT_AMOUNT,
+                # Neither mirrors nor re-axes the frame, so every keypoint keeps
+                # its identity and a pose label can follow.
+                tasks=tasks,
+                semantics=SemanticEffect.PRESERVES,
+                parameters=parameters,
+                loss=LossPolicy.LOSSY,
+            )
+            for op, tasks, parameters in (
+                (AugmentOp.TRANSLATE, _COORDINATE_FREE_TASKS, (MAX_TRANSLATE, PAD_FILL)),
+                (AugmentOp.ZOOM, _COORDINATE_FREE_TASKS, (MAX_ZOOM, PAD_FILL)),
+                (AugmentOp.SHEAR, _COORDINATE_FREE_TASKS, (MAX_SHEAR, PAD_FILL)),
+                # A crop does not say whether what an image-level class names is
+                # still in the window, so it serves no classifier.
+                (AugmentOp.RANDOM_CROP, _CROP_TASKS, (MIN_SIZE,)),
+                (AugmentOp.RANDOM_RESIZED_CROP, _CROP_TASKS, (MIN_AREA, MAX_ASPECT)),
+            )
         ),
     )
 }
@@ -810,14 +926,14 @@ class RecipeSpec(BaseModel):
                 "augmentation steps with variants_per_asset 0 would never run; "
                 "ask for at least one variant or drop the steps"
             )
-        if (
-            AugmentOp.COARSE_DROPOUT in ops
-            and AugmentOp.ROTATE in ops
-            and ops.index(AugmentOp.COARSE_DROPOUT) < ops.index(AugmentOp.ROTATE)
-        ):
-            # A share hidden is judged once, so a turn's later cut could leave a
-            # kept label showing less than the keep fraction.
-            raise ValueError("coarse_dropout comes after rotate in a recipe holding both")
+        if AugmentOp.COARSE_DROPOUT in ops:
+            # A share hidden is judged once, so a later cut could leave a kept
+            # label showing less than the keep fraction.
+            for op in ops[ops.index(AugmentOp.COARSE_DROPOUT) + 1 :]:
+                if op in CUTTING_SPATIAL_OPS:
+                    raise ValueError(
+                        f"coarse_dropout comes after {op.value} in a recipe holding both"
+                    )
         if self.variants_per_asset >= 1 and not ops:
             raise ValueError(
                 "variants_per_asset asks for augmented outputs and no augmentation "

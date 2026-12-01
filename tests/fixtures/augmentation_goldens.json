@@ -2823,6 +2823,243 @@
    },
    "wire": "{\"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"hflip\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"vflip\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"rotate\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 2}"
   },
+  "random_crop": {
+   "canonical": "{\"steps\":[{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"random_crop\"}],\"target\":null,\"variants_per_asset\":2}",
+   "document": {
+    "steps": [
+     {
+      "kind": "augment",
+      "op": "random_crop"
+     }
+    ],
+    "target": null,
+    "variants_per_asset": 2
+   },
+   "draws": [
+    {
+     "content_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+     "k": 1,
+     "plan": [
+      {
+       "op": "random_crop",
+       "version": 1,
+       "window": {
+        "height": 0.9677721123211086,
+        "width": 0.9677721123211086,
+        "x": 0.007859119143016227,
+        "y": 0.012879464438213965
+       }
+      }
+     ],
+     "rot90": 1,
+     "seed": "239d6784a382f9a2c6ae617733008388f19e998d0ec4dba92ba1bb2a081a7884"
+    },
+    {
+     "content_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+     "k": 2,
+     "plan": [
+      {
+       "op": "random_crop",
+       "version": 1,
+       "window": {
+        "height": 0.7967196541838348,
+        "width": 0.7967196541838348,
+        "x": 0.07471671251804674,
+        "y": 0.10713016926673768
+       }
+      }
+     ],
+     "rot90": 1,
+     "seed": "27bd1bc9891c64398bea395c69f6d8ae24be702cd4b4e4405bafa6275004fe0a"
+    },
+    {
+     "content_hash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+     "k": 1,
+     "plan": [
+      {
+       "op": "random_crop",
+       "version": 1,
+       "window": {
+        "height": 0.9999533761292696,
+        "width": 0.9999533761292696,
+        "x": 4.0626250401145796e-05,
+        "y": 3.067737536565059e-05
+       }
+      }
+     ],
+     "rot90": 3,
+     "seed": "d35672c3d1b1dc9c2b021a2c11456849b3c98093a70df0fa4c33ff47547cae8a"
+    },
+    {
+     "content_hash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+     "k": 2,
+     "plan": [
+      {
+       "op": "random_crop",
+       "version": 1,
+       "window": {
+        "height": 0.6413415348157286,
+        "width": 0.6413415348157286,
+        "x": 0.20728402948065872,
+        "y": 0.3539319090263074
+       }
+      }
+     ],
+     "rot90": 2,
+     "seed": "7685b1308095f7f632a5529d412babb22ebcd7d10cfdbc1dd4e4bd79c06ced1b"
+    }
+   ],
+   "geometry": {
+    "bbox": "3bd1c5f1cad58abdf4983ca67e46a5a2b1a0bd17d018a8b080e53697164685a5",
+    "classification_tag": "refused PreprocessingStepUnsupportedGeometry: the 'random_crop' step cannot transform a classification_tag (asset 00000000-0000-0000-0000-00000000b008 carries one). Remove the step, or export a release without classification_tag labels",
+    "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'random_crop' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
+    "mask": "3f1c2577dd9c07d952864da33cd087105e5800392f6871a8b4642bd324e94fe3",
+    "obb": "3fcab777881c85a1c4e7de886c609167f0db429f6a36a576bd84f079ba9eccbe",
+    "polygon": "57985661e6e0071bcb3fa3f3afc5ddfe6e162c343b058af5573b5fdec3fdd6b7",
+    "polyline": "ed31f8788fe0379b9cb5451c4134578d67862097506720836fc9e53e6b5bdd55",
+    "polyline_3d": "refused PreprocessingStepUnsupportedGeometry: the 'random_crop' step cannot transform a polyline_3d (asset 00000000-0000-0000-0000-00000000b007 carries one). Remove the step, or export a release without polyline_3d labels"
+   },
+   "geometry_showcase": {
+    "bbox": "a5da873cfd51467e7d6852d64a50fd0640cb7b14496db869c371e69577dd6210",
+    "classification_tag": "refused PreprocessingStepUnsupportedGeometry: the 'random_crop' step cannot transform a classification_tag (asset 00000000-0000-0000-0000-00000000b008 carries one). Remove the step, or export a release without classification_tag labels",
+    "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'random_crop' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
+    "mask": "d0d82cbb1a4c097e374a9d7d350c5018170961a87e824252611622d3fb709e79",
+    "obb": "99baccee3dcf81f2eb5babb66b3e12872e8da76e01e52467d8eead62b190729a",
+    "polygon": "d0fbdb8c9b12bc7d6e37cef8f0a09eb5b99b47c174d94d453893bc58637d030f",
+    "polyline": "1ec7ed3648cf91c555a619973e9ace993756c6f5a5cc993a57659106c9c498fd",
+    "polyline_3d": "refused PreprocessingStepUnsupportedGeometry: the 'random_crop' step cannot transform a polyline_3d (asset 00000000-0000-0000-0000-00000000b007 carries one). Remove the step, or export a release without polyline_3d labels"
+   },
+   "hash": "6ae2075aab36680eaa066bdceaecbcfdc73128865687d963871e305f172270ed",
+   "pixels": {
+    "0": "PNG:RGB:37x23:716a23fd20769b6edcd276d01efe233c563327ab82865717860eb08667ffddbf",
+    "1": "PNG:RGB:36x23:2902835574927534f97a86e4ec92097229cb1a99960c0256ebe92dee16569807",
+    "2": "PNG:RGB:28x17:c6d1f336e4a19730f1238c6cedd532cac7c742a2501dba774128510711d55bc5",
+    "showcase": "PNG:RGB:23x13:a5e7b6416f7d9bce454faa3dd48d783fdbbdbb0bafa0a92f12d903e86f606146"
+   },
+   "wire": "{\"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"random_crop\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 2}"
+  },
+  "random_resized_crop": {
+   "canonical": "{\"steps\":[{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"random_resized_crop\",\"params\":{\"max_aspect\":2.0}}],\"target\":null,\"variants_per_asset\":2}",
+   "document": {
+    "steps": [
+     {
+      "kind": "augment",
+      "op": "random_resized_crop",
+      "params": {
+       "max_aspect": 2.0
+      }
+     }
+    ],
+    "target": null,
+    "variants_per_asset": 2
+   },
+   "draws": [
+    {
+     "content_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+     "k": 1,
+     "plan": [
+      {
+       "fallback": false,
+       "op": "random_resized_crop",
+       "version": 1,
+       "window": {
+        "height": 0.7767358128824499,
+        "width": 0.7223559564065913,
+        "x": 0.24849251511885048,
+        "y": 0.04186880158416093
+       }
+      }
+     ],
+     "rot90": 1,
+     "seed": "c94517ad0d2b7eda33de93fa101a3aadf7356483f0e017a035a7062c92a2cb18"
+    },
+    {
+     "content_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+     "k": 2,
+     "plan": [
+      {
+       "fallback": false,
+       "op": "random_resized_crop",
+       "version": 1,
+       "window": {
+        "height": 0.6610901195038921,
+        "width": 0.7800049789301092,
+        "x": 0.10784523002025673,
+        "y": 0.1259648569137494
+       }
+      }
+     ],
+     "rot90": 3,
+     "seed": "d184714bb063fc3c44b65fc6aec7438d72dd6429ac5bd6cc167ed8e0b3ca7a60"
+    },
+    {
+     "content_hash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+     "k": 1,
+     "plan": [
+      {
+       "fallback": false,
+       "op": "random_resized_crop",
+       "version": 1,
+       "window": {
+        "height": 0.7727383343571017,
+        "width": 0.9858323970126418,
+        "x": 0.009360712148320792,
+        "y": 0.13267297618330462
+       }
+      }
+     ],
+     "rot90": 3,
+     "seed": "827a23e144d7a44c92aceae9d6441514a101fd985bb06835750aef1016e22f6d"
+    },
+    {
+     "content_hash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+     "k": 2,
+     "plan": [
+      {
+       "fallback": false,
+       "op": "random_resized_crop",
+       "version": 1,
+       "window": {
+        "height": 0.9483221303520155,
+        "width": 0.9014857256404566,
+        "x": 0.07175870227525138,
+        "y": 0.034846949936180094
+       }
+      }
+     ],
+     "rot90": 3,
+     "seed": "aae791f0688c1dc858be1ec2b4e4f209dd32f66d1d1c937eb042212ad4e4c281"
+    }
+   ],
+   "geometry": {
+    "bbox": "48a5f3c1b1fd2a300581d9f5d62d3c0c277432aa62f24a514c5963ad367741a7",
+    "classification_tag": "refused PreprocessingStepUnsupportedGeometry: the 'random_resized_crop' step cannot transform a classification_tag (asset 00000000-0000-0000-0000-00000000b008 carries one). Remove the step, or export a release without classification_tag labels",
+    "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'random_resized_crop' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
+    "mask": "9956e5444cc60cb3bd9d7f71d16c9b715c2ca666dc0c8bbff4a5f05f27f9e9c7",
+    "obb": "refused PreprocessingStepUnsupportedGeometry: the 'random_resized_crop' step cannot transform a obb (asset 00000000-0000-0000-0000-00000000b001 carries one). Remove the step, or export a release without obb labels",
+    "polygon": "a06ba759549d227ef88075c4285e456626be867411b1aa25d2b113b0ec673955",
+    "polyline": "6b7a0ce51bf8d849512fd899cd2abf85f7cfe885f558f7010c599487282e7376",
+    "polyline_3d": "refused PreprocessingStepUnsupportedGeometry: the 'random_resized_crop' step cannot transform a polyline_3d (asset 00000000-0000-0000-0000-00000000b007 carries one). Remove the step, or export a release without polyline_3d labels"
+   },
+   "geometry_showcase": {
+    "bbox": "3723bd4af5f850025f35faa3ea4fb6c64d201234faa0ceebf6f47611ad80e575",
+    "classification_tag": "refused PreprocessingStepUnsupportedGeometry: the 'random_resized_crop' step cannot transform a classification_tag (asset 00000000-0000-0000-0000-00000000b008 carries one). Remove the step, or export a release without classification_tag labels",
+    "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'random_resized_crop' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
+    "mask": "e4cd4d01b13407599e03935eb6ac6824de343dc501f59d356cf356d1523d77dd",
+    "obb": "refused PreprocessingStepUnsupportedGeometry: the 'random_resized_crop' step cannot transform a obb (asset 00000000-0000-0000-0000-00000000b001 carries one). Remove the step, or export a release without obb labels",
+    "polygon": "bc231183f3d9582d2ec92c4444916b16ba635af57eae4a64dd03c9fcb581b38d",
+    "polyline": "6b7a0ce51bf8d849512fd899cd2abf85f7cfe885f558f7010c599487282e7376",
+    "polyline_3d": "refused PreprocessingStepUnsupportedGeometry: the 'random_resized_crop' step cannot transform a polyline_3d (asset 00000000-0000-0000-0000-00000000b007 carries one). Remove the step, or export a release without polyline_3d labels"
+   },
+   "hash": "7ff27425cced7d9a1ceb1c59eac87e044b9caf144e084606d6f705a449617552",
+   "pixels": {
+    "0": "PNG:RGB:37x23:716a23fd20769b6edcd276d01efe233c563327ab82865717860eb08667ffddbf",
+    "1": "PNG:RGB:37x23:e629f5b68e41308355e55b8f041d440f16b32cc7fbf55fcc2025fd92e722e97e",
+    "2": "PNG:RGB:37x23:84e087c45ffa28ca8edd3915c2845f5337acee80e0b38b882a4b0deb00e80442",
+    "showcase": "PNG:RGB:37x23:924ca89bcb6432b5d2205a13e98e4da7024ab636e33a857ec3fb0a594f3ff26e"
+   },
+   "wire": "{\"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"random_resized_crop\", \"params\": {\"max_aspect\": 2.0}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 2}"
+  },
   "resize-center_crop": {
    "canonical": "{\"steps\":[{\"height\":48,\"kind\":\"resize\",\"pad_value\":114,\"strategy\":\"center_crop\",\"width\":64}],\"target\":null,\"variants_per_asset\":0}",
    "document": {
@@ -2842,7 +3079,7 @@
     "bbox": "d48938cb15afaf3577675aa1582fb5bceb5a6f65fe645ec0b216956601927cb5",
     "classification_tag": "c25ee64be65c1a6671e6a7043a19b6008b2c80f0ea18b0f5d804d574df4fcdfc",
     "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
-    "mask": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a mask (asset 00000000-0000-0000-0000-00000000b003 carries one). Remove the step, or export a release without mask labels",
+    "mask": "ce53b025fb39af6a07258c0c10a46e3474307cf96902d094b83bb8bab2214133",
     "obb": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a obb (asset 00000000-0000-0000-0000-00000000b001 carries one). Remove the step, or export a release without obb labels",
     "polygon": "61e274f52952e8e530898477d428fb72b0c179246d5b7a6c8daa114d31bd01a4",
     "polyline": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a polyline (asset 00000000-0000-0000-0000-00000000b004 carries one). Remove the step, or export a release without polyline labels",
@@ -2929,7 +3166,7 @@
     "bbox": "0aefc602004c79e635d73804f19323a62a03513f03307b0c1f3fa8cb481fe3dc",
     "classification_tag": "ca9ba7e9f3b47e34de22c12a62777895a20cda8f01f23e576a13d9199b4bc477",
     "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
-    "mask": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a mask (asset 00000000-0000-0000-0000-00000000b003 carries one). Remove the step, or export a release without mask labels",
+    "mask": "2b48c304831b77dca728b861b78ad9ae2af1f827be2563e610e4373ef160c0b3",
     "obb": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a obb (asset 00000000-0000-0000-0000-00000000b001 carries one). Remove the step, or export a release without obb labels",
     "polygon": "e67294ec357d2c26c9edab95f70f4067bfe4331ca154037f49574b0fc1197c38",
     "polyline": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a polyline (asset 00000000-0000-0000-0000-00000000b004 carries one). Remove the step, or export a release without polyline labels",
@@ -2939,7 +3176,7 @@
     "bbox": "50518dbb74779b2744b7a364362624f37b450f53491a9d58909b8b2ed28bf43d",
     "classification_tag": "5ca99525cb9bc8b02c71feab6a2d8ac5470e88640a95df083b8794726587b535",
     "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
-    "mask": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a mask (asset 00000000-0000-0000-0000-00000000b003 carries one). Remove the step, or export a release without mask labels",
+    "mask": "a9b5947fd4511c987f479c452754e2ea3a2a352860cb5a885ea6763e0c99e29e",
     "obb": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a obb (asset 00000000-0000-0000-0000-00000000b001 carries one). Remove the step, or export a release without obb labels",
     "polygon": "4e8cd239f80c97c31c47f7191c4d01615427d53938335072b4b40470a5570159",
     "polyline": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a polyline (asset 00000000-0000-0000-0000-00000000b004 carries one). Remove the step, or export a release without polyline labels",
@@ -2973,7 +3210,7 @@
     "bbox": "884ae01a2749db5d4d0a1c8268ac8899bbc34c369ee4263ef5a81e8d598e50d4",
     "classification_tag": "c25ee64be65c1a6671e6a7043a19b6008b2c80f0ea18b0f5d804d574df4fcdfc",
     "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
-    "mask": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a mask (asset 00000000-0000-0000-0000-00000000b003 carries one). Remove the step, or export a release without mask labels",
+    "mask": "0142346d3b8ecda31ed625289a4fa36e87b0b5c2dc2adbc8960bf5254b74afe9",
     "obb": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a obb (asset 00000000-0000-0000-0000-00000000b001 carries one). Remove the step, or export a release without obb labels",
     "polygon": "40e85e7eac3c8fcc408668c874407976b39cae2c35b7f499759616cea47fe886",
     "polyline": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a polyline (asset 00000000-0000-0000-0000-00000000b004 carries one). Remove the step, or export a release without polyline labels",
@@ -3060,7 +3297,7 @@
     "bbox": "ba264e0b8b4d9ca302bb45ed4d91762a8ab46761efaf696f718d9c8a8fec7b5e",
     "classification_tag": "5ca99525cb9bc8b02c71feab6a2d8ac5470e88640a95df083b8794726587b535",
     "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
-    "mask": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a mask (asset 00000000-0000-0000-0000-00000000b003 carries one). Remove the step, or export a release without mask labels",
+    "mask": "f6dc14279f79512ca924ae68c9ace574b0605a9342b805937547ed066eab34f5",
     "obb": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a obb (asset 00000000-0000-0000-0000-00000000b001 carries one). Remove the step, or export a release without obb labels",
     "polygon": "d50a7714b9c38b987a25f7df110a7ed5af46073d88e1422097004bd6ebad4de9",
     "polyline": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a polyline (asset 00000000-0000-0000-0000-00000000b004 carries one). Remove the step, or export a release without polyline labels",
@@ -3070,7 +3307,7 @@
     "bbox": "a5ee3827a397a608020d830250133c7545056783556733c4b4b232fdd57c83bd",
     "classification_tag": "5ca99525cb9bc8b02c71feab6a2d8ac5470e88640a95df083b8794726587b535",
     "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
-    "mask": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a mask (asset 00000000-0000-0000-0000-00000000b003 carries one). Remove the step, or export a release without mask labels",
+    "mask": "d1a3237c94e9c141cb477ef88dfd9577200aa0d4ff795fca0dace846fb8c3099",
     "obb": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a obb (asset 00000000-0000-0000-0000-00000000b001 carries one). Remove the step, or export a release without obb labels",
     "polygon": "fc1c33f6acf55faec7b818717497e84088923bd92c6d0778ae39bf6fc993980f",
     "polyline": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a polyline (asset 00000000-0000-0000-0000-00000000b004 carries one). Remove the step, or export a release without polyline labels",
@@ -3104,7 +3341,7 @@
     "bbox": "884ae01a2749db5d4d0a1c8268ac8899bbc34c369ee4263ef5a81e8d598e50d4",
     "classification_tag": "c25ee64be65c1a6671e6a7043a19b6008b2c80f0ea18b0f5d804d574df4fcdfc",
     "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
-    "mask": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a mask (asset 00000000-0000-0000-0000-00000000b003 carries one). Remove the step, or export a release without mask labels",
+    "mask": "0142346d3b8ecda31ed625289a4fa36e87b0b5c2dc2adbc8960bf5254b74afe9",
     "obb": "273def3e5a5a107f1af3e97a4f8978b6e0ccd5f76cd0e7f4e52f10bfc55149a6",
     "polygon": "40e85e7eac3c8fcc408668c874407976b39cae2c35b7f499759616cea47fe886",
     "polyline": "736ec01dedafebd95f38869a0967d8fae103cabc36db745382f410afcdad0629",
@@ -3191,7 +3428,7 @@
     "bbox": "b31867edfd141fc7c44c1b7c50ff0e4ffc2aecf10218327f2f6c2a01cf7c7f78",
     "classification_tag": "5ca99525cb9bc8b02c71feab6a2d8ac5470e88640a95df083b8794726587b535",
     "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
-    "mask": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a mask (asset 00000000-0000-0000-0000-00000000b003 carries one). Remove the step, or export a release without mask labels",
+    "mask": "f288c74a67ccfe532f0cd7182df420c780ae457dfd4d7d5122d04eb7df6da58e",
     "obb": "fdecc3a39df4edbc710904d9c5ad20c88e2c914d97977b8308af031e2596bfec",
     "polygon": "b61f46585fe24287facd9d27a72da45069a6ec027f9d94e82734ac8e2540b4ca",
     "polyline": "refused PreprocessingStepUnsupportedGeometry: the 'rot90' step cannot transform a polyline (asset 00000000-0000-0000-0000-00000000b004 carries one). Remove the step, or export a release without polyline labels",
@@ -3201,7 +3438,7 @@
     "bbox": "7bb5d134a35c0a7011c3e4bb8672ad7248e4c20e93134859a20f33eedf22e812",
     "classification_tag": "5ca99525cb9bc8b02c71feab6a2d8ac5470e88640a95df083b8794726587b535",
     "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
-    "mask": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a mask (asset 00000000-0000-0000-0000-00000000b003 carries one). Remove the step, or export a release without mask labels",
+    "mask": "b1b7de64ebfdb32088780c33309c876a5fefd27557659927331fd425dd2f25e6",
     "obb": "59012c6178533900cb807a9573d32f8c9a8fdc3dd3eeec7b70161da22188d90b",
     "polygon": "196ed30cc2117b1e391e4e1948d9389b4757997126284e7a7be7e7dfff41ca1b",
     "polyline": "refused PreprocessingStepUnsupportedGeometry: the 'rot90' step cannot transform a polyline (asset 00000000-0000-0000-0000-00000000b004 carries one). Remove the step, or export a release without polyline labels",
@@ -3269,7 +3506,7 @@
     "bbox": "b13713503ff22de9972249beb48d7e881353ea641ea5a1412e6f606c4e49ac23",
     "classification_tag": "ca9ba7e9f3b47e34de22c12a62777895a20cda8f01f23e576a13d9199b4bc477",
     "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
-    "mask": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a mask (asset 00000000-0000-0000-0000-00000000b003 carries one). Remove the step, or export a release without mask labels",
+    "mask": "65dafc9f47be89e9128d7c1fb883b1eb2a1d004a8da275af5e857adb42ba5068",
     "obb": "108481aa9344cc49d2e0a9cfe801e15869bdf7789c86b666d30ec2dbd3f9107a",
     "polygon": "f34644d3e812d893ea363d6ba054a34daffe58eba552906cf6017c48d306c201",
     "polyline": "refused PreprocessingStepUnsupportedGeometry: the 'rotate' step cannot transform a polyline (asset 00000000-0000-0000-0000-00000000b004 carries one). Remove the step, or export a release without polyline labels",
@@ -3279,7 +3516,7 @@
     "bbox": "38eabddd866d81c90fa4b3fde3a701a3b50efce3071ed85292217286c2c63f7e",
     "classification_tag": "ca9ba7e9f3b47e34de22c12a62777895a20cda8f01f23e576a13d9199b4bc477",
     "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
-    "mask": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a mask (asset 00000000-0000-0000-0000-00000000b003 carries one). Remove the step, or export a release without mask labels",
+    "mask": "5ad6283c010c8688d42c3eadd8fb56e283b7681947654f51efd2e8c5cbce22af",
     "obb": "993bb4ff62223a59cac51656045178427cc81888e4b88b50cf73018048c19a45",
     "polygon": "fafbfb1530c95c4d8c6638da9fe349a6080cd3d48b404489c1ba267e679fc975",
     "polyline": "refused PreprocessingStepUnsupportedGeometry: the 'rotate' step cannot transform a polyline (asset 00000000-0000-0000-0000-00000000b004 carries one). Remove the step, or export a release without polyline labels",
@@ -3313,7 +3550,7 @@
     "bbox": "884ae01a2749db5d4d0a1c8268ac8899bbc34c369ee4263ef5a81e8d598e50d4",
     "classification_tag": "c25ee64be65c1a6671e6a7043a19b6008b2c80f0ea18b0f5d804d574df4fcdfc",
     "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
-    "mask": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a mask (asset 00000000-0000-0000-0000-00000000b003 carries one). Remove the step, or export a release without mask labels",
+    "mask": "0142346d3b8ecda31ed625289a4fa36e87b0b5c2dc2adbc8960bf5254b74afe9",
     "obb": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a obb (asset 00000000-0000-0000-0000-00000000b001 carries one). Remove the step, or export a release without obb labels",
     "polygon": "40e85e7eac3c8fcc408668c874407976b39cae2c35b7f499759616cea47fe886",
     "polyline": "736ec01dedafebd95f38869a0967d8fae103cabc36db745382f410afcdad0629",
@@ -3400,7 +3637,7 @@
     "bbox": "1905482b157326b416483dcc64c338a59d98d1291af0b9bcbc3a09d20ce8358a",
     "classification_tag": "ff53319c0df64b4ffc516f2110904420ee7328e6ae79e72754b66ae1a2bca6b9",
     "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
-    "mask": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a mask (asset 00000000-0000-0000-0000-00000000b003 carries one). Remove the step, or export a release without mask labels",
+    "mask": "a209f10125559adbc84b31dbc1604c0f446aa63ab3bdb74e0b7499a71209d47f",
     "obb": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a obb (asset 00000000-0000-0000-0000-00000000b001 carries one). Remove the step, or export a release without obb labels",
     "polygon": "147762ec9696b98044978d523c725baaf883f10f088d7069032f71880e05ba6b",
     "polyline": "refused PreprocessingStepUnsupportedGeometry: the 'rot90' step cannot transform a polyline (asset 00000000-0000-0000-0000-00000000b004 carries one). Remove the step, or export a release without polyline labels",
@@ -3410,7 +3647,7 @@
     "bbox": "c3e9b7324330b59f3e79ebd105fc4b8dfbe498a187396d32a37b164deb0af92a",
     "classification_tag": "5ca99525cb9bc8b02c71feab6a2d8ac5470e88640a95df083b8794726587b535",
     "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
-    "mask": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a mask (asset 00000000-0000-0000-0000-00000000b003 carries one). Remove the step, or export a release without mask labels",
+    "mask": "933e43cbfa1c374be7231804d330f3e9270418f43057d0228018098f0147cd09",
     "obb": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a obb (asset 00000000-0000-0000-0000-00000000b001 carries one). Remove the step, or export a release without obb labels",
     "polygon": "e3dfdef064c39d3cc1ede421e84a2eadd63ee65002aa4f0325afddb9dac19f42",
     "polyline": "refused PreprocessingStepUnsupportedGeometry: the 'rot90' step cannot transform a polyline (asset 00000000-0000-0000-0000-00000000b004 carries one). Remove the step, or export a release without polyline labels",
@@ -3916,6 +4153,112 @@
    },
    "wire": "{\"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"shadow\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 2}"
   },
+  "shear": {
+   "canonical": "{\"steps\":[{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"shear\",\"params\":{\"max_shear\":30.0}}],\"target\":null,\"variants_per_asset\":2}",
+   "document": {
+    "steps": [
+     {
+      "kind": "augment",
+      "op": "shear",
+      "params": {
+       "max_shear": 30.0
+      }
+     }
+    ],
+    "target": null,
+    "variants_per_asset": 2
+   },
+   "draws": [
+    {
+     "content_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+     "k": 1,
+     "plan": [
+      {
+       "axis": "horizontal",
+       "degrees": -19.983174107037485,
+       "fill": 0,
+       "op": "shear",
+       "version": 1
+      }
+     ],
+     "rot90": 1,
+     "seed": "6d191d56473d045bf95ff67c6d97c47820a25612218b94838a8705c0e09eefe5"
+    },
+    {
+     "content_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+     "k": 2,
+     "plan": [
+      {
+       "axis": "horizontal",
+       "degrees": 19.6092875325121,
+       "fill": 0,
+       "op": "shear",
+       "version": 1
+      }
+     ],
+     "rot90": 2,
+     "seed": "4b83c54bf34b5eba7e2dd9785f5b93828e22eabea6c04ae880534a2aca744903"
+    },
+    {
+     "content_hash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+     "k": 1,
+     "plan": [
+      {
+       "axis": "horizontal",
+       "degrees": -25.262727274093777,
+       "fill": 0,
+       "op": "shear",
+       "version": 1
+      }
+     ],
+     "rot90": 3,
+     "seed": "bbf8313ed411dfbe294deb2a6f072f1a218080562e1283328e38fdb3f12cc111"
+    },
+    {
+     "content_hash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+     "k": 2,
+     "plan": [
+      {
+       "axis": "vertical",
+       "degrees": -16.199688487686217,
+       "fill": 0,
+       "op": "shear",
+       "version": 1
+      }
+     ],
+     "rot90": 3,
+     "seed": "8f230cf508a24a1cbe7cf61831efdef2790743a9a2544ad33bde9f6c756c0776"
+    }
+   ],
+   "geometry": {
+    "bbox": "3a01b55051bf4532d8242933429e7187d2b880f1c6af0c3fc525aace61967057",
+    "classification_tag": "e12b46b1dc25e06ad0c6a4140c8ca1db1b4de9976d7a97afdc5b773e251b01f7",
+    "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'shear' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
+    "mask": "39917cdef12db8f4bbf2d82b699d4038198da6bdb2561643b3d30063029e6b30",
+    "obb": "refused PreprocessingStepUnsupportedGeometry: the 'shear' step cannot transform a obb (asset 00000000-0000-0000-0000-00000000b001 carries one). Remove the step, or export a release without obb labels",
+    "polygon": "83675d8fe8f2286eb84cec754f6dc5898bf98b17d745624351c4287899d15fae",
+    "polyline": "d2a1e428101952a5f8ac3f4f386a4fc07fa9fc19f7ad63ce189ad05b45274d4e",
+    "polyline_3d": "refused PreprocessingStepUnsupportedGeometry: the 'shear' step cannot transform a polyline_3d (asset 00000000-0000-0000-0000-00000000b007 carries one). Remove the step, or export a release without polyline_3d labels"
+   },
+   "geometry_showcase": {
+    "bbox": "867e8226b1cc9133e8e7c89db2e02f4439bc904d6988b3f4ea3661b74b794bf3",
+    "classification_tag": "e12b46b1dc25e06ad0c6a4140c8ca1db1b4de9976d7a97afdc5b773e251b01f7",
+    "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'shear' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
+    "mask": "8c169f448992f343daeaadd519b6450351d2bcc9c9d6a61f626f55147ad5a1e8",
+    "obb": "refused PreprocessingStepUnsupportedGeometry: the 'shear' step cannot transform a obb (asset 00000000-0000-0000-0000-00000000b001 carries one). Remove the step, or export a release without obb labels",
+    "polygon": "515eba3e59c9dc3414225391987b40d514d754945a0f9531317129446db81983",
+    "polyline": "d2a1e428101952a5f8ac3f4f386a4fc07fa9fc19f7ad63ce189ad05b45274d4e",
+    "polyline_3d": "refused PreprocessingStepUnsupportedGeometry: the 'shear' step cannot transform a polyline_3d (asset 00000000-0000-0000-0000-00000000b007 carries one). Remove the step, or export a release without polyline_3d labels"
+   },
+   "hash": "117c5d2054ab37956b9234fd9c87c733f56f266fc15d44ff26eba0429b4821ca",
+   "pixels": {
+    "0": "PNG:RGB:37x23:716a23fd20769b6edcd276d01efe233c563327ab82865717860eb08667ffddbf",
+    "1": "PNG:RGB:37x23:7dbd5208094fd4d1b9a83e6ba86ce9fa108efee91345a845a4ad71eb612ff88b",
+    "2": "PNG:RGB:37x23:d37d91bec962a2e608087aa7bf30bee13b7d06c78257e1d2dc456a5fc06bf546",
+    "showcase": "PNG:RGB:37x23:066d2077106753dfbade3e08f462ba696db413c5d099d846864d333ce6065f61"
+   },
+   "wire": "{\"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"shear\", \"params\": {\"max_shear\": 30.0}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 2}"
+  },
   "target-coco-resize": {
    "canonical": "{\"steps\":[{\"height\":640,\"kind\":\"resize\",\"pad_value\":114,\"strategy\":\"letterbox\",\"width\":640}],\"target\":\"coco\",\"variants_per_asset\":0}",
    "document": {
@@ -3935,7 +4278,7 @@
     "bbox": "241f5ba91a0e639627e17259bf8499ec475ac58b0bd9d0a5d43f8fb415e9d364",
     "classification_tag": "915893ead43812d78972d15bbff58cc7086c72869f5fef0d8d2a7cd7bf78847a",
     "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
-    "mask": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a mask (asset 00000000-0000-0000-0000-00000000b003 carries one). Remove the step, or export a release without mask labels",
+    "mask": "55b8d3ec5b4a9d9fad9772e67f37acd4011e13d4ac5c00aa56791776b0cec918",
     "obb": "10cc389cf9e109b2381377b27f4ceb3567bfb50aaa973d3d340f985ec69e75e0",
     "polygon": "04e3382ccc7840b5e3c8fef43e49ce328a300667ffaa68fce7308a01975ea539",
     "polyline": "d9c0ed176391852e169d94e9f25fa17e92b272cc313469245658b8510b203fa4",
@@ -4001,6 +4344,141 @@
     "showcase": "PNG:RGB:37x23:a2cd7fff8ee8d020ae58e6a33d14995b21770b0691ea3f57d3b60fcbed9515e9"
    },
    "wire": "{\"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"hflip\", \"params\": {}, \"version\": 1}], \"target\": \"ultralytics\", \"variants_per_asset\": 1}"
+  },
+  "translate-zoom": {
+   "canonical": "{\"steps\":[{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"translate\",\"params\":{\"fill\":114,\"max_translate\":0.25}},{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"zoom\"}],\"target\":null,\"variants_per_asset\":2}",
+   "document": {
+    "steps": [
+     {
+      "kind": "augment",
+      "op": "translate",
+      "params": {
+       "fill": 114,
+       "max_translate": 0.25
+      }
+     },
+     {
+      "kind": "augment",
+      "op": "zoom"
+     }
+    ],
+    "target": null,
+    "variants_per_asset": 2
+   },
+   "draws": [
+    {
+     "content_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+     "k": 1,
+     "plan": [
+      {
+       "fill": 114,
+       "op": "translate",
+       "version": 1,
+       "x": 0.11251177903323245,
+       "y": 0.07401836985350085
+      },
+      {
+       "factor": 1.1597725812811404,
+       "fill": 0,
+       "op": "zoom",
+       "version": 1
+      }
+     ],
+     "rot90": 1,
+     "seed": "aa8fde77223130919c10687fe8bc2400e91deac0dfcb263f92d4f55dd93241cf"
+    },
+    {
+     "content_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+     "k": 2,
+     "plan": [
+      {
+       "fill": 114,
+       "op": "translate",
+       "version": 1,
+       "x": 0.19287565896354514,
+       "y": 0.030620402605417263
+      },
+      {
+       "factor": 1.0662741623353214,
+       "fill": 0,
+       "op": "zoom",
+       "version": 1
+      }
+     ],
+     "rot90": 3,
+     "seed": "4b48db0903ed2f8963010ade877577d2ddf7e21fac5e03a3a3a13b242b62ba5c"
+    },
+    {
+     "content_hash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+     "k": 1,
+     "plan": [
+      {
+       "fill": 114,
+       "op": "translate",
+       "version": 1,
+       "x": -0.12768012457007544,
+       "y": 0.045390189112022084
+      },
+      {
+       "factor": 0.9637297496665269,
+       "fill": 0,
+       "op": "zoom",
+       "version": 1
+      }
+     ],
+     "rot90": 3,
+     "seed": "02ba0b4b9521f2e52cb2fba831b615da1efe2e1f798349d6e9c1b1dfb02a19ec"
+    },
+    {
+     "content_hash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+     "k": 2,
+     "plan": [
+      {
+       "fill": 114,
+       "op": "translate",
+       "version": 1,
+       "x": 0.23090339940527999,
+       "y": -0.1447800954093179
+      },
+      {
+       "factor": 1.09360517966561,
+       "fill": 0,
+       "op": "zoom",
+       "version": 1
+      }
+     ],
+     "rot90": 1,
+     "seed": "da246ebf3b8a3b4e256b385b96892ddc46e0ea76e5df5ea80076ab432c094318"
+    }
+   ],
+   "geometry": {
+    "bbox": "4291937a4e63630307f78fe48641911cdca509ac79b1fac5b81dae8c1c5a60b8",
+    "classification_tag": "e12b46b1dc25e06ad0c6a4140c8ca1db1b4de9976d7a97afdc5b773e251b01f7",
+    "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'translate' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
+    "mask": "f85cddeea4577aa6151cb80fad01185a16a583c02b528a5b7275932014539765",
+    "obb": "6ad8f0d3786516cb4f917464a8c6a38b74daf61ee79c66a7b2d3fd4fa647a601",
+    "polygon": "c4c59a8ea3bd47581fd2d55925d18211b2247eae7c3536b8aca531d32a68fada",
+    "polyline": "cff5a738e7f2d3e51e358249b06dacdd2a8f00909bbed56af7613e6b7de3dcfd",
+    "polyline_3d": "refused PreprocessingStepUnsupportedGeometry: the 'translate' step cannot transform a polyline_3d (asset 00000000-0000-0000-0000-00000000b007 carries one). Remove the step, or export a release without polyline_3d labels"
+   },
+   "geometry_showcase": {
+    "bbox": "2ffacd95cac57b6b8b5506e89bf9097686e218a40a4ad4395c6929fb23dab129",
+    "classification_tag": "e12b46b1dc25e06ad0c6a4140c8ca1db1b4de9976d7a97afdc5b773e251b01f7",
+    "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'translate' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
+    "mask": "8b78d474763bc0880251ed372646d811d0a9b01abf3bb04d1a602fe110762f1f",
+    "obb": "398c24eedcdd7b54171df4f31465cddde1c30723820e4904df751a411cdd1af7",
+    "polygon": "ab61053d36db432ec7e182c59bbbabb39b6e706aa55bc4771470afbe1398b174",
+    "polyline": "cff5a738e7f2d3e51e358249b06dacdd2a8f00909bbed56af7613e6b7de3dcfd",
+    "polyline_3d": "refused PreprocessingStepUnsupportedGeometry: the 'translate' step cannot transform a polyline_3d (asset 00000000-0000-0000-0000-00000000b007 carries one). Remove the step, or export a release without polyline_3d labels"
+   },
+   "hash": "11a0cebb1b75a1663b9ad6e9fc362d7856ffdc7c9d83a7a7e240126e18ba23d3",
+   "pixels": {
+    "0": "PNG:RGB:37x23:716a23fd20769b6edcd276d01efe233c563327ab82865717860eb08667ffddbf",
+    "1": "PNG:RGB:37x23:037d32eaf6764a7eb0ee63d9c65fd12eae49744a1e94f58f8a4c8842560235b0",
+    "2": "PNG:RGB:37x23:731ed04a390f5717029f6eec7cdbf4f4d958fbc7efd1684b79c90f5ee01e686d",
+    "showcase": "PNG:RGB:37x23:de27a847314d28d6a706e9556a7dd87c85700000a0f3efd0dfacad7986957869"
+   },
+   "wire": "{\"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"translate\", \"params\": {\"fill\": 114, \"max_translate\": 0.25}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"zoom\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 2}"
   },
   "vflip": {
    "canonical": "{\"steps\":[{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"vflip\"}],\"target\":null,\"variants_per_asset\":2}",

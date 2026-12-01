@@ -25,26 +25,35 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass, field
+from math import exp, log, sqrt
 from typing import Annotated, Final, Literal, assert_never
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from visionset.kernel.domain.affine import Affine, scaling, shearing, translation
 from visionset.kernel.domain.preprocessing import (
     CUTOFF,
     FILL,
     HOLES,
+    MAX_ASPECT,
     MAX_DEGREES,
     MAX_GAMMA,
     MAX_HUE,
     MAX_LENGTH,
     MAX_RADIUS,
     MAX_SATURATION,
+    MAX_SHEAR,
     MAX_SHIFT,
     MAX_SIGMA,
     MAX_SIZE,
     MAX_STRENGTH,
+    MAX_TRANSLATE,
+    MAX_ZOOM,
+    MIN_AREA,
     MIN_QUALITY,
     MIN_SCALE,
+    MIN_SIZE,
+    PAD_FILL,
     SHOWCASE_SEED,
     AugmentOp,
     AugmentParameter,
@@ -269,6 +278,93 @@ class ShadowDraw(BaseModel):
     degrees: float = Field(ge=0.0, lt=360.0, allow_inf_nan=False)
 
 
+class TranslateDraw(BaseModel):
+    """How far one variant moves, as shares of the canvas's width and height, and its fill."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    op: Literal[AugmentOp.TRANSLATE] = AugmentOp.TRANSLATE
+    version: int = Field(default=1, ge=1)
+    x: float = Field(ge=-0.5, le=0.5, allow_inf_nan=False)
+    y: float = Field(ge=-0.5, le=0.5, allow_inf_nan=False)
+    fill: int = Field(ge=0, le=255)
+
+
+class ZoomDraw(BaseModel):
+    """The factor one variant is scaled by about the canvas centre, never 1, and its fill."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    op: Literal[AugmentOp.ZOOM] = AugmentOp.ZOOM
+    version: int = Field(default=1, ge=1)
+    factor: float = Field(ge=0.5, le=1.5, allow_inf_nan=False)
+    fill: int = Field(ge=0, le=255)
+
+    @field_validator("factor")
+    @classmethod
+    def _scales(cls, value: float) -> float:
+        if value == 1.0:
+            raise ValueError("a zoom draw of 1 would be the base image")
+        return value
+
+
+class ShearDraw(BaseModel):
+    """The angle one variant is sheared by along one axis, never 0, and its fill."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    op: Literal[AugmentOp.SHEAR] = AugmentOp.SHEAR
+    version: int = Field(default=1, ge=1)
+    degrees: float = Field(allow_inf_nan=False)
+    axis: Literal["horizontal", "vertical"]
+    fill: int = Field(ge=0, le=255)
+
+    @field_validator("degrees")
+    @classmethod
+    def _shears(cls, value: float) -> float:
+        if value == 0.0:
+            raise ValueError("a shear draw of 0 degrees would be the base image")
+        if MAX_SHEAR.maximum is not None and abs(value) > MAX_SHEAR.maximum:
+            raise ValueError(f"a shear draw leans at most {MAX_SHEAR.maximum} degrees")
+        return value
+
+
+class CropWindow(BaseModel):
+    """A window as shares of the canvas it lands on, so it fits any size, and lies on it."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    x: _Fraction
+    y: _Fraction
+    width: float = Field(gt=0.0, le=1.0, allow_inf_nan=False)
+    height: float = Field(gt=0.0, le=1.0, allow_inf_nan=False)
+
+
+class RandomCropDraw(BaseModel):
+    """The window one variant keeps; the variant is the window's size."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    op: Literal[AugmentOp.RANDOM_CROP] = AugmentOp.RANDOM_CROP
+    version: int = Field(default=1, ge=1)
+    window: CropWindow
+
+
+class RandomResizedCropDraw(BaseModel):
+    """The window one variant keeps, scaled back to the canvas it was cut from.
+
+    ``fallback`` says no draw fitted the canvas within the bounded attempts and
+    the window is the first draw's area at the canvas's own ratio, centred.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    op: Literal[AugmentOp.RANDOM_RESIZED_CROP] = AugmentOp.RANDOM_RESIZED_CROP
+    version: int = Field(default=1, ge=1)
+    window: CropWindow
+    fallback: bool = False
+
+
 StepDraw = Annotated[
     HflipDraw
     | BrightnessContrastDraw
@@ -286,7 +382,12 @@ StepDraw = Annotated[
     | JpegDraw
     | DownscaleDraw
     | CoarseDropoutDraw
-    | ShadowDraw,
+    | ShadowDraw
+    | TranslateDraw
+    | ZoomDraw
+    | ShearDraw
+    | RandomCropDraw
+    | RandomResizedCropDraw,
     Field(discriminator="op"),
 ]
 """What one augmentation step drew for one variant, discriminated by ``op``."""
@@ -506,6 +607,161 @@ def _shadow(step: AugmentStep, seed: bytes) -> ShadowDraw:
     )
 
 
+def _translate(step: AugmentStep, seed: bytes) -> TranslateDraw:
+    bound, fill = _parameter(step, MAX_TRANSLATE), _whole(step, PAD_FILL)
+    if seed == SHOWCASE_SEED:
+        return TranslateDraw(version=step.version, x=bound, y=bound, fill=fill)
+    stream = step_stream(seed, step)
+    return TranslateDraw(
+        version=step.version,
+        x=stream.uniform(0, -bound, bound),
+        y=stream.uniform(1, -bound, bound),
+        fill=fill,
+    )
+
+
+def _zoom(step: AugmentStep, seed: bytes) -> ZoomDraw:
+    bound, fill = _parameter(step, MAX_ZOOM), _whole(step, PAD_FILL)
+    if seed == SHOWCASE_SEED:
+        return ZoomDraw(version=step.version, factor=1 + bound, fill=fill)
+    stream = step_stream(seed, step)
+    # The magnitude is in (0, bound], so the factor is never 1.
+    magnitude = _open_below(stream, 0, bound)
+    factor = 1 + magnitude if stream.word(1) & 1 else 1 - magnitude
+    return ZoomDraw(version=step.version, factor=factor, fill=fill)
+
+
+def _shear(step: AugmentStep, seed: bytes) -> ShearDraw:
+    bound, fill = _parameter(step, MAX_SHEAR), _whole(step, PAD_FILL)
+    if seed == SHOWCASE_SEED:
+        return ShearDraw(version=step.version, degrees=bound, axis="horizontal", fill=fill)
+    stream = step_stream(seed, step)
+    magnitude = _open_below(stream, 0, bound)
+    return ShearDraw(
+        version=step.version,
+        degrees=magnitude if stream.word(1) & 1 else -magnitude,
+        axis="vertical" if stream.word(2) & 1 else "horizontal",
+        fill=fill,
+    )
+
+
+def _random_crop(step: AugmentStep, seed: bytes) -> RandomCropDraw:
+    smallest = _parameter(step, MIN_SIZE)
+    if seed == SHOWCASE_SEED:
+        margin = (1.0 - smallest) / 2
+        window = CropWindow(x=margin, y=margin, width=smallest, height=smallest)
+        return RandomCropDraw(version=step.version, window=window)
+    stream = step_stream(seed, step)
+    size = smallest + (1.0 - smallest) * stream.word(0) / 2**32
+    window = CropWindow(
+        x=(1.0 - size) * stream.fraction(1),
+        y=(1.0 - size) * stream.fraction(2),
+        width=size,
+        height=size,
+    )
+    return RandomCropDraw(version=step.version, window=window)
+
+
+#: How many windows ``random_resized_crop`` v1 draws before it falls back, and
+#: so how many words of its stream it may read: four per attempt.
+RESIZED_CROP_ATTEMPTS: Final = 10
+
+
+def _random_resized_crop(step: AugmentStep, seed: bytes) -> RandomResizedCropDraw:
+    smallest, widest = _parameter(step, MIN_AREA), _parameter(step, MAX_ASPECT)
+    if seed == SHOWCASE_SEED:
+        side = sqrt(smallest)
+        margin = (1.0 - side) / 2
+        window = CropWindow(x=margin, y=margin, width=side, height=side)
+        return RandomResizedCropDraw(version=step.version, window=window)
+    stream = step_stream(seed, step)
+    first_area = 0.0
+    for attempt in range(RESIZED_CROP_ATTEMPTS):
+        base = 4 * attempt
+        area = smallest + (1.0 - smallest) * stream.word(base) / 2**32
+        first_area = first_area or area
+        ratio = exp(stream.uniform(base + 1, -log(widest), log(widest)))
+        width, height = sqrt(area * ratio), sqrt(area / ratio)
+        if width <= 1.0 and height <= 1.0:
+            window = CropWindow(
+                x=(1.0 - width) * stream.fraction(base + 2),
+                y=(1.0 - height) * stream.fraction(base + 3),
+                width=width,
+                height=height,
+            )
+            return RandomResizedCropDraw(version=step.version, window=window)
+    side = sqrt(first_area)
+    margin = (1.0 - side) / 2
+    window = CropWindow(x=margin, y=margin, width=side, height=side)
+    return RandomResizedCropDraw(version=step.version, window=window, fallback=True)
+
+
+def crop_rect(window: CropWindow, width: int, height: int) -> tuple[int, int, int, int]:
+    """``window`` on a ``width × height`` canvas, as ``(left, top, right, bottom)``.
+
+    Whole pixel edges, right and bottom exclusive, at least one pixel each way
+    and on the canvas, rounded the way :func:`dropout_rects` rounds a hole.
+    """
+    left = min(max(round(window.x * width), 0), width - 1)
+    top = min(max(round(window.y * height), 0), height - 1)
+    right = min(max(round((window.x + window.width) * width), left + 1), width)
+    bottom = min(max(round((window.y + window.height) * height), top + 1), height)
+    return left, top, right, bottom
+
+
+SpatialDraw = TranslateDraw | ZoomDraw | ShearDraw | RandomCropDraw | RandomResizedCropDraw
+"""The draws whose pixels and labels move through one affine map onto a canvas."""
+
+
+@dataclass(frozen=True)
+class SpatialMap:
+    """Where one spatial draw carries a ``width × height`` canvas, read by both sides of the seam.
+
+    ``transform`` sends a source point to the output canvas, ``width × height``
+    big; the pixel driver resamples through its inverse and the geometry
+    transform moves every label through it, so neither rounds on its own.
+    ``similarity`` is ``(scale, turn in radians)`` when the map is a uniform
+    scale, a turn and a move, which keeps a rotated box a rotated box, and
+    ``None`` when it shears or scales the axes apart. ``whole_pixels`` says the
+    map moves every pixel centre onto a pixel centre, so a nearest resample is
+    an exact copy. ``fill`` is the grey the bare canvas is filled with.
+    """
+
+    transform: Affine
+    width: int
+    height: int
+    similarity: tuple[float, float] | None
+    whole_pixels: bool
+    fill: int = 0
+
+
+def spatial_map(draw: SpatialDraw, width: int, height: int) -> SpatialMap:
+    """The one map a spatial draw makes of a ``width × height`` canvas."""
+    centre = (width / 2, height / 2)
+    match draw:
+        case TranslateDraw():
+            move = translation(float(round(draw.x * width)), float(round(draw.y * height)))
+            return SpatialMap(move, width, height, (1.0, 0.0), True, draw.fill)
+        case ZoomDraw():
+            zoom = scaling(draw.factor, draw.factor, about=centre)
+            return SpatialMap(zoom, width, height, (draw.factor, 0.0), False, draw.fill)
+        case ShearDraw():
+            lean = shearing(draw.degrees, draw.axis, about=centre)
+            return SpatialMap(lean, width, height, None, False, draw.fill)
+        case RandomCropDraw():
+            left, top, right, bottom = crop_rect(draw.window, width, height)
+            cut = translation(float(-left), float(-top))
+            return SpatialMap(cut, right - left, bottom - top, (1.0, 0.0), True)
+        case RandomResizedCropDraw():
+            left, top, right, bottom = crop_rect(draw.window, width, height)
+            cut = translation(float(-left), float(-top)).then(
+                scaling(width / (right - left), height / (bottom - top))
+            )
+            return SpatialMap(cut, width, height, None, False)
+        case _:
+            assert_never(draw)
+
+
 def dropout_rects(
     draw: CoarseDropoutDraw, width: int, height: int
 ) -> tuple[tuple[int, int, int, int], ...]:
@@ -569,6 +825,16 @@ def sample_step(step: AugmentStep, seed: bytes) -> StepDraw:
             return _coarse_dropout(step, seed)
         case AugmentOp.SHADOW:
             return _shadow(step, seed)
+        case AugmentOp.TRANSLATE:
+            return _translate(step, seed)
+        case AugmentOp.ZOOM:
+            return _zoom(step, seed)
+        case AugmentOp.SHEAR:
+            return _shear(step, seed)
+        case AugmentOp.RANDOM_CROP:
+            return _random_crop(step, seed)
+        case AugmentOp.RANDOM_RESIZED_CROP:
+            return _random_resized_crop(step, seed)
         case _:
             assert_never(step.op)
 

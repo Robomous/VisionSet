@@ -999,7 +999,12 @@
           "jpeg",
           "downscale",
           "coarse_dropout",
-          "shadow"
+          "shadow",
+          "translate",
+          "zoom",
+          "shear",
+          "random_crop",
+          "random_resized_crop"
         ],
         "title": "AugmentOp",
         "type": "string"

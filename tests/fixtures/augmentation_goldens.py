@@ -10,8 +10,11 @@ already written, not a fixture to refresh.
 
 An operation registered later adds recipes of its own when it lands (``vflip``
 and ``rotate`` with #1241, the photometric, camera-degradation and occlusion
-ops with #1243, #1244 and #1245), and only adds: every entry already in the file
-stays byte for byte what it was.
+ops with #1243, #1244 and #1245, the moves, zoom, shear and crops with #1241 and
+#1242), and only adds: every entry already in the file stays byte for byte what
+it was. The one kind of entry that may change is a refusal a later issue lifts,
+because no export was ever written under it: #1246 let a resize carry a mask,
+so the ``mask`` views of the resize recipes went from a refusal to a digest.
 
     uv run python -m tests.fixtures.augmentation_goldens   # rewrite the JSON
 """
@@ -194,6 +197,20 @@ def recipe_documents() -> dict[str, dict[str, Any]]:
             "coarse_dropout-wide": _doc(
                 _augment("coarse_dropout", params={"holes": 2, "max_size": 0.5, "fill": 114}),
                 variants=2,
+            ),
+        }
+    )
+    documents.update(
+        {
+            "translate-zoom": _doc(
+                _augment("translate", params={"max_translate": 0.25, "fill": 114}),
+                _augment("zoom"),
+                variants=2,
+            ),
+            "shear": _doc(_augment("shear", params={"max_shear": 30.0}), variants=2),
+            "random_crop": _doc(_augment("random_crop"), variants=2),
+            "random_resized_crop": _doc(
+                _augment("random_resized_crop", params={"max_aspect": 2.0}), variants=2
             ),
         }
     )
