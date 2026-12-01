@@ -41,6 +41,7 @@ from visionset.kernel import (
     WorkspaceCorrupt,
 )
 from visionset.kernel.domain import (
+    MANIFEST_VERSION,
     REPORT_VERSION,
     SPLIT_MANIFEST_VERSION,
     Annotation,
@@ -730,6 +731,21 @@ def test_reading_a_manifest_that_is_not_a_manifest_is_corruption(tmp_path: Path)
 
     with pytest.raises(WorkspaceCorrupt, match="not a readable manifest"):
         fixture.releases.manifest(release.id)
+    fixture.close()
+
+
+def test_a_manifest_written_by_a_newer_build_is_refused_not_misread(tmp_path: Path) -> None:
+    fixture = Fixture(tmp_path)
+    release = fixture.releases.publish(fixture.ready(), "v1", split=RECIPE)
+    document = json.loads(fixture.blob_path(release.manifest_hash).read_bytes())
+    document["manifest_version"] = MANIFEST_VERSION + 1
+    document["a_field_from_the_future"] = []
+    fixture.blob_path(release.manifest_hash).write_bytes(json.dumps(document).encode())
+
+    with pytest.raises(WorkspaceCorrupt, match="not a readable manifest"):
+        fixture.releases.assignment(release.id)
+    with pytest.raises(WorkspaceCorrupt):
+        fixture.releases.split_report(release.id)
     fixture.close()
 
 
