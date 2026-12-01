@@ -7192,12 +7192,20 @@ export interface components {
          *
          *     `image_base64` is the transformed image, encoded as `media_type`, capped to
          *     512 pixels on its longer side with `annotations` scaled to match. `width`
-         *     and `height` are the rendered size; they are null only when the asset never
+         *     and `height` are the rendered size and `export_width` and `export_height`
+         *     the size the export writes; `downsampled` says the cap shrank it, so the
+         *     bytes are not the export's. The sizes are null only when the asset never
          *     recorded a size and no resize step decided one. `original_width` and
          *     `original_height` are the size the asset recorded, null when it recorded
          *     none. `frame_index` and `source_name` say where the sample came from — the
          *     frame of a clip, and the name of the source it was ingested from — and are
          *     null for a still image or an asset with no recorded source.
+         *
+         *     `content_hash`, `recipe_hash` and `variant` are the key an export report
+         *     records the variant's plan under, and `draws` is that plan: one entry per
+         *     augmentation step, empty for the base image. With `showcase` true the draws
+         *     are each step at its declared strength, which no export writes. `losses`
+         *     names every label the steps cut away or down on this image.
          */
         PreprocessingPreviewOut: {
             /** Annotations */
@@ -7207,18 +7215,34 @@ export interface components {
              * Format: uuid
              */
             asset_id: string;
+            /** Content Hash */
+            content_hash: string;
+            /** Downsampled */
+            downsampled: boolean;
+            /** Draws */
+            draws: components["schemas"]["SampledDrawOut"][];
+            /** Export Height */
+            export_height: number | null;
+            /** Export Width */
+            export_width: number | null;
             /** Frame Index */
             frame_index: number | null;
             /** Height */
             height: number | null;
             /** Image Base64 */
             image_base64: string;
+            /** Losses */
+            losses: components["schemas"]["PreviewLossOut"][];
             /** Media Type */
             media_type: string;
             /** Original Height */
             original_height: number | null;
             /** Original Width */
             original_width: number | null;
+            /** Recipe Hash */
+            recipe_hash: string;
+            /** Showcase */
+            showcase: boolean;
             /** Source Name */
             source_name: string | null;
             /** Variant */
@@ -7323,6 +7347,26 @@ export interface components {
             provenance: "human" | "model" | "import";
             /** Schema Version */
             schema_version: number;
+        };
+        /**
+         * PreviewLossOut
+         * @description A label of the asset a step cut away (`dropped`) or cut down and kept, on the shown image.
+         *
+         *     `step` is `resize` for a cropping resize, which every image of the asset
+         *     loses alike, or the augmentation's `op`, which cut the shown variant alone.
+         */
+        PreviewLossOut: {
+            /**
+             * Annotation Id
+             * Format: uuid
+             */
+            annotation_id: string;
+            /** Dropped */
+            dropped: boolean;
+            /** Label Class */
+            label_class: string;
+            /** Step */
+            step: string;
         };
         /**
          * ProgressCounts
@@ -8016,6 +8060,24 @@ export interface components {
             thumbnail_hash: string | null;
             /** Total */
             total: number;
+        };
+        /**
+         * SampledDrawOut
+         * @description What one augmentation step drew for the shown variant.
+         *
+         *     `values` are the draw's sampled values, a nested one named by its path —
+         *     a crop's `window.x`, the second dropout hole's `holes.2.width`. They are
+         *     the values an export report's plan records for the same variant.
+         */
+        SampledDrawOut: {
+            /** Op */
+            op: string;
+            /** Values */
+            values: {
+                [key: string]: boolean | number | string;
+            };
+            /** Version */
+            version: number;
         };
         /**
          * ScanFrame

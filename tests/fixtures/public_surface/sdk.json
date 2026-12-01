@@ -607,6 +607,13 @@
       ],
       "returns": "ExportEnvironment"
     },
+    "replay_report": {
+      "parameters": [
+        {"annotation": "str | bytes", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "raw"},
+        {"annotation": "Mapping[str, PreprocessingDriver]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "drivers"}
+      ],
+      "returns": "ReplayResult"
+    },
     "resolve_workspace_root": {
       "parameters": [
         {"annotation": "Path | str | None", "default": "None", "kind": "POSITIONAL_OR_KEYWORD", "name": "explicit"}

@@ -46,10 +46,12 @@ from visionset.jobs.settings import export_budget
 from visionset.kernel.domain import ExportTarget, RecipeSpec, SplitRecipe
 from visionset.kernel.ports import Exporter, resolve_target
 from visionset.kernel.services import (
+    EXPORT_REPORT_FILENAME,
     PreprocessingRecipeService,
     ProjectService,
     QualityService,
     ReleaseService,
+    replay_report,
 )
 from visionset.mcp._errors import Refusal, refused
 from visionset.mcp._resolve import ProjectRef
@@ -371,6 +373,43 @@ def assess_recipe(
             drivers=preprocessing_registry.drivers(),
         )
     return wire.recipe_assessment(assessment)
+
+
+def replay_export_report(
+    report: Annotated[
+        str,
+        Field(
+            description=(
+                "An absolute path to an export's `visionset-export-report.json`, or to the "
+                "directory `export_release` wrote it into."
+            )
+        ),
+    ],
+) -> shapes.ExportReplay | Refusal:
+    """Check that an export's augmented variants are reproducible here, from its report alone.
+
+    Re-derives every plan the report recorded from the report's own recipe and compares
+    it, then compares the codec and drivers that wrote the export with the installed
+    ones. `outcome` is `match` (every variant draws here as recorded, under the same
+    codec and drivers), `environment_differs` (same draws, but the listed codec or driver
+    differs, so the bytes may), `mismatch` (a plan, the recipe hash or the plan list
+    disagrees; see the lists) or `unrecorded` (a report older than plans, or no recipe).
+    Plans only: to compare bytes, export again and compare the report's `mapping`. A
+    report from a newer VisionSet refuses with `EXPORT_REPORT_VERSION_UNSUPPORTED`, a
+    file that is not a report with `EXPORT_REPORT_UNREADABLE`. Opens no workspace.
+
+    Details: visionset://export
+    """
+    path = Path(report)
+    if not path.is_absolute():
+        return refused(f"report must be an absolute path, not {report!r}")
+    if path.is_dir():
+        path = path / EXPORT_REPORT_FILENAME
+    try:
+        raw = path.read_bytes()
+    except OSError as exc:
+        return refused(f"cannot read {path}: {exc.strerror or type(exc).__name__}")
+    return wire.export_replay(replay_report(raw, preprocessing_registry.drivers()))
 
 
 def export_release(

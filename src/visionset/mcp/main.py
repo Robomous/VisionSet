@@ -171,6 +171,7 @@ TOOLS: Final[tuple[tuple[Callable[..., Any], ToolAnnotations], ...]] = (
     (formats.format_matrix, READS),
     (releases.check_export, READS),
     (releases.assess_recipe, READS),
+    (releases.replay_export_report, READS),
     (releases.export_release, WRITES),
     (preprocessing.list_augmentation_operations, READS),
     (preprocessing.list_preprocessing_recipes, READS),

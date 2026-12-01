@@ -142,7 +142,7 @@ words, a schema with nothing askable, and a deployment without the local runtime
 EXPORT: Final = """\
 # Exporting a release
 
-Applies to `check_export`, `assess_recipe` and `export_release`.
+Applies to `check_export`, `assess_recipe`, `export_release` and `replay_export_report`.
 
 ## Target or format
 
@@ -246,6 +246,18 @@ comes back as a `refusal` with code `EXPORT_BUDGET_EXCEEDED`, as `export_release
 raise it. Consent is not judged: without `allow_lossy`, a lossy
 format, a cropping resize or a lossy augmentation is refused for the loss first,
 and `check_export` says whether it will be.
+
+## Reproducing an export
+
+The report of an export that augmented records, per written variant, the plan it was
+drawn from (`plans`), with the Pillow version and the drivers that ran. Each variant
+`k` of an image is seeded by the recipe, the image's content hash and `k` alone, so
+`replay_export_report` re-derives every plan from the report's own recipe, without a
+workspace, and compares. `match` means re-exporting the same release with the same
+recipe here draws every variant as recorded, under the same codec and drivers;
+`environment_differs` lists the codec or driver that differs, so the bytes may;
+`mismatch` names the plans that disagree; `unrecorded` is a report from before plans
+were recorded, or an export without a recipe.
 """
 
 SCHEMA_CHANGES: Final = """\

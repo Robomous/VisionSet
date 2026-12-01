@@ -30,7 +30,7 @@ import typer
 from pydantic import ValidationError
 
 from visionset import wire
-from visionset.cli._errors import EXIT_ANSWER_IS_NO, validation_summary
+from visionset.cli._errors import EXIT_ANSWER_IS_NO, domain_errors, validation_summary
 from visionset.cli._output import JsonOption, document, moment, note, table
 from visionset.cli._resolve import ProjectOption
 from visionset.cli._workspace import WorkspaceOption, opened_workspace
@@ -45,6 +45,7 @@ from visionset.kernel.domain import (
     RecipeAssessment,
     RecipeSpec,
     RecipeUsage,
+    ReplayOutcome,
     ResizeStep,
     ResizeStrategy,
     Step,
@@ -52,9 +53,11 @@ from visionset.kernel.domain import (
 )
 from visionset.kernel.ports import Exporter, resolve_target
 from visionset.kernel.services import (
+    EXPORT_REPORT_FILENAME,
     PreprocessingRecipeService,
     ProjectService,
     ReleaseService,
+    replay_report,
 )
 from visionset.preprocessing import registry as preprocessing_registry
 
@@ -468,6 +471,57 @@ def recipe_assess(
         )
     _print_assessment(assessment, json_out=json_out)
     if assessment.refused:
+        raise typer.Exit(code=EXIT_ANSWER_IS_NO)
+
+
+@recipe_app.command("replay")
+def recipe_replay(
+    report: Annotated[
+        Path,
+        typer.Argument(
+            exists=True,
+            help=f"An export's {EXPORT_REPORT_FILENAME}, or the directory that holds it.",
+        ),
+    ],
+    json_out: JsonOption = False,
+) -> None:
+    """Check that an export report's variants are reproducible here, without a workspace.
+
+    Re-derives every plan the report recorded from the report's own recipe and
+    compares it, then compares the codec and drivers that wrote the export with
+    the ones installed now. `match` means every variant draws here exactly as
+    recorded, under the codec and drivers that wrote it, so re-exporting the
+    same release with the same recipe here reproduces it; `environment_differs`
+    means the draws are the same but the codec or a driver is not, so the bytes
+    may differ; `unrecorded` is a report older than plans, or an export without
+    a recipe. Plans only: to compare bytes, export again and compare `mapping`.
+    Exits 1 on `mismatch` only.
+    `--json` prints `visionset.wire.export_replay`.
+    """
+    path = report / EXPORT_REPORT_FILENAME if report.is_dir() else report
+    with domain_errors():
+        result = replay_report(path.read_bytes(), preprocessing_registry.drivers())
+    if json_out:
+        document(wire.export_replay(result))
+    else:
+        note(f"Replay: {result.outcome.value}, {result.plans_checked} plan(s) checked.")
+        if not result.recipe_hash_matches:
+            note("  The recipe hash the report records is not the hash of its own recipe.")
+        for one in result.mismatches:
+            note(f"  plan differs: {one.content_hash} variant {one.variant}")
+        for label, keys in (
+            ("no plan for a written variant", result.missing_plans),
+            ("plan for a variant not written", result.unexpected_plans),
+            ("plan recorded twice", result.duplicate_plans),
+        ):
+            for key in keys:
+                note(f"  {label}: {key.content_hash} variant {key.variant}")
+        for difference in result.environment:
+            note(
+                f"  {difference.subject}: recorded {difference.recorded or 'none'}, "
+                f"installed {difference.current or 'none'}"
+            )
+    if result.outcome is ReplayOutcome.MISMATCH:
         raise typer.Exit(code=EXIT_ANSWER_IS_NO)
 
 

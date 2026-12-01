@@ -163,6 +163,7 @@ from visionset.kernel.domain import (
     PreprocessingHints,
     PreprocessingPreview,
     PreprocessingRecipe,
+    PreviewLoss,
     Project,
     ProjectDigest,
     ProjectPreview,
@@ -205,6 +206,7 @@ from visionset.kernel.domain import (
     SplitWarning,
     Step,
     StepCompatibility,
+    StepDraw,
     SuggestParameter,
     Task,
     TimeRange,
@@ -229,6 +231,7 @@ from visionset.kernel.domain import (
     batch_actions,
     check_vertex_visibility,
     connection_actions,
+    draw_values,
     job_actions,
     optional_visibility_field,
 )
@@ -4272,17 +4275,64 @@ class PreviewAnnotationOut(BaseModel):
         )
 
 
+class SampledDrawOut(BaseModel):
+    """What one augmentation step drew for the shown variant.
+
+    `values` are the draw's sampled values, a nested one named by its path —
+    a crop's `window.x`, the second dropout hole's `holes.2.width`. They are
+    the values an export report's plan records for the same variant.
+    """
+
+    op: str
+    version: int
+    values: dict[str, bool | int | float | str]
+
+    @classmethod
+    def of(cls, draw: StepDraw) -> Self:
+        return cls(op=draw.op.value, version=draw.version, values=draw_values(draw))
+
+
+class PreviewLossOut(BaseModel):
+    """A label of the asset a step cut away (`dropped`) or cut down and kept, on the shown image.
+
+    `step` is `resize` for a cropping resize, which every image of the asset
+    loses alike, or the augmentation's `op`, which cut the shown variant alone.
+    """
+
+    annotation_id: UUID
+    label_class: str
+    step: str
+    dropped: bool
+
+    @classmethod
+    def of(cls, loss: PreviewLoss) -> Self:
+        return cls(
+            annotation_id=loss.annotation_id,
+            label_class=loss.label_class,
+            step=loss.step,
+            dropped=loss.dropped,
+        )
+
+
 class PreprocessingPreviewOut(BaseModel):
     """One asset through a recipe, rendered for a screen.
 
     `image_base64` is the transformed image, encoded as `media_type`, capped to
     512 pixels on its longer side with `annotations` scaled to match. `width`
-    and `height` are the rendered size; they are null only when the asset never
+    and `height` are the rendered size and `export_width` and `export_height`
+    the size the export writes; `downsampled` says the cap shrank it, so the
+    bytes are not the export's. The sizes are null only when the asset never
     recorded a size and no resize step decided one. `original_width` and
     `original_height` are the size the asset recorded, null when it recorded
     none. `frame_index` and `source_name` say where the sample came from — the
     frame of a clip, and the name of the source it was ingested from — and are
     null for a still image or an asset with no recorded source.
+
+    `content_hash`, `recipe_hash` and `variant` are the key an export report
+    records the variant's plan under, and `draws` is that plan: one entry per
+    augmentation step, empty for the base image. With `showcase` true the draws
+    are each step at its declared strength, which no export writes. `losses`
+    names every label the steps cut away or down on this image.
     """
 
     asset_id: UUID
@@ -4296,6 +4346,14 @@ class PreprocessingPreviewOut(BaseModel):
     annotations: list[PreviewAnnotationOut]
     image_base64: str
     media_type: str
+    content_hash: str
+    recipe_hash: str
+    showcase: bool
+    draws: list[SampledDrawOut]
+    export_width: int | None
+    export_height: int | None
+    downsampled: bool
+    losses: list[PreviewLossOut]
 
     @classmethod
     def of(cls, preview: PreprocessingPreview) -> Self:
@@ -4311,6 +4369,16 @@ class PreprocessingPreviewOut(BaseModel):
             annotations=[PreviewAnnotationOut.of(one) for one in preview.annotations],
             image_base64=base64.b64encode(preview.image).decode("ascii"),
             media_type=preview.media_type,
+            content_hash=preview.content_hash,
+            recipe_hash=preview.recipe_hash,
+            showcase=preview.showcase,
+            draws=[]
+            if preview.plan is None
+            else [SampledDrawOut.of(one) for one in preview.plan.draws],
+            export_width=preview.export_width,
+            export_height=preview.export_height,
+            downsampled=preview.downsampled,
+            losses=[PreviewLossOut.of(one) for one in preview.losses],
         )
 
 

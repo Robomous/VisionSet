@@ -6248,7 +6248,7 @@
         "type": "object"
       },
       "PreprocessingPreviewOut": {
-        "description": "One asset through a recipe, rendered for a screen.\n\n`image_base64` is the transformed image, encoded as `media_type`, capped to\n512 pixels on its longer side with `annotations` scaled to match. `width`\nand `height` are the rendered size; they are null only when the asset never\nrecorded a size and no resize step decided one. `original_width` and\n`original_height` are the size the asset recorded, null when it recorded\nnone. `frame_index` and `source_name` say where the sample came from \u2014 the\nframe of a clip, and the name of the source it was ingested from \u2014 and are\nnull for a still image or an asset with no recorded source.",
+        "description": "One asset through a recipe, rendered for a screen.\n\n`image_base64` is the transformed image, encoded as `media_type`, capped to\n512 pixels on its longer side with `annotations` scaled to match. `width`\nand `height` are the rendered size and `export_width` and `export_height`\nthe size the export writes; `downsampled` says the cap shrank it, so the\nbytes are not the export's. The sizes are null only when the asset never\nrecorded a size and no resize step decided one. `original_width` and\n`original_height` are the size the asset recorded, null when it recorded\nnone. `frame_index` and `source_name` say where the sample came from \u2014 the\nframe of a clip, and the name of the source it was ingested from \u2014 and are\nnull for a still image or an asset with no recorded source.\n\n`content_hash`, `recipe_hash` and `variant` are the key an export report\nrecords the variant's plan under, and `draws` is that plan: one entry per\naugmentation step, empty for the base image. With `showcase` true the draws\nare each step at its declared strength, which no export writes. `losses`\nnames every label the steps cut away or down on this image.",
         "properties": {
           "annotations": {
             "items": {
@@ -6261,6 +6261,43 @@
             "format": "uuid",
             "title": "Asset Id",
             "type": "string"
+          },
+          "content_hash": {
+            "title": "Content Hash",
+            "type": "string"
+          },
+          "downsampled": {
+            "title": "Downsampled",
+            "type": "boolean"
+          },
+          "draws": {
+            "items": {
+              "$ref": "#/components/schemas/SampledDrawOut"
+            },
+            "title": "Draws",
+            "type": "array"
+          },
+          "export_height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Export Height"
+          },
+          "export_width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Export Width"
           },
           "frame_index": {
             "anyOf": [
@@ -6288,6 +6325,13 @@
             "title": "Image Base64",
             "type": "string"
           },
+          "losses": {
+            "items": {
+              "$ref": "#/components/schemas/PreviewLossOut"
+            },
+            "title": "Losses",
+            "type": "array"
+          },
           "media_type": {
             "title": "Media Type",
             "type": "string"
@@ -6313,6 +6357,14 @@
               }
             ],
             "title": "Original Width"
+          },
+          "recipe_hash": {
+            "title": "Recipe Hash",
+            "type": "string"
+          },
+          "showcase": {
+            "title": "Showcase",
+            "type": "boolean"
           },
           "source_name": {
             "anyOf": [
@@ -6352,7 +6404,15 @@
           "source_name",
           "annotations",
           "image_base64",
-          "media_type"
+          "media_type",
+          "content_hash",
+          "recipe_hash",
+          "showcase",
+          "draws",
+          "export_width",
+          "export_height",
+          "downsampled",
+          "losses"
         ],
         "title": "PreprocessingPreviewOut",
         "type": "object"
@@ -6591,6 +6651,36 @@
           "confidence"
         ],
         "title": "PreviewAnnotationOut",
+        "type": "object"
+      },
+      "PreviewLossOut": {
+        "description": "A label of the asset a step cut away (`dropped`) or cut down and kept, on the shown image.\n\n`step` is `resize` for a cropping resize, which every image of the asset\nloses alike, or the augmentation's `op`, which cut the shown variant alone.",
+        "properties": {
+          "annotation_id": {
+            "format": "uuid",
+            "title": "Annotation Id",
+            "type": "string"
+          },
+          "dropped": {
+            "title": "Dropped",
+            "type": "boolean"
+          },
+          "label_class": {
+            "title": "Label Class",
+            "type": "string"
+          },
+          "step": {
+            "title": "Step",
+            "type": "string"
+          }
+        },
+        "required": [
+          "annotation_id",
+          "label_class",
+          "step",
+          "dropped"
+        ],
+        "title": "PreviewLossOut",
         "type": "object"
       },
       "ProgressCounts": {
@@ -7999,6 +8089,46 @@
           "thumbnail_hash"
         ],
         "title": "ResumeTargetOut",
+        "type": "object"
+      },
+      "SampledDrawOut": {
+        "description": "What one augmentation step drew for the shown variant.\n\n`values` are the draw's sampled values, a nested one named by its path \u2014\na crop's `window.x`, the second dropout hole's `holes.2.width`. They are\nthe values an export report's plan records for the same variant.",
+        "properties": {
+          "op": {
+            "title": "Op",
+            "type": "string"
+          },
+          "values": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            },
+            "title": "Values",
+            "type": "object"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "op",
+          "version",
+          "values"
+        ],
+        "title": "SampledDrawOut",
         "type": "object"
       },
       "ScanFrame": {

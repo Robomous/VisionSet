@@ -100,6 +100,7 @@ from visionset.kernel.domain import (
     DraftLabelClass,
     ExportCompatibility,
     ExportFileMapping,
+    ExportPlan,
     ExportPreprocessing,
     ExportResult,
     ExportTarget,
@@ -120,6 +121,7 @@ from visionset.kernel.domain import (
     ObbGeometry,
     ObservedFrame,
     ObservedLabel,
+    PlanKey,
     PointCloudMetadata,
     PolygonGeometry,
     Polyline3DGeometry,
@@ -128,6 +130,7 @@ from visionset.kernel.domain import (
     PreprocessingHints,
     PreprocessingPreview,
     PreprocessingRecipe,
+    PreviewLoss,
     Project,
     ProjectPreview,
     QualityIssue,
@@ -138,6 +141,7 @@ from visionset.kernel.domain import (
     RecipeUsage,
     Release,
     ReleaseVerification,
+    ReplayResult,
     ResizeStep,
     RestoreSummary,
     SchemaChange,
@@ -152,6 +156,7 @@ from visionset.kernel.domain import (
     SplitWarning,
     Step,
     StepCompatibility,
+    StepDraw,
     ThumbnailBackfill,
     TrackDetail,
     TrackStatus,
@@ -165,6 +170,7 @@ from visionset.kernel.domain import (
     asset_withheld,
     batch_actions,
     connection_actions,
+    draw_values,
     job_actions,
     loss_kinds,
 )
@@ -1417,6 +1423,66 @@ def preprocessing_preview(value: PreprocessingPreview) -> shapes.PreprocessingPr
         "annotations": [transformed_annotation(one) for one in value.annotations],
         "image_base64": base64.b64encode(value.image).decode("ascii"),
         "media_type": value.media_type,
+        "content_hash": value.content_hash,
+        "recipe_hash": value.recipe_hash,
+        "showcase": value.showcase,
+        "draws": [] if value.plan is None else [sampled_draw(one) for one in value.plan.draws],
+        "export_width": value.export_width,
+        "export_height": value.export_height,
+        "downsampled": value.downsampled,
+        "losses": [preview_loss(one) for one in value.losses],
+    }
+
+
+def sampled_draw(value: StepDraw) -> shapes.SampledDraw:
+    """What one augmentation step drew, its values flattened by ``draw_values``."""
+    return {"op": value.op.value, "version": value.version, "values": draw_values(value)}
+
+
+def preview_loss(value: PreviewLoss) -> shapes.PreviewLoss:
+    """A label a step cut away or down on a previewed image."""
+    return {
+        "annotation_id": str(value.annotation_id),
+        "label_class": value.label_class,
+        "step": value.step,
+        "dropped": value.dropped,
+    }
+
+
+def _replayed_plan(value: ExportPlan) -> shapes.ReplayedPlan:
+    return {
+        "content_hash": value.content_hash,
+        "variant": value.variant,
+        "draws": [sampled_draw(one) for one in value.draws],
+    }
+
+
+def _plan_key(value: PlanKey) -> shapes.PlanKey:
+    return {"content_hash": value.content_hash, "variant": value.variant}
+
+
+def export_replay(value: ReplayResult) -> shapes.ExportReplay:
+    """What replaying an export report found. **Surface-defined**: no route reads a report."""
+    return {
+        "outcome": value.outcome.value,
+        "recipe_hash_matches": value.recipe_hash_matches,
+        "plans_checked": value.plans_checked,
+        "mismatches": [
+            {
+                "content_hash": one.content_hash,
+                "variant": one.variant,
+                "recorded": _replayed_plan(one.recorded),
+                "replayed": None if one.replayed is None else _replayed_plan(one.replayed),
+            }
+            for one in value.mismatches
+        ],
+        "missing_plans": [_plan_key(one) for one in value.missing_plans],
+        "unexpected_plans": [_plan_key(one) for one in value.unexpected_plans],
+        "duplicate_plans": [_plan_key(one) for one in value.duplicate_plans],
+        "environment": [
+            {"subject": one.subject, "recorded": one.recorded, "current": one.current}
+            for one in value.environment
+        ],
     }
 
 

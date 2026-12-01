@@ -6,7 +6,17 @@ import json
 from pathlib import Path
 
 import pytest
-from tests.cli._flow import ok, payload, plain, project, run, usage_error, workspace
+from tests.cli._flow import (
+    app,
+    ok,
+    payload,
+    plain,
+    project,
+    run,
+    runner,
+    usage_error,
+    workspace,
+)
 from tests.cli.test_export_commands import _labeled_release
 
 from visionset.kernel.services import EXPORT_REPORT_FILENAME
@@ -249,6 +259,21 @@ def test_export_with_a_recipe_writes_variants_and_records_the_recipe(
     assert any(path.stem.endswith("-aug1") for path in (out / "labels" / "train").glob("*.txt"))
     report = json.loads((out / EXPORT_REPORT_FILENAME).read_text(encoding="utf-8"))
     assert report["preprocessing"]["recipe_hash"] == result["preprocessing"]["recipe_hash"]
+
+    replayed = runner.invoke(app, ["recipe", "replay", str(out), "--json"])
+    assert replayed.exit_code == 0, replayed.output
+    assert json.loads(replayed.stdout)["outcome"] == "match"
+    assert json.loads(replayed.stdout)["plans_checked"] == result["augmented_file_count"]
+    tampered = tmp_path / "tampered.json"
+    report["preprocessing"]["recipe_hash"] = "0" * 64
+    tampered.write_text(json.dumps(report), encoding="utf-8")
+    refused = runner.invoke(app, ["recipe", "replay", str(tampered)])
+    assert refused.exit_code == 1
+    assert "mismatch" in refused.output
+    tampered.write_text("[]", encoding="utf-8")
+    unreadable = runner.invoke(app, ["recipe", "replay", str(tampered), "--json"])
+    assert unreadable.exit_code == 1
+    assert "EXPORT_REPORT_UNREADABLE" in unreadable.output
 
 
 def test_an_augmenting_recipe_over_an_unsplit_release_exits_one_on_check_and_export(
