@@ -618,14 +618,14 @@ class RealSafetyTest(unittest.TestCase):
 
     def test_a_short_data_path_with_an_apostrophe_still_builds(self) -> None:
         data = self.ws.root / "o'brien"
-        python = data / "runtimes" / "0.0.1b5-py3XX-00000000-r1" / "venv" / "bin" / "python"
+        python = data / "runtimes" / "0.0.1b6-py3XX-00000000-r1" / "venv" / "bin" / "python"
         if len(os.fsencode(str(python))) + 3 > 127:
             self.skipTest("the temporary directory is too deep for a plain #! line")
         self.ws.env[DATA_ENV] = str(data)
         built, _ = self.ws.bootstrap()
         self.assertTrue(Path(built.console_script).read_text(encoding="utf-8").startswith("#!/"))
         printed = subprocess.run([built.console_script, "--version"], capture_output=True)
-        self.assertEqual(printed.stdout, b"0.0.1b5\n")
+        self.assertEqual(printed.stdout, b"0.0.1b6\n")
 
     def test_a_world_writable_data_directory_is_refused(self) -> None:
         self.ws.data.mkdir(mode=0o700)
