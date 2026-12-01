@@ -619,6 +619,7 @@ def _release_to_row(entity: Release) -> t.Base:
         # second timestamp format alongside ``dataset_change.occurred_at``.
         created_at=entity.created_at.isoformat(),
         visionset_version=entity.visionset_version,
+        unreviewed_asset_count=entity.unreviewed_asset_count,
     )
 
 
@@ -647,6 +648,7 @@ def _release_to_domain(_: Session, row: Any) -> Release:
         asset_count=row.asset_count,
         annotation_count=row.annotation_count,
         split=None if row.split is None else SplitRecipe.model_validate(row.split),
+        unreviewed_asset_count=row.unreviewed_asset_count or 0,
         created_at=datetime.fromisoformat(row.created_at),
         visionset_version=row.visionset_version,
     )

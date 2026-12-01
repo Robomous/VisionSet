@@ -39,11 +39,13 @@ from visionset.kernel import (
     ReleaseHasUnreviewedWork,
 )
 from visionset.kernel.domain import (
+    CONSENT_MANIFEST_VERSION,
     AnnotationJob,
     Batch,
     GeometryType,
     LabelClass,
     Release,
+    UnreviewedConsent,
     canonical_bytes,
 )
 from visionset.kernel.error_codes import error_code, error_detail
@@ -266,10 +268,10 @@ def test_a_published_release_stays_byte_identical_through_curation_correction_an
 # --- corrections over promoted assets: the trunk is a live projection ---
 
 
-def test_current_behavior_a_correction_edit_delete_and_model_proposal_show_in_the_trunk_as_saved(
+def test_a_correction_edit_delete_and_model_proposal_show_in_the_trunk_as_saved(
     tmp_path: Path,
 ) -> None:
-    """Pins CURRENT behavior: the trunk is a live projection; flips if a guard is approved."""
+    """The trunk is a live projection of open work: the settled policy."""
     fixture = Fixture(tmp_path, images=3)
     job = fixture.working()
     edited, deleted, proposed = fixture.assets
@@ -556,6 +558,12 @@ def test_the_unreviewed_asset_list_is_capped_and_the_total_is_not(tmp_path: Path
     (listed,) = detail["batches"]
     assert listed["asset_count"] == count
     assert len(listed["asset_ids"]) == 20
+
+    consented = fixture.releases.publish(fixture.dataset_id, "during", allow_unreviewed=True)
+    recorded = fixture.releases.manifest(consented.id).unreviewed_consent
+    assert recorded is not None
+    assert recorded.asset_ids == tuple(sorted(fixture.assets, key=str))
+    assert consented.unreviewed_asset_count == count
     fixture.close()
 
 
@@ -569,18 +577,32 @@ def test_a_skip_alone_in_an_open_correction_blocks(tmp_path: Path) -> None:
     fixture.close()
 
 
-def test_consent_snapshots_the_saved_work_byte_identically_to_the_pre_guard_release(
+def test_consent_is_recorded_in_the_new_manifest_and_leaves_earlier_releases_byte_identical(
     tmp_path: Path,
 ) -> None:
     fixture = _promoted_pair(tmp_path)
     dataset_id = fixture.dataset_id
     edited, deleted, third = fixture.assets
-    reviewed = fixture.releases.publish(dataset_id, "reviewed")
+    reviewed = fixture.releases.publish(dataset_id, "reviewed", allow_unreviewed=True)
+    plain = fixture.releases.manifest(reviewed.id)
+    assert plain.unreviewed_consent is None
+    assert plain.manifest_version < CONSENT_MANIFEST_VERSION
+    assert reviewed.unreviewed_asset_count == 0
+    reviewed_frozen = _Frozen(fixture, reviewed, tmp_path / "reviewed")
     correction, fix_job = _work_in_correction(fixture)
 
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         during = fixture.releases.publish(dataset_id, "during", allow_unreviewed=True)
+
+    during_manifest = fixture.releases.manifest(during.id)
+    assert during_manifest.manifest_version == CONSENT_MANIFEST_VERSION
+    assert during_manifest.unreviewed_consent == UnreviewedConsent(
+        asset_ids=(edited, deleted, third)
+    )
+    assert during.unreviewed_asset_count == 3
+    assert fixture.releases.verify(during.id).ok
+    reviewed_frozen.assert_unchanged(tmp_path / "reviewed-again")
 
     during_labels = _labels(fixture, during)
     assert during_labels[edited] == [{"class": "sign", "attributes": {"tier": "b"}}]
@@ -605,9 +627,12 @@ def test_consent_snapshots_the_saved_work_byte_identically_to_the_pre_guard_rele
     fixture.datasets.promote(correction.id)
     after = fixture.releases.publish(dataset_id, "after")
 
-    assert after.manifest_hash == during.manifest_hash
+    assert fixture.releases.manifest(after.id) == during_manifest.model_copy(
+        update={"manifest_version": plain.manifest_version, "unreviewed_consent": None}
+    )
+    assert after.unreviewed_asset_count == 0
     during_frozen.assert_unchanged(tmp_path / "during-again")
-    assert fixture.releases.verify(reviewed.id).ok
+    reviewed_frozen.assert_unchanged(tmp_path / "reviewed-final")
     fixture.close()
 
 
@@ -744,17 +769,20 @@ def test_an_edit_racing_the_guard_cannot_slip_into_an_unconsented_release(tmp_pa
             failures.append(exc)
 
     racer = threading.Thread(target=edit)
-    original = rs._require_no_unreviewed_work
+    original = rs._unreviewed_consent
     held_during_publish: list[bool] = []
 
-    def guard_then_edit(uow: UnitOfWork, dataset_id: UUID) -> None:
-        original(uow, dataset_id)
+    def guard_then_edit(
+        uow: UnitOfWork, dataset_id: UUID, *, allow_unreviewed: bool
+    ) -> UnreviewedConsent | None:
+        consent = original(uow, dataset_id, allow_unreviewed=allow_unreviewed)
         racer.start()
         racer.join(0.5)
         held_during_publish.append(racer.is_alive())
+        return consent
 
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(rs, "_require_no_unreviewed_work", guard_then_edit)
+        patch.setattr(rs, "_unreviewed_consent", guard_then_edit)
         release = fixture.releases.publish(fixture.dataset_id, "racy")
     racer.join(30)
 

@@ -29,13 +29,15 @@ with WorkspaceService.open("./road-signs") as workspace:
 | Every annotation on those assets, **copied** - geometry, attributes, provenance | `created_at`, `visionset_version` |
 | The project's active schema version and its classes | `schema_version`, `asset_count`, `annotation_count` - a read cache |
 | The split recipe, when there is one | The split recipe - a read cache, from manifest version 13 |
+| The member assets consent covered, when a publish needed `allow_unreviewed` | `unreviewed_asset_count` - a read cache, 0 without consent |
 
 A release takes the trunk as it is when `publish` runs. Publishing is refused with 409
 `RELEASE_HAS_UNREVIEWED_WORK` while an open batch has saved work on a member
 asset, unless the caller consents (`allow_unreviewed`, CLI `--allow-unreviewed`); the rule, the
 remedy and what consent does are in [what a release sees of the trunk](datasets.md#what-a-release-sees-of-the-trunk).
 With consent, labels an open batch has saved but nobody has reviewed are included, and
-so is a member whose last label an open batch deleted, with an empty label list. An asset reviewed as empty is a member with no labels and exports as a
+so is a member whose last label an open batch deleted, with an empty label list; the manifest
+names those members in `unreviewed_consent` (manifest version 14). An asset reviewed as empty is a member with no labels and exports as a
 negative where the format can say so; a `skipped` or `pre_labeled` asset is never promoted into the
 trunk. The exception is an asset already promoted: if a correction later marks it `pre_labeled` or
 `skipped`, it stays a member and is released with whatever labels it holds, because promotion only
@@ -87,8 +89,8 @@ group label, **7** for one that holds an annotation a track observes, **8** for 
 holds a rotated box (`obb`), **9** for one that holds an asset of an image-sequence source or
 an observation whose timing is unknown, **10** for one that holds a `mask`, **11** for one
 that holds an asset of a point-cloud sequence or a track observing a scan, and **12** for one
-that holds a `keypoints` label or whose classes carry a keypoint spec, and **13** for one
-published with a split recipe.
+that holds a `keypoints` label or whose classes carry a keypoint spec, **13** for one
+published with a split recipe, and **14** for one whose publish consented to unreviewed work.
 
 | Version | Since | What changed |
 | --- | --- | --- |
@@ -105,16 +107,18 @@ published with a split recipe.
 | 11 | #1189 | a source's `kind`, `point_cloud_sequence` for a point-cloud sequence, and tracks over its scans |
 | 12 | #1158 | the `keypoints` geometry and the class keypoint spec |
 | 13 | #1315 | the release's `split` recipe |
+| 14 | #1326 | `unreviewed_consent`, the members consent to unreviewed work covered |
 
 An older document keeps the version it was written with, so its bytes and its hash never move and
 `verify` still passes. Version 3 changes no existing bytes: a polyline with unknown visibility
 **omits** the key rather than writing `null`, so it serializes exactly as it did under version 2.
 What the bump announces is that a version-3 document *may* carry the key.
 
-**The number is a label, not a gate on the build.** Loading a manifest never compares
-`manifest_version` against the build's own; what a build refuses is a key it does not know, because
-a manifest is read with unknown keys forbidden - half-understanding hash-pinned evidence is worse
-than refusing it. The one thing the number is checked against is the manifest's own content: a
+**The number is checked against the build and against the content.** A build refuses a
+`manifest_version` above its own, and a key it does not know, because a manifest is read with
+unknown keys forbidden - half-understanding hash-pinned evidence is worse than refusing it (see
+below). Builds before #1315 did not compare the version, only the keys. The number is also checked
+against the manifest's own content: a
 document below version 4 that carries a calibration, or below version 5 that holds a point-cloud
 asset, is refused, because its version claims a shape that cannot express what it holds. So a
 version-2 build refuses a version-3 manifest only when that manifest carries a `visibility`; one
@@ -211,6 +215,16 @@ detected by `verify`, and `assignment` and exports would use it. The recipe is t
 for a release published with one under this build. `ReleaseOut.split` serves the row's recorded copy
 of the recipe, so the API and the UI show that copy; `verify` is the check that the manifest agrees.
 
+Version 14 changes no bytes of a release that needed no consent: `unreviewed_consent` is
+**omitted** then, including when `allow_unreviewed` was passed and nothing blocked. A publish whose
+consent lifted the [open-batch guard](datasets.md#what-a-release-sees-of-the-trunk) is written as
+version 14 with `unreviewed_consent.asset_ids`, every member asset an open batch had worked, sorted
+by id and not capped as the refusal's list is, and a build that predates it refuses the manifest.
+The row caches the count as `unreviewed_asset_count`, and `verify` reports a row that disagrees with
+the document at any version, since a document that cannot record consent records none. An earlier
+release, consented or not, is never rewritten: one published with consent before version 14 records
+nothing and its row reads 0.
+
 Publishing content that needs a newer version than an older build wrote still produces a
 different manifest hash, because the version number is part of the document.
 
@@ -270,8 +284,8 @@ says `manifest_intact=False`, `checked=0`, and the walk stops: a document that h
 is not an inventory worth trusting, and reporting assets missing on the strength of a tampered
 list would be worse than saying nothing.
 
-The row's cached `schema_version`, its two counts and, for a manifest of version 13 or later, its
-split recipe are checked against the parsed document as well.
+The row's cached `schema_version`, its two counts, its `unreviewed_asset_count` and, for a manifest
+of version 13 or later, its split recipe are checked against the parsed document as well.
 Anything in `cache_mismatches` is a bug in the build that wrote the row, not damage to the
 workspace - a cache nobody checks is a fact nobody can trust.
 

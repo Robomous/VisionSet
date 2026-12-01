@@ -207,11 +207,14 @@ MIGRATIONS: list[Migration] = [
     Migration(version=26, name="unknown_frame_timing", upgrade=_allow_unknown_frame_timing),
     Migration(version=27, name="ingest_group_labels", upgrade=_add_ingest_group_labels),
     Migration(version=28, name="video_import_group_labels", upgrade=_add_video_import_group_labels),
+    Migration(
+        version=29, name="release_unreviewed_consent", upgrade=_add_release_unreviewed_consent
+    ),
 ]
-FORMAT_VERSION: int = MIGRATIONS[-1].version  # 28
+FORMAT_VERSION: int = MIGRATIONS[-1].version  # 29
 ```
 
-**Generation 1 is the baseline, and the twenty-six entries after it are ordinary migrations.** An
+**Generation 1 is the baseline, and the twenty-eight entries after it are ordinary migrations.** An
 earlier numbering got this schema to its present shape before 0.0.1b3 and was collapsed into
 generation 1: `_tables.py` **is** generation 1, a fresh database is created directly at it, and
 the three rules below are in force for every entry appended after it. 0.0.1b1 and 0.0.1b2 were
@@ -290,6 +293,10 @@ the group a run writes onto the assets it creates - see
 [sources.md](sources.md#declaring-a-capture-group).
 Migration 28 does the same for `video_import`: a clip import can declare its frames one capture group,
 the session holds the label until commit, and NULL is the truth for every older session.
+Migration 29 appends a nullable `unreviewed_asset_count` to `release`, the read cache of a
+manifest's consent record ([releases.md](releases.md#the-manifests-own-format-version)). It
+backfills nothing: no manifest could record consent before it, so NULL, read as 0, is the truth
+for every existing release.
 
 **There are no downgrade paths, deliberately.** Nothing walks a file backwards and the
 tests no longer do either. A downgrade is a compatibility promise and a promise is owed

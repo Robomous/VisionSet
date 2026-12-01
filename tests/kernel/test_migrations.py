@@ -634,6 +634,52 @@ def test_a_generation_27_file_gains_video_import_group_labels_and_keeps_its_rows
     migrated.close()
 
 
+def test_a_generation_28_file_gains_the_release_consent_count_and_reads_it_as_zero(
+    tmp_path: Path,
+) -> None:
+    """Migration 29: a release written at 28 reads back as published without consent."""
+    fresh = SqliteMetadataStore(tmp_path / "fresh.db")
+    fresh.initialize()
+    expected = _schema(fresh)
+    fresh.close()
+
+    old = tmp_path / "old.db"
+    store = SqliteMetadataStore(old)
+    store.initialize()
+    ids = {k: uuid4().hex for k in ("w", "p", "d", "r")}
+    with store.engine.begin() as connection:
+        connection.execute(text("ALTER TABLE release DROP COLUMN unreviewed_asset_count"))
+        connection.execute(text(f"UPDATE {META_TABLE} SET format_version = 28"))
+        connection.execute(text("insert into workspace (id, name) values (:w, 'ws')"), ids)
+        connection.execute(
+            text("insert into project (id, workspace_id, name) values (:p, :w, 'rig')"), ids
+        )
+        connection.execute(
+            text("insert into dataset (id, project_id, name) values (:d, :p, 'trunk')"), ids
+        )
+        connection.execute(
+            text(
+                "insert into release (id, dataset_id, tag, manifest_hash, schema_version,"
+                " asset_count, annotation_count, split, created_at, visionset_version)"
+                " values (:r, :d, 'v1', 'abc', 1, 2, 3, null,"
+                " '2026-01-01T00:00:00+00:00', '0.0.1b5')"
+            ),
+            ids,
+        )
+    store.close()
+
+    migrated = SqliteMetadataStore(old)
+    migrated.initialize()
+    assert migrated.format_version == FORMAT_VERSION
+    assert MIGRATIONS[28].name == "release_unreviewed_consent"
+    assert _schema(migrated) == expected
+    with migrated.unit_of_work() as uow:
+        release = uow.releases.get(UUID(ids["r"]))
+    assert release is not None and release.unreviewed_asset_count == 0
+    assert release.asset_count == 2
+    migrated.close()
+
+
 def test_the_reshaped_source_index_still_refuses_a_duplicate_origin(tmp_path: Path) -> None:
     """Migration 16 exercised for real: the index it creates has teeth on an old file.
 

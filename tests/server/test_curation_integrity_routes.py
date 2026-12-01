@@ -249,10 +249,10 @@ def test_a_published_release_stays_byte_identical_through_curation_correction_an
     _assert_frozen(client, v1, before)
 
 
-def test_current_behavior_a_correction_edit_delete_and_model_proposal_show_in_the_trunk_as_saved(
+def test_a_correction_edit_delete_and_model_proposal_show_in_the_trunk_as_saved(
     client: TestClient, working: tuple[str, str], assets: list[str]
 ) -> None:
-    """Pins CURRENT behavior: the trunk is a live projection; flips if a guard is approved."""
+    """The trunk is a live projection of open work: the settled policy."""
     batch_id, job_id = working
     edited, deleted, proposed = assets
     dataset_id = dataset_of(client, _project_of(client, batch_id))
@@ -382,6 +382,11 @@ def test_a_release_during_an_open_correction_with_saved_work_is_refused_unless_c
     )
     assert consented.status_code == 201, consented.text
     during = consented.json()
+    assert reviewed["unreviewed_asset_count"] == 0
+    assert during["unreviewed_asset_count"] == 2
+    document = client.get(f"/releases/{during['id']}/manifest").json()
+    assert document["unreviewed_consent"] == {"asset_ids": sorted([edited, deleted])}
+    assert "unreviewed_consent" not in client.get(f"/releases/{reviewed['id']}/manifest").json()
     assert _labels(client, during["id"]) == {
         edited: [("sign", {"tier": "b"})],
         deleted: [],
@@ -397,7 +402,9 @@ def test_a_release_during_an_open_correction_with_saved_work_is_refused_unless_c
     _promote(client, fix_id)
     after = _publish(client, dataset_id, "after")
 
-    assert after["manifest_hash"] == during["manifest_hash"]
+    assert after["unreviewed_asset_count"] == 0
+    assert _labels(client, after["id"]) == _labels(client, during["id"])
+    assert after["manifest_hash"] != during["manifest_hash"]
     _assert_frozen(client, during, before)
     assert client.get(f"/releases/{reviewed['id']}/verify").json()["ok"] is True
 

@@ -970,8 +970,9 @@ class ReleaseHasUnreviewedWork(VisionSetError):
     before completing, so those labels stay in the trunk as they stand.
 
     Overridable: the consent is ``allow_unreviewed``, a decision for the person
-    responsible for the release. Otherwise finish the batch (and promote it)
-    or leave it untouched. Nothing is written either way until the guard passes.
+    responsible for the release, and the manifest records it as
+    ``unreviewed_consent``. Otherwise finish the batch (and promote it) or leave
+    it untouched. Nothing is written either way until the guard passes.
     """
 
     #: ``UnreviewedBatch`` entries, one per open batch, capped by the service.

@@ -996,3 +996,4 @@ def test_publishing_refuses_unreviewed_correction_work_until_the_human_consents(
         call("publish_release", project=project, tag="during", allow_unreviewed=True)
     )
     assert consented["tag"] == "during"
+    assert consented["unreviewed_asset_count"] == 1

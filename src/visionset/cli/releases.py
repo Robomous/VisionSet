@@ -177,6 +177,11 @@ def release_publish(
             "Warning: this release has no annotations. The dataset's assets are in it, "
             "but nothing was confirmed on them."
         )
+    if published.unreviewed_asset_count:
+        note(
+            f"Consented to unreviewed work on {published.unreviewed_asset_count} asset(s); "
+            f"the manifest records them."
+        )
     for warning in warnings:
         note(f"Warning: {warning.message} [{warning.code}]")
     typer.echo(str(published.id))

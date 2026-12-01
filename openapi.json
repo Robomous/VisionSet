@@ -7727,6 +7727,11 @@
             "title": "Tag",
             "type": "string"
           },
+          "unreviewed_asset_count": {
+            "description": "How many member assets with unreviewed open-batch work this release was published over with `allow_unreviewed`; 0 when no consent was needed. The manifest's `unreviewed_consent.asset_ids` names them.",
+            "title": "Unreviewed Asset Count",
+            "type": "integer"
+          },
           "visionset_version": {
             "title": "Visionset Version",
             "type": "string"
@@ -7741,6 +7746,7 @@
           "asset_count",
           "annotation_count",
           "split",
+          "unreviewed_asset_count",
           "created_at",
           "visionset_version"
         ],

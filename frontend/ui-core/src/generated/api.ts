@@ -7875,6 +7875,11 @@ export interface components {
             split: components["schemas"]["SplitRecipeBody"] | null;
             /** Tag */
             tag: string;
+            /**
+             * Unreviewed Asset Count
+             * @description How many member assets with unreviewed open-batch work this release was published over with `allow_unreviewed`; 0 when no consent was needed. The manifest's `unreviewed_consent.asset_ids` names them.
+             */
+            unreviewed_asset_count: number;
             /** Visionset Version */
             visionset_version: string;
         };

@@ -158,6 +158,10 @@ def test_publishing_over_unreviewed_correction_work_exits_one_until_allowed(
         root, "release", "publish", "--tag", "v1.0", "-p", name, "--allow-unreviewed"
     )
     assert consented["tag"] == "v1.0"
+    assert consented["unreviewed_asset_count"] >= 1
+    said = run(root, "release", "publish", "--tag", "v1.1", "-p", name, "--allow-unreviewed")
+    assert said.exit_code == 0, said.output
+    assert "Consented to unreviewed work on" in plain(said.stderr)
 
 
 def test_publishing_an_empty_trunk_exits_one(root: Path, tmp_path: Path) -> None:

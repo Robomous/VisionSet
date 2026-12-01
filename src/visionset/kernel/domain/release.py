@@ -158,7 +158,12 @@ from visionset.kernel.errors import UnserializableManifest
 #: release keeps the version, the bytes and the hash it had before, and only a
 #: release published with one is one a version-12 build refuses. Two releases of
 #: one content under two recipes are, from this version on, two documents.
-MANIFEST_VERSION: int = 13
+#:
+#: **14** since a manifest records ``unreviewed_consent``: the member assets an
+#: open batch had worked when a publish consented with ``allow_unreviewed`` and
+#: that consent lifted the guard. The key is omitted when no consent was needed,
+#: so such a release keeps the version, the bytes and the hash it had before.
+MANIFEST_VERSION: int = 14
 
 CALIBRATED_MANIFEST_VERSION: int = 4
 """The first manifest version that can carry a calibration, and so a 3D label."""
@@ -189,6 +194,9 @@ KEYPOINTS_MANIFEST_VERSION: int = 12
 
 SPLIT_MANIFEST_VERSION: int = 13
 """The first manifest version that can carry the split recipe it was published with."""
+
+CONSENT_MANIFEST_VERSION: int = 14
+"""The first manifest version that can record consent to unreviewed work."""
 
 
 class ManifestAnnotation(BaseModel):
@@ -437,6 +445,25 @@ def manifest_within(manifest: Manifest, assets: tuple[ManifestAsset, ...]) -> Ma
     )
 
 
+class UnreviewedConsent(BaseModel):
+    """The record that a publish consented to snapshot unreviewed open-batch work.
+
+    Present only when ``allow_unreviewed`` actually lifted the guard: ``asset_ids``
+    is every member asset the guard would have reported, uncapped, sorted by id.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    asset_ids: tuple[UUID, ...] = Field(min_length=1)
+
+    @field_validator("asset_ids")
+    @classmethod
+    def _in_canonical_order(cls, value: tuple[UUID, ...]) -> tuple[UUID, ...]:
+        if len(set(value)) != len(value):
+            raise ValueError("an asset is listed at most once")
+        return tuple(sorted(value, key=str))
+
+
 class Manifest(BaseModel):
     """The frozen inventory of a Release: the contract, the bytes, the labels.
 
@@ -472,6 +499,10 @@ class Manifest(BaseModel):
     ``split`` is the recipe the release was published with, and is **omitted**
     when there was none, so the hash pins the folds as well as the content.
 
+    ``unreviewed_consent`` names the members an open batch had worked when the
+    publish consented to snapshot them, and is **omitted** when no consent was
+    needed.
+
     ``classes`` is **not** sorted, unlike the two collections around it. A
     schema's class order is authored — it drives how a labeling surface lists
     them — so it is part of the frozen contract rather than incidental, and it
@@ -487,6 +518,9 @@ class Manifest(BaseModel):
     tracks: tuple[ManifestTrack, ...] = Field(default=(), exclude_if=lambda value: not value)
     sources: tuple[ManifestSource, ...] = Field(default=(), exclude_if=lambda value: not value)
     split: SplitRecipe | None = Field(default=None, exclude_if=lambda value: value is None)
+    unreviewed_consent: UnreviewedConsent | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
     @field_validator("assets")
     @classmethod
@@ -631,6 +665,11 @@ class Manifest(BaseModel):
                 f"a version-{self.manifest_version} manifest carries no split recipe; "
                 f"a release published with one needs version {SPLIT_MANIFEST_VERSION}"
             )
+        if self.manifest_version < CONSENT_MANIFEST_VERSION and self.unreviewed_consent is not None:
+            raise ValueError(
+                f"a version-{self.manifest_version} manifest records no consent to unreviewed "
+                f"work; a release published with it needs version {CONSENT_MANIFEST_VERSION}"
+            )
         return self
 
     @property
@@ -650,12 +689,15 @@ def manifest_version_for(
     classes: Sequence[LabelClass] = (),
     *,
     split: SplitRecipe | None = None,
+    unreviewed_consent: UnreviewedConsent | None = None,
 ) -> int:
-    """The lowest manifest version that can express this content and this split recipe.
+    """The lowest manifest version that can express this content, recipe and consent.
 
     Publishing writes this rather than :data:`MANIFEST_VERSION`, so content a
     version-3 build can read is still written as version 3 and keeps its hash.
     """
+    if unreviewed_consent is not None:
+        return CONSENT_MANIFEST_VERSION
     if split is not None:
         return SPLIT_MANIFEST_VERSION
     if _uses_keypoints(assets, classes):
@@ -1234,6 +1276,10 @@ class Release(BaseModel):
     ``ReleaseService.verify`` cross-checks all three against the parsed manifest
     instead of trusting them.
 
+    ``unreviewed_asset_count`` caches how many assets the manifest's
+    ``unreviewed_consent`` names, zero when the publish needed no consent, and is
+    cross-checked the same way.
+
     ``created_at`` and ``visionset_version`` are the generation metadata, and they
     live out here precisely because they must not be in the document — see the
     module docstring.
@@ -1249,6 +1295,7 @@ class Release(BaseModel):
     asset_count: int = Field(ge=0)
     annotation_count: int = Field(ge=0)
     split: SplitRecipe | None = None
+    unreviewed_asset_count: int = Field(default=0, ge=0)
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     #: Which build published this. Stamped by ``ReleaseService`` from
     #: ``visionset.__version__``; the domain has no business knowing about
