@@ -1292,6 +1292,14 @@ describe("what the recipe makes for the release it was opened from", () => {
     original_width: 640,
     source_name: null,
     variant: 0,
+    content_hash: "9f8e7d6c5b4a39281706f5e4d3c2b1a0",
+    recipe_hash: "1a2b3c4d5e6f70819293a4b5c6d7e8f9",
+    showcase: false,
+    draws: [],
+    export_width: 64,
+    export_height: 48,
+    downsampled: false,
+    losses: [],
   };
 
   /** The Dataset page with `v1` split three ways, and a new recipe opened from its export. */
@@ -1373,6 +1381,83 @@ describe("what the recipe makes for the release it was opened from", () => {
     expect(within(tabs).getAllByRole("radio").map((one) => one.textContent)).toEqual(["Original", "Variant 1", "Variant 2"]);
     await userEvent.click(within(tabs).getByRole("radio", { name: "Variant 2" }));
     await waitFor(() => expect(previews().at(-1)).toMatchObject({ asset_id: ASSET_B, variant: 2, spec: { variants_per_asset: 2 } }));
+  });
+
+  describe("the preview's account of the draw", () => {
+    const previews = (): Record<string, unknown>[] => sent.filter((r) => r.method === "POST" && pathOf(r).endsWith("/preprocessing-preview")).map(bodyOf);
+
+    async function openOnVariant(body: Record<string, unknown>): Promise<HTMLElement> {
+      handlers.push((request) => {
+        if (request.method !== "POST" || !pathOf(request).endsWith("/preprocessing-preview")) return undefined;
+        const asked = JSON.parse(bodies.get(request) ?? "{}") as { variant: number; showcase: boolean };
+        return { status: 200, body: { ...PICTURE, ...body, variant: asked.variant, showcase: asked.showcase && asked.variant > 0 } };
+      });
+      const dialog = await openFromSplitRelease();
+      await userEvent.click(within(dialog).getByTestId("augment-hflip"));
+      await chooseVariants(dialog, 2);
+      const tabs = await within(dialog).findByTestId("recipe-preview-tabs", {}, { timeout: 2000 });
+      await userEvent.click(within(tabs).getByRole("radio", { name: "Variant 2" }));
+      await waitFor(() => expect(previews().at(-1)).toMatchObject({ variant: 2 }));
+      return dialog;
+    }
+
+    it("captions the exact draw, lists what was sampled and the key that finds it in the export report", async () => {
+      const dialog = await openOnVariant({ draws: [{ op: "rotate", version: 1, values: { angle: 12.34567, "window.x": 4, flip: true } }] });
+      await waitFor(() => expect(within(dialog).getByTestId("recipe-preview-caption").textContent).toBe("Variant 2 of this image, drawn exactly as the export draws it."));
+      expect(previews().at(-1)).toMatchObject({ showcase: false });
+      expect(within(dialog).getByTestId("recipe-preview-draw-0").textContent).toBe("angle 12.346 · window x 4 · flip true");
+      expect(within(dialog).getByTestId("recipe-preview-key").textContent).toBe("recipe 1a2b3c4d · image 9f8e7d6c · variant 2");
+    });
+
+    it("sends showcase and says it is illustrative, with no reproduce key", async () => {
+      const dialog = await openOnVariant({ draws: [{ op: "rotate", version: 1, values: { angle: 30 } }] });
+      await userEvent.click(within(dialog).getByTestId("recipe-preview-mode-showcase"));
+      await waitFor(() => expect(previews().at(-1)).toMatchObject({ variant: 2, showcase: true }));
+      await waitFor(() => expect(within(dialog).getByTestId("recipe-preview-caption").textContent).toBe("Illustrative: every step at its full strength. No export writes this image."));
+      expect(within(dialog).queryByTestId("recipe-preview-key")).toBeNull();
+    });
+
+    it("lists each label a step cut, with the class and the step", async () => {
+      const dialog = await openOnVariant({
+        losses: [
+          { annotation_id: ASSET_A, label_class: "car", step: "rotate", dropped: true },
+          { annotation_id: ASSET_C, label_class: "dog", step: "resize", dropped: false },
+          { annotation_id: ASSET_D, label_class: "cat", step: "coarse_dropout", dropped: false },
+        ],
+      });
+      const losses = await within(dialog).findByTestId("recipe-preview-losses");
+      expect(losses.textContent).toContain("3 labels affected");
+      expect(within(losses).getAllByTestId("recipe-preview-loss").map((one) => one.textContent)).toEqual([
+        "car: cut away by Tilt",
+        "dog: cut down by the resize",
+        "cat: hidden by Cutout",
+      ]);
+    });
+
+    it("says the shown size is not the export's when the preview was shrunk", async () => {
+      const dialog = await openOnVariant({ downsampled: true, width: 512, height: 384, export_width: 2048, export_height: 1536 });
+      expect((await within(dialog).findByTestId("recipe-preview-downsampled")).textContent).toBe("Shown at 512×384; the export writes 2048×1536.");
+    });
+
+    it("previews the second training image when it is chosen", async () => {
+      on("POST", /\/preprocessing-preview$/, { status: 200, body: PICTURE });
+      const dialog = await openFromSplitRelease();
+      const samples = await within(dialog).findByTestId("recipe-preview-samples", {}, { timeout: 2000 });
+      expect(within(samples).getAllByRole("radio").map((one) => one.textContent)).toEqual(["Image 1", "Image 2"]);
+      await userEvent.click(within(samples).getByRole("radio", { name: "Image 2" }));
+      await waitFor(() => expect(previews().at(-1)).toMatchObject({ asset_id: ASSET_A }));
+    });
+
+    it("says an export would refuse the recipe beside the picture", async () => {
+      on("POST", /\/preprocessing-preview$/, { status: 200, body: PICTURE });
+      on("POST", /\/recipe-assessment$/, {
+        status: 200,
+        body: { release_id: RELEASE, target: "yolo11", format: "ultralytics", resolution: [], counts: null, refusal: { code: "AUGMENTATION_REQUIRES_SPLIT", message: "release v1 has no split" } },
+      });
+      const dialog = await openFromSplitRelease();
+      await chooseTarget(/YOLO11/);
+      expect((await within(dialog).findByTestId("recipe-preview-refused", {}, { timeout: 2000 })).textContent).toContain("would refuse this recipe");
+    });
   });
 
   it("draws the fit instead when the server refuses the picture, says why quietly, and the save is not held", async () => {

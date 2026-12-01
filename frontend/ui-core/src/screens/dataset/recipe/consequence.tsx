@@ -23,10 +23,11 @@ import { REFUSAL_PROSE, refusalProse } from "../../../data/refusals";
 import { formatCount } from "../../../lib/format";
 import { usePreprocessingPreview, useReleaseAssignment, type PreprocessingPreview, type RecipeAssessment, type Release } from "../../queries";
 import type { ResizeChoice } from "../../recipeDraft";
+import { DescriptionList, DescriptionRow } from "../../../patterns/DataDisplay";
 import { ArtStage, FitArt } from "./art";
 import { SETTLE_MS, useSettled, type Assessments } from "./assessment";
 import type { RecipeFlow } from "./flow";
-import { FITS, wholePx } from "./words";
+import { FITS, opWords, wholePx } from "./words";
 
 export function ConsequencePane({
   projectId,
@@ -51,7 +52,7 @@ export function ConsequencePane({
       className="flex min-w-0 flex-col gap-4 border-t border-border/70 bg-muted/40 p-4 @min-[40rem]:overflow-y-auto @min-[40rem]:border-t-0 @min-[40rem]:border-s"
       data-testid="recipe-consequence"
     >
-      <Preview projectId={projectId} assetId={assignment.data?.train[0]} flow={flow} variants={variants} peek={peek} />
+      <Preview projectId={projectId} assetIds={assignment.data?.train.slice(0, SAMPLES)} flow={flow} variants={variants} peek={peek} refused={assessments.draft.data?.refusal != null} />
       {release !== undefined && <Counts tag={release.tag} model={model} assessments={assessments} />}
     </aside>
   );
@@ -59,26 +60,51 @@ export function ConsequencePane({
 
 function Preview({
   projectId,
-  assetId,
+  assetIds,
   flow,
   variants,
   peek,
+  refused,
 }: {
   readonly projectId: string;
-  readonly assetId: string | undefined;
+  readonly assetIds: readonly string[] | undefined;
   readonly flow: RecipeFlow;
   readonly variants: number;
   readonly peek: ResizeChoice | null;
+  readonly refused: boolean;
 }): JSX.Element {
   const [chosen, setChosen] = useState(0);
+  const [sample, setSample] = useState(0);
+  const [illustrative, setIllustrative] = useState(false);
   const shown = Math.min(chosen, variants);
+  const samples = assetIds?.length ?? 0;
+  const assetId = assetIds?.[Math.min(sample, Math.max(samples - 1, 0))];
+  const showcase = illustrative && shown > 0;
   const specKey = useSettled(JSON.stringify(flow.spec), SETTLE_MS);
   const spec = JSON.parse(specKey) as RecipeFlow["spec"];
-  const preview = usePreprocessingPreview(projectId, assetId, shown, spec, specKey);
+  const preview = usePreprocessingPreview(projectId, assetId, shown, spec, specKey, showcase);
   const picture = assetId !== undefined && !preview.isError ? preview.data : undefined;
   return (
     <section aria-label="Preview" className="flex flex-col gap-2" data-testid="recipe-preview">
       <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">Preview</h3>
+      {picture !== undefined && samples > 1 && (
+        <ToggleGroup
+          type="single"
+          size="sm"
+          spacing={0.5}
+          value={String(Math.min(sample, samples - 1))}
+          onValueChange={(next) => next !== "" && setSample(Number(next))}
+          aria-label="Image"
+          className="flex-wrap"
+          data-testid="recipe-preview-samples"
+        >
+          {Array.from({ length: samples }, (_, index) => (
+            <ToggleGroupItem key={index} value={String(index)} className="text-xs" data-testid={`recipe-preview-sample-${index}`}>
+              {`Image ${index + 1}`}
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
+      )}
       {picture !== undefined && variants > 0 && (
         <ToggleGroup
           type="single"
@@ -102,12 +128,105 @@ function Preview({
       ) : (
         <Picture picture={picture} label={shown === 0 ? "the original" : `variant ${shown}`} stale={preview.isPlaceholderData || specKey !== JSON.stringify(flow.spec)} />
       )}
+      {picture !== undefined && shown > 0 && (
+        <ToggleGroup
+          type="single"
+          size="sm"
+          spacing={0.5}
+          value={illustrative ? "showcase" : "actual"}
+          onValueChange={(next) => next !== "" && setIllustrative(next === "showcase")}
+          aria-label="Draw"
+          data-testid="recipe-preview-mode"
+        >
+          <ToggleGroupItem value="actual" className="text-xs" data-testid="recipe-preview-mode-actual">
+            As exported
+          </ToggleGroupItem>
+          <ToggleGroupItem value="showcase" className="text-xs" data-testid="recipe-preview-mode-showcase">
+            Full strength
+          </ToggleGroupItem>
+        </ToggleGroup>
+      )}
+      {picture !== undefined && <Account picture={picture} shown={shown} refused={refused} />}
       {preview.isError && (
         <p className="text-pretty text-muted-foreground" data-testid="recipe-preview-error">
           {refusalProse(preview.error)}
         </p>
       )}
     </section>
+  );
+}
+
+const SAMPLES = 4;
+
+const short = (hash: string): string => hash.slice(0, 8);
+
+function humanise(name: string): string {
+  return name.replace(/[._]/g, " ");
+}
+
+function plainValue(value: boolean | number | string): string {
+  return typeof value === "number" ? String(Number(value.toFixed(3))) : String(value);
+}
+
+const LOSS_VERBS = { cut: "cut away", clipped: "cut down", hidden: "hidden" } as const;
+
+function lossVerb(loss: PreprocessingPreview["losses"][number]): string {
+  if (loss.step === "coarse_dropout") return LOSS_VERBS.hidden;
+  return loss.dropped ? LOSS_VERBS.cut : LOSS_VERBS.clipped;
+}
+
+function Account({ picture, shown, refused }: { readonly picture: PreprocessingPreview; readonly shown: number; readonly refused: boolean }): JSX.Element {
+  const exactDraw = shown > 0 && !picture.showcase;
+  return (
+    <div className="flex flex-col gap-2 text-xs" data-testid="recipe-preview-account">
+      <p className="text-pretty text-muted-foreground" data-testid="recipe-preview-caption">
+        {shown === 0
+          ? "The original, as the export writes it."
+          : picture.showcase
+            ? "Illustrative: every step at its full strength. No export writes this image."
+            : `Variant ${shown} of this image, drawn exactly as the export draws it.`}
+      </p>
+      {picture.downsampled && picture.width !== null && picture.height !== null && picture.export_width !== null && picture.export_height !== null && (
+        <p className="text-pretty text-muted-foreground" data-testid="recipe-preview-downsampled">
+          Shown at {picture.width}×{picture.height}; the export writes {picture.export_width}×{picture.export_height}.
+        </p>
+      )}
+      {picture.draws.length > 0 && (
+        <DescriptionList title={picture.showcase ? "Full-strength settings" : "Sampled for this variant"} data-testid="recipe-preview-draws">
+          {picture.draws.map((draw, index) => (
+            <DescriptionRow key={`${draw.op}-${index}`} term={opWords(draw.op, undefined).label} data-testid={`recipe-preview-draw-${index}`}>
+              {Object.entries(draw.values)
+                .map(([name, value]) => `${humanise(name)} ${plainValue(value)}`)
+                .join(" · ") || "no parameters"}
+            </DescriptionRow>
+          ))}
+        </DescriptionList>
+      )}
+      {picture.losses.length > 0 && (
+        <div className="flex flex-col gap-1" data-testid="recipe-preview-losses">
+          <p className="font-medium">
+            {picture.losses.length} {picture.losses.length === 1 ? "label" : "labels"} affected on this image
+          </p>
+          <ul className="flex flex-col gap-0.5 text-muted-foreground">
+            {picture.losses.map((loss) => (
+              <li key={`${loss.annotation_id}-${loss.step}`} data-testid="recipe-preview-loss">
+                {loss.label_class}: {lossVerb(loss)} by {loss.step === "resize" ? "the resize" : opWords(loss.step, undefined).label}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {exactDraw && (
+        <p className="tabular-nums text-muted-foreground" data-testid="recipe-preview-key">
+          recipe {short(picture.recipe_hash)} · image {short(picture.content_hash)} · variant {picture.variant}
+        </p>
+      )}
+      {refused && (
+        <p className="text-pretty text-muted-foreground" data-testid="recipe-preview-refused">
+          The export for this model would refuse this recipe. The picture shows what the steps do, not what an export writes.
+        </p>
+      )}
+    </div>
   );
 }
 
