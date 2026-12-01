@@ -188,8 +188,8 @@ every row.
 | Chromium | Stable | The only browser CI drives: the app, cycle, media and browser-inference suites run in Chromium |
 | Firefox and Safari | Unverified | No CI suite drives either. Video import needs WebCodecs, `OffscreenCanvas` and module workers, and refuses a browser without them ([ingest](ingest.md#in-the-browser)) |
 | WebCodecs video import | Stable | `frontend/media/browser/inspect.spec.ts` and `frontend/app/cycle/video-import.spec.ts`, in Chromium; the codecs available depend on the browser and platform |
-| Local inference on `cpu` | Stable | The `inference-smoke` job runs torch on cpu, with stand-in models and no real forward pass |
-| Local inference on `cuda` | Unverified | The runner has no GPU. Device choice and CPU fallback are tested against a stub: `tests/inference/test_device.py` |
+| Local inference on `cpu` | Stable | The `inference-smoke` job runs torch on cpu, with stand-in models and no real forward pass. Released checkpoints of every family are run on demand, outside CI: [real inference](inference.md#real-inference-on-demand) |
+| Local inference on `cuda` | Unverified | The runner has no GPU. Device choice and CPU fallback are tested against a stub: `tests/inference/test_device.py`. One on-demand run, fp32 on one GPU, outside CI: [real inference](inference.md#real-inference-on-demand) |
 | Local inference on `mps` | Unverified | No macOS runner and no GPU. Device choice and CPU fallback are tested against a stub: `tests/inference/test_device.py` |
 | `local-inference` extra | Stable | `pyproject.toml`; the `inference-smoke` job |
 | `mlflow` extra | Conditional | `pyproject.toml` requires `mlflow-skinny>=3.18.0`; `uv.lock` and the Compose server image are at 3.18.0, and the `tracking-smoke` job runs the extra on Python 3.11 and 3.14. No other client or server version is run in CI; see [tracking](tracking.md#turning-it-on) |

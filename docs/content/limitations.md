@@ -105,7 +105,10 @@ evidence ids and no `target` report.
   it. CI runs its runtime on a generated graph; the real EfficientSAM-Ti specs skip unless the
   git-ignored model artifacts are built locally.
 - **No CI job runs real model weights or a real hosted endpoint.** The full matrix is in
-  [inference](inference.md#tested-and-not-tested).
+  [inference](inference.md#tested-and-not-tested). One checkpoint of each local family and the
+  EfficientSAM-Ti browser graphs are run for real on demand, on CPU and one CUDA GPU in fp32; see
+  [Real inference, on demand](inference.md#real-inference-on-demand). Grounding DINO has not been
+  run on a photograph.
 
 ## Platforms
 
