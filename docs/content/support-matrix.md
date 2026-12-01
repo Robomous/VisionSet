@@ -64,12 +64,12 @@ Pre-processing verdicts come from the
 **Panoptic and pre-processing.** The pre-processing compatibility code has a `panoptic` label
 kind, and it is gated: no geometry carries a panoptic label, and every operation refuses it with
 `unknown_combination` except `hflip`, `vflip`, `rot90` and `brightness_contrast`, which keep
-each pixel's owner and are judged as over a mask. `coco-panoptic` declares that it writes masks as
-panoptic segments (`judged_as`), so a recipe over it is judged by that row: those four steps are
+each pixel's owner and are judged as over a mask. `coco-panoptic` declares that it writes masks and
+polygons as panoptic segments (`judged_as`), so a recipe over it is judged by that row: those four steps are
 allowed, and every other step - `rotate`, the moves, zoom, shear, crops, the colour and camera
 ops and a resize - refuses the export with `AUGMENTATION_INCOMPATIBLE` before anything is
 written. The recipe preview, pre-flight and the export give the same verdict. Tests export each of
-the four allowed steps through `coco-panoptic` and read the variant's segments back, each moved
+the four allowed steps over masks, polygons and both through `coco-panoptic` and read the variant's segments back, each moved
 with its picture under its category.
 
 **QA and validation.** The column names what is checked when a label is written or exported. It

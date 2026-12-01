@@ -24,8 +24,9 @@ Refused by asset, over the whole manifest before anything is written: two
 segments claiming one pixel, since a panoptic map gives each pixel one owner; a
 mask or polygon covering no pixel; a mask not the size of its picture.
 
-A recipe's steps are judged over its masks as over panoptic segments
-(``judged_as``): only the operations that keep each pixel's owner are allowed.
+A recipe's steps are judged over every geometry written as a segment - masks
+and polygons alike - as over panoptic segments (``judged_as``): only the
+operations that keep each pixel's owner are allowed.
 """
 
 from __future__ import annotations
@@ -98,7 +99,7 @@ class CocoPanopticExporter:
 
     targets = self_target(FORMAT_NAME, _WRITTEN)
 
-    judged_as = {GeometryType.MASK: LabelKind.PANOPTIC}
+    judged_as = dict.fromkeys(_WRITTEN, LabelKind.PANOPTIC)
 
     def export(
         self,

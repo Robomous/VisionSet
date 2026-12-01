@@ -41,8 +41,9 @@ evidence ids and no `target` report.
 - **Panoptic segmentation is rated conditional.** Every category is a thing, there is no
   `iscrowd`, and no panoptic reader has been run against the output.
 - **A recipe over `coco-panoptic` may only flip, quarter-turn and change brightness and
-  contrast.** Its masks are judged as panoptic segments, a gated label kind that every other
-  operation refuses, a resize included, before anything is written. A crop, an arbitrary turn or
+  contrast.** Its masks and polygons are judged as the panoptic segments it writes them as, a
+  gated label kind that every other operation refuses, a resize included, before anything is
+  written. A crop, an arbitrary turn or
   a move would have to say which segment owns each resampled pixel, and none is judged to.
 - **Depth is not implemented.** The `depth` task is a word of the target vocabulary that no
   shipped target lists.

@@ -37,6 +37,8 @@ from visionset.kernel.domain import (
     PolygonGeometry,
     RecipeRefusal,
     RecipeSpec,
+    ResizeStep,
+    ResizeStrategy,
     SplitRecipe,
     Verdict,
     mask_area,
@@ -359,6 +361,8 @@ ISLAND = rasterize_rings(
     [[(10.0, 10.0), (18.0, 10.0), (18.0, 18.0), (10.0, 18.0)]], height=H, width=W
 )
 TRIANGLE = PolygonGeometry(points=[(30.0, 2.0), (44.0, 2.0), (30.0, 20.0)])
+# No pixel centre lies on its edges, so the raster of its flip is the flip of its raster.
+WEDGE = PolygonGeometry(points=[(30.0, 2.0), (45.0, 2.0), (30.0, 20.0)])
 
 
 def _annotation(name: str, geometry: Any) -> Annotation:
@@ -555,6 +559,14 @@ def test_an_overlap_on_any_picture_refuses_before_the_writer_writes_anything(
     assert list(dest.iterdir()) == []
 
 
+LABELLED = {
+    "masks": lambda: [_annotation("road", HOLED), _annotation("car", ISLAND)],
+    "polygons": lambda: [_annotation("car", WEDGE)],
+    "mixed": lambda: [_annotation("road", HOLED), _annotation("car", WEDGE)],
+}
+CATEGORIES_OF = {"masks": [1, 2], "polygons": [2], "mixed": [1, 2]}
+
+
 def _flipped_recipe(op: AugmentOp) -> RecipeSpec:
     return RecipeSpec(target=None, steps=(AugmentStep(op=op),), variants_per_asset=1)
 
@@ -631,6 +643,7 @@ def _maps(dest: Path) -> dict[str, tuple[Grid, Grid, dict[int, int]]]:
     return maps
 
 
+@pytest.mark.parametrize("labelled", LABELLED)
 @pytest.mark.parametrize(
     ("op", "moved"),
     [
@@ -641,11 +654,11 @@ def _maps(dest: Path) -> dict[str, tuple[Grid, Grid, dict[int, int]]]:
     ],
 )
 def test_an_allowed_step_writes_each_variant_s_segments_moved_with_its_picture(
-    tmp_path: Path, op: AugmentOp, moved: Callable[[Grid], list[Grid]]
+    tmp_path: Path, op: AugmentOp, moved: Callable[[Grid], list[Grid]], labelled: str
 ) -> None:
     """Each segment keeps its id and category and lands where the picture's pixels land."""
     fixture = Fixture(tmp_path / "origin", images=1, classes=(ROAD, CAR))
-    fixture.label({0: [_annotation("road", HOLED), _annotation("car", ISLAND)]})
+    fixture.label({0: LABELLED[labelled]()})
     release_id = fixture.publish(split=ALL_TRAIN)
     dest = tmp_path / "out"
     fixture.releases.export(
@@ -669,7 +682,9 @@ def test_an_allowed_step_writes_each_variant_s_segments_moved_with_its_picture(
         for index, candidate in enumerate(moved(base_ids))
         if _same_segments(candidate, base_categories, ids, categories)
     ]
-    assert sorted(base_categories.values()) == sorted(categories.values()) == [1, 2]
+    assert (
+        sorted(base_categories.values()) == sorted(categories.values()) == CATEGORIES_OF[labelled]
+    )
     if op is AugmentOp.BRIGHTNESS_CONTRAST:
         assert picture != base_picture
         assert len(picture) == len(base_picture) and len(picture[0]) == len(base_picture[0])
@@ -685,22 +700,34 @@ def _refusal(attempt: Callable[[], object]) -> RecipeRefusal | None:
     return None
 
 
+RESIZED = RecipeSpec(
+    target=None, steps=(ResizeStep(strategy=ResizeStrategy.LETTERBOX, width=64, height=64),)
+)
+
+
+@pytest.mark.parametrize("labelled", LABELLED)
 def test_preview_preflight_and_export_agree_on_what_a_panoptic_recipe_may_do(
-    tmp_path: Path,
+    tmp_path: Path, labelled: str
 ) -> None:
-    """A step the panoptic row refuses is refused alike by all three, before a file is written."""
+    """A step the panoptic row refuses is refused alike by all three, before a file is written.
+
+    A polygon is written as a rasterized segment, so it is judged as one, as a mask is.
+    """
     fixture = Fixture(tmp_path / "origin", images=1, classes=(ROAD, CAR))
-    fixture.label({0: [_annotation("road", HOLED), _annotation("car", ISLAND)]})
+    fixture.label({0: LABELLED[labelled]()})
     release_id = fixture.publish(split=ALL_TRAIN)
     exporter, drivers = CocoPanopticExporter(), preprocessing_registry.drivers()
     verdicts = {}
-    for op in (AugmentOp.HFLIP, AugmentOp.ROTATE):
-        recipe = _flipped_recipe(op)
+    for name, recipe in (
+        ("hflip", _flipped_recipe(AugmentOp.HFLIP)),
+        ("rotate", _flipped_recipe(AugmentOp.ROTATE)),
+        ("resize", RESIZED),
+    ):
         preview = fixture.releases.assess_recipe(release_id, exporter, recipe, drivers=drivers)
         assert preview.resolution == fixture.releases.recipe_compatibility(
             release_id, exporter, recipe, drivers=drivers
         )
-        dest = tmp_path / op.value
+        dest = tmp_path / name
         dest.mkdir()
         preflight = _refusal(
             partial(
@@ -719,7 +746,7 @@ def test_preview_preflight_and_export_agree_on_what_a_panoptic_recipe_may_do(
             )
         )
         assert preflight == export == preview.refusal
-        verdicts[op] = (
+        verdicts[name] = (
             {one.verdict for one in preview.resolution.entries},
             preview.refused,
             sorted(path.name for path in dest.iterdir()),
@@ -727,8 +754,9 @@ def test_preview_preflight_and_export_agree_on_what_a_panoptic_recipe_may_do(
     fixture.close()
 
     assert verdicts == {
-        AugmentOp.HFLIP: ({Verdict.SUPPORTED}, False, ["out"]),
-        AugmentOp.ROTATE: ({Verdict.REFUSED}, True, []),
+        "hflip": ({Verdict.SUPPORTED}, False, ["out"]),
+        "rotate": ({Verdict.REFUSED}, True, []),
+        "resize": ({Verdict.REFUSED}, True, []),
     }
 
 
