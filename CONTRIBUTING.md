@@ -160,12 +160,34 @@ commit as the dependency.
 
 ## Checks that must stay green
 
-**Local checks are targeted; CI is the exhaustive gate.** While developing, run only the
-checks pertinent to the change — the file's own suite, the module's suite, a named test,
-the touched package's lint — and let GitHub Actions run the complete matrix on the pull
-request. Then read what CI answered: a check nobody read is a check that failed, and a
+**Local and CI checks are targeted; release validation is comprehensive.** While developing,
+run only the checks pertinent to the change — the file's own suite, the module's suite, a
+named test, the touched package's lint. GitHub Actions runs the applicable path-gated jobs
+and always-required repository checks; the release candidate receives the required integrated
+validation. Then read what CI answered: a check nobody read is a check that failed, and a
 pull request has sat red on the annotator chromium suite across several pushes for exactly
 that reason while every narrow signal was green.
+
+### Risk-based tests and resource-aware CI
+
+- Reuse and extend existing coverage and fixtures. A new test must protect meaningful behavior,
+  an invariant, a contract, or a regression that existing coverage does not establish. Do not
+  add tests solely to increase counts, pin trivial implementation details, or tick issue boxes.
+- Test shared domain behavior at its owning layer. Test transport, presentation and integration
+  differences at their boundaries; do not repeat the domain matrix in SDK, REST, CLI, MCP and
+  browser. Use representative equivalence classes and high-risk boundaries, not gratuitous
+  Cartesian products. Choose the least expensive layer that provides equivalent confidence.
+- Prefer lightweight deterministic fixtures and substitutes for external dependencies; keep
+  representative real integration and browser checks where mocks cannot provide the guarantee.
+  Reuse existing smoke gates or release validation for heavyweight model, hardware, platform,
+  external-consumer and benchmark scenarios as appropriate. Do not add recurring jobs or widen
+  matrices without a distinct risk and a justified cost.
+- Keep one coherent branch/PR per issue by default, accumulate logical commits before pushing,
+  and avoid redundant pushes/reruns. CI is a limited resource: use the existing path gates,
+  caches and cancellation; do not make CI a substitute for targeted local debugging.
+- Consolidate redundant tests only when equivalent guarantees are demonstrably retained.
+  Never skip or weaken required checks, security, architecture, integrity or critical lifecycle
+  coverage. Keep all inputs to path gates accounted for and required checks reporting correctly.
 
 **`bash scripts/check.sh`** (or `pnpm check` — the same script) is the comprehensive local
 run for the moments you deliberately want the whole thing on your own machine: reproducing
@@ -488,8 +510,8 @@ verify the artifacts.
 
 Use [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `chore:`,
 `docs:`, `test:` … with optional scope, e.g. `feat(kernel): …`). Keep commits as logical
-increments; run the checks pertinent to each commit, and let the pull request's CI prove
-the rest.
+increments on one coherent branch per issue by default; run pertinent checks, group pushes,
+and use applicable pull-request CI for the remaining required checks.
 
 **Commits are authored by the contributor.** Coding agents used during development are not
 credited as authors or co-authors: no `Co-Authored-By` trailer naming one, no "generated with"
@@ -514,10 +536,10 @@ Work done **against this repository with push access** follows a tiered rule, be
 that alters what the application looks like or how it behaves wants a person to look at it before
 it becomes a review artefact:
 
-- **No UI-affecting surface** — the agent finishes the work on its branch, runs the full local
-  gate, and may open the pull request at completion.
-- **UI-affecting** — the agent finishes the work on its branch, runs the full local gate, and
-  stops there. The branch stays available so the change can be checked visually and behaviourally
+- **No UI-affecting surface** — the agent finishes the work on its branch, runs the pertinent local
+  checks (including additional risk-driven checks when needed), and may open the pull request at completion.
+- **UI-affecting** — the agent finishes the work on its branch, runs the pertinent local checks
+  (including risk-driven browser/contract checks), and stops there. The branch stays available so the change can be checked visually and behaviourally
   first; the pull request is opened afterwards, deliberately. A change counts as UI-affecting if
   it touches `frontend/`, touches `src/visionset/_static/` or the UI bundling path, changes wire
   shapes or `allowed_actions` or any server behaviour that alters what the UI renders, or changes
