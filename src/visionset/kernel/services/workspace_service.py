@@ -100,6 +100,7 @@ from visionset.kernel.ports import (
     PointCloudProcessor,
     UnitOfWork,
 )
+from visionset.kernel.services.assessment_cache import AssessmentCache
 from visionset.kernel.services.backup_service import BackupService
 from visionset.kernel.services.point_sample_cache import PointSampleCache
 
@@ -258,6 +259,7 @@ class WorkspaceService:
         self._job_queue = job_queue
         self._point_cloud_processor = point_cloud_processor
         self._point_samples = PointSampleCache()
+        self._recipe_assessments = AssessmentCache()
 
     # --- composition: the only two ways to get one ------------------------
 
@@ -538,6 +540,15 @@ class WorkspaceService:
         from each other's memory.
         """
         return self._point_samples
+
+    @property
+    def recipe_assessments(self) -> AssessmentCache:
+        """Format dry runs already made for recipe assessments, one cache per open workspace.
+
+        Not a port: it holds nothing on disk. One per workspace so a service
+        built per request still finds the last request's answer.
+        """
+        return self._recipe_assessments
 
     @property
     def auth_provider(self) -> AuthProvider:

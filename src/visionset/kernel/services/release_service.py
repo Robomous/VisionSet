@@ -177,6 +177,7 @@ from visionset.kernel.ports import (
     driver_version,
     supported_modalities_of,
 )
+from visionset.kernel.services.assessment_cache import AssessmentCache, DryRun
 from visionset.kernel.services.dataset_service import DatasetService, assets_of
 from visionset.kernel.services.project_service import ProjectService
 from visionset.kernel.services.schema_service import SchemaService
@@ -669,6 +670,7 @@ class ReleaseService:
             target,
             drivers,
             self._budgeted(),
+            self._workspace.recipe_assessments,
         )
 
     def require_export_consent(
@@ -1633,6 +1635,24 @@ def _transform_handed(
             ExportSourceUnreadable: from :func:`_refuse_unresolved` and
             ``transform_manifest``.
     """
+    _refuse_before_transform(handed, exporter, recipe, assignment, resolution, drivers, budgeted)
+    return transform_manifest(handed, recipe, assignment)
+
+
+def _refuse_before_transform(
+    handed: Manifest,
+    exporter: Exporter,
+    recipe: RecipeSpec,
+    assignment: SplitAssignment | None,
+    resolution: AugmentationResolution,
+    drivers: Mapping[str, PreprocessingDriver] | None,
+    budgeted: _Budgeted,
+) -> None:
+    """The refusals :func:`_transform_handed` answers without building the view.
+
+    Raises:
+        As :func:`_transform_handed`, but never from ``transform_manifest`` alone.
+    """
     scan = next((asset for asset in handed.assets if asset.modality != "image"), None)
     if scan is not None:
         raise ExportSourceUnreadable(
@@ -1641,7 +1661,6 @@ def _transform_handed(
         )
     _refuse_unresolved(resolution, handed, recipe, assignment, drivers)
     _require_within_budget(handed, recipe, assignment, budgeted)
-    return transform_manifest(handed, recipe, assignment)
 
 
 @dataclass(frozen=True)
@@ -1742,6 +1761,7 @@ def _assessed(
     target: ExportTarget | None,
     drivers: Mapping[str, PreprocessingDriver] | None,
     budgeted: _Budgeted,
+    cache: AssessmentCache,
 ) -> RecipeAssessment:
     """The assessment :meth:`ReleaseService.assess_recipe` answers, over a manifest in hand.
 
@@ -1753,6 +1773,12 @@ def _assessed(
     on their pixels. Only the recipe refusals :func:`_consented` re-raises
     after consent are caught, from the transform or from the plugin, so an
     error that is not about the recipe still escapes.
+
+    The refusals that read the installed drivers, the export budget or blob
+    sizes are answered on every call. What is left, the transform and the
+    plugin's run, is :func:`_dry_run`, kept in ``cache`` under
+    :func:`_assessment_key`; ``estimated_bytes`` is summed from the blob store
+    each time.
     """
     assignment = _split_of(release, manifest)
     handed = _handed(manifest, exporter, target)
@@ -1763,11 +1789,60 @@ def _assessed(
         "target": None if target is None else target.name,
         "resolution": resolution,
     }
-    reader = _DryReader()
     try:
-        view = _transform_handed(
+        _refuse_before_transform(
             handed, exporter, recipe, assignment, resolution, drivers, budgeted
         )
+    except _RECIPE_REFUSALS as refused:
+        return _refused(addressed, refused)
+    dry = cache.get_or_run(
+        _assessment_key(release, exporter, recipe, target),
+        lambda: _dry_run(release, handed, exporter, recipe, assignment),
+    )
+    if dry.refusal is not None or dry.counts is None:
+        return RecipeAssessment.model_validate({**addressed, "refusal": dry.refusal})
+    try:
+        estimated = _estimated_known(dry.sources, budgeted.blobs)
+    except _RECIPE_REFUSALS as refused:
+        return _refused(addressed, refused)
+    counts = dry.counts.model_copy(update={"estimated_bytes": estimated})
+    return RecipeAssessment.model_validate({**addressed, "counts": counts})
+
+
+def _refused(addressed: Mapping[str, object], refused: Exception) -> RecipeAssessment:
+    code = error_code(refused)
+    assert code is not None, "every recipe refusal has a published code"
+    return RecipeAssessment.model_validate(
+        {**addressed, "refusal": RecipeRefusal(code=code, message=str(refused))}
+    )
+
+
+def _assessment_key(
+    release: Release, exporter: Exporter, recipe: RecipeSpec, target: ExportTarget | None
+) -> tuple[str, ...]:
+    """Every input :func:`_dry_run` reads, so an entry answers only the call it was made for."""
+    return (
+        str(release.id),
+        release.manifest_hash,
+        "" if release.split is None else canonical_bytes(release.split).decode(),
+        recipe_hash(recipe),
+        exporter.format_name,
+        f"{type(exporter).__module__}.{type(exporter).__qualname__}",
+        "" if target is None else target.name,
+    )
+
+
+def _dry_run(
+    release: Release,
+    handed: Manifest,
+    exporter: Exporter,
+    recipe: RecipeSpec,
+    assignment: SplitAssignment | None,
+) -> DryRun:
+    """The transform and the plugin's run into scratch, or the recipe refusal either raised."""
+    reader = _DryReader()
+    try:
+        view = transform_manifest(handed, recipe, assignment)
         with tempfile.TemporaryDirectory(prefix="visionset-assessment-") as scratch:
             _hand_over(
                 exporter,
@@ -1780,12 +1855,8 @@ def _assessed(
     except _RECIPE_REFUSALS as refused:
         code = error_code(refused)
         assert code is not None, "every recipe refusal has a published code"
-        return RecipeAssessment.model_validate(
-            {**addressed, "refusal": RecipeRefusal(code=code, message=str(refused))}
-        )
-    return RecipeAssessment.model_validate(
-        {**addressed, "counts": _counted(view, reader, assignment, budgeted.blobs)}
-    )
+        return DryRun(refusal=RecipeRefusal(code=code, message=str(refused)))
+    return DryRun(counts=_counted(view, reader, assignment), sources=tuple(reader.read_sources()))
 
 
 def _estimated_known(hashes: Iterable[str], blobs: BlobStore) -> int | None:
@@ -1797,9 +1868,11 @@ def _counted(
     view: TransformedView,
     reader: _RecordingReader,
     assignment: SplitAssignment | None,
-    blobs: BlobStore,
 ) -> RecipeCounts:
-    """What the plugin read, counted as an export counts it, and per fold under a split."""
+    """What the plugin read, counted as an export counts it, and per fold under a split.
+
+    ``estimated_bytes`` is left for the caller, who reads the blob store as it stands.
+    """
     fold_of = {file.content_hash: file.fold for file in view.files if file.variant == 0}
     folds: dict[str, int] = {}
     for source_hash in reader.read_sources():
@@ -1817,7 +1890,6 @@ def _counted(
         clipped_labels=view.clipped_count,
         augment_dropped_labels=view.augment_dropped_count,
         augment_clipped_labels=view.augment_clipped_count,
-        estimated_bytes=_estimated_known(reader.read_sources(), blobs),
     )
 
 

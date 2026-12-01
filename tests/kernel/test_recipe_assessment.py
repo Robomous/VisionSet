@@ -11,6 +11,7 @@ from __future__ import annotations
 import tempfile
 import time
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -65,8 +66,9 @@ from visionset.kernel.domain import (
     rasterize_polygon,
 )
 from visionset.kernel.error_codes import error_code
-from visionset.kernel.ports import Exporter, PreprocessingDriver
+from visionset.kernel.ports import ContentReader, Exporter, PreprocessingDriver
 from visionset.kernel.services import CalibrationService, ReleaseService
+from visionset.kernel.services.assessment_cache import AssessmentCache, DryRun
 from visionset.kernel.services.release_service import _assessed, _Budgeted
 from visionset.preprocessing import registry as preprocessing_registry
 
@@ -576,6 +578,159 @@ def test_assessing_changes_nothing_about_the_release(kinds: AllKinds) -> None:
     assert kinds.releases.verify(kinds.split_id).ok
 
 
+# --- the cache ----------------------------------------------------------------
+
+
+class _CountingWriter(ImageWriter):
+    format_name = "counting-writer"
+
+    def __init__(self, delay: float = 0.0) -> None:
+        super().__init__()
+        self.runs = 0
+        self._delay = delay
+
+    def export(
+        self, release: Release, manifest: Manifest, dest: Path, *, content: ContentReader
+    ) -> None:
+        self.runs += 1
+        time.sleep(self._delay)
+        super().export(release, manifest, dest, content=content)
+
+
+class _OtherWriter(_CountingWriter):
+    format_name = "other-writer"
+
+
+def _assess(
+    releases: ReleaseService,
+    release_id: UUID,
+    exporter: Exporter,
+    recipe: RecipeSpec = FLIP,
+    **kwargs: object,
+) -> RecipeAssessment:
+    kwargs.setdefault("drivers", _drivers())
+    kwargs.setdefault("target", _narrow(GeometryType.BBOX, frozenset()))
+    return releases.assess_recipe(release_id, exporter, recipe, **kwargs)  # type: ignore[arg-type]
+
+
+def test_a_repeated_assessment_does_not_run_the_format_again(kinds: AllKinds) -> None:
+    kinds.workspace.recipe_assessments.clear()
+    writer = _CountingWriter()
+
+    first = _assess(kinds.releases, kinds.split_id, writer)
+    again = _assess(ReleaseService(kinds.workspace), kinds.split_id, writer)
+
+    assert again == first
+    assert first.counts is not None
+    assert writer.runs == 1
+
+
+def test_an_assessment_is_recomputed_when_any_input_it_reads_differs(kinds: AllKinds) -> None:
+    kinds.workspace.recipe_assessments.clear()
+    writer = _CountingWriter()
+    _assess(kinds.releases, kinds.split_id, writer, RESIZES[0])
+    differing: list[dict[str, object]] = [
+        {"recipe": RESIZES[1]},
+        {"target": _narrow(GeometryType.BBOX, frozenset({Task.DETECT}))},
+        {"release_id": kinds.whole_id},
+        {"exporter": _OtherWriter()},
+    ]
+
+    for change in differing:
+        exporter = change.get("exporter", writer)
+        before = exporter.runs  # type: ignore[attr-defined]
+        arguments: dict[str, object] = {
+            "release_id": kinds.split_id,
+            "exporter": exporter,
+            "recipe": RESIZES[0],
+            **change,
+        }
+        _assess(kinds.releases, **arguments)  # type: ignore[arg-type]
+        assert exporter.runs == before + 1, change  # type: ignore[attr-defined]
+
+
+def test_the_drivers_and_the_budget_are_judged_on_every_call_beside_a_warm_entry(
+    kinds: AllKinds,
+) -> None:
+    kinds.workspace.recipe_assessments.clear()
+    writer = _CountingWriter()
+    assert _assess(kinds.releases, kinds.split_id, writer).counts is not None
+
+    undriven = _assess(kinds.releases, kinds.split_id, writer, drivers={})
+    tight = ReleaseService(kinds.workspace, ExportBudget(max_files=1, max_bytes=10**9))
+    over = _assess(tight, kinds.split_id, writer)
+
+    assert undriven.refusal is not None
+    assert undriven.refusal.code == "PREPROCESSING_DRIVER_NOT_FOUND"
+    assert over.refusal is not None
+    assert over.refusal.code == "EXPORT_BUDGET_EXCEEDED"
+    assert writer.runs == 1
+
+
+def test_a_blob_that_goes_missing_after_an_assessment_is_not_estimated_from_a_stale_size(
+    tmp_path: Path,
+) -> None:
+    fixture = Fixture(tmp_path, images=2, classes=(KINDS[GeometryType.BBOX],))
+    try:
+        fixture.label({0: [_label(GeometryType.BBOX)]})
+        release_id = fixture.publish()
+        writer = _CountingWriter()
+        warm = _assess(fixture.releases, release_id, writer, RESIZES[0])
+        content_hash = fixture.releases.manifest(release_id).assets[0].content_hash
+        (fixture.root / "blobs" / content_hash[:2] / content_hash[2:4] / content_hash).unlink()
+
+        after = _assess(fixture.releases, release_id, writer, RESIZES[0])
+    finally:
+        fixture.close()
+
+    assert warm.counts is not None
+    assert warm.counts.estimated_bytes is not None
+    assert after.counts is not None
+    assert after.counts.estimated_bytes is None
+    assert after.counts.source_files == warm.counts.source_files
+    assert writer.runs == 1
+
+
+def test_concurrent_identical_assessments_run_the_format_once(kinds: AllKinds) -> None:
+    kinds.workspace.recipe_assessments.clear()
+    writer = _CountingWriter(0.3)
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        answers = list(
+            pool.map(lambda _: _assess(kinds.releases, kinds.split_id, writer), range(6))
+        )
+
+    assert writer.runs == 1
+    assert all(answer == answers[0] for answer in answers)
+
+
+def _dry(sources: int = 0) -> DryRun:
+    return DryRun(counts=RecipeCounts(source_files=0, augmented_files=0), sources=("h",) * sources)
+
+
+def test_the_assessment_cache_is_bounded_and_keeps_no_error() -> None:
+    cache = AssessmentCache(max_bytes=_dry(10).nbytes * 2, max_entries=2)
+    for name in "abc":
+        cache.get_or_run((name,), _dry)
+    assert [("a",) in cache, ("b",) in cache, ("c",) in cache] == [False, True, True]
+
+    cache.get_or_run(("big",), lambda: _dry(100))
+    assert ("big",) not in cache
+    assert cache.nbytes <= _dry(10).nbytes * 2
+
+    def failing() -> DryRun:
+        raise RuntimeError("not a recipe refusal")
+
+    for _ in range(2):
+        with pytest.raises(RuntimeError):
+            cache.get_or_run(("bad",), failing)
+    assert ("bad",) not in cache
+
+    cache.clear()
+    assert len(cache) == 0
+    assert cache.nbytes == 0
+
+
 # --- cost ---------------------------------------------------------------------
 
 #: Tens of thousands of assets at the variants cap. Measured at about 28 s on a
@@ -584,7 +739,8 @@ def test_assessing_changes_nothing_about_the_release(kinds: AllKinds) -> None:
 #: letting it write into scratch. The bound leaves room for a slower runner and
 #: still catches a fourfold regression.
 _LARGE_ASSETS = 20_000
-_LARGE_BOUND_SECONDS = 120.0
+_LARGE_COLD_BOUND_SECONDS = 50.0
+_LARGE_WARM_BOUND_SECONDS = 0.6
 
 
 class _NoSizes:
@@ -642,16 +798,25 @@ def test_an_assessment_of_a_large_release_at_the_variants_cap_is_measured() -> N
     )
 
     unlimited = _Budgeted(ExportBudget(max_files=10**9, max_bytes=10**15), _NoSizes())  # type: ignore[arg-type]
+    cache = AssessmentCache()
     started = time.perf_counter()
-    assessment = _assessed(release, manifest, ImageWriter(), recipe, None, _drivers(), unlimited)
-    elapsed = time.perf_counter() - started
+    assessment = _assessed(
+        release, manifest, ImageWriter(), recipe, None, _drivers(), unlimited, cache
+    )
+    cold = time.perf_counter() - started
+    started = time.perf_counter()
+    again = _assessed(release, manifest, ImageWriter(), recipe, None, _drivers(), unlimited, cache)
+    warm = time.perf_counter() - started
 
     assert assessment.counts is not None
     assert assessment.counts.source_files == _LARGE_ASSETS
     assert assessment.counts.train_images is not None
     assert assessment.counts.augmented_files == 8 * (assessment.counts.train_images // 9)
-    print(f"assessed {_LARGE_ASSETS} assets at 8 variants in {elapsed:.2f}s")
-    assert elapsed < _LARGE_BOUND_SECONDS
+    assert again == assessment
+    print(f"assessed {_LARGE_ASSETS} assets at 8 variants: cold {cold:.2f}s, warm {warm:.3f}s")
+    assert cold < _LARGE_COLD_BOUND_SECONDS
+    assert warm < _LARGE_WARM_BOUND_SECONDS
+    assert warm < cold / 10
 
 
 def test_each_fold_is_counted_apart(sparse: Sparse) -> None:
