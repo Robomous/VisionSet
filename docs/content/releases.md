@@ -1451,7 +1451,8 @@ Two of the five refuse rather than invent: TuSimple will not write a lane whose 
 sorted by ascending Y - its row sampling has no meaning for a path that doubles back - and CULane
 will not write two lanes claiming the same one of its four mask slots. Both name the asset, and
 both are the same `ExportSourceUnreadable` the YOLO exporter raises for a class the schema does
-not declare.
+not declare. The refusal comes after the writer has begun, so through `ReleaseService.export` the
+destination is restored to what it was (see [The destination is the caller's](#the-destination-is-the-callers)).
 
 **The YOLO dialects, COCO and VOC carry no polyline at all**, and that is checked rather than
 assumed (`test_the_general_formats_declare_polyline_truthfully`). `yolov5-yaml` and `voc` reduce a
@@ -1612,8 +1613,13 @@ Even with consent the directory is **not** emptied - deleting files under a path
 is not the kernel's to do - so `ExportResult`'s counts then describe the directory once the
 plugin has run rather than this run alone. The REST export job replaces its own path instead,
 building into a temp sibling and swapping it in, because it built the path itself. An export into
-a caller's directory is written in place, so one that was interrupted leaves a partial directory:
-delete it, or choose a fresh one, and export again.
+a caller's directory is written in place, but an export that **fails** - a refusal the plugin raises
+mid-write, such as TuSimple's unsorted lane or a pose export over mixed geometries, or an error
+while writing - is cleaned up by `ReleaseService.export` itself: a directory it created is removed,
+and in an existing one only what the run added is, so files that were there stay and a retry does not meet
+`EXPORT_DESTINATION_NOT_EMPTY`. That holds on every surface (REST, CLI, MCP, SDK), because all go through the
+service. An exporter called directly, without the service, owns no such cleanup and may leave files. Only a
+process killed mid-export leaves a partial directory: delete it, or choose a fresh one, and export again.
 
 Every image blob the release names is then **hash-checked**, the check `verify` makes, and a
 missing, unreadable or altered one is `EXPORT_SOURCE_UNREADABLE` naming the asset - before `dest`
