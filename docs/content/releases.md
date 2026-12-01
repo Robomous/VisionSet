@@ -214,6 +214,11 @@ of the recipe, so the API and the UI show that copy; `verify` is the check that 
 Publishing content that needs a newer version than an older build wrote still produces a
 different manifest hash, because the version number is part of the document.
 
+A manifest this build does not know how to read - written by a newer build, so it carries a field
+or a version this one lacks - is refused as `WorkspaceCorrupt` and never read partially, so
+`manifest`, `assignment`, `split_report` and `verify` fail on it rather than cut folds from a
+document they only half understand.
+
 ### A 3D label travels with its calibration
 
 Publishing copies, beside every asset that carries a 3D label, the calibration that applied to it
@@ -359,6 +364,20 @@ carries it, so the folds are cut from the document alone. With `group_by`:
 - Everything else holds unchanged: no asset goes missing, ties break on the label and then the
   asset id, and the result depends only on the seed and the set. Over assets that carry no label,
   a grouped recipe cuts exactly the folds an ungrouped one does, so it is not refused there.
+
+```mermaid
+flowchart LR
+    M["frozen manifest<br/>content hash + group_label per asset"] --> U["union-find over<br/>bytes and labels"]
+    U --> K["units keyed by<br/>sha256(seed:key)"]
+    K --> A["largest-remainder<br/>apportion to folds"]
+    A --> F["train / val / test<br/>no unit spans folds"]
+    U --> R["split_report<br/>same units, warnings"]
+```
+
+The cut reads only the frozen manifest, so it is reproducible from the document alone: the
+snapshot's identity (`manifest_hash`, which covers asset ids) and the split's reproducibility
+(by content hash and label, which survive a fresh workspace) are separate facts. A re-ingest into
+a fresh workspace names a different snapshot and cuts the same folds by content.
 
 **Grouping is opt-in.** `group_by` defaults to none and is **omitted** from a stored recipe that
 does not group, so every recipe stored before it existed - and every split it cuts - is the same
