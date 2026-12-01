@@ -9,6 +9,7 @@ store, so the tests know them: a fixture asset's blob is its seed text.
 from __future__ import annotations
 
 import tracemalloc
+from io import BytesIO
 from pathlib import Path
 from uuid import uuid4
 
@@ -32,12 +33,17 @@ from visionset.kernel.domain import (
     ResizeStep,
     ResizeStrategy,
     assign_split,
+    canonical_bytes,
     transform_manifest,
 )
 from visionset.kernel.error_codes import error_code
-from visionset.kernel.services import ReleaseService
+from visionset.kernel.services import ReleaseService, WorkspaceService
 from visionset.kernel.services.assessment_cache import AssessmentCache
-from visionset.kernel.services.release_service import _assessed, _Budgeted
+from visionset.kernel.services.release_service import (
+    ExportInterrupted,
+    _assessed,
+    _Budgeted,
+)
 
 #: Each fixture asset's blob is its seed text, "ws-0" to "ws-4".
 BLOB_BYTES = 4
@@ -411,3 +417,91 @@ def test_a_blob_size_that_cannot_be_read_is_an_unreadable_source(
             release.id, ImageWriter(), recipe=AUGMENTED, drivers=drivers_of(MarkingDriver())
         )
     fixture.close()
+
+
+# --- an accepted large export ---------------------------------------------------
+
+_EXPORTED_ASSETS = 300
+_SMALL_BLOB_BYTES = 1024
+_LARGE_BLOB_BYTES = 256 * 1024
+_PEAK_SLACK = 8 * 1024 * 1024
+
+
+def _large_workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, blob_bytes: int):
+    workspace = WorkspaceService.init(tmp_path / "ws")
+    hashes = [
+        workspace.blob_store.put(BytesIO(f"{index:08d}".encode() * (blob_bytes // 8)))
+        for index in range(_EXPORTED_ASSETS)
+    ]
+    release, manifest = _large_manifest(hashes)
+    release = release.model_copy(
+        update={"manifest_hash": workspace.blob_store.put(BytesIO(canonical_bytes(manifest)))}
+    )
+    monkeypatch.setattr(ReleaseService, "get", lambda self, release_id: release)
+    return workspace, release
+
+
+def _export_peak(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, blob_bytes: int
+) -> tuple[int, int]:
+    workspace, release = _large_workspace(tmp_path, monkeypatch, blob_bytes)
+    try:
+        releases = ReleaseService(workspace, ExportBudget(max_files=10**6, max_bytes=10**12))
+        tracemalloc.start()
+        try:
+            releases.export(
+                release.id,
+                ImageWriter(),
+                tmp_path / "out",
+                recipe=AUGMENTED,
+                drivers=drivers_of(MarkingDriver()),
+            )
+            _, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+    finally:
+        workspace.close()
+    written = sum(path.stat().st_size for path in (tmp_path / "out" / "images").iterdir())
+    return peak, written
+
+
+def test_an_accepted_export_holds_no_more_memory_for_larger_images(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    small_peak, small_written = _export_peak(tmp_path / "small", monkeypatch, _SMALL_BLOB_BYTES)
+    large_peak, large_written = _export_peak(tmp_path / "large", monkeypatch, _LARGE_BLOB_BYTES)
+
+    assert large_written > 100 * small_written
+    assert large_written > 4 * _PEAK_SLACK
+    assert large_peak < small_peak + _PEAK_SLACK
+
+
+def test_a_checkpoint_that_stops_an_export_midway_leaves_nothing_behind(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    workspace, release = _large_workspace(tmp_path, monkeypatch, _SMALL_BLOB_BYTES)
+    seen: list[tuple[int, int]] = []
+
+    def stop_after_a_hundred(done: int, total: int) -> None:
+        seen.append((done, total))
+        if done == 100:
+            raise ExportInterrupted
+
+    try:
+        releases = ReleaseService(workspace, ExportBudget(max_files=10**6, max_bytes=10**12))
+        with pytest.raises(ExportInterrupted):
+            releases.export(
+                release.id,
+                ImageWriter(),
+                tmp_path / "out",
+                recipe=AUGMENTED,
+                drivers=drivers_of(MarkingDriver()),
+                checkpoint=stop_after_a_hundred,
+            )
+    finally:
+        workspace.close()
+
+    assert [done for done, _ in seen] == list(range(101))
+    assert len({total for _, total in seen}) == 1
+    assert seen[-1][1] > _EXPORTED_ASSETS
+    assert not (tmp_path / "out").exists()
