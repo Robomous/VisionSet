@@ -2,7 +2,9 @@
 
 [`frontend/browser-inference/`](../../../../frontend/browser-inference/) runs model graphs in
 the browser. It owns a persistent worker, ONNX Runtime Web, and a model layer that can execute a
-caller-supplied EfficientSAM-Ti - and nothing else. No weights ship with the package, it offers
+caller-supplied graph for each model it has a definition for - EfficientSAM-Ti, MobileSAM and
+EfficientViT-SAM-L0, listed with the registry's other models in
+[the inference page](../../inference.md#browser-models-and-their-status). No weights ship with the package, it offers
 no UI, and it has no knowledge that VisionSet exists.
 
 The package depends on ONNX Runtime Web. Its root entrypoint can be imported
