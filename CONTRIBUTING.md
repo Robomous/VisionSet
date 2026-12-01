@@ -430,7 +430,7 @@ something installable to hand somebody.
 
 `30-minute flow (wheel, end to end)` is the check the beta cannot ship without: it builds the
 wheel, installs it into an empty environment, and drives video → 50 boxes → release → YOLO export
-→ a trainer loading the result. It runs on every push and pull request.
+→ a trainer loading the result. It runs whenever the Python or frontend files it depends on change, and in full on every push to `main`.
 
 It is **already a required status**. Most `ci.yml` jobs are required; the ones that are not
 include `agent plugins`, `media e2e`, `browser inference runtime`, `tracking smoke`, every job in
@@ -458,7 +458,7 @@ Two consequences are worth knowing before touching it. The contexts are the **re
 updating the ruleset leaves every pull request blocked on a check that will never report — green
 CI, and a merge that simply never becomes available. And a job that does not report on every pull
 request must never be required at all, which is why `annotator bench (chromium, manual)` is absent:
-being `workflow_dispatch`-only, requiring it would block every merge permanently.
+being `workflow_dispatch`-only, it never runs on a pull request, so a required context would never be reported by one.
 
 ### Which checks a change wakes
 
@@ -470,7 +470,7 @@ Anything that is not a pull request runs every group. `repo-gates` runs on every
 its inputs are the whole repository. `.github/security-path-filters.yml` does the same for the
 dependency audits in `security-scans.yml`, which runs `exceptions` and `secrets` unconditionally.
 `React Doctor` filters on its own `paths:`, so it must never be made a required check.
-`node scripts/check_ci_path_coverage.mjs` fails on an unclassified path or a dead pattern. `tests/scripts/ci_job_reads.test.mjs` fails when a file a gated job executes names a repository path outside that job's groups; fix the group, or list a false positive with its reason.
+`node scripts/check_ci_path_coverage.mjs` fails on an unclassified path or a dead pattern. `tests/scripts/ci_job_reads.test.mjs` fails when a file a gated job executes names a repository path outside that job's groups; fix the group, or list a false positive with its reason. It is a heuristic over string literals, imports and `package.json` scripts — a backstop, not proof; it cannot see a path built at run time.
 
 The [merge rule](#merging) holds regardless of what the ruleset enforces.
 

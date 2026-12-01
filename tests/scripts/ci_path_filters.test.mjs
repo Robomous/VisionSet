@@ -214,9 +214,10 @@ test("a job skipped at the job level fails open and never uses always()", () => 
     if (condition === undefined) continue;
     assert.doesNotMatch(condition, /always\(\)/, `${id}: use !cancelled(), not always()`);
     if (!condition.includes("needs.changes.outputs")) continue;
-    assert.ok(
-      condition.startsWith("${{ !cancelled() && (needs.changes.result == 'failure' ||"),
-      `${id}: a group-gated job must fail open: ${condition}`,
+    assert.match(
+      condition,
+      /^\$\{\{ !cancelled\(\) && \(needs\.changes\.result != 'success' \|\| [^()]+\) \}\}$/,
+      `${id}: a group-gated job must read exactly !cancelled() && (changes failed || groups): ${condition}`,
     );
   }
 });
@@ -247,7 +248,7 @@ test("every gated step opens the gate when the changes job failed", () => {
   assert.ok(gated.length > 0, "no step reads a group — the gating is disconnected");
   for (const condition of gated) {
     assert.ok(
-      condition.includes("needs.changes.result == 'failure'"),
+      condition.includes("needs.changes.result != 'success'"),
       `step condition skips work when the filter itself broke: ${condition}`,
     );
   }

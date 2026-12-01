@@ -1,8 +1,8 @@
 # Which files each CI job actually depends on — the one place that decides it.
 #
 # `ci.yml`'s `changes` job hands this file to `dorny/paths-filter`, which turns it
-# into one boolean per group; every other job reads those booleans and skips its
-# expensive steps when its own group did not change. A pull request touching only
+# into one boolean per group; every other job reads those booleans and skips
+# itself (or, for matrix jobs, its steps) when its own group did not change. A pull request touching only
 # `CHANGELOG.md` should cost seconds, not a torch download.
 #
 # **Allow-lists, never "everything except".** An earlier version of this inverted
@@ -35,6 +35,7 @@ python:
   # Read by `tests/inference/test_browser_registry_parity.py`.
   - "frontend/app/src/data/browserInference/fixtures/registry-v1.json"
   - "frontend/browser-inference/src/models/**"
+  - "frontend/browser-inference/package.json"
   - "examples/**"
   - "pyproject.toml"
   - "uv.lock"
