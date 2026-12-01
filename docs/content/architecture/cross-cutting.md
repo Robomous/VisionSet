@@ -158,12 +158,12 @@ stateDiagram-v2
     pre_labeled --> annotated
     pre_labeled --> unannotated
     pre_labeled --> skipped
-    annotated --> review_pending
+    annotated --> review_pending: submit_for_review
     annotated --> skipped
     annotated --> unannotated
     skipped --> unannotated
-    review_pending --> accepted
-    review_pending --> annotated
+    review_pending --> accepted: accept
+    review_pending --> annotated: return_to_annotator
     accepted --> [*]
 ```
 
@@ -181,6 +181,31 @@ dimensions.
 
 There is no route back from `completed`, at any level. Correcting finished work is
 a new batch, not a reopened one.
+
+A correction reaches a release only through the trunk, and an older release never moves:
+
+```mermaid
+sequenceDiagram
+    participant P as Person
+    participant B as Correction batch
+    participant T as Trunk
+    participant R as ReleaseService
+
+    P->>R: publish v1
+    R-->>P: manifest frozen
+    P->>B: create_correction, approve, start
+    P->>B: edit or delete a label
+    B->>T: label changes at once (live projection)
+    P->>R: publish v2
+    R-->>P: refused while the batch holds saved work (RELEASE_HAS_UNREVIEWED_WORK)
+    P->>B: complete
+    P->>R: publish v2
+    R-->>P: new manifest; v1 manifest unchanged
+    P->>R: publish v1 again
+    R-->>P: refused (RELEASE_TAG_TAKEN)
+```
+
+[`batches.md`](../batches.md#what-the-trunk-projects-one-set-per-asset-never-one-per-round) states the projection and [`releases.md`](../releases.md) what a release freezes.
 
 The model is **settled**, and not re-litigated in an implementation task.
 [`docs/content/batches.md`](../batches.md) and [`docs/content/jobs.md`](../jobs.md) are the
