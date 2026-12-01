@@ -11,7 +11,7 @@ import { Button } from "@robomous/ui-core";
 import { Async } from "../../data/Async";
 import { formatCount, formatWhen } from "../../lib/format";
 import { useBatches, useDatasetChanges } from "../queries";
-import { describeChange } from "./changes";
+import { describeChange } from "./describeChange";
 
 const SHOWN = 10;
 
