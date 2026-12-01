@@ -13,6 +13,7 @@ nothing was being distributed. This is the first version that is.
 
 ### Added
 
+- **The inference docs add a checkpoint table, the surfaces for suggest, detect and download, and a known limit.** The table lists each curated server model's repository, pinned revision, publisher, declared licence and access. The install and inference pages state that everything outside suggesting, pre-labeling and downloading works without the `local-inference` extra. A download cancelled after it has started is not stopped, and the unmeasured speed claim and two wrong test paths are gone (#1317)
 - **The inference docs state what a download needs and what its digest record guarantees.** Downloading weights is the only step that reaches the Hub and fails as `LOCAL_INFERENCE_UNAVAILABLE` offline; the digest record is best-effort, so a ready snapshot may have none and is then checked against the live listing (#1317).
 - **The docs say what a refused export leaves behind.** Through `ReleaseService.export` (REST, CLI, MCP, SDK) a failed export removes what it added and restores the destination, so a retry does not meet `EXPORT_DESTINATION_NOT_EMPTY`; only a bare exporter called directly may leave files, and only a killed process leaves a partial directory. `test_refusal_leaves_destination_unchanged.py` pins this for TuSimple and the Ultralytics pose refusal (#1373).
 - **The inference docs draw the point-suggest path and state what two pre-label runs do.** The backend inference page

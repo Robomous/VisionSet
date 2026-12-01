@@ -96,6 +96,12 @@ gigabytes, most of it CUDA - which is why it is not in the base install. Without
 list it, edit it and see exactly what it is configured for. What you cannot do is fetch its weights
 or ask it to predict, and both refusals print the command above rather than saying "unavailable".
 
+Everything else works without the extra, a network or a GPU: importing, labeling by hand, review,
+promotion, release and export. The server, CLI and MCP start and import without the runtime
+(`tests/architecture/test_optional_runtime.py`), and only suggesting, pre-labeling and downloading
+weights reach it and refuse with `LOCAL_INFERENCE_UNAVAILABLE` when it is absent
+(`tests/inference/test_runtime_gate.py` tests the gate itself).
+
 The action stays **offered** on a machine that lacks the extra, deliberately. Whether this
 installation has torch is not a fact about your connection, and a control that quietly vanished
 would leave the install command with nowhere to be shown.
@@ -108,8 +114,8 @@ docker compose -f docker/compose.yaml -f docker/compose.gpu.yaml up --build     
 docker compose -f docker/compose.yaml -f docker/compose.cpu-inference.yaml up --build  # the CPU, anywhere
 ```
 
-The first needs the NVIDIA Container Toolkit on the host and answers in milliseconds; the second
-needs nothing beyond Docker and answers in seconds. Each file's header says the rest, including
+The first needs the NVIDIA Container Toolkit on the host; the second needs nothing beyond Docker.
+No speed difference between them is measured here. Each file's header says the rest, including
 what its host needs. Both share the stack's `workspace-data/`, so switching between them - or back
 to the plain file - keeps projects, connections and downloaded weights; only the api image changes,
 and `--build` is not optional on any of those switches. That stack is for development and changes
@@ -185,6 +191,25 @@ original source. Never a branch name, and never a substitute: a pin that does no
 error, because quietly fetching something else would produce weights whose identity the row now
 misdescribes.
 
+**Which checkpoints the curated lists offer.** Repository ids and pinned revisions are the curated
+lists in `src/visionset/inference/sam_provider.py` and `transformers_provider.py`. Licence and
+access are what each Hugging Face model page declared when this was written; the licence field is
+the publisher's declaration, not a legal review, and each model's own page is the authority.
+
+| Checkpoint | Hub repository | Pinned revision | Publisher | Licence declared | Access |
+| --- | --- | --- | --- | --- | --- |
+| SlimSAM | `Zigeng/SlimSAM-uniform-77` | `79c09c1c` | A SAM derivative by other authors, under one author's account; not Meta | apache-2.0 | Open |
+| SAM 2.1 tiny | `facebook/sam2.1-hiera-tiny` | `de431c40` | Meta | apache-2.0 | Open |
+| SAM 2.1 small | `facebook/sam2.1-hiera-small` | `ee5bba1d` | Meta | apache-2.0 | Open |
+| SAM 2.1 base-plus | `facebook/sam2.1-hiera-base-plus` | `b7320756` | Meta | apache-2.0 | Open |
+| SAM 2.1 large | `facebook/sam2.1-hiera-large` | `665f8e2a` | Meta | apache-2.0 | Open |
+| Grounding DINO tiny | `IDEA-Research/grounding-dino-tiny` | `a2bb814d` | IDEA-Research | apache-2.0 | Open |
+| Grounding DINO base | `IDEA-Research/grounding-dino-base` | `12bdfa31` | IDEA-Research | apache-2.0 | Open |
+| SAM 3 | `facebook/sam3` | `3c879f39` | Meta | `other` (the SAM License, per the access note) | Gated: request access, then set `HF_TOKEN` |
+
+Revisions are shortened to eight characters; the connection carries the full commit hash. A
+licence on the hub covers the weights; the adapter that runs them is VisionSet's own.
+
 **A failure changes nothing.** The connection is marked ready as the last step, after every file is
 present - so a download that dies partway leaves it exactly as it was, at `not_set_up`, with the
 error on the job. There is no half-ready state to recover from because there is no moment at which
@@ -195,6 +220,11 @@ a snapshot cut short after the fact is removed by **Check files are undamaged** 
 next download. Whichever the library does with the partial file, the retry ends in a snapshot that
 passes the integrity check. Both paths are tested against a fake hub (`tests/inference/test_interrupted_weights_download.py`);
 no test interrupts a transfer from the real hub.
+
+**Cancelling a download.** Cancellation is observed once, before the first byte is fetched: a job
+cancelled while still queued fetches nothing and leaves the connection `not_set_up`. Once the
+transfer has started it is a single library call this process cannot subdivide, so a cancel request is not
+observed during the transfer (`tests/jobs/test_weights_job.py`). A known limitation.
 
 **Downloading needs the network; nothing else does.** **Download weights** is the only step that
 reaches the Hugging Face Hub, with no mirror. With no network, or with `HF_HUB_OFFLINE=1` set in the
@@ -1036,10 +1066,10 @@ the test. **No CI job downloads or runs real model weights**, and the `inference
 | SAM 2.1, SAM 3 | point suggest | cpu | Each family loads through its own class table against a stand-in (`test_sam_provider.py`, `test_families.py`) | Any forward pass; SAM 3's gated download |
 | Grounding DINO | text detect | cpu | Adapter against a stub processor and model (`test_provider.py`, `test_nms.py`); the detect orchestration against a stand-in provider (`test_detections.py`) | Any forward pass of the released weights |
 | SlimSAM, SAM 2.1, SAM 3, Grounding DINO | either | cuda, mps | CPU fallback, device vocabulary and fp16 gating against a stub torch (`test_device.py`) | That any model runs on the device; fp16 numerics; out-of-memory text from a real device |
-| Remote HTTP | point suggest, text detect | remote | Contract, host policy, credential handling and error text against a loopback server (`test_http_provider.py`, `test_inference_credentials_never_logged.py`) | Any real hosted endpoint |
+| Remote HTTP | point suggest, text detect | remote | Contract, host policy, credential handling and error text against a loopback server (`test_http_provider.py`, `tests/security/test_inference_credentials_never_logged.py`) | Any real hosted endpoint |
 | Browser EfficientSAM-Ti | point suggest | browser | Worker protocol against a fake channel; the built worker running a generated single-node graph in Chromium (`browser-inference-e2e`) | The real EfficientSAM-Ti graphs: their specs skip when `model-artifacts/` is absent, and CI does not build it; the editor scenarios in `browserSuggestion.spec.ts` skip likewise |
 | Browser MobileSAM, EfficientViT-SAM-L0 | point suggest | browser | Each model's definition and arithmetic against its own unit tests (`mobileSam.test.ts`, `efficientVitSam.test.ts`) | The real graphs: no admission, so the app cannot download them, and no CI job builds or runs them |
-| Grounding DINO (text detect) | batch pre-label | cpu | The pre-label engine and job handler against a fake provider pool, including cancel, failure and restart (`test_prelabel.py`, `test_prelabel_interruptions.py`) | A pre-label run through a real model; GPU runs; long batches |
+| Grounding DINO (text detect) | batch pre-label | cpu | The pre-label engine and job handler against a fake provider pool, including cancel, failure and restart (`test_prelabel.py`, `tests/jobs/test_prelabel_interruptions.py`) | A pre-label run through a real model; GPU runs; long batches |
 | SlimSAM, SAM 2.1, SAM 3 | batch pre-label | any | Refused with `UnsupportedPrompt`: they answer points, not words (`test_prelabel.py`) | - |
 | Any family | batch pre-label | browser | Not offered: pre-label is server-side only | - |
 | Stand-in `visionset/stub-segmenter` | point suggest | cpu | End to end through the server routes and editor | It is not a model |

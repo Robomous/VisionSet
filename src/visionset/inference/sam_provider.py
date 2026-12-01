@@ -632,8 +632,9 @@ CURATED: Final[tuple[CuratedModel, ...]] = (
 
 Offering only a middle rung would make the choice between "runs on this laptop"
 and "as accurate as this build gets" something a person leaves the form to
-discover. Every entry is published by the people who trained it — a curated list
-points at originals, never at a re-publisher.
+discover. Every entry but the first is published by the organisation that trained
+it; SlimSAM is a derivative of SAM by other authors, published under one author's
+account rather than Meta's, and is listed for its size.
 
 One entry is behind an access gate and is offered anyway, because leaving it out
 spares nobody the terms: it only means whoever wants it types the id from
