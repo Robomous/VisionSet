@@ -102,3 +102,27 @@ per-variant `AugmentLoss` accounting rather than a second one: a label is kept u
 at the crop's keep fraction, never reshaped or marked visible, and a geometry whose kept form would
 claim hidden pixels - a polygon or a mask - is refused. A draw whose pixels need randomness, such as
 `noise`, carries a key, so the driver derives its samples from the plan alone.
+
+[#1241](https://github.com/Robomous/VisionSet/issues/1241) and
+[#1242](https://github.com/Robomous/VisionSet/issues/1242) added `translate`, `zoom`, `shear`,
+`random_crop` and `random_resized_crop`, each version 1 and `lossy`, as the affine maps the
+paragraph above promised: `spatial_map` turns a draw and a canvas size into one map, its output
+canvas and its fill, the geometry transform carries labels through it by the rules `rotate`
+established - `rotate`'s own turn now goes through the same function - and the driver resamples
+through its inverse. A crop window is drawn as fractions and placed on whole pixels by one
+function both sides read, as `dropout_rects` places a hole. `random_resized_crop`'s bounded
+redraws read fixed words of its stream per attempt, so its fallback is a value of the plan, not a
+retry loop on either side. No new truncation rule came with them: a lane or keypoint set a map
+cuts is dropped whole, as `rotate` drops keypoints.
+
+The plan is a function of `(recipe, content hash, k)` and not of the labels, and that is what an
+object-safe crop - a window chosen so it keeps at least one object - cannot be: the pixel driver
+never sees a label, and two assets sharing one content hash share one variant file. It was not
+registered; offering it means revisiting this rule, not working around it.
+
+[#1246](https://github.com/Robomous/VisionSet/issues/1246) let every resize strategy and every
+affine op carry a mask, resampled nearest-neighbour through the same map onto the output canvas
+and judged by its pixels' carried centres. Resize steps have no versions; no export was ever
+written with a resized mask, because one was refused, so the change turned refusals into
+transforms without changing a written output, and the goldens' resize-over-mask entries record
+it.

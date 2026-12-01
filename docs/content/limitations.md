@@ -41,7 +41,9 @@ the CLI cannot create or edit annotations. The list, with the reason and the rou
   `iscrowd`, and no panoptic reader has been run against the output.
 - **A recipe over `coco-panoptic` is untested.** The pre-processing compatibility code has a gated
   `panoptic` label kind that every operation refuses, while `coco-panoptic` ships and its labels
-  are judged as masks. No test combines a recipe with `coco-panoptic`.
+  are judged as masks. The resolver can judge an export's masks as panoptic segments
+  (`judged_as`), refusing every step before anything is written, but no format declares that yet,
+  and no test combines a recipe with `coco-panoptic`.
 - **Depth is not implemented.** The `depth` task appears in a target's vocabulary only.
 - **`coarse_dropout` judges boxes, rotated boxes and keypoints only.** A polygon, a mask, a lane, a
   tag or a 3D label is refused rather than kept over a hole, and a kept box carries no mark of which
@@ -49,6 +51,15 @@ the CLI cannot create or edit annotations. The list, with the reason and the rou
   left to the person choosing them. See [pre-processing](preprocessing.md#hiding-what-survives-the-holes).
 - **No histogram equalization, CLAHE or diagonal motion blur.** `autocontrast` and an axis-aligned
   `motion_blur` are what the built-in Pillow driver offers.
+- **No object-safe crop, and a lane the map cuts is dropped.** `random_crop` and
+  `random_resized_crop` draw their window without reading labels, so a variant can keep no object;
+  a window chosen from the labels needs a decision on how a variant's draws are derived. A move, a
+  zoom, a shear or a crop drops a lane or a keypoint set it carries partly off the picture rather
+  than clipping it, and the crops refuse an image-level tag. See
+  [pre-processing](preprocessing.md#moving-zooming-shearing-and-cropping-what-survives-the-map).
+- **A mirror does not swap left and right keypoints.** A keypoint spec declares names and a
+  skeleton, never left/right pairs, so under a pose target `hflip` and `vflip` are refused over
+  keypoints, and without one they mirror the coordinates only.
 
 ## Fidelity of import and export
 

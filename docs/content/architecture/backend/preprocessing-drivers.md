@@ -162,8 +162,10 @@ negative offset puts part of the content off the canvas: pasting there is the `f
 `center_crop` crop, and a library whose paste does not clip must crop the content first. An
 augmentation driver applies the `draw` it is handed the same way - `brightness` then `contrast`,
 `quarter_turns` counter-clockwise, a mirror for every `hflip`, the holes `dropout_rects` places for
-a `coarse_dropout`, noise derived from the draw's `key` and never from a random source of its own -
-and samples one with
+a `coarse_dropout`, noise derived from the draw's `key` and never from a random source of its own,
+and for `translate`, `zoom`, `shear`, `random_crop` and `random_resized_crop` the map
+`spatial_map(draw, width, height)` names - its inverse resampled onto the canvas it names, the
+crop window placed by `crop_rect` - and samples one with
 `sample_step(step, seed)` only when called without it. Which `(op, version)` pairs the built-in
 driver applies is its `operations` attribute, held equal to the registry's `drivers` column by a
 test.
