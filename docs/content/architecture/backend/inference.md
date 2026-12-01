@@ -347,3 +347,7 @@ version pin it must carry, and the conformance suite it has to pass.
 [`docs/content/inference.md`](../../inference.md) is the surface: the connections, why
 nothing is downloaded on your behalf, the two kinds, why the revision is pinned,
 and where weights land.
+
+The `http` driver refuses endpoint hosts under the policy described in
+[`docs/content/security.md`](../../security.md) and
+[Which hosts an endpoint may be](../../inference.md#which-hosts-an-endpoint-may-be).

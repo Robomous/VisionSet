@@ -75,9 +75,10 @@ compatibility is held by a test. Whether a recipe fits an export is read from th
 ([#1239](https://github.com/Robomous/VisionSet/issues/1239),
 [Which step serves which label](../../preprocessing.md#which-step-serves-which-label)); `semantics`
 refuses only kinds no geometry carries yet, because nothing in the data model marks a class as
-orientation-bound. Exposing the registry and the resolution on the wire is
-[#1240](https://github.com/Robomous/VisionSet/issues/1240), which carries `version` and
-`params` on every surface's body and read-back, so a recipe written with a second version or a
+orientation-bound. The registry and the resolution are exposed on the wire
+([#1240](https://github.com/Robomous/VisionSet/issues/1240)): REST, `recipe operations` and
+`list_augmentation_operations` list them, and every surface's body and read-back carries `version` and
+`params`, so a recipe written with a second version or a
 declared parameter reads back as it was written.
 
 [#1241](https://github.com/Robomous/VisionSet/issues/1241) registered the first operations
