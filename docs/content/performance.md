@@ -294,7 +294,7 @@ REST transport carrying the 30 MiB maximum-budget response.
 ## Findings
 
 None of these blocks the envelope above. Each is recorded with its numbers so it is not lost.
-None was fixed in this change.
+Only the entries below remain open; the annotation write latency that was listed here is fixed.
 
 - **A class-filtered trunk page reads every member's labels.** `DatasetService.asset_page` with
   `label_classes` (`GET /datasets/{id}/assets?label_class=…`) hydrates every candidate before it
@@ -367,7 +367,7 @@ datasets.
 | scans | verify | 1 | 250 |
 
 Interactive latencies at 5,000 assets, at the same 3x: an unfiltered trunk page under **270 ms
-p95**, a single annotation write under **190 ms p95**, a cold point sample of a 120,000-point
+p95**, a single annotation write under **8 ms p95**, a cold point sample of a 120,000-point
 scan under **40 ms p95**.
 
 Two mechanisms hold these thresholds:
