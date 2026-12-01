@@ -56,6 +56,8 @@ uv run python examples/thirty_minute_flow.py
 bash scripts/verify_npm_packages.sh
 ```
 
+`build_dist.sh` also writes `dist/SHA256SUMS` for the wheel and sdist. The packaging tests refuse a wheel that does not match it, and CI checks it again before testing each Python version.
+
 ### 3. Tag the release
 
 Set `release_tag` to the `v`-prefixed npm version produced by `pnpm version:sync`. Confirm the tagged
