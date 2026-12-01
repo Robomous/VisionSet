@@ -115,7 +115,7 @@ export const checkAugmentFamily: Check<Schemas["AugmentFamily"]> =
   /*#__PURE__*/ oneOf(["spatial", "photometric"] as const);
 
 export const checkAugmentOp: Check<Schemas["AugmentOp"]> =
-  /*#__PURE__*/ oneOf(["hflip", "brightness_contrast", "rot90", "vflip", "rotate"] as const);
+  /*#__PURE__*/ oneOf(["hflip", "brightness_contrast", "rot90", "vflip", "rotate", "hue_saturation", "gamma", "grayscale", "channel_shift", "autocontrast", "gaussian_blur", "motion_blur", "noise", "jpeg", "downscale", "coarse_dropout", "shadow"] as const);
 
 export const checkParameterKind: Check<Schemas["ParameterKind"]> =
   /*#__PURE__*/ oneOf(["float", "int", "bool"] as const);
@@ -130,7 +130,7 @@ export const checkLossPolicy: Check<Schemas["LossPolicy"]> =
   /*#__PURE__*/ oneOf(["lossless", "lossy"] as const);
 
 export const checkSemanticEffect: Check<Schemas["SemanticEffect"]> =
-  /*#__PURE__*/ oneOf(["preserves", "mirrors", "reorients"] as const);
+  /*#__PURE__*/ oneOf(["preserves", "mirrors", "reorients", "recolors", "occludes"] as const);
 
 export const checkTask: Check<Schemas["Task"]> =
   /*#__PURE__*/ openOneOf(["detect", "segment", "classify", "pose", "obb", "semantic", "depth"] as const);

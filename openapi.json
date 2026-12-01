@@ -987,7 +987,19 @@
           "brightness_contrast",
           "rot90",
           "vflip",
-          "rotate"
+          "rotate",
+          "hue_saturation",
+          "gamma",
+          "grayscale",
+          "channel_shift",
+          "autocontrast",
+          "gaussian_blur",
+          "motion_blur",
+          "noise",
+          "jpeg",
+          "downscale",
+          "coarse_dropout",
+          "shadow"
         ],
         "title": "AugmentOp",
         "type": "string"
@@ -8350,11 +8362,13 @@
         "type": "object"
       },
       "SemanticEffect": {
-        "description": "What an augmentation does to what a label *means*, beyond where it is.\n\n``preserves`` changes no meaning. ``mirrors`` swaps the frame's handedness,\nso a class or keypoint named for a side \u2014 ``left_turn``, ``right_eye`` \u2014\nnow names the other one. ``reorients`` turns the frame's axes, so a class\nwhose meaning is tied to up, down or reading direction may not survive it.\nA compatibility check reads this; the operation never renames anything.",
+        "description": "What an augmentation does to what a label *means*, beyond where it is.\n\n``preserves`` changes no meaning. ``mirrors`` swaps the frame's handedness,\nso a class or keypoint named for a side \u2014 ``left_turn``, ``right_eye`` \u2014\nnow names the other one. ``reorients`` turns the frame's axes, so a class\nwhose meaning is tied to up, down or reading direction may not survive it.\n``recolors`` changes hue, saturation or colour balance, so a class defined\nby its colour \u2014 a traffic light's state, a ripe fruit \u2014 may not survive it.\n``occludes`` hides part of the picture, so what a label covers may no\nlonger be visible. A compatibility check reads this; the operation never\nrenames anything.",
         "enum": [
           "preserves",
           "mirrors",
-          "reorients"
+          "reorients",
+          "recolors",
+          "occludes"
         ],
         "title": "SemanticEffect",
         "type": "string"

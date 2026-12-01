@@ -4635,7 +4635,7 @@ export interface components {
          * @description An augmentation a recipe can apply when generating variants.
          * @enum {string}
          */
-        AugmentOp: "hflip" | "brightness_contrast" | "rot90" | "vflip" | "rotate";
+        AugmentOp: "hflip" | "brightness_contrast" | "rot90" | "vflip" | "rotate" | "hue_saturation" | "gamma" | "grayscale" | "channel_shift" | "autocontrast" | "gaussian_blur" | "motion_blur" | "noise" | "jpeg" | "downscale" | "coarse_dropout" | "shadow";
         /**
          * AugmentOperationOut
          * @description One registered version of one augmentation, as the registry declares it.
@@ -8209,10 +8209,14 @@ export interface components {
          *     so a class or keypoint named for a side — ``left_turn``, ``right_eye`` —
          *     now names the other one. ``reorients`` turns the frame's axes, so a class
          *     whose meaning is tied to up, down or reading direction may not survive it.
-         *     A compatibility check reads this; the operation never renames anything.
+         *     ``recolors`` changes hue, saturation or colour balance, so a class defined
+         *     by its colour — a traffic light's state, a ripe fruit — may not survive it.
+         *     ``occludes`` hides part of the picture, so what a label covers may no
+         *     longer be visible. A compatibility check reads this; the operation never
+         *     renames anything.
          * @enum {string}
          */
-        SemanticEffect: "preserves" | "mirrors" | "reorients";
+        SemanticEffect: "preserves" | "mirrors" | "reorients" | "recolors" | "occludes";
         /**
          * SensorExtrinsicsBody
          * @description Sensor to rig: a row-major 3x3 rotation and a translation in metres.

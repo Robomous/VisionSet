@@ -237,8 +237,8 @@ geometry. When nothing refuses, `counts` says what the export would write:
 `source_files` (the images the format reads), `augmented_files`, the files in each
 fold (null without a split) and the labels a cropping resize cuts away
 (`dropped_labels`) or down (`clipped_labels`), and the variant copies a lossy
-augmentation such as `rotate` cuts away (`augment_dropped_labels`) or down
-(`augment_clipped_labels`), and `estimated_bytes`, an estimate and not a count:
+augmentation such as `rotate` or `coarse_dropout` cuts away or hides past keeping
+(`augment_dropped_labels`) or cuts down or hides in part (`augment_clipped_labels`), and `estimated_bytes`, an estimate and not a count:
 the source blobs' sizes summed over the files written, null when one is missing.
 An export over the budget (`VISIONSET_EXPORT_MAX_FILES`, `VISIONSET_EXPORT_MAX_BYTES`)
 comes back as a `refusal` with code `EXPORT_BUDGET_EXCEEDED`, as `export_release` would

@@ -95,7 +95,10 @@ AugmentOption = Annotated[
     typer.Option(
         "--augment",
         metavar="OPS",
-        help="Comma-separated augmentations: hflip, brightness_contrast, rot90, vflip, rotate.",
+        help=(
+            "Comma-separated augmentations, such as hflip,brightness_contrast; "
+            "`visionset recipe operations` lists every one."
+        ),
     ),
 ]
 AmountOption = Annotated[
