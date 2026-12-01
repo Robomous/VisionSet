@@ -32,6 +32,15 @@ the server arguments or set `VISIONSET_WORKSPACE` in the environment. For exampl
 `python -m visionset.mcp.main` is the same server without the pre-flight check, for a client that
 cannot run a console script.
 
+### As an agent plugin
+
+Claude Code and Codex can install VisionSet as a plugin instead: it starts `visionset mcp` and
+adds six workflow skills. It reuses a compatible `visionset` already installed for you and
+otherwise builds a private environment of its own, without GPU extras and without touching any
+environment of yours. The install steps, the versions checked and the limits are in
+[`agent-plugins/README.md`](https://github.com/Robomous/VisionSet/blob/main/agent-plugins/README.md#install).
+Cursor, OpenCode and every other client use the configuration above.
+
 ### Destructive tools are not offered unless you ask
 
 `delete_project`, `delete_batch`, `delete_inference_connection` and `delete_preprocessing_recipe` are **absent from the listing** unless the server was started

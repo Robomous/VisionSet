@@ -103,12 +103,14 @@ answered a real MCP call. Where this section and the rule above differ, this sec
 
 `layout` means only the stub check above passed. `launched` means VisionSet itself was started
 through that client by the launcher and answered a real `tools/list` (see "Settled by the
-launcher").
+launcher"). `installed` means that, and also that the plugin was installed from the repository
+marketplace and the client itself made a real `tools/call` against a temporary workspace (see
+"Settled by the marketplaces").
 
 | Client | Linux x86_64 | Linux arm64 | macOS arm64 | macOS x86_64 | Windows x86_64 |
 | --- | --- | --- | --- | --- | --- |
-| Claude Code | launched | untested | untested | untested | untested |
-| Codex CLI | launched | untested | untested | untested | untested |
+| Claude Code | installed | untested | untested | untested | untested |
+| Codex CLI | installed | untested | untested | untested | untested |
 | Codex desktop | untested | untested | untested | untested | untested |
 | Copilot CLI and VS Code | untested | untested | untested | untested | untested |
 | Gemini CLI | untested | untested | untested | untested | untested |
@@ -549,3 +551,31 @@ Known limits.
   `allow_lossy` (the report now carries `consent_required`, which the skills read); and a `--prepare` run in a terminal builds where a client looks only when both
   use the same data directory, because Claude Code gives the server its own
   `CLAUDE_PLUGIN_DATA` and the Codex declaration does not forward `XDG_DATA_HOME`.
+
+## Settled by the marketplaces
+
+[#1262](https://github.com/Robomous/VisionSet/issues/1262) and
+[#1263](https://github.com/Robomous/VisionSet/issues/1263). Checked on 2026-12-01 with Claude Code
+2.1.333 and Codex CLI 0.172.0 on Linux x86_64, in isolated profiles, against `visionset` 0.0.1b5.
+
+- **The marketplace entries are generated.** `render_manifests.py` writes
+  `.claude-plugin/marketplace.json` and `.agents/plugins/marketplace.json` at the repository root
+  from `metadata.json` and `VERSION`, and `--check` holds them to it. `validate_manifests.py`
+  checks each against a hand-written schema under `agent-plugins/schemas/` and that its source
+  is the plugin root. `claude plugin validate` accepted the Claude Code file and the plugin;
+  Codex listed and installed from the other.
+- **Install and call.** Each client added the repository as a marketplace, installed the plugin,
+  offered the six skills, started the server through the launcher and made a real
+  `list_projects` call that returned the temporary workspace's project. The tools served carried
+  none of the four destructive ones. The model was a local stub issuing a scripted call, so
+  nothing authenticated with a provider was exercised.
+- **Runtime choice.** With no compatible `visionset` the launcher built its own environment,
+  from PyPI and without GPU extras. With a compatible one on `PATH` it ran that and created no
+  runtime, leaving the environment's package list unchanged. A `visionset` outside the range, in
+  the real user tool directory, was ignored and left byte-identical.
+- **Workspace.** Claude Code found the workspace from a project subdirectory. Codex needed
+  `VISIONSET_WORKSPACE`; without a workspace neither client got a server.
+
+Known limits: the GitHub-hosted form of the install commands, interactive trust and approval
+prompts, Codex desktop and IDE, a real model and every other platform are unverified. Claude Code
+read the plugin in place from a local directory marketplace, so its cache copy was not run.

@@ -21,6 +21,7 @@ Python distribution.
 | Path | What it is |
 | --- | --- |
 | `metadata.json` | The one hand-edited source of the plugin's metadata, including the compatibility range `=={VERSION}` |
+| `../.claude-plugin/marketplace.json`, `../.agents/plugins/marketplace.json` | The repository marketplaces for Claude Code and Codex, **generated**, validated against `schemas/` |
 | `packages/visionset/` | The plugin root. Every client installs this directory, and nothing outside it |
 | `packages/visionset/.claude-plugin/plugin.json`, `.mcp.json` | Claude Code manifest and server declaration, **generated** |
 | `packages/visionset/.codex-plugin/plugin.json`, `codex.mcp.json` | Codex manifest and server declaration, **generated** |
@@ -33,6 +34,57 @@ Python distribution.
 | `schemas/` | Hand-written schemas for the files the generator emits, each citing its source |
 | `tools/` | `render_manifests.py` (generator), `validate_manifests.py` (schema and containment check), `validate_skills.py` (the skills' rules) |
 | `tests/` | Contract tests; they run on a bare interpreter and never import `visionset` |
+
+## Install
+
+The repository root carries one marketplace file for each client, **generated** from
+`metadata.json` and `VERSION` like the manifests. Both name `agent-plugins/packages/visionset/`.
+
+| Client | Marketplace file | Install |
+| --- | --- | --- |
+| Claude Code | `.claude-plugin/marketplace.json` | `claude plugin marketplace add Robomous/VisionSet`, then `claude plugin install visionset@visionset` |
+| Codex CLI | `.agents/plugins/marketplace.json` | `codex plugin marketplace add Robomous/VisionSet`, then `codex plugin add visionset@visionset` |
+
+A workspace is needed in both (`visionset init`). Claude Code finds the nearest one at or above
+the project. Codex does not, so set `VISIONSET_WORKSPACE` to its absolute path in the
+environment Codex runs in. Without one the server does not start, and nothing is created for you.
+The first start builds the plugin-owned runtime unless a compatible `visionset` is already
+installed (see "The plugin-owned runtime"); run `python3 -I <plugin root>/runtime/launch.py
+--prepare` first when a client's start timeout is short. Skills are `/visionset:<name>` in
+Claude Code and `$visionset:<name>` in Codex.
+
+**What was verified**, on Linux x86_64 with Python 3.14 and `visionset` 0.0.1b5, in isolated
+profiles (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `HOME` and the data directories in a temporary
+directory, `env -i`), installing from a clone of this branch added as a marketplace:
+
+| | Claude Code 2.1.333 | Codex CLI 0.172.0 |
+| --- | --- | --- |
+| `claude plugin validate` on the marketplace and the plugin | passed | n/a |
+| Marketplace added, plugin installed | yes | yes, copied into `$CODEX_HOME/plugins/cache` |
+| Six skills offered to the model | `visionset:annotate`, `explore`, `export`, `ingest`, `release`, `setup` | the same six |
+| A real `tools/call` of `list_projects` through the client, answering the temporary workspace's project | yes, from a project subdirectory | yes, with `VISIONSET_WORKSPACE` set |
+| The tools served | no `delete_project`, `delete_batch`, `delete_inference_connection` or `delete_preprocessing_recipe`; `delete_annotations` present | the same |
+| No workspace | server closes: `claude mcp list` reports `CONNECTION_CLOSED` | server not started; the launcher says to set `VISIONSET_WORKSPACE` |
+| Plugin-owned runtime built from PyPI, no `torch`, `transformers` or `mlflow` in it | yes, about 25 s | yes, about 10 s with a warm pip cache; a start killed mid-build was cleaned up and rebuilt |
+| A compatible `visionset` on `PATH` reused, no runtime created, that environment's package list unchanged | yes | yes |
+| An incompatible `visionset` 0.0.1b2 in the real user tool directory ignored and left byte-identical | yes, by running the launcher directly, not through the client | not run |
+
+The model was a local stub that answered with a scripted tool call, so no provider account was
+used: the client's own discovery, launcher start, MCP handshake and `tools/call` ran for real,
+while a model choosing the tool, and any provider-authenticated path, were not verified.
+
+**Not verified, so not claimed**
+
+- The `Robomous/VisionSet` GitHub form of both commands. The marketplace files only exist on
+  this branch; a local clone was added instead. Claude Code loaded a local directory
+  marketplace's plugin in place rather than from its cache, so the cached copy was not
+  exercised there; Codex ran from its cache copy.
+- Interactive Claude Code, its project-trust and plugin-approval prompts, and Codex's project
+  trust levels. Codex desktop and IDE extensions, and every platform other than Linux x86_64.
+- A real model, including when it chooses these tools or the skills.
+- Claude Code skips a server it has recorded as failing to connect; delete
+  `$CLAUDE_CONFIG_DIR/mcp-needs-auth-cache.json` or fix the cause (usually no workspace) and
+  restart.
 
 ## Working on it
 
