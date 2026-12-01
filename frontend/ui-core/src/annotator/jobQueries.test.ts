@@ -19,6 +19,7 @@ import {
   removeScanAnnotations,
   replaceScanAnnotation,
   scanDocumentFromWire,
+  toAnnotationUpdate,
   type CuboidScanAnnotation,
   type PolylineScanAnnotation,
   type ScanDocument,
@@ -176,6 +177,27 @@ describe("planSave", () => {
     });
     const plan = planSave(store.document, server);
     expect(plan.updated.map((one) => one.id)).toEqual(["a"]);
+  });
+
+  it("an edited model suggestion is an update that still says a model made it", () => {
+    const server = [{ ...loaded("a"), provenance: "model", model_ref: "sam@1", confidence: 0.91 }];
+    const store = storeOf(server);
+    const original = store.document.annotations.get("a")!;
+    store.execute({
+      label: "move",
+      apply: (d) => ({
+        ...d,
+        annotations: new Map([
+          ["a", { ...original, geometry: { type: "bbox", x: 12, y: 10, width: 20, height: 20 } as const }],
+        ]),
+      }),
+    });
+
+    const plan = planSave(store.document, server);
+    expect(plan.created).toEqual([]);
+    const sent = plan.updated.map(toAnnotationUpdate);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ id: "a", provenance: "model", model_ref: "sam@1", confidence: 0.91 });
   });
 
   it("plans all three at once, because a session is not one kind of edit", () => {
