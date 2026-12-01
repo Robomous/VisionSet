@@ -95,7 +95,7 @@ function Preview({
           spacing={0.5}
           value={String(Math.min(sample, samples - 1))}
           onValueChange={(next) => next !== "" && setSample(Number(next))}
-          aria-label="Image"
+          aria-label="Training image to preview"
           className="flex-wrap"
           data-testid="recipe-preview-samples"
         >
@@ -177,49 +177,13 @@ function lossVerb(loss: PreprocessingPreview["losses"][number]): string {
 }
 
 function Account({ picture, refused, stale }: { readonly picture: PreprocessingPreview; readonly refused: boolean; readonly stale: boolean }): JSX.Element {
-  const shown = picture.variant;
-  const affected = new Set(picture.losses.map((loss) => loss.annotation_id)).size;
-  const exactDraw = shown > 0 && !picture.showcase;
   return (
     <div className={cn("flex flex-col gap-2 text-xs transition-opacity duration-150 motion-reduce:transition-none", stale && "opacity-60")} data-testid="recipe-preview-account">
-      <p className="text-pretty text-muted-foreground" data-testid="recipe-preview-caption">
-        {shown === 0
-          ? "The original, as the export writes it."
-          : picture.showcase
-            ? "Illustrative: every step at its full strength. No export writes this image."
-            : `Variant ${shown} of this image, drawn exactly as the export draws it.`}
-      </p>
-      {picture.downsampled && picture.width !== null && picture.height !== null && picture.export_width !== null && picture.export_height !== null && (
-        <p className="text-pretty text-muted-foreground" data-testid="recipe-preview-downsampled">
-          Shown at {picture.width}×{picture.height}; the export writes {picture.export_width}×{picture.export_height}.
-        </p>
-      )}
-      {picture.draws.length > 0 && (
-        <DescriptionList title={picture.showcase ? "Full-strength settings" : "Sampled for this variant"} data-testid="recipe-preview-draws">
-          {picture.draws.map((draw, index) => (
-            <DescriptionRow key={`${draw.op}-${index}`} term={opWords(draw.op, undefined).label} data-testid={`recipe-preview-draw-${index}`}>
-              {Object.entries(draw.values)
-                .map(([name, value]) => `${humanise(name)} ${plainValue(value)}`)
-                .join(" · ") || "no parameters"}
-            </DescriptionRow>
-          ))}
-        </DescriptionList>
-      )}
-      {picture.losses.length > 0 && (
-        <div className="flex flex-col gap-1" data-testid="recipe-preview-losses">
-          <p className="font-medium">
-            {affected} {affected === 1 ? "label" : "labels"} affected on this image
-          </p>
-          <ul className="flex flex-col gap-0.5 text-muted-foreground">
-            {picture.losses.map((loss) => (
-              <li key={`${loss.annotation_id}-${loss.step}`} data-testid="recipe-preview-loss">
-                {loss.label_class}: {lossVerb(loss)} by {loss.step === "resize" ? "the resize" : opWords(loss.step, undefined).label}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {exactDraw && (
+      <Caption picture={picture} />
+      <Downsampled picture={picture} />
+      <Draws picture={picture} />
+      <Losses picture={picture} />
+      {picture.variant > 0 && !picture.showcase && (
         <p className="tabular-nums text-muted-foreground" data-testid="recipe-preview-key">
           recipe {short(picture.recipe_hash)} · image {short(picture.content_hash)} · variant {picture.variant}
         </p>
@@ -229,6 +193,64 @@ function Account({ picture, refused, stale }: { readonly picture: PreprocessingP
           The export for this model would refuse this recipe. The picture shows what the steps do, not what an export writes.
         </p>
       )}
+    </div>
+  );
+}
+
+function captionOf(picture: PreprocessingPreview): string {
+  if (picture.variant === 0) return "The original, as the export writes it.";
+  if (picture.showcase) return "Illustrative: every step at its full strength. No export writes this image.";
+  return `Variant ${picture.variant} of this image, drawn exactly as the export draws it.`;
+}
+
+function Caption({ picture }: { readonly picture: PreprocessingPreview }): JSX.Element {
+  return (
+    <p className="text-pretty text-muted-foreground" data-testid="recipe-preview-caption">
+      {captionOf(picture)}
+    </p>
+  );
+}
+
+function Downsampled({ picture }: { readonly picture: PreprocessingPreview }): JSX.Element | null {
+  const { width, height, export_width: exportWidth, export_height: exportHeight } = picture;
+  if (!picture.downsampled || width === null || height === null || exportWidth === null || exportHeight === null) return null;
+  return (
+    <p className="text-pretty text-muted-foreground" data-testid="recipe-preview-downsampled">
+      Shown at {width}×{height}; the export writes {exportWidth}×{exportHeight}.
+    </p>
+  );
+}
+
+function Draws({ picture }: { readonly picture: PreprocessingPreview }): JSX.Element | null {
+  if (picture.draws.length === 0) return null;
+  return (
+    <DescriptionList title={picture.showcase ? "Full-strength settings" : "Sampled for this variant"} data-testid="recipe-preview-draws">
+      {picture.draws.map((draw, index) => (
+        <DescriptionRow key={draw.op} term={opWords(draw.op, undefined).label} data-testid={`recipe-preview-draw-${index}`}>
+          {Object.entries(draw.values)
+            .map(([name, value]) => `${humanise(name)} ${plainValue(value)}`)
+            .join(" · ") || "no parameters"}
+        </DescriptionRow>
+      ))}
+    </DescriptionList>
+  );
+}
+
+function Losses({ picture }: { readonly picture: PreprocessingPreview }): JSX.Element | null {
+  if (picture.losses.length === 0) return null;
+  const affected = new Set(picture.losses.map((loss) => loss.annotation_id)).size;
+  return (
+    <div className="flex flex-col gap-1" data-testid="recipe-preview-losses">
+      <p className="font-medium">
+        {affected} {affected === 1 ? "label" : "labels"} affected on this image
+      </p>
+      <ul className="flex flex-col gap-0.5 text-muted-foreground">
+        {picture.losses.map((loss) => (
+          <li key={`${loss.annotation_id}-${loss.step}`} data-testid="recipe-preview-loss">
+            {loss.label_class}: {lossVerb(loss)} by {loss.step === "resize" ? "the resize" : opWords(loss.step, undefined).label}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
