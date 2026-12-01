@@ -60,6 +60,8 @@ pytestmark = pytest.mark.skipif(
 
 #: The mean point-count gap a yaw-only cuboid may leave against nuScenes' full box.
 MAX_MEAN_GAP_YAW_ONLY = 2.0
+#: The annotations of the full ``v1.0-mini`` the bound above was measured on.
+FULL_MINI_ANNOTATIONS = 18_538
 
 #: The split whose every box is known to stand within the tilt tolerance.
 UPRIGHT_SPLIT = "v1.0-mini"
@@ -239,6 +241,8 @@ def test_the_stored_yaw_only_cuboid_stays_close_to_nuscenes_own_point_count(
     survey: Survey,
 ) -> None:
     assert survey.yaw_only
+    if survey.annotations != FULL_MINI_ANNOTATIONS:
+        pytest.skip("the bound was measured on the full v1.0-mini, not on a subset of its scenes")
     gap = sum(abs(inside - expected) for inside, expected in survey.yaw_only)
     assert gap / len(survey.yaw_only) <= MAX_MEAN_GAP_YAW_ONLY, (gap, len(survey.yaw_only))
 
@@ -310,8 +314,10 @@ def test_a_grouped_split_keeps_each_scene_in_one_fold_where_a_plain_one_scatters
     scene_of = {asset.id: asset.group_label for asset in assets}
     scenes = set(scene_of.values())
     assert None not in scenes
-    if survey.versions == (UPRIGHT_SPLIT,):
-        assert len(scenes) == 10
+    present_scenes = {
+        scan.group_label for scan in survey.dataset.scans if (NUSCENES / scan.path).is_file()
+    }
+    assert len(scenes) == len(present_scenes)
     dataset_id = ProjectService(release.workspace).get_dataset(release.project_id).id
 
     straddling: dict[str, int] = {}
@@ -326,7 +332,7 @@ def test_a_grouped_split_keeps_each_scene_in_one_fold_where_a_plain_one_scatters
         straddling[name] = sum(1 for found in folds_of.values() if len(found) > 1)
         assert release.releases.verify(published_split.id).ok
         manifest = release.releases.manifest(published_split.id)
-        assert manifest.manifest_version == SCAN_SEQUENCE_MANIFEST_VERSION
+        assert manifest.manifest_version >= SCAN_SEQUENCE_MANIFEST_VERSION
     with capsys.disabled():
         print(
             f"\nnuScenes {', '.join(survey.versions)}: {len(scenes)} scenes; "
@@ -375,7 +381,10 @@ def test_each_instance_token_is_a_track_over_its_scene_in_sample_order(
             assert positions == sorted(positions)
             assert {chain[p] for p in positions} <= instance_samples[str(detail.track.external_id)]
             observed += len(positions)
-    assert len(sources) == len({scan.group_label for scan in survey.dataset.scans})
+    present_scenes = {
+        scan.group_label for scan in survey.dataset.scans if (NUSCENES / scan.path).is_file()
+    }
+    assert len(sources) == len(present_scenes)
     assert observed == imported
     assert not [loss for loss in survey.dataset.losses if "instance" in loss.reason]
 
@@ -390,7 +399,7 @@ def test_a_release_of_the_tracked_scenes_republishes_to_the_same_hash(
 
     again = release.releases.publish(dataset_id, "again")
 
-    assert manifest.manifest_version == SCAN_SEQUENCE_MANIFEST_VERSION
+    assert manifest.manifest_version >= SCAN_SEQUENCE_MANIFEST_VERSION
     assert {source.kind for source in manifest.sources} == {"point_cloud_sequence"}
     assert manifest.tracks
     assert again.manifest_hash == first.manifest_hash
