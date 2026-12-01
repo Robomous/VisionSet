@@ -25,7 +25,7 @@ from typing import Final
 
 from visionset.formats._layout import dimensions_of
 from visionset.formats._obb import decimal, obb_of
-from visionset.formats._targets import self_target
+from visionset.formats._targets import self_target, ultralytics_target
 from visionset.formats._yolo_writer import (
     DATA_FILENAME,
     LABELS_DIRNAME,
@@ -41,15 +41,30 @@ from visionset.kernel.domain import (
     ManifestAsset,
     Release,
     SplitAssignment,
+    Task,
     obb_corners,
 )
 from visionset.kernel.ports import ContentReader
 
-__all__ = ["DATA_FILENAME", "LABELS_DIRNAME", "YoloObbExporter", "YoloObbImporter"]
+__all__ = ["DATA_FILENAME", "LABELS_DIRNAME", "TARGETS", "YoloObbExporter", "YoloObbImporter"]
 
 #: Twelve decimals of a fraction keep a box drawn on a picture a hundred thousand
 #: pixels wide a rectangle to within the reader's tolerance.
 PRECISION: Final = 12
+
+_ROTATED: Final = frozenset({GeometryType.OBB})
+
+#: ``yolo-obb`` itself, and the Ultralytics models whose trainer has an obb task:
+#: that task is served here, never by the ``ultralytics`` dialect.
+TARGETS: Final = self_target("yolo-obb", _ROTATED) | frozenset(
+    ultralytics_target(name, label, frozenset({Task.OBB}), _ROTATED)
+    for name, label in (
+        ("yolov8-obb", "YOLOv8-OBB"),
+        ("yolo11-obb", "YOLO11-OBB"),
+        ("yolo12-obb", "YOLO12-OBB"),
+        ("yolo26-obb", "YOLO26-OBB"),
+    )
+)
 
 
 class YoloObbExporter:
@@ -61,13 +76,13 @@ class YoloObbExporter:
     #: confidence and provenance are dropped.
     lossy = True
 
-    supported_geometries = frozenset({GeometryType.OBB})
+    supported_geometries = _ROTATED
 
     degraded_geometries: frozenset[GeometryType] = frozenset()
 
     supported_modalities = frozenset({"image"})
 
-    targets = self_target("yolo-obb", frozenset({GeometryType.OBB}))
+    targets = TARGETS
 
     def export(
         self,

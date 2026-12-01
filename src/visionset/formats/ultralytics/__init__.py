@@ -52,6 +52,7 @@ from pathlib import Path
 from typing import Final
 
 from visionset.formats._layout import folds_of, write_image
+from visionset.formats._targets import ultralytics_target
 from visionset.formats._yolo_writer import (
     DATA_FILENAME,
     LABELS_DIRNAME,
@@ -71,11 +72,8 @@ from visionset.kernel.domain import (
     ExportTarget,
     GeometryType,
     Manifest,
-    PreprocessingHints,
     Release,
-    ResizeStrategy,
     SplitAssignment,
-    TargetFamily,
     Task,
 )
 from visionset.kernel.errors import ExportSourceUnreadable
@@ -94,83 +92,36 @@ __all__ = [
 #: format cannot keep, which ``validate_targets`` refuses.
 TASKS: Final = frozenset({Task.DETECT, Task.SEGMENT, Task.CLASSIFY, Task.POSE})
 
-_HINTS: Final = PreprocessingHints(
-    recommended_size=(640, 640),
-    recommended_strategy=ResizeStrategy.LETTERBOX,
-    trainer_resizes=True,
-    augmentation_common=True,
-)
-
 _LOCATED: Final = frozenset({GeometryType.BBOX, GeometryType.POLYGON})
 _EVERYTHING: Final = _LOCATED | {GeometryType.CLASSIFICATION_TAG}
 _WITH_POSE: Final = _EVERYTHING | {GeometryType.KEYPOINTS}
 
 
-def _target(
-    name: str, label: str, tasks: frozenset[Task], geometries: frozenset[GeometryType]
-) -> ExportTarget:
-    return ExportTarget(
-        name=name,
-        label=label,
-        family=TargetFamily.ULTRALYTICS_YOLO,
-        tasks=tasks,
-        supported_geometries=geometries,
-        hints=_HINTS,
-    )
-
-
-#: The models this dialect writes for, with the task each accepts.
+#: The models this dialect writes for, with the tasks an export for each serves.
 #:
-#: ``tasks`` is the trainer's whole vocabulary — obb, semantic and depth
-#: included — while ``supported_geometries`` carries only what VisionSet can
-#: produce today; a task with no geometry behind it is absence, not a drop.
-#: Keypoints ride exactly on the targets whose trainer has a pose task.
+#: ``tasks`` is the trainer's vocabulary cut to what this dialect writes: a
+#: trainer's obb task is served by the ``yolo-obb`` dialect's targets, and its
+#: semantic and depth tasks by no target, so none is listed here. Keypoints ride
+#: exactly on the targets whose trainer has a pose task.
 TARGETS: Final[frozenset[ExportTarget]] = frozenset(
     {
-        _target(
-            "yolo26",
-            "YOLO26",
-            frozenset(
-                {
-                    Task.DETECT,
-                    Task.SEGMENT,
-                    Task.SEMANTIC,
-                    Task.DEPTH,
-                    Task.CLASSIFY,
-                    Task.POSE,
-                    Task.OBB,
-                }
-            ),
-            _WITH_POSE,
+        ultralytics_target("yolo26", "YOLO26", TASKS, _WITH_POSE),
+        ultralytics_target("yolo12", "YOLO12", TASKS, _WITH_POSE),
+        ultralytics_target("yolo11", "YOLO11", TASKS, _WITH_POSE),
+        ultralytics_target(
+            "yolov10", "YOLOv10", frozenset({Task.DETECT}), frozenset({GeometryType.BBOX})
         ),
-        _target(
-            "yolo12",
-            "YOLO12",
-            frozenset({Task.DETECT, Task.SEGMENT, Task.CLASSIFY, Task.POSE, Task.OBB}),
-            _WITH_POSE,
+        ultralytics_target("yolov9", "YOLOv9", frozenset({Task.DETECT, Task.SEGMENT}), _LOCATED),
+        ultralytics_target("yolov8", "YOLOv8", TASKS, _WITH_POSE),
+        ultralytics_target(
+            "yolov6", "YOLOv6", frozenset({Task.DETECT}), frozenset({GeometryType.BBOX})
         ),
-        _target(
-            "yolo11",
-            "YOLO11",
-            frozenset({Task.DETECT, Task.SEGMENT, Task.CLASSIFY, Task.POSE, Task.OBB}),
-            _WITH_POSE,
+        ultralytics_target(
+            "yolov5", "YOLOv5", frozenset({Task.DETECT, Task.SEGMENT, Task.CLASSIFY}), _EVERYTHING
         ),
-        _target("yolov10", "YOLOv10", frozenset({Task.DETECT}), frozenset({GeometryType.BBOX})),
-        _target("yolov9", "YOLOv9", frozenset({Task.DETECT, Task.SEGMENT}), _LOCATED),
-        _target(
-            "yolov8",
-            "YOLOv8",
-            frozenset({Task.DETECT, Task.SEGMENT, Task.CLASSIFY, Task.POSE, Task.OBB}),
-            _WITH_POSE,
+        ultralytics_target(
+            "yolov3", "YOLOv3", frozenset({Task.DETECT}), frozenset({GeometryType.BBOX})
         ),
-        _target("yolov6", "YOLOv6", frozenset({Task.DETECT}), frozenset({GeometryType.BBOX})),
-        _target(
-            "yolov5",
-            "YOLOv5",
-            frozenset({Task.DETECT, Task.SEGMENT, Task.CLASSIFY}),
-            _EVERYTHING,
-        ),
-        _target("yolov3", "YOLOv3", frozenset({Task.DETECT}), frozenset({GeometryType.BBOX})),
     }
 )
 

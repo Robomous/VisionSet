@@ -787,26 +787,34 @@ The catalog this build ships, generated from the declarations by
 | `tusimple` | tusimple | `other` | `tusimple` | — | polyline | — | — |
 | `voc` | voc | `other` | `voc` | — | bbox | — | — |
 | `yolo-obb` | yolo-obb | `other` | `yolo-obb` | — | obb | — | — |
-| `yolo11` | YOLO11 | `ultralytics-yolo` | `ultralytics` | classify, detect, obb, pose, segment | bbox, classification_tag, keypoints, polygon | 640×640 | letterbox |
-| `yolo12` | YOLO12 | `ultralytics-yolo` | `ultralytics` | classify, detect, obb, pose, segment | bbox, classification_tag, keypoints, polygon | 640×640 | letterbox |
-| `yolo26` | YOLO26 | `ultralytics-yolo` | `ultralytics` | classify, depth, detect, obb, pose, segment, semantic | bbox, classification_tag, keypoints, polygon | 640×640 | letterbox |
+| `yolo11` | YOLO11 | `ultralytics-yolo` | `ultralytics` | classify, detect, pose, segment | bbox, classification_tag, keypoints, polygon | 640×640 | letterbox |
+| `yolo11-obb` | YOLO11-OBB | `ultralytics-yolo` | `yolo-obb` | obb | obb | 640×640 | letterbox |
+| `yolo12` | YOLO12 | `ultralytics-yolo` | `ultralytics` | classify, detect, pose, segment | bbox, classification_tag, keypoints, polygon | 640×640 | letterbox |
+| `yolo12-obb` | YOLO12-OBB | `ultralytics-yolo` | `yolo-obb` | obb | obb | 640×640 | letterbox |
+| `yolo26` | YOLO26 | `ultralytics-yolo` | `ultralytics` | classify, detect, pose, segment | bbox, classification_tag, keypoints, polygon | 640×640 | letterbox |
+| `yolo26-obb` | YOLO26-OBB | `ultralytics-yolo` | `yolo-obb` | obb | obb | 640×640 | letterbox |
 | `yolov10` | YOLOv10 | `ultralytics-yolo` | `ultralytics` | detect | bbox | 640×640 | letterbox |
 | `yolov3` | YOLOv3 | `ultralytics-yolo` | `ultralytics` | detect | bbox | 640×640 | letterbox |
 | `yolov4` | YOLOv4 | `community-yolo` | `darknet` | detect | bbox | 416×416 | stretch |
 | `yolov5` | YOLOv5 | `ultralytics-yolo` | `ultralytics` | classify, detect, segment | bbox, classification_tag, polygon | 640×640 | letterbox |
 | `yolov6` | YOLOv6 | `ultralytics-yolo` | `ultralytics` | detect | bbox | 640×640 | letterbox |
 | `yolov7` | YOLOv7 | `community-yolo` | `yolov5-yaml` | detect | bbox | 640×640 | letterbox |
-| `yolov8` | YOLOv8 | `ultralytics-yolo` | `ultralytics` | classify, detect, obb, pose, segment | bbox, classification_tag, keypoints, polygon | 640×640 | letterbox |
+| `yolov8` | YOLOv8 | `ultralytics-yolo` | `ultralytics` | classify, detect, pose, segment | bbox, classification_tag, keypoints, polygon | 640×640 | letterbox |
+| `yolov8-obb` | YOLOv8-OBB | `ultralytics-yolo` | `yolo-obb` | obb | obb | 640×640 | letterbox |
 | `yolov9` | YOLOv9 | `ultralytics-yolo` | `ultralytics` | detect, segment | bbox, polygon | 640×640 | letterbox |
 <!-- export-targets:end -->
 
-`tasks` is the trainer's whole vocabulary, pose and depth included; `geometries` is what an export
-addressed to the target carries, which is never wider than the format writes and narrower where
-the trainer has no task for a shape. A trainer task with no geometry behind it on that target is
-absence rather than a drop, and is never a row of the compatibility report: `semantic` and `depth`
-have no geometry on any target, and `obb` is a task of the Ultralytics targets that list no `obb`
-geometry, because VisionSet writes rotated boxes through [`yolo-obb`](#the-rotated-box-formats) and
-`dota`. `mask` has no trainer task but is exportable: `segmentation-png` writes it, so semantic masks leave through that format. Keypoints, and so `pose`, are written by the targets that list `keypoints`.
+`tasks` is the trainer's vocabulary cut to what an export for the target serves: every task it
+lists is fed by a geometry it carries, and a test holds that for every installed target. So a
+trainer's task no format writes for is not listed: `semantic` and `depth` appear on no target, and
+the `obb` task of the YOLOv8, 11, 12 and 26 trainers is served by their own targets, `yolov8-obb`,
+`yolo11-obb`, `yolo12-obb` and `yolo26-obb`, which [`yolo-obb`](#the-rotated-box-formats) writes,
+rather than by `yolov8`, `yolo11`, `yolo12` and `yolo26`, which the `ultralytics` dialect writes
+without an angle. `geometries` is what an export addressed to the target carries, which is never
+wider than the format writes and narrower where the trainer has no task for a shape. `mask` has no
+trainer task but is exportable: `segmentation-png` writes it as class-index PNGs, the route
+semantic masks leave by; no YOLO semantic target is declared. Keypoints, and so `pose`, are written
+by the targets that list `keypoints`.
 
 **A target narrows its format.** `check_export`, `require_export_consent` and `export` each take
 an optional `target`, and a geometry the format writes whole but the target's trainer has no task
@@ -1008,8 +1016,10 @@ write its enclosing axis-aligned box and report it degraded. Here the rotated bo
 `supported_geometries` is `{obb}` and `degraded_geometries` is empty - and every other geometry is
 **dropped and reported dropped**. Nothing is converted on the way out: a four-point polygon that
 happens to be a rectangle is a polygon, and is dropped like any other. Both declare `lossy = True`
-and one target each, named after the format, in family `other`; neither changes the `ultralytics`
-targets.
+and a target named after the format, in family `other`. `yolo-obb` also declares the Ultralytics
+OBB trainers, `yolov8-obb`, `yolo11-obb`, `yolo12-obb` and `yolo26-obb`, each with the `obb` task
+and the `ultralytics` targets' 640x640 letterbox hints; the `ultralytics` targets keep their names
+and list no `obb` task.
 
 A box is written as the four corners `obb_corners` gives, in order round the rectangle, and read
 back through `obb_from_corners`, which takes any start corner in either direction and returns the

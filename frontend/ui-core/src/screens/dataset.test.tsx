@@ -59,7 +59,7 @@ const TARGETS = [
     label: "YOLO11",
     family: "ultralytics-yolo",
     format: "ultralytics",
-    tasks: ["detect", "segment", "classify", "pose", "obb"],
+    tasks: ["detect", "segment", "classify", "pose"],
     geometries: ["bbox", "polygon", "classification_tag"],
     hints: HINTS,
   },
@@ -881,7 +881,7 @@ describe("export, and the third gate word", () => {
     // reader (the tasks a model accepts, or, for a format with no task vocabulary,
     // the geometries it carries) and shown in a card beside the highlighted one.
     expect(screen.getByRole("option", { name: /YOLO11/ }).textContent).toContain(
-      "detect · segment · classify · pose · obb",
+      "detect · segment · classify · pose",
     );
     expect(screen.getByRole("option", { name: /dummy/ }).textContent).toContain("box · polygon");
     expect(screen.queryByTestId("target-card-yolo11")).toBeNull();
@@ -898,7 +898,7 @@ describe("export, and the third gate word", () => {
     await userEvent.hover(await screen.findByRole("option", { name: /YOLO11/ }));
 
     const card = await screen.findByTestId("target-card-yolo11", undefined, { timeout: 3000 });
-    expect(card.textContent).toContain("detect · segment · classify · pose · obb");
+    expect(card.textContent).toContain("detect · segment · classify · pose");
     expect(card.textContent).toContain("Writes ultralytics.");
   });
 

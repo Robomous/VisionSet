@@ -45,7 +45,8 @@ evidence ids and no `target` report.
   are judged as masks. The resolver can judge an export's masks as panoptic segments
   (`judged_as`), refusing every step before anything is written, but no format declares that yet,
   and no test combines a recipe with `coco-panoptic`.
-- **Depth is not implemented.** The `depth` task appears in a target's vocabulary only.
+- **Depth is not implemented.** The `depth` task is a word of the target vocabulary that no
+  shipped target lists.
 - **`coarse_dropout` judges boxes, rotated boxes and keypoints only.** A polygon, a mask, a lane, a
   tag or a 3D label is refused rather than kept over a hole, and a kept box carries no mark of which
   part is hidden. No colour-defined class is detected: the colour ops are declared `recolors` and

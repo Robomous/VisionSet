@@ -106,10 +106,11 @@ class ExportTarget(BaseModel):
 
     Declared on the ``Exporter`` port; names are unique across every installed
     plugin, which is what lets a caller name a target and nothing else.
-    ``tasks`` is what the trainer accepts — empty for family ``other``, where
-    there is no trainer to accept anything. ``supported_geometries`` is what an
-    export addressed to this target carries, never wider than what the
-    declaring exporter can write.
+    ``tasks`` is what the trainer accepts, cut to what an export for it
+    serves: a task no carried geometry feeds is not listed. It is empty for
+    family ``other``, where there is no trainer to accept anything.
+    ``supported_geometries`` is what an export addressed to this target
+    carries, never wider than what the declaring exporter can write.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")

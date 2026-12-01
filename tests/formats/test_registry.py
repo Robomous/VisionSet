@@ -17,6 +17,7 @@ import pytest
 from visionset.formats._targets import self_target
 from visionset.formats.registry import exporter, exporters, importer, pick, pick_importer
 from visionset.kernel.domain import (
+    GEOMETRY_TASKS,
     Annotation,
     ExportTarget,
     GeometryType,
@@ -78,34 +79,31 @@ def test_a_discovered_exporter_declares_its_targets() -> None:
     assert target.tasks == frozenset()
 
 
-#: Every YOLO trainer this build addresses, with the tasks each accepts. The
-#: catalog table in `docs/content/releases.md` is generated from the same
-#: declarations, so a dropped or narrowed target would only ever show up
+#: Every YOLO trainer this build addresses, with the tasks an export for each
+#: serves. The catalog table in `docs/content/releases.md` is generated from the
+#: same declarations, so a dropped or narrowed target would only ever show up
 #: there as a diff nobody reads; this is the assertion that fails instead.
+_DETECT_TO_POSE = {Task.DETECT, Task.SEGMENT, Task.CLASSIFY, Task.POSE}
 YOLO_TARGETS = {
-    "yolo26": {
-        Task.DETECT,
-        Task.SEGMENT,
-        Task.SEMANTIC,
-        Task.DEPTH,
-        Task.CLASSIFY,
-        Task.POSE,
-        Task.OBB,
-    },
-    "yolo12": {Task.DETECT, Task.SEGMENT, Task.CLASSIFY, Task.POSE, Task.OBB},
-    "yolo11": {Task.DETECT, Task.SEGMENT, Task.CLASSIFY, Task.POSE, Task.OBB},
+    "yolo26": _DETECT_TO_POSE,
+    "yolo12": _DETECT_TO_POSE,
+    "yolo11": _DETECT_TO_POSE,
     "yolov10": {Task.DETECT},
     "yolov9": {Task.DETECT, Task.SEGMENT},
-    "yolov8": {Task.DETECT, Task.SEGMENT, Task.CLASSIFY, Task.POSE, Task.OBB},
+    "yolov8": _DETECT_TO_POSE,
     "yolov7": {Task.DETECT},
     "yolov6": {Task.DETECT},
     "yolov5": {Task.DETECT, Task.SEGMENT, Task.CLASSIFY},
     "yolov4": {Task.DETECT},
     "yolov3": {Task.DETECT},
+    "yolo26-obb": {Task.OBB},
+    "yolo12-obb": {Task.OBB},
+    "yolo11-obb": {Task.OBB},
+    "yolov8-obb": {Task.OBB},
 }
 
 
-def test_the_yolo_targets_are_exactly_these_ten_with_these_tasks() -> None:
+def test_the_yolo_targets_are_exactly_these_with_these_tasks() -> None:
     declared = {
         target.name: set(target.tasks)
         for plugin in exporters().values()
@@ -114,6 +112,14 @@ def test_the_yolo_targets_are_exactly_these_ten_with_these_tasks() -> None:
     }
 
     assert declared == YOLO_TARGETS
+
+
+def test_every_task_a_target_lists_is_fed_by_a_geometry_it_carries() -> None:
+    """A task no carried geometry feeds, such as ``obb`` without rotated boxes, is never listed."""
+    for plugin in exporters().values():
+        for target in plugin.targets:
+            fed = {task for one in target.supported_geometries for task in GEOMETRY_TASKS[one]}
+            assert target.tasks <= fed, (target.name, target.tasks - fed)
 
 
 def test_a_yolo_target_carries_a_geometry_for_each_task_the_dialect_lays_out() -> None:
@@ -128,6 +134,16 @@ def test_a_yolo_target_carries_a_geometry_for_each_task_the_dialect_lays_out() -
             for task, geometry in behind.items():
                 if task in target.tasks:
                     assert geometry in target.supported_geometries, (target.name, task)
+
+
+def test_the_obb_targets_are_written_by_the_yolo_obb_dialect() -> None:
+    assert {target.name for target in exporters()["yolo-obb"].targets} == {
+        "yolo-obb",
+        "yolov8-obb",
+        "yolo11-obb",
+        "yolo12-obb",
+        "yolo26-obb",
+    }
 
 
 def test_every_installed_exporter_stays_discovered() -> None:

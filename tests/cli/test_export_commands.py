@@ -772,7 +772,7 @@ def test_target_list_json_is_the_catalog_the_other_surfaces_publish() -> None:
         "label": "YOLO11",
         "family": "ultralytics-yolo",
         "format": "ultralytics",
-        "tasks": ["classify", "detect", "obb", "pose", "segment"],
+        "tasks": ["classify", "detect", "pose", "segment"],
         "geometries": ["bbox", "classification_tag", "keypoints", "polygon"],
         "hints": {
             "recommended_size": [640, 640],

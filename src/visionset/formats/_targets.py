@@ -1,5 +1,5 @@
-# usage: from visionset.formats._targets import self_target
-"""The one-target declaration every non-YOLO exporter shares.
+# usage: from visionset.formats._targets import self_target, ultralytics_target
+"""The one-target declaration every non-YOLO exporter shares, and the Ultralytics one.
 
 An exporter that is not a trainer's format still declares exactly one target,
 named after itself, family ``other``, with no trainer tasks — so a surface
@@ -14,12 +14,38 @@ of the ``Exporter`` contract.
 
 from __future__ import annotations
 
+from typing import Final
+
 from visionset.kernel.domain import (
     ExportTarget,
     GeometryType,
     PreprocessingHints,
+    ResizeStrategy,
     TargetFamily,
+    Task,
 )
+
+#: What an Ultralytics trainer expects, whichever dialect writes for it.
+ULTRALYTICS_HINTS: Final = PreprocessingHints(
+    recommended_size=(640, 640),
+    recommended_strategy=ResizeStrategy.LETTERBOX,
+    trainer_resizes=True,
+    augmentation_common=True,
+)
+
+
+def ultralytics_target(
+    name: str, label: str, tasks: frozenset[Task], geometries: frozenset[GeometryType]
+) -> ExportTarget:
+    """One Ultralytics YOLO model, with the tasks its export is written for."""
+    return ExportTarget(
+        name=name,
+        label=label,
+        family=TargetFamily.ULTRALYTICS_YOLO,
+        tasks=tasks,
+        supported_geometries=geometries,
+        hints=ULTRALYTICS_HINTS,
+    )
 
 
 def self_target(format_name: str, geometries: frozenset[GeometryType]) -> frozenset[ExportTarget]:

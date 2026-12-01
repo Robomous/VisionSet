@@ -481,7 +481,7 @@ def test_the_installed_exporters_declare_what_they_can_carry() -> None:
                 "geometries": ["obb"],
                 "degraded_geometries": [],
                 "modalities": ["image"],
-                "targets": ["yolo-obb"],
+                "targets": ["yolo-obb", "yolo11-obb", "yolo12-obb", "yolo26-obb", "yolov8-obb"],
             },
             {
                 # Detection only, so a polygon is reduced to its box.
@@ -642,7 +642,7 @@ def test_the_catalog_is_the_one_the_other_surfaces_publish() -> None:
         "label": "YOLO11",
         "family": "ultralytics-yolo",
         "format": "ultralytics",
-        "tasks": ["classify", "detect", "obb", "pose", "segment"],
+        "tasks": ["classify", "detect", "pose", "segment"],
         "geometries": ["bbox", "classification_tag", "keypoints", "polygon"],
         "hints": {
             "recommended_size": [640, 640],
