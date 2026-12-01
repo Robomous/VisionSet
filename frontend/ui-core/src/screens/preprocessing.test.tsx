@@ -1423,6 +1423,7 @@ describe("what the recipe makes for the release it was opened from", () => {
           { annotation_id: ASSET_A, label_class: "car", step: "rotate", dropped: true },
           { annotation_id: ASSET_C, label_class: "dog", step: "resize", dropped: false },
           { annotation_id: ASSET_D, label_class: "cat", step: "coarse_dropout", dropped: false },
+          { annotation_id: ASSET_C, label_class: "dog", step: "rotate", dropped: true },
         ],
       });
       const losses = await within(dialog).findByTestId("recipe-preview-losses");
@@ -1431,7 +1432,24 @@ describe("what the recipe makes for the release it was opened from", () => {
         "car: cut away by Tilt",
         "dog: cut down by the resize",
         "cat: hidden by Cutout",
+        "dog: cut away by Tilt",
       ]);
+    });
+
+    it("keeps the image selector after a refusal, so another image can be chosen", async () => {
+      handlers.push((request) => {
+        if (request.method !== "POST" || !pathOf(request).endsWith("/preprocessing-preview")) return undefined;
+        const asked = JSON.parse(bodies.get(request) ?? "{}") as { asset_id: string };
+        return asked.asset_id === ASSET_B
+          ? { status: 409, body: { code: "EXPORT_SOURCE_UNREADABLE", message: "asset bytes are gone" } }
+          : { status: 200, body: PICTURE };
+      });
+      const dialog = await openFromSplitRelease();
+      await within(dialog).findByTestId("recipe-preview-error", {}, { timeout: 2000 });
+      const samples = within(dialog).getByTestId("recipe-preview-samples");
+      await userEvent.click(within(samples).getByRole("radio", { name: "Image 2" }));
+      await waitFor(() => expect(previews().at(-1)).toMatchObject({ asset_id: ASSET_A }));
+      await within(dialog).findByTestId("recipe-preview-image", {}, { timeout: 2000 });
     });
 
     it("says the shown size is not the export's when the preview was shrunk", async () => {

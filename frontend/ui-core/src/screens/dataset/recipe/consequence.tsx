@@ -84,10 +84,11 @@ function Preview({
   const spec = JSON.parse(specKey) as RecipeFlow["spec"];
   const preview = usePreprocessingPreview(projectId, assetId, shown, spec, specKey, showcase);
   const picture = assetId !== undefined && !preview.isError ? preview.data : undefined;
+  const stale = preview.isPlaceholderData || specKey !== JSON.stringify(flow.spec);
   return (
     <section aria-label="Preview" className="flex flex-col gap-2" data-testid="recipe-preview">
       <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">Preview</h3>
-      {picture !== undefined && samples > 1 && (
+      {samples > 1 && (
         <ToggleGroup
           type="single"
           size="sm"
@@ -105,7 +106,7 @@ function Preview({
           ))}
         </ToggleGroup>
       )}
-      {picture !== undefined && variants > 0 && (
+      {variants > 0 && (
         <ToggleGroup
           type="single"
           size="sm"
@@ -126,9 +127,9 @@ function Preview({
       {picture === undefined ? (
         <Drawn flow={flow} peek={peek} />
       ) : (
-        <Picture picture={picture} label={shown === 0 ? "the original" : `variant ${shown}`} stale={preview.isPlaceholderData || specKey !== JSON.stringify(flow.spec)} />
+        <Picture picture={picture} label={shown === 0 ? "the original" : `variant ${shown}`} stale={stale} />
       )}
-      {picture !== undefined && shown > 0 && (
+      {shown > 0 && (
         <ToggleGroup
           type="single"
           size="sm"
@@ -146,7 +147,7 @@ function Preview({
           </ToggleGroupItem>
         </ToggleGroup>
       )}
-      {picture !== undefined && <Account picture={picture} shown={shown} refused={refused} />}
+      {picture !== undefined && <Account picture={picture} refused={refused} stale={stale} />}
       {preview.isError && (
         <p className="text-pretty text-muted-foreground" data-testid="recipe-preview-error">
           {refusalProse(preview.error)}
@@ -175,10 +176,12 @@ function lossVerb(loss: PreprocessingPreview["losses"][number]): string {
   return loss.dropped ? LOSS_VERBS.cut : LOSS_VERBS.clipped;
 }
 
-function Account({ picture, shown, refused }: { readonly picture: PreprocessingPreview; readonly shown: number; readonly refused: boolean }): JSX.Element {
+function Account({ picture, refused, stale }: { readonly picture: PreprocessingPreview; readonly refused: boolean; readonly stale: boolean }): JSX.Element {
+  const shown = picture.variant;
+  const affected = new Set(picture.losses.map((loss) => loss.annotation_id)).size;
   const exactDraw = shown > 0 && !picture.showcase;
   return (
-    <div className="flex flex-col gap-2 text-xs" data-testid="recipe-preview-account">
+    <div className={cn("flex flex-col gap-2 text-xs transition-opacity duration-150 motion-reduce:transition-none", stale && "opacity-60")} data-testid="recipe-preview-account">
       <p className="text-pretty text-muted-foreground" data-testid="recipe-preview-caption">
         {shown === 0
           ? "The original, as the export writes it."
@@ -205,7 +208,7 @@ function Account({ picture, shown, refused }: { readonly picture: PreprocessingP
       {picture.losses.length > 0 && (
         <div className="flex flex-col gap-1" data-testid="recipe-preview-losses">
           <p className="font-medium">
-            {picture.losses.length} {picture.losses.length === 1 ? "label" : "labels"} affected on this image
+            {affected} {affected === 1 ? "label" : "labels"} affected on this image
           </p>
           <ul className="flex flex-col gap-0.5 text-muted-foreground">
             {picture.losses.map((loss) => (
