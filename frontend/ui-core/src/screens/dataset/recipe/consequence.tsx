@@ -390,10 +390,10 @@ function Distribution({ report }: { readonly report: BalanceReport }): JSX.Eleme
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead>Class</TableHead>
-            <TableHead className="text-end">Before</TableHead>
-            <TableHead className="text-end">After</TableHead>
-            <TableHead className="text-end">Target</TableHead>
+            <TableHead className="px-1.5 first:pl-2">Class</TableHead>
+            <TableHead className="px-1.5 text-end">Before</TableHead>
+            <TableHead className="px-1.5 text-end">After</TableHead>
+            <TableHead className="px-1.5 text-end last:pr-2">Target</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -401,7 +401,7 @@ function Distribution({ report }: { readonly report: BalanceReport }): JSX.Eleme
             const note = classNote(one);
             return (
               <TableRow key={one.label_class} data-testid={`recipe-balance-class-${one.label_class}`}>
-                <TableCell className="max-w-24 truncate" title={one.label_class}>
+                <TableCell className="w-full max-w-0 truncate px-1.5 first:pl-2" title={one.label_class}>
                   {one.label_class}
                   {note !== undefined && (
                     <span className="block text-pretty whitespace-normal text-muted-foreground" data-testid={`recipe-balance-note-${one.label_class}`}>
@@ -409,9 +409,9 @@ function Distribution({ report }: { readonly report: BalanceReport }): JSX.Eleme
                     </span>
                   )}
                 </TableCell>
-                <TableCell className="text-end tabular-nums">{formatCount(one.before)}</TableCell>
-                <TableCell className="text-end tabular-nums">{formatCount(one.after)}</TableCell>
-                <TableCell className="text-end tabular-nums">{one.target === null ? "–" : formatCount(one.target)}</TableCell>
+                <TableCell className="px-1.5 text-end tabular-nums">{formatCount(one.before)}</TableCell>
+                <TableCell className="px-1.5 text-end tabular-nums">{formatCount(one.after)}</TableCell>
+                <TableCell className="px-1.5 text-end tabular-nums last:pr-2">{one.target === null ? "–" : formatCount(one.target)}</TableCell>
               </TableRow>
             );
           })}
