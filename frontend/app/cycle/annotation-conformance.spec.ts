@@ -1023,7 +1023,7 @@ test("a frame reviewed as empty is released as a negative, and a skipped one is 
   });
 
   await test.step("the YOLO11 export writes the empty frame as an empty label file and leaves the skipped one out", async () => {
-    const archive = await exportInUi(page, TAG, /^YOLO11/i);
+    const archive = await exportInUi(page, TAG, /^YOLO11(?![\w-])/i);
     const labels = [...zipEntries(archive).keys()].filter((name) => /^labels\/.+\.txt$/.test(name));
     expect(labels).toHaveLength(2);
     const hashOf = async (asset: string): Promise<string> => contentHash(request, project, asset);
@@ -1706,7 +1706,7 @@ test("a tag-only schema: tags are assigned in the browser, reload, release and e
     await expect(page.getByTestId("tag-chip-indoor")).toHaveAttribute("aria-pressed", "true");
   });
 
-  await test.step("released, COCO drops every tag and says so, and CVAT writes all three", async () => {
+  await test.step("released, COCO is refused because it would write none of the tags, and CVAT writes all three", async () => {
     await completeInUi(page, BATCH);
     await publishInUi(page, TAG);
     v1 = await releaseOf(request, project, TAG);
@@ -1714,14 +1714,18 @@ test("a tag-only schema: tags are assigned in the browser, reload, release and e
     expect(v1.annotation_count).toBe(3);
     manifestBefore = await (await request.get(`/releases/${v1.id}/manifest`, { headers: headers() })).text();
 
-    const coco = await exportInUi(page, TAG, /^coco(?![\w-])/i, "would be dropped");
-    const report = await expectReportAsDeclared(request, coco, "coco");
-    expect(report.excluded_annotations).toBe(3);
-    expect(report.classes.map((row) => row.geometry)).toEqual(["classification_tag", "classification_tag"]);
-    const written = JSON.parse(zipEntry(coco, "annotations/instances_train.json").toString("utf8")) as {
-      annotations: unknown[];
-    };
-    expect(written.annotations).toHaveLength(0);
+    await page.getByTestId(`version-${TAG}`).click();
+    await page.getByTestId("export-target").click();
+    await page.getByRole("option", { name: /^coco(?![\w-])/i }).click();
+    let downloaded = false;
+    const onDownload = (): void => { downloaded = true; };
+    page.on("download", onDownload);
+    await page.getByTestId("export-submit").click();
+    await expect(page.getByTestId("export-error")).toContainText("would write none of the 3 label(s)");
+    await expect(page.getByTestId("export-error")).toContainText("classification_tag");
+    await expect(page.getByTestId("lossy-consent")).toHaveCount(0);
+    page.off("download", onDownload);
+    expect(downloaded).toBe(false);
 
     const cvat = await exportInUi(page, TAG, /^cvat-images/i);
     await expectReportAsDeclared(request, cvat, "cvat-images");
