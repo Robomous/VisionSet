@@ -169,12 +169,15 @@ what the format declares it can write, so the numbers are exact. Each class has 
   `degraded_assets`. `reason` says which.
 
 `compatible` is the release verdict: true means the format loses nothing from this
-release. `consent_required` is what `allow_lossy` gates: true when `compatible` is false
-or the format declares itself lossy, and `export_release` then refuses until you pass
-it. The same report comes back with that refusal and is written to the export directory
-as `visionset-export-report.json`, so checking first is a convenience. When the export
-would write none of the release's labels, `refusal` carries the sentence `export_release`
-refuses with whatever `allow_lossy` says, and `consent_required` is false.
+release. `consent_required` is what `allow_lossy` gates: true when `compatible` is false,
+when `uncarried` lists something the labels hold that a lossy format does not write
+(attributes, confidence, provenance, tracks, ...), or when a lossy format does not say
+what it loses; `export_release` then refuses until you pass it. The same report comes
+back with that refusal and is written to the export directory as
+`visionset-export-report.json`, so checking first is a convenience. When the export
+would write none of the release's labels, or `recipe` has a step the target's task cannot
+serve, `refusal` carries the sentence `export_release` refuses with whatever `allow_lossy`
+says, and `consent_required` is false.
 
 A class with zero annotations never makes a release incompatible, whatever its
 status; those rows are still listed with their zeros.
@@ -203,10 +206,10 @@ written. A missing or altered one refuses the export with `EXPORT_SOURCE_UNREADA
 
 A format that cannot express everything the release holds refuses until you pass
 `allow_lossy=true`. That is a different gate from `confirm`: nothing is destroyed, and
-what you consent to is an incomplete copy. Two things trigger it: a format that
-declares itself lossy, and a format whose declared capabilities cannot carry a class
-the release uses. Call `check_export` for the numbers, or read the report off the
-refusal.
+what you consent to is an incomplete copy. It is asked only for a loss this release
+would suffer: a class or asset the format cannot carry, or something its labels hold that
+a lossy format does not write. A recipe the export refuses is refused before consent.
+Call `check_export` for the numbers, or read the report off the refusal.
 
 ## Report file
 
@@ -226,7 +229,8 @@ disk carries the same. An augmenting recipe refuses a release published without 
 split, a step refuses a geometry it cannot move, and `AUGMENTATION_INCOMPATIBLE` names
 every step the export's target or the registry cannot vouch for, such as a flip over
 keypoints a target trains for pose. `check_export` with the same
-`recipe` refuses what the export would, and its report is otherwise unchanged by it.
+`recipe` refuses what the export would (the last as `refusal` on its report), and its
+report is otherwise unchanged by it.
 `list_augmentation_operations` lists every `op` and `version` an `augment` step can
 name, the parameters it takes and the geometries and tasks it serves.
 `list_recipe_presets` lists ready-made specs for common tasks to start from. A spec's
@@ -249,9 +253,8 @@ and `estimated_bytes`, an estimate and not a count:
 the source blobs' sizes summed over the files written, null when one is missing.
 An export over the budget (`VISIONSET_EXPORT_MAX_FILES`, `VISIONSET_EXPORT_MAX_BYTES`)
 comes back as a `refusal` with code `EXPORT_BUDGET_EXCEEDED`, as `export_release` would
-raise it. Consent is not judged: without `allow_lossy`, a lossy
-format, a cropping resize or a lossy augmentation is refused for the loss first,
-and `check_export` says whether it will be.
+raise it. Consent is not judged: a refusal here comes before it, and whether
+the export needs `allow_lossy` for a loss is `check_export`'s answer.
 
 ## Reproducing an export
 

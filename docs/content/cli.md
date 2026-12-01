@@ -631,10 +631,10 @@ answer are exactly `export`'s, and a second command would restate every one of t
 
 **It exits 1 when the answer is no**, on `release verify`'s precedent - the check ran, and it found
 loss - using the same `EXIT_ANSWER_IS_NO`. The predicate is the one `ReleaseService.export` itself
-gates on, `report.consent_required`, and **not** `compatible` alone: a format that
-declares itself lossy asks for consent even over a release whose every class it can carry, because
-that declaration covers attributes, confidence and provenance - none of which is a class, and none
-of which the per-class table can show. A report with a `refusal` - the export would write none of
+gates on, `report.consent_required`, and **not** `compatible` alone: a lossy format asks for
+consent over a release whose every class it can carry when the labels hold attributes, confidence,
+provenance or another facet it does not write - none of which is a class - and the check names
+them. A report with a `refusal` - the export would write none of
 the release's labels, refused whatever the consent - exits 1 too, and prints that sentence. So:
 
 ```bash

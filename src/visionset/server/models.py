@@ -3521,8 +3521,11 @@ class ExportCompatibilityOut(BaseModel):
     # Assets absent whole because the format cannot open their modality; their
     # labels are in `excluded_annotations` too, and in no row of `classes`.
     dropped_modalities: list[ModalityCompatibilityOut]
-    # Assets a single-tag format leaves out whole because they carry no tag.
+    # Assets a single-tag format or a class tree leaves out whole because they carry no tag.
     untagged_assets: int
+    # What the written labels hold that the lossy format does not write: an open
+    # vocabulary (attributes, confidence, provenance, tracks, ...).
+    uncarried: list[str] = Field(default_factory=list)
 
     @classmethod
     def of(cls, compatibility: ExportCompatibility) -> Self:
@@ -3543,6 +3546,7 @@ class ExportCompatibilityOut(BaseModel):
                 ModalityCompatibilityOut.of(one) for one in compatibility.dropped_modalities
             ],
             untagged_assets=compatibility.untagged_assets,
+            uncarried=[one.value for one in compatibility.uncarried],
         )
 
 

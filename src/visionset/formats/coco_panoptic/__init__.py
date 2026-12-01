@@ -49,6 +49,7 @@ from visionset.formats.coco_panoptic.reader import (
     read_segment_map,
 )
 from visionset.kernel.domain import (
+    ExportFacet,
     GeometryType,
     LabelKind,
     Manifest,
@@ -90,6 +91,8 @@ class CocoPanopticExporter:
     format_name = FORMAT_NAME
 
     lossy = True
+
+    loses = frozenset(ExportFacet)
 
     supported_geometries = frozenset({GeometryType.MASK})
 

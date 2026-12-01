@@ -188,8 +188,8 @@ def export(
             )
             _report(report, json_out=json_out)
             # `consent_required` is what `ReleaseService.export` gates on, and not
-            # `compatible` alone: a format that declares itself lossy asks for
-            # consent over a release it carries whole, and `--check && export`
+            # `compatible` alone: a lossy format asks for consent over a release
+            # holding attributes it does not write, and `--check && export`
             # must not promise what the export then refuses.
             if report.consent_required or report.refusal is not None:
                 raise typer.Exit(code=EXIT_ANSWER_IS_NO)
@@ -351,11 +351,12 @@ def _report(report: ExportCompatibility, *, json_out: bool) -> None:
             f"{report.format_name} would leave out {report.untagged_assets} asset(s) "
             "that carry no classification tag."
         )
-    if report.format_is_lossy and report.refusal is None:
-        # The format's blanket declaration, which the per-class table structurally
-        # cannot show: it covers attributes, confidence and provenance, none of
-        # which is a class. Without this line a clean table over a format that
-        # still asks for consent reads as a bug in the report.
+    if report.uncarried and report.refusal is None:
+        held = ", ".join(one.value.replace("_", " ") for one in report.uncarried)
+        note(f"{report.format_name} does not write the {held} this release holds.")
+    elif report.compatible and report.consent_required:
+        # A lossy format that does not say what it loses asks every time, and the
+        # per-class table structurally cannot show why.
         note(
             f"{report.format_name} declares itself lossy, so it asks for consent even "
             "where the table above is clean — attributes, confidence and provenance "

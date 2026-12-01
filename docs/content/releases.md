@@ -525,7 +525,7 @@ not of a particular release: a bbox-only format loses a polygon whether or not t
 happens to hold one, and asking per release would mean re-answering on every export and getting
 a different answer as the data drifted.
 
-Exporting in a lossy format raises `LossyExportNotConsented` unless the caller passes
+An export that would lose something raises `LossyExportNotConsented` unless the caller passes
 `allow_lossy=True`. That is a third word beside `confirm=` and `allow_destructive=`, and the
 three are never one `except`: `confirm=` guards destroying data, `allow_destructive=` guards
 narrowing a contract, and this guards emitting an incomplete *copy* of something that stays
@@ -675,18 +675,24 @@ counted in `excluded_assets` too only when it also carries a label the format dr
 `untagged_assets` makes the report incompatible and is named in the refusal, so either loss asks
 for consent.
 
-### Consent is required if *either* says so
+### Consent is required only for a loss this release would suffer
 
-`export` refuses with `LossyExportNotConsented` when the format declares itself lossy **or** when
-the report says this release would lose something. The first half is what #30 shipped and has not
-moved; the second is the case a capability list makes visible - a format declaring itself
-lossless still cannot silently drop a geometry it never claimed to write.
+`export` refuses with `LossyExportNotConsented` when the report says this release would lose
+something: a label dropped or reduced, an asset left out, or a facet its written labels hold that
+the format's `lossy` declaration covers. A format says what that declaration covers in
+`loses`, a set of `ExportFacet`s - attributes, confidence, provenance (anything but `human`, or a
+`model_ref`), tracks, sequences, groups, calibration and keypoint names - and the report lists the
+ones this release holds in `uncarried`. `ultralytics`, `yolo-obb` and `coco-panoptic` declare all
+of them, so a pure rotated-box release of human labels exports to `yolo11-obb` without asking.
+A lossy format that names nothing it loses asks every time, since its loss cannot be checked; a
+format declaring itself lossless still cannot silently drop a geometry it never claimed to write.
 
-The report states that rule as a field. `consent_required` is `format_is_lossy or not compatible`,
-computed once where the report is built, and `export` gates on the field and on nothing else, so
-`check_export` and the refusal cannot disagree. `compatible` keeps its meaning, the verdict on
-*this release*: a format that declares itself lossy over a release it carries whole reports
-`compatible: true, format_is_lossy: true, consent_required: true`. A caller asking "will
+The report states that rule as a field. `consent_required` is `not compatible`, or `uncarried`
+non-empty, or a lossy format without `loses`, computed once where the report is built, and
+`export` gates on the field and on nothing else, so `check_export` and the refusal cannot
+disagree. `compatible` keeps its meaning, the verdict on *this release*: a lossy format over a
+release it carries whole but whose labels hold attributes reports `compatible: true,
+consent_required: true` and names `attributes` in `uncarried`. A caller asking "will
 `export_release` go through without `allow_lossy`?" reads `consent_required`, never `compatible`.
 `tests/kernel/test_export_consent_parity.py` holds the two to one answer for every registered
 format. The field is additive on the wire, and a report file written before it existed reads with the field
@@ -703,8 +709,9 @@ of the report `dropped`, whether by the format, the target, a tracked-only or si
 modality - is not a lossy copy of the release but a set of pictures that read as negatives, so
 `export` and `require_export_consent` refuse it with `409 EXPORT_SOURCE_UNREADABLE` before anything
 is written, with or without `allow_lossy`, and before any recipe refusal, and `assess_recipe`
-answers with that refusal; `check_export` given a recipe still raises the recipe's own refusal
-first, because it is a report and asks no consent. The
+and `check_export` answer with that refusal. A recipe the export refuses is refused before consent
+is asked too; `check_export` raises it, except a step the target's task cannot serve
+(`AUGMENTATION_INCOMPATIBLE`), which it answers as `refusal` on the report. The
 message counts the labels and names the geometries (or the modality) a target or format must carry
 instead, and the export-target catalog lists which do: `yolo-obb`, `dota` and the `*-obb` targets
 for rotated boxes, `segmentation-png` for masks. `check_export` still answers with the report, every row
@@ -942,7 +949,9 @@ empty, so a rotated box is dropped: the oriented-box layout ultralytics reads is
 [`yolo-obb`](#yolo-obb), a format of its own. A tag beside a located label has no layout to land in and is not written, so the format
 also declares `solitary_geometries = {classification_tag}`: whenever a box or polygon reaches the
 output, the report lists every tag row as **dropped** and counts it in `excluded_annotations`,
-which is what the label files hold. `lossy = True`, so consent is always asked. An asset with nothing on it gets an **empty** label file rather than
+which is what the label files hold. A tags-only export is a class tree, and an asset with no tag
+is not written: the report counts it in `untagged_assets`. `lossy = True` with `loses` naming every
+facet, so consent is asked only when the release holds one. An asset with nothing on it gets an **empty** label file rather than
 none: ultralytics reads a missing file as "nobody looked" and an empty one as "somebody looked and
 there is nothing here", and a detector needs the second.
 
@@ -1969,7 +1978,7 @@ carries the identical body under `detail.compatibility`.
 | `ExportTargetNotFound` | No installed format declares a target under that name. Raised by `resolve_target` on the port, over the exporters the surface passed in; the message names the installed targets. |
 | `ExportTargetConflict` | Two installed formats declare one target name. A defect of the installation rather than of the request - 500 over HTTP - and the remedy is removing one of the distributions, or exporting by format name. |
 | `InvalidExportTarget` | An installed format declares a target promising a geometry the format never writes. Refused at the registry scan, so a defective plugin fails every listing rather than one export. |
-| `LossyExportNotConsented` | The chosen format cannot carry everything the release holds, and the caller has not passed `allow_lossy`. Raised when the format declares itself lossy **or** when this release's own report is not clean, and it carries that report. Retryable with the flag, which is why a client must branch on the code and never on the 409. |
+| `LossyExportNotConsented` | The chosen format cannot carry everything the release holds, and the caller has not passed `allow_lossy`. Raised when this release's own report is not clean, names a facet in `uncarried`, or comes from a lossy format that does not say what it loses, and it carries that report. Retryable with the flag, which is why a client must branch on the code and never on the 409. |
 | `PreprocessingRecipeNotFound` | The release's project has no recipe under the name the export was given. Resolved through the project the release's dataset hangs off. |
 | `AugmentationRequiresSplit` | The recipe asks for augmented variants and the release was published without a split recipe, so there is no train fold to augment. Raised at pre-flight and again at export. |
 | `PreprocessingStepUnsupportedGeometry` | A recipe step cannot transform a geometry the export would carry - `rot90` or `rotate` over a polyline, a `fill` or `center_crop` resize over a polyline, a rotated box or keypoints, a resize, flip or turn over a 3D label, `coarse_dropout` over anything but a box, a rotated box or keypoints, `shear` or `random_resized_crop` over a rotated box, or `random_crop`, `random_resized_crop` or `object_safe_crop` over a classification tag. A refusal, never a consent: a label that cannot follow its image is not something to consent to. Carries the step, the geometry and the first asset. |

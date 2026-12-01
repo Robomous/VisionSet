@@ -1260,6 +1260,7 @@ def export_compatibility(value: ExportCompatibility) -> shapes.ExportCompatibili
             for one in value.dropped_modalities
         ],
         "untagged_assets": value.untagged_assets,
+        "uncarried": [one.value for one in value.uncarried],
     }
 
 

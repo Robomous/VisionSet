@@ -809,8 +809,18 @@ def test_a_flip_that_ties_a_polygon_onto_a_mask_s_pixels_refuses_before_writing(
 
     with pytest.raises(ExportSourceUnreadable, match="claim the same pixels") as refusal:
         export(dest, recipe=_flipped_recipe(AugmentOp.HFLIP))
+    # The tie is found by rasterizing every segment of every copy, which only the
+    # export does: the pre-flight cannot see it.
+    preflight = fixture.releases.check_export(
+        release_id,
+        CocoPanopticExporter(),
+        recipe=_flipped_recipe(AugmentOp.HFLIP),
+        drivers=preprocessing_registry.drivers(),
+    )
     fixture.close()
 
+    assert preflight.refusal is None
+    assert "drop that step, or redraw the polygon as a mask" in str(refusal.value)
     assert "augmented" in str(refusal.value)
     assert not dest.exists() or list(dest.iterdir()) == []
 
@@ -852,10 +862,22 @@ def test_preview_preflight_and_export_agree_on_what_a_panoptic_recipe_may_do(
         )
         dest = tmp_path / name
         dest.mkdir()
-        preflight = _refusal(
-            partial(
-                fixture.releases.check_export, release_id, exporter, recipe=recipe, drivers=drivers
+        preflight = fixture.releases.check_export(
+            release_id, exporter, recipe=recipe, drivers=drivers
+        )
+        unconsented = (
+            _refusal(
+                partial(
+                    fixture.releases.export,
+                    release_id,
+                    exporter,
+                    dest / "out",
+                    recipe=recipe,
+                    drivers=drivers,
+                )
             )
+            if preview.refused
+            else None
         )
         export = _refusal(
             partial(
@@ -868,7 +890,14 @@ def test_preview_preflight_and_export_agree_on_what_a_panoptic_recipe_may_do(
                 drivers=drivers,
             )
         )
-        assert preflight == export == preview.refusal
+        assert export == preview.refusal
+        if export is not None:
+            assert unconsented == export
+            assert preflight.refusal == export.message
+            assert not preflight.consent_required
+        else:
+            assert preflight.refusal is None
+            assert preflight.consent_required is (labelled != "masks")
         verdicts[name] = (
             {one.verdict for one in preview.resolution.entries},
             preview.refused,

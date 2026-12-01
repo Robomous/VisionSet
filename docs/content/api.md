@@ -413,8 +413,8 @@ GET  /background-jobs/{job_id}/artifact  →  200 application/zip
 
 `GET /releases/{id}/export-compatibility` answers `compatible` (what *this release* would lose) and
 `consent_required` (whether the export above refuses without `allow_lossy=true`). They differ for a
-format that declares itself lossy over a release it carries whole: `compatible: true`,
-`consent_required: true`. Read `consent_required` to decide whether to ask. The field is additive on the wire.
+lossy format over a release it carries whole whose labels hold a facet it does not write, named in
+`uncarried`: `compatible: true`, `consent_required: true`. Read `consent_required` to decide whether to ask. The field is additive on the wire.
 
 `format=yolo`, the former name of `ultralytics`, is still accepted on this route and on
 `export-compatibility` for one release: it resolves to the same plugin, the job's

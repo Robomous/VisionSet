@@ -548,19 +548,16 @@ def test_a_format_loss_and_a_crop_loss_are_refused_in_one_report(tmp_path: Path)
     fixture.close()
 
 
-def test_an_unconsented_format_loss_still_answers_before_a_recipe_refusal(
-    tmp_path: Path,
+@pytest.mark.parametrize("allow_lossy", [False, True])
+def test_a_recipe_refusal_answers_before_an_unconsented_format_loss(
+    tmp_path: Path, allow_lossy: bool
 ) -> None:
     fixture = Fixture(tmp_path)
     release = _published(fixture, split=None)
 
-    with pytest.raises(LossyExportNotConsented):
-        fixture.releases.require_export_consent(
-            release.id, LossyWriter(), allow_lossy=False, recipe=AUGMENTED
-        )
     with pytest.raises(AugmentationRequiresSplit):
         fixture.releases.require_export_consent(
-            release.id, LossyWriter(), allow_lossy=True, recipe=AUGMENTED
+            release.id, LossyWriter(), allow_lossy=allow_lossy, recipe=AUGMENTED
         )
     fixture.close()
 

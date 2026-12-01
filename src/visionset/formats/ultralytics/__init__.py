@@ -35,7 +35,8 @@ of the trainer's tasks: ``pose`` when the manifest carries any keypoints label,
 and every box as its four corners, so nothing located is reduced; a classify
 export is the class tree the trainer reads, one copy of an image per tag it
 carries. What one export cannot carry — a tag beside a box, an attribute, a
-confidence — is what ``lossy = True`` says, and why consent is always asked.
+confidence — is what ``lossy = True`` says, and ``loses`` names it, so consent
+is asked when the release holds any of it.
 
 **A pose export is keypoints only.** Every row is ``class cx cy w h`` and one
 ``x y v`` per point, the box the labeled points' tight extent, ``kpt_shape``
@@ -69,6 +70,7 @@ from visionset.formats._yolo_writer import (
 from visionset.formats.ultralytics.reader import UltralyticsImporter
 from visionset.kernel.domain import (
     ClassificationGeometry,
+    ExportFacet,
     ExportTarget,
     GeometryType,
     Manifest,
@@ -133,9 +135,12 @@ class UltralyticsExporter:
 
     #: A label row is a class index and coordinates, and a class tree is a
     #: directory name: attributes, confidence and per-annotation provenance are
-    #: dropped from every export regardless of what a release holds, and a tag
-    #: beside a located label has no layout to land in. Consent is always asked.
+    #: dropped from every export, and so are tracks, sequences, groups,
+    #: calibration and keypoint names; a tag beside a located label has no
+    #: layout to land in, which the report counts.
     lossy = True
+
+    loses = frozenset(ExportFacet)
 
     #: Boxes and polygons arrive intact — a box in a segment export is its own
     #: four corners, which loses nothing — a tag arrives intact in the class

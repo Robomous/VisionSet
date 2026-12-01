@@ -87,6 +87,7 @@ from visionset.kernel.domain import (
     ExportCompatibility,
     ExportDriver,
     ExportEnvironment,
+    ExportFacet,
     ExportFileMapping,
     ExportPlan,
     ExportPreprocessing,
@@ -134,6 +135,7 @@ from visionset.kernel.domain import (
     carried_by,
     geometry_needs_calibration,
     geometry_needs_scan_frame,
+    held_facets,
     incompatible,
     manifest_version_for,
     manifest_within,
@@ -560,10 +562,11 @@ class ReleaseService:
         report names the target it answers for. Without one the format alone
         is judged.
 
-        An export that would write none of the release's labels is answered
-        with the report :meth:`export` refuses by, whatever the consent:
-        ``refusal`` carries that refusal's sentence and ``consent_required`` is
-        false. A recipe's own refusal is still raised first.
+        An export that would write none of the release's labels, or a recipe
+        whose step the target's task cannot serve, is answered with the report
+        :meth:`export` refuses by, whatever the consent: ``refusal`` carries
+        that refusal's sentence and ``consent_required`` is false. The other
+        refusals of a recipe are raised.
 
         ``recipe`` is checked here too, as :meth:`export` will check it: the
         geometry transform runs over what the export would hand the plugin, so
@@ -604,8 +607,6 @@ class ReleaseService:
                 published without a split recipe.
             PreprocessingStepUnsupportedGeometry: a recipe step cannot
                 transform a geometry the export would carry.
-            AugmentationIncompatible: ``target`` trains a label the export
-                would carry for a task a recipe step does not serve.
             PreprocessingDriverNotFound: ``drivers`` was given and none of
                 them applies a step the recipe holds.
             ExportSourceUnreadable: a recipe step needs a source size the
@@ -617,8 +618,13 @@ class ReleaseService:
         """
         release = self.get(release_id)
         manifest = self._read_manifest(release)
+        refused = _writing_no_label(release, manifest, exporter, target)
+        if refused is not None:
+            return refused
         compatibility = _compatibility(release, manifest, exporter, target)
-        if recipe is not None:
+        if recipe is None:
+            return compatibility
+        try:
             view = _transformed(
                 manifest,
                 exporter,
@@ -628,10 +634,13 @@ class ReleaseService:
                 drivers,
                 self._budgeted(),
             )
-            compatibility = _compatibility(
-                release, manifest, exporter, target, cropping=_cropping_of(recipe, view)
+        except AugmentationIncompatible as incompatible:
+            return compatibility.model_copy(
+                update={"consent_required": False, "refusal": str(incompatible)}
             )
-        return _writing_no_label(release, manifest, exporter, target) or compatibility
+        return _compatibility(
+            release, manifest, exporter, target, cropping=_cropping_of(recipe, view)
+        )
 
     def recipe_compatibility(
         self,
@@ -1634,22 +1643,18 @@ def _consented(
     runs next and the one consent question is
     asked over everything the export would lose — the format's, a cropping
     resize's and a lossy augmentation's together — so the report a refusal carries is the report the
-    export writes. A recipe the transform refuses outright is answered after
-    consent, as before: a caller who has not accepted the format's loss hears
-    about that first. Nothing is written either way.
+    export writes. A recipe the transform refuses outright is answered before
+    consent: no consent accepts it, so asking for one first would be asking for
+    nothing. Nothing is written either way.
     """
     _refuse_writing_no_label(release, manifest, exporter, target)
     compatibility = _compatibility(release, manifest, exporter, target)
     if recipe is None:
         _require_consent(release, exporter, compatibility, allow_lossy)
         return compatibility, None
-    try:
-        view = _transformed(
-            manifest, exporter, target, recipe, _split_of(release, manifest), drivers, budgeted
-        )
-    except _RECIPE_REFUSALS:
-        _require_consent(release, exporter, compatibility, allow_lossy)
-        raise
+    view = _transformed(
+        manifest, exporter, target, recipe, _split_of(release, manifest), drivers, budgeted
+    )
     cropping = _cropping_of(recipe, view)
     if cropping is not None:
         compatibility = _compatibility(release, manifest, exporter, target, cropping=cropping)
@@ -2941,6 +2946,10 @@ def _compatibility(
     track observes leaves its row for a ``dropped`` row of its own, unless the
     crop already drops it.
 
+    **A tags-only export of a solitary tag is a class tree.** An asset with
+    no tag written has no directory to land in, and is counted in
+    ``untagged_assets``.
+
     **A single-tag format keeps one tag per asset.** An exporter may declare
     ``single_tag``, the way a class-directory tree files each picture under one
     class. The tags :func:`single_tag` does not keep leave their row for a
@@ -3137,10 +3146,33 @@ def _compatibility(
             )
         classes.extend(crop_rows)
 
+    if GeometryType.CLASSIFICATION_TAG in solitary and not crowded:
+        tagged = {
+            asset.asset_id
+            for asset in manifest.assets
+            for annotation in asset.annotations
+            if annotation.geometry.type == GeometryType.CLASSIFICATION_TAG
+            and annotation.id not in unwritten
+        }
+        if tagged:
+            untagged_assets += sum(asset.asset_id not in tagged for asset in manifest.assets)
+
     dropped = counts[ClassExportStatus.DROPPED] + sum(row.annotations for row in dropped_modalities)
     touched[ClassExportStatus.DROPPED] |= {asset.asset_id for asset in unopenable}
     degraded = counts[ClassExportStatus.DEGRADED]
     compatible = dropped == 0 and degraded == 0 and not dropped_modalities and not untagged_assets
+    loses: frozenset[ExportFacet] | None = getattr(exporter, "loses", None)
+    written = frozenset(
+        annotation.id
+        for asset in manifest.assets
+        for annotation in asset.annotations
+        if annotation.id not in unwritten
+    )
+    uncarried = (
+        tuple(sorted(held_facets(manifest, written) & loses))
+        if exporter.lossy and loses is not None
+        else ()
+    )
     return ExportCompatibility(
         release_id=release.id,
         format_name=exporter.format_name,
@@ -3150,7 +3182,7 @@ def _compatibility(
         # that happens rather than told after.
         compatible=compatible,
         format_is_lossy=exporter.lossy,
-        consent_required=exporter.lossy or not compatible,
+        consent_required=(not compatible or bool(uncarried) or (exporter.lossy and loses is None)),
         excluded_annotations=dropped,
         excluded_assets=len(touched[ClassExportStatus.DROPPED]),
         degraded_annotations=degraded,
@@ -3158,6 +3190,7 @@ def _compatibility(
         classes=tuple(classes),
         dropped_modalities=dropped_modalities,
         untagged_assets=untagged_assets,
+        uncarried=uncarried,
     )
 
 
@@ -3424,6 +3457,9 @@ def _loss_reason(compatibility: ExportCompatibility) -> str:
         parts.append(f"{compatibility.degraded_annotations} would be reduced")
     if compatibility.untagged_assets:
         parts.append(f"{compatibility.untagged_assets} asset(s) carry no tag and would be left out")
+    if compatibility.uncarried:
+        held = ", ".join(one.value.replace("_", " ") for one in compatibility.uncarried)
+        parts.append(f"its {held} would not be written")
     if not parts:
         parts.append("the format is lossy by declaration")
     return "; ".join(parts)

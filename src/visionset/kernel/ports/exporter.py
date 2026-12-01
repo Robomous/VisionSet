@@ -94,7 +94,7 @@ class Exporter(Protocol):
     #: Everything the domain allows counts — geometry variants, attribute kinds,
     #: per-annotation provenance and confidence. A format carrying all of it sets
     #: ``False`` and never thinks about this again; ``LossyExportNotConsented`` is
-    #: what a ``True`` costs the caller, once.
+    #: what a ``True`` costs the caller, unless ``loses`` below says what it covers.
     lossy: bool
 
     #: Which geometries this format can write.
@@ -141,6 +141,11 @@ class Exporter(Protocol):
     # ``solitary_geometries: frozenset[GeometryType]`` names supported geometries
     # written only when the export carries no other geometry. The compatibility
     # report counts them dropped whenever anything else is written.
+
+    # Optional, read with ``getattr``: ``loses: frozenset[ExportFacet]`` is
+    # everything ``lossy = True`` covers beyond the geometry sets. Consent is
+    # then asked only when the written labels hold one of them; a lossy format
+    # declaring none asks every time, since its loss cannot be checked.
 
     # Optional, read with ``getattr``: ``tracked_only: bool`` says the format
     # writes a label only as an observation of a released track, as a MOT

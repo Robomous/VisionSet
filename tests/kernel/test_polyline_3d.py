@@ -577,7 +577,9 @@ def test_a_format_only_export_drops_the_3d_label_before_a_resize_can_refuse(
         )
 
         with pytest.raises(LossyExportNotConsented):
-            fixture.releases.export(release_id, coco, tmp_path / "refused", recipe=resize)
+            fixture.releases.export(
+                release_id, coco, tmp_path / "refused", recipe=resize, drivers=drivers()
+            )
         result = fixture.releases.export(
             release_id, coco, tmp_path / "out", allow_lossy=True, recipe=resize, drivers=drivers()
         )

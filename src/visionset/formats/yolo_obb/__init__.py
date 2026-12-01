@@ -36,6 +36,7 @@ from visionset.formats._yolo_writer import (
 )
 from visionset.formats.yolo_obb.reader import YoloObbImporter
 from visionset.kernel.domain import (
+    ExportFacet,
     GeometryType,
     Manifest,
     ManifestAsset,
@@ -72,9 +73,11 @@ class YoloObbExporter:
 
     format_name = "yolo-obb"
 
-    #: A row is a class index and four corners: every other geometry, attributes,
-    #: confidence and provenance are dropped.
+    #: A row is a class index and four corners: every other geometry, and every
+    #: facet a release holds beside one, is dropped.
     lossy = True
+
+    loses = frozenset(ExportFacet)
 
     supported_geometries = _ROTATED
 
