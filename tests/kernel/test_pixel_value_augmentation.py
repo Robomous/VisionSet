@@ -206,6 +206,7 @@ def test_the_showcase_hole_is_the_rectangle_the_boundary_cases_are_drawn_against
         (BboxGeometry(x=0.0, y=8.0, width=20.0, height=14.0), True, True),
         (BboxGeometry(x=0.0, y=8.0, width=20.5, height=14.0), False, True),
         (BboxGeometry(x=12.0, y=10.0, width=4.0, height=4.0), False, True),
+        (BboxGeometry(x=-30.0, y=8.0, width=60.0, height=14.0), False, True),
         (ObbGeometry(cx=10.0, cy=15.0, width=20.0, height=14.0, angle=0.0), True, True),
         (ObbGeometry(cx=10.5, cy=15.0, width=20.0, height=14.0, angle=0.0), False, True),
         (KeypointsGeometry(points=[(5.0, 5.0), (35.0, 25.0)]), True, False),
@@ -224,6 +225,7 @@ def test_the_showcase_hole_is_the_rectangle_the_boundary_cases_are_drawn_against
         "box-exactly-half-hidden",
         "box-past-half",
         "box-wholly-hidden",
+        "box-mostly-off-canvas",
         "obb-exactly-half",
         "obb-past-half",
         "points-clear",
@@ -275,6 +277,13 @@ def test_coarse_dropout_refuses_a_label_it_cannot_judge_rather_than_claim_it(
     with pytest.raises(PreprocessingStepUnsupportedGeometry) as caught:
         transform_manifest(_manifest(geometry), _spec(HOLE, variants=1), TRAIN)
     assert caught.value.step == "coarse_dropout"
+
+
+def test_coarse_dropout_before_rotate_is_refused_when_the_recipe_is_written() -> None:
+    rotate = AugmentStep(op=AugmentOp.ROTATE)
+    with pytest.raises(ValueError, match="coarse_dropout comes after rotate"):
+        _spec(HOLE, rotate)
+    assert _spec(rotate, HOLE).steps == (rotate, HOLE)
 
 
 # --- the report ---------------------------------------------------------------

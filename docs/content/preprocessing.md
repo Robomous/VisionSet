@@ -73,7 +73,8 @@ identifies it. Three consequences follow, and all three are by design:
 that leaves it out and one that spells the default out hash as two recipes. The REST body, MCP's recipe tools and the CLI's `--spec FILE` accept and validate both, and every surface's read-back carries both, so a recipe written with them reads back as it was written. The CLI flag form writes version 1 with no params. |
 
 Cross-field rules, refused with the rule named: at most one `resize` step, and it comes first;
-each `op` at most once; an `augment` step needs `variants_per_asset` of at least 1; and
+each `op` at most once; `coarse_dropout` after `rotate` when a recipe holds both, because what a hole
+hides is judged once and a later turn could cut away the part left showing; an `augment` step needs `variants_per_asset` of at least 1; and
 `variants_per_asset` (0 to 8) needs at least one `augment` step. `target` records which export
 target's hints the recipe was written from and is informational - nothing resolves it, and a
 recipe applies to any export.
@@ -428,7 +429,8 @@ dropped:
 
 - a **box** or **rotated box** is dropped when the holes hide more than half its area
   (`CROP_KEEP_FRACTION`, the crop's own share; exactly half is kept), measured exactly over the
-  union of the holes, so two overlapping holes are never counted twice. A box the holes touch and
+  union of the holes, so two overlapping holes are never counted twice, and against the part of
+  the label on the canvas, so a box mostly off the picture is judged by what the picture shows. A box the holes touch and
   do not hide past keeping is kept whole and reported **degraded**: nothing in the label says which
   part of it is still visible, and no visibility or amodal flag is written;
 - **keypoints** are kept only wholly visible: a point judged visible, or one with no visibility

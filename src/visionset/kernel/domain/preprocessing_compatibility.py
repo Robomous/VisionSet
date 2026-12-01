@@ -349,11 +349,12 @@ def _judge_augment(
         and geometry in operation.geometries
         and geometry is not GeometryType.CLASSIFICATION_TAG
     ):
-        loses = (
-            f"hide part of a variant's {geometry.value}, or enough of it to drop it"
-            if operation.semantics is SemanticEffect.OCCLUDES
-            else f"cut a variant's {geometry.value} down or away"
-        )
+        if operation.semantics is not SemanticEffect.OCCLUDES:
+            loses = f"cut a variant's {geometry.value} down or away"
+        elif geometry is GeometryType.KEYPOINTS:
+            loses = "hide a visible point of a variant's keypoints, which drops the label"
+        else:
+            loses = f"hide part of a variant's {geometry.value}, or enough of it to drop it"
         judged.condition(
             ReasonCode.LOSS_REQUIRES_CONSENT,
             f"{name} can {loses}, which the export report counts and consent must cover",

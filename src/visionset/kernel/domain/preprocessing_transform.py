@@ -493,7 +493,11 @@ def _variant_file(
                 if moves:
                     width, height = _known_size(width, height, asset, step.name)
                     labels = _occluded_labels(
-                        labels, step.op, dropout_rects(dropout, width, height), losses=losses
+                        labels,
+                        step.op,
+                        dropout_rects(dropout, width, height),
+                        (width, height),
+                        losses=losses,
                     )
             case (
                 BrightnessContrastDraw()
@@ -555,12 +559,13 @@ def _occluded_labels(
     labels: list[tuple[ManifestAnnotation, Geometry]],
     op: AugmentOp,
     rects: Sequence[Rect],
+    canvas: tuple[int, int],
     *,
     losses: dict[UUID, AugmentLoss],
 ) -> list[tuple[ManifestAnnotation, Geometry]]:
     kept: list[tuple[ManifestAnnotation, Geometry]] = []
     for annotation, geometry in labels:
-        survives, hidden = _occluded(geometry, rects)
+        survives, hidden = _occluded(geometry, rects, canvas)
         if not survives:
             losses[annotation.id] = AugmentLoss(annotation_id=annotation.id, op=op, dropped=True)
             continue
@@ -570,14 +575,17 @@ def _occluded_labels(
     return kept
 
 
-def _occluded(geometry: Geometry, rects: Sequence[Rect]) -> tuple[bool, bool]:
+def _occluded(
+    geometry: Geometry, rects: Sequence[Rect], canvas: tuple[int, int]
+) -> tuple[bool, bool]:
     """Whether a label survives the filled ``rects``, and whether they hid any of it.
 
     A label is never moved or reshaped: it is kept as it was annotated, or
     dropped. The rules, per geometry:
 
     - a **box** or **rotated box** is dropped when the rectangles hide more than
-      :data:`CROP_KEEP_FRACTION` of its area - their union, measured exactly -
+      :data:`CROP_KEEP_FRACTION` of its area on the canvas - their union,
+      measured exactly, against the part of the label the picture shows -
       and otherwise kept whole and reported hidden in part when they cover any
       of it. Nothing marks which part of a kept label is visible;
     - **keypoints** are kept only wholly visible: a point judged visible, or one
@@ -595,9 +603,9 @@ def _occluded(geometry: Geometry, rects: Sequence[Rect]) -> tuple[bool, bool]:
                 (right, bottom),
                 (geometry.x, bottom),
             ]
-            return _area_survives(ring, rects)
+            return _area_survives(ring, rects, canvas)
         case ObbGeometry():
-            return _area_survives(list(obb_corners(geometry)), rects)
+            return _area_survives(list(obb_corners(geometry)), rects, canvas)
         case KeypointsGeometry():
             judged = (
                 geometry.points
@@ -614,9 +622,12 @@ def _occluded(geometry: Geometry, rects: Sequence[Rect]) -> tuple[bool, bool]:
             raise AssertionError(f"no occluding step judges a {geometry.type.value}")
 
 
-def _area_survives(ring: list[Point], rects: Sequence[Rect]) -> tuple[bool, bool]:
-    area = abs(_ring_area(ring))
-    covered = _covered_area(ring, rects)
+def _area_survives(
+    ring: list[Point], rects: Sequence[Rect], canvas: tuple[int, int]
+) -> tuple[bool, bool]:
+    shown = _clip_ring(ring, float(canvas[0]), float(canvas[1]))
+    area = sum(abs(_ring_area(piece)) for piece in shown)
+    covered = sum(_covered_area(piece, rects) for piece in shown)
     if area <= _DEGENERATE_AREA or covered <= _DEGENERATE_AREA:
         return True, False
     return area - covered >= CROP_KEEP_FRACTION * area, True

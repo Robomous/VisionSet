@@ -327,7 +327,7 @@ def _augmented(source: Image.Image, draw: StepDraw) -> Image.Image:
             return _on_colour(source, lambda rgb: _hue_saturated(rgb, hue, saturation))
         case GammaDraw(gamma=gamma):
             table = [round(255 * (value / 255) ** gamma) for value in range(256)]
-            return _on_bands(source, lambda grey: grey.point(table), grey_too=True)
+            return _on_bands(source, lambda grey: grey.point(table))
         case GrayscaleDraw():
             return _on_colour(source, lambda rgb: rgb.convert("L").convert("RGB"))
         case ChannelShiftDraw(red=red, green=green, blue=blue):
@@ -336,7 +336,6 @@ def _augmented(source: Image.Image, draw: StepDraw) -> Image.Image:
             return _on_bands(
                 source,
                 lambda colour: ImageOps.autocontrast(colour, cutoff=cutoff, preserve_tone=True),
-                grey_too=True,
                 whole=True,
             )
         case GaussianBlurDraw(radius=radius):
@@ -394,7 +393,6 @@ def _on_bands(
     source: Image.Image,
     change: Callable[[Image.Image], Image.Image],
     *,
-    grey_too: bool = True,
     whole: bool = False,
 ) -> Image.Image:
     """``change`` applied to every band but alpha, which is carried untouched.
@@ -402,8 +400,6 @@ def _on_bands(
     ``whole`` hands it the colour image at once rather than one band at a time.
     """
     colour, alpha = _split_alpha(source)
-    if not grey_too and colour.mode == "L":
-        return source.copy()
     if whole or colour.mode == "L":
         return _with_alpha(change(colour), alpha)
     return _with_alpha(Image.merge(colour.mode, [change(band) for band in colour.split()]), alpha)
@@ -427,33 +423,41 @@ _NOISE_TERMS: Final = 4
 _NOISE_SPREAD: Final = 256 / math.sqrt(12 * _NOISE_TERMS)
 
 
+#: Rows of noise derived at a time, so a large picture never holds its whole
+#: noise field four times over.
+_NOISE_STRIP: Final = 256
+
+
 def _noisy(colour: Image.Image, sigma: float, key: int) -> Image.Image:
     """``colour`` plus near-Gaussian noise of ``sigma`` grey levels, derived from ``key`` alone.
 
     Every sample is the mean of four bytes of SHAKE-256 output keyed by the
-    draw, so the same draw adds the same noise on every machine without a
-    random source; independently per band.
+    draw and the strip of rows it lies in, so the same draw adds the same noise
+    on every machine without a random source; independently per band.
     """
-    size = colour.width * colour.height * len(colour.getbands())
-    terms = [
-        Image.frombytes(
-            colour.mode,
-            colour.size,
-            hashlib.shake_256(f"visionset:noise:{key}:{term}".encode()).digest(size),
-        )
-        for term in range(_NOISE_TERMS)
-    ]
-    mean = ImageChops.add(
-        ImageChops.add(terms[0], terms[1], scale=2.0),
-        ImageChops.add(terms[2], terms[3], scale=2.0),
-        scale=2.0,
-    )
+    bands = len(colour.getbands())
     scale = sigma / _NOISE_SPREAD
-    centred = mean.point(
-        [max(0, min(255, 128 + round((level - 127.5) * scale))) for level in range(256)]
-        * len(colour.getbands())
-    )
-    return ImageChops.add(colour, centred, scale=1.0, offset=-128)
+    # Two halvings that each floor leave the mean of four bytes at 127.0, not 127.5.
+    table = [max(0, min(255, 128 + round((level - 127.0) * scale))) for level in range(256)]
+    noise = Image.new(colour.mode, colour.size)
+    for top in range(0, colour.height, _NOISE_STRIP):
+        size = (colour.width, min(_NOISE_STRIP, colour.height - top))
+        count = size[0] * size[1] * bands
+        terms = [
+            Image.frombytes(
+                colour.mode,
+                size,
+                hashlib.shake_256(f"visionset:noise:{key}:{top}:{term}".encode()).digest(count),
+            )
+            for term in range(_NOISE_TERMS)
+        ]
+        mean = ImageChops.add(
+            ImageChops.add(terms[0], terms[1], scale=2.0),
+            ImageChops.add(terms[2], terms[3], scale=2.0),
+            scale=2.0,
+        )
+        noise.paste(mean.point(table * bands), (0, top))
+    return ImageChops.add(colour, noise, scale=1.0, offset=-128)
 
 
 def _compressed(source: Image.Image, decoded: _Decoded, quality: int) -> bytes:

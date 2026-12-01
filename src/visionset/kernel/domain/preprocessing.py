@@ -810,6 +810,14 @@ class RecipeSpec(BaseModel):
                 "augmentation steps with variants_per_asset 0 would never run; "
                 "ask for at least one variant or drop the steps"
             )
+        if (
+            AugmentOp.COARSE_DROPOUT in ops
+            and AugmentOp.ROTATE in ops
+            and ops.index(AugmentOp.COARSE_DROPOUT) < ops.index(AugmentOp.ROTATE)
+        ):
+            # A share hidden is judged once, so a turn's later cut could leave a
+            # kept label showing less than the keep fraction.
+            raise ValueError("coarse_dropout comes after rotate in a recipe holding both")
         if self.variants_per_asset >= 1 and not ops:
             raise ValueError(
                 "variants_per_asset asks for augmented outputs and no augmentation "

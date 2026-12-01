@@ -1940,9 +1940,9 @@
    "hash": "a3e75e241b28b92c0a354a93afc785e5d53a93dd36de1a9a36989653b91e5add",
    "pixels": {
     "0": "PNG:RGB:37x23:716a23fd20769b6edcd276d01efe233c563327ab82865717860eb08667ffddbf",
-    "1": "PNG:RGB:37x23:90801d7e98a5caa0d126c7f1723328d07d92f2f766eb50957652589730143fc2",
+    "1": "PNG:RGB:37x23:edf1e4d3173d66cb305a6483f206d3f57c2edf7dfb0deb7a6e6f9861d5222e4d",
     "2": "PNG:RGB:37x23:aadc0a84383a097b19cb1f291517c290800f028dbd057687771fd098903cbd64",
-    "showcase": "PNG:RGB:37x23:09aa2a694c2a634ad35ef6ab3c65c2f7d6422da7f249efea98ab3bb5322fd449"
+    "showcase": "PNG:RGB:37x23:06374ebe3da56b1447badbdef2a26070e40a85844e6fb64bb026b58ea7c98545"
    },
    "wire": "{\"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"gaussian_blur\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"motion_blur\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"noise\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"jpeg\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"downscale\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 2}"
   },
