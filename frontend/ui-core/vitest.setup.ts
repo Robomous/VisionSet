@@ -41,8 +41,23 @@ afterEach(async () => {
  * elements", in whichever test happens to announce the same thing second.
  * `dismiss()` with no id marks every active toast dismissed synchronously, and
  * the replay path skips dismissed ids.
+ *
+ * Dismissing also arms sonner's own unmount timer, a `setTimeout` of 200 ms that
+ * ends in a React `setState`. After a file's last test that timer races the
+ * environment teardown in the same way as the focus scope's above: it fires once
+ * jsdom is gone, React reads `window`, and the run fails with every test green
+ * (`ReferenceError: window is not defined`). So a test that left a toast active
+ * unmounts, so the wait re-renders nothing a file's own teardown has already
+ * taken a stub from, and then waits that timer out; one that did not pays nothing.
  */
-afterEach(() => toast.dismiss());
+const SONNER_UNMOUNT_MS = 200;
+
+afterEach(async () => {
+  const spoke = toast.getToasts().length > 0;
+  toast.dismiss();
+  cleanup();
+  if (spoke) await new Promise((resolve) => setTimeout(resolve, SONNER_UNMOUNT_MS + 50));
+});
 
 /**
  * Two DOM methods jsdom does not implement, which Radix's `Select` and
