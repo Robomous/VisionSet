@@ -312,9 +312,11 @@ Only the entries below remain open; the annotation write latency that was listed
   against 1.72 s at 5,000 assets with 2 variants. Fixed by the
   [assessment cache](preprocessing.md#the-assessment-cache)
   ([#1293](https://github.com/Robomous/VisionSet/issues/1293)); the table above is not re-run.
-- **A recipe export has no budget.** 5,000 sources with 2 variants wrote 12,000 images
-  (10,500 in the train fold) and peaked at 4.1 GiB of extra disk with nothing estimating it beforehand.
-  Bounding it is [#1248](https://github.com/Robomous/VisionSet/issues/1248).
+- **A recipe export had no budget when this was recorded.** 5,000 sources with 2 variants wrote
+  12,000 images (10,500 in the train fold) and peaked at 4.1 GiB of extra disk with nothing estimating
+  it beforehand. It is now refused before it starts over `VISIONSET_EXPORT_MAX_FILES` or
+  `VISIONSET_EXPORT_MAX_BYTES`, can be cancelled between images, and holds memory independent of image
+  size ([#1248](https://github.com/Robomous/VisionSet/issues/1248)). The table above is not re-run.
 
 ### Annotation write, re-measured
 
@@ -421,7 +423,7 @@ This is what the shipped code does. The harness measured none of it beyond the c
 | Ingest over REST | `ingest.resume` background job | `processed` / `total` on the `ingest_job` row, written after every file | Checked once, before the first file. A running ingest cannot be stopped |
 | Ingest from the CLI | inline | on the `ingest_job` row, for another process to read | Ctrl-C leaves the row at `running`. Ingesting again resolves it |
 | Import (CLI, MCP) | inline. There is no REST import | MCP: one progress notification per stored file when the client sends a `progressToken` | None beyond interrupting the process. Nothing is written until the commit transaction |
-| Export over REST | `export.release` background job | Final count only. An exporter has no progress channel | Checked once, before writing. A refused or failed export leaves no partial directory |
+| Export over REST | `export.release` background job | Files read of files handed to the format, from the kernel's content reader. An exporter has no progress channel | Before writing and before each image. A refused, failed or cancelled export leaves no partial directory |
 | Publish, verify, promote, recipe assessment | inside the request | none | none |
 | Pre-labeling | background job | assets considered, of the batch total | Cooperative, polled once up front and before every asset |
 | Weight download, integrity check | background jobs | bytes, files | Checked once, before starting |
