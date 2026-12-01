@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 from collections import Counter
+from collections.abc import Callable, Sequence
+from functools import partial
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
@@ -21,7 +23,7 @@ from visionset.formats.coco_panoptic import (
     rgb_of,
 )
 from visionset.formats.registry import exporters, importers
-from visionset.kernel import ImportSourceUnreadable
+from visionset.kernel import AugmentationIncompatible, ImportSourceUnreadable
 from visionset.kernel.domain import (
     Annotation,
     AssetProgress,
@@ -33,14 +35,17 @@ from visionset.kernel.domain import (
     LabelClass,
     MaskGeometry,
     PolygonGeometry,
+    RecipeRefusal,
     RecipeSpec,
     SplitRecipe,
+    Verdict,
     mask_area,
     mask_enclosing_box,
     rasterize_polygon,
     rasterize_rings,
     split_class_map,
 )
+from visionset.kernel.error_codes import error_code
 from visionset.kernel.errors import ExportSourceUnreadable
 from visionset.kernel.ports import Exporter, Importer
 from visionset.kernel.services import (
@@ -554,10 +559,91 @@ def _flipped_recipe(op: AugmentOp) -> RecipeSpec:
     return RecipeSpec(target=None, steps=(AugmentStep(op=op),), variants_per_asset=1)
 
 
-def test_a_flip_writes_each_variant_s_segments_mirrored_under_the_same_categories(
-    tmp_path: Path,
+Grid = tuple[tuple[Any, ...], ...]
+
+
+def _grid(values: Sequence[Any], width: int) -> Grid:
+    return tuple(tuple(values[y : y + width]) for y in range(0, len(values), width))
+
+
+def _hflip(grid: Grid) -> Grid:
+    return tuple(row[::-1] for row in grid)
+
+
+def _vflip(grid: Grid) -> Grid:
+    return grid[::-1]
+
+
+def _quarter_turn(grid: Grid) -> Grid:
+    """One counter-clockwise quarter turn, as ``rot90`` turns with ``y`` down."""
+    return tuple(zip(*grid, strict=True))[::-1]
+
+
+def _turns(grid: Grid) -> list[Grid]:
+    turned = [_quarter_turn(grid)]
+    while len(turned) < 3:
+        turned.append(_quarter_turn(turned[-1]))
+    return turned
+
+
+def _flat(grid: Grid) -> list[Any]:
+    return [value for row in grid for value in row]
+
+
+def _same_segments(
+    expected: Grid, expected_categories: dict[int, int], ids: Grid, categories: dict[int, int]
+) -> bool:
+    """Whether ``ids`` holds ``expected``'s segments pixel for pixel, each under its category.
+
+    Segment ids number one picture's segments, so a variant may number them differently.
+    """
+    if len(expected) != len(ids) or len(expected[0]) != len(ids[0]):
+        return False
+    pairs = set(zip(_flat(expected), _flat(ids), strict=True))
+    one_to_one = len(pairs) == len({one for one, _ in pairs}) == len({other for _, other in pairs})
+    return one_to_one and all(
+        expected_categories.get(one) == categories.get(other) for one, other in pairs
+    )
+
+
+def _maps(dest: Path) -> dict[str, tuple[Grid, Grid, dict[int, int]]]:
+    """Each written picture's pixels, segment-id map and segment categories, by picture name."""
+    document = json.loads((dest / "annotations" / "panoptic_train.json").read_text("utf-8"))
+    names = {image["id"]: image["file_name"] for image in document["images"]}
+    maps = {}
+    for annotation in document["annotations"]:
+        png = dest / "annotations" / "panoptic_train" / annotation["file_name"]
+        width, _, values = read_segment_map(png, png.name)
+        segments = annotation["segments_info"]
+        assert set(values) - {0} == {one["id"] for one in segments}
+        for segment in segments:
+            assert segment["area"] == values.count(segment["id"])
+        with Image.open(dest / "images" / "train" / names[annotation["image_id"]]) as opened:
+            rgb = opened.convert("RGB")
+            assert rgb.size == (width, len(values) // width)
+            data = rgb.tobytes()
+            picture = _grid([data[i : i + 3] for i in range(0, len(data), 3)], width)
+        maps[annotation["file_name"]] = (
+            picture,
+            _grid(values, width),
+            {one["id"]: one["category_id"] for one in segments},
+        )
+    return maps
+
+
+@pytest.mark.parametrize(
+    ("op", "moved"),
+    [
+        (AugmentOp.HFLIP, lambda grid: [_hflip(grid)]),
+        (AugmentOp.VFLIP, lambda grid: [_vflip(grid)]),
+        (AugmentOp.ROT90, _turns),
+        (AugmentOp.BRIGHTNESS_CONTRAST, lambda grid: [grid]),
+    ],
+)
+def test_an_allowed_step_writes_each_variant_s_segments_moved_with_its_picture(
+    tmp_path: Path, op: AugmentOp, moved: Callable[[Grid], list[Grid]]
 ) -> None:
-    """Segment ids number a picture's segments, so a variant is compared by category per pixel."""
+    """Each segment keeps its id and category and lands where the picture's pixels land."""
     fixture = Fixture(tmp_path / "origin", images=1, classes=(ROAD, CAR))
     fixture.label({0: [_annotation("road", HOLED), _annotation("car", ISLAND)]})
     release_id = fixture.publish(split=ALL_TRAIN)
@@ -567,26 +653,83 @@ def test_a_flip_writes_each_variant_s_segments_mirrored_under_the_same_categorie
         CocoPanopticExporter(),
         dest,
         allow_lossy=True,
-        recipe=_flipped_recipe(AugmentOp.HFLIP),
+        recipe=_flipped_recipe(op),
         drivers=preprocessing_registry.drivers(),
     )
     fixture.close()
 
-    document = json.loads((dest / "annotations" / "panoptic_train.json").read_text("utf-8"))
-    categories = {}
-    for annotation in document["annotations"]:
-        png = dest / "annotations" / "panoptic_train" / annotation["file_name"]
-        _, _, values = read_segment_map(png, png.name)
-        category_of = {one["id"]: one["category_id"] for one in annotation["segments_info"]}
-        assert set(values) - {0} == set(category_of)
-        categories[annotation["file_name"]] = [category_of.get(value, 0) for value in values]
-    (base,) = [name for name in categories if "-aug" not in name]
-    (variant,) = [name for name in categories if "-aug" in name]
+    maps = _maps(dest)
+    (base,) = [name for name in maps if "-aug" not in name]
+    (variant,) = [name for name in maps if "-aug" in name]
+    base_picture, base_ids, base_categories = maps[base]
+    picture, ids, categories = maps[variant]
 
-    assert set(categories[base]) == {0, 1, 2}
-    for y in range(H):
-        row = categories[base][y * W : (y + 1) * W]
-        assert categories[variant][y * W : (y + 1) * W] == row[::-1]
+    (turn,) = [
+        index
+        for index, candidate in enumerate(moved(base_ids))
+        if _same_segments(candidate, base_categories, ids, categories)
+    ]
+    assert sorted(base_categories.values()) == sorted(categories.values()) == [1, 2]
+    if op is AugmentOp.BRIGHTNESS_CONTRAST:
+        assert picture != base_picture
+        assert len(picture) == len(base_picture) and len(picture[0]) == len(base_picture[0])
+    else:
+        assert moved(base_picture)[turn] == picture
+
+
+def _refusal(attempt: Callable[[], object]) -> RecipeRefusal | None:
+    try:
+        attempt()
+    except AugmentationIncompatible as refused:
+        return RecipeRefusal(code=error_code(refused) or "", message=str(refused))
+    return None
+
+
+def test_preview_preflight_and_export_agree_on_what_a_panoptic_recipe_may_do(
+    tmp_path: Path,
+) -> None:
+    """A step the panoptic row refuses is refused alike by all three, before a file is written."""
+    fixture = Fixture(tmp_path / "origin", images=1, classes=(ROAD, CAR))
+    fixture.label({0: [_annotation("road", HOLED), _annotation("car", ISLAND)]})
+    release_id = fixture.publish(split=ALL_TRAIN)
+    exporter, drivers = CocoPanopticExporter(), preprocessing_registry.drivers()
+    verdicts = {}
+    for op in (AugmentOp.HFLIP, AugmentOp.ROTATE):
+        recipe = _flipped_recipe(op)
+        preview = fixture.releases.assess_recipe(release_id, exporter, recipe, drivers=drivers)
+        assert preview.resolution == fixture.releases.recipe_compatibility(
+            release_id, exporter, recipe, drivers=drivers
+        )
+        dest = tmp_path / op.value
+        dest.mkdir()
+        preflight = _refusal(
+            partial(
+                fixture.releases.check_export, release_id, exporter, recipe=recipe, drivers=drivers
+            )
+        )
+        export = _refusal(
+            partial(
+                fixture.releases.export,
+                release_id,
+                exporter,
+                dest / "out",
+                allow_lossy=True,
+                recipe=recipe,
+                drivers=drivers,
+            )
+        )
+        assert preflight == export == preview.refusal
+        verdicts[op] = (
+            {one.verdict for one in preview.resolution.entries},
+            preview.refused,
+            sorted(path.name for path in dest.iterdir()),
+        )
+    fixture.close()
+
+    assert verdicts == {
+        AugmentOp.HFLIP: ({Verdict.SUPPORTED}, False, ["out"]),
+        AugmentOp.ROTATE: ({Verdict.REFUSED}, True, []),
+    }
 
 
 def test_the_report_degrades_polygons_and_drops_boxes(tmp_path: Path) -> None:

@@ -23,6 +23,9 @@ and provenance have nowhere to go, so the format is lossy.
 Refused by asset, over the whole manifest before anything is written: two
 segments claiming one pixel, since a panoptic map gives each pixel one owner; a
 mask or polygon covering no pixel; a mask not the size of its picture.
+
+A recipe's steps are judged over its masks as over panoptic segments
+(``judged_as``): only the operations that keep each pixel's owner are allowed.
 """
 
 from __future__ import annotations
@@ -46,6 +49,7 @@ from visionset.formats.coco_panoptic.reader import (
 )
 from visionset.kernel.domain import (
     GeometryType,
+    LabelKind,
     Manifest,
     ManifestAnnotation,
     ManifestAsset,
@@ -93,6 +97,8 @@ class CocoPanopticExporter:
     supported_modalities = frozenset({"image"})
 
     targets = self_target(FORMAT_NAME, _WRITTEN)
+
+    judged_as = {GeometryType.MASK: LabelKind.PANOPTIC}
 
     def export(
         self,

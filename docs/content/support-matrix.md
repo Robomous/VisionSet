@@ -62,14 +62,15 @@ Pre-processing verdicts come from the
 | Depth | None | None | None | None | Refused by every operation | None | None |
 
 **Panoptic and pre-processing.** The pre-processing compatibility code has a `panoptic` label
-kind, and it is gated: every operation refuses it with `unknown_combination`. That row is a
-placeholder in the published table, because no geometry carries a panoptic label. A recipe over a
-`coco-panoptic` export is judged over the export's `mask` labels instead, so flips, 90-degree
-turns and brightness are accepted, and `rotate`, the moves, zoom, shear, crops and a resize are
-conditional. The resolver can judge those masks as panoptic segments instead (`judged_as`), which
-refuses every step before anything is written; no format declares that yet. One test exports a
-horizontal flip over `coco-panoptic` and reads the variant's segments back mirrored; every other
-step over it is `unverified` end to end. This is a documented limitation, not a behavior this matrix changes.
+kind, and it is gated: no geometry carries a panoptic label, and every operation refuses it with
+`unknown_combination` except `hflip`, `vflip`, `rot90` and `brightness_contrast`, which keep
+each pixel's owner and are judged as over a mask. `coco-panoptic` declares that it writes masks as
+panoptic segments (`judged_as`), so a recipe over it is judged by that row: those four steps are
+allowed, and every other step - `rotate`, the moves, zoom, shear, crops, the colour and camera
+ops and a resize - refuses the export with `AUGMENTATION_INCOMPATIBLE` before anything is
+written. The recipe preview, pre-flight and the export give the same verdict. Tests export each of
+the four allowed steps through `coco-panoptic` and read the variant's segments back, each moved
+with its picture under its category.
 
 **QA and validation.** The column names what is checked when a label is written or exported. It
 is the kernel's validation of each geometry plus the export compatibility report. No dedicated

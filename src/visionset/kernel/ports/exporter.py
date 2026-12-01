@@ -151,6 +151,11 @@ class Exporter(Protocol):
     # ``single_tag`` keeps, and leaves an asset with none out. The compatibility
     # report counts the other tags dropped and those assets in ``untagged_assets``.
 
+    # Optional, read with ``getattr``: ``judged_as: Mapping[GeometryType, LabelKind]``
+    # names the gated label kind the format writes a geometry as, as
+    # ``coco-panoptic`` writes masks as panoptic segments. A recipe's steps are
+    # then judged over those labels as ``resolve_augmentation`` judges the kind.
+
     # Optional, read through :func:`supported_modalities_of`:
     # ``supported_modalities: frozenset[str]`` names the asset modalities this
     # format can write. A plain ``str`` set, matching ``Asset.modality``: a

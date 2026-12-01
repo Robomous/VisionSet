@@ -654,6 +654,7 @@ class ReleaseService:
         manifest = self._read_manifest(release)
         return _resolved(
             _handed(manifest, exporter, target),
+            exporter,
             recipe,
             _split_of(release, manifest),
             target,
@@ -1792,7 +1793,7 @@ def _transformed(
             ``transform_manifest``.
     """
     handed = _handed(manifest, exporter, target)
-    resolution = _resolved(handed, recipe, assignment, target, drivers)
+    resolution = _resolved(handed, exporter, recipe, assignment, target, drivers)
     return _transform_handed(handed, exporter, recipe, assignment, resolution, drivers, budgeted)
 
 
@@ -2001,7 +2002,7 @@ def _assessed(
     """
     assignment = _split_of(release, manifest)
     handed = _handed(manifest, exporter, target)
-    resolution = _resolved(handed, recipe, assignment, target, drivers)
+    resolution = _resolved(handed, exporter, recipe, assignment, target, drivers)
     budgeted = _Budgeted(budgeted.budget, cast(BlobStore, _SizeMemo(budgeted.blobs)))
     balanced = (
         None
@@ -2169,6 +2170,7 @@ def _counted(
 
 def _resolved(
     handed: Manifest,
+    exporter: Exporter,
     recipe: RecipeSpec,
     assignment: SplitAssignment | None,
     target: ExportTarget | None,
@@ -2178,12 +2180,14 @@ def _resolved(
 
     The one spelling :meth:`ReleaseService.recipe_compatibility`, pre-flight
     and export share, so the three cannot disagree about what is refused.
+    A format writing a geometry as a gated kind declares it in ``judged_as``.
     """
     return resolve_augmentation(
         recipe,
         carried_by(handed, assignment),
         target_tasks=None if target is None else target.tasks,
         installed_step_kinds=None if drivers is None else frozenset(drivers),
+        judged_as=getattr(exporter, "judged_as", None),
     )
 
 

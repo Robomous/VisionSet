@@ -43,7 +43,7 @@ Forty-five plugins in [`pyproject.toml`](../../../../pyproject.toml)'s
 | `yolo-obb` | [`yolo_obb/`](../../../../src/visionset/formats/yolo_obb/) - Ultralytics OBB rows, four normalized corners per rotated box, under the `ultralytics` layout and `data.yaml`; shares [`_yolo_writer.py`](../../../../src/visionset/formats/_yolo_writer.py) and the corner rules in [`_obb.py`](../../../../src/visionset/formats/_obb.py) |
 | `dota` | [`dota/`](../../../../src/visionset/formats/dota/) - `<fold>/images` and `<fold>/labelTxt`, four pixel corners, a category and `difficult` per rotated box; shares [`_obb.py`](../../../../src/visionset/formats/_obb.py) with `yolo-obb` |
 | `coco` | [`coco/`](../../../../src/visionset/formats/coco/) - boxes, polygons and masks as compressed RLE |
-| `coco-panoptic` | [`coco_panoptic/`](../../../../src/visionset/formats/coco_panoptic/) - `panoptic_<fold>.json` and one RGB segment PNG per picture; masks whole, polygons rasterized, overlaps refused over the whole release before anything is written |
+| `coco-panoptic` | [`coco_panoptic/`](../../../../src/visionset/formats/coco_panoptic/) - `panoptic_<fold>.json` and one RGB segment PNG per picture; masks whole, polygons rasterized, overlaps refused over the whole release before anything is written; declares `judged_as` `{mask: panoptic}`, so a recipe may only flip, quarter-turn and change brightness and contrast |
 | `segmentation-png` | [`segmentation_png/`](../../../../src/visionset/formats/segmentation_png/) - one class-index PNG per picture and the `segmentation.json` descriptor its importer requires; masks whole, polygons rasterized |
 | `voc` | [`voc/`](../../../../src/visionset/formats/voc/) |
 | `labelme` | [`labelme/`](../../../../src/visionset/formats/labelme/) - one LabelMe JSON document beside each picture, rectangles and polygons in pixels |
@@ -164,7 +164,10 @@ every occurrence the manifest's `sources` hold of that track's source, not only 
 A video source is not listed in `sources`, and a manifest older than version 9 lists none, so for
 those only the observed frames are written. An optional `single_tag` says the format writes one
 classification tag per asset, as `classification-dir` does: the report counts every tag beside the
-one kept (the first by class name) dropped, and an asset with no tag in `untagged_assets`. Three
+one kept (the first by class name) dropped, and an asset with no tag in `untagged_assets`. An
+optional `judged_as` names the gated label kind the format writes a geometry as, as `coco-panoptic`
+writes masks as panoptic segments: a recipe's steps are then judged over those labels by that
+kind's row of the augmentation matrix, by preview, pre-flight and export alike. Three
 states rather than two, because a boolean answers "is this written?" and "is this
 written intact?" with one word - and a caller consenting to lose three annotations
 would receive two of them back as boxes.

@@ -40,12 +40,10 @@ evidence ids and no `target` report.
   them; `kitti` reports one dropped.
 - **Panoptic segmentation is rated conditional.** Every category is a thing, there is no
   `iscrowd`, and no panoptic reader has been run against the output.
-- **A recipe over `coco-panoptic` is untested.** The pre-processing compatibility code has a gated
-  `panoptic` label kind that every operation refuses but `hflip`, `vflip`, `rot90` and
-  `brightness_contrast`, while `coco-panoptic` ships and its labels
-  are judged as masks. The resolver can judge an export's masks as panoptic segments
-  (`judged_as`), refusing every other step before anything is written, but no format declares that yet,
-  and one test combines a recipe with `coco-panoptic`: a horizontal flip, read back mirrored.
+- **A recipe over `coco-panoptic` may only flip, quarter-turn and change brightness and
+  contrast.** Its masks are judged as panoptic segments, a gated label kind that every other
+  operation refuses, a resize included, before anything is written. A crop, an arbitrary turn or
+  a move would have to say which segment owns each resampled pixel, and none is judged to.
 - **Depth is not implemented.** The `depth` task is a word of the target vocabulary that no
   shipped target lists.
 - **`coarse_dropout` judges boxes, rotated boxes and keypoints only.** A polygon, a mask, a lane, a
