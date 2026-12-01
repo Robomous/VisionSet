@@ -7,7 +7,9 @@ from pathlib import Path
 
 import pytest
 from tests.kernel.test_release_service import Fixture
+from tests.server._exports import WritingExporter
 
+from visionset.formats import registry
 from visionset.jobs import export as export_job
 from visionset.jobs.settings import export_budget
 from visionset.kernel import ExportBudgetExceeded, ExportBudgetInvalid
@@ -16,9 +18,12 @@ from visionset.kernel.domain import (
     AugmentStep,
     ExportBudget,
     ItemFailure,
+    Manifest,
     RecipeSpec,
+    Release,
     SplitRecipe,
 )
+from visionset.kernel.ports import ContentReader
 
 _VARIABLES = ("VISIONSET_EXPORT_MAX_FILES", "VISIONSET_EXPORT_MAX_BYTES")
 SPLIT = SplitRecipe(train=0.6, val=0.2, test=0.2, seed=7)
@@ -35,15 +40,21 @@ def clean_environment(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 
 
 class Reporter:
-    def __init__(self, *, cancelled: bool = False) -> None:
+    def __init__(self, *, cancelled: bool = False, cancel_after: int | None = None) -> None:
         self._cancelled = cancelled
+        self._cancel_after = cancel_after
+        self._asked = 0
+        self.reports: list[tuple[int, int | None]] = []
 
     def report(
         self, *, processed: int, total: int | None = None, failures: Sequence[ItemFailure] = ()
     ) -> None:
-        pass
+        self.reports.append((processed, total))
 
     def is_cancelled(self) -> bool:
+        self._asked += 1
+        if self._cancel_after is not None and self._asked > self._cancel_after:
+            return True
         return self._cancelled
 
 
@@ -105,3 +116,53 @@ def test_a_job_cancelled_before_it_starts_writes_nothing(tmp_path: Path) -> None
 
     assert result == {}
     assert not (root / "exports").exists()
+
+
+class ReadingExporter(WritingExporter):
+    format_name = "reading"
+
+    def export(
+        self, release: Release, manifest: Manifest, dest: Path, *, content: ContentReader
+    ) -> None:
+        (dest / "images").mkdir()
+        for asset in manifest.assets:
+            with content(asset.content_hash) as stream:
+                (dest / "images" / asset.content_hash).write_bytes(stream.read())
+
+
+def _reading_payload(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[Path, dict[str, object]]:
+    fixture = Fixture(tmp_path)
+    release = fixture.releases.publish(fixture.ready(), "v1", split=SPLIT)
+    fixture.close()
+    monkeypatch.setattr(registry, "exporters", lambda: {"reading": ReadingExporter()})
+    payload = export_job.payload_for(release.id, "reading", target=None, allow_lossy=True)
+    return tmp_path / "ws", payload
+
+
+def test_a_job_cancelled_while_writing_leaves_no_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root, payload = _reading_payload(tmp_path, monkeypatch)
+    reporter = Reporter(cancel_after=2)
+
+    result = export_job.run(root, payload, reporter)
+
+    assert result == {}
+    assert not any(path.is_file() or ".tmp-" in path.name for path in (root / "exports").rglob("*"))
+    assert reporter.reports
+    processed, total = reporter.reports[-1]
+    assert total is not None and processed < total
+
+
+def test_a_finished_job_reports_every_file_it_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root, payload = _reading_payload(tmp_path, monkeypatch)
+    reporter = Reporter()
+
+    result = export_job.run(root, payload, reporter)
+
+    processed, total = reporter.reports[-1]
+    assert processed == total == result["file_count"]
