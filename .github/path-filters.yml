@@ -30,13 +30,18 @@ python:
   - "src/visionset/**"
   - "tests/**"
   - "scripts/**"
+  - ".gitignore"
+  - ".gitattributes"
+  # Read by `tests/inference/test_browser_registry_parity.py`.
+  - "frontend/app/src/data/browserInference/fixtures/registry-v1.json"
+  - "frontend/browser-inference/src/models/**"
   - "examples/**"
   - "pyproject.toml"
   - "uv.lock"
   - "VERSION"
-  # Read as package metadata by hatchling: `readme` and `license-files` both name
-  # files, and what they name travels inside the wheel.
-  - "README.md"
+  # Read as package metadata by hatchling: `license-files` names files, and what
+  # they name travels inside the wheel. `README.md` is deliberately not here — see
+  # the `readme` group below.
   - "LICENSE"
   - "THIRD-PARTY-NOTICES.md"
   # The committed contract the `openapi` job regenerates and compares against, so
@@ -45,6 +50,17 @@ python:
   # The exceptions file and licence allow-list read by `scripts/security_exceptions.py`
   # and `scripts/licence_audit.py`, which `tests/scripts` holds to their contract.
   - "security/**"
+  - ".github/workflows/ci.yml"
+  - ".github/path-filters.yml"
+
+# Documentation that tests read: `README.md` and `docs/content/**`. Their content cannot
+# break the build or the wheel — hatchling only needs README.md to exist — but pytest
+# executes the fenced snippets, the generated pages have drift gates, and some tests
+# cross-check prose against code. A change confined to these runs just those checks
+# instead of the whole `python` job; one that also touches a `python` path runs all.
+docs-tests:
+  - "README.md"
+  - "docs/content/**"
   - ".github/workflows/ci.yml"
   - ".github/path-filters.yml"
 
@@ -70,6 +86,8 @@ frontend:
   # to `python`, whose pytest never collects them. Without this line, editing one
   # of those tests would run every suite except the one being edited.
   - "tests/scripts/**"
+  # Read by vitest suites as cross-language golden files.
+  - "tests/fixtures/**"
   # Read as text by `tests/scripts/security_scans_workflow.test.mjs`, which holds its
   # actions to commits and its downloaded tools to exact versions.
   - ".github/workflows/security-scans.yml"
@@ -87,10 +105,12 @@ frontend:
 docker:
   - "docker/**"
   - ".dockerignore"
+  - ".gitignore"
+  - "tests/conftest.py"
+  - "tests/packaging/conftest.py"
   - "pyproject.toml"
   - "uv.lock"
   - "VERSION"
-  - "README.md"
   - "src/visionset/**"
   # The two suites the built image runs against itself.
   - "tests/packaging/**"
@@ -101,6 +121,36 @@ docker:
 # The documentation site: its own pnpm workspace, its own lockfile, its own build.
 docs:
   - "docs/**"
+  - "package.json"
+  - ".nvmrc"
+  - ".github/workflows/ci.yml"
+  - ".github/path-filters.yml"
+
+# `inference-smoke`: the real-runtime inference suites. Named to what its pytest targets
+# import, not the whole `python` group.
+inference:
+  - "src/visionset/**"
+  - "tests/inference/**"
+  - "tests/server/**"
+  - "tests/cli/**"
+  - "tests/jobs/**"
+  - "tests/kernel/test_annotation_conformance.py"
+  - "tests/architecture/test_optional_runtime.py"
+  - "tests/fixtures/**"
+  - "tests/conftest.py"
+  - "pyproject.toml"
+  - "uv.lock"
+  - ".github/workflows/ci.yml"
+  - ".github/path-filters.yml"
+
+# `format-smoke`: the exporters against their real third-party readers.
+formats:
+  - "src/visionset/**"
+  - "tests/formats/**"
+  - "tests/fixtures/**"
+  - "tests/conftest.py"
+  - "pyproject.toml"
+  - "uv.lock"
   - ".github/workflows/ci.yml"
   - ".github/path-filters.yml"
 
@@ -124,6 +174,21 @@ agent-plugins:
   - ".github/workflows/ci.yml"
   - ".github/path-filters.yml"
 
+# What `dependency-review` can have an opinion about: the manifests and lockfiles of
+# every ecosystem in the tree, and the workflows whose `uses:` pins it reads. Anything
+# else leaves the dependency graph unchanged, so there is nothing to compare.
+dependencies:
+  - "pyproject.toml"
+  - "uv.lock"
+  - "package.json"
+  - "pnpm-lock.yaml"
+  - "pnpm-workspace.yaml"
+  - "frontend/**"
+  - "docs/**"
+  - "docker/**"
+  - ".github/workflows/**"
+  - ".github/path-filters.yml"
+
 # Tracked paths that no job reads, declared so the coverage checker can tell
 # "deliberately inert" apart from "nobody classified this yet". Adding a file
 # here is a claim that changing it cannot break a check — if that stops being
@@ -134,8 +199,6 @@ agent-plugins:
 # than two.
 inert:
   - ".editorconfig"
-  - ".gitattributes"
-  - ".gitignore"
   - "AGENTS.md"
   - "CHANGELOG.md"
   - "CONTRIBUTING.md"
@@ -150,11 +213,13 @@ inert:
   # arriving should stop at the coverage checker and be classified on purpose,
   # not inherit "inert" from a glob nobody re-read.
   - ".github/dependabot.yml"
+  # The groups `security-scans.yml`'s own `changes` job reads.
+  - ".github/security-path-filters.yml"
   - ".github/workflows/publish-npm.yml"
   - ".github/workflows/publish-pypi.yml"
   - ".github/workflows/react-doctor.yml"
-  # React Doctor's settings. Read only by that workflow, which runs on every pull
-  # request with no path filter, and by `pnpm doctor` locally; no ci.yml job reads it.
+  # React Doctor's settings. Read only by that workflow, which filters on its own
+  # `paths:`, and by `pnpm doctor` locally; no ci.yml job reads it.
   - "doctor.config.ts"
   # The placeholder that keeps the dev stack's data directory in the tree while
   # its contents stay ignored. An empty file; nothing reads it.

@@ -14,8 +14,9 @@
 // is kept to a subset narrow enough to match by hand, and the checker refuses any
 // line outside it.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
@@ -70,17 +71,17 @@ test("kernel source wakes Python, the dev image and the agent-plugin job, and ne
   // broke it with no `docker/` file touched — see the `docker` job's comment. The
   // agent-plugin job checks its skills against the tool listing a server built from
   // `src/` serves, so a kernel change can strand a skill too.
-  assert.deepEqual(groupsFor("src/visionset/kernel/domain/batch.py"), ["agent-plugins", "docker", "python"]);
+  assert.deepEqual(groupsFor("src/visionset/kernel/domain/batch.py"), ["agent-plugins", "docker", "formats", "inference", "python"]);
 });
 
 test("frontend source wakes only the frontend jobs", () => {
-  assert.deepEqual(groupsFor("frontend/app/src/main.tsx"), ["frontend"]);
+  assert.deepEqual(groupsFor("frontend/app/src/main.tsx"), ["dependencies", "frontend"]);
 });
 
 test("documentation wakes the docs site and the agent-plugin job, and nothing else", () => {
   // The skills link to documentation pages and the agent-plugin job checks those
   // links resolve; no Python, frontend or browser suite reads a page.
-  assert.deepEqual(groupsFor("docs/content/install.md"), ["agent-plugins", "docs"]);
+  assert.deepEqual(groupsFor("docs/content/install.md"), ["agent-plugins", "dependencies", "docs", "docs-tests"]);
 });
 
 test("these script tests wake the job that actually runs them", () => {
@@ -97,7 +98,9 @@ test("a server file a script gate reads wakes the job that runs the gate", () =>
   assert.deepEqual(groupsFor("src/visionset/server/routes/video_imports.py"), [
     "agent-plugins",
     "docker",
+    "formats",
     "frontend",
+    "inference",
     "python",
   ]);
 });
@@ -132,12 +135,27 @@ test("the API contract wakes both sides of it", () => {
   assert.deepEqual(groupsFor("openapi.json"), ["frontend", "python"]);
 });
 
+const ALL_GATED = [
+  "agent-plugins",
+  "dependencies",
+  "docker",
+  "docs",
+  "docs-tests",
+  "formats",
+  "frontend",
+  "inference",
+  "python",
+];
+
+test("a README-only change wakes only the documentation-tests group", () => {
+  assert.deepEqual(groupsFor("README.md"), ["docs-tests"]);
+});
+
 test("this workflow and this file wake everything they gate", () => {
   // A change to the gating itself is the one change that must re-validate every
   // job — otherwise a filter edit is only ever tested by the jobs it did not skip.
-  for (const file of [".github/workflows/ci.yml", ".github/path-filters.yml"]) {
-    assert.deepEqual(groupsFor(file), ["agent-plugins", "docker", "docs", "frontend", "python"], file);
-  }
+  assert.deepEqual(groupsFor(".github/workflows/ci.yml"), ALL_GATED);
+  assert.deepEqual(groupsFor(".github/path-filters.yml"), ALL_GATED);
 });
 
 test("every group ci.yml reads is one this file defines", () => {
@@ -169,7 +187,10 @@ test("every group this file defines is published by the changes job", () => {
     const accessor = name.includes("-") ? `\\['${name}'\\]` : `\\.${name}`;
     assert.match(
       workflow,
-      new RegExp(`^\\s{6}${name}: \\$\\{\\{ steps\\.filter\\.outputs${accessor} \\}\\}$`, "m"),
+      new RegExp(
+        `^\\s{6}${name}: \\$\\{\\{ github\\.event_name != 'pull_request' && 'true' \\|\\| steps\\.filter\\.outputs${accessor} \\}\\}$`,
+        "m",
+      ),
       `the changes job does not publish an output for the '${name}' group`,
     );
   }
@@ -178,20 +199,20 @@ test("every group this file defines is published by the changes job", () => {
 test("no job is gated at the job level, which would leave a required check unreported", () => {
   // The hazard CONTRIBUTING.md's release-gate section names: a required job that
   // does not report on some pull requests wedges every future merge on a check
-  // that never arrives. Gating lives on steps; `if: always()` keeps the job itself
+  // that never arrives. Gating lives on steps; `if: ${{ !cancelled() }}` keeps the job itself
   // unconditional.
   const workflow = readFileSync(WORKFLOW, "utf8");
   const jobLevelIf = [...workflow.matchAll(/^ {4}if: (.+)$/gm)].map((m) => m[1]);
   for (const condition of jobLevelIf) {
     assert.ok(
-      condition === "always()" || condition.startsWith("github.event_name =="),
+      condition === "${{ !cancelled() }}" || condition.startsWith("github.event_name =="),
       `job-level 'if: ${condition}' can leave a required check unreported — gate the ` +
         "steps and keep the job on always()",
     );
   }
 });
 
-test("every gated step opens the gate when the changes job did not succeed", () => {
+test("every gated step opens the gate when the changes job failed", () => {
   // Fail open: a broken filter must run the work, not skip it. Every step
   // condition that reads a group has to carry the escape hatch beside it.
   const workflow = readFileSync(WORKFLOW, "utf8");
@@ -200,7 +221,7 @@ test("every gated step opens the gate when the changes job did not succeed", () 
   assert.ok(gated.length > 0, "no step reads a group — the gating is disconnected");
   for (const condition of gated) {
     assert.ok(
-      condition.includes("needs.changes.result != 'success'"),
+      condition.includes("needs.changes.result == 'failure'"),
       `step condition skips work when the filter itself broke: ${condition}`,
     );
   }
@@ -208,4 +229,34 @@ test("every gated step opens the gate when the changes job did not succeed", () 
 
 test("the coverage checker passes on the tree as committed", () => {
   execFileSync("node", ["scripts/check_ci_path_coverage.mjs"], { cwd: ROOT, stdio: "pipe" });
+});
+
+test("security-scans.yml reads exactly the groups security-path-filters.yml defines", () => {
+  const source = readFileSync(path.join(ROOT, ".github", "security-path-filters.yml"), "utf8");
+  const defined = new Set([...source.matchAll(/^([A-Za-z][A-Za-z0-9_-]*):$/gm)].map((m) => m[1]));
+  const workflow = readFileSync(path.join(ROOT, ".github", "workflows", "security-scans.yml"), "utf8");
+  const read = new Set([...workflow.matchAll(/steps\.filter\.outputs\.([a-z-]+)/g)].map((m) => m[1]));
+  assert.ok(read.size > 0);
+  assert.deepEqual([...read].sort(), [...defined].sort());
+});
+
+test("the coverage checker refuses glob characters picomatch would interpret", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "cov-"));
+  mkdirSync(path.join(dir, ".github"));
+  writeFileSync(path.join(dir, "a"), "");
+  writeFileSync(path.join(dir, ".github", "security-path-filters.yml"), `s:\n  - "a"\n`);
+  execFileSync("git", ["init", "-q"], { cwd: dir });
+  execFileSync("git", ["add", "-A"], { cwd: dir });
+  const run = (pattern) => {
+    writeFileSync(path.join(dir, ".github", "path-filters.yml"), `g:\n  - "a"\n  - ".github/security-path-filters.yml"\n  - "${pattern}"\n`);
+    return spawnSync("node", [path.join(ROOT, "scripts", "check_ci_path_coverage.mjs")], {
+      encoding: "utf8",
+      env: { ...process.env, CI_PATH_COVERAGE_ROOT: dir },
+    });
+  };
+  assert.equal(run("a").status, 0);
+  for (const bad of ["a/[id].tsx", "a/{b,c}", "!a", "a?b", "a+b", "@a", "a(b)", "*.md"]) {
+    assert.match(run(bad).stderr, /neither 'some\/dir\/\*\*' nor an exact path/, bad);
+  }
+  assert.match(run("missing.txt").stderr, /match no tracked path/);
 });

@@ -25,16 +25,17 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const ROOT = process.env.CI_PATH_COVERAGE_ROOT ?? join(dirname(fileURLToPath(import.meta.url)), "..");
 const FILTERS = join(ROOT, ".github", "path-filters.yml");
+const SECURITY_FILTERS = join(ROOT, ".github", "security-path-filters.yml");
 
 /** Parse the pinned subset: `group:` headers and `  - "pattern"` entries. */
-function readGroups(source) {
+function readGroups(source, file = FILTERS) {
   const groups = new Map();
   let current = null;
 
   source.split("\n").forEach((line, index) => {
-    const at = `${FILTERS}:${index + 1}`;
+    const at = `${file}:${index + 1}`;
     if (line.trim() === "" || line.trimStart().startsWith("#")) return;
 
     const header = /^([A-Za-z][A-Za-z0-9_-]*):$/.exec(line);
@@ -62,15 +63,25 @@ function readGroups(source) {
 
 /** The two shapes a pattern may take, matched the way paths-filter would. */
 function matches(pattern, path, at) {
-  if (pattern.endsWith("/**")) return path.startsWith(pattern.slice(0, -2));
-  if (pattern.includes("*")) {
+  const body = pattern.endsWith("/**") ? pattern.slice(0, -3) : pattern;
+  if (/[?*\[\]{}()!+@]/.test(body)) {
     throw new Error(
-      `${at}: '${pattern}' is neither 'some/dir/**' nor an exact path. Wildcards ` +
-        `beyond a trailing '/**' are refused here because this checker matches ` +
-        `patterns itself and must not drift from picomatch.`,
+      `${at}: '${pattern}' is neither 'some/dir/**' nor an exact path. Wildcards and ` +
+        `glob characters beyond a trailing '/**' are refused here because this checker ` +
+        `matches patterns itself and must not drift from picomatch.`,
     );
   }
+  if (pattern.endsWith("/**")) return path.startsWith(pattern.slice(0, -2));
   return path === pattern;
+}
+
+/** Every pattern must match at least one tracked path, or it is dead weight that hides a typo. */
+function deadPatterns(groups, tracked) {
+  const dead = [];
+  for (const patterns of groups.values())
+    for (const { pattern, at } of patterns)
+      if (!tracked.some((path) => matches(pattern, path, at))) dead.push(`${at}: ${pattern}`);
+  return dead;
 }
 
 function main() {
@@ -86,6 +97,16 @@ function main() {
       patterns.some(({ pattern, at }) => matches(pattern, path, at)),
     ),
   );
+
+  const security = readGroups(readFileSync(SECURITY_FILTERS, "utf8"), SECURITY_FILTERS);
+  const dead = [...deadPatterns(groups, tracked), ...deadPatterns(security, tracked)];
+  if (dead.length > 0) {
+    console.error(
+      `${dead.length} pattern(s) match no tracked path — a typo or a deleted file:\n` +
+        dead.map((d) => `  ${d}`).join("\n"),
+    );
+    process.exit(1);
+  }
 
   if (unclassified.length > 0) {
     const listed = unclassified.map((path) => `  ${path}`).join("\n");

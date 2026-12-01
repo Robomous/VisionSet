@@ -1,0 +1,31 @@
+# Which files each dependency audit in `security-scans.yml` depends on. Same rules as
+# `path-filters.yml` (allow-lists, `some/dir/**` or exact paths), kept apart so ci.yml's
+# `changes` job is not made to publish groups it never reads.
+#
+# That workflow's own `changes` job reads this file on pull requests; every other
+# trigger runs the audits in full. `exceptions` and `secrets` are not gated: an expiry
+# can lapse with no file changing and a secret can sit in any file.
+
+security-python:
+  - "pyproject.toml"
+  - "uv.lock"
+  - "security/**"
+  - "scripts/cooldown.sh"
+  - "scripts/licence_audit.py"
+  - "scripts/scan_reports.py"
+  - "scripts/security_exceptions.py"
+  - ".github/workflows/security-scans.yml"
+  - ".github/security-path-filters.yml"
+
+security-javascript:
+  - "package.json"
+  - "pnpm-lock.yaml"
+  - "pnpm-workspace.yaml"
+  - "frontend/**"
+  - ".nvmrc"
+  - "security/**"
+  - "scripts/licence_audit.py"
+  - "scripts/scan_reports.py"
+  - "scripts/security_exceptions.py"
+  - ".github/workflows/security-scans.yml"
+  - ".github/security-path-filters.yml"

@@ -432,9 +432,10 @@ something installable to hand somebody.
 wheel, installs it into an empty environment, and drives video → 50 boxes → release → YOLO export
 → a trainer loading the result. It runs on every push and pull request.
 
-It is **already a required status**, and so is every other check a pull request runs. The one
-exception is the job that does not run on a pull request at all — `annotator bench (chromium,
-manual)`, for the reason two paragraphs down. What enforces
+It is **already a required status**. Most `ci.yml` jobs are required; the ones that are not
+include `agent plugins`, `media e2e`, `browser inference runtime`, `tracking smoke`, every job in
+`security-scans.yml`, and `React Doctor`. The job that does not run on a pull request at all is
+`annotator bench (chromium, manual)`, for the reason two paragraphs down. What enforces
 that is a **ruleset** named `main`, not the older per-branch protection settings — legacy branch
 protection is not enabled on this repository at all, and asking for it answers `404 Branch not
 protected`. Read what is required today:
@@ -458,6 +459,18 @@ updating the ruleset leaves every pull request blocked on a check that will neve
 CI, and a merge that simply never becomes available. And a job that does not report on every pull
 request must never be required at all, which is why `annotator bench (chromium, manual)` is absent:
 being `workflow_dispatch`-only, requiring it would block every merge permanently.
+
+### Which checks a change wakes
+
+`.github/path-filters.yml` decides it, and `ci.yml`'s `changes` job publishes one boolean per
+group: `python`, `frontend`, `docker`, `docs`, `agent-plugins`, `docs-tests` (README.md and
+`docs/content/**`: only the documentation checks run), `inference`, `formats` and
+`dependencies`. Jobs stay on and skip their steps; if the filter job itself fails, the work runs.
+Anything that is not a pull request runs every group. `repo-gates` runs on every change, because
+its inputs are the whole repository. `.github/security-path-filters.yml` does the same for the
+dependency audits in `security-scans.yml`, which runs `exceptions` and `secrets` unconditionally.
+`React Doctor` filters on its own `paths:`, so it must never be made a required check.
+`node scripts/check_ci_path_coverage.mjs` fails on an unclassified path or a dead pattern.
 
 The [merge rule](#merging) holds regardless of what the ruleset enforces.
 
