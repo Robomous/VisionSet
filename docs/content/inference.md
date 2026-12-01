@@ -84,7 +84,7 @@ marks each row by it (see [The Models page](#the-models-page)).
 ## Running a model here needs the `local-inference` extra
 
 Both auto-labeling modes - suggesting a shape from a click, and pre-labeling a job from its
-batch's pinned schema - are always present. What is optional is the runtime that executes a model
+batch's pinned schema (text-detect models only) - are always present. What is optional is the runtime that executes a model
 *on this machine*:
 
 ```bash
@@ -991,8 +991,9 @@ the test. **No CI job downloads or runs real model weights**, and the `inference
 | SlimSAM, SAM 2.1, SAM 3, Grounding DINO | either | cuda, mps | CPU fallback, device vocabulary and fp16 gating against a stub torch (`test_device.py`) | That any model runs on the device; fp16 numerics; out-of-memory text from a real device |
 | Remote HTTP | point suggest, text detect | remote | Contract, host policy, credential handling and error text against a loopback server (`test_http_provider.py`, `test_inference_credentials_never_logged.py`) | Any real hosted endpoint |
 | Browser EfficientSAM-Ti | point suggest | browser | Worker protocol against a fake channel; the built worker running a generated single-node graph in Chromium (`browser-inference-e2e`) | The real EfficientSAM-Ti graphs: their specs skip when `model-artifacts/` is absent, and CI does not build it; the editor scenarios in `browserSuggestion.spec.ts` skip likewise |
-| Any local family | batch pre-label | cpu | The pre-label engine and job handler against a fake provider pool, including cancel, failure and restart (`test_prelabel.py`, `test_prelabel_interruptions.py`) | A pre-label run through a real model; GPU runs; long batches |
-| Any local family | batch pre-label | browser | Not offered: pre-label is server-side only | - |
+| Grounding DINO (text detect) | batch pre-label | cpu | The pre-label engine and job handler against a fake provider pool, including cancel, failure and restart (`test_prelabel.py`, `test_prelabel_interruptions.py`) | A pre-label run through a real model; GPU runs; long batches |
+| SlimSAM, SAM 2.1, SAM 3 | batch pre-label | any | Refused with `UnsupportedPrompt`: they answer points, not words (`test_prelabel.py`) | - |
+| Any family | batch pre-label | browser | Not offered: pre-label is server-side only | - |
 | Stand-in `visionset/stub-segmenter` | point suggest | cpu | End to end through the server routes and editor | It is not a model |
 
 The remote row's loopback server is a stand-in for the contract, not for any particular provider.
