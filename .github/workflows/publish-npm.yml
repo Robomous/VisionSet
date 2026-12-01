@@ -40,6 +40,11 @@ name: Publish to npm
 on:
   workflow_dispatch:
     inputs:
+      dry-run:
+        description: "Pack and check only; upload nothing. Set to false to publish."
+        required: true
+        default: true
+        type: boolean
       # `latest` is the default *while every published version is a prerelease*,
       # and that is the opposite of the usual advice for a reason worth writing
       # down. The convention — a prerelease must not move `latest` — exists to
@@ -116,6 +121,21 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile
 
+      - name: The ref must be the release tag derived from VERSION
+        # `v` plus the npm spelling of VERSION, the tag the runbook names. A branch,
+        # or a tag that disagrees with the tagged tree, would publish bytes no
+        # release tag describes, and a published version cannot be replaced.
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          expected="v$(node -p 'require("./frontend/ui-core/package.json").version')"
+          if [ "$REF_TYPE" != "tag" ] || [ "$REF_NAME" != "$expected" ]; then
+            echo "::error::dispatch against the tag $expected, not $REF_TYPE $REF_NAME"
+            exit 1
+          fi
+          pnpm version:check
+
       - name: Build
         run: pnpm -r build
 
@@ -150,14 +170,17 @@ jobs:
       - name: Publish @visionset/annotator
         env:
           DIST_TAG: ${{ inputs.dist-tag }}
-        run: pnpm --filter @visionset/annotator publish --access public --tag "$DIST_TAG" --no-git-checks
+          DRY_RUN_FLAG: ${{ inputs.dry-run && '--dry-run' || '' }}
+        run: pnpm --filter @visionset/annotator publish --access public --tag "$DIST_TAG" --no-git-checks $DRY_RUN_FLAG
 
       - name: Publish @visionset/media
         env:
           DIST_TAG: ${{ inputs.dist-tag }}
-        run: pnpm --filter @visionset/media publish --access public --tag "$DIST_TAG" --no-git-checks
+          DRY_RUN_FLAG: ${{ inputs.dry-run && '--dry-run' || '' }}
+        run: pnpm --filter @visionset/media publish --access public --tag "$DIST_TAG" --no-git-checks $DRY_RUN_FLAG
 
       - name: Publish @visionset/ui-core
         env:
           DIST_TAG: ${{ inputs.dist-tag }}
-        run: pnpm --filter @visionset/ui-core publish --access public --tag "$DIST_TAG" --no-git-checks
+          DRY_RUN_FLAG: ${{ inputs.dry-run && '--dry-run' || '' }}
+        run: pnpm --filter @visionset/ui-core publish --access public --tag "$DIST_TAG" --no-git-checks $DRY_RUN_FLAG

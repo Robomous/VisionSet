@@ -73,11 +73,16 @@ git push origin "$release_tag"
 ### 4. Publish to PyPI and GitHub
 
 Dispatch [the PyPI workflow](../../.github/workflows/publish-pypi.yml) against the release tag. The
-workflow builds the wheel and source distribution from that ref and uploads them through PyPI
-Trusted Publishing.
+workflow refuses a ref that is not the tag derived from `VERSION`, then builds the wheel and source
+distribution from that ref and uploads them through PyPI Trusted Publishing.
+
+It dry-runs by default: the `dry-run` input is `true` unless you set it to `false`, and a dry run
+builds and checks the artifacts but uploads nothing. Run it once as a dry run, then dispatch it again
+with the upload enabled.
 
 ```bash
 gh workflow run publish-pypi.yml --ref "$release_tag"
+gh workflow run publish-pypi.yml --ref "$release_tag" -f dry-run=false
 ```
 
 After the workflow succeeds, create the GitHub Release for the same tag. Prepare `notes.md` from the
@@ -90,12 +95,16 @@ gh release create "$release_tag" --verify-tag --prerelease \
 
 ### 5. Publish the npm packages
 
-Dispatch [the npm workflow](../../.github/workflows/publish-npm.yml) against the same tag. The workflow
-packs the packages, checks that their dependencies resolve to concrete versions, and publishes them
-in dependency order using npm Trusted Publishing.
+Dispatch [the npm workflow](../../.github/workflows/publish-npm.yml) against the same tag. It applies
+the same tag check as the PyPI workflow, packs the packages, checks that their dependencies resolve
+to concrete versions, and publishes them in dependency order using npm Trusted Publishing.
+
+It also dry-runs by default. A dry run passes `--dry-run` to each `pnpm publish`, so the packages are
+packed and checked but not uploaded. Pass `-f dry-run=false` to publish.
 
 ```bash
 gh workflow run publish-npm.yml --ref "$release_tag" -f dist-tag=latest
+gh workflow run publish-npm.yml --ref "$release_tag" -f dist-tag=latest -f dry-run=false
 ```
 
 ### 6. Verify it from outside
@@ -129,3 +138,81 @@ While the server runs, open `http://127.0.0.1:8000/app` and confirm the browser 
 server to continue to the npm check. The installed ui-core package should list concrete versions
 of annotator and media. If npm returns a 404 immediately after publishing, retry after registry
 replication has had time to complete.
+
+## Release candidates and the go/no-go
+
+Testing a release and verifying a published one answer different questions, so they are kept apart.
+
+**Before publication**, a release candidate is a pinned commit. Build the wheel, sdist and npm
+tarballs from that commit and run the installed-artifact tests against those files, not against the
+source tree. The candidate is bound to the tag derived from `VERSION`, and a change to the commit
+makes it a new candidate whose evidence starts over. The publish workflows dry-run by default so the
+build and the checks can be repeated without uploading.
+
+**After publication**, [step 6](#6-verify-it-from-outside) installs what the registries serve. It can
+only confirm what was published. It cannot undo it.
+
+Publication needs a separate maintainer go/no-go. Green checks, a complete evidence index and a
+dry run do not authorize it. Tagging, dispatching with `dry-run=false` and creating the GitHub Release
+follow the decision; they do not make it.
+
+### Evidence index
+
+One row per gate. A gate is recorded when its evidence names the pinned commit, the commands run with
+their results, the known limitations, and the pull request or decision record. The
+[support matrix](support-matrix.md) is the page the candidate is judged against.
+
+| Gate | Tracking issue | Evidence | Status |
+| --- | --- | --- | --- |
+| Scope and support matrix frozen | [#1311](https://github.com/Robomous/VisionSet/issues/1311) | | Not yet recorded |
+| Support matrix matches the candidate | [#1311](https://github.com/Robomous/VisionSet/issues/1311) | | Not yet recorded |
+| Security, privacy and dependency audit | [#1320](https://github.com/Robomous/VisionSet/issues/1320) | | Not yet recorded |
+| Installed-artifact SDK, REST, CLI and MCP conformance | [#1318](https://github.com/Robomous/VisionSet/issues/1318) | | Not yet recorded |
+| External consumers and real-data workflows | [#1322](https://github.com/Robomous/VisionSet/issues/1322) | | Not yet recorded |
+| Durability, backup, migration and interrupted jobs | [#1319](https://github.com/Robomous/VisionSet/issues/1319) | | Not yet recorded |
+| Performance and resource budgets | [#1321](https://github.com/Robomous/VisionSet/issues/1321) | | Not yet recorded |
+| README and documentation accuracy | [#1325](https://github.com/Robomous/VisionSet/issues/1325) | | Not yet recorded |
+| Curation, membership and correction-to-release integrity | [#1326](https://github.com/Robomous/VisionSet/issues/1326) | | Not yet recorded |
+| Open-bug triage | | | Not yet recorded |
+| P2 deferrals ([#1250](https://github.com/Robomous/VisionSet/issues/1250), [#1251](https://github.com/Robomous/VisionSet/issues/1251), [#1252](https://github.com/Robomous/VisionSet/issues/1252), [#1269](https://github.com/Robomous/VisionSet/issues/1269)) | | | Not yet recorded |
+
+## Rollback, yank and deprecation
+
+A published version is immutable, so there is no rollback to a previous state. The correction is a new
+version, cut by the steps above, that supersedes the bad one. Until it ships, the tools below limit
+who picks up the bad version. None of them removes it.
+
+**PyPI.** Yank the release from its page on pypi.org. A yanked version stays downloadable and installs
+only when requested by an exact pin such as `visionset==VERSION`, so an unpinned `pip install` or
+`uv pip install` skips it. Yanking is reversible.
+
+**npm.** Mark each affected version deprecated. Installing it prints the message, and the version
+stays installable.
+
+```bash
+npm deprecate "@visionset/ui-core@$npm_version" "Use the corrected release. Reason: ..."
+```
+
+An empty message clears the deprecation. If the bad version holds a dist-tag, move the tag to a good
+version with `npm dist-tag add "@visionset/ui-core@$good_version" latest`. Both commands need an
+authenticated npm session, because trusted publishing authorizes `npm publish` only. Do the same for
+each of `@visionset/annotator`, `@visionset/media` and `@visionset/ui-core` that shipped the bad version.
+
+Do not unpublish. It breaks every install that pins the version, and an unpublished version number can
+never be reused.
+
+Edit the GitHub Release notes for the bad tag to name the corrected version, and leave the tag in
+place.
+
+## Release announcement checklist
+
+The announcement is written after step 6 passes, from the published artifacts. It states:
+
+- The exact version, in its PyPI and npm spellings, and the tag.
+- The channel: stable or prerelease, and the npm dist-tag it was published under.
+- A link to the [support matrix](support-matrix.md) for what it supports.
+- The known limitations, linked from [limitations](limitations.md), including any gate whose evidence
+  records a limit.
+- The upgrade note: the workspace format and migration behavior from the previous version, and any
+  breaking change under the [compatibility rules](compatibility.md).
+- Where to report a problem.
