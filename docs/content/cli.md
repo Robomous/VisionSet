@@ -681,6 +681,18 @@ the release carries - at exit 1 with the reason. The human output adds one line 
 source and augmented counts; `--json` carries them as `source_file_count` and
 `augmented_file_count`, with the recipe under `preprocessing`.
 
+`recipe replay PATH` [replays](preprocessing.md#determinism-and-its-scope) an export's report:
+`PATH` is the `visionset-export-report.json` an export wrote, or the directory holding it. It
+opens no workspace. Every plan the report recorded is derived again from the report's own recipe
+and compared, then the codec and drivers that wrote the export are compared with the installed
+ones. The outcome is `match`, `environment_differs` (the same draws, under another Pillow or
+driver, listed), `mismatch` (the plans or the recipe hash disagree, listed) or `unrecorded` (a
+report from before plans were recorded, or an export without a recipe). It exits 1 on
+`mismatch` only. A report from a newer VisionSet is refused with
+`EXPORT_REPORT_VERSION_UNSUPPORTED` and a file that is not a report with
+`EXPORT_REPORT_UNREADABLE`, both at exit 1. `--json` prints `visionset.wire.export_replay`, the
+document the `replay_export_report` tool returns.
+
 ### `visionset backfill-thumbnails`
 
 `--project P` → `IngestService.backfill_thumbnails`. Renders the previews of assets that have none -

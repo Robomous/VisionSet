@@ -596,7 +596,16 @@ differs from the environment the replay runs in (`export_environment(drivers)`),
 `environment_differs`, with each difference listed, not a mismatch. Otherwise it is `match`. A
 version-1 report, or one without a recipe, records no plans, and its outcome is `unrecorded`.
 A replay checks plans, not bytes: to compare the bytes, export again in the same environment and
-compare `mapping`.
+compare `mapping`. Every registered operation's draw is a plan entry like any other, so the
+moves, zooms, shears, crops, colour, camera and occlusion operations replay exactly as the
+original three do, and a report written before them still reads and replays.
+
+`visionset recipe replay PATH` and the MCP tool `replay_export_report` replay a report against
+the drivers installed where they run, without opening a workspace: `PATH` is the report itself
+or the directory the export wrote it into. Both answer the outcome and every list above; the
+CLI exits 1 on `mismatch` only. The [preview](#previewing-a-recipe) of variant `k` of a training
+image is that same variant, drawn from the same plan, so a recorded variant can be looked at
+again without exporting.
 
 ## The train fold, and nothing else
 
@@ -690,7 +699,8 @@ the version-2 fields empty for a version-1 report. A report naming a `report_ver
 the build reads is refused with `EXPORT_REPORT_VERSION_UNSUPPORTED`, carrying `report_version` and
 `supported_version` in its detail; a document that is not a report is refused with
 `EXPORT_REPORT_UNREADABLE`, whose message names how many problems were found and where the first
-is, never the offending value. No surface reads a report yet, so both are kernel refusals only.
+is, never the offending value. `visionset recipe replay` and MCP's `replay_export_report` read a
+report and answer both refusals by code; REST has no route that reads one.
 
 The CLI's `--json` and MCP's `export_release` result carry `sources`, `drivers` and `steps` as
 written, but in place of `plans` only `plan_count`: a plan per variant is the largest part of the
@@ -701,7 +711,11 @@ report, and the full list is in the file the export wrote.
 `POST /projects/{id}/preprocessing-preview` takes a spec, an asset and a variant index and answers
 the image and its placed annotations, rendered on the export's own kernel path over a one-asset
 manifest with the asset in the train fold - so every variant a spec declares can be looked at
-whether or not a release exists. The image is capped to 512 pixels on its longer side, labels
+whether or not a release exists. The geometry is `transform_manifest`'s and the pixels
+`transformed_bytes`', both reading the variant's `sample_plan`, so no operation has a preview of
+its own: variant `k` of a training image, previewed without `showcase` and under the cap, is the
+same bytes and the same labels the export writes for it. Choosing the image and `k` therefore
+chooses one of the export's own deterministic seeds. The image is capped to 512 pixels on its longer side, labels
 scaled to match - a rotated box by the cap's one ratio on both axes, so it stays a rectangle and
 may sit under half a pixel off on the short axis, where the capped size was rounded, and a
 mask is resampled nearest-neighbour to the capped size, which is lossy and a preview-only
@@ -710,6 +724,21 @@ response is never cached: the spec is the request's own. `width` and
 `height` are the rendered size; `original_width` and `original_height` are the size the asset
 recorded, and `frame_index` and `source_name` say where the sample came from - the frame of a
 clip, and the name of the source it was ingested from. Each is null when the asset recorded none.
+`export_width` and `export_height` are the size the export writes, and `downsampled` is true when
+the cap shrank the image, so its bytes are not the export's.
+
+The response also says what the variant drew and lost. `content_hash`, `recipe_hash` and
+`variant` are the key the [report](#naming-counting-and-the-report) records the variant's plan
+under, and `draws` is that plan: one entry per augmentation step, in recipe order, with the
+step's `op`, `version` and sampled `values` - a nested value named by its path, a crop's
+`window.x` or the second hole's `holes.2.width` - and empty for the base image. `losses` names
+every label a step cut away (`dropped`) or cut down and kept on the shown image, with its
+`label_class` and the `step`: `resize` for a cropping resize, which every image of the asset
+loses alike, or the op that cut this variant alone. The entries an op made, summed over a
+release's training images and variants, are the report's `augment_dropped_annotations` and
+`augment_clipped_annotations`. The labels are the asset's own, before an export's target narrows them, so a label the target
+would drop anyway can still be listed; whether the target accepts the recipe at all is the
+recipe assessment's answer, which the browser shows beside the preview.
 
 The body also takes `showcase`, false by default. With it true the variant's draws are fixed at
 each step's declared strength - `hflip` and `vflip` mirror, `rot90` makes one quarter turn,
@@ -722,7 +751,8 @@ the centred window of `min_size` or of `min_area` at the picture's own ratio - s
 draw of it. That is a preview's concern only: an export always takes the seeded path above, and
 the kernel spells the fixed draws as one sentinel seed (`SHOWCASE_SEED`) that every draw
 recognises, sampled into a plan with `showcase` set, so the pixel driver and the geometry
-transform still agree through the same code.
+transform still agree through the same code. The response's `showcase` is true only for such a
+plan, never for the base image: a showcase picture is an illustration, and no export writes it.
 
 ## Measured cost
 
@@ -845,9 +875,9 @@ and not pixels. `done` counts distinct files read and `total` is the upper bound
 
 | | |
 | --- | --- |
-| UI | In a release's **Export** section, choose a saved recipe or create one from the **Recipe** list. The dialog shows the name, model, resize, and augmentation controls on one page. When a training image is available, the preview shows how the recipe transforms it and estimates the output counts for each fold. Select **Create recipe** or **Save changes** to keep the draft. Use **Edit** or **Delete** beside the selected recipe to manage it. See [exporting in the browser](ui.md#the-dataset-its-releases-and-getting-the-data-out). |
+| UI | In a release's **Export** section, choose a saved recipe or create one from the **Recipe** list. The dialog shows the name, model, resize, and augmentation controls on one page. When a training image is available, the preview shows how the recipe transforms it and estimates the output counts for each fold: choose one of the first training images and a variant to see exactly what the export draws for it, with the sampled values and any labels cut, or switch to full strength for an illustration no export writes. Select **Create recipe** or **Save changes** to keep the draft. Use **Edit** or **Delete** beside the selected recipe to manage it. See [exporting in the browser](ui.md#the-dataset-its-releases-and-getting-the-data-out). |
 | REST | `POST`/`GET /projects/{id}/preprocessing-recipes`, `GET`/`PUT`/`DELETE /projects/{id}/preprocessing-recipes/{name}`, `POST /projects/{id}/preprocessing-preview`; `recipe=` on `POST /releases/{id}/export` and `GET /releases/{id}/export-compatibility`; `POST /releases/{id}/recipe-assessment` judges a draft spec. The job carries the recipe as a snapshot. |
-| CLI | `visionset recipe create NAME -p P --spec FILE` or `--resize letterbox:640x640 --augment hflip,brightness_contrast --variants 2 --target yolo11`; `recipe list`, `show`, `update`, `delete`; `recipe assess`; `export --recipe NAME`. See [cli.md](cli.md#visionset-release-and-visionset-export). |
-| MCP | `create_preprocessing_recipe`, `list_preprocessing_recipes`, `get_preprocessing_recipe`, `update_preprocessing_recipe`, `delete_preprocessing_recipe` (only with `--allow-destructive`); `assess_recipe` for a draft; `recipe` on `export_release` and `check_export`. See [mcp.md](mcp.md#datasets-releases-and-export). |
+| CLI | `visionset recipe create NAME -p P --spec FILE` or `--resize letterbox:640x640 --augment hflip,brightness_contrast --variants 2 --target yolo11`; `recipe list`, `show`, `update`, `delete`; `recipe assess`; `export --recipe NAME`; `recipe replay PATH` replays an export's report. See [cli.md](cli.md#visionset-release-and-visionset-export). |
+| MCP | `create_preprocessing_recipe`, `list_preprocessing_recipes`, `get_preprocessing_recipe`, `update_preprocessing_recipe`, `delete_preprocessing_recipe` (only with `--allow-destructive`); `assess_recipe` for a draft; `recipe` on `export_release` and `check_export`; `replay_export_report` replays an export's report. See [mcp.md](mcp.md#datasets-releases-and-export). |
 
 The export half is described with the rest of exporting in [releases.md](releases.md#exporting).

@@ -778,7 +778,14 @@ the client is mirroring: the server still answers 422 to a body the form did not
 export, the counts for that release. The preview is the server's own render
 (`POST /projects/{id}/preprocessing-preview`) of the release's first training image through the
 draft, asked for once the draft has been still for 300 ms, with *Original* and *Variant 1…n* to
-choose between while variants are on. It is optional: with no release, a release without a
+choose between while variants are on, and *Image 1…4* when the release has more than one training
+image. Each image and variant is one of the export's own seeds: *As exported* shows variant `k` of
+that image exactly as the export draws it, with its sampled values per step, the labels a step cut
+away, cut down or hid, and a muted key (`recipe … · image … · variant k`) that matches the plan
+the export report records. *Full strength* shows every step at its declared strength and says it
+is an illustration no export writes. A picture shrunk to the 512-pixel cap says the size it is
+shown at and the size the export writes, and a draft the chosen model's export would refuse says
+so beside the picture. It is optional: with no release, a release without a
 split, a draft that cannot be sent yet, or a render the server refused, the pane draws the fit
 instead — the option under the pointer or focus before it is chosen — on a stage whose caption
 is what the drawn fit does, says a refusal quietly in muted prose, and the save is never held by

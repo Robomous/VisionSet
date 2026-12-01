@@ -739,6 +739,12 @@ An unknown release or a damaged manifest still raises. Over REST it is
 `format`; the CLI's `recipe assess` and MCP's `assess_recipe` answer from the same call. See
 [preprocessing.md](preprocessing.md#which-step-serves-which-label).
 
+The report an augmenting export writes records every variant's plan, so it can be checked later:
+`replay_report(raw, drivers)` in `visionset.kernel.services` reads a report of any version and
+replays it against the installed drivers, which is what `visionset recipe replay` and MCP's
+`replay_export_report` call. See
+[determinism](preprocessing.md#determinism-and-its-scope).
+
 ### Export targets
 
 The user-facing unit of export is a **target**: the model the release will train. A target
