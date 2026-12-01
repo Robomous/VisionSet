@@ -175,7 +175,7 @@ every row.
 | Local inference on `cuda` | Unverified | The runner has no GPU. Device choice and CPU fallback are tested against a stub: `tests/inference/test_device.py` |
 | Local inference on `mps` | Unverified | No macOS runner and no GPU. Device choice and CPU fallback are tested against a stub: `tests/inference/test_device.py` |
 | `local-inference` extra | Stable | `pyproject.toml`; the `inference-smoke` job |
-| `mlflow` extra | Conditional | `pyproject.toml`; the `tracking-smoke` job runs it on Python 3.11 and 3.14 |
+| `mlflow` extra | Conditional | `pyproject.toml` requires `mlflow-skinny>=3.18.0`; `uv.lock` and the Compose server image are at 3.18.0, and the `tracking-smoke` job runs the extra on Python 3.11 and 3.14. No other client or server version is run in CI; see [tracking](tracking.md#turning-it-on) |
 | Browser inference | Conditional | A frontend package, not a pip extra: `@visionset/browser-inference`, verified in Chromium by `frontend/browser-inference/browser/efficientSam.spec.ts`. It runs one model, and WebGPU is used only where the browser offers it |
 
 ## Scope freezes and deferrals
