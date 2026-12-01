@@ -14,7 +14,7 @@ from pathlib import Path
 import _support
 from discover import OVERRIDE_ENV, Host, ProbeResult, Tier, discover, load_bundle, run_bounded
 
-COMPAT = "==0.0.1b5"
+COMPAT = "==0.0.1b6"
 
 # pip's own console-script header: sh re-executes the file with the named interpreter, which
 # is how a script path or interpreter path containing spaces stays runnable.
@@ -80,8 +80,8 @@ class RealInstallTest(unittest.TestCase):
         self.env["PATH"] = os.pathsep.join([*map(str, entries), "/usr/bin", "/bin"])
 
     def test_a_pipx_style_user_install_beats_the_project_venv_first_in_path(self) -> None:
-        venv(self.repo / ".venv", "0.0.1b5")
-        tool = venv(self.home / ".local" / "share" / "pipx" / "venvs" / "visionset", "0.0.1b5")
+        venv(self.repo / ".venv", "0.0.1b6")
+        tool = venv(self.home / ".local" / "share" / "pipx" / "venvs" / "visionset", "0.0.1b6")
         link = self.home / ".local" / "bin" / "visionset"
         link.parent.mkdir(parents=True)
         link.symlink_to(tool)
@@ -94,11 +94,11 @@ class RealInstallTest(unittest.TestCase):
         self.assertEqual(result.selected.candidate.tier, Tier.USER)
         self.assertEqual(result.selected.candidate.source, "PATH")
         self.assertEqual(result.selected.candidate.path, str(link))
-        self.assertEqual(result.selected.version, "0.0.1b5")
+        self.assertEqual(result.selected.version, "0.0.1b6")
         self.assertEqual(result.skipped, ())
 
     def test_the_project_venv_is_used_when_the_user_install_is_incompatible(self) -> None:
-        project = venv(self.repo / ".venv", "0.0.1b5")
+        project = venv(self.repo / ".venv", "0.0.1b6")
         venv(self.home / ".local" / "share" / "uv" / "tools" / "visionset", "0.0.1b2")
         result = discover(
             compatibility=COMPAT,
@@ -110,7 +110,7 @@ class RealInstallTest(unittest.TestCase):
         self.assertEqual(result.selected.candidate.path, str(project))
         self.assertEqual(
             [skipped.reason for skipped in result.skipped],
-            ["version 0.0.1b2 is outside ==0.0.1b5"],
+            ["version 0.0.1b2 is outside ==0.0.1b6"],
         )
 
     def test_broken_shims_are_skipped_with_a_reason(self) -> None:
@@ -141,7 +141,7 @@ class RealInstallTest(unittest.TestCase):
         self.assertIn("has not trusted", result.skipped[0].reason)
 
     def test_discovery_leaves_stdout_and_stdin_alone(self) -> None:
-        venv(self.repo / ".venv", "0.0.1b5")
+        venv(self.repo / ".venv", "0.0.1b6")
         code = (
             f"import sys; sys.path.insert(0, {str(_support.RUNTIME)!r}); import discover; "
             f"r = discover.discover(compatibility={COMPAT!r}, project={str(self.repo)!r}, "

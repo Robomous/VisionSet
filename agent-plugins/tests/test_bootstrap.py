@@ -44,7 +44,7 @@ from bootstrap import (
 from bootstrap import bootstrap as run_bootstrap
 from discover import REASON_TAIL, Bundle, Host, ProbeResult, discover
 
-COMPAT = "==0.0.1b5"
+COMPAT = "==0.0.1b6"
 BUNDLE = Bundle("visionset", "visionset", COMPAT)
 HOME = "/home/u"
 DATA = "/data/plugin"
@@ -59,12 +59,12 @@ UNREACHABLE = ProbeResult(
     1,
     stderr=(
         f"WARNING: Retrying after connection broken by 'NewConnectionError': {INDEX}/visionset/\n"
-        "ERROR: No matching distribution found for visionset==0.0.1b5\n"
+        "ERROR: No matching distribution found for visionset==0.0.1b6\n"
     ).encode(),
 )
 FORBIDDEN = ("--user", "--upgrade", "-U", "--pre", "--break-system-packages", "--target")
 SECRETS = (SECRET, PATH_TOKEN, QUERY_TOKEN, "alice")
-GENERATION = r"^0\.0\.1b5-py312-[0-9a-f]{8}-r{n}$"
+GENERATION = r"^0\.0\.1b6-py312-[0-9a-f]{8}-r{n}$"
 
 
 def long_launcher(python: str) -> str:
@@ -274,7 +274,7 @@ class FakeRunner:
         self.installs: list[ProbeResult] = []
         self.versions: list[ProbeResult] = []
         self.bad: dict[str, ProbeResult] = {}
-        self.version = ProbeResult(0, b"0.0.1b5\n")
+        self.version = ProbeResult(0, b"0.0.1b6\n")
         self.mcp = ProbeResult(0, b"usage")
         self.calls: list[list[str]] = []
         self.envs: list[dict[str, str]] = []
@@ -408,7 +408,7 @@ def assert_safe_argv(case: unittest.TestCase, calls: list[list[str]]) -> None:
         for flag in FORBIDDEN:
             case.assertNotIn(flag, argv)
         if "install" in argv:
-            case.assertEqual(argv[-1], "visionset==0.0.1b5")
+            case.assertEqual(argv[-1], "visionset==0.0.1b6")
             case.assertIn("--no-user", argv)
         for secret in SECRETS:
             case.assertFalse(any(secret in part for part in argv))
@@ -429,7 +429,7 @@ class BuildTest(unittest.TestCase):
     def test_a_clean_build_publishes_generation_one_after_validation(self) -> None:
         result = self.m.bootstrap()
         self.assertFalse(result.reused)
-        self.assertEqual(result.version, "0.0.1b5")
+        self.assertEqual(result.version, "0.0.1b6")
         lay = self.built()
         self.assertRegex(lay.key, GENERATION.replace("{n}", "1"))
         self.assertEqual((result.prefix, result.console_script), (lay.venv, lay.console_script))
@@ -469,7 +469,7 @@ class BuildTest(unittest.TestCase):
                     "--progress-bar",
                     "off",
                     "--no-user",
-                    "visionset==0.0.1b5",
+                    "visionset==0.0.1b6",
                 ],
                 [lay.console_script, "--version"],
                 [lay.console_script, "mcp", "--help"],
@@ -490,7 +490,7 @@ class BuildTest(unittest.TestCase):
         positional = argv[argv.index("install") + 1 :]
         self.assertEqual(
             [part for part in positional if part not in options and part != "off"],
-            ["visionset==0.0.1b5"],
+            ["visionset==0.0.1b6"],
         )
         for part in argv:
             self.assertFalse(part.startswith(("-r", "-c", "-e", "--index", "--extra-index")), part)
@@ -911,7 +911,7 @@ class BuildTest(unittest.TestCase):
         self.m.locker.held = {DATA + f"/locks/{other}.lock"}
         incomplete = leave(other + "-r3")
         for name in self.m.runtimes():
-            if name.startswith("0.0.1b5"):
+            if name.startswith("0.0.1b6"):
                 self.m.disk.remove_tree(self.m.generation(name).runtime)
         self.m.bootstrap()
         self.assertNotEqual(self.m.disk.tree(incomplete), [])
@@ -973,7 +973,7 @@ class FailureTest(unittest.TestCase):
     def test_no_python_at_all(self) -> None:
         error = self.m.failure(python=None)
         self.assertIs(error.code, Code.NO_PYTHON)
-        self.assertIn("pipx install 'visionset==0.0.1b5'", error.hint)
+        self.assertIn("pipx install 'visionset==0.0.1b6'", error.hint)
 
     def test_a_python_that_cannot_start_counts_as_missing(self) -> None:
         self.m.run.python(PYTHON, ProbeResult(None, error="Exec format error"))
@@ -1003,7 +1003,7 @@ class FailureTest(unittest.TestCase):
         self.m.bootstrap(python="/opt/old/python")
         probes = [call[0] for call in self.m.run.calls if "-c" in call]
         self.assertEqual(probes, ["/opt/old/python", "/usr/bin/python3.13"])
-        self.assertTrue(self.m.runtimes()[0].startswith("0.0.1b5-py313-"))
+        self.assertTrue(self.m.runtimes()[0].startswith("0.0.1b6-py313-"))
 
     def test_creating_the_venv_fails(self) -> None:
         self.m.run.python(PYTHON, probe_output((3, 12, 1)))
@@ -1145,7 +1145,7 @@ class FailureTest(unittest.TestCase):
     def test_a_resolution_failure_is_not_retried(self) -> None:
         self.m.run.python(PYTHON, probe_output((3, 12, 1)))
         self.m.run.installs = [
-            ProbeResult(1, stderr=b"ERROR: No matching distribution found for visionset==0.0.1b5")
+            ProbeResult(1, stderr=b"ERROR: No matching distribution found for visionset==0.0.1b6")
         ]
         error = self.m.failure()
         self.assertIs(error.code, Code.INSTALL_FAILED)
@@ -1228,10 +1228,10 @@ class FailureTest(unittest.TestCase):
 
     def test_an_installed_version_outside_the_range(self) -> None:
         self.m.run.python(PYTHON, probe_output((3, 12, 1)))
-        self.m.run.version = ProbeResult(0, b"0.0.1b6\n")
+        self.m.run.version = ProbeResult(0, b"0.0.1b7\n")
         error = self.m.failure()
         self.assertIs(error.code, Code.INCOMPATIBLE_RESULT)
-        self.assertIn("0.0.1b6", error.message)
+        self.assertIn("0.0.1b7", error.message)
         self.assert_nothing_published()
 
     def test_a_console_script_without_a_working_mcp(self) -> None:
@@ -1247,7 +1247,7 @@ class FailureTest(unittest.TestCase):
                 self.m.env[NO_BOOTSTRAP_ENV] = value
                 error = self.m.failure()
                 self.assertIs(error.code, Code.OPTED_OUT)
-                self.assertIn("pipx install 'visionset==0.0.1b5'", error.hint)
+                self.assertIn("pipx install 'visionset==0.0.1b6'", error.hint)
                 self.assertEqual(self.m.run.calls, [])
                 self.assertEqual(self.m.disk.tree(DATA), [])
 
@@ -1425,11 +1425,11 @@ class KeyTest(unittest.TestCase):
         return Interpreter((executable,), (3, 12, 4), executable, "cpython", platform)
 
     def test_the_key_names_version_and_python_and_hashes_the_interpreter(self) -> None:
-        key = runtime_key("0.0.1b5", self.interpreter())
-        self.assertRegex(key, r"^0\.0\.1b5-py312-[0-9a-f]{8}$")
-        self.assertEqual(key, runtime_key("0.0.1b5", self.interpreter()))
-        self.assertNotEqual(key, runtime_key("0.0.1b5", self.interpreter("/opt/py/bin/python")))
-        self.assertNotEqual(key, runtime_key("0.0.1b5", self.interpreter(platform="linux-arm")))
+        key = runtime_key("0.0.1b6", self.interpreter())
+        self.assertRegex(key, r"^0\.0\.1b6-py312-[0-9a-f]{8}$")
+        self.assertEqual(key, runtime_key("0.0.1b6", self.interpreter()))
+        self.assertNotEqual(key, runtime_key("0.0.1b6", self.interpreter("/opt/py/bin/python")))
+        self.assertNotEqual(key, runtime_key("0.0.1b6", self.interpreter(platform="linux-arm")))
         self.assertNotIn("/", runtime_key("../../x", self.interpreter()))
 
     def test_windows_layout(self) -> None:

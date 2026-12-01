@@ -85,7 +85,7 @@ class SchemaTest(unittest.TestCase):
         good = json.loads((PLUGIN_ROOT / CODEX_MANIFEST).read_text(encoding="utf-8"))
         self.assertEqual(check(good, codex, codex), [])
         bad = [
-            dict(good, version="0.0.1b5"),
+            dict(good, version="0.0.1b6"),
             dict(good, name="VisionSet"),
             dict(good, mcpServers="../codex.mcp.json"),
             dict(good, unexpected=True),
@@ -100,7 +100,7 @@ class SchemaTest(unittest.TestCase):
         gemini = schema("gemini-extension.schema.json")
         good = json.loads((PLUGIN_ROOT / GEMINI_MANIFEST).read_text(encoding="utf-8"))
         self.assertEqual(check(good, gemini, gemini), [])
-        for bad in (dict(good, version="0.0.1b5"), {k: v for k, v in good.items() if k != "name"}):
+        for bad in (dict(good, version="0.0.1b6"), {k: v for k, v in good.items() if k != "name"}):
             self.assertNotEqual(check(bad, gemini, gemini), [])
 
     def test_codex_servers_need_a_plugin_relative_cwd(self) -> None:

@@ -22,7 +22,7 @@ import _support
 import launcher
 from discover import OVERRIDE_ENV, Host, ProbeResult, run_bounded
 
-VERSION = "0.0.1b5"
+VERSION = "0.0.1b6"
 STUB = """#!{python}
 import os, sys
 if {marker!r}:
@@ -199,7 +199,7 @@ class StartTest(LaunchTestCase):
         self.assertEqual(self.launch(), launcher.EXIT_NO_RUNTIME)
         self.assertEqual(self.spawned.calls, [])
         self.assertIn("OPTED_OUT", self.said)
-        self.assertIn("pipx install 'visionset==0.0.1b5'", self.said)
+        self.assertIn("pipx install 'visionset==0.0.1b6'", self.said)
 
 
 class WorkspaceRoutingTest(LaunchTestCase):

@@ -285,12 +285,12 @@ class ArchiveTest(unittest.TestCase):
         self.assertFalse([name for name in names if "__pycache__" in name or name.startswith(".")])
 
     def test_one_asset_per_platform_carries_the_platform_prefix_gemini_selects_on(self) -> None:
-        names = [asset_name(platform, "0.0.1b5") for platform in PLATFORMS]
+        names = [asset_name(platform, "0.0.1b6") for platform in PLATFORMS]
         self.assertEqual(
             names,
             [
-                "linux.visionset-gemini-extension-0.0.1-beta.5.tar.gz",
-                "darwin.visionset-gemini-extension-0.0.1-beta.5.tar.gz",
+                "linux.visionset-gemini-extension-0.0.1-beta.6.tar.gz",
+                "darwin.visionset-gemini-extension-0.0.1-beta.6.tar.gz",
             ],
         )
 
