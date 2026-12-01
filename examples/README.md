@@ -14,6 +14,7 @@ surfaces, which is M3's exit criterion: one kernel, reachable three ways. The la
 | [`http_end_to_end.py`](http_end_to_end.py) | The same cycle over HTTP, against a real server on a real port with a bearer token — including the multipart upload and the launch-and-poll ingest. `urllib` only: no `httpx`, no `requests`, no `curl`. |
 | [`cli_end_to_end.sh`](cli_end_to_end.sh) | The same cycle from a shell, using nothing but the `visionset` command: init → project → schema → ingest → batch → jobs → release → export, with the `--json` shapes asserted and one deliberate refusal. No media binary, no `jq`, no server. |
 | [`thirty_minute_flow.py`](thirty_minute_flow.py) | The promise, executable: 50 photographs → 50 boxes → a verified release → a YOLO dataset `ultralytics` agrees to load. Every stage named, timed, and asserted against a wall-clock ceiling. `ultralytics` optional. CI runs it from the wheel in an empty venv. |
+| [`task_workflows.py`](task_workflows.py) | Nine labeling tasks, each from generated media through review, curation, a grouped split, a recipe where allowed and a preflight to an export that a tool other than VisionSet reads: `ultralytics`, `pycocotools`, `motmetrics`, `torch` and `pykitti` when installed, the example's own readers otherwise. |
 | [`mcp_end_to_end.py`](mcp_end_to_end.py) | The same cycle over MCP stdio, spawning `visionset mcp` and speaking JSON-RPC down its pipe — including looking at a preview and scaling the box back into the asset's own pixels. |
 
 ## Running the SDK end-to-end example
@@ -154,3 +155,19 @@ runs this file from a working directory that is not the repository — so what i
 Locally it runs against the source tree and skips the `ultralytics` check when the library is not
 installed, saying so. `tests/examples/test_thirty_minute_flow.py` runs the same file in process on
 every push, which is the cheap half; the wheel half is the expensive one and lives in CI.
+
+## Running the task workflows
+
+```bash
+uv run python examples/task_workflows.py            # into examples/workspace-data/task-workflows
+uv run python examples/task_workflows.py ./scratch --only tracking,point-cloud
+uv run python examples/task_workflows.py ./scratch --train
+```
+
+One project per task: classification, detection, instance and semantic segmentation, oriented
+boxes, pose, 2D lanes, video tracking and point-cloud cuboids. Stills, clip frames and PCD scans
+are generated at run time. Each third-party reader that is not installed is reported as
+`skipped`; `VISIONSET_REQUIRE_READERS=1` makes that a failure. `--train` adds one CPU epoch per
+`ultralytics` task and a short `torch` loop over the semantic masks.
+[`docs/content/examples.md`](../docs/content/examples.md#every-task-end-to-end) says how to install
+the readers, what each one checks and what a recorded run showed.

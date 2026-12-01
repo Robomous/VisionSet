@@ -6,10 +6,13 @@ the MOTChallenge evaluation, and its ``loadtxt`` parses ``gt.txt`` as the MOT15
 2D format. So this loads a real export and checks the frames, identities and
 boxes it finds.
 
-**Loading only.** ``motmetrics`` 1.4.0, the newest release, scores through
+**Scoring, with the distances computed here.** ``motmetrics`` 1.4.0, the newest
+release, computes IoU distances in ``distances.iou_matrix`` through
 ``np.asfarray``, which NumPy 2 removed, and this repository resolves NumPy 2. Its
-accumulator therefore cannot run here and nothing below scores a hypothesis. It
-is also not the MOTChallenge devkit (TrackEval); no claim is made about that.
+accumulator and metrics do not call it, so the IoU distance matrix is computed
+below and handed to ``MOTAccumulator.update``: the matching, MOTA, IDF1 and the
+identity switches are the library's. It is not the MOTChallenge devkit
+(TrackEval); no claim is made about that.
 
 **Skips locally, fails in CI**, like the other reader modules; install with
 ``uv sync --group mot``. This module imports nothing from ``tests.``: it runs in
@@ -47,6 +50,8 @@ def require_motmetrics() -> None:
 require_motmetrics()
 
 import motmetrics as mm  # type: ignore[import-untyped]  # noqa: E402
+import numpy as np  # noqa: E402
+import pandas as pd  # noqa: E402
 
 from visionset.formats.mot import MotExporter, MotImporter  # noqa: E402
 from visionset.kernel.domain import AssetProgress, ImportConsent, ImportLossKind  # noqa: E402
@@ -133,3 +138,55 @@ def test_motmetrics_loads_every_exported_track_where_it_was(tmp_path: Path) -> N
     box = loaded.loc[(4, 1)]
     assert (box["X"], box["Y"], box["Width"], box["Height"]) == (3.5, 1.25, 10.0, 8.0)
     assert loaded.loc[(4, 3)]["Confidence"] == 0.625
+
+
+def _iou_distances(truth: np.ndarray, hypothesis: np.ndarray) -> np.ndarray:
+    """``1 - IoU`` per pair of ``x y w h`` boxes, ``nan`` past 0.5, as ``iou_matrix`` gives."""
+    left = np.maximum(truth[:, None, 0], hypothesis[None, :, 0])
+    top = np.maximum(truth[:, None, 1], hypothesis[None, :, 1])
+    right = np.minimum((truth[:, 0] + truth[:, 2])[:, None], hypothesis[:, 0] + hypothesis[:, 2])
+    bottom = np.minimum((truth[:, 1] + truth[:, 3])[:, None], hypothesis[:, 1] + hypothesis[:, 3])
+    overlap = np.clip(right - left, 0, None) * np.clip(bottom - top, 0, None)
+    union = (truth[:, 2] * truth[:, 3])[:, None] + hypothesis[:, 2] * hypothesis[:, 3] - overlap
+    distance = 1.0 - overlap / union
+    return np.where(distance > 0.5, np.nan, distance)
+
+
+def _score(truth: pd.DataFrame, hypothesis: pd.DataFrame) -> dict[str, float]:
+    accumulator = mm.MOTAccumulator(auto_id=False)
+    columns = ["X", "Y", "Width", "Height"]
+    for frame in sorted(set(truth.index.get_level_values("FrameId"))):
+        expected = truth.xs(frame, level="FrameId")
+        found = hypothesis.xs(frame, level="FrameId")
+        accumulator.update(
+            list(expected.index),
+            list(found.index),
+            _iou_distances(expected[columns].to_numpy(), found[columns].to_numpy()),
+            frameid=frame,
+        )
+    summary = mm.metrics.create().compute(
+        accumulator, metrics=["mota", "idf1", "num_switches"], name="export"
+    )
+    return {name: float(summary[name].iloc[0]) for name in ("mota", "idf1", "num_switches")}
+
+
+def test_motmetrics_scores_the_export_as_the_tracks_it_was_imported_from(tmp_path: Path) -> None:
+    """The exported ``gt.txt`` against the source's: every box matched, no identity lost.
+
+    And against the source with tracks 1 and 2 swapped on the last frame, which
+    must cost switches - the check that a perfect score is not the only answer.
+    """
+    exported = mm.io.loadtxt(str(_exported(tmp_path)), fmt="mot15-2D")
+    source = mm.io.loadtxt(str(tmp_path / "src" / "MOT-01" / "gt" / "gt.txt"), fmt="mot15-2D")
+
+    assert _score(exported, source) == {"mota": 1.0, "idf1": 1.0, "num_switches": 0.0}
+
+    swap = {1: 2, 2: 1}
+    swapped = source.copy()
+    swapped.index = pd.MultiIndex.from_tuples(
+        [(frame, swap.get(track, track) if frame == 5 else track) for frame, track in source.index],
+        names=source.index.names,
+    )
+    score = _score(exported, swapped)
+    assert score["num_switches"] == 2.0
+    assert score["idf1"] < 1.0

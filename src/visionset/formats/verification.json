@@ -307,9 +307,10 @@
         "evidence": [
           {"kind": "fixture", "test": "tests/formats/test_dota.py::test_a_rotated_box_is_its_pixel_corners_its_category_and_difficult_zero", "gate": "python"},
           {"kind": "round_trip", "test": "tests/formats/test_dota.py::test_rotated_boxes_survive_export_and_import_within_the_documented_tolerance", "gate": "python"},
-          {"kind": "round_trip", "test": "tests/formats/test_dota.py::test_the_difficult_attribute_round_trips_as_its_flag_with_no_loss", "gate": "python"}
+          {"kind": "round_trip", "test": "tests/formats/test_dota.py::test_the_difficult_attribute_round_trips_as_its_flag_with_no_loss", "gate": "python"},
+          {"kind": "independent_reader", "test": "tests/formats/test_ultralytics_roundtrip.py::test_ultralytics_converts_the_dota_export_into_the_rotated_boxes_it_was_built_from", "gate": "format-smoke", "reader": "ultralytics DOTA converter", "external": true, "requires": "yolo"}
         ],
-        "notes": "No check against the DOTA devkit: fixture and round trip only."
+        "notes": "ultralytics' convert_dota_to_yolo_obb reads the export into the release's rectangles; it knows only DOTA's own category names. No check against the DOTA devkit."
       },
       "import": {
         "geometries": ["obb"],
@@ -393,10 +394,11 @@
           {"kind": "fixture", "test": "tests/formats/test_mot.py::test_a_confidence_is_written_as_conf", "gate": "python"},
           {"kind": "independent_reader", "test": "tests/formats/test_mot.py::test_an_export_is_a_mot_layout_an_independent_reader_takes", "gate": "python", "reader": "test-local configparser and csv reading of the MOTChallenge layout", "external": false},
           {"kind": "independent_reader", "test": "tests/formats/test_mot_motmetrics.py::test_motmetrics_loads_every_exported_track_where_it_was", "gate": "format-smoke", "reader": "motmetrics", "external": true, "requires": "mot"},
+          {"kind": "independent_reader", "test": "tests/formats/test_mot_motmetrics.py::test_motmetrics_scores_the_export_as_the_tracks_it_was_imported_from", "gate": "format-smoke", "reader": "motmetrics scorer", "external": true, "requires": "mot"},
           {"kind": "round_trip", "test": "tests/formats/test_mot.py::test_import_release_export_reimport_keeps_every_track_where_it_was", "gate": "python"},
           {"kind": "round_trip", "test": "tests/formats/test_mot.py::test_a_static_sequence_keeps_every_track_through_a_round_trip", "gate": "python"}
         ],
-        "notes": "Writes a box only as an observation of a released track. motmetrics loads the export but cannot score it: 1.4.0 needs NumPy 1. No check against the MOTChallenge devkit."
+        "notes": "Writes a box only as an observation of a released track. motmetrics loads the export and scores it, MOTA, IDF1 and identity switches, from IoU distances the test computes, because its own iou_matrix calls np.asfarray, which NumPy 2 removed. No check against the MOTChallenge devkit."
       },
       "import": {
         "geometries": ["bbox"],

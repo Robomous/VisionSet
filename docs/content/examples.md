@@ -11,6 +11,7 @@ annotation, release verification, and export across the SDK, REST API, CLI, and 
 | [`cli_end_to_end.sh`](../../examples/cli_end_to_end.sh) | Create a release from a shell and check CLI output and exit codes. |
 | [`mcp_end_to_end.py`](../../examples/mcp_end_to_end.py) | Start `visionset mcp` and run the workflow over stdio. |
 | [`thirty_minute_flow.py`](../../examples/thirty_minute_flow.py) | Time the workflow from photographs to a YOLO export and load the output with a trainer. |
+| [`task_workflows.py`](../../examples/task_workflows.py) | Take each of nine labeling tasks from generated media to an export that a tool other than VisionSet reads. See [every task, end to end](#every-task-end-to-end). |
 
 ```bash
 uv run python examples/sdk_end_to_end.py
@@ -19,12 +20,14 @@ uv run python examples/http_end_to_end.py
 uv run bash examples/cli_end_to_end.sh
 uv run python examples/mcp_end_to_end.py
 uv run python examples/thirty_minute_flow.py
+uv run python examples/task_workflows.py
 ```
 
-None of the six needs a media binary of any kind any more. Video import is a **browser**
+None of the seven needs a media binary of any kind any more. Video import is a **browser**
 capability - a client decodes a clip locally and posts frames it already materialized - so there
 is no server-side decode left for a script to demonstrate, and `ingest_end_to_end.py` and
-`thirty_minute_flow.py` are both stills-only. See [ingest.md](ingest.md) for where a video import
+`thirty_minute_flow.py` are both stills-only. `task_workflows.py` posts generated clip frames the
+way the browser posts the frames it decoded. See [ingest.md](ingest.md) for where a video import
 actually lives.
 
 **Why M3 has three.** The standing rule is one example per milestone. M3's exit criterion is
@@ -422,6 +425,120 @@ the cheap half.
 helper the ingest example uses. `ultralytics` is optional locally and required in CI. It writes
 into `./thirty-minute-flow` with no argument, or wherever you name.
 
+# Every task, end to end
+
+## What it does
+
+[`examples/task_workflows.py`](../../examples/task_workflows.py) takes each required task through
+one lifecycle, in one workspace, with one project per task:
+
+```mermaid
+flowchart LR
+    M["generated media<br/>stills, clip frames, PCD scans"] --> I["ingest under<br/>4 capture groups"]
+    I --> A["author<br/>(SDK)"]
+    A --> R["review: one label<br/>sent back, corrected"]
+    R --> P["accept, complete,<br/>promote"]
+    P --> C["quality report,<br/>remove one asset,<br/>correction batch"]
+    C --> S["publish v1,<br/>grouped split, verify"]
+    S --> X["recipe where allowed,<br/>preflight, export"]
+    X --> O["independent<br/>consumer"]
+```
+
+Every stage goes through the service that owns it. The review is the job's own progress table:
+every asset is submitted (`review_pending`), one is sent back (`annotated`), its first label is
+corrected and resubmitted, and all are accepted. After promotion the quality report must hold no
+blocking issue, one asset is removed from the trunk, and a correction batch edits a second asset's
+label. The release is cut by `group_by="group_label"` at 0.5/0.25/0.25 over four capture groups,
+so each group lands whole in one fold. Export consent is given only for what the preflight
+reported (`allow_lossy=report.consent_required`).
+
+```bash
+uv run python examples/task_workflows.py                     # into examples/workspace-data/task-workflows
+uv run python examples/task_workflows.py ./scratch --only obb,tracking
+uv run python examples/task_workflows.py ./scratch --train   # adds the training steps
+```
+
+Without the reader libraries the run takes a few seconds and records each third-party consumer
+as `skipped`. `VISIONSET_REQUIRE_READERS=1` turns a skip into a failure.
+[`tests/examples/test_task_workflows.py`](../../tests/examples/test_task_workflows.py) runs it in
+the existing `python` job: every task reaches a verified release, the curated asset is in no
+release, and no capture group straddles two folds.
+
+## Each task's path
+
+The example authors every label through the SDK. The other routes column names where a person
+does the same work. The CLI writes no labels on any task.
+
+| Task | Media | Other routes for authoring | Pre-processing in the example | Exports read | Consumer and depth |
+| --- | --- | --- | --- | --- | --- |
+| Classification | stills | browser tag controls, REST, MCP | letterbox and `hflip` on `classification-dir` | `classification-dir`, `yolo11` target | `ultralytics`: loaded, trained one epoch (`classification-dir`) |
+| Bounding-box detection | stills | browser box tool, REST, MCP | letterbox and `hflip` on the `yolo11` target | `coco`, `yolo11` target | `pycocotools`: loaded; `ultralytics`: loaded, trained one epoch |
+| Instance segmentation | stills | polygons: browser, REST, MCP; masks: REST, MCP, SDK, importers | letterbox and `hflip` on the `yolo11` target | `coco`, `yolo11` target | `pycocotools`: masks decoded; `ultralytics`: loaded, trained one epoch |
+| Semantic segmentation | stills | masks: REST, MCP, SDK, importers; polygons from the browser are rasterized on export | `hflip` | `segmentation-png` | Example reader (Pillow); `torch`: a small conv net trained 40 steps, loss falls |
+| Oriented boxes | stills | browser oriented-box tool, REST, MCP | `hflip` on `dota` | `dota`, `yolo11-obb` target | `ultralytics` DOTA converter: read, matched against the `yolo-obb` export, trained one epoch on the converted tree |
+| Keypoints and pose | stills | REST, MCP, SDK, importers; the browser draws them read-only | `brightness_contrast` (flips are refused under a pose target) | `coco`, `yolo11` target | `COCOeval`: keypoint AP 1.0 against itself; `ultralytics`: loaded, trained one epoch |
+| 2D lanes | stills | browser polyline tool, REST, MCP | `hflip` on `tusimple` | `tusimple`, `culane`, `openlane-2d` | Example readers: every TuSimple sample within 1 px of a drawn lane, flipped variants mirrored; CULane rows parsed |
+| Video tracking | four generated clips, frames posted as the browser posts them | browser video import and tracks region, REST | none: `unverified` for tracks | `mot`, `cvat-video` | `motmetrics`: MOTA and IDF1 1.0 against itself, identity swaps cost switches; `cvat-video` tracks parsed |
+| Point-cloud cuboids | generated binary PCD scans with a car-sized cluster | browser cuboid tool and 3D view, REST, MCP; `kitti` and `nuscenes` importers | refused by preflight: a recipe transforms images only | `kitti` | `pykitti` reads calibration and scan when installed; example label parser; the exported box encloses the same points the drawn cuboid does |
+
+A real video file is imported in the browser only, decoded there by WebCodecs; see
+[ingest](ingest.md). The SDK and REST take the frames a client already materialized, which is what
+the example does. A labeled nuScenes or KITTI dataset is imported through the CLI or MCP with
+`visionset import`; [import](import.md#formats) gives the layouts, and real-data checks are opt-in
+(see [where the data comes from](#where-the-data-comes-from)).
+
+## Running the readers
+
+The readers come from the `yolo`, `coco` and `mot` dependency groups at the locked versions. Put
+them in a separate environment: the `ultralytics` wheel ships a top-level `tests` package that
+shadows this repository's.
+
+```bash
+uv export --locked --group yolo --group coco --group mot --no-hashes --no-emit-project > /tmp/readers.txt
+uv venv /tmp/readers && uv pip install --python /tmp/readers -r /tmp/readers.txt
+uv pip install --python /tmp/readers --no-deps .
+bash scripts/cooldown.sh uv pip install --python /tmp/readers pykitti   # optional
+cd /tmp && VISIONSET_REQUIRE_READERS=1 YOLO_OFFLINE=true PATH=/tmp/readers/bin:$PATH \
+  python -I "$OLDPWD/examples/task_workflows.py" /tmp/task-workflows --train
+```
+
+`pykitti` is in no dependency group. It is installed through the cool-down wrapper, and without it
+the example reads the calibration and the scan itself.
+
+## Recorded run
+
+Run on 2026-12-01 on Linux x86_64 with CPython 3.12, on the branch that adds the example, with
+`ultralytics` 8.4.220, `torch` 2.15.0, `pycocotools` 2.0.11, `motmetrics` 1.4.0, `numpy` 2.5.3 and
+`pykitti` 0.3.1, `--train` and `VISIONSET_REQUIRE_READERS=1`. Every consumer in the table above
+ran, none was skipped, and every training step finished with finite losses. One epoch on a dozen
+generated pictures learns nothing; the numbers say that the layout survives each library's
+loader, loss and validator, not that a model is any good.
+
+## What it adds to the evidence
+
+| Task | Already shown before this example | Added |
+| --- | --- | --- |
+| Classification, detection, instance segmentation, pose | `format-smoke` loads and trains each export; [`cycle.spec.ts`](../../frontend/app/cycle/cycle.spec.ts) and [`curation.spec.ts`](../../frontend/app/cycle/curation.spec.ts) walk the browser cycle and curation | The full lifecycle in one script, with review, correction, curation, a grouped split and a recipe before the reader |
+| Oriented boxes | `ultralytics` trains on `yolo-obb`; `dota` had fixtures and round trips only | `ultralytics`' own DOTA reader, `convert_dota_to_yolo_obb`, reads the `dota` export into the release's rectangles, also in `format-smoke` ([`test_ultralytics_roundtrip.py`](../../tests/formats/test_ultralytics_roundtrip.py)); the example trains on the converted tree |
+| Semantic segmentation | A test-local PNG decoder | A training step over the masks; still no third-party layout reader |
+| 2D lanes | Test-local readers of all five layouts | The lifecycle only; no third-party lane tool |
+| Video tracking | `motmetrics` loaded the export | `motmetrics` scores it, also in `format-smoke` ([`test_mot_motmetrics.py`](../../tests/formats/test_mot_motmetrics.py)) |
+| Point-cloud cuboids | A test-local parser checks hand-computed values | A geometric check: the exported box, moved through the exported calibration, encloses the same scan points as the drawn cuboid; `pykitti` reads the calibration and scan |
+
+## What it does not show
+
+- **Augmentation presets, balancing and train-only loss consent** wait on #1237, which is not
+  merged. The example uses only the recipe steps that exist today (resize, `hflip`,
+  `brightness_contrast`), and [pre-processing](preprocessing.md) owns them. The augmentation
+  workflow will be added when #1237 lands.
+- **Model-assisted labeling** is documented in [inference](inference.md) (#1317), and installing
+  the agent plugins in [agent plugins](../../agent-plugins/README.md#install) (#1255). The example
+  repeats neither.
+- No 3D training: no trainer task exists for cuboids. No third-party reader exists here for
+  `segmentation-png` or any lane format, and the `kitti` label row is parsed by the example.
+- TuSimple refuses a lane whose points do not run top to bottom; the other four lane writers
+  accept one drawn either way. The example draws its lanes top to bottom.
+
 # Reproduce the independent-consumer evidence
 
 ## What it is
@@ -448,9 +565,9 @@ missing library from a skip into a failure, so a green run means the readers ran
 
 | Reader | Pinned version (`uv.lock`) | What it checks | Test file |
 | --- | --- | --- | --- |
-| `ultralytics` | 8.4.220 | Loads the YOLO exports; trains one CPU epoch on detect, segment, pose, `yolo-obb` and `classification-dir` output and finds the loss finite | `test_ultralytics_roundtrip.py`, `test_ultralytics_train_smoke.py` |
+| `ultralytics` | 8.4.220 | Loads the YOLO exports; trains one CPU epoch on detect, segment, pose, `yolo-obb` and `classification-dir` output and finds the loss finite; converts the `dota` export with its own DOTA reader and finds the release's rectangles | `test_ultralytics_roundtrip.py`, `test_ultralytics_train_smoke.py` |
 | `pycocotools` | 2.0.11 | Loads the COCO export | `test_coco_smoke.py` |
-| `motmetrics` | 1.4.0 | Loads the `mot` export as MOT15 2D; it cannot score one | `test_mot_motmetrics.py` |
+| `motmetrics` | 1.4.0 | Loads the `mot` export as MOT15 2D and scores it against its source: MOTA and IDF1 1.0, and two switches when two identities are swapped. The IoU distances are computed in the test, because `motmetrics`' own `iou_matrix` calls `np.asfarray`, which NumPy 2 removed | `test_mot_motmetrics.py` |
 
 The pins are the versions the lockfile resolves, and CI syncs with `--locked`. Other readers named
 in the matrix (semantic PNG, the five 2D lane formats, `cvat`, `open-images`, `tfrecord`,
@@ -487,5 +604,5 @@ The samples used for the recorded runs are:
 - VisionSet ships no trainer. The one-epoch runs use `ultralytics` from a model built from its
   yaml, offline (`YOLO_OFFLINE=true`), and assert finite losses. No accuracy and no performance is
   promised.
-- Several tasks have no independent reader at all, among them `dota` and `coco-panoptic`. The
+- Some formats have no independent reader at all, among them `coco-panoptic`. The
   [support matrix](support-matrix.md) owns the per-task status and limits.
