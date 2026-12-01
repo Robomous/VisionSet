@@ -206,6 +206,10 @@ nothing was being distributed. This is the first version that is.
   `publish_release`) or `release publish --allow-unreviewed`. Drafts and untouched batches never block, and consent
   leaves the manifest and its hash unchanged. Track edits (observe, start, unobserve, merge, split, delete) now record
   that the asset was worked. The SDK's `ReleaseService.publish` takes the same `allow_unreviewed` keyword.
+- **The CLI walk shows the export preflight before `--allow-lossy`.** The README and `surfaces.md` now say that
+  `export --check` exits 1 when consent is needed and that the flag is a decision taken after reading its report, and
+  `examples/cli_end_to_end.sh` runs the preflight and asserts that it asks for consent before it passes the flag. Part
+  of #1325.
 
 ### Fixed
 
