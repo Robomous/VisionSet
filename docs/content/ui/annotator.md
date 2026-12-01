@@ -513,7 +513,8 @@ The rail — a fixed 48px column on `card` beside the stage, under the back arro
 buttons; **active tool = a surface step** (`muted` with a hairline ring), inactive = ghost —
 never a fill, because the island's Next is the page's one filled control. The showcase
 still floats the same strip over its canvas (`layout="floating"`). Tooltips open right with
-the shortcut ("Select (V)", "Box (B)", "Polygon (P)"). Only tools the schema's geometries
+the shortcut: `V` for Select and the digit of the class that reaches the tool ("Box (1)"), since
+the tool is derived from the class and the letters `B` and `P` are not bound. Only tools the schema's geometries
 allow — and, **with a class selected, only that class's own**: offering a polygon button
 under a boxes-only class would answer *what can I draw here* with a lie. With no class
 selected it is the schema's union. A `mask` class can be declared, and the strip lists a disabled

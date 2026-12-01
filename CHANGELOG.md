@@ -13,6 +13,12 @@ nothing was being distributed. This is the first version that is.
 
 ### Added
 
+- **The 2D annotation docs match what is tested.** `annotations.md` lists every refusal a write can meet and the current
+  key table, and records how a negative sample is marked (`PUT /jobs/{job_id}/assets/{asset_id}/progress` with
+  `annotated`, since the editor has no control for it) and the limits kept on purpose: no keyboard way to draw or move a
+  first shape, instant undoable shape delete and Skip, no asset removal from the annotator, masks and keypoints authored
+  through the SDK and API. `releases.md` now lists everything `coco` drops, and the tool-strip tooltips are described as
+  they are. Part of #1313.
 - **The inference docs say what CI proves and what it does not.** `inference.md` gains a "Tested and not tested" table
   by family, task and runtime, and now covers the empty-cache error, interrupted-download recovery, credential redaction
   in remote error text and pre-label cancel and restart; two sequence diagrams cover pre-label cancellation and

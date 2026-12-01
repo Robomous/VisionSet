@@ -44,8 +44,10 @@ before anything is stored, and the whole call rolls back on the first refusal.
 | `UnknownAttribute` | The annotation carries an attribute the class does not declare. |
 | `InvalidAttributeValue` | Wrong type for the kind, or outside a `select`'s options. |
 | `DuplicateClassificationTag` | A second whole-asset tag of a class the asset already carries — see below. |
+| `KeypointCountMismatch` | A keypoints label whose points are not the class's spec in count and order (`KEYPOINT_COUNT_MISMATCH`). |
+| `AnnotationGeometryOutOfBounds` | A shape with no overlap at all with its asset's frame, or a mask that is not the asset's size (`ANNOTATION_GEOMETRY_OUT_OF_BOUNDS`). A shape straddling the edge is stored as drawn; clipping is the exporter's job. A tag has no frame to fall outside of. |
 
-All six share `InvalidAnnotation`, so a delivery surface answers 422 without enumerating
+All of them share `InvalidAnnotation`, so a delivery surface answers 422 without enumerating
 them. Catching the base is safe here in a way catching `DestructiveSchemaChange` is not: no
 flag overrides any of these, so there is nothing to retry into a loop. The remedy is to fix
 the annotation, or to write a schema version that describes it.
@@ -129,7 +131,7 @@ one class are the *same statement made twice*. Since #121 the kernel enforces it
   all-or-nothing and the index would otherwise refuse at commit time, where the
   position at fault cannot be reconstructed.
 
-It sits in the `InvalidAnnotation` family even though it is the only one of the six
+It sits in the `InvalidAnnotation` family even though it is the only one of them
 that reads the store, because the *remedy* is the family's: fix the annotation. There
 is no flag that overrides it and no state to change first - the tag is already there.
 The status is **422 and not 409** for the same reason: 409 means "change the state
@@ -493,6 +495,22 @@ applies it inside its own transaction, so labels and progress commit together. I
 `JobService.mark`, which would open a second session and write from it while the first is
 still open.
 
+## A frame can be reviewed and hold nothing
+
+A negative sample - a frame looked at and found to contain nothing to label - is an `annotated`
+asset with no annotations, and it is recorded by marking the asset, not by writing a label:
+
+```
+PUT /jobs/{job_id}/assets/{asset_id}/progress   {"progress": "annotated"}
+```
+
+(`JobService.mark` in the SDK.) The editor has no control for it - Skip is a different decision - so a frame
+left without a label stays `unannotated`, which blocks the job from completing. The two states mean different things downstream. A reviewed-empty
+frame settles the job, enters the dataset on promotion and is released as a member with no labels
+(an empty label file in a YOLO export); a `skipped` frame settles the job but is never promoted.
+Writing a label onto the frame and deleting it again is the derived `annotated → unannotated`
+edge above, so mark it again afterwards.
+
 ## Work only happens inside an open batch, and inside an open job
 
 Every write requires the job's batch to be `in_annotation`, else `BatchNotInAnnotation`, **and
@@ -669,6 +687,28 @@ hands back what it was given, so a key it silently dropped would be a field the 
 the editor erased. It does **not** re-check bounds - a zero-area box and a two-point polygon are
 refused above, by the models that own the rule, and a second copy would drift.
 
+## Limits the editor keeps on purpose
+
+These are the stable behaviour, checked end to end by
+`frontend/app/cycle/annotation-conformance.spec.ts`; changing one is a product decision, not a fix.
+
+- **Keyboard.** A class is chosen with its digit and `v` returns to select. The first shape of a
+  frame needs the pointer, and a shape is moved with the pointer; there is no keyboard way to draw
+  the first one or to nudge one. Copy, paste, Delete, undo, redo and a reclass from the object
+  panel are all reachable from the keyboard. `Enter` goes to the next frame; the previous frame is
+  its button, which is focusable. Tab is never trapped: it leaves the canvas, reaches the
+  class rows, object controls, undo, gallery and save-and-next with a visible focus indicator, and
+  comes back round.
+- **Deleting a shape and skipping a frame are instant.** Neither asks for confirmation; both are
+  undoable (a skip by Un-skip), which is the reason for the missing dialog. `delete` has no
+  `confirm=` at the SDK either (above).
+- **No annotator control removes an asset.** Membership is edited while the batch is a `draft`;
+  after approval `DELETE /batches/{id}/assets` is 409 `BATCH_NOT_EDITABLE`, and the way to exclude
+  a frame is Skip. Deleting a whole batch is a separate, confirmed act: `DELETE /batches/{id}`
+  without `?confirm=true` is 409 `CONFIRMATION_REQUIRED`, and the browser asks first.
+- **Masks and keypoints are import- and SDK-authored.** The editor stores and draws them but has
+  no tool to create or move either (see [the tool strip](ui/annotator.md#the-tool-strip)).
+
 ## Keys are bound in one place, and the table is data
 
 v1 delivered its whole keyboard with one line - `document.addEventListener("keydown", onKey)` -
@@ -680,7 +720,7 @@ thing that turns one into a store call.
 | chord | action | lineage |
 | --- | --- | --- |
 | `escape` | cancel whatever is in flight | v1 |
-| `enter` | commit whatever is in flight (closes a polygon at ≥3 points) | v1 |
+| `enter` | commit whatever is in flight (closes a polygon at ≥3 points); the host's save-and-next when nothing is | v1 |
 | `delete` | delete the selected annotations | v1 |
 | `backspace` | take back the last polygon point (while drawing; silent otherwise) | **#129** - v1 spelled it as a right-click |
 | `mod+z` | undo | **new** - v1 has no undo at all |
@@ -693,6 +733,11 @@ thing that turns one into a store call.
 | `h` | turn the hand on or off - with it on, any drag pans | **#576** |
 | `v` | select mode - no active class | v1 |
 | `1`-`9` | the schema's first nine classes, in authored order | **new** |
+| `c` | focus the class filter | **new** |
+| `mod+s` | save now | **new** |
+| `x` | skip the frame (un-skip on a skipped one) | v1 |
+| `s` | toggle Suggest, where the host has a model connection | **new** |
+| `[` / `]` | coarser or finer suggestion, while one is showing | **new** |
 
 The three-part fold - defaults, then `classHotkeys(schema)`, then a host's overrides - is
 **`defaultRegistry(schema, overrides)`**, exported so the adapter that resolves a keystroke and

@@ -567,7 +567,7 @@ The fix is vocabulary rather than capability. `Exporter` declares two geometry s
   polygon}` for `yolov5-yaml`, `darknet` and `voc`, each written as its axis-aligned bounding box;
   `{polygon}` for `segmentation-png` and `coco-panoptic`, which rasterize a polygon into their pixel
   maps; and empty
-  for `coco`, which writes a polygon as a polygon and a mask as RLE and drops a rotated box,
+  for `coco`, which writes a box, a polygon, a mask (as RLE) and keypoints as themselves and drops a rotated box, a polyline, a classification tag and the 3D geometries,
   for `yolo-obb` and `dota`, which write a rotated box as itself and drop everything else, for
   `labelme`, which writes boxes and polygons as themselves and drops everything else, for
   `createml`, `open-images` and `tfrecord`, which write boxes as themselves and drop everything else, and for
