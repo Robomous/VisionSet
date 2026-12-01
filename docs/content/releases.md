@@ -383,13 +383,16 @@ a fresh workspace names a different snapshot and cuts the same folds by content.
 does not group, so every recipe stored before it existed - and every split it cuts - is the same
 bytes and the same folds it always was.
 
-**Frames cut from a video clip are still split per asset.** Their natural key is the clip, and a
-clip's `source_id` is a per-project id, so a re-ingest would not reproduce a split keyed on it; a
-stable key for clips needs its own design. A browser video import takes no declared label, so a
-grouped recipe treats extracted frames as unlabelled; frames exported to a directory can be
-ingested under one. An asset ingested or imported with no label carries none, and ingesting or
-importing the same bytes again does not add one - ingest into a fresh project with
-`group_label` to have them.
+**Frames cut from a video clip are grouped only when the import declares a label.** A clip's
+`source_id` is a per-project id, so a re-import would not reproduce a split keyed on it, and the
+clip's own bytes are never seen by the server. The stable key is therefore one the caller names:
+a clip import started with `group_label` writes it on every frame it creates, exactly as a
+directory ingest does, and the label is a name that survives a fresh workspace. A clip import
+started without one leaves its frames unlabelled, so a grouped recipe cuts them one by one and
+`partial_group_labels` counts them. The browser's clip screen offers no field for the label yet, so
+today it is reached through the SDK or `POST /projects/{project_id}/video-imports`, or by exporting
+frames to a directory and ingesting them under one. A frame whose bytes the project already held
+keeps the label it arrived with.
 
 ### What the cut came to
 
@@ -429,8 +432,7 @@ however many frames that scene has.
 **What this does not guarantee.** Only exact duplicates and declared groups are kept together.
 Near-duplicates (a re-encoded or resized copy, a burst of similar frames) have different bytes and
 are not detected, and correlated assets nobody gave a group label are cut apart. Frames of one video
-source are not grouped unless a group label is declared, because a clip's `source_id` is a
-per-project id. A clean report means no exact duplicate straddles a fold, not that no leakage exists.
+source are not grouped unless the import declared a group label. A clean report means no exact duplicate straddles a fold, not that no leakage exists.
 
 What keeping correlated data together needs from the user, today:
 
