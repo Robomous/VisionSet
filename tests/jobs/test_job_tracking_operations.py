@@ -392,6 +392,9 @@ def test_a_revision_that_is_not_a_commit_and_a_model_id_that_is_a_path_are_omitt
     assert result_params(weights.JOB_TYPE, {"model_id": "org/m", "model_revision": "main"}) == {
         "model_id": "org/m"
     }
+    assert result_params(weights.JOB_TYPE, {"model_id": "weights/yolo"}) == {
+        "model_id": "weights/yolo"
+    }
     for model_id in (f"/{SENSITIVE}/weights", "https://hub.example/m", "a/b/c", "../m", None):
         assert (
             result_params(weights.JOB_TYPE, {"model_id": model_id, "model_revision": COMMIT}) == {}
