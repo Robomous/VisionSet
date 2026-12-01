@@ -1583,6 +1583,17 @@ A written angle stays within `[-pi, pi]` after rounding: `pi` itself is written 
 There is no image, so `P0` to `P3` are `[I | 0]`, `Tr_imu_to_velo` is the identity, the 2D box is
 zeros, truncation is `0` and occlusion is `3`, KITTI's unknown.
 
+**The calibration is a placeholder, and a field-of-view crop must be turned off.** A KITTI or
+nuScenes import does not keep the source's camera calibration, so no release has one to carry,
+and the [format matrix](architecture/backend/formats.md) notes the placeholder on the `kitti`
+export row. The boxes and points agree with the written `R0_rect` and `Tr_velo_to_cam`, but
+`P2 = [I | 0]` is no camera: a loader that keeps only the points projecting into the image, with
+`u >= 0`, `v >= 0` and positive depth through `P2`, keeps only those forward of, right of and below
+the lidar, and drops the rest of every scan. Turn that crop off; in OpenPCDet's KITTI dataset
+config it is `FOV_POINTS_ONLY: False`. The export is also not a drop-in KITTI tree: frames are
+named by content hash in per-fold folders with no `ImageSets/*.txt` and no `image_2`, so an
+OpenPCDet-style loader needs an adapter, and a nuScenes-sourced export has the same layout.
+
 **A `.bin` is in the lidar's forward-left-up axes.** A scan in `lidar_flu` is written as stored;
 one in `lidar_rfu` or `camera_rdf` is turned into `lidar_flu`, points and boxes alike, by the axis
 permutation its frame declares, which keeps each cuboid's yaw. Coordinates are written in the

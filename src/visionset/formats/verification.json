@@ -339,7 +339,7 @@
           {"kind": "round_trip", "test": "tests/formats/test_kitti_export.py::test_non_round_boxes_come_back_within_the_stated_bound", "gate": "python"},
           {"kind": "round_trip", "test": "tests/formats/test_kitti_samples.py::test_the_split_survives_a_kitti_export_and_reimport", "gate": "opt-in"}
         ],
-        "notes": "Real KITTI frames are exercised only when VISIONSET_POINTCLOUD_SAMPLES is set locally; CI uses synthetic splits."
+        "notes": "Real KITTI frames are exercised only when VISIONSET_POINTCLOUD_SAMPLES is set locally; CI uses synthetic splits. A release holds no camera calibration for a scan, so every calib file is a placeholder: P0-P3 are [I | 0], R0_rect the identity and Tr_velo_to_cam the nominal axis swap. Boxes and points agree with it, but it describes no real camera, so a camera field-of-view crop of the points (OpenPCDet's FOV_POINTS_ONLY) keeps only those forward, right of and below the lidar and must be disabled."
       },
       "import": {
         "geometries": ["cuboid_3d"],

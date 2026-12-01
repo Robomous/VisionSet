@@ -21,6 +21,7 @@ from tests.kernel.test_point_cloud_ingest import Scans, _car
 from visionset.formats.kitti import KittiExporter, KittiImporter
 from visionset.formats.kitti.frames import CANONICAL, CameraBox, to_lidar_flu
 from visionset.formats.kitti.writer import calibration_text, camera_box, class_tokens, label_line
+from visionset.formats.matrix import format_matrix
 from visionset.formats.registry import exporter, exporters
 from visionset.kernel import ExportSourceUnreadable, LossyExportNotConsented
 from visionset.kernel.domain import (
@@ -113,6 +114,16 @@ def test_the_calibration_file_is_kittis_seven_lines_with_the_canonical_transform
     assert values["R0_rect"] == [1, 0, 0, 0, 1, 0, 0, 0, 1]
     assert values["P2"] == [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]
     assert "-0.000000000000e+00" not in calibration_text(CANONICAL)
+
+
+def test_the_format_matrix_reports_the_placeholder_calibration_and_the_fov_crop() -> None:
+    (row,) = (
+        one for one in format_matrix().rows if one.format == "kitti" and one.direction == "export"
+    )
+
+    assert row.notes is not None
+    for claim in ("placeholder", "[I | 0]", "FOV_POINTS_ONLY", "disabled"):
+        assert claim in row.notes
 
 
 def test_a_class_name_with_whitespace_becomes_one_token() -> None:
