@@ -151,6 +151,7 @@ the person at the other end makes a step meaningless, and those differences are 
 | Create and edit annotations | yes | yes | no | yes | yes | Intentionally asymmetric | Drawing a label is a judgement; the CLI records progress only | `tests/mcp/test_annotation_tools.py`, `tests/server/test_annotations.py` |
 | Camera calibration | yes | yes | yes | yes | no | Intentionally asymmetric | No screen exists for it | `tests/server/test_calibration.py`, `tests/cli/test_calibration_commands.py` |
 | Point-click suggestion | yes | yes | no | no | yes | Intentionally asymmetric | An interactive gesture | `tests/server/test_suggest.py` |
+| Class detection on one image | yes | yes | no | no | yes | Intentionally asymmetric | The editor's preview, like point suggestion; pre-labeling is the batch route | `tests/server/test_detect.py` |
 | Create a workspace, mint a token | yes | no | yes | no | no | Intentionally asymmetric | They act on this machine's files and credentials | `tests/cli/test_init.py`, `tests/cli/test_tokens.py` |
 
 The SDK column means a kernel service exists for the step. It is not separately exercised on

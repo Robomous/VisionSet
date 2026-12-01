@@ -29,6 +29,9 @@ directories of still images or point-cloud scans. See [Ingest](ingest.md).
 | Tracks across frame occurrences in a sequence | Tracks region in the annotation workspace | `.../occurrences`, `.../tracks`, writes under `/jobs/{id}/tracks` | `track ...` | `list_frame_occurrences`, `list_asset_occurrences`, `*_track`, `*_tracks`, `get_track_status` |
 | Camera calibration of a source or an asset | - | `GET/PUT/DELETE .../calibration` | `calibration show/set/clear` | `get_calibration`, `set_calibration`, `clear_calibration` |
 | Pre-label with a model | yes | yes | `batch pre-label`, `job pre-label` | `pre_label_batch`, `pre_label_job` |
+| Suggest a shape from a click | yes | `POST /inference/suggest` | **no** | **no** |
+| Detect every instance of a class | yes | `POST /inference/detect` | **no** | **no** |
+| Download a model's weights | yes | `POST /inference/connections/{id}/download` | `inference download` | `download_connection_weights` |
 | Configure model connections | yes | yes | `inference ...` | `*_inference_connection`, `download_connection_weights` |
 | Complete a batch and promote | yes | yes | `batch complete --promote`, `batch finish --promote` | `complete_batch`, `finish_batch`, `promote_batch` |
 | Publish and verify a release | yes | yes | `release publish`, `release verify` | `publish_release`, `verify_release` |
@@ -64,7 +67,8 @@ Use the following routes when an operation is available through a different surf
 | **Workspace creation and API tokens are CLI-only.** | They act on the machine's own files and credentials, so there is no remote tool to call. | `visionset init`, `visionset token ...`. |
 | **No workspace backup, verify or restore over REST or in the browser.** | A backup is a host-level operation: it reads the workspace directory and writes another directory on the same machine, and a route that took a destination path would hand every token holder an arbitrary-directory write. | `visionset workspace backup` or the MCP tools on that machine. See [workspaces.md](workspaces.md#backup-verify-and-restore). |
 | **MCP offers no job cancel, and the CLI offers none either.** Cancelling a queued or running background job is `POST /background-jobs/{id}/cancel` and the SDK's `job_queue.request_cancel`; no MCP tool and no CLI command reaches it. | Background jobs are long-running work a browser or a REST client follows; the MCP server offers no job tracking at all ([mcp.md](mcp.md#what-is-not-here-and-why)), and the CLI has no command for it. | Cancel over REST or the browser. |
-| **MCP does not offer** a job assignee, project rename, dataset curation, release manifest and assignment reads, point-click suggestions, or background-job tracking and cancel. | Each is either a person's judgement, a read too large to hand an agent, or work a browser follows. [mcp.md](mcp.md#what-is-not-here-and-why) gives the reasoning per tool. | The REST route named there. |
+| **MCP does not offer** a job assignee, project rename, dataset curation, release manifest and assignment reads, point-click suggestions, class detection, or background-job tracking and cancel. | Each is either a person's judgement, a read too large to hand an agent, or work a browser follows. [mcp.md](mcp.md#what-is-not-here-and-why) gives the reasoning per tool. | The REST route named there. |
+| **The CLI offers no point-click suggestion and no class detection.** | Both are the annotation editor's preview (`POST /inference/suggest`, `POST /inference/detect`); `batch pre-label` and `job pre-label` are the terminal's way to ask a model for labels. | Use the browser or REST, or pre-label. See [inference](inference.md#suggesting-a-shape-from-a-click). |
 | **MCP asset listings carry no original filename.** | An asset is identified by its id and content hash; the name it arrived under is not part of its identity. | Identify an asset by `asset_id`. |
 
 ## An agent's quickstart
