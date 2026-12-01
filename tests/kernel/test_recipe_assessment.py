@@ -733,14 +733,14 @@ def test_the_assessment_cache_is_bounded_and_keeps_no_error() -> None:
 
 # --- cost ---------------------------------------------------------------------
 
-#: Tens of thousands of assets at the variants cap. Measured at about 28 s on a
-#: desktop core: about 7 s placing the variants' labels, and the rest the dry run
-#: that counts what the plugin reads, building the manifest it is handed and
-#: letting it write into scratch. The bound leaves room for a slower runner and
-#: still catches a fourfold regression.
+#: Tens of thousands of assets at the variants cap. Measured on one desktop core
+#: at 16.4-17.4 s cold (the transform, the labels' placement and the plugin's dry
+#: run) and 0.19-0.33 s warm (the refusals judged on every call, the key, and the
+#: blob sizes). Each bound is 3x the slowest of three runs, rounded up as
+#: performance.md's thresholds are.
 _LARGE_ASSETS = 20_000
-_LARGE_COLD_BOUND_SECONDS = 50.0
-_LARGE_WARM_BOUND_SECONDS = 0.6
+_LARGE_COLD_BOUND_SECONDS = 55.0
+_LARGE_WARM_BOUND_SECONDS = 1.0
 
 
 class _NoSizes:
