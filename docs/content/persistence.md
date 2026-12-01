@@ -206,8 +206,9 @@ MIGRATIONS: list[Migration] = [
     Migration(version=25, name="tracks", upgrade=_add_tracks),
     Migration(version=26, name="unknown_frame_timing", upgrade=_allow_unknown_frame_timing),
     Migration(version=27, name="ingest_group_labels", upgrade=_add_ingest_group_labels),
+    Migration(version=28, name="video_import_group_labels", upgrade=_add_video_import_group_labels),
 ]
-FORMAT_VERSION: int = MIGRATIONS[-1].version  # 27
+FORMAT_VERSION: int = MIGRATIONS[-1].version  # 28
 ```
 
 **Generation 1 is the baseline, and the twenty-six entries after it are ordinary migrations.** An
@@ -287,6 +288,8 @@ Migration 27 appends a nullable `group_label` column to `ingest_job` and backfil
 run could declare a capture group before it, so NULL is the truth for every existing row. It is
 the group a run writes onto the assets it creates - see
 [sources.md](sources.md#declaring-a-capture-group).
+Migration 28 does the same for `video_import`: a clip import can declare its frames one capture group,
+the session holds the label until commit, and NULL is the truth for every older session.
 
 **There are no downgrade paths, deliberately.** Nothing walks a file backwards and the
 tests no longer do either. A downgrade is a compatibility promise and a promise is owed

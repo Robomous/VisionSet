@@ -214,6 +214,11 @@ of the recipe, so the API and the UI show that copy; `verify` is the check that 
 Publishing content that needs a newer version than an older build wrote still produces a
 different manifest hash, because the version number is part of the document.
 
+A manifest this build does not know how to read - written by a newer build, so it carries a field
+or a version this one lacks - is refused as `WorkspaceCorrupt` and never read partially, so
+`manifest`, `assignment`, `split_report` and `verify` fail on it rather than cut folds from a
+document they only half understand.
+
 ### A 3D label travels with its calibration
 
 Publishing copies, beside every asset that carries a 3D label, the calibration that applied to it
@@ -360,17 +365,34 @@ carries it, so the folds are cut from the document alone. With `group_by`:
   asset id, and the result depends only on the seed and the set. Over assets that carry no label,
   a grouped recipe cuts exactly the folds an ungrouped one does, so it is not refused there.
 
+```mermaid
+flowchart LR
+    M["frozen manifest<br/>content hash + group_label per asset"] --> U["union-find over<br/>bytes and labels"]
+    U --> K["units keyed by<br/>sha256(seed:key)"]
+    K --> A["largest-remainder<br/>apportion to folds"]
+    A --> F["train / val / test<br/>no unit spans folds"]
+    U --> R["split_report<br/>same units, warnings"]
+```
+
+The cut reads only the frozen manifest, so it is reproducible from the document alone: the
+snapshot's identity (`manifest_hash`, which covers asset ids) and the split's reproducibility
+(by content hash and label, which survive a fresh workspace) are separate facts. A re-ingest into
+a fresh workspace names a different snapshot and cuts the same folds by content.
+
 **Grouping is opt-in.** `group_by` defaults to none and is **omitted** from a stored recipe that
 does not group, so every recipe stored before it existed - and every split it cuts - is the same
 bytes and the same folds it always was.
 
-**Frames cut from a video clip are still split per asset.** Their natural key is the clip, and a
-clip's `source_id` is a per-project id, so a re-ingest would not reproduce a split keyed on it; a
-stable key for clips needs its own design. A browser video import takes no declared label, so a
-grouped recipe treats extracted frames as unlabelled; frames exported to a directory can be
-ingested under one. An asset ingested or imported with no label carries none, and ingesting or
-importing the same bytes again does not add one - ingest into a fresh project with
-`group_label` to have them.
+**Frames cut from a video clip are grouped only when the import declares a label.** A clip's
+`source_id` is a per-project id, so a re-import would not reproduce a split keyed on it, and the
+clip's own bytes are never seen by the server. The stable key is therefore one the caller names:
+a clip import started with `group_label` writes it on every frame it creates, exactly as a
+directory ingest does, and the label is a name that survives a fresh workspace. A clip import
+started without one leaves its frames unlabelled, so a grouped recipe cuts them one by one and
+`partial_group_labels` counts them. The browser's clip screen offers no field for the label yet, so
+today it is reached through the SDK or `POST /projects/{project_id}/video-imports`, or by exporting
+frames to a directory and ingesting them under one. A frame whose bytes the project already held
+keeps the label it arrived with.
 
 ### What the cut came to
 
@@ -410,8 +432,7 @@ however many frames that scene has.
 **What this does not guarantee.** Only exact duplicates and declared groups are kept together.
 Near-duplicates (a re-encoded or resized copy, a burst of similar frames) have different bytes and
 are not detected, and correlated assets nobody gave a group label are cut apart. Frames of one video
-source are not grouped unless a group label is declared, because a clip's `source_id` is a
-per-project id. A clean report means no exact duplicate straddles a fold, not that no leakage exists.
+source are not grouped unless the import declared a group label. A clean report means no exact duplicate straddles a fold, not that no leakage exists.
 
 What keeping correlated data together needs from the user, today:
 

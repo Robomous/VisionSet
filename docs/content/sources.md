@@ -325,6 +325,7 @@ ingest.ingest(clip_b.id, group_label="drive-2026-07-01-b")
 | CLI | `visionset ingest DIR --project P --group-label NAME` |
 | MCP | the `ingest` tool's `group_label` argument |
 | REST | `group_label` in the body of `POST /sources/{source_id}/ingest-jobs` |
+| Clip import (SDK, REST) | `VideoImportService.start(..., group_label=...)`, or `group_label` in the body of `POST /projects/{project_id}/video-imports`; every frame the commit creates takes it, with the same first-label-wins rule. The browser's clip screen has no field for it yet |
 
 The label is normalized the way a name is: surrounding whitespace is stripped, and one that is
 blank, longer than 255 characters or holding a control character or line break is refused with

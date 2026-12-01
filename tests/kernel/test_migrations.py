@@ -584,6 +584,56 @@ def test_a_generation_26_file_gains_ingest_group_labels_and_keeps_its_rows(
     migrated.close()
 
 
+def test_a_generation_27_file_gains_video_import_group_labels_and_keeps_its_rows(
+    tmp_path: Path,
+) -> None:
+    """Migration 28: a clip session written at 27 reads back with no declared group."""
+    fresh = SqliteMetadataStore(tmp_path / "fresh.db")
+    fresh.initialize()
+    expected = _schema(fresh)
+    fresh.close()
+
+    old = tmp_path / "old.db"
+    store = SqliteMetadataStore(old)
+    store.initialize()
+    ids = {k: uuid4().hex for k in ("w", "p", "s", "v")}
+    with store.engine.begin() as connection:
+        connection.execute(text("ALTER TABLE video_import DROP COLUMN group_label"))
+        connection.execute(text(f"UPDATE {META_TABLE} SET format_version = 27"))
+        connection.execute(text("insert into workspace (id, name) values (:w, 'ws')"), ids)
+        connection.execute(
+            text("insert into project (id, workspace_id, name) values (:p, :w, 'rig')"), ids
+        )
+        connection.execute(
+            text(
+                "insert into source (id, project_id, kind, path, registered_at, capture_params)"
+                " values (:s, :p, 'video', 'video-import:x', '2026-01-01T00:00:00+00:00', '{}')"
+            ),
+            ids,
+        )
+        connection.execute(
+            text(
+                "insert into video_import (id, project_id, source_id, state,"
+                " expected_frame_count, received_frame_count, started_at, updated_at)"
+                " values (:v, :p, :s, 'open', 3, 0, '2026-01-01T00:00:00+00:00',"
+                " '2026-01-01T00:00:00+00:00')"
+            ),
+            ids,
+        )
+    store.close()
+
+    migrated = SqliteMetadataStore(old)
+    migrated.initialize()
+    assert migrated.format_version == FORMAT_VERSION
+    assert MIGRATIONS[27].name == "video_import_group_labels"
+    assert _schema(migrated) == expected
+    with migrated.unit_of_work() as uow:
+        session = uow.video_imports.get(UUID(ids["v"]))
+    assert session is not None and session.group_label is None
+    assert session.expected_frame_count == 3
+    migrated.close()
+
+
 def test_the_reshaped_source_index_still_refuses_a_duplicate_origin(tmp_path: Path) -> None:
     """Migration 16 exercised for real: the index it creates has teeth on an old file.
 

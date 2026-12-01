@@ -30,6 +30,7 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, SkipValidation, field_validator
 
+from visionset.kernel.domain.asset import GroupLabel
 from visionset.kernel.domain.media import ImageFormat
 
 VIDEO_FRAME_FORMAT: Final = ImageFormat.JPEG
@@ -135,6 +136,7 @@ class VideoImport(BaseModel):
     expected_frame_count: int = Field(ge=0)
     received_frame_count: int = Field(default=0, ge=0)
     batch_name: str | None = None
+    group_label: GroupLabel | None = None
     target_batch_id: UUID | None = None
     batch_id: UUID | None = None
     started_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
