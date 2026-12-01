@@ -42,9 +42,12 @@ permissions:
 # and one of which resolves torch — and the first two are answering questions about
 # a commit nobody is reviewing any more. Superseded runs for the same pull request
 # are cancelled; `main` is never cancelled, because a push there is the only run of
-# that commit that will ever exist.
+# that commit that will ever exist. A group shared by two pushes to `main` still
+# cancels the *pending* run when a newer one queues, whatever cancel-in-progress says,
+# and the README badge reads the latest run, so a cancelled one shows "failing".
+# Keying `main` by commit keeps every push its own run.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
