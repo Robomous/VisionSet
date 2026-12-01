@@ -83,6 +83,7 @@ from visionset.kernel.domain import (
     AugmentOperation,
     AugmentParameter,
     BackupSummary,
+    BalanceReport,
     Batch,
     BatchState,
     BboxGeometry,
@@ -137,6 +138,7 @@ from visionset.kernel.domain import (
     QualityReport,
     RecipeAssessment,
     RecipeCounts,
+    RecipePreset,
     RecipeSpec,
     RecipeUsage,
     Release,
@@ -1285,6 +1287,43 @@ def recipe_spec(value: RecipeSpec) -> shapes.RecipeSpec:
         "target": value.target,
         "steps": [recipe_step(step) for step in value.steps],
         "variants_per_asset": value.variants_per_asset,
+        "balance": None
+        if value.balance is None
+        else {
+            "policy": value.balance.policy.value,
+            "targets": dict(value.balance.targets),
+            "max_variants": value.balance.max_variants,
+        },
+    }
+
+
+def balance_report(value: BalanceReport) -> shapes.BalanceReport:
+    """What a balance plans over the train fold: its variants and every class's counts."""
+    return {
+        "policy": value.policy.value,
+        "variants": value.variants,
+        "images": value.images,
+        "classes": [
+            {
+                "label_class": one.label_class,
+                "before": one.before,
+                "after": one.after,
+                "target": one.target,
+            }
+            for one in value.classes
+        ],
+    }
+
+
+def recipe_preset(value: RecipePreset) -> shapes.RecipePreset:
+    """A ready-made recipe to start a draft from, and the tasks and label kinds it serves."""
+    return {
+        "name": value.name,
+        "title": value.title,
+        "description": value.description,
+        "tasks": [one.value for one in value.tasks],
+        "kinds": [one.value for one in value.kinds],
+        "spec": recipe_spec(value.spec),
     }
 
 
@@ -1361,6 +1400,7 @@ def recipe_assessment(value: RecipeAssessment) -> shapes.RecipeAssessment:
         "refusal": None
         if value.refusal is None
         else {"code": value.refusal.code, "message": value.refusal.message},
+        "balance": None if value.balance is None else balance_report(value.balance),
     }
 
 
@@ -1513,6 +1553,7 @@ def export_preprocessing(value: ExportPreprocessing) -> shapes.ExportPreprocessi
             {
                 "content_hash": one.content_hash,
                 "asset_ids": [str(asset_id) for asset_id in one.asset_ids],
+                "variants": one.variants,
             }
             for one in value.sources
         ],
@@ -1533,6 +1574,7 @@ def export_preprocessing(value: ExportPreprocessing) -> shapes.ExportPreprocessi
             }
             for one in value.steps
         ],
+        "balance": None if value.balance is None else balance_report(value.balance),
     }
 
 

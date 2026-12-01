@@ -74,6 +74,7 @@ def test_create_from_flags_prints_the_name_and_list_shows_it(root: Path) -> None
             },
         ],
         "variants_per_asset": 2,
+        "balance": None,
     }
 
 

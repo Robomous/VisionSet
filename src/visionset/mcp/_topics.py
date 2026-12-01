@@ -226,6 +226,9 @@ keypoints a target trains for pose. `check_export` with the same
 `recipe` refuses what the export would, and its report is otherwise unchanged by it.
 `list_augmentation_operations` lists every `op` and `version` an `augment` step can
 name, the parameters it takes and the geometries and tasks it serves.
+`list_recipe_presets` lists ready-made specs for common tasks to start from. A spec's
+`balance` plans how many variants each train image gets toward class counts, never
+automatically, and `preprocessing.balance` records each class's labels before and after.
 
 ## Assessing a draft recipe
 

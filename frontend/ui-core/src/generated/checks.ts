@@ -429,11 +429,17 @@ export const checkPreprocessingPreviewOut: Check<Schemas["PreprocessingPreviewOu
 export const checkAugmentStepBody: Check<Schemas["AugmentStepBody"]> =
   /*#__PURE__*/ object({ "amount": [true, isNumber], "kind": [true, lit("augment")], "op": [true, checkAugmentOp], "params": [true, mapOf(either([isBoolean, isInteger, isNumber] as const))], "version": [true, isInteger] } as const);
 
+export const checkBalancePolicy: Check<Schemas["BalancePolicy"]> =
+  /*#__PURE__*/ oneOf(["uniform", "class_target"] as const);
+
+export const checkClassBalanceBody: Check<Schemas["ClassBalanceBody"]> =
+  /*#__PURE__*/ object({ "max_variants": [false, either([isInteger, isNull] as const)], "policy": [true, checkBalancePolicy], "targets": [true, mapOf(isInteger)] } as const);
+
 export const checkResizeStepBody: Check<Schemas["ResizeStepBody"]> =
   /*#__PURE__*/ object({ "height": [true, isInteger], "kind": [true, lit("resize")], "pad_value": [true, isInteger], "strategy": [true, checkResizeStrategy], "width": [true, isInteger] } as const);
 
 export const checkRecipeSpecBody: Check<Schemas["RecipeSpecBody"]> =
-  /*#__PURE__*/ object({ "steps": [true, arrayOf(tagged("kind", { "augment": checkAugmentStepBody, "resize": checkResizeStepBody }))], "target": [false, either([isString, isNull] as const)], "variants_per_asset": [true, isInteger] } as const);
+  /*#__PURE__*/ object({ "balance": [false, either([checkClassBalanceBody, isNull] as const)], "steps": [true, arrayOf(tagged("kind", { "augment": checkAugmentStepBody, "resize": checkResizeStepBody }))], "target": [false, either([isString, isNull] as const)], "variants_per_asset": [true, isInteger] } as const);
 
 export const checkRecipeUsageOut: Check<Schemas["RecipeUsageOut"]> =
   /*#__PURE__*/ object({ "export_count": [true, isInteger], "format": [true, isString], "release_id": [true, isString], "release_tag": [true, isString], "target": [true, either([isString, isNull] as const)] } as const);
@@ -492,6 +498,12 @@ export const checkQualityLimitsOut: Check<Schemas["QualityLimitsOut"]> =
 export const checkQualityReportOut: Check<Schemas["QualityReportOut"]> =
   /*#__PURE__*/ object({ "assets": [true, isInteger], "class_counts": [true, arrayOf(checkClassCountOut)], "counts": [true, checkQualityCountsOut], "format": [true, either([isString, isNull] as const)], "issues": [true, arrayOf(checkQualityIssueOut)], "limits": [true, checkQualityLimitsOut], "scope": [true, checkQualityScope], "subject_id": [true, isString], "target": [true, either([isString, isNull] as const)], "truncated": [true, isBoolean], "version": [true, isInteger] } as const);
 
+export const checkBalancedClassOut: Check<Schemas["BalancedClassOut"]> =
+  /*#__PURE__*/ object({ "after": [true, isInteger], "before": [true, isInteger], "label_class": [true, isString], "target": [true, either([isInteger, isNull] as const)] } as const);
+
+export const checkBalanceReportOut: Check<Schemas["BalanceReportOut"]> =
+  /*#__PURE__*/ object({ "classes": [true, arrayOf(checkBalancedClassOut)], "images": [true, isInteger], "policy": [true, checkBalancePolicy], "variants": [true, isInteger] } as const);
+
 export const checkRecipeCountsOut: Check<Schemas["RecipeCountsOut"]> =
   /*#__PURE__*/ object({ "augment_clipped_labels": [true, isInteger], "augment_dropped_labels": [true, isInteger], "augmented_files": [true, isInteger], "clipped_labels": [true, isInteger], "dropped_labels": [true, isInteger], "estimated_bytes": [true, either([isInteger, isNull] as const)], "source_files": [true, isInteger], "test_images": [true, either([isInteger, isNull] as const)], "train_images": [true, either([isInteger, isNull] as const)], "val_images": [true, either([isInteger, isNull] as const)] } as const);
 
@@ -508,7 +520,16 @@ export const checkStepCompatibilityOut: Check<Schemas["StepCompatibilityOut"]> =
   /*#__PURE__*/ object({ "annotations": [true, isInteger], "geometry": [true, either([checkGeometryType, isNull] as const)], "label_class": [true, either([isString, isNull] as const)], "message": [true, isString], "modality": [true, either([oneOf(["image", "point_cloud"] as const), isNull] as const)], "reasons": [true, arrayOf(checkReasonCode)], "step": [true, isString], "verdict": [true, checkVerdict], "version": [true, either([isInteger, isNull] as const)] } as const);
 
 export const checkRecipeAssessmentOut: Check<Schemas["RecipeAssessmentOut"]> =
-  /*#__PURE__*/ object({ "counts": [true, either([checkRecipeCountsOut, isNull] as const)], "format": [true, isString], "refusal": [true, either([checkRecipeRefusalOut, isNull] as const)], "release_id": [true, isString], "resolution": [true, arrayOf(checkStepCompatibilityOut)], "target": [true, either([isString, isNull] as const)] } as const);
+  /*#__PURE__*/ object({ "balance": [true, either([checkBalanceReportOut, isNull] as const)], "counts": [true, either([checkRecipeCountsOut, isNull] as const)], "format": [true, isString], "refusal": [true, either([checkRecipeRefusalOut, isNull] as const)], "release_id": [true, isString], "resolution": [true, arrayOf(checkStepCompatibilityOut)], "target": [true, either([isString, isNull] as const)] } as const);
+
+export const checkLabelKind: Check<Schemas["LabelKind"]> =
+  /*#__PURE__*/ openOneOf(["classification", "bbox", "obb", "polygon", "mask", "lane", "keypoints", "image_3d", "scan", "text", "panoptic"] as const);
+
+export const checkRecipePresetOut: Check<Schemas["RecipePresetOut"]> =
+  /*#__PURE__*/ object({ "description": [true, isString], "kinds": [true, arrayOf(checkLabelKind)], "name": [true, isString], "spec": [true, checkRecipeSpecBody], "tasks": [true, arrayOf(checkTask)], "title": [true, isString] } as const);
+
+export const checkRecipePresetPage: Check<Schemas["RecipePresetPage"]> =
+  /*#__PURE__*/ object({ "items": [true, arrayOf(checkRecipePresetOut)], "total": [true, isInteger] } as const);
 
 export const checkSplitGrouping: Check<Schemas["SplitGrouping"]> =
   /*#__PURE__*/ oneOf(["group_label"] as const);
@@ -753,6 +774,7 @@ export const checkListPreprocessingRecipes = checkPreprocessingRecipePage;
 export const checkListProjectAssets = checkAssetPage;
 export const checkListProjects = checkProjectPage;
 export const checkListProviders = checkProviderPage;
+export const checkListRecipePresets = checkRecipePresetPage;
 export const checkListReleases = checkReleasePage;
 export const checkListSchemaVersions = checkSchemaVersionPage;
 export const checkListSources = checkSourcePage;

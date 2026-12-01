@@ -11,7 +11,7 @@ error envelope, and the three gate words.
 
 ## Always offered
 
-90 tools, in the order an agent meets them: make a project, give it a schema, put images in it, work through them, promote, publish, export.
+91 tools, in the order an agent meets them: make a project, give it a schema, put images in it, work through them, promote, publish, export.
 
 | Tool | Takes | What it does |
 | --- | --- | --- |
@@ -89,6 +89,7 @@ error envelope, and the three gate words.
 | `replay_export_report` | `report` | Check that an export's augmented variants are reproducible here, from its report alone. |
 | `export_release` | `project`, `tag`, `dest`, `target`?, `format`?, `allow_lossy`?, `allow_non_empty`?, `recipe`? | Write a release to a local directory, for a target or in one of the installed formats. |
 | `list_augmentation_operations` | — | List every augmentation a recipe step can name, once per registered version. |
+| `list_recipe_presets` | — | List the ready-made recipes a draft can start from, and the tasks and label kinds each serves. |
 | `list_preprocessing_recipes` | `project` | List a project's pre-processing recipes, oldest first, each with its whole spec. |
 | `get_preprocessing_recipe` | `project`, `name` | Read one pre-processing recipe by name, with its whole spec. |
 | `create_preprocessing_recipe` | `project`, `name`, `spec` | Store a named pre-processing recipe on a project, for `export_release` to apply. |

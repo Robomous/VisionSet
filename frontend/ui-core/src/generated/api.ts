@@ -3482,6 +3482,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/recipe-presets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Recipe Presets
+         * @description Every ready-made recipe a draft can start from, for the tasks and label kinds each serves.
+         *
+         *     A preset is an ordinary spec built from the registered operations: create a
+         *     recipe with its `spec`, edit it like any other, and save it under a name.
+         *     Nothing balances unless a recipe asks for it, so no preset does.
+         */
+        get: operations["list_recipe_presets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/releases/{release_id}": {
         parameters: {
             query?: never;
@@ -4800,6 +4824,47 @@ export interface components {
          */
         BackgroundJobState: "queued" | "running" | "succeeded" | "failed" | "cancelled";
         /**
+         * BalancePolicy
+         * @description How a balanced recipe sets each class's target count of training labels.
+         *
+         *     ``uniform`` raises every class toward the train fold's largest class.
+         *     ``class_target`` raises the classes it names toward the counts it names,
+         *     and leaves every other class to whatever co-occurrence gives it.
+         * @enum {string}
+         */
+        BalancePolicy: "uniform" | "class_target";
+        /**
+         * BalanceReportOut
+         * @description What a balance plans over the train fold: variants, images given one, and every class.
+         *
+         *     `after` adds the copies the planned variants carry, before any loss a lossy
+         *     step causes, so a class sharing images with a rare one rises with it. A
+         *     class with no train label stays at 0 whatever its target.
+         */
+        BalanceReportOut: {
+            /** Classes */
+            classes: components["schemas"]["BalancedClassOut"][];
+            /** Images */
+            images: number;
+            policy: components["schemas"]["BalancePolicy"];
+            /** Variants */
+            variants: number;
+        };
+        /**
+         * BalancedClassOut
+         * @description One class's training labels before and after a balance, and its target if it has one.
+         */
+        BalancedClassOut: {
+            /** After */
+            after: number;
+            /** Before */
+            before: number;
+            /** Label Class */
+            label_class: string;
+            /** Target */
+            target: number | null;
+        };
+        /**
          * BatchAction
          * @description What can be asked of a batch. Declaration order is display order.
          * @enum {string}
@@ -5181,6 +5246,27 @@ export interface components {
          * @enum {string}
          */
         ChangeKind: "additive" | "destructive";
+        /**
+         * ClassBalanceBody
+         * @description How many variants each train image gets, planned toward each class's target.
+         *
+         *     `uniform` raises every class toward the train fold's largest; `class_target`
+         *     raises the classes `targets` names toward those label counts. The spec's
+         *     `variants_per_asset` is then the most one image gets, and `max_variants`
+         *     caps the whole export.
+         */
+        ClassBalanceBody: {
+            /** Max Variants */
+            max_variants?: number | null;
+            policy: components["schemas"]["BalancePolicy"];
+            /**
+             * Targets
+             * @default {}
+             */
+            targets: {
+                [key: string]: number;
+            };
+        };
         /**
          * ClassCompatibilityOut
          * @description One class of a release, judged against one format's capabilities.
@@ -6508,6 +6594,15 @@ export interface components {
             name: string;
         };
         /**
+         * LabelKind
+         * @description A row of the published compatibility table: one kind of label a dataset can hold.
+         *
+         *     Open on the wire because it travels only as a recipe preset's list of the
+         *     kinds it serves, which a client renders member by member.
+         * @enum {string}
+         */
+        LabelKind: "classification" | "bbox" | "obb" | "polygon" | "mask" | "lane" | "keypoints" | "image_3d" | "scan" | "text" | "panoptic" | (string & {});
+        /**
          * LossPolicy
          * @description Whether an augmentation can cut a label it supports down or away.
          *
@@ -7756,6 +7851,7 @@ export interface components {
          *     are at fault.
          */
         RecipeAssessmentOut: {
+            balance: components["schemas"]["BalanceReportOut"] | null;
             counts: components["schemas"]["RecipeCountsOut"] | null;
             /** Format */
             format: string;
@@ -7804,6 +7900,37 @@ export interface components {
             val_images: number | null;
         };
         /**
+         * RecipePresetOut
+         * @description A ready-made recipe to start a draft from: its spec and what it serves.
+         *
+         *     `spec` is an ordinary recipe; creating a recipe from it copies the spec.
+         *     `tasks` are the trainer tasks it suits, empty for a preset aimed at a label
+         *     kind no task trains, and `kinds` the label kinds every step supports.
+         */
+        RecipePresetOut: {
+            /** Description */
+            description: string;
+            /** Kinds */
+            kinds: components["schemas"]["LabelKind"][];
+            /** Name */
+            name: string;
+            spec: components["schemas"]["RecipeSpecBody"];
+            /** Tasks */
+            tasks: components["schemas"]["Task"][];
+            /** Title */
+            title: string;
+        };
+        /**
+         * RecipePresetPage
+         * @description Every recipe preset, in the order a picker lists them.
+         */
+        RecipePresetPage: {
+            /** Items */
+            items: components["schemas"]["RecipePresetOut"][];
+            /** Total */
+            total: number;
+        };
+        /**
          * RecipeRefusalOut
          * @description The refusal an export of the recipe would answer with: its error code and message.
          */
@@ -7824,6 +7951,7 @@ export interface components {
          *     written from and is informational: a recipe applies to any export.
          */
         RecipeSpecBody: {
+            balance?: components["schemas"]["ClassBalanceBody"] | null;
             /**
              * Steps
              * @default []
@@ -17107,6 +17235,62 @@ export interface operations {
             };
         };
     };
+    list_recipe_presets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecipePresetPage"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     get_release: {
         parameters: {
             query?: never;
@@ -18917,6 +19101,7 @@ export interface KnownMembers {
   BatchAction: "approve" | "start" | "complete" | "repin" | "promote" | "create_correction" | "pre_label" | "edit_membership" | "delete";
   ConnectionAction: "download_weights" | "check_integrity" | "test_endpoint" | "update" | "update_model" | "delete";
   JobAction: "start" | "pre_label" | "complete";
+  LabelKind: "classification" | "bbox" | "obb" | "polygon" | "mask" | "lane" | "keypoints" | "image_3d" | "scan" | "text" | "panoptic";
   ModelCapability: "point_suggest" | "text_detect";
   PreLabelExclusionReason: "no_producible_geometry" | "required_attribute";
   ReasonCode: "modality_unsupported" | "geometry_unsupported" | "task_unsupported" | "semantics_unrepresentable" | "driver_unavailable" | "loss_requires_consent" | "requires_split" | "unknown_combination";

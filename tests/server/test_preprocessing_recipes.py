@@ -77,6 +77,7 @@ def test_a_recipe_is_created_listed_and_read_back_whole(client: TestClient, proj
             }
         ],
         "variants_per_asset": 0,
+        "balance": None,
     }
     assert body["created_at"] == body["updated_at"]
 

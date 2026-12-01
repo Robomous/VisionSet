@@ -94,6 +94,7 @@ from visionset.kernel.domain import (
     AugmentStep,
     BackgroundJob,
     BackgroundJobState,
+    BalancePolicy,
     Batch,
     BatchAction,
     BatchState,
@@ -104,6 +105,7 @@ from visionset.kernel.domain import (
     Calibration,
     CameraIntrinsics,
     ChangeKind,
+    ClassBalance,
     ClassCompatibility,
     ClassCount,
     ClassExportStatus,
@@ -140,6 +142,7 @@ from visionset.kernel.domain import (
     KeypointsGeometry,
     KeypointSpec,
     LabelClass,
+    LabelKind,
     LossPolicy,
     MaskGeometry,
     MembershipChange,
@@ -177,6 +180,7 @@ from visionset.kernel.domain import (
     ReasonCode,
     RecipeAssessment,
     RecipeCounts,
+    RecipePreset,
     RecipeSpec,
     RecipeUsage,
     Release,
@@ -3910,6 +3914,35 @@ def step_of(step: Step) -> ResizeStepBody | AugmentStepBody:
     return AugmentStepBody.of(step)
 
 
+class ClassBalanceBody(BaseModel):
+    """How many variants each train image gets, planned toward each class's target.
+
+    `uniform` raises every class toward the train fold's largest; `class_target`
+    raises the classes `targets` names toward those label counts. The spec's
+    `variants_per_asset` is then the most one image gets, and `max_variants`
+    caps the whole export.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    policy: BalancePolicy
+    targets: dict[str, int] = {}
+    max_variants: int | None = None
+
+    @classmethod
+    def of(cls, balance: ClassBalance) -> Self:
+        return cls(
+            policy=balance.policy,
+            targets=dict(balance.targets),
+            max_variants=balance.max_variants,
+        )
+
+    def to_domain(self) -> ClassBalance:
+        return ClassBalance(
+            policy=self.policy, targets=dict(self.targets), max_variants=self.max_variants
+        )
+
+
 class RecipeSpecBody(BaseModel):
     """What a recipe does to every exported image, and how many variants it makes.
 
@@ -3925,6 +3958,7 @@ class RecipeSpecBody(BaseModel):
     target: str | None = None
     steps: list[StepBody] = []
     variants_per_asset: int = 0
+    balance: ClassBalanceBody | None = None
 
     @model_validator(mode="after")
     def _the_domain_accepts_it(self) -> Self:
@@ -3937,6 +3971,7 @@ class RecipeSpecBody(BaseModel):
             target=spec.target,
             steps=[step_of(step) for step in spec.steps],
             variants_per_asset=spec.variants_per_asset,
+            balance=None if spec.balance is None else ClassBalanceBody.of(spec.balance),
         )
 
     def to_domain(self) -> RecipeSpec:
@@ -3944,6 +3979,7 @@ class RecipeSpecBody(BaseModel):
             target=self.target,
             steps=tuple(step.to_domain() for step in self.steps),
             variants_per_asset=self.variants_per_asset,
+            balance=None if self.balance is None else self.balance.to_domain(),
         )
 
 
@@ -4027,6 +4063,29 @@ class RecipeRefusalOut(BaseModel):
     message: str
 
 
+class BalancedClassOut(BaseModel):
+    """One class's training labels before and after a balance, and its target if it has one."""
+
+    label_class: str
+    before: int
+    after: int
+    target: int | None
+
+
+class BalanceReportOut(BaseModel):
+    """What a balance plans over the train fold: variants, images given one, and every class.
+
+    `after` adds the copies the planned variants carry, before any loss a lossy
+    step causes, so a class sharing images with a rare one rises with it. A
+    class with no train label stays at 0 whatever its target.
+    """
+
+    policy: BalancePolicy
+    variants: int
+    images: int
+    classes: list[BalancedClassOut]
+
+
 class RecipeAssessmentOut(BaseModel):
     """What a recipe would do to one release, for one target or format.
 
@@ -4041,6 +4100,7 @@ class RecipeAssessmentOut(BaseModel):
     resolution: list[StepCompatibilityOut]
     counts: RecipeCountsOut | None
     refusal: RecipeRefusalOut | None
+    balance: BalanceReportOut | None
 
     @classmethod
     def of(cls, assessment: RecipeAssessment) -> Self:
@@ -4053,6 +4113,9 @@ class RecipeAssessmentOut(BaseModel):
             refusal=None
             if assessment.refusal is None
             else RecipeRefusalOut(code=assessment.refusal.code, message=assessment.refusal.message),
+            balance=None
+            if assessment.balance is None
+            else BalanceReportOut.model_validate(assessment.balance.model_dump()),
         )
 
 
@@ -4128,6 +4191,37 @@ class AugmentOperationOut(BaseModel):
 
 class AugmentOperationPage(Page[AugmentOperationOut]):
     """Every registered augmentation operation, by op and then version."""
+
+
+class RecipePresetOut(BaseModel):
+    """A ready-made recipe to start a draft from: its spec and what it serves.
+
+    `spec` is an ordinary recipe; creating a recipe from it copies the spec.
+    `tasks` are the trainer tasks it suits, empty for a preset aimed at a label
+    kind no task trains, and `kinds` the label kinds every step supports.
+    """
+
+    name: str
+    title: str
+    description: str
+    tasks: list[Task]
+    kinds: list[LabelKind]
+    spec: RecipeSpecBody
+
+    @classmethod
+    def of(cls, preset: RecipePreset) -> Self:
+        return cls(
+            name=preset.name,
+            title=preset.title,
+            description=preset.description,
+            tasks=list(preset.tasks),
+            kinds=list(preset.kinds),
+            spec=RecipeSpecBody.of(preset.spec),
+        )
+
+
+class RecipePresetPage(Page[RecipePresetOut]):
+    """Every recipe preset, in the order a picker lists them."""
 
 
 class PreprocessingRecipeCreate(BaseModel):

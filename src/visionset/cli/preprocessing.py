@@ -40,6 +40,9 @@ from visionset.kernel.domain import (
     AugmentOp,
     AugmentOperation,
     AugmentStep,
+    BalancePolicy,
+    BalanceReport,
+    ClassBalance,
     ExportTarget,
     PreprocessingRecipe,
     RecipeAssessment,
@@ -50,6 +53,8 @@ from visionset.kernel.domain import (
     ResizeStrategy,
     Step,
     augment_operations,
+    recipe_preset,
+    recipe_presets,
 )
 from visionset.kernel.ports import Exporter, resolve_target
 from visionset.kernel.services import (
@@ -118,6 +123,33 @@ TargetOption = Annotated[
     str | None,
     typer.Option("--target", help="The export target whose hints this recipe was written from."),
 ]
+PresetOption = Annotated[
+    str | None,
+    typer.Option(
+        "--preset",
+        help=(
+            "Start from a ready-made recipe; `visionset recipe presets` lists them. "
+            "--resize, --variants and --balance adjust it."
+        ),
+    ),
+]
+BalanceOption = Annotated[
+    str | None,
+    typer.Option(
+        "--balance",
+        metavar="POLICY",
+        help=(
+            "Plan variants per train image toward class counts: `uniform`, or "
+            "`class_target:CLASS=N,CLASS=N`. --variants is then the most one image gets."
+        ),
+    ),
+]
+MaxVariantsOption = Annotated[
+    int | None,
+    typer.Option(
+        "--max-variants", min=1, help="With --balance: the most variants the whole export draws."
+    ),
+]
 
 
 def spec_of(
@@ -129,6 +161,9 @@ def spec_of(
     amount: float,
     variants: int | None,
     target: str | None,
+    preset: str | None = None,
+    balance: str | None = None,
+    max_variants: int | None = None,
 ) -> RecipeSpec:
     """The spec the command line describes, or a usage error saying what is wrong.
 
@@ -136,25 +171,69 @@ def spec_of(
     ``ValidationError`` — not a ``VisionSetError``, so it would surface only as a
     generic failure rather than the reason. Caught here and re-raised as Click's own refusal,
     which is what exit 2 is for.
+
+    ``preset`` starts from a catalog recipe instead of an empty one: its steps
+    stand, ``resize`` is put in front of them and ``variants`` replaces its count.
     """
-    flagged = any(one is not None for one in (resize, augment, variants, target))
+    flagged = any(
+        one is not None
+        for one in (resize, augment, variants, target, preset, balance, max_variants)
+    )
     if spec is not None and flagged:
         raise typer.BadParameter(
-            "Give either --spec or the flag form (--resize, --augment, --variants, --target)."
+            "Give either --spec or the flag form (--preset, --resize, --augment, --variants, "
+            "--target, --balance)."
         )
     if spec is None and not flagged:
-        raise typer.BadParameter("Say what the recipe does: --spec FILE, or --resize/--augment.")
+        raise typer.BadParameter(
+            "Say what the recipe does: --spec FILE, --preset NAME, or --resize/--augment."
+        )
+    if preset is not None and augment is not None:
+        raise typer.BadParameter("--preset already names its augmentations; drop --augment.")
+    if max_variants is not None and balance is None:
+        raise typer.BadParameter("--max-variants caps a balance; give --balance with it.")
     try:
         if spec is not None:
             return RecipeSpec.model_validate(_spec_document(spec))
         steps: list[Step] = []
         if resize is not None:
             steps.append(_resize_of(resize, pad))
-        for name in _augment_names(augment):
-            steps.append(AugmentStep(op=AugmentOp(name), amount=amount))
-        return RecipeSpec(target=target, steps=tuple(steps), variants_per_asset=variants or 0)
+        if preset is not None:
+            chosen = recipe_preset(preset).spec
+            steps.extend(chosen.steps)
+            count = chosen.variants_per_asset if variants is None else variants
+        else:
+            for name in _augment_names(augment):
+                steps.append(AugmentStep(op=AugmentOp(name), amount=amount))
+            count = variants or 0
+        return RecipeSpec(
+            target=target,
+            steps=tuple(steps),
+            variants_per_asset=count,
+            balance=None if balance is None else _balance_of(balance, max_variants),
+        )
     except (ValidationError, ValueError) as exc:
         raise typer.BadParameter(_one_line(exc)) from exc
+
+
+def _balance_of(value: str, max_variants: int | None) -> ClassBalance:
+    policy, _, rest = value.partition(":")
+    targets: dict[str, int] = {}
+    for part in (one.strip() for one in rest.split(",") if one.strip()):
+        name, equals, count = part.rpartition("=")
+        if not equals or not name or not count.isdigit():
+            raise typer.BadParameter(
+                f"--balance targets are CLASS=N, e.g. class_target:car=500, not {part!r}"
+            )
+        targets[name] = int(count)
+    try:
+        chosen = BalancePolicy(policy)
+    except ValueError as exc:
+        known = ", ".join(one.value for one in BalancePolicy)
+        raise typer.BadParameter(
+            f"--balance policy must be one of {known}, not {policy!r}"
+        ) from exc
+    return ClassBalance(policy=chosen, targets=targets, max_variants=max_variants)
 
 
 def _spec_document(path: Path) -> Any:
@@ -249,13 +328,17 @@ def recipe_create(
     amount: AmountOption = 0.2,
     variants: VariantsOption = None,
     target: TargetOption = None,
+    preset: PresetOption = None,
+    balance: BalanceOption = None,
+    max_variants: MaxVariantsOption = None,
     json_out: JsonOption = False,
     workspace: WorkspaceOption = None,
 ) -> None:
     """Store a new recipe under a name.
 
-    Either `--spec FILE` or the flag form. Augmentation runs on the train fold
-    only, so `--variants` above 0 needs a release published with a split.
+    Either `--spec FILE` or the flag form, which `--preset` starts from a
+    catalog recipe. Augmentation runs on the train fold only, so `--variants`
+    above 0 needs a release published with a split.
     """
     built = spec_of(
         spec,
@@ -265,6 +348,9 @@ def recipe_create(
         amount=amount,
         variants=variants,
         target=target,
+        preset=preset,
+        balance=balance,
+        max_variants=max_variants,
     )
     with opened_workspace(workspace) as service:
         resolved = ProjectService(service).resolve(project)
@@ -328,6 +414,9 @@ def recipe_update(
     amount: AmountOption = 0.2,
     variants: VariantsOption = None,
     target: TargetOption = None,
+    preset: PresetOption = None,
+    balance: BalanceOption = None,
+    max_variants: MaxVariantsOption = None,
     rename: Annotated[
         str | None, typer.Option("--rename", help="A new name for the recipe.")
     ] = None,
@@ -347,6 +436,9 @@ def recipe_update(
         amount=amount,
         variants=variants,
         target=target,
+        preset=preset,
+        balance=balance,
+        max_variants=max_variants,
     )
     with opened_workspace(workspace) as service:
         resolved = ProjectService(service).resolve(project)
@@ -403,6 +495,34 @@ def recipe_operations(json_out: JsonOption = False) -> None:
     )
 
 
+@recipe_app.command("presets")
+def recipe_presets_command(json_out: JsonOption = False) -> None:
+    """List the ready-made recipes `--preset` starts from, and what each serves.
+
+    A preset is an ordinary spec: `recipe create NAME --preset P` stores a copy
+    to edit like any recipe. `--json` prints `visionset.wire.recipe_preset` for
+    each, the document the REST route and the `list_recipe_presets` tool publish.
+    """
+    presets = recipe_presets()
+    if json_out:
+        document(wire.page([wire.recipe_preset(one) for one in presets]))
+        return
+    table(
+        ("NAME", "TITLE", "TASKS", "KINDS", "STEPS", "VARIANTS"),
+        [
+            (
+                one.name,
+                one.title,
+                ",".join(task.value for task in one.tasks) or "-",
+                ",".join(kind.value for kind in one.kinds),
+                _steps_summary(one.spec),
+                str(one.spec.variants_per_asset),
+            )
+            for one in presets
+        ],
+    )
+
+
 def _parameters_summary(operation: AugmentOperation) -> str:
     return "; ".join(
         f"{one.name} {one.kind.value} {one.range_text()} default {one.default}"
@@ -435,6 +555,9 @@ def recipe_assess(
     augment: AugmentOption = None,
     amount: AmountOption = 0.2,
     variants: VariantsOption = None,
+    preset: PresetOption = None,
+    balance: BalanceOption = None,
+    max_variants: MaxVariantsOption = None,
     json_out: JsonOption = False,
     workspace: WorkspaceOption = None,
 ) -> None:
@@ -443,6 +566,7 @@ def recipe_assess(
     Exactly one of `--target` and `--format`, as for `visionset export`; here
     `--target` addresses the export, so a spec naming its own target is given
     with `--spec FILE`. Prints every step's verdict per class and geometry,
+    then each class's train labels before and after for a balancing recipe,
     then the files the export would write, or the refusal it would answer
     with — and exits 1 then, as `export --check` does.
     """
@@ -458,6 +582,9 @@ def recipe_assess(
         amount=amount,
         variants=variants,
         target=None,
+        preset=preset,
+        balance=balance,
+        max_variants=max_variants,
     )
     with opened_workspace(workspace) as service:
         plugin, addressed = _addressed(target, format_name)
@@ -551,6 +678,8 @@ def _print_assessment(assessment: RecipeAssessment, *, json_out: bool) -> None:
             for one in assessment.resolution.entries
         ],
     )
+    if assessment.balance is not None:
+        _print_balance(assessment.balance)
     if assessment.refusal is not None:
         note(f"Refused ({assessment.refusal.code}): {assessment.refusal.message}")
         return
@@ -577,3 +706,25 @@ def _print_assessment(assessment: RecipeAssessment, *, json_out: bool) -> None:
             f"A lossy augmentation cuts {counts.augment_dropped_labels} variant label(s) away "
             f"and {counts.augment_clipped_labels} down; the export needs --allow-lossy."
         )
+
+
+def _print_balance(balance: BalanceReport) -> None:
+    note(
+        f"Balance ({balance.policy.value}): {balance.variants} variant(s) for "
+        f"{balance.images} train image(s); labels counted on the train fold, before any loss."
+    )
+    table(
+        ("CLASS", "BEFORE", "AFTER", "TARGET"),
+        [
+            (
+                one.label_class,
+                str(one.before),
+                str(one.after),
+                "-" if one.target is None else str(one.target),
+            )
+            for one in balance.classes
+        ],
+    )
+    absent = [one.label_class for one in balance.classes if one.before == 0 and one.target]
+    if absent:
+        note(f"No train label to copy for: {', '.join(absent)}.")

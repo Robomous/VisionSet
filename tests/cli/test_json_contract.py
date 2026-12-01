@@ -136,6 +136,7 @@ from visionset.kernel.domain import (
     WorkspaceVerification,
     augment_operation,
     augment_operations,
+    recipe_presets,
 )
 from visionset.server import models
 from visionset.wire import shapes
@@ -444,6 +445,11 @@ PAIRS: list[tuple[str, Mapping[str, Any], type[BaseModel]]] = [
         "augment_operation",
         wire.augment_operation(augment_operations()[0]),
         models.AugmentOperationOut,
+    ),
+    (
+        "recipe_preset",
+        wire.recipe_preset(recipe_presets()[1]),
+        models.RecipePresetOut,
     ),
     (
         "augment_parameter",
@@ -833,6 +839,7 @@ SHAPES: dict[str, Any] = {
     "recipe_assessment_refused": shapes.RecipeAssessment,
     "step_compatibility": shapes.StepCompatibility,
     "augment_operation": shapes.AugmentOperation,
+    "recipe_preset": shapes.RecipePreset,
     "augment_parameter": shapes.AugmentParameter,
     "pre_label_plan": shapes.PreLabelPlan,
     "frame_occurrence": shapes.FrameOccurrence,

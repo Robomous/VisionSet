@@ -357,7 +357,9 @@ def assess_recipe(
     with `reasons`. Then exactly one of: `counts`, the files the export would write
     (base images, augmented variants, each fold's images, labels cut away or
     down), or `refusal`, the `code` and `message` `export_release` with
-    `allow_lossy=true` would refuse the same recipe with. A recipe problem is
+    `allow_lossy=true` would refuse the same recipe with. For a spec with a
+    `balance`, `balance` gives each class's train labels `before` and `after`
+    the planned variants, refused or not. A recipe problem is
     never an error here; whether the export needs `allow_lossy` is `check_export`'s
     answer.
 

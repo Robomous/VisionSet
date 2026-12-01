@@ -28,6 +28,9 @@ from visionset.kernel.domain import (
     AugmentationResolution,
     AugmentOp,
     AugmentStep,
+    BalancedClass,
+    BalancePolicy,
+    BalanceReport,
     Batch,
     BatchState,
     BboxGeometry,
@@ -704,6 +707,15 @@ RECIPE_ASSESSMENT = RecipeAssessment(
         test_images=1,
         dropped_labels=1,
         clipped_labels=2,
+    ),
+    balance=BalanceReport(
+        policy=BalancePolicy.CLASS_TARGET,
+        variants=6,
+        images=3,
+        classes=(
+            BalancedClass(label_class="car", before=4, after=10, target=None),
+            BalancedClass(label_class="sign", before=2, after=8, target=8),
+        ),
     ),
 )
 
