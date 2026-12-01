@@ -195,11 +195,19 @@ TARGETS: tuple[Task | None, ...] = (
 )
 
 GATED = {LabelKind.TEXT, LabelKind.PANOPTIC}
+PANOPTIC_AS_MASK = {
+    AugmentOp.HFLIP,
+    AugmentOp.VFLIP,
+    AugmentOp.ROT90,
+    AugmentOp.BRIGHTNESS_CONTRAST,
+}
 
 
 def _expected(
     kind: LabelKind, op: AugmentOp, task: Task | None
 ) -> tuple[tuple[ReasonCode, ...], Verdict]:
+    if kind is LabelKind.PANOPTIC and op in PANOPTIC_AS_MASK:
+        return _expected(LabelKind.MASK, op, task)
     reasons = _without_a_target(kind, op)
     if task is not None and kind not in GATED and task in REFUSED_TASKS[op]:
         reasons = (*reasons, T)

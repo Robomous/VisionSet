@@ -41,9 +41,10 @@ evidence ids and no `target` report.
 - **Panoptic segmentation is rated conditional.** Every category is a thing, there is no
   `iscrowd`, and no panoptic reader has been run against the output.
 - **A recipe over `coco-panoptic` is untested.** The pre-processing compatibility code has a gated
-  `panoptic` label kind that every operation refuses, while `coco-panoptic` ships and its labels
+  `panoptic` label kind that every operation refuses but `hflip`, `vflip`, `rot90` and
+  `brightness_contrast`, while `coco-panoptic` ships and its labels
   are judged as masks. The resolver can judge an export's masks as panoptic segments
-  (`judged_as`), refusing every step before anything is written, but no format declares that yet,
+  (`judged_as`), refusing every other step before anything is written, but no format declares that yet,
   and one test combines a recipe with `coco-panoptic`: a horizontal flip, read back mirrored.
 - **Depth is not implemented.** The `depth` task is a word of the target vocabulary that no
   shipped target lists.

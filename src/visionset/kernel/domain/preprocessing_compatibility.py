@@ -26,9 +26,9 @@ not something the export can say.
 :func:`augmentation_matrix` is the same judgement over a representative label
 of every :class:`LabelKind`, the published compatibility table. Text and
 panoptic labels are kinds no geometry carries yet; they are rows of the
-table, refused for every operation, so a reader sees them gated rather than
-absent. An export whose format writes a geometry *as* one of those kinds - a
-mask written as a panoptic segment - says so with ``judged_as``, and its
+table, refused for every operation but the few :data:`PLAIN_OPERATIONS` lists,
+so a reader sees them gated rather than absent. An export whose format writes a geometry
+*as* one of those kinds - a mask written as a panoptic segment - says so with ``judged_as``, and its
 labels are then judged as the published row says, before anything is written.
 """
 
@@ -45,6 +45,7 @@ from visionset.kernel.domain.export_target import Task
 from visionset.kernel.domain.preprocessing import (
     CROPPING_STRATEGIES,
     RESIZE_GEOMETRIES,
+    AugmentOp,
     AugmentOperation,
     AugmentStep,
     LossPolicy,
@@ -139,6 +140,18 @@ _GATED_SEMANTICS: Final[Mapping[LabelKind, frozenset[SemanticEffect]]] = {
     ),
     LabelKind.PANOPTIC: frozenset({SemanticEffect.OCCLUDES}),
 }
+
+PLAIN_OPERATIONS: Final[Mapping[LabelKind, frozenset[AugmentOp]]] = {
+    LabelKind.PANOPTIC: frozenset(
+        {AugmentOp.HFLIP, AugmentOp.VFLIP, AugmentOp.ROT90, AugmentOp.BRIGHTNESS_CONTRAST}
+    ),
+}
+"""The operations a gated kind is judged for as the plain label its geometry carries.
+
+Each of these moves or recolours pixels without changing which pixels belong
+to which segment, so a panoptic segment survives them as a mask does; every
+other operation stays refused over the kind, and ``allow_lossy`` never lifts it.
+"""
 
 GEOMETRY_TASKS: Final[Mapping[GeometryType, frozenset[Task]]] = {
     GeometryType.BBOX: frozenset({Task.DETECT}),
@@ -339,6 +352,18 @@ def _judge_gated(name: str, semantics: SemanticEffect | None, kind: LabelKind) -
     return judged
 
 
+def _judge_over_gated(
+    operation: AugmentOperation,
+    kind: LabelKind,
+    geometry: GeometryType,
+    modality: Modality,
+    target_tasks: frozenset[Task] | None,
+) -> _Judged:
+    if operation.op in PLAIN_OPERATIONS.get(kind, frozenset()):
+        return _judge_augment(operation, geometry, modality, target_tasks)
+    return _judge_gated(operation.op.value, operation.semantics, kind)
+
+
 def _judge_augment(
     operation: AugmentOperation,
     geometry: GeometryType,
@@ -456,8 +481,9 @@ def resolve_augmentation(
     drivers. ``judged_as`` names the gated :class:`LabelKind` a geometry is
     written as by the export's format - ``{GeometryType.MASK: LabelKind.PANOPTIC}``
     for a format writing masks as panoptic segments - and every step, a resize
-    included, is then refused over those labels as the published table refuses
-    the kind. Every problem is collected; nothing stops at the first.
+    included, is then judged over those labels as the published table judges
+    the kind: refused, except the operations :data:`PLAIN_OPERATIONS` lists. Every problem
+    is collected; nothing stops at the first.
 
     Raises:
         ValueError: ``judged_as`` names a kind that is not gated.
@@ -581,7 +607,7 @@ def _resolve_augment(
         judged = (
             _judge_augment(operation, label.geometry, label.modality, target_tasks)
             if gated is None
-            else _judge_gated(operation.op.value, operation.semantics, gated)
+            else _judge_over_gated(operation, gated, label.geometry, label.modality, target_tasks)
         )
         entries.append(_label_entry(step, operation.version, label, label.augmented, judged))
     return entries
@@ -624,7 +650,8 @@ def augmentation_matrix(
     """Every operation judged over every :class:`LabelKind`, by the resolver's own rules.
 
     ``operations`` defaults to the registry. A gated kind is refused
-    ``unknown_combination`` for every operation, and ``semantics_unrepresentable``
+    ``unknown_combination`` for every operation except those in
+    :data:`PLAIN_OPERATIONS`, which are judged as the plain label, and ``semantics_unrepresentable``
     besides where the operation's semantic effect would change what it means.
     """
     cells: list[MatrixCell] = []
@@ -633,7 +660,9 @@ def augmentation_matrix(
         for kind in LabelKind:
             label = KIND_LABELS[kind]
             if label is None:
-                judged = _judge_gated(operation.op.value, operation.semantics, kind)
+                judged = _judge_over_gated(
+                    operation, kind, GeometryType.MASK, "image", target_tasks
+                )
             else:
                 judged = _judge_augment(operation, label[0], label[1], target_tasks)
             verdict, reasons = judged.verdict(), judged.reasons()

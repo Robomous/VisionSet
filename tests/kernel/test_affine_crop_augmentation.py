@@ -300,12 +300,13 @@ def _carried(geometry: GeometryType) -> CarriedExport:
     )
 
 
-def test_masks_written_as_panoptic_segments_are_refused_by_every_step_before_writing() -> None:
+def test_masks_written_as_panoptic_segments_keep_only_the_listed_steps_before_writing() -> None:
     recipe = RecipeSpec(
         target=None,
         steps=(
             ResizeStep(strategy=ResizeStrategy.LETTERBOX, width=64, height=64),
             AugmentStep(op=AugmentOp.HFLIP),
+            AugmentStep(op=AugmentOp.BRIGHTNESS_CONTRAST),
             AugmentStep(op=AugmentOp.ZOOM),
             AugmentStep(op=AugmentOp.COARSE_DROPOUT),
         ),
@@ -318,7 +319,6 @@ def test_masks_written_as_panoptic_segments_are_refused_by_every_step_before_wri
     )
     assert [(one.step, one.reasons) for one in panoptic.refusals()] == [
         ("resize", (ReasonCode.UNKNOWN_COMBINATION,)),
-        ("hflip", (ReasonCode.UNKNOWN_COMBINATION,)),
         ("zoom", (ReasonCode.UNKNOWN_COMBINATION,)),
         (
             "coarse_dropout",
