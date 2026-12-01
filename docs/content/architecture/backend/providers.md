@@ -82,6 +82,9 @@ is not checkable.
 family an `http` connection records is the capability its endpoint declared, verbatim - declares no
 `WeightsSource`, and builds a runner that speaks the endpoint contract in
 [`docs/content/inference.md`](../../inference.md#serving-a-model-over-http-the-endpoint-contract).
+The driver checks the endpoint's host against the host policy in
+[`docs/content/security.md`](../../security.md) when the endpoint is stored and again before each
+request, through `endpoint_host_problem`.
 Resolution for an `http` connection reads the row and nothing else: the driver it recorded (this
 one, unless it names another) and the family `test_endpoint` wrote.
 

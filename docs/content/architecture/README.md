@@ -58,6 +58,7 @@ The wheel includes the compiled browser bundle in `visionset/_static/`.
 - [Backend](backend/README.md) maps the Python packages and their import contracts.
 - [Frontend](frontend/README.md) covers the five workspace packages and their dependencies.
 - [Cross-cutting rules](cross-cutting.md) cover host adapters, capabilities, and the batch lifecycle.
+- [Surfaces](../surfaces.md) lists what each delivery surface offers and the intended gaps between them; [compatibility](../compatibility.md) covers how the public surfaces are snapshotted.
 - [Decisions](decisions/README.md) document constraints that apply across layers.
 
 See [the visual contract](../../../DESIGN.md) for design guidance and the

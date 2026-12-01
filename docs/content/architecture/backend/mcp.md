@@ -19,7 +19,7 @@ flowchart TB
     Main --> Doc
     Main --> Ann
     Main --> Tools
-    Main -.->|--allow-destructive| Dtools
+    Main -.->|--allow-destructive or env| Dtools
 ```
 
 Registration happens in one table in
@@ -35,7 +35,7 @@ that every registered tool went through all three.
 ## The destructive posture
 
 Tools that destroy something are **not registered** unless the server was started
-with `--allow-destructive`. The reason is measured rather than theoretical: when
+with `--allow-destructive` or with `VISIONSET_MCP_ALLOW_DESTRUCTIVE=1` in its environment. The reason is measured rather than theoretical: when
 the caller is a model, a `confirm=True` parameter is documented in the same
 listing the caller reads before choosing, so the description that explains the
 gate is also the instruction for clearing it. Moving the gate to the server's own

@@ -32,11 +32,17 @@ them and a dict cannot do that. So there are two spellings of each shape - and
 same resource projections, and a second hand-written copy is what "promoted, not
 copied" exists to prevent.
 
-The two are held to each other by
-[`tests/cli/test_json_contract.py`](../../../../tests/cli/test_json_contract.py),
-which imports both and asserts each pair has the same keys *and* that the
+[`tests/cli/test_json_contract.py`](../../../../tests/cli/test_json_contract.py)
+holds the two to each other. It imports both and asserts each pair has the same keys *and* that the
 projection round-trips through the wire model. A test may import what neither
 package may.
+
+That test checks the shapes. A separate suite,
+[`tests/surfaces/test_cross_surface_parity.py`](../../../../tests/surfaces/test_cross_surface_parity.py),
+checks the behavior: it runs the same verb on the same world through the SDK, REST, the CLI and
+MCP and compares the data read and the code a refusal carries. An operation a surface does not
+offer is a named row in `NOT_OFFERED`, with a reason and the sentence in
+[surfaces](../../surfaces.md) that states the limit.
 
 ## A field reaches a caller because somebody wrote it here
 
@@ -50,7 +56,7 @@ Three fields make the case, and each is deliberately absent from what ships:
   must not travel on every read of its name.
 
 Leaf encoding is explicit throughout: UUIDs as strings, enums as `.value`, paths
-as strings, timestamps in pydantic's format so the parity gate compares like with
+as strings, timestamps in pydantic's format so the key-and-format contract test compares like with
 like.
 
 Most projections read kernel domain values. Format matrix projections read
