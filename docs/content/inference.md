@@ -1118,8 +1118,8 @@ TMPDIR=/a/disk/with/4GB python scripts/verify_real_inference.py \
 needs `HF_TOKEN` set to a token whose account has been granted access to `facebook/sam3`. The
 script reads it from the environment and never records it.
 
-**Recorded run, 2026-12-01.** Wheel `visionset-0.0.1b5`, SHA-256 `fca5fd58…a0c44ea1`, built from
-`a436dd9b`. Python 3.12.12, torch 2.15.0+cu132, transformers 5.24.1, huggingface_hub 2.5.0, on Linux
+**Recorded run, 2026-12-01.** Wheel `visionset-0.0.1b5`, SHA-256 `fa00040d…c8c62355`, built from
+`0b361ad7`. Python 3.12.12, torch 2.15.0+cu132, transformers 5.24.1, huggingface_hub 2.5.0, on Linux
 x86_64. `cuda` resolved to an NVIDIA GeForce RTX 4070. Every connection ran in fp32. The IoU
 values are for these clicks: rectangle on the landscape image, circle on the landscape image,
 rectangle on the portrait image. The seconds are for the first click, which includes loading the
@@ -1127,11 +1127,11 @@ model, and then for a later click on the same image.
 
 | Model, revision | Licence and access | Device | Result |
 | --- | --- | --- | --- |
-| `Zigeng/SlimSAM-uniform-77` @ `79c09c1c` | Apache-2.0, open | cpu, cuda | Pass on both. IoU 0.989, 0.991, 0.995; confidence 0.997 to 1.0. cpu 2.2 s, then 0.03 s; cuda 0.6 s, then 0.01 s |
-| `facebook/sam2.1-hiera-tiny` @ `de431c40` | Apache-2.0, open | cpu, cuda | Pass on both. IoU 0.994, 0.988, 0.989; confidence 0.988 to 0.989. cpu 0.9 s, then 0.07 s; cuda 0.3 s, then 0.01 s |
-| `facebook/sam3` @ `3c879f39` | SAM License (`other` on the model card), gated with manual approval; `HF_TOKEN` | cpu, cuda | Pass on both. Access was granted to the token's account, and the 3.3 GB download took 490 s. IoU 0.986, 0.989, 0.987; confidence 0.985 to 0.990. cpu 13.0 s, then 0.08 s; cuda 1.3 s, then 0.01 s |
-| `IDEA-Research/grounding-dino-tiny` @ `a2bb814d` | Apache-2.0, open | cpu, cuda | Pass on both, on the synthetic fixture only. Detection: best box IoU 0.984 (rectangle), 0.984 (circle) and 0.983 (portrait rectangle); top confidence 0.72 to 0.93. Pre-labeling the two-image batch wrote 4 labels with the same IoU, in 9.9 s on cpu and 4.5 s on cuda. The labels were confirmed, reviewed and released |
-| EfficientSAM-Ti browser graphs (`b19782d0…`, `843761ca…`) | Code Apache-2.0; no separate weights licence (see above) | Chromium, WebAssembly | Pass. `efficientSam.spec.ts`: 17 tests with `VISIONSET_REQUIRE_BROWSER_MODELS=1`. The browser matched the Python reference mask for every case (SHA-256), and confidence differed by at most 1.8e-7. Encoding took 6.7 s and a decode 0.13 to 0.17 s. `browserSuggestion.spec.ts`: 12 tests in the editor with `VISIONSET_LIVE_MODEL_SMOKE=1`, including the live download of the admitted 41.3 MB from `models.robomous.ai`. The first activation took 9.6 s, and reactivating after a reload took 0.6 s with no second download |
+| `Zigeng/SlimSAM-uniform-77` @ `79c09c1c` | Apache-2.0, open | cpu, cuda | Pass on both. IoU 0.989, 0.991, 0.995; confidence 0.997 to 1.0. cpu 4.4 s, then 0.03 s; cuda 0.8 s, then 0.01 s |
+| `facebook/sam2.1-hiera-tiny` @ `de431c40` | Apache-2.0, open | cpu, cuda | Pass on both. IoU 0.994, 0.988, 0.989; confidence 0.988 to 0.989. cpu 0.9 s, then 0.03 s; cuda 0.3 s, then 0.01 s |
+| `facebook/sam3` @ `3c879f39` | SAM License (`other` on the model card), gated with manual approval; `HF_TOKEN` | cpu, cuda | Pass on both. Access was granted to the token's account, and the 3.3 GB download took 612 s. IoU 0.986, 0.989, 0.987; confidence 0.985 to 0.990. cpu 18.4 s, then 0.03 s; cuda 0.9 s, then 0.01 s |
+| `IDEA-Research/grounding-dino-tiny` @ `a2bb814d` | Apache-2.0, open | cpu, cuda | Pass on both, on the synthetic fixture only. Detection: best box IoU 0.984 (rectangle), 0.984 (circle) and 0.983 (portrait rectangle); top confidence 0.72 to 0.93. Pre-labeling the two-image batch wrote 4 labels with the same IoU, in 16.6 s on cpu and 6.0 s on cuda. The labels were confirmed, reviewed and released |
+| EfficientSAM-Ti browser graphs (`b19782d0…`, `843761ca…`) | Code Apache-2.0; no separate weights licence (see above) | Chromium, WebAssembly | Pass. `efficientSam.spec.ts`: 11 tests with `VISIONSET_REQUIRE_BROWSER_MODELS=1`. The browser matched the Python reference mask for every case (SHA-256), and confidence differed by at most 1.8e-7. Encoding took 7.4 s and a decode 0.13 to 0.16 s. `browserSuggestion.spec.ts`: 12 tests in the editor with `VISIONSET_LIVE_MODEL_SMOKE=1`, including the live download of the admitted 41.3 MB from `models.robomous.ai`. The first activation took 5.8 s, and reactivating after a reload took 0.8 s with no second download |
 
 Every release in the run verified, and its manifest carried the expected `model_ref` on every
 label. The download time on `cuda` was a cache hit, because that connection shared the workspace
@@ -1144,7 +1144,7 @@ to run it on one. Also unverified: fp16, `mps`, a second GPU (`cuda:1`), the lar
 each family, a real hosted HTTP endpoint, and MobileSAM and EfficientViT-SAM-L0 in the browser. The
 run also found a fault in a test. In `browserSuggestion.spec.ts`, the storage-refusal scenario waited
 for an exact "Ready", but a model kept only for the session shows "Ready, not saved". CI skips that
-file, so the failure had gone unnoticed. The spec is fixed.
+file, so the failure had gone unnoticed. The spec is fixed (#1427).
 
 ## What a connection is not
 
