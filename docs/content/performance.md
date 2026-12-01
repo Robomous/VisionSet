@@ -144,7 +144,8 @@ Within some rows, the time divides as follows:
 - **Assessment repeated** at 5,000 assets took 1.51 s against 1.72 s cold on this run, which
   predates the [assessment cache](preprocessing.md#the-assessment-cache)
   ([#1293](https://github.com/Robomous/VisionSet/issues/1293)); with it a repeat skips the
-  format (20,000 assets at 8 variants: 16.4 to 17.4 s cold, 0.19 to 0.33 s repeated).
+  format (20,000 assets at 8 variants through `assess_recipe`: 18.8 to 19.6 s cold, 1.06 to
+  1.64 s repeated).
 
 ### Variance
 
