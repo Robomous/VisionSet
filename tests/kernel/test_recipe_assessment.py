@@ -788,11 +788,12 @@ def test_the_assessment_cache_is_bounded_and_keeps_no_error() -> None:
 #: source blob stat-ed. Measured on one desktop core over four runs at 18.8-19.6 s
 #: cold (manifest read, the transform, the labels' placement and the plugin's dry
 #: run) and 1.06-1.64 s repeated (manifest read and parsed again, refusals judged
-#: afresh, the key, one stat per blob). Each bound is 3x the slowest run, rounded
-#: up as performance.md's thresholds are.
+#: afresh, the key, one stat per blob). A shared CI runner under ``pytest -n auto``
+#: took 78.9 s cold, about 4x the desktop, so each bound is 4x that slowest figure,
+#: rounded up: a guard against a regression in kind, not a benchmark.
 _LARGE_ASSETS = 20_000
-_LARGE_COLD_BOUND_SECONDS = 60.0
-_LARGE_WARM_BOUND_SECONDS = 5.0
+_LARGE_COLD_BOUND_SECONDS = 300.0
+_LARGE_WARM_BOUND_SECONDS = 25.0
 
 
 def _large_manifest(hashes: Sequence[str] | None = None) -> tuple[Release, Manifest]:
