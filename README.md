@@ -90,9 +90,14 @@ visionset batch approve "$BATCH" --jobs-of 100 --start
 visionset batch finish "$BATCH" --promote
 visionset release publish --tag v1.0 --project road-signs --split 0.7,0.15,0.15
 visionset export --project road-signs --release v1.0 --target yolo11 --check
-# If the reported losses are acceptable:
+# --check exits 1 when consent is needed. Only if the reported losses are acceptable:
 visionset export --project road-signs --release v1.0 --target yolo11 --out ../road-signs-yolo --allow-lossy
 ```
+
+`--check` reports what this release would lose in this format: the dropped or degraded classes, and
+how many annotations. A format that declares itself lossy, such as YOLO, still needs `--allow-lossy`
+when this release loses nothing, and a format that is not lossy by declaration needs it when this
+release would lose something. Pass the flag as a decision after reading the report, not by default.
 
 Commands with structured output accept `--json` and use the same field names as the API. See
 [docs/content/cli.md](docs/content/cli.md), or [`examples/cli_end_to_end.sh`](examples/cli_end_to_end.sh) for that

@@ -287,7 +287,7 @@ is that `visionset` is on `PATH`, which `uv run` arranges.
 `examples/cli_end_to_end.sh` is M3's exit criterion - *the full cycle without touching Python* -
 written as the thing that criterion describes. It runs `visionset init`, `project create`,
 `schema apply`, `ingest`, `batch approve/start/complete/promote`, a `job` loop, `release
-publish/verify`, `format list` and `export`, then `recipe create` and a second `export --target
+publish/verify`, `format list` and `export`, then `recipe create`, an `export --check` preflight and a second `export --target
 yolo11 --recipe yolo-640 --allow-lossy`, and then asserts - on the release's `--json`, and on the
 recipe export's report and its three `-aug1` train variants.
 

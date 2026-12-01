@@ -88,7 +88,7 @@ visionset batch approve "$BATCH" --jobs-of 100 --start
 visionset batch complete "$BATCH" --promote
 visionset release publish --tag v1.0 --project road-signs --split 0.7,0.15,0.15
 visionset export --project road-signs --release v1.0 --target yolo11 --check
-# if the reported losses are acceptable:
+# exits 1 when consent is needed; only if the reported losses are acceptable:
 visionset export --project road-signs --release v1.0 --target yolo11 --allow-lossy --out ./out
 ```
 
