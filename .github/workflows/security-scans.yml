@@ -25,6 +25,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read
 
 # Dependabot does not see these four lines. To move one, pick a release at least the
 # cool-down old (`bash scripts/cooldown.sh --days`), change the value here and, for
@@ -36,7 +37,34 @@ env:
   GITLEAKS_VERSION: "8.30.1"
   GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  # Which dependency audits a pull request can affect. Every other trigger (push to
+  # `main`, the weekly schedule, a release, a manual run) runs them all. `exceptions`
+  # and `secrets` are never gated: an expiry lapses with no file changing, and a secret
+  # can sit in any file. None of these jobs is a required check, so skipping one at the
+  # job level cannot wedge a merge; if this job breaks, the audits run in full.
+  changes:
+    name: Path groups
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      python: ${{ steps.filter.outputs.security-python }}
+      javascript: ${{ steps.filter.outputs.security-javascript }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - id: filter
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4
+        with:
+          filters: .github/security-path-filters.yml
+
   exceptions:
     name: Exceptions are complete and unexpired
     runs-on: ubuntu-latest
@@ -48,6 +76,8 @@ jobs:
 
   python:
     name: Python vulnerabilities and licences
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result == 'failure' || github.event_name != 'pull_request' || needs.changes.outputs.python == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -90,6 +120,8 @@ jobs:
 
   javascript:
     name: JavaScript package vulnerabilities and licences
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result == 'failure' || github.event_name != 'pull_request' || needs.changes.outputs.javascript == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -160,6 +192,8 @@ jobs:
 
   sbom:
     name: SBOMs
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result == 'failure' || github.event_name != 'pull_request' || needs.changes.outputs.python == 'true' || needs.changes.outputs.javascript == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -209,7 +243,7 @@ jobs:
 
   attach-sbom:
     name: Attach SBOMs to the release
-    if: github.event_name == 'release'
+    if: ${{ !cancelled() && github.event_name == 'release' && needs.sbom.result == 'success' }}
     needs: [sbom]
     runs-on: ubuntu-latest
     permissions:

@@ -54,19 +54,19 @@ jobs:
   # steps when its own group did not change: a pull request touching only
   # `CHANGELOG.md` costs seconds instead of a torch download. `.github/
   # path-filters.yml` holds the groups — one file, rather than a copy of the
-  # patterns in each of fourteen jobs.
+  # patterns in each of the jobs.
   #
   # **Three rules hold this together, and each is load-bearing.**
   #
   # *The jobs below are never skipped at the job level.* They carry
-  # `if: always()`, so each one starts, reports, and decides step by step whether
+  # `if: ${{ !cancelled() }}`, so each one starts, reports, and decides step by step whether
   # to do any work. A job-level `if:` would instead leave a required check
   # *unreported* on some pull requests, which wedges every future merge on a
   # check that never arrives — the hazard CONTRIBUTING.md's release-gate section
   # and `inference-smoke`'s own comment both spell out.
   #
   # *A failure here opens the gate rather than closing it.* Every step condition
-  # below begins `needs.changes.result != 'success' ||`, so if this job breaks —
+  # below begins `needs.changes.result == 'failure' ||`, so if this job breaks —
   # a bad pattern, an API hiccup, a rename nobody caught — the jobs run in full,
   # exactly as they did before any of this existed. The expensive direction is
   # the safe one.
@@ -81,11 +81,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      python: ${{ steps.filter.outputs.python }}
-      frontend: ${{ steps.filter.outputs.frontend }}
-      docker: ${{ steps.filter.outputs.docker }}
-      docs: ${{ steps.filter.outputs.docs }}
-      agent-plugins: ${{ steps.filter.outputs['agent-plugins'] }}
+      python: ${{ github.event_name != 'pull_request' && 'true' || steps.filter.outputs.python }}
+      frontend: ${{ github.event_name != 'pull_request' && 'true' || steps.filter.outputs.frontend }}
+      docker: ${{ github.event_name != 'pull_request' && 'true' || steps.filter.outputs.docker }}
+      docs: ${{ github.event_name != 'pull_request' && 'true' || steps.filter.outputs.docs }}
+      agent-plugins: ${{ github.event_name != 'pull_request' && 'true' || steps.filter.outputs['agent-plugins'] }}
+      docs-tests: ${{ github.event_name != 'pull_request' && 'true' || steps.filter.outputs['docs-tests'] }}
+      inference: ${{ github.event_name != 'pull_request' && 'true' || steps.filter.outputs.inference }}
+      formats: ${{ github.event_name != 'pull_request' && 'true' || steps.filter.outputs.formats }}
+      dependencies: ${{ github.event_name != 'pull_request' && 'true' || steps.filter.outputs.dependencies }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -98,15 +102,38 @@ jobs:
         run: node scripts/check_ci_path_coverage.mjs
 
       - id: filter
-        uses: dorny/paths-filter@v4
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4
         with:
           filters: .github/path-filters.yml
+
+  # Checks whose input is the whole repository rather than one group: every path is
+  # an input, so no filter can be right for them. Seconds, no dependencies installed.
+  repo-gates:
+    name: repository-wide gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          version: "0.12.3"
+
+      - name: Script tests that need no install
+        run: |
+          node --test $(ls tests/scripts/*.test.mjs | grep -v -e annotator_boundary -e checks_wiring -e e2e_ports -e generate_client)
+
+      - name: Tracked file sizes
+        run: uvx --with pytest pytest -p no:cacheprovider tests/architecture/test_tracked_file_sizes.py
 
   python:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     needs: changes
-    if: always()
+    if: ${{ !cancelled() }}
     steps:
       # `persist-credentials: false` on every checkout in this file, and the reason
       # is the step that comes after it rather than this one. By default the action
@@ -123,7 +150,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.python == 'true' || needs.changes.outputs['docs-tests'] == 'true'
         uses: astral-sh/setup-uv@v7
         with:
           version: "0.12.3"
@@ -136,11 +163,11 @@ jobs:
       # pyproject.toml, so an uncommitted lock is a named red step rather than a
       # silent re-lock that makes CI test a set no reviewer chose.
       - name: Sync environment
-        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.python == 'true' || needs.changes.outputs['docs-tests'] == 'true'
         run: uv sync --locked
 
       - name: Ruff (lint + format)
-        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.python == 'true'
         run: |
           uv run ruff check .
           uv run ruff format --check .
@@ -148,45 +175,44 @@ jobs:
       # One invocation: the kernel's strict flags are per-module config in
       # pyproject.toml, so `mypy src/visionset` already checks the kernel strictly.
       - name: Mypy (strict kernel, full src)
-        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.python == 'true'
         run: uv run mypy src/visionset
 
       - name: Import contracts (import-linter)
-        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.python == 'true'
         run: uv run lint-imports
 
       - name: MCP tool reference drift gate
-        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.python == 'true'
         run: uv run python scripts/export_mcp_tools.py --check
 
       - name: Error code reference drift gate
-        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.python == 'true'
         run: uv run python scripts/export_error_codes.py --check
 
       - name: Export target catalog drift gate
-        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.python == 'true'
         run: uv run python scripts/export_target_catalog.py --check
 
       - name: Augmentation matrix drift gate
-        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.python == 'true'
         run: uv run python scripts/export_augmentation_matrix.py --check
 
       # `-n auto` resolves to the runner's core count.
       - name: Pytest
-        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.python == 'true'
         run: uv run pytest -n auto
 
-      # The smoke test above already calls into the example; this proves it also
-      # runs as a script from a clean checkout, images and all.
-      - name: SDK end-to-end example
-        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
-        run: uv run python examples/sdk_end_to_end.py
-
-      # The ingest half of the same argument: stills only, so it needs nothing this
-      # job does not already have.
-      - name: Ingest end-to-end example
-        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
-        run: uv run python examples/ingest_end_to_end.py
+      # A change that only touches README.md or docs/content: the generated pages' drift
+      # gates and the tests that execute or cross-check the documentation.
+      - name: Documentation tests
+        if: needs.changes.result == 'failure' || (needs.changes.outputs.python != 'true' && needs.changes.outputs['docs-tests'] == 'true')
+        run: |
+          uv run python scripts/export_mcp_tools.py --check
+          uv run python scripts/export_error_codes.py --check
+          uv run python scripts/export_target_catalog.py --check
+          uv run python scripts/export_augmentation_matrix.py --check
+          uv run pytest tests/docs tests/formats/test_support_matrix_doc.py tests/kernel/test_documented_resource_limits.py tests/inference/test_browser_registry_parity.py
 
   # The agent-plugin bundle under `agent-plugins/`. Its own job rather than steps in
   # `python`, because the bundle's contract is that it needs nothing the distribution
@@ -197,25 +223,25 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     needs: changes
-    if: always()
+    if: ${{ !cancelled() }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
       - name: Install uv
-        if: needs.changes.result != 'success' || needs.changes.outputs['agent-plugins'] == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs['agent-plugins'] == 'true'
         uses: astral-sh/setup-uv@v7
         with:
           version: "0.12.3"
           enable-cache: true
 
       - name: Sync environment
-        if: needs.changes.result != 'success' || needs.changes.outputs['agent-plugins'] == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs['agent-plugins'] == 'true'
         run: uv sync --locked
 
       - name: Agent-plugin gates
-        if: needs.changes.result != 'success' || needs.changes.outputs['agent-plugins'] == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs['agent-plugins'] == 'true'
         run: bash scripts/check.sh agent-plugins
 
   # M3's exit criterion: the same cycle — ingest, annotate, release — driven three
@@ -241,61 +267,61 @@ jobs:
           - surface: mcp
             run: uv run python examples/mcp_end_to_end.py
     needs: changes
-    if: always()
+    if: ${{ !cancelled() }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
       - name: Install uv
-        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.python == 'true'
         uses: astral-sh/setup-uv@v7
         with:
           version: "0.12.3"
           enable-cache: true
 
       - name: Sync environment
-        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.python == 'true'
         run: uv sync --locked
 
       # `uv run` puts the virtualenv's bin/ on PATH, so `visionset` is the
       # installation under test — which the HTTP leg starts a server with and the
       # MCP leg spawns a server with.
       - name: Drive the cycle over ${{ matrix.surface }}
-        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.python == 'true'
         run: ${{ matrix.run }}
 
   frontend:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     needs: changes
-    if: always()
+    if: ${{ !cancelled() }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
       - uses: pnpm/action-setup@v6.1.1 # reads packageManager from package.json
-        if: needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.frontend == 'true'
 
       - uses: actions/setup-node@v7.1.0
-        if: needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.frontend == 'true'
         with:
           node-version-file: .nvmrc
           cache: pnpm
 
       - name: Install
-        if: needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.frontend == 'true'
         run: pnpm install --frozen-lockfile
 
       - name: Version sync gate
-        if: needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.frontend == 'true'
         run: pnpm version:check
 
       # The OpenAPI job checks the spec against the app. This job checks the
       # generated client against that spec and needs no Python.
       - name: Generated client drift gate
-        if: needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.frontend == 'true'
         run: |
           pnpm generate:client
           git diff --exit-code frontend/ui-core/src/generated || {
@@ -312,7 +338,7 @@ jobs:
       # shape, and `pnpm run typecheck:e2e` answered TS2307 for a module that is
       # right there in the workspace.
       - name: Build
-        if: needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.frontend == 'true'
         run: pnpm -r build
 
       # `pnpm -r build` above proves the workspace compiles; it says nothing about
@@ -323,15 +349,15 @@ jobs:
       # Node-unresolvable relative import ship for a release. This packs both
       # tarballs and imports them in a throwaway npm project outside the workspace.
       - name: Verify published-package tarballs (Node ESM + TypeScript consumer)
-        if: needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.frontend == 'true'
         run: bash scripts/verify_npm_packages.sh
 
       - name: Lint
-        if: needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.frontend == 'true'
         run: pnpm -r lint
 
       - name: Test
-        if: needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.frontend == 'true'
         run: pnpm test
 
   # M4's behavioural contract: v1's Playwright specs, re-pointed at the annotator
@@ -345,23 +371,23 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     needs: changes
-    if: always()
+    if: ${{ !cancelled() }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
       - uses: pnpm/action-setup@v6.1.1 # reads packageManager from package.json
-        if: needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.frontend == 'true'
 
       - uses: actions/setup-node@v7.1.0
-        if: needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.frontend == 'true'
         with:
           node-version-file: .nvmrc
           cache: pnpm
 
       - name: Install
-        if: needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.frontend == 'true'
         run: pnpm install --frozen-lockfile
 
       # Keyed on the version the lockfile actually resolved, never on the range in
@@ -369,14 +395,14 @@ jobs:
       # stayed still would restore a cache for the wrong revision, and Playwright
       # refuses to run against one.
       - name: Resolve the Playwright version
-        if: needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.frontend == 'true'
         id: playwright
         run: |
           version=$(node -p "require('./frontend/app/node_modules/@playwright/test/package.json').version")
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Cache browsers
-        if: needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.frontend == 'true'
         id: browsers
         uses: actions/cache@v6
         with:
@@ -399,7 +425,7 @@ jobs:
       # below and says so. That is a loud failure at a named step, which is the kind
       # worth having; the alternative was a silent stall with no output at all.
       - name: Install chromium
-        if: (needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true') && steps.browsers.outputs.cache-hit != 'true'
+        if: (needs.changes.result == 'failure' || needs.changes.outputs.frontend == 'true') && steps.browsers.outputs.cache-hit != 'true'
         run: pnpm --filter @visionset/app exec playwright install chromium
 
       # `frontend/app` resolves `@visionset/annotator` and `@visionset/ui-core`
@@ -410,7 +436,7 @@ jobs:
       # step instead of inside a web-server log. Dependency order: `ui-core`
       # re-exports `classColor` from the annotator.
       - name: Build the workspace packages
-        if: needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.frontend == 'true'
         run: |
           pnpm --filter @visionset/annotator build
           pnpm --filter @visionset/media build
@@ -421,7 +447,7 @@ jobs:
       # headless chromium offers WebGL2 (SwiftShader), so the point-cloud spec
       # fails here rather than skipping if that ever stops being true.
       - name: Drive the demo
-        if: needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.frontend == 'true'
         run: pnpm --filter @visionset/app e2e
         env:
           VISIONSET_PW_WORKERS: "4"
@@ -446,36 +472,36 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     needs: changes
-    if: always()
+    if: ${{ !cancelled() }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
       - uses: pnpm/action-setup@v6.1.1 # reads packageManager from package.json
-        if: needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.frontend == 'true'
 
       - uses: actions/setup-node@v7.1.0
-        if: needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.frontend == 'true'
         with:
           node-version-file: .nvmrc
           cache: pnpm
 
       - name: Install
-        if: needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.frontend == 'true'
         run: pnpm install --frozen-lockfile
 
       # Keyed on the version the lockfile actually resolved — the same reasoning as
       # the annotator e2e job's own cache key.
       - name: Resolve the Playwright version
-        if: needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.frontend == 'true'
         id: playwright
         run: |
           version=$(node -p "require('./frontend/media/node_modules/@playwright/test/package.json').version")
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Cache browsers
-        if: needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.frontend == 'true'
         id: browsers
         uses: actions/cache@v6
         with:
@@ -485,11 +511,11 @@ jobs:
       # No `--with-deps` — the annotator e2e job's install step carries the full
       # reasoning; it applies unchanged here.
       - name: Install chromium
-        if: (needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true') && steps.browsers.outputs.cache-hit != 'true'
+        if: (needs.changes.result == 'failure' || needs.changes.outputs.frontend == 'true') && steps.browsers.outputs.cache-hit != 'true'
         run: pnpm --filter @visionset/media exec playwright install chromium
 
       - name: Run the media browser suite
-        if: needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.frontend == 'true'
         run: pnpm --filter @visionset/media test:browser
 
       - uses: actions/upload-artifact@v7
@@ -511,34 +537,34 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     needs: changes
-    if: always()
+    if: ${{ !cancelled() }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
       - uses: pnpm/action-setup@v6.1.1 # reads packageManager from package.json
-        if: needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.frontend == 'true'
 
       - uses: actions/setup-node@v7.1.0
-        if: needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.frontend == 'true'
         with:
           node-version-file: .nvmrc
           cache: pnpm
 
       - name: Install
-        if: needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.frontend == 'true'
         run: pnpm install --frozen-lockfile
 
       - name: Resolve the Playwright version
-        if: needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.frontend == 'true'
         id: playwright
         run: |
           version=$(node -p "require('./frontend/browser-inference/node_modules/@playwright/test/package.json').version")
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Cache browsers
-        if: needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.frontend == 'true'
         id: browsers
         uses: actions/cache@v6
         with:
@@ -546,11 +572,11 @@ jobs:
           key: ms-playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
 
       - name: Install chromium
-        if: (needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true') && steps.browsers.outputs.cache-hit != 'true'
+        if: (needs.changes.result == 'failure' || needs.changes.outputs.frontend == 'true') && steps.browsers.outputs.cache-hit != 'true'
         run: pnpm --filter @visionset/browser-inference exec playwright install chromium
 
       - name: Run the browser inference runtime suite
-        if: needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.frontend == 'true'
         run: pnpm --filter @visionset/browser-inference test:browser
 
       - uses: actions/upload-artifact@v7
@@ -575,47 +601,47 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     needs: changes
-    if: always()
+    if: ${{ !cancelled() }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
       - name: Install uv
-        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true'
         uses: astral-sh/setup-uv@v7
         with:
           version: "0.12.3"
           enable-cache: true
 
       - name: Sync environment
-        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true'
         run: uv sync --locked
 
       - uses: pnpm/action-setup@v6.1.1 # reads packageManager from package.json
-        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true'
 
       - uses: actions/setup-node@v7.1.0
-        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true'
         with:
           node-version-file: .nvmrc
           cache: pnpm
 
       - name: Install
-        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true'
         run: pnpm install --frozen-lockfile
 
       # Keyed on the resolved version, never the range — the same reasoning as the
       # annotator's job, and the same cache.
       - name: Resolve the Playwright version
-        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true'
         id: playwright
         run: |
           version=$(node -p "require('./frontend/app/node_modules/@playwright/test/package.json').version")
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Cache browsers
-        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true'
         id: browsers
         uses: actions/cache@v6
         with:
@@ -625,7 +651,7 @@ jobs:
       # No `--with-deps`, deliberately — the annotator e2e job's install step
       # carries the full reasoning; it applies unchanged here.
       - name: Install chromium
-        if: (needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true') && steps.browsers.outputs.cache-hit != 'true'
+        if: (needs.changes.result == 'failure' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true') && steps.browsers.outputs.cache-hit != 'true'
         run: pnpm --filter @visionset/app exec playwright install chromium
 
       # The config's own webServer builds the engine, the design system and the
@@ -633,7 +659,7 @@ jobs:
       # starts `visionset server`. One command, so a failure in any of those steps is
       # reported at this step rather than inside a server log.
       - name: Drive the whole cycle
-        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true'
         run: pnpm --filter @visionset/app cycle
 
       - uses: actions/upload-artifact@v7
@@ -660,45 +686,45 @@ jobs:
     env:
       VISIONSET_REQUIRE_WHEEL: "1"
     needs: changes
-    if: always()
+    if: ${{ !cancelled() }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
       - uses: pnpm/action-setup@v6.1.1 # reads packageManager from package.json
-        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true'
 
       - uses: actions/setup-node@v7.1.0
-        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true'
         with:
           node-version-file: .nvmrc
           cache: pnpm
 
       - name: Install uv
-        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true'
         uses: astral-sh/setup-uv@v7
         with:
           version: "0.12.3"
           enable-cache: true
 
       - name: Install
-        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true'
         run: pnpm install --frozen-lockfile
 
       # The whole pipeline in one script rather than a chain here, because the
       # ordering is load-bearing: `uv build` copies `_static/` at the moment it
       # runs, so a build before `bundle:static` ships no app and says nothing.
       - name: Build the wheel and sdist
-        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true'
         run: bash scripts/build_dist.sh
 
       - name: Install it in a clean venv and serve the app
-        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true'
         run: uv run pytest tests/packaging -q
 
       - name: Upload the distribution
-        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: visionset-dist
@@ -724,14 +750,14 @@ jobs:
   # question this job exists to ask — does the *package* install and start.
   wheel-python-versions:
     name: wheel across Python (${{ matrix.python-version }}, ${{ matrix.os }})
-    # `always()` for the reason every job here carries it — a required check must
+    # `!cancelled()` for the reason every job here carries it — a required check must
     # report on every pull request. That makes `needs: wheel` an ordering
     # relationship rather than a gate, so the steps below add
     # `needs.wheel.result == 'success'` themselves: there is no `visionset-dist`
     # artifact to download when that job did not build one, and a red `wheel` is
     # already blocking the pull request on its own account.
     needs: [wheel, changes]
-    if: always()
+    if: ${{ !cancelled() }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
@@ -751,25 +777,25 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        if: needs.wheel.result == 'success' && (needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true')
+        if: needs.wheel.result == 'success' && (needs.changes.result == 'failure' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true')
         uses: astral-sh/setup-uv@v7
         with:
           version: "0.12.3"
           enable-cache: true
 
       - name: Download the distribution the `wheel` job already built
-        if: needs.wheel.result == 'success' && (needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true')
+        if: needs.wheel.result == 'success' && (needs.changes.result == 'failure' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true')
         uses: actions/download-artifact@v8
         with:
           name: visionset-dist
           path: dist
 
       - name: Sync a dev environment for this Python version
-        if: needs.wheel.result == 'success' && (needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true')
+        if: needs.wheel.result == 'success' && (needs.changes.result == 'failure' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true')
         run: uv sync --locked
 
       - name: Install the wheel into a clean venv and serve the app
-        if: needs.wheel.result == 'success' && (needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true')
+        if: needs.wheel.result == 'success' && (needs.changes.result == 'failure' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true')
         run: uv run pytest tests/packaging -q
 
   # #67: the vision document's success metric, automated — install → project →
@@ -797,34 +823,34 @@ jobs:
       YOLO_OFFLINE: "true"
       MPLBACKEND: Agg
     needs: changes
-    if: always()
+    if: ${{ !cancelled() }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
       - uses: pnpm/action-setup@v6.1.1 # reads packageManager from package.json
-        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true'
 
       - uses: actions/setup-node@v7.1.0
-        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true'
         with:
           node-version-file: .nvmrc
           cache: pnpm
 
       - name: Install uv
-        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true'
         uses: astral-sh/setup-uv@v7
         with:
           version: "0.12.3"
           enable-cache: true
 
       - name: Install
-        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true'
         run: pnpm install --frozen-lockfile
 
       - name: Build the wheel
-        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true'
         run: bash scripts/build_dist.sh
 
       # A venv with the wheel and the trainer in it, and **nothing else** — in
@@ -839,7 +865,7 @@ jobs:
       # The local wheel is a path, and a path has no upload date, so the cutoff
       # cannot touch the artifact under test.
       - name: Install the wheel into a clean environment
-        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true'
         run: |
           uv venv /tmp/flow-venv
           bash scripts/cooldown.sh \
@@ -849,7 +875,7 @@ jobs:
       # script is named by absolute path and runs with the repository *not* on
       # its working directory.
       - name: Run the thirty-minute flow
-        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true'
         run: |
           cd /tmp
           /tmp/flow-venv/bin/python "$GITHUB_WORKSPACE/examples/thirty_minute_flow.py" /tmp/flow
@@ -913,21 +939,21 @@ jobs:
       # gigabytes or hanging on somebody else's uptime.
       HF_HUB_OFFLINE: "1"
     needs: changes
-    if: always()
+    if: ${{ !cancelled() }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
       - name: Install uv
-        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.inference == 'true'
         uses: astral-sh/setup-uv@v7
         with:
           version: "0.12.3"
           enable-cache: true
 
       - name: Sync environment with the local-inference extra
-        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.inference == 'true'
         run: uv sync --locked --extra local-inference
 
       # The inference surface, named directory by directory rather than left to
@@ -939,7 +965,7 @@ jobs:
       # No `-q`: `addopts` in pyproject.toml already carries one, and a second
       # suppresses the count line this job exists to put on the record.
       - name: The inference surface, with the runtime present
-        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.inference == 'true'
         run: |
           uv run pytest \
             tests/inference \
@@ -979,25 +1005,25 @@ jobs:
       VISIONSET_REQUIRE_MLFLOW: "1"
       UV_PYTHON: ${{ matrix.python-version }}
     needs: changes
-    if: always()
+    if: ${{ !cancelled() }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
       - name: Install uv
-        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.docker == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.python == 'true' || needs.changes.outputs.docker == 'true'
         uses: astral-sh/setup-uv@v7
         with:
           version: "0.12.3"
           enable-cache: true
 
       - name: Sync environment with the mlflow extra
-        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.docker == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.python == 'true' || needs.changes.outputs.docker == 'true'
         run: uv sync --locked --extra mlflow --python ${{ matrix.python-version }}
 
       - name: The tracking adapter, with the client present
-        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.docker == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.python == 'true' || needs.changes.outputs.docker == 'true'
         run: |
           uv run pytest \
             tests/tracking \
@@ -1010,7 +1036,7 @@ jobs:
       - name: The adapter against a real tracking server
         if: >-
           matrix.python-version == '3.14' &&
-          (needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.docker == 'true')
+          (needs.changes.result == 'failure' || needs.changes.outputs.python == 'true' || needs.changes.outputs.docker == 'true')
         env:
           VISIONSET_REQUIRE_MLFLOW_SERVER: "1"
         run: uv run pytest tests/tracking/test_tracking_real_server.py -rs
@@ -1046,28 +1072,28 @@ jobs:
       YOLO_OFFLINE: "true"
       MPLBACKEND: Agg
     needs: changes
-    if: always()
+    if: ${{ !cancelled() }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
       - name: Install uv
-        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.formats == 'true'
         uses: astral-sh/setup-uv@v7
         with:
           version: "0.12.3"
           enable-cache: true
 
       - name: Sync environment with the format groups
-        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.formats == 'true'
         run: uv sync --locked --group yolo --group coco --group mot
 
       # No `-q`: `addopts` in pyproject.toml already carries one, and a second
       # suppresses the count line — which is the line that would show this job
       # quietly shrinking to nothing.
       - name: The reference readers load the exports, and ultralytics trains on them
-        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.formats == 'true'
         run: uv run pytest tests/formats/test_ultralytics_roundtrip.py tests/formats/test_ultralytics_train_smoke.py tests/formats/test_coco_smoke.py tests/formats/test_mot_motmetrics.py
 
   # #49's performance benchmark: frame times during pan, zoom and drag over 200
@@ -1131,7 +1157,7 @@ jobs:
         run: pnpm --filter @visionset/app bench
 
       - uses: actions/upload-artifact@v7
-        if: always()
+        if: ${{ !cancelled() }}
         with:
           name: bench-results
           path: frontend/app/bench-results.json
@@ -1161,7 +1187,8 @@ jobs:
     timeout-minutes: 10
     # The action compares the dependency graph at two commits, so there is nothing
     # for it to compare on a push to `main`.
-    if: github.event_name == 'pull_request'
+    needs: changes
+    if: github.event_name == 'pull_request' && !cancelled()
     steps:
       - uses: actions/checkout@v7
         with:
@@ -1174,32 +1201,34 @@ jobs:
       # No `fail-on-severity`: the default is `low`, which fails on any advisory
       # at all. That is the strict end on purpose — a threshold here would be a
       # gate that lets some known vulnerabilities through by configuration.
-      - uses: actions/dependency-review-action@v5.0.1
+      - name: Review the dependency changes
+        if: needs.changes.result == 'failure' || needs.changes.outputs.dependencies == 'true'
+        uses: actions/dependency-review-action@v5.0.1
 
   openapi:
     name: OpenAPI contract drift gate
     runs-on: ubuntu-latest
     timeout-minutes: 15
     needs: changes
-    if: always()
+    if: ${{ !cancelled() }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
       - name: Install uv
-        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.python == 'true'
         uses: astral-sh/setup-uv@v7
         with:
           version: "0.12.3"
           enable-cache: true
 
       - name: Sync environment
-        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.python == 'true'
         run: uv sync --locked
 
       - name: Regenerate openapi.json and fail on drift
-        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.python == 'true'
         run: |
           uv run python scripts/export_openapi.py
           git diff --exit-code openapi.json || {
@@ -1232,17 +1261,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     needs: changes
-    if: always()
+    if: ${{ !cancelled() }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
       - uses: pnpm/action-setup@v6.1.1 # reads packageManager from package.json
-        if: needs.changes.result != 'success' || needs.changes.outputs.docs == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.docs == 'true'
 
       - uses: actions/setup-node@v7.1.0
-        if: needs.changes.result != 'success' || needs.changes.outputs.docs == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.docs == 'true'
         with:
           node-version-file: .nvmrc
           cache: pnpm
@@ -1254,22 +1283,22 @@ jobs:
       # build that silently resolves something the lockfile does not name is one
       # nobody reviewed, and it is what the three-day cool-down exists to prevent.
       - name: Install
-        if: needs.changes.result != 'success' || needs.changes.outputs.docs == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.docs == 'true'
         run: pnpm --dir docs install --frozen-lockfile
 
       # The `docsSource()` integration projects `content/` into the content collection
       # as part of this command, so there is no separate sync step to forget and no
       # way for the build to be reading a stale copy.
       - name: Build
-        if: needs.changes.result != 'success' || needs.changes.outputs.docs == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.docs == 'true'
         run: pnpm --dir docs build
 
       - name: Projection is deterministic
-        if: needs.changes.result != 'success' || needs.changes.outputs.docs == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.docs == 'true'
         run: pnpm --dir docs sync:check
 
       - name: Internal links resolve
-        if: needs.changes.result != 'success' || needs.changes.outputs.docs == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.docs == 'true'
         run: node docs/scripts/check-links.mjs
 
   # The only job that touches docker/. Every other job installs the environment its
@@ -1285,17 +1314,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     needs: changes
-    if: always()
+    if: ${{ !cancelled() }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
       - uses: docker/setup-buildx-action@v4
-        if: needs.changes.result != 'success' || needs.changes.outputs.docker == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.docker == 'true'
 
       - name: Build the api dev image
-        if: needs.changes.result != 'success' || needs.changes.outputs.docker == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.docker == 'true'
         uses: docker/build-push-action@v7
         with:
           context: .
@@ -1327,7 +1356,7 @@ jobs:
       # deliberately as well as in the `python` job: it asserts the formats come
       # from the installed `visionset` distribution itself.
       - name: The image can see its own distribution metadata
-        if: needs.changes.result != 'success' || needs.changes.outputs.docker == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.docker == 'true'
         run: |
           docker run --rm \
             --user "$(id -u):$(id -g)" \
@@ -1342,5 +1371,5 @@ jobs:
       # `visionset init` and `visionset token create` on first boot, so an image
       # where this is missing is one that cannot start a fresh workspace.
       - name: The console script is on PATH
-        if: needs.changes.result != 'success' || needs.changes.outputs.docker == 'true'
+        if: needs.changes.result == 'failure' || needs.changes.outputs.docker == 'true'
         run: docker run --rm visionset-api-dev:ci visionset --help

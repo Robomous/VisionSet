@@ -45,7 +45,7 @@ test("write access is held by the release upload job alone", () => {
   assert.equal(writes.length, 1);
   const job = workflow.slice(workflow.indexOf("  attach-sbom:"));
   assert.match(job, /contents: write/);
-  assert.match(job, /if: github\.event_name == 'release'/);
+  assert.match(job, /github\.event_name == 'release'/);
 });
 
 test("each scan runs against the exceptions file", () => {
