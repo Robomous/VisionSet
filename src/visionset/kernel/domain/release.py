@@ -480,7 +480,7 @@ class Manifest(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    manifest_version: int = Field(default=MANIFEST_VERSION, ge=1)
+    manifest_version: int = Field(default=MANIFEST_VERSION, ge=1, le=MANIFEST_VERSION)
     schema_version: int = Field(ge=1)
     classes: tuple[LabelClass, ...] = ()
     assets: tuple[ManifestAsset, ...] = ()
