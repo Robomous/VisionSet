@@ -35,7 +35,7 @@ open :class:`WorkspaceService` and nothing else, and never names an adapter.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -538,13 +538,50 @@ class JobService:
             WorkspaceCorrupt: the job's task group is gone.
         """
         batch = self.batch_of(uow, job)
+        self._require_in_annotation(batch)
+        return batch
+
+    @staticmethod
+    def _require_in_annotation(batch: Batch) -> None:
         if batch.state is not BatchState.IN_ANNOTATION:
             raise BatchNotInAnnotation(
                 f"batch {batch.name!r} is {batch.state.value!r}, not "
                 f"{BatchState.IN_ANNOTATION.value!r}; "
                 "work only happens in a batch that is in annotation"
             )
-        return batch
+
+    def require_writable_job(self, uow: UnitOfWork, job_id: UUID) -> tuple[AnnotationJob, Batch]:
+        """:meth:`require_job` then :meth:`require_open_batch`, reading only what a write needs.
+
+        Both come back as heads: the job's ``progress`` is ``{}`` and the batch's
+        ``asset_ids`` is ``[]``, so the read does not grow with either. A caller
+        loads the progress of the assets it touches with :meth:`with_progress`.
+        The refusals and their order are those of the two methods it replaces.
+
+        Raises:
+            JobNotFound: no such job in this workspace.
+            WorkspaceCorrupt: the job's task group is gone.
+            BatchNotFound: the batch is not in this workspace.
+            BatchNotInAnnotation: the batch is not ``in_annotation``.
+        """
+        job = uow.job_head(job_id)
+        if job is None:
+            raise JobNotFound(f"no job {job_id} in workspace {self._workspace.workspace.name!r}")
+        group = uow.task_groups.get(job.task_group_id)
+        if group is None:
+            raise WorkspaceCorrupt(
+                f"job {job.id} points at task group {job.task_group_id}, which does not exist"
+            )
+        batch = self._batches.require_batch_head(uow, group.batch_id)
+        self._require_in_annotation(batch)
+        return job, batch
+
+    @staticmethod
+    def with_progress(
+        uow: UnitOfWork, job: AnnotationJob, asset_ids: Iterable[UUID]
+    ) -> AnnotationJob:
+        """The job head carrying the progress of those assets, and only those it holds."""
+        return job.model_copy(update={"progress": uow.progress_of(job.id, list(asset_ids))})
 
     @staticmethod
     def require_open_job(job: AnnotationJob) -> None:

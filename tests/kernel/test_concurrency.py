@@ -573,10 +573,18 @@ class _AfterFirstReadJobService(JobService):
 
     def require_job(self, uow: UnitOfWork, job_id: UUID) -> AnnotationJob:
         job = super().require_job(uow, job_id)
+        self._run_hook()
+        return job
+
+    def require_writable_job(self, uow: UnitOfWork, job_id: UUID) -> tuple[AnnotationJob, Batch]:
+        read = super().require_writable_job(uow, job_id)
+        self._run_hook()
+        return read
+
+    def _run_hook(self) -> None:
         hook, self._after_read = self._after_read, None
         if hook is not None:
             hook()
-        return job
 
 
 def _complete_elsewhere(root: Path, job_id: UUID) -> None:

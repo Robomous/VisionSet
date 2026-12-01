@@ -205,6 +205,7 @@ nothing was being distributed. This is the first version that is.
 
 ### Fixed
 
+- **An annotation write no longer slows down as its job grows.** `AnnotationService.add`, `update` and `delete` loaded every asset's progress and every batch member to check one asset; at 5,000 assets a single-box `add` took 23 ms p50 / 48 ms p95 and now takes 2.4 / 2.6 ms, the same as at 500 (#1344).
 - **A remote endpoint that echoes the bearer token it refused no longer puts it in the error.** The endpoint's
   reply is quoted in the stored failure sentence; the credential is now replaced there, before the sentence is
   cut. A credential with whitespace or a control character in it is refused naming only its variable. Part of #1317.
