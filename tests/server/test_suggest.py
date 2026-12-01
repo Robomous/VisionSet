@@ -23,9 +23,11 @@ from uuid import UUID, uuid4
 import pytest
 from fastapi.testclient import TestClient
 from tests.fixtures.endpoint import serving_endpoint
+from tests.fixtures.local_inference import without_the_extra
 from tests.fixtures.media import write_image
 from tests.fixtures.point_clouds import write_scans
 from tests.server._api import api_client
+from tests.server._flow import a_box, asset_ids, open_job
 from tests.server._jobs import InlineDispatcher
 
 from visionset.inference import suggestions as suggestions_module
@@ -462,6 +464,39 @@ def test_an_unknown_asset_is_still_named_before_its_bounds_are(
 
     assert answer.status_code == 404
     assert answer.json()["code"] == "ASSET_NOT_FOUND"
+
+
+@without_the_extra
+def test_without_the_runtime_suggesting_is_refused_and_manual_labeling_is_not(
+    client: TestClient, runner: InlineDispatcher, tmp_path: Path
+) -> None:
+    connection = a_connection(client)
+    batch_id, job_id = open_job(client, runner, tmp_path, images=1)
+    (asset,) = asset_ids(client, batch_id)
+    project = client.get(f"/batches/{batch_id}").json()["project_id"]
+
+    refused = ask(client, project=project, asset=asset, connection=connection)
+    assert refused.status_code == 500, refused.text
+    assert refused.json()["code"] == "LOCAL_INFERENCE_UNAVAILABLE"
+
+    written = client.post(f"/jobs/{job_id}/annotations", json=[a_box(asset)])
+    assert written.status_code == 201, written.text
+    (stored,) = written.json()["items"]
+    edited = client.patch(
+        f"/jobs/{job_id}/annotations",
+        json=[
+            {
+                "id": stored["id"],
+                "label_class": "sign",
+                "attributes": {"occluded": False},
+                "provenance": "human",
+                "geometry": {"type": "bbox", "x": 2.0, "y": 2.0, "width": 9.0, "height": 9.0},
+            }
+        ],
+    )
+    assert edited.status_code == 200, edited.text
+    assert client.get(f"/inference/connections/{connection}").status_code == 200
+    assert client.get("/inference/connections").status_code == 200
 
 
 # --- the answer ---------------------------------------------------------------
