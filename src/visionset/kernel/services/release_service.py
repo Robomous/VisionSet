@@ -78,6 +78,7 @@ from visionset.kernel.domain import (
     Asset,
     AugmentationResolution,
     AugmentLoss,
+    AugmentOp,
     AugmentStep,
     ClassCompatibility,
     ClassCount,
@@ -116,6 +117,7 @@ from visionset.kernel.domain import (
     ReleaseVerification,
     ResizeStep,
     ResizeStrategy,
+    SemanticEffect,
     SourceKind,
     SplitAssignment,
     SplitRecipe,
@@ -127,6 +129,7 @@ from visionset.kernel.domain import (
     UnreviewedConsent,
     VariantPlan,
     assign_split,
+    augment_operation,
     canonical_bytes,
     carried_by,
     geometry_needs_calibration,
@@ -3040,11 +3043,6 @@ def _augmented_rows(
         tallies.items(),
         key=lambda item: (item[0][0], item[0][1].value, item[0][2], _LOSS_ORDER[item[0][3]]),
     ):
-        cut = (
-            "off the canvas"
-            if status is ClassExportStatus.DROPPED
-            else "down to the part on the canvas"
-        )
         rows.setdefault((name, geometry), []).append(
             ClassCompatibility(
                 label_class=name,
@@ -3052,11 +3050,23 @@ def _augmented_rows(
                 status=status,
                 annotations=count,
                 assets=len(assets),
-                reason=f"the {op} augmentation cuts {count} variant copies of these {cut}",
+                reason=_augment_reason(op, status, count),
                 augmented_by=op,
             )
         )
     return rows
+
+
+def _augment_reason(op: str, status: ClassExportStatus, count: int) -> str:
+    if augment_operation(AugmentOp(op)).semantics is SemanticEffect.OCCLUDES:
+        hidden = "too much of" if status is ClassExportStatus.DROPPED else "part of"
+        return f"the {op} augmentation hides {hidden} {count} variant copies of these"
+    cut = (
+        "off the canvas"
+        if status is ClassExportStatus.DROPPED
+        else "down to the part on the canvas"
+    )
+    return f"the {op} augmentation cuts {count} variant copies of these {cut}"
 
 
 def _augmented_assets(

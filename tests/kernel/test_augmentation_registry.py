@@ -29,6 +29,8 @@ from visionset.kernel.domain import (
     recipe_hash,
 )
 
+INERT_AMOUNT = ("amount", "float", 0.2, 0.0, 0.5, True, True)
+
 #: The registry as it stands, spelled out. A change here is a change to what a
 #: stored recipe means, so it is made on purpose or not at all.
 EXPECTED: dict[tuple[str, int], dict[str, Any]] = {
@@ -83,6 +85,69 @@ EXPECTED: dict[tuple[str, int], dict[str, Any]] = {
         "parameters": (
             ("amount", "float", 0.2, 0.0, 0.5, True, True),
             ("max_degrees", "float", 15.0, 0.01, 45.0, False, False),
+        ),
+    },
+    **{
+        (op, 1): {
+            "family": "photometric",
+            "semantics": semantics,
+            "loss": "lossless",
+            "modalities": ("image",),
+            "tasks": ("detect", "segment", "classify", "pose", "obb", "semantic"),
+            "drivers": ("pillow",),
+            "preview": True,
+            "parameters": (INERT_AMOUNT, *parameters),
+        }
+        for op, semantics, parameters in (
+            (
+                "hue_saturation",
+                "recolors",
+                (
+                    ("max_hue", "float", 10.0, 0.0, 180.0, False, False),
+                    ("max_saturation", "float", 0.3, 0.0, 0.9, False, False),
+                ),
+            ),
+            ("gamma", "preserves", (("max_gamma", "float", 1.5, 1.01, 3.0, False, False),)),
+            ("grayscale", "recolors", ()),
+            ("channel_shift", "recolors", (("max_shift", "float", 0.1, 0.01, 0.5, False, False),)),
+            ("autocontrast", "preserves", (("cutoff", "float", 1.0, 0.0, 20.0, False, False),)),
+            (
+                "gaussian_blur",
+                "preserves",
+                (("max_radius", "float", 2.0, 0.1, 10.0, False, False),),
+            ),
+            ("motion_blur", "preserves", (("max_length", "int", 9, 3, 63, False, False),)),
+            ("noise", "preserves", (("max_sigma", "float", 10.0, 0.5, 50.0, False, False),)),
+            ("jpeg", "preserves", (("min_quality", "int", 30, 5, 95, False, False),)),
+            ("downscale", "preserves", (("min_scale", "float", 0.5, 0.1, 0.9, False, False),)),
+        )
+    },
+    ("coarse_dropout", 1): {
+        "family": "photometric",
+        "semantics": "occludes",
+        "loss": "lossy",
+        "modalities": ("image",),
+        "tasks": ("detect", "pose", "obb"),
+        "drivers": ("pillow",),
+        "preview": True,
+        "parameters": (
+            INERT_AMOUNT,
+            ("holes", "int", 4, 1, 8, False, False),
+            ("max_size", "float", 0.2, 0.02, 0.5, False, False),
+            ("fill", "int", 0, 0, 255, False, False),
+        ),
+    },
+    ("shadow", 1): {
+        "family": "photometric",
+        "semantics": "preserves",
+        "loss": "lossless",
+        "modalities": ("image",),
+        "tasks": ("detect", "segment", "classify", "pose", "obb", "semantic"),
+        "drivers": ("pillow",),
+        "preview": True,
+        "parameters": (
+            INERT_AMOUNT,
+            ("max_strength", "float", 0.5, 0.05, 0.8, False, False),
         ),
     },
 }

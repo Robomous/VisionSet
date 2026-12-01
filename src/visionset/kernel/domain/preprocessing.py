@@ -149,6 +149,46 @@ class AugmentOp(StrEnum):
     ROT90 = "rot90"
     VFLIP = "vflip"
     ROTATE = "rotate"
+    HUE_SATURATION = "hue_saturation"
+    GAMMA = "gamma"
+    GRAYSCALE = "grayscale"
+    CHANNEL_SHIFT = "channel_shift"
+    AUTOCONTRAST = "autocontrast"
+    GAUSSIAN_BLUR = "gaussian_blur"
+    MOTION_BLUR = "motion_blur"
+    NOISE = "noise"
+    JPEG = "jpeg"
+    DOWNSCALE = "downscale"
+    COARSE_DROPOUT = "coarse_dropout"
+    SHADOW = "shadow"
+
+
+#: The ops that change pixel values and never a coordinate, so they keep every
+#: label where it is, a 3D label's calibration included.
+PIXEL_VALUE_OPS: Final[frozenset[AugmentOp]] = frozenset(
+    {
+        AugmentOp.BRIGHTNESS_CONTRAST,
+        AugmentOp.HUE_SATURATION,
+        AugmentOp.GAMMA,
+        AugmentOp.GRAYSCALE,
+        AugmentOp.CHANNEL_SHIFT,
+        AugmentOp.AUTOCONTRAST,
+        AugmentOp.GAUSSIAN_BLUR,
+        AugmentOp.MOTION_BLUR,
+        AugmentOp.NOISE,
+        AugmentOp.JPEG,
+        AugmentOp.DOWNSCALE,
+        AugmentOp.SHADOW,
+    }
+)
+
+#: What a hole punched in the pixels can be judged against: a label whose
+#: hidden share is measurable and whose kept form makes no claim about which
+#: pixels are the object. A mask or polygon kept over a hole would still name
+#: the hidden pixels as the object; a path or a tag has no area to measure.
+OCCLUDABLE_GEOMETRIES: Final[frozenset[GeometryType]] = frozenset(
+    {GeometryType.BBOX, GeometryType.OBB, GeometryType.KEYPOINTS}
+)
 
 
 AUGMENT_GEOMETRIES: Final[Mapping[AugmentOp, frozenset[GeometryType]]] = {
@@ -163,6 +203,12 @@ AUGMENT_GEOMETRIES: Final[Mapping[AugmentOp, frozenset[GeometryType]]] = {
     # carry part of it off the canvas, where which piece is the lane is not a
     # question the arithmetic can answer.
     AugmentOp.ROTATE: PIXEL_GEOMETRIES - {GeometryType.POLYLINE},
+    **{
+        op: EVERY_GEOMETRY
+        for op in AugmentOp
+        if op in PIXEL_VALUE_OPS and op is not AugmentOp.BRIGHTNESS_CONTRAST
+    },
+    AugmentOp.COARSE_DROPOUT: OCCLUDABLE_GEOMETRIES,
 }
 """Which geometries each augmentation can transform, per :class:`AugmentOp`."""
 
@@ -253,12 +299,18 @@ class SemanticEffect(StrEnum):
     so a class or keypoint named for a side — ``left_turn``, ``right_eye`` —
     now names the other one. ``reorients`` turns the frame's axes, so a class
     whose meaning is tied to up, down or reading direction may not survive it.
-    A compatibility check reads this; the operation never renames anything.
+    ``recolors`` changes hue, saturation or colour balance, so a class defined
+    by its colour — a traffic light's state, a ripe fruit — may not survive it.
+    ``occludes`` hides part of the picture, so what a label covers may no
+    longer be visible. A compatibility check reads this; the operation never
+    renames anything.
     """
 
     PRESERVES = "preserves"
     MIRRORS = "mirrors"
     REORIENTS = "reorients"
+    RECOLORS = "recolors"
+    OCCLUDES = "occludes"
 
 
 class LossPolicy(StrEnum):
@@ -381,6 +433,126 @@ MAX_DEGREES: Final = AugmentParameter(
 """``rotate``'s bound on the angle it draws."""
 
 
+def _float(
+    name: str, default: float, minimum: float, maximum: float, description: str
+) -> AugmentParameter:
+    return AugmentParameter(
+        name=name,
+        kind=ParameterKind.FLOAT,
+        default=default,
+        minimum=minimum,
+        maximum=maximum,
+        description=description,
+    )
+
+
+def _int(name: str, default: int, minimum: int, maximum: int, description: str) -> AugmentParameter:
+    return AugmentParameter(
+        name=name,
+        kind=ParameterKind.INT,
+        default=default,
+        minimum=minimum,
+        maximum=maximum,
+        description=description,
+    )
+
+
+MAX_HUE: Final = _float(
+    "max_hue",
+    10.0,
+    0.0,
+    180.0,
+    "Each variant turns every hue by an angle drawn from [-max_hue, max_hue] degrees.",
+)
+MAX_SATURATION: Final = _float(
+    "max_saturation",
+    0.3,
+    0.0,
+    0.9,
+    "Each variant scales saturation by a factor drawn from "
+    "[1 - max_saturation, 1 + max_saturation].",
+)
+MAX_GAMMA: Final = _float(
+    "max_gamma",
+    1.5,
+    1.01,
+    3.0,
+    "Each variant raises every channel to a gamma drawn log-uniformly from "
+    "[1 / max_gamma, max_gamma]; above 1 darkens the mid-tones, below 1 lifts them.",
+)
+MAX_SHIFT: Final = _float(
+    "max_shift",
+    0.1,
+    0.01,
+    0.5,
+    "Each variant scales the red, green and blue channels by three gains drawn apart "
+    "from [1 - max_shift, 1 + max_shift], a white-balance error.",
+)
+CUTOFF: Final = _float(
+    "cutoff",
+    1.0,
+    0.0,
+    20.0,
+    "The percent of the darkest and of the lightest pixels clipped before the tones "
+    "are stretched to the full range; hue is kept.",
+)
+MAX_RADIUS: Final = _float(
+    "max_radius",
+    2.0,
+    0.1,
+    10.0,
+    "Each variant blurs with a Gaussian radius drawn from (0, max_radius] pixels.",
+)
+MAX_LENGTH: Final = _int(
+    "max_length",
+    9,
+    3,
+    63,
+    "Each variant smears along one axis, horizontal or vertical, over a length drawn "
+    "from [3, max_length] pixels.",
+)
+MAX_SIGMA: Final = _float(
+    "max_sigma",
+    10.0,
+    0.5,
+    50.0,
+    "Each variant adds noise of a standard deviation drawn from (0, max_sigma] grey "
+    "levels, independently per channel.",
+)
+MIN_QUALITY: Final = _int(
+    "min_quality",
+    30,
+    5,
+    95,
+    "Each variant is JPEG-compressed at a quality drawn from [min_quality, 95].",
+)
+MIN_SCALE: Final = _float(
+    "min_scale",
+    0.5,
+    0.1,
+    0.9,
+    "Each variant is shrunk by a factor drawn from [min_scale, 1) and scaled back up "
+    "to its own size, losing detail and keeping every coordinate.",
+)
+HOLES: Final = _int("holes", 4, 1, 8, "How many rectangles each variant fills; they may overlap.")
+MAX_SIZE: Final = _float(
+    "max_size",
+    0.2,
+    0.02,
+    0.5,
+    "Each rectangle's width and height are drawn from (0, max_size] of the image's.",
+)
+FILL: Final = _int("fill", 0, 0, 255, "The grey the rectangles are filled with.")
+MAX_STRENGTH: Final = _float(
+    "max_strength",
+    0.5,
+    0.05,
+    0.8,
+    "Each variant darkens one side of the frame by a share drawn from (0, max_strength], "
+    "fading linearly to none on the opposite side, in a direction drawn from a full turn.",
+)
+
+
 def _operation(
     op: AugmentOp,
     *,
@@ -447,6 +619,47 @@ AUGMENT_OPERATIONS: Final[Mapping[tuple[AugmentOp, int], AugmentOperation]] = {
             # The turned canvas no longer covers every corner of the source, so
             # a label near an edge can be cut down or cut away.
             loss=LossPolicy.LOSSY,
+        ),
+        *(
+            _operation(
+                op,
+                family=AugmentFamily.PHOTOMETRIC,
+                amount=_INERT_AMOUNT,
+                tasks=_COORDINATE_FREE_TASKS,
+                semantics=semantics,
+                parameters=parameters,
+            )
+            for op, semantics, parameters in (
+                (AugmentOp.HUE_SATURATION, SemanticEffect.RECOLORS, (MAX_HUE, MAX_SATURATION)),
+                (AugmentOp.GAMMA, SemanticEffect.PRESERVES, (MAX_GAMMA,)),
+                (AugmentOp.GRAYSCALE, SemanticEffect.RECOLORS, ()),
+                (AugmentOp.CHANNEL_SHIFT, SemanticEffect.RECOLORS, (MAX_SHIFT,)),
+                (AugmentOp.AUTOCONTRAST, SemanticEffect.PRESERVES, (CUTOFF,)),
+                (AugmentOp.GAUSSIAN_BLUR, SemanticEffect.PRESERVES, (MAX_RADIUS,)),
+                (AugmentOp.MOTION_BLUR, SemanticEffect.PRESERVES, (MAX_LENGTH,)),
+                (AugmentOp.NOISE, SemanticEffect.PRESERVES, (MAX_SIGMA,)),
+                (AugmentOp.JPEG, SemanticEffect.PRESERVES, (MIN_QUALITY,)),
+                (AugmentOp.DOWNSCALE, SemanticEffect.PRESERVES, (MIN_SCALE,)),
+            )
+        ),
+        _operation(
+            AugmentOp.COARSE_DROPOUT,
+            family=AugmentFamily.PHOTOMETRIC,
+            amount=_INERT_AMOUNT,
+            # Segmentation is absent: its polygons and masks are refused, and a
+            # box kept over a hole is a detection label, never a pixel claim.
+            tasks=frozenset({Task.DETECT, Task.OBB, Task.POSE}),
+            semantics=SemanticEffect.OCCLUDES,
+            parameters=(HOLES, MAX_SIZE, FILL),
+            loss=LossPolicy.LOSSY,
+        ),
+        _operation(
+            AugmentOp.SHADOW,
+            family=AugmentFamily.PHOTOMETRIC,
+            amount=_INERT_AMOUNT,
+            tasks=_COORDINATE_FREE_TASKS,
+            semantics=SemanticEffect.PRESERVES,
+            parameters=(MAX_STRENGTH,),
         ),
     )
 }

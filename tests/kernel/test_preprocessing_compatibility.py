@@ -79,13 +79,54 @@ WITHOUT_A_TARGET: dict[LabelKind, tuple[tuple[ReasonCode, ...], ...]] = {
     LabelKind.PANOPTIC: ((U,), (U,), (U,), (U,), (U,)),
 }
 
-OPS = (
+LEGACY_OPS = (
     AugmentOp.HFLIP,
     AugmentOp.BRIGHTNESS_CONTRAST,
     AugmentOp.ROT90,
     AugmentOp.VFLIP,
     AugmentOp.ROTATE,
 )
+
+#: The ops that change pixel values only: each is judged like brightness_contrast.
+PIXEL_VALUE = (
+    AugmentOp.HUE_SATURATION,
+    AugmentOp.GAMMA,
+    AugmentOp.GRAYSCALE,
+    AugmentOp.CHANNEL_SHIFT,
+    AugmentOp.AUTOCONTRAST,
+    AugmentOp.GAUSSIAN_BLUR,
+    AugmentOp.MOTION_BLUR,
+    AugmentOp.NOISE,
+    AugmentOp.JPEG,
+    AugmentOp.DOWNSCALE,
+    AugmentOp.SHADOW,
+)
+
+OPS = (*LEGACY_OPS, *PIXEL_VALUE, AugmentOp.COARSE_DROPOUT)
+
+#: coarse_dropout without a target: only what a hole can be judged against runs.
+COARSE_DROPOUT: dict[LabelKind, tuple[ReasonCode, ...]] = {
+    LabelKind.CLASSIFICATION: (G,),
+    LabelKind.BBOX: (),
+    LabelKind.OBB: (),
+    LabelKind.POLYGON: (G,),
+    LabelKind.MASK: (G,),
+    LabelKind.LANE: (G,),
+    LabelKind.KEYPOINTS: (),
+    LabelKind.IMAGE_3D: (G,),
+    LabelKind.SCAN: (M, G),
+    LabelKind.TEXT: (U, S),
+    LabelKind.PANOPTIC: (U, S),
+}
+
+
+def _without_a_target(kind: LabelKind, op: AugmentOp) -> tuple[ReasonCode, ...]:
+    if op is AugmentOp.COARSE_DROPOUT:
+        return COARSE_DROPOUT[kind]
+    if op in PIXEL_VALUE:
+        op = AugmentOp.BRIGHTNESS_CONTRAST
+    return WITHOUT_A_TARGET[kind][LEGACY_OPS.index(op)]
+
 
 #: The tasks each op refuses to serve, by hand.
 REFUSED_TASKS: dict[AugmentOp, frozenset[Task]] = {
@@ -94,6 +135,8 @@ REFUSED_TASKS: dict[AugmentOp, frozenset[Task]] = {
     AugmentOp.ROT90: frozenset({Task.POSE, Task.DEPTH}),
     AugmentOp.VFLIP: frozenset({Task.POSE, Task.DEPTH}),
     AugmentOp.ROTATE: frozenset({Task.POSE, Task.DEPTH}),
+    **{op: frozenset({Task.DEPTH}) for op in PIXEL_VALUE},
+    AugmentOp.COARSE_DROPOUT: frozenset({Task.SEGMENT, Task.CLASSIFY, Task.SEMANTIC, Task.DEPTH}),
 }
 
 #: The kinds a lossy op can cut down or away, which run conditional on consent.
@@ -101,6 +144,7 @@ CUTTABLE: dict[AugmentOp, frozenset[LabelKind]] = {
     AugmentOp.ROTATE: frozenset(
         {LabelKind.BBOX, LabelKind.OBB, LabelKind.POLYGON, LabelKind.MASK, LabelKind.KEYPOINTS}
     ),
+    AugmentOp.COARSE_DROPOUT: frozenset({LabelKind.BBOX, LabelKind.OBB, LabelKind.KEYPOINTS}),
 }
 
 TARGETS: tuple[Task | None, ...] = (
@@ -120,7 +164,7 @@ GATED = {LabelKind.TEXT, LabelKind.PANOPTIC}
 def _expected(
     kind: LabelKind, op: AugmentOp, task: Task | None
 ) -> tuple[tuple[ReasonCode, ...], Verdict]:
-    reasons = WITHOUT_A_TARGET[kind][OPS.index(op)]
+    reasons = _without_a_target(kind, op)
     if task is not None and kind not in GATED and task in REFUSED_TASKS[op]:
         reasons = (*reasons, T)
     if reasons:

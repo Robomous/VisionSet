@@ -21,27 +21,43 @@ only: the same Pillow, the same codecs.
 
 from __future__ import annotations
 
+import hashlib
 import io
+import math
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Final, assert_never
 
-from PIL import Image, ImageEnhance, ImageOps
+from PIL import Image, ImageChops, ImageEnhance, ImageFilter, ImageOps
 from PIL.JpegImagePlugin import get_sampling
 
 from visionset import __version__
 from visionset.kernel.domain import (
     AugmentOp,
     AugmentStep,
+    AutocontrastDraw,
     BrightnessContrastDraw,
+    ChannelShiftDraw,
+    CoarseDropoutDraw,
+    DownscaleDraw,
+    GammaDraw,
+    GaussianBlurDraw,
+    GrayscaleDraw,
     HflipDraw,
+    HueSaturationDraw,
+    JpegDraw,
+    MotionBlurDraw,
+    NoiseDraw,
     ResizeStep,
     ResizeStrategy,
     Rot90Draw,
     RotateDraw,
+    ShadowDraw,
     Step,
     StepDraw,
     VflipDraw,
     canvas_fit,
+    dropout_rects,
     rotation_about_centre,
     sample_step,
 )
@@ -215,7 +231,7 @@ def _placed(source: Image.Image, step: ResizeStep) -> Image.Image:
 
 
 class PillowAugmentDriver:
-    """``augment`` steps: a mirror either way, brightness then contrast, or a turn.
+    """``augment`` steps: a mirror, a turn, or a change of pixel values that moves nothing.
 
     The driver applies the step's ``draw`` from the variant's plan — the value
     the geometry transform moved the labels by — and samples it with the
@@ -228,18 +244,36 @@ class PillowAugmentDriver:
     ``rotate`` resamples bilinearly through the inverse of the kernel's own
     :func:`rotation_about_centre` map — the map the labels moved by — on a
     canvas of the source's size, the uncovered corners :data:`ROTATE_FILL`.
+
+    Every other op keeps the canvas and every pixel's position. Alpha is carried
+    untouched except where ``coarse_dropout`` fills a hole, which is opaque. A
+    colour change leaves a grey picture as it is. ``jpeg`` hands a JPEG source
+    back as the compressed bytes themselves, so it is encoded once, not twice.
     """
 
     step_kinds: frozenset[str] = frozenset({"augment"})
     version: str = __version__
     operations: frozenset[tuple[AugmentOp, int]] = frozenset(
-        {
-            (AugmentOp.HFLIP, 1),
-            (AugmentOp.BRIGHTNESS_CONTRAST, 1),
-            (AugmentOp.ROT90, 1),
-            (AugmentOp.VFLIP, 1),
-            (AugmentOp.ROTATE, 1),
-        }
+        (op, 1)
+        for op in (
+            AugmentOp.HFLIP,
+            AugmentOp.BRIGHTNESS_CONTRAST,
+            AugmentOp.ROT90,
+            AugmentOp.VFLIP,
+            AugmentOp.ROTATE,
+            AugmentOp.HUE_SATURATION,
+            AugmentOp.GAMMA,
+            AugmentOp.GRAYSCALE,
+            AugmentOp.CHANNEL_SHIFT,
+            AugmentOp.AUTOCONTRAST,
+            AugmentOp.GAUSSIAN_BLUR,
+            AugmentOp.MOTION_BLUR,
+            AugmentOp.NOISE,
+            AugmentOp.JPEG,
+            AugmentOp.DOWNSCALE,
+            AugmentOp.COARSE_DROPOUT,
+            AugmentOp.SHADOW,
+        )
     )
 
     def apply(
@@ -263,6 +297,8 @@ class PillowAugmentDriver:
                 )
         decoded = _decode(image)
         with decoded.image as source:
+            if isinstance(draw, JpegDraw):
+                return _compressed(source, decoded, draw.quality)
             result = source if draw is None else _augmented(source, draw)
             return _encode(result, decoded)
 
@@ -287,5 +323,182 @@ def _augmented(source: Image.Image, draw: StepDraw) -> Image.Image:
                 resample=Image.Resampling.BILINEAR,
                 fillcolor=_pad_colour(source.mode, ROTATE_FILL),
             )
+        case HueSaturationDraw(hue_degrees=hue, saturation=saturation):
+            return _on_colour(source, lambda rgb: _hue_saturated(rgb, hue, saturation))
+        case GammaDraw(gamma=gamma):
+            table = [round(255 * (value / 255) ** gamma) for value in range(256)]
+            return _on_bands(source, lambda grey: grey.point(table), grey_too=True)
+        case GrayscaleDraw():
+            return _on_colour(source, lambda rgb: rgb.convert("L").convert("RGB"))
+        case ChannelShiftDraw(red=red, green=green, blue=blue):
+            return _on_colour(source, lambda rgb: rgb.point(_gains(red, green, blue)))
+        case AutocontrastDraw(cutoff=cutoff):
+            return _on_bands(
+                source,
+                lambda colour: ImageOps.autocontrast(colour, cutoff=cutoff, preserve_tone=True),
+                grey_too=True,
+                whole=True,
+            )
+        case GaussianBlurDraw(radius=radius):
+            return _on_bands(
+                source, lambda one: one.filter(ImageFilter.GaussianBlur(radius)), whole=True
+            )
+        case MotionBlurDraw(length=length, axis=axis):
+            half = (length - 1) / 2
+            spread = (half, 0.0) if axis == "horizontal" else (0.0, half)
+            return _on_bands(
+                source, lambda one: one.filter(ImageFilter.BoxBlur(spread)), whole=True
+            )
+        case NoiseDraw(sigma=sigma, key=key):
+            return _on_bands(source, lambda one: _noisy(one, sigma, key), whole=True)
+        case JpegDraw():
+            raise AssertionError("a jpeg draw is applied before decoding returns")
+        case DownscaleDraw(scale=scale):
+            return _on_bands(source, lambda one: _downscaled(one, scale), whole=True)
+        case CoarseDropoutDraw() as dropout:
+            filled = source.copy()
+            colour = _pad_colour(source.mode, dropout.fill)
+            for rect in dropout_rects(dropout, source.width, source.height):
+                filled.paste(colour, rect)
+            return filled
+        case ShadowDraw(strength=strength, degrees=degrees):
+            return _on_bands(source, lambda one: _shadowed(one, strength, degrees), whole=True)
         case unreachable:
             assert_never(unreachable)
+
+
+def _split_alpha(image: Image.Image) -> tuple[Image.Image, Image.Image | None]:
+    if image.mode == "RGBA":
+        return image.convert("RGB"), image.getchannel("A")
+    if image.mode == "LA":
+        return image.convert("L"), image.getchannel("A")
+    return image, None
+
+
+def _with_alpha(image: Image.Image, alpha: Image.Image | None) -> Image.Image:
+    if alpha is None:
+        return image
+    image.putalpha(alpha)
+    return image
+
+
+def _on_colour(source: Image.Image, change: Callable[[Image.Image], Image.Image]) -> Image.Image:
+    """``change`` applied to the colour of an RGB picture; a grey picture has none and is kept."""
+    if source.mode not in ("RGB", "RGBA"):
+        return source.copy()
+    colour, alpha = _split_alpha(source)
+    return _with_alpha(change(colour), alpha)
+
+
+def _on_bands(
+    source: Image.Image,
+    change: Callable[[Image.Image], Image.Image],
+    *,
+    grey_too: bool = True,
+    whole: bool = False,
+) -> Image.Image:
+    """``change`` applied to every band but alpha, which is carried untouched.
+
+    ``whole`` hands it the colour image at once rather than one band at a time.
+    """
+    colour, alpha = _split_alpha(source)
+    if not grey_too and colour.mode == "L":
+        return source.copy()
+    if whole or colour.mode == "L":
+        return _with_alpha(change(colour), alpha)
+    return _with_alpha(Image.merge(colour.mode, [change(band) for band in colour.split()]), alpha)
+
+
+def _hue_saturated(rgb: Image.Image, hue_degrees: float, saturation: float) -> Image.Image:
+    turn = round(hue_degrees / 360 * 256)
+    hue, chroma, value = rgb.convert("HSV").split()
+    hue = hue.point([(level + turn) % 256 for level in range(256)])
+    chroma = chroma.point([min(255, round(level * saturation)) for level in range(256)])
+    return Image.merge("HSV", (hue, chroma, value)).convert("RGB")
+
+
+def _gains(*gains: float) -> list[int]:
+    return [min(255, round(level * gain)) for gain in gains for level in range(256)]
+
+
+#: How many uniform draws each noise sample averages: the mean of four is close
+#: to normal, and its standard deviation over bytes is ``256 / sqrt(12 * 4)``.
+_NOISE_TERMS: Final = 4
+_NOISE_SPREAD: Final = 256 / math.sqrt(12 * _NOISE_TERMS)
+
+
+def _noisy(colour: Image.Image, sigma: float, key: int) -> Image.Image:
+    """``colour`` plus near-Gaussian noise of ``sigma`` grey levels, derived from ``key`` alone.
+
+    Every sample is the mean of four bytes of SHAKE-256 output keyed by the
+    draw, so the same draw adds the same noise on every machine without a
+    random source; independently per band.
+    """
+    size = colour.width * colour.height * len(colour.getbands())
+    terms = [
+        Image.frombytes(
+            colour.mode,
+            colour.size,
+            hashlib.shake_256(f"visionset:noise:{key}:{term}".encode()).digest(size),
+        )
+        for term in range(_NOISE_TERMS)
+    ]
+    mean = ImageChops.add(
+        ImageChops.add(terms[0], terms[1], scale=2.0),
+        ImageChops.add(terms[2], terms[3], scale=2.0),
+        scale=2.0,
+    )
+    scale = sigma / _NOISE_SPREAD
+    centred = mean.point(
+        [max(0, min(255, 128 + round((level - 127.5) * scale))) for level in range(256)]
+        * len(colour.getbands())
+    )
+    return ImageChops.add(colour, centred, scale=1.0, offset=-128)
+
+
+def _compressed(source: Image.Image, decoded: _Decoded, quality: int) -> bytes:
+    """The picture through a JPEG at ``quality``, encoded once more only if the source is not one.
+
+    A JPEG source comes back as the compressed bytes themselves, its chroma
+    subsampling kept; anything else is decoded from them and re-encoded in its
+    own format, its alpha carried untouched.
+    """
+    colour, alpha = _split_alpha(source)
+    buffer = io.BytesIO()
+    options: dict[str, object] = {"quality": quality}
+    if decoded.jpeg_sampling >= 0:
+        options["subsampling"] = decoded.jpeg_sampling
+    colour.save(buffer, format="JPEG", **options)
+    if decoded.pillow_format == "JPEG" and alpha is None:
+        return buffer.getvalue()
+    with Image.open(io.BytesIO(buffer.getvalue())) as compressed:
+        compressed.load()
+        result = _with_alpha(compressed.convert(colour.mode), alpha)
+    return _encode(result, decoded)
+
+
+def _downscaled(source: Image.Image, scale: float) -> Image.Image:
+    small = (max(1, round(source.width * scale)), max(1, round(source.height * scale)))
+    with source.resize(small, Image.Resampling.BOX, reducing_gap=None) as shrunk:
+        return shrunk.resize(source.size, Image.Resampling.BILINEAR, reducing_gap=None)
+
+
+def _shadowed(colour: Image.Image, strength: float, degrees: float) -> Image.Image:
+    """``colour`` darkened by ``strength`` at one side, fading linearly to nothing at the other.
+
+    The ramp is Pillow's 256-level linear gradient sampled along the draw's
+    direction, scaled so the frame's extent along it spans the gradient.
+    """
+    width, height = colour.size
+    cos, sin = math.cos(math.radians(degrees)), -math.sin(math.radians(degrees))
+    extent = abs(width * cos) + abs(height * sin) or 1.0
+    step = 254 / extent
+    offset = 128 - step * (width / 2 * cos + height / 2 * sin)
+    ramp = Image.linear_gradient("L").transform(
+        colour.size,
+        Image.Transform.AFFINE,
+        (0.0, 0.0, 128.0, step * cos, step * sin, offset),
+        resample=Image.Resampling.BILINEAR,
+    )
+    darker = ImageEnhance.Brightness(colour).enhance(1.0 - strength)
+    return Image.composite(colour, darker, ramp)

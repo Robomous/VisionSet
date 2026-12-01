@@ -125,10 +125,13 @@ GATED_KINDS: Final[frozenset[LabelKind]] = frozenset(
 """Kinds refused for every operation until a geometry, a task and a design carry them."""
 
 _GATED_SEMANTICS: Final[Mapping[LabelKind, frozenset[SemanticEffect]]] = {
-    # A mirrored or turned word no longer reads; a panoptic segment means what
-    # its pixels are, wherever they move.
-    LabelKind.TEXT: frozenset({SemanticEffect.MIRRORS, SemanticEffect.REORIENTS}),
-    LabelKind.PANOPTIC: frozenset(),
+    # A mirrored, turned or partly hidden word no longer reads; a panoptic
+    # segment means what its pixels are, wherever they move, so hiding them
+    # changes it.
+    LabelKind.TEXT: frozenset(
+        {SemanticEffect.MIRRORS, SemanticEffect.REORIENTS, SemanticEffect.OCCLUDES}
+    ),
+    LabelKind.PANOPTIC: frozenset({SemanticEffect.OCCLUDES}),
 }
 
 GEOMETRY_TASKS: Final[Mapping[GeometryType, frozenset[Task]]] = {
@@ -346,10 +349,14 @@ def _judge_augment(
         and geometry in operation.geometries
         and geometry is not GeometryType.CLASSIFICATION_TAG
     ):
+        loses = (
+            f"hide part of a variant's {geometry.value}, or enough of it to drop it"
+            if operation.semantics is SemanticEffect.OCCLUDES
+            else f"cut a variant's {geometry.value} down or away"
+        )
         judged.condition(
             ReasonCode.LOSS_REQUIRES_CONSENT,
-            f"{name} can cut a variant's {geometry.value} down or away, which the export "
-            "report counts and consent must cover",
+            f"{name} can {loses}, which the export report counts and consent must cover",
         )
     return judged
 

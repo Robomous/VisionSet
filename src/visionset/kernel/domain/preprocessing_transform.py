@@ -51,12 +51,25 @@ from visionset.kernel.domain.preprocessing import (
     recipe_hash,
 )
 from visionset.kernel.domain.preprocessing_plan import (
+    AutocontrastDraw,
     BrightnessContrastDraw,
+    ChannelShiftDraw,
+    CoarseDropoutDraw,
+    DownscaleDraw,
+    GammaDraw,
+    GaussianBlurDraw,
+    GrayscaleDraw,
     HflipDraw,
+    HueSaturationDraw,
+    JpegDraw,
+    MotionBlurDraw,
+    NoiseDraw,
     Rot90Draw,
     RotateDraw,
+    ShadowDraw,
     VariantPlan,
     VflipDraw,
+    dropout_rects,
     sample_plan,
 )
 from visionset.kernel.domain.raster_mask import (
@@ -109,6 +122,7 @@ _DEGENERATE_AREA: Final = 1e-9
 _EDGE_TOLERANCE: Final = 1e-9
 
 Point = tuple[float, float]
+Rect = tuple[int, int, int, int]
 
 
 class CanvasFit(BaseModel):
@@ -475,7 +489,26 @@ def _variant_file(
                 if moves:
                     width, height = _known_size(width, height, asset, step.name)
                     labels = _turned_labels(labels, step.op, degrees, width, height, losses=losses)
-            case BrightnessContrastDraw():
+            case CoarseDropoutDraw() as dropout:
+                if moves:
+                    width, height = _known_size(width, height, asset, step.name)
+                    labels = _occluded_labels(
+                        labels, step.op, dropout_rects(dropout, width, height), losses=losses
+                    )
+            case (
+                BrightnessContrastDraw()
+                | HueSaturationDraw()
+                | GammaDraw()
+                | GrayscaleDraw()
+                | ChannelShiftDraw()
+                | AutocontrastDraw()
+                | GaussianBlurDraw()
+                | MotionBlurDraw()
+                | NoiseDraw()
+                | JpegDraw()
+                | DownscaleDraw()
+                | ShadowDraw()
+            ):
                 pass
             case unreachable:
                 assert_never(unreachable)
@@ -516,6 +549,116 @@ def _turned_labels(
             losses[annotation.id] = AugmentLoss(annotation_id=annotation.id, op=op, dropped=False)
         kept.append((annotation, turned))
     return kept
+
+
+def _occluded_labels(
+    labels: list[tuple[ManifestAnnotation, Geometry]],
+    op: AugmentOp,
+    rects: Sequence[Rect],
+    *,
+    losses: dict[UUID, AugmentLoss],
+) -> list[tuple[ManifestAnnotation, Geometry]]:
+    kept: list[tuple[ManifestAnnotation, Geometry]] = []
+    for annotation, geometry in labels:
+        survives, hidden = _occluded(geometry, rects)
+        if not survives:
+            losses[annotation.id] = AugmentLoss(annotation_id=annotation.id, op=op, dropped=True)
+            continue
+        if hidden and annotation.id not in losses:
+            losses[annotation.id] = AugmentLoss(annotation_id=annotation.id, op=op, dropped=False)
+        kept.append((annotation, geometry))
+    return kept
+
+
+def _occluded(geometry: Geometry, rects: Sequence[Rect]) -> tuple[bool, bool]:
+    """Whether a label survives the filled ``rects``, and whether they hid any of it.
+
+    A label is never moved or reshaped: it is kept as it was annotated, or
+    dropped. The rules, per geometry:
+
+    - a **box** or **rotated box** is dropped when the rectangles hide more than
+      :data:`CROP_KEEP_FRACTION` of its area - their union, measured exactly -
+      and otherwise kept whole and reported hidden in part when they cover any
+      of it. Nothing marks which part of a kept label is visible;
+    - **keypoints** are kept only wholly visible: a point judged visible, or one
+      with no visibility recorded, that a rectangle covers would now be
+      occluded, and rewriting a visibility is not something a step does, so the
+      annotation is dropped. A point already ``occluded`` or ``unlabeled``
+      makes no new claim and never drops one.
+    """
+    match geometry:
+        case BboxGeometry():
+            right, bottom = geometry.x + geometry.width, geometry.y + geometry.height
+            ring: list[Point] = [
+                (geometry.x, geometry.y),
+                (right, geometry.y),
+                (right, bottom),
+                (geometry.x, bottom),
+            ]
+            return _area_survives(ring, rects)
+        case ObbGeometry():
+            return _area_survives(list(obb_corners(geometry)), rects)
+        case KeypointsGeometry():
+            judged = (
+                geometry.points
+                if geometry.visibility is None
+                else [
+                    point
+                    for point, seen in zip(geometry.points, geometry.visibility, strict=True)
+                    if seen is VertexVisibility.VISIBLE
+                ]
+            )
+            hidden = any(_in_rect(point, rect) for point in judged for rect in rects)
+            return not hidden, hidden
+        case _:
+            raise AssertionError(f"no occluding step judges a {geometry.type.value}")
+
+
+def _area_survives(ring: list[Point], rects: Sequence[Rect]) -> tuple[bool, bool]:
+    area = abs(_ring_area(ring))
+    covered = _covered_area(ring, rects)
+    if area <= _DEGENERATE_AREA or covered <= _DEGENERATE_AREA:
+        return True, False
+    return area - covered >= CROP_KEEP_FRACTION * area, True
+
+
+def _covered_area(ring: list[Point], rects: Sequence[Rect]) -> float:
+    """The area of ``ring`` the union of ``rects`` covers, exactly.
+
+    The union is cut into the disjoint cells of the grid every rectangle edge
+    draws, so an overlap of two rectangles is never counted twice; the ring is
+    clipped to each covered cell the way a crop clips one to the canvas.
+    """
+    low_x, high_x = min(x for x, _ in ring), max(x for x, _ in ring)
+    low_y, high_y = min(y for _, y in ring), max(y for _, y in ring)
+    near = [
+        rect
+        for rect in rects
+        if rect[0] < high_x and rect[2] > low_x and rect[1] < high_y and rect[3] > low_y
+    ]
+    if not near:
+        return 0.0
+    xs = sorted({edge for rect in near for edge in (rect[0], rect[2])})
+    ys = sorted({edge for rect in near for edge in (rect[1], rect[3])})
+    covered = 0.0
+    for left, right in zip(xs, xs[1:], strict=False):
+        for top, bottom in zip(ys, ys[1:], strict=False):
+            if not any(
+                rect[0] <= left and right <= rect[2] and rect[1] <= top and bottom <= rect[3]
+                for rect in near
+            ):
+                continue
+            shifted = [(x - left, y - top) for x, y in ring]
+            covered += sum(
+                abs(_ring_area(piece))
+                for piece in _clip_ring(shifted, float(right - left), float(bottom - top))
+            )
+    return covered
+
+
+def _in_rect(point: Point, rect: Rect) -> bool:
+    x, y = point
+    return rect[0] <= x < rect[2] and rect[1] <= y < rect[3]
 
 
 def _resized(

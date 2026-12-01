@@ -11,8 +11,10 @@ from uuid import uuid4
 
 import pytest
 from PIL import Image
+from tests.fixtures.augmentation_goldens import source_image
 
 from visionset.kernel.domain import (
+    PIXEL_VALUE_OPS,
     SHOWCASE_SEED,
     AugmentOp,
     AugmentStep,
@@ -486,11 +488,13 @@ def test_different_seeds_draw_different_brightness() -> None:
 @pytest.mark.parametrize("op", list(AugmentOp))
 def test_the_showcase_seed_changes_the_source_and_is_deterministic(op: AugmentOp) -> None:
     step = AugmentStep(op=op, amount=0.3)
-    source = (
-        _marked((40, 30), (3, 7))
-        if op is not AugmentOp.BRIGHTNESS_CONTRAST
-        else _png((16, 16), 100, "L")
-    )
+    if op is AugmentOp.BRIGHTNESS_CONTRAST:
+        source = _png((16, 16), 100, "L")
+    elif op in PIXEL_VALUE_OPS or op is AugmentOp.COARSE_DROPOUT:
+        # A black picture with one white pixel has no colour or tone to change.
+        source = source_image()
+    else:
+        source = _marked((40, 30), (3, 7))
 
     first = AUGMENT.apply(step, source, seed=SHOWCASE_SEED, variant=1)
     second = AUGMENT.apply(step, source, seed=SHOWCASE_SEED, variant=1)

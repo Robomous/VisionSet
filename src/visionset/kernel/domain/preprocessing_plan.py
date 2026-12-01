@@ -30,9 +30,24 @@ from typing import Annotated, Final, Literal, assert_never
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from visionset.kernel.domain.preprocessing import (
+    CUTOFF,
+    FILL,
+    HOLES,
     MAX_DEGREES,
+    MAX_GAMMA,
+    MAX_HUE,
+    MAX_LENGTH,
+    MAX_RADIUS,
+    MAX_SATURATION,
+    MAX_SHIFT,
+    MAX_SIGMA,
+    MAX_SIZE,
+    MAX_STRENGTH,
+    MIN_QUALITY,
+    MIN_SCALE,
     SHOWCASE_SEED,
     AugmentOp,
+    AugmentParameter,
     AugmentStep,
     RecipeSpec,
     brightness_contrast_factors,
@@ -43,6 +58,9 @@ from visionset.kernel.domain.preprocessing import (
 
 STEP_STREAM_DOMAIN: Final = b"visionset:augment:step-stream:1\x00"
 """The tag every step stream's key is digested under, apart from every other digest here."""
+
+JPEG_MAX_QUALITY: Final = 95
+"""The highest quality a ``jpeg`` step draws, the quality a JPEG source is re-encoded at."""
 
 
 class HflipDraw(BaseModel):
@@ -107,8 +125,168 @@ class RotateDraw(BaseModel):
         return value
 
 
+_Fraction = Annotated[float, Field(ge=0.0, le=1.0, allow_inf_nan=False)]
+
+
+class HueSaturationDraw(BaseModel):
+    """The hue turn in degrees and the saturation factor, hue applied first."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    op: Literal[AugmentOp.HUE_SATURATION] = AugmentOp.HUE_SATURATION
+    version: int = Field(default=1, ge=1)
+    hue_degrees: float = Field(ge=-180.0, le=180.0, allow_inf_nan=False)
+    saturation: float = Field(ge=0.0, le=2.0, allow_inf_nan=False)
+
+
+class GammaDraw(BaseModel):
+    """The exponent every colour channel is raised to, over values scaled to ``[0, 1]``."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    op: Literal[AugmentOp.GAMMA] = AugmentOp.GAMMA
+    version: int = Field(default=1, ge=1)
+    gamma: float = Field(gt=0.0, allow_inf_nan=False)
+
+
+class GrayscaleDraw(BaseModel):
+    """``grayscale`` draws nothing: every variant loses its colour."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    op: Literal[AugmentOp.GRAYSCALE] = AugmentOp.GRAYSCALE
+    version: int = Field(default=1, ge=1)
+
+
+class ChannelShiftDraw(BaseModel):
+    """One gain per colour channel."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    op: Literal[AugmentOp.CHANNEL_SHIFT] = AugmentOp.CHANNEL_SHIFT
+    version: int = Field(default=1, ge=1)
+    red: float = Field(ge=0.0, le=2.0, allow_inf_nan=False)
+    green: float = Field(ge=0.0, le=2.0, allow_inf_nan=False)
+    blue: float = Field(ge=0.0, le=2.0, allow_inf_nan=False)
+
+
+class AutocontrastDraw(BaseModel):
+    """``autocontrast`` draws nothing; the cutoff is the step's, carried so the plan says it."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    op: Literal[AugmentOp.AUTOCONTRAST] = AugmentOp.AUTOCONTRAST
+    version: int = Field(default=1, ge=1)
+    cutoff: float = Field(ge=0.0, le=49.0, allow_inf_nan=False)
+
+
+class GaussianBlurDraw(BaseModel):
+    """The Gaussian blur radius, in pixels."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    op: Literal[AugmentOp.GAUSSIAN_BLUR] = AugmentOp.GAUSSIAN_BLUR
+    version: int = Field(default=1, ge=1)
+    radius: float = Field(gt=0.0, allow_inf_nan=False)
+
+
+class MotionBlurDraw(BaseModel):
+    """How many pixels a variant is smeared over, and along which axis."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    op: Literal[AugmentOp.MOTION_BLUR] = AugmentOp.MOTION_BLUR
+    version: int = Field(default=1, ge=1)
+    length: int = Field(ge=3)
+    axis: Literal["horizontal", "vertical"]
+
+
+class NoiseDraw(BaseModel):
+    """The noise's standard deviation in grey levels, and the key its samples are derived from."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    op: Literal[AugmentOp.NOISE] = AugmentOp.NOISE
+    version: int = Field(default=1, ge=1)
+    sigma: float = Field(gt=0.0, allow_inf_nan=False)
+    key: int = Field(ge=0, le=0xFFFFFFFF)
+
+
+class JpegDraw(BaseModel):
+    """The JPEG quality a variant is compressed at."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    op: Literal[AugmentOp.JPEG] = AugmentOp.JPEG
+    version: int = Field(default=1, ge=1)
+    quality: int = Field(ge=1, le=95)
+
+
+class DownscaleDraw(BaseModel):
+    """The factor a variant is shrunk by before it is scaled back to its own size."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    op: Literal[AugmentOp.DOWNSCALE] = AugmentOp.DOWNSCALE
+    version: int = Field(default=1, ge=1)
+    scale: float = Field(gt=0.0, lt=1.0, allow_inf_nan=False)
+
+
+class DropoutHole(BaseModel):
+    """One filled rectangle, as fractions of the canvas it lands on, so it fits any size."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    x: _Fraction
+    y: _Fraction
+    width: _Fraction
+    height: _Fraction
+
+
+class CoarseDropoutDraw(BaseModel):
+    """The rectangles a variant fills, and the grey it fills them with."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    op: Literal[AugmentOp.COARSE_DROPOUT] = AugmentOp.COARSE_DROPOUT
+    version: int = Field(default=1, ge=1)
+    holes: tuple[DropoutHole, ...] = Field(min_length=1)
+    fill: int = Field(ge=0, le=255)
+
+
+class ShadowDraw(BaseModel):
+    """How dark the shadowed side is, and where it lies.
+
+    ``degrees`` points from the shadowed side to the lit one, counter-clockwise
+    on screen from the positive x axis, so 0 shadows the left edge.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    op: Literal[AugmentOp.SHADOW] = AugmentOp.SHADOW
+    version: int = Field(default=1, ge=1)
+    strength: float = Field(gt=0.0, lt=1.0, allow_inf_nan=False)
+    degrees: float = Field(ge=0.0, lt=360.0, allow_inf_nan=False)
+
+
 StepDraw = Annotated[
-    HflipDraw | BrightnessContrastDraw | Rot90Draw | VflipDraw | RotateDraw,
+    HflipDraw
+    | BrightnessContrastDraw
+    | Rot90Draw
+    | VflipDraw
+    | RotateDraw
+    | HueSaturationDraw
+    | GammaDraw
+    | GrayscaleDraw
+    | ChannelShiftDraw
+    | AutocontrastDraw
+    | GaussianBlurDraw
+    | MotionBlurDraw
+    | NoiseDraw
+    | JpegDraw
+    | DownscaleDraw
+    | CoarseDropoutDraw
+    | ShadowDraw,
     Field(discriminator="op"),
 ]
 """What one augmentation step drew for one variant, discriminated by ``op``."""
@@ -213,6 +391,141 @@ def rotate_degrees(step: AugmentStep, seed: bytes) -> float:
     return magnitude if stream.word(_ROTATE_SIGN_WORD) & 1 else -magnitude
 
 
+def _parameter(step: AugmentStep, parameter: AugmentParameter) -> float:
+    return float(step.parameter_value(parameter.name))
+
+
+def _whole(step: AugmentStep, parameter: AugmentParameter) -> int:
+    return int(step.parameter_value(parameter.name))
+
+
+def _open_below(stream: StepStream, index: int, bound: float) -> float:
+    """A value in ``(0, bound]`` from word ``index``: never 0, so a draw always does something."""
+    return bound * (stream.word(index) + 1) / 2**32
+
+
+def _hue_saturation(step: AugmentStep, seed: bytes) -> HueSaturationDraw:
+    hue, saturation = _parameter(step, MAX_HUE), _parameter(step, MAX_SATURATION)
+    if seed == SHOWCASE_SEED:
+        return HueSaturationDraw(version=step.version, hue_degrees=hue, saturation=1 + saturation)
+    stream = step_stream(seed, step)
+    return HueSaturationDraw(
+        version=step.version,
+        hue_degrees=stream.uniform(0, -hue, hue),
+        saturation=stream.uniform(1, 1 - saturation, 1 + saturation),
+    )
+
+
+def _gamma(step: AugmentStep, seed: bytes) -> GammaDraw:
+    bound = _parameter(step, MAX_GAMMA)
+    if seed == SHOWCASE_SEED:
+        return GammaDraw(version=step.version, gamma=bound)
+    exponent = step_stream(seed, step).uniform(0, -1.0, 1.0)
+    return GammaDraw(version=step.version, gamma=bound**exponent)
+
+
+def _channel_shift(step: AugmentStep, seed: bytes) -> ChannelShiftDraw:
+    shift = _parameter(step, MAX_SHIFT)
+    if seed == SHOWCASE_SEED:
+        return ChannelShiftDraw(version=step.version, red=1 + shift, green=1.0, blue=1 - shift)
+    stream = step_stream(seed, step)
+    red, green, blue = (stream.uniform(index, 1 - shift, 1 + shift) for index in range(3))
+    return ChannelShiftDraw(version=step.version, red=red, green=green, blue=blue)
+
+
+def _motion_blur(step: AugmentStep, seed: bytes) -> MotionBlurDraw:
+    longest = _whole(step, MAX_LENGTH)
+    if seed == SHOWCASE_SEED:
+        return MotionBlurDraw(version=step.version, length=longest, axis="horizontal")
+    stream = step_stream(seed, step)
+    return MotionBlurDraw(
+        version=step.version,
+        length=3 + stream.word(0) % (longest - 2),
+        axis="vertical" if stream.word(1) & 1 else "horizontal",
+    )
+
+
+def _noise(step: AugmentStep, seed: bytes) -> NoiseDraw:
+    sigma = _parameter(step, MAX_SIGMA)
+    if seed == SHOWCASE_SEED:
+        return NoiseDraw(version=step.version, sigma=sigma, key=0)
+    stream = step_stream(seed, step)
+    return NoiseDraw(version=step.version, sigma=_open_below(stream, 0, sigma), key=stream.word(1))
+
+
+def _jpeg(step: AugmentStep, seed: bytes) -> JpegDraw:
+    lowest = _whole(step, MIN_QUALITY)
+    if seed == SHOWCASE_SEED:
+        return JpegDraw(version=step.version, quality=lowest)
+    return JpegDraw(
+        version=step.version,
+        quality=lowest + step_stream(seed, step).word(0) % (JPEG_MAX_QUALITY + 1 - lowest),
+    )
+
+
+def _downscale(step: AugmentStep, seed: bytes) -> DownscaleDraw:
+    lowest = _parameter(step, MIN_SCALE)
+    if seed == SHOWCASE_SEED:
+        return DownscaleDraw(version=step.version, scale=lowest)
+    word = step_stream(seed, step).word(0)
+    return DownscaleDraw(version=step.version, scale=lowest + (1.0 - lowest) * word / 2**32)
+
+
+def _coarse_dropout(step: AugmentStep, seed: bytes) -> CoarseDropoutDraw:
+    count, size, fill = _whole(step, HOLES), _parameter(step, MAX_SIZE), _whole(step, FILL)
+    holes: list[DropoutHole] = []
+    if seed == SHOWCASE_SEED:
+        for index in range(count):
+            along = (1.0 - size) * (index + 0.5) / count
+            holes.append(DropoutHole(x=along, y=along, width=size, height=size))
+        return CoarseDropoutDraw(version=step.version, holes=tuple(holes), fill=fill)
+    stream = step_stream(seed, step)
+    for index in range(count):
+        width = _open_below(stream, 4 * index, size)
+        height = _open_below(stream, 4 * index + 1, size)
+        holes.append(
+            DropoutHole(
+                x=(1.0 - width) * stream.fraction(4 * index + 2),
+                y=(1.0 - height) * stream.fraction(4 * index + 3),
+                width=width,
+                height=height,
+            )
+        )
+    return CoarseDropoutDraw(version=step.version, holes=tuple(holes), fill=fill)
+
+
+def _shadow(step: AugmentStep, seed: bytes) -> ShadowDraw:
+    strength = _parameter(step, MAX_STRENGTH)
+    if seed == SHOWCASE_SEED:
+        return ShadowDraw(version=step.version, strength=strength, degrees=0.0)
+    stream = step_stream(seed, step)
+    return ShadowDraw(
+        version=step.version,
+        strength=_open_below(stream, 0, strength),
+        degrees=360.0 * stream.word(1) / 2**32,
+    )
+
+
+def dropout_rects(
+    draw: CoarseDropoutDraw, width: int, height: int
+) -> tuple[tuple[int, int, int, int], ...]:
+    """Each hole of ``draw`` on a ``width × height`` canvas, as ``(left, top, right, bottom)``.
+
+    Whole pixel edges, right and bottom exclusive, each at least one pixel and
+    on the canvas. The geometry transform judges labels against these and the
+    pixel driver fills these, so a label and the pixels hiding it cannot
+    disagree by a rounding.
+    """
+    rects: list[tuple[int, int, int, int]] = []
+    for hole in draw.holes:
+        left = min(max(round(hole.x * width), 0), width - 1)
+        top = min(max(round(hole.y * height), 0), height - 1)
+        right = min(max(round((hole.x + hole.width) * width), left + 1), width)
+        bottom = min(max(round((hole.y + hole.height) * height), top + 1), height)
+        rects.append((left, top, right, bottom))
+    return tuple(rects)
+
+
 def sample_step(step: AugmentStep, seed: bytes) -> StepDraw:
     """What one augmentation step draws from one variant seed."""
     match step.op:
@@ -229,6 +542,33 @@ def sample_step(step: AugmentStep, seed: bytes) -> StepDraw:
             return VflipDraw(version=step.version)
         case AugmentOp.ROTATE:
             return RotateDraw(version=step.version, degrees=rotate_degrees(step, seed))
+        case AugmentOp.HUE_SATURATION:
+            return _hue_saturation(step, seed)
+        case AugmentOp.GAMMA:
+            return _gamma(step, seed)
+        case AugmentOp.GRAYSCALE:
+            return GrayscaleDraw(version=step.version)
+        case AugmentOp.CHANNEL_SHIFT:
+            return _channel_shift(step, seed)
+        case AugmentOp.AUTOCONTRAST:
+            return AutocontrastDraw(version=step.version, cutoff=_parameter(step, CUTOFF))
+        case AugmentOp.GAUSSIAN_BLUR:
+            radius = _parameter(step, MAX_RADIUS)
+            if seed != SHOWCASE_SEED:
+                radius = _open_below(step_stream(seed, step), 0, radius)
+            return GaussianBlurDraw(version=step.version, radius=radius)
+        case AugmentOp.MOTION_BLUR:
+            return _motion_blur(step, seed)
+        case AugmentOp.NOISE:
+            return _noise(step, seed)
+        case AugmentOp.JPEG:
+            return _jpeg(step, seed)
+        case AugmentOp.DOWNSCALE:
+            return _downscale(step, seed)
+        case AugmentOp.COARSE_DROPOUT:
+            return _coarse_dropout(step, seed)
+        case AugmentOp.SHADOW:
+            return _shadow(step, seed)
         case _:
             assert_never(step.op)
 

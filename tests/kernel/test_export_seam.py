@@ -1197,3 +1197,73 @@ def test_a_driver_whose_version_raises_is_recorded_without_one(tmp_path: Path) -
     assert (driver.step_kind, driver.version) == ("resize", None)
     assert driver.name.endswith("._BrokenVersion")
     fixture.close()
+
+
+#: The whole canvas: every hole lands on it and none can hide half of it, so each
+#: variant copy is hidden in part and kept; the centred box may be hidden past keeping.
+WHOLE = BboxGeometry(x=0.0, y=0.0, width=640.0, height=480.0)
+DROPOUT = RecipeSpec(
+    target=None,
+    steps=(AugmentStep(op=AugmentOp.COARSE_DROPOUT, params={"max_size": 0.5}),),
+    variants_per_asset=2,
+)
+
+
+def test_coarse_dropout_counts_the_same_hidden_copies_before_and_after_writing(
+    tmp_path: Path,
+) -> None:
+    fixture = Fixture(tmp_path)
+    fixture.schemas.create_version(fixture.project.id, [SIGN])
+    batch = fixture.batches.create(fixture.project.id, "hidden", fixture.asset_ids)
+    fixture.batches.approve(batch.id)
+    (job,) = fixture.batches.jobs(batch.id)
+    fixture.batches.start(batch.id)
+    fixture.jobs.start(job.id)
+    for asset_id in fixture.asset_ids:
+        fixture.annotations.add(
+            job.id, [_annotation(asset_id, "sign", WHOLE), _annotation(asset_id, "sign", CENTRED)]
+        )
+    fixture.jobs.complete(job.id)
+    fixture.batches.complete(batch.id)
+    fixture.datasets.promote(batch.id)
+    release = fixture.releases.publish(fixture.dataset_id, "v1", split=SPLIT)
+    dest = tmp_path / "out"
+
+    with pytest.raises(LossyExportNotConsented, match="coarse_dropout augmentation") as caught:
+        fixture.releases.require_export_consent(
+            release.id, ImageWriter(), allow_lossy=False, recipe=DROPOUT
+        )
+    checked = fixture.releases.check_export(release.id, ImageWriter(), recipe=DROPOUT)
+    assessed = fixture.releases.assess_recipe(release.id, ImageWriter(), DROPOUT)
+    result = fixture.releases.export(
+        release.id,
+        ImageWriter(),
+        dest,
+        allow_lossy=True,
+        recipe=DROPOUT,
+        drivers=drivers_of(MarkingDriver()),
+    )
+
+    assert caught.value.compatibility == checked == result.compatibility
+    report = _report(dest)
+    hidden = [
+        (one["status"], one["annotations"], one["reason"])
+        for one in report["classes"]
+        if one["augmented_by"] == "coarse_dropout"
+    ]
+    dropped = sum(count for status, count, _ in hidden if status == "dropped")
+    clipped = sum(count for status, count, _ in hidden if status == "degraded")
+    train = len(assign_split(SPLIT, fixture.releases.manifest(release.id).assets).train)
+    assert clipped >= 2 * train
+    assert all("hides" in reason for _, _, reason in hidden)
+    preprocessing = report["preprocessing"]
+    assert assessed.counts is not None
+    assert (
+        preprocessing["augment_dropped_annotations"],
+        preprocessing["augment_clipped_annotations"],
+    ) == (dropped, clipped)
+    assert (assessed.counts.augment_dropped_labels, assessed.counts.augment_clipped_labels) == (
+        dropped,
+        clipped,
+    )
+    fixture.close()
