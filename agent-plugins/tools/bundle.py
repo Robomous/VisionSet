@@ -31,6 +31,13 @@ CODEX_MCP = "codex.mcp.json"
 RUNTIME_BUNDLE = "runtime/bundle.json"
 GENERATED = (CLAUDE_MANIFEST, CODEX_MANIFEST, CLAUDE_MCP, CODEX_MCP, RUNTIME_BUNDLE)
 
+# Repository marketplaces sit at the repository root, where `claude plugin marketplace add` and
+# `codex plugin marketplace add` look when given this repository.
+CLAUDE_MARKETPLACE = ".claude-plugin/marketplace.json"
+CODEX_MARKETPLACE = ".agents/plugins/marketplace.json"
+MARKETPLACES = (CLAUDE_MARKETPLACE, CODEX_MARKETPLACE)
+MARKETPLACE_NAME = "visionset"
+
 DISTRIBUTION = "visionset"
 CONSOLE_SCRIPT = "visionset"
 REQUIRES_PYTHON = ">=3.11"
@@ -187,14 +194,47 @@ def render(metadata: Metadata, pep440: str) -> dict[str, str]:
     }
 
 
-def stale(root: Path, files: dict[str, str]) -> list[str]:
+def render_marketplaces(metadata: Metadata, pep440: str) -> dict[str, str]:
+    """The repository marketplace files, keyed by their path relative to the repository root."""
+    source = "./" + PLUGIN_ROOT.relative_to(REPO).as_posix()
+    claude = {
+        "name": MARKETPLACE_NAME,
+        "owner": {"name": metadata.publisher},
+        "metadata": {"description": metadata.description},
+        "plugins": [
+            {
+                "name": metadata.name,
+                "source": source,
+                "description": metadata.description,
+                "version": plugin_version(pep440),
+                "license": metadata.license,
+                "homepage": metadata.repository,
+            }
+        ],
+    }
+    codex = {
+        "name": MARKETPLACE_NAME,
+        "interface": {"displayName": "VisionSet"},
+        "plugins": [
+            {
+                "name": metadata.name,
+                "source": {"source": "local", "path": source},
+                "policy": {"installation": "AVAILABLE", "authentication": "ON_INSTALL"},
+                "category": "Developer Tools",
+            }
+        ],
+    }
+    return {CLAUDE_MARKETPLACE: _dump(claude), CODEX_MARKETPLACE: _dump(codex)}
+
+
+def stale(root: Path, files: dict[str, str], generated: tuple[str, ...] = GENERATED) -> list[str]:
     """Generated paths whose committed bytes differ from `files`, are missing, or are orphans."""
     out = []
     for relative, text in files.items():
         target = root / relative
         if not target.is_file() or target.read_text(encoding="utf-8") != text:
             out.append(relative)
-    for relative in GENERATED:
+    for relative in generated:
         if relative not in files and (root / relative).exists():
             out.append(relative)
     return sorted(out)

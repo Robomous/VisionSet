@@ -10,21 +10,38 @@ import argparse
 import sys
 from pathlib import Path
 
-from bundle import PLUGIN_ROOT, BundleError, load_metadata, read_version, render, stale
+from bundle import (
+    MARKETPLACES,
+    PLUGIN_ROOT,
+    REPO,
+    BundleError,
+    load_metadata,
+    read_version,
+    render,
+    render_marketplaces,
+    stale,
+)
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Render the agent-plugin client files.")
     parser.add_argument("--check", action="store_true", help="fail instead of writing")
     parser.add_argument("--root", type=Path, default=PLUGIN_ROOT, help=argparse.SUPPRESS)
+    parser.add_argument("--repo-root", type=Path, default=REPO, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     root: Path = args.root
     try:
-        files = render(load_metadata(), read_version())
+        metadata, version = load_metadata(), read_version()
+        files = render(metadata, version)
+        marketplaces = render_marketplaces(metadata, version)
     except BundleError as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
-    drift = stale(root, files)
+    targets = [(root, files, stale(root, files))]
+    targets.append(
+        (args.repo_root, marketplaces, stale(args.repo_root, marketplaces, MARKETPLACES))
+    )
+    drift = [path for _, _, paths in targets for path in paths]
     if args.check:
         if drift:
             print(
@@ -35,15 +52,16 @@ def main(argv: list[str] | None = None) -> int:
             )
             return 1
         return 0
-    for relative in drift:
-        target = root / relative
-        if relative in files:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(files[relative], encoding="utf-8")
-            print(f"wrote {relative}")
-        else:
-            target.unlink()
-            print(f"removed {relative}")
+    for base, rendered, paths in targets:
+        for relative in paths:
+            target = base / relative
+            if relative in rendered:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(rendered[relative], encoding="utf-8")
+                print(f"wrote {relative}")
+            else:
+                target.unlink()
+                print(f"removed {relative}")
     return 0
 
 

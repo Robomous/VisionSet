@@ -24,10 +24,12 @@ from bundle import (
     CODEX_MANIFEST,
     CODEX_MCP,
     GENERATED,
+    MARKETPLACES,
     PLUGIN_ROOT,
     load_metadata,
     read_version,
     render,
+    render_marketplaces,
     stale,
 )
 from discover import OVERRIDE_ENV, PROBE_TIMEOUT
@@ -40,6 +42,8 @@ from launcher import (
 )
 
 EXPECTED = (
+    ".agents/plugins/marketplace.json",
+    ".claude-plugin/marketplace.json",
     "agent-plugins/README.md",
     "agent-plugins/metadata.json",
     "agent-plugins/packages/visionset/.claude-plugin/plugin.json",
@@ -58,6 +62,8 @@ EXPECTED = (
     "agent-plugins/packages/visionset/skills/release/SKILL.md",
     "agent-plugins/packages/visionset/skills/setup/SKILL.md",
     "agent-plugins/packages/visionset/skills/setup/references/runtime-errors.md",
+    "agent-plugins/schemas/claude-marketplace.schema.json",
+    "agent-plugins/schemas/codex-marketplace.schema.json",
     "agent-plugins/schemas/claude-plugin.schema.json",
     "agent-plugins/schemas/codex-plugin.schema.json",
     "agent-plugins/schemas/claude-mcp.schema.json",
@@ -98,6 +104,11 @@ class TreeTest(unittest.TestCase):
         files = current()
         self.assertEqual(sorted(files), sorted(GENERATED))
         self.assertEqual(stale(PLUGIN_ROOT, files), [])
+
+    def test_committed_marketplaces_are_what_the_generator_writes(self) -> None:
+        files = render_marketplaces(load_metadata(), read_version())
+        self.assertEqual(sorted(files), sorted(MARKETPLACES))
+        self.assertEqual(stale(_support.REPO, files, MARKETPLACES), [])
 
     def test_a_version_change_is_drift(self) -> None:
         drift = stale(PLUGIN_ROOT, render(load_metadata(), "9.9.9"))
