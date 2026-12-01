@@ -126,11 +126,15 @@ say "9. a recipe, and the same release exported for a model through it"
 # A recipe is a project resource named on the export; the export keeps the spec
 # by value, and its report says which one ran under which hash. Augmentation
 # runs on the train fold only, which is what the split in step 7 is for.
-# `--allow-lossy` because the format yolo11 resolves to declares itself lossy;
-# without it the export exits 1 and writes nothing.
+# The preflight comes first: `--check` writes nothing and exits 1 when the export
+# needs consent. The format yolo11 resolves to declares itself lossy, so it does,
+# and the report is what the `--allow-lossy` below is a decision about.
 visionset recipe create yolo-640 --project road-signs \
   --resize letterbox:640x640 --augment hflip --variants 1 --target yolo11
 visionset recipe list --project road-signs
+consent=0
+visionset export --check --project road-signs --release v1.0 --target yolo11 --recipe yolo-640 || consent=$?
+[ "$consent" -eq 1 ] || { echo "expected the preflight to ask for consent, got exit $consent" >&2; exit 1; }
 visionset export --project road-signs --release v1.0 --target yolo11 --recipe yolo-640 \
   --allow-lossy --out "$DEST/export-yolo11" --json > "$DEST/export-yolo11.json"
 python3 - "$DEST/export-yolo11.json" "$DEST/export-yolo11" <<'PY'
