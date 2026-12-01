@@ -711,9 +711,11 @@ zero" true, and keeps exporting twice into one directory agreeing with itself.
 recipe](preprocessing.md): every image is resized as the recipe says, and augmented variants of
 the train-fold images are written beside their sources as `<hash>-aug<k>`. The recipe is a
 value the export snapshots - the report carries the spec it ran with, its hash, the Pillow
-version, the drivers and every variant's plan (see
-[the report](preprocessing.md#naming-counting-and-the-report)) - so editing or deleting the
-stored recipe afterwards changes nothing here. The narrowing
+version, the drivers, every variant's plan and, for a recipe that
+[balances classes](preprocessing.md#balancing-classes), each class's train labels before and
+after (see [the report](preprocessing.md#naming-counting-and-the-report), version 3) - so editing
+or deleting the stored recipe afterwards changes nothing here. Balancing changes how many
+variants a train image gets, never the release, its manifest or which fold an asset is in. The narrowing
 above runs first and the recipe runs over what is left, so a geometry the target drops can never
 make a step refuse; consent is asked before any transform. `check_export(..., recipe=)` refuses
 now what the export would refuse: `AugmentationRequiresSplit` for an augmenting recipe over a

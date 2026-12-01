@@ -60,6 +60,13 @@ the CLI cannot create or edit annotations. The list, with the reason and the rou
 - **A mirror does not swap left and right keypoints.** A keypoint spec declares names and a
   skeleton, never left/right pairs, so under a pose target `hflip` and `vflip` are refused over
   keypoints, and without one they mirror the coordinates only.
+- **Balancing copies whole images, and cannot create a class from nothing.** A variant copies
+  every label on its image, so a class sharing images with a rare class rises with it, and a class
+  with no label on the train fold stays at 0 whatever its target. The plan counts labels before any
+  loss a lossy step causes, not after, and no per-instance resampling or copy-paste exists. See
+  [balancing](preprocessing.md#balancing-classes).
+- **Presets are starting points, not tuned pipelines.** Their bounds are conservative defaults, no
+  preset holds a colour op or a crop, and none has been measured against a trained model.
 
 ## Fidelity of import and export
 

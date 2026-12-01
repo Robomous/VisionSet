@@ -126,3 +126,14 @@ and judged by its pixels' carried centres. Resize steps have no versions; no exp
 written with a resized mask, because one was refused, so the change turned refusals into
 transforms without changing a written output, and the goldens' resize-over-mask entries record
 it.
+
+[#1249](https://github.com/Robomous/VisionSet/issues/1249) added two things on top of the registry
+without a second one. A preset is an ordinary `RecipeSpec` built from registered steps, listed by
+a catalog every surface reads; a test resolves each one for every task and label kind it claims,
+and a saved recipe keeps no link to the preset it came from. Class balancing is
+`RecipeSpec.balance`, left out of the canonical form while it is absent, so every earlier recipe
+keeps its bytes and hash. It decides only *how many* variants each train image gets, as a pure
+function of the manifest the export hands its format, the folds and the spec; the plan of variant
+`k` is still a function of `(recipe, content hash, k)` alone, so the rule above holds unchanged.
+The transform, the export budget and the assessment read one function for those counts, and the
+export report, at version 3, records them per source so a replay bounds each plan by its own.

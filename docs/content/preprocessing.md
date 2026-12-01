@@ -78,7 +78,8 @@ each `op` at most once; `coarse_dropout` after `rotate`, `translate`, `zoom`, `s
 hides is judged once and a later cut could cut away the part left showing; an `augment` step needs `variants_per_asset` of at least 1; and
 `variants_per_asset` (0 to 8) needs at least one `augment` step. `target` records which export
 target's hints the recipe was written from and is informational - nothing resolves it, and a
-recipe applies to any export.
+recipe applies to any export. `balance` is optional and plans how many variants each training
+image gets instead - see [Balancing classes](#balancing-classes).
 
 A step's `version` must be one the registry holds for its `op`, and every key in `params` must be
 a parameter that version declares, of its declared type and inside its range; `amount` is the
@@ -586,7 +587,8 @@ fact about one run rather than a promise about the next.
 every plan the report records with `sample_plan`, from the report's own spec, and compares it
 with the recorded one. A plan depends on the spec, the source hash and `k` alone, so a plan that
 differs is a `mismatch` wherever the replay runs, and so is a `recipe_hash` the spec does not
-produce or a variant outside `1..variants_per_asset`. The plans must also name every variant row
+produce or a variant outside `1..variants_per_asset` - or, in a version-3 report of a balancing
+recipe, outside `1..n` for the `variants` its source records. The plans must also name every variant row
 of `mapping` exactly once: a plan missing, repeated, or naming a file the export did not write is
 a `mismatch`, listed in `missing_plans`, `duplicate_plans` or `unexpected_plans`. That includes an
 empty `plans` beside variant rows in a version-2 report, which contradicts itself rather than
@@ -606,6 +608,93 @@ or the directory the export wrote it into. Both answer the outcome and every lis
 CLI exits 1 on `mismatch` only. The [preview](#previewing-a-recipe) of variant `k` of a training
 image is that same variant, drawn from the same plan, so a recorded variant can be looked at
 again without exporting.
+
+## Presets
+
+A preset is a ready-made recipe for a common trainer task, to start a draft from. It is an
+ordinary `RecipeSpec` built from the [registry](#the-augmentation-registry): choosing one copies
+its spec into a draft, which is edited and saved like any recipe, and nothing remembers which
+preset a saved recipe came from. A test holds that every preset is a valid spec and that the
+[resolver](#which-step-serves-which-label) supports every step over every label kind the preset
+claims, under every task it claims.
+
+| Preset | Tasks | Kinds | Steps | Variants |
+| --- | --- | --- | --- | --- |
+| `classification` | classify | classification | `hflip`, `rotate` (10°), `zoom` (0.1), `brightness_contrast`, `gamma` | 2 |
+| `detection` | detect | bbox | `hflip`, `translate` (0.1), `zoom` (0.2), `brightness_contrast`, `gamma`, `coarse_dropout` (3 holes, 0.1) | 3 |
+| `segmentation` | segment, semantic | polygon, mask | `hflip`, `translate` (0.1), `zoom` (0.15), `brightness_contrast`, `gamma` | 2 |
+| `oriented-detection` | obb | obb | `hflip`, `vflip`, `rot90`, `translate` (0.1), `brightness_contrast`, `gamma` | 3 |
+| `pose` | pose | keypoints | `translate` (0.1), `zoom` (0.15), `brightness_contrast`, `gamma`, `coarse_dropout` (2 holes, 0.1) | 2 |
+| `lanes` | - | lane | `translate` (0.03), `zoom` (0.05), `brightness_contrast`, `gamma`, `shadow` | 2 |
+| `camera` | every image task | every 2D kind | `motion_blur`, `noise`, `jpeg` | 2 |
+
+What the catalog leaves out is deliberate. No preset holds a `recolors` op, because a class
+defined by its colour - a traffic light's state - would not survive one. No preset crops: a crop
+sets the variant's size and serves no classifier. `coarse_dropout` comes last, after every op
+that can cut, and never in a segmentation preset, whose polygons and masks it refuses. `pose`
+neither mirrors nor turns, because no keypoint schema says which point becomes which. `lanes`
+mirrors nothing, because a lane is named for its side, and keeps its move and zoom small, because
+a lane a map cuts is dropped whole. `detection` and `classification` mirror: a class named for a
+side - `left_turn` - needs `hflip` removed. A preset that cuts still needs `allow_lossy` at export
+for what it cuts, like any recipe. No preset balances.
+
+`GET /recipe-presets`, `visionset recipe presets` (`--json` for the document) and the MCP tool
+`list_recipe_presets` list the catalog; `visionset recipe create NAME -p P --preset detection`
+stores a copy, which `--resize`, `--variants` and `--balance` adjust. The recipe editor offers
+the same list.
+
+## Balancing classes
+
+Without a `balance`, every training image gets `variants_per_asset` variants. With one, the
+export plans a count per training image instead, so a class the train fold holds few labels of
+gains more copies than one it holds many of. Balancing runs only when a recipe asks for it, and
+only over the train fold: validation and test images, the release and its source images are
+never touched, and every variant is drawn from the same [plan](#determinism-and-its-scope) it
+would be drawn from without a balance.
+
+```json
+{
+  "target": null,
+  "steps": [ { "kind": "augment", "op": "hflip" } ],
+  "variants_per_asset": 4,
+  "balance": { "policy": "class_target", "targets": { "pedestrian": 400, "cyclist": 200 }, "max_variants": 5000 }
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `policy` | `uniform` raises every class toward the train fold's largest class, counted in labels. `class_target` raises the classes `targets` names toward the label counts it names, and aims at no other class. |
+| `targets` | `class_target` only: a class name and its target label count, at least 1. A `uniform` balance names none. |
+| `max_variants` | Optional: the most variants the whole export draws. |
+
+`variants_per_asset` becomes the most variants any one image gets, and must be at least 1. The
+plan is a pure function of the manifest the export hands its format, the release's folds and the
+spec, so the same release, format, target and recipe always plan the same counts:
+
+1. Each class's labels are counted on the train fold's base images, after the export is narrowed
+   to its target.
+2. Each training image is driven by one class: of the classes it holds that have a target, the
+   one furthest below its target, as a share of it, ties broken by name. An image holding no
+   such class gets no variant.
+3. In rounds, every image whose driving class is still short of its target gets one more variant,
+   in manifest order, until no image qualifies, `variants_per_asset` rounds have run, or
+   `max_variants` is reached. Each variant counts every label the image holds toward its class.
+
+A variant copies every label on its image, so a class sharing images with a rare class rises
+with it: balancing **cannot** raise one class alone where labels co-occur, and the plan says so
+rather than hiding it. A class with no label on the train fold cannot gain any - there is
+nothing to copy - and stays at 0 whatever its target. The last image granted can overshoot a
+target by its own labels, and a cap can leave a class short.
+
+The plan is reported, never assumed. A [recipe assessment](#previewing-a-recipe) carries
+`balance` - the policy, `variants`, `images` (training images given at least one variant) and
+per class `before`, `after` and `target` - whether or not the export would refuse, and the
+export report records the same under `preprocessing.balance`. `after` counts the copies the
+planned variants carry, before any loss a lossy step causes, which the counts beside it report.
+The [export budget](#the-export-budget), the assessment's file counts and the files written all
+sum the same per-image counts. A [preview](#previewing-a-recipe) shows any variant
+`1..variants_per_asset` of an image, drawn under the balanced recipe's own hash, whether or not
+the plan gives that image so many.
 
 ## The train fold, and nothing else
 
@@ -674,7 +763,7 @@ hid in part, over every variant written:
         "skipped": [ { "reason": "base_image", "images": 1 } ] }
     ]
   },
-  "report_version": 2
+  "report_version": 3
 }
 ```
 
@@ -694,8 +783,14 @@ afterwards:
 | `drivers` | The driver that applied each step kind: its class qualified by module, and its `version` when the driver declares one. The built-in drivers declare the distribution's version. |
 | `steps` | Per recipe step, in order: `index`, `kind`, `name`, `version` (augmentations only), how many written images it was `applied` to, and how many it `skipped`, by `reason`. Today the one reason is `base_image`: an augmentation runs over variants `1..n` only. |
 
-`read_export_report` in the kernel reads a report of either version into one typed value, with
-the version-2 fields empty for a version-1 report. A report naming a `report_version` newer than
+Version 3 adds what a [balancing](#balancing-classes) recipe planned, and nothing for one that
+does not balance: `preprocessing.balance` holds the policy, the variants drawn, the training
+images given at least one and every class's `before`, `after` and `target`, and each `sources`
+entry gains `variants`, the count its bytes were given - the most any asset holding them got.
+Both are left out of the file when the recipe does not balance.
+
+`read_export_report` in the kernel reads a report of any of the three versions into one typed
+value, with the later fields empty for an earlier report. A report naming a `report_version` newer than
 the build reads is refused with `EXPORT_REPORT_VERSION_UNSUPPORTED`, carrying `report_version` and
 `supported_version` in its detail; a document that is not a report is refused with
 `EXPORT_REPORT_UNREADABLE`, whose message names how many problems were found and where the first
@@ -820,7 +915,8 @@ server.
 A recipe is where an export multiplies: each train image is written again for every variant, up to
 eight. An export that runs a recipe is therefore held to a budget, and an export without one is
 not. The defaults are 100,000 files and 64 GiB. The file count is the number of distinct files the
-export hands its format: one per asset, plus `variants_per_asset` more for each train-fold asset,
+export hands its format: one per asset, plus one more per variant each train-fold asset gets -
+`variants_per_asset`, or the count a [balance](#balancing-classes) plans for it -
 with assets that share a content hash counted once. A format that leaves an image out writes fewer,
 so it is an upper bound, and the refusal says "up to". The size is an estimate over the same files:
 each is counted at the size of the source blob it is made from, a variant at its source's, read
@@ -833,7 +929,8 @@ export refuses on the missing blob when it runs.
 
 Over either limit the export is refused with `ExportBudgetExceeded` (`EXPORT_BUDGET_EXCEEDED`, 409)
 before anything is written. The message gives the file count, the estimate and both limits, and
-names the remedy: fewer `variants_per_asset`, or a larger budget. The check sits in the transform
+names the remedy: fewer `variants_per_asset`, or a larger budget, and for a balancing recipe its
+`max_variants` too. The check sits in the transform
 every entry point shares, so the SDK, REST, the CLI and MCP agree, and a recipe assessment reports
 it as its `refusal` with the same code and sentence.
 
@@ -865,7 +962,7 @@ and not pixels. `done` counts distinct files read and `total` is the upper bound
 | `PreprocessingRecipeNotFound` | The project has no recipe under that name. 404. |
 | `PreprocessingRecipeNameTaken` | Another recipe of the project carries that name, or a rename lands on one. Checked before writing and refused by a unique index, the `ReleaseTagTaken` shape. 409. |
 | `InvalidName` | The name is not a slug: lowercase letters, digits, dots, hyphens and underscores, starting with a letter or digit, at most 64 characters. 422. |
-| `VALIDATION_ERROR` | The spec breaks the grammar: two resize steps, a resize after an augmentation, an augmentation repeated, augmentation steps with `variants_per_asset` 0, variants with no augmentation step, an unknown `op`, a `version` the registry does not hold for it, or a `params` key the version does not declare or a value of the wrong type or out of its range. The rule that was broken is the message, in the words above. Refused by the spec model itself, so every surface says the same thing. 422. |
+| `VALIDATION_ERROR` | The spec breaks the grammar: two resize steps, a resize after an augmentation, an augmentation repeated, augmentation steps with `variants_per_asset` 0, variants with no augmentation step, an unknown `op`, a `version` the registry does not hold for it, or a `params` key the version does not declare or a value of the wrong type or out of its range; a `balance` with `variants_per_asset` 0, a `uniform` balance naming targets, a `class_target` balance naming none, an empty class name, or a target or `max_variants` below 1. The rule that was broken is the message, in the words above. Refused by the spec model itself, so every surface says the same thing. 422. |
 | `AugmentationRequiresSplit` | The recipe augments and the release was published without a split recipe. Raised at pre-flight and at export. 409. |
 | `AugmentationIncompatible` | The [compatibility resolver](#which-step-serves-which-label) refuses a step for a label the export carries, for a reason none of the refusals around it names. Today that is one cause: the export's target trains the label for a task the op does not serve - a spatial op over keypoints a target trains for pose, or any op under a target that trains depth. Carries every refused entry as `offenders`. Raised at pre-flight and at export. 409. |
 | `PreprocessingStepUnsupportedGeometry` | A step met a geometry outside the set it declares it can transform - every step declares `supported_geometries` the way an exporter does, and today the exclusions are those the table above marks refused: a `stretch` resize over a rotated box, every resize over a mask, a `fill` or `center_crop` resize over a rotated box, a polyline or keypoints, `rot90` or `rotate` over a polyline, and every step but `brightness_contrast` over a 3D label. Carries `step`, `geometry` and the first `asset_id`. 409. |
@@ -878,9 +975,9 @@ and not pixels. `done` counts distinct files read and `total` is the upper bound
 
 | | |
 | --- | --- |
-| UI | In a release's **Export** section, choose a saved recipe or create one from the **Recipe** list. The dialog shows the name, model, resize, and augmentation controls on one page. When a training image is available, the preview shows how the recipe transforms it and estimates the output counts for each fold: choose one of the first training images and a variant to see exactly what the export draws for it, with the sampled values and any labels cut, or switch to full strength for an illustration no export writes. Select **Create recipe** or **Save changes** to keep the draft. Use **Edit** or **Delete** beside the selected recipe to manage it. See [exporting in the browser](ui.md#the-dataset-its-releases-and-getting-the-data-out). |
-| REST | `POST`/`GET /projects/{id}/preprocessing-recipes`, `GET`/`PUT`/`DELETE /projects/{id}/preprocessing-recipes/{name}`, `POST /projects/{id}/preprocessing-preview`; `recipe=` on `POST /releases/{id}/export` and `GET /releases/{id}/export-compatibility`; `POST /releases/{id}/recipe-assessment` judges a draft spec. The job carries the recipe as a snapshot. |
-| CLI | `visionset recipe create NAME -p P --spec FILE` or `--resize letterbox:640x640 --augment hflip,brightness_contrast --variants 2 --target yolo11`; `recipe list`, `show`, `update`, `delete`; `recipe assess`; `export --recipe NAME`; `recipe replay PATH` replays an export's report. See [cli.md](cli.md#visionset-release-and-visionset-export). |
-| MCP | `create_preprocessing_recipe`, `list_preprocessing_recipes`, `get_preprocessing_recipe`, `update_preprocessing_recipe`, `delete_preprocessing_recipe` (only with `--allow-destructive`); `assess_recipe` for a draft; `recipe` on `export_release` and `check_export`; `replay_export_report` replays an export's report. See [mcp.md](mcp.md#datasets-releases-and-export). |
+| UI | In a release's **Export** section, choose a saved recipe or create one from the **Recipe** list, starting from a preset if you like; turn on class balancing in the editor to see each class's labels before and after. The dialog shows the name, model, resize, and augmentation controls on one page. When a training image is available, the preview shows how the recipe transforms it and estimates the output counts for each fold: choose one of the first training images and a variant to see exactly what the export draws for it, with the sampled values and any labels cut, or switch to full strength for an illustration no export writes. Select **Create recipe** or **Save changes** to keep the draft. Use **Edit** or **Delete** beside the selected recipe to manage it. See [exporting in the browser](ui.md#the-dataset-its-releases-and-getting-the-data-out). |
+| REST | `GET /recipe-presets`; `POST`/`GET /projects/{id}/preprocessing-recipes`, `GET`/`PUT`/`DELETE /projects/{id}/preprocessing-recipes/{name}`, `POST /projects/{id}/preprocessing-preview`; `recipe=` on `POST /releases/{id}/export` and `GET /releases/{id}/export-compatibility`; `POST /releases/{id}/recipe-assessment` judges a draft spec. The job carries the recipe as a snapshot. |
+| CLI | `visionset recipe create NAME -p P --spec FILE` or `--resize letterbox:640x640 --augment hflip,brightness_contrast --variants 2 --target yolo11`; `--preset detection`, `--balance uniform` or `--balance class_target:car=500`, `--max-variants N`; `recipe presets`, `recipe list`, `show`, `update`, `delete`; `recipe assess`; `export --recipe NAME`; `recipe replay PATH` replays an export's report. See [cli.md](cli.md#visionset-release-and-visionset-export). |
+| MCP | `list_recipe_presets`, `create_preprocessing_recipe`, `list_preprocessing_recipes`, `get_preprocessing_recipe`, `update_preprocessing_recipe`, `delete_preprocessing_recipe` (only with `--allow-destructive`); `assess_recipe` for a draft; `recipe` on `export_release` and `check_export`; `replay_export_report` replays an export's report. See [mcp.md](mcp.md#datasets-releases-and-export). |
 
 The export half is described with the rest of exporting in [releases.md](releases.md#exporting).

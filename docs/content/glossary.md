@@ -30,6 +30,8 @@ These terms describe how media becomes a curated dataset and a published release
 | **Format** | A file layout for reading a labeled dataset or writing a release, such as `coco` or `ultralytics`. See [releases.md](releases.md). |
 | **Target** | A trainer a release is exported for, such as `yolo11`. Each target resolves to exactly one format and may narrow what it carries. Use `--target` for a trainer and `--format` for a layout. See [releases.md](releases.md). |
 | **Lossy export** | An export that cannot carry everything in the release. It is refused until you pass `--allow-lossy`; `--check` reports what would be lost without writing. See [releases.md](releases.md). |
-| **Recipe** | A saved preprocessing spec applied at export: resize steps, augmentation, variants per image. Never changes the release. See [preprocessing.md](preprocessing.md). |
+| **Recipe** | A saved preprocessing spec applied at export: resize steps, augmentation, variants per image, and an optional class balance. Never changes the release. See [preprocessing.md](preprocessing.md). |
+| **Recipe preset** | A ready-made recipe spec for a common task, copied into a draft and saved as an ordinary recipe. See [presets](preprocessing.md#presets). |
+| **Class balance** | A recipe field that plans how many augmented variants each training image gets, toward per-class label counts, from the frozen manifest alone. See [balancing](preprocessing.md#balancing-classes). |
 | **Token** | A named API credential for HTTP clients, shown once when created. The browser app normally signs in with a session cookie. The workspace-backed MCP server uses local access. See [auth.md](auth.md). |
 | **Surface** | One way to drive VisionSet: the REST API, the CLI, MCP (for agents) or the browser app. All four are clients of the same SDK. See [surfaces.md](surfaces.md). |

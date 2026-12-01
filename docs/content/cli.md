@@ -76,8 +76,10 @@ visionset release verify TAG --project P
 visionset export --project P --release TAG --target T|--format F --out DIR [--allow-lossy] [--allow-non-empty] [--recipe NAME]
 visionset export --project P --release TAG --target T|--format F --check   # writes nothing; exit 1 = it loses something
 visionset recipe create NAME --project P --spec FILE | --resize letterbox:640x640 --augment hflip --variants 2 --target T
+visionset recipe create NAME --project P --preset detection [--variants 4] [--balance uniform|class_target:CLASS=N,...] [--max-variants N]
 visionset recipe list|show NAME|update NAME|delete NAME --project P
 visionset recipe operations                              # no --workspace: the registered augmentations
+visionset recipe presets                                 # no --workspace: the ready-made recipes
 visionset format list                                    # no --workspace: it opens nothing
 visionset format matrix                                  # every format, each direction, and what backs it
 visionset target list                                    # the models a release can be exported for
@@ -657,6 +659,15 @@ that breaks the recipe grammar - the rule is named. `recipe update` replaces the
 takes `--rename`; `recipe delete` asks nothing, because every export that used the recipe kept
 its own copy.
 
+`--preset NAME` starts the flag form from a [ready-made recipe](preprocessing.md#presets) that
+`recipe presets` lists (`--json` for the document `GET /recipe-presets` and `list_recipe_presets`
+publish): its steps stand, `--resize` goes in front of them and `--variants` replaces its count;
+`--augment` beside it is a usage error. `--balance uniform` or
+`--balance class_target:car=500,person=300` [balances classes](preprocessing.md#balancing-classes),
+with `--variants` the most one image gets and `--max-variants N` the most the export draws;
+`--max-variants` without `--balance`, an unknown policy or a target that is not `CLASS=N` is a
+usage error at exit 2. `create`, `update` and `assess` all take the three.
+
 `recipe operations` lists every augmentation a step can name, once per registered version, with
 its parameters, semantics, loss and tasks; `--json` prints the document that
 `GET /augmentation-operations` and the `list_augmentation_operations` tool publish. A step's `version`
@@ -669,7 +680,9 @@ form, except that `--target` here addresses the export rather than recording the
 It prints every step's verdict per class and geometry, then the images the export would write -
 source images, augmented variants, each fold's images, and the labels a cropping resize cuts away
 or down, counted as the export counts the images the format reads - or the refusal the export
-would answer with given `--allow-lossy`, and exits 1 then, on `export --check`'s
+would answer with given `--allow-lossy`, and exits 1 then. A balancing recipe also prints each
+class's train labels before and after, its target, and the classes with no train label to copy,
+refused or not, on `export --check`'s
 precedent. Nothing is saved or written. `--json` prints `visionset.wire.recipe_assessment`, the
 document the REST route and the `assess_recipe` tool publish.
 
