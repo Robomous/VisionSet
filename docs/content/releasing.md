@@ -164,7 +164,7 @@ their results, the known limitations, and the pull request or decision record. T
 
 | Gate | Tracking issue | Evidence | Status |
 | --- | --- | --- | --- |
-| Scope and support matrix frozen | [#1311](https://github.com/Robomous/VisionSet/issues/1311) | | Not yet recorded |
+| Scope and support matrix frozen | [#1311](https://github.com/Robomous/VisionSet/issues/1311) | [Support matrix](support-matrix.md) version 2, ratified 2026-12-01 at `30140db9`; [#1418](https://github.com/Robomous/VisionSet/pull/1418) | Recorded |
 | Support matrix matches the candidate | [#1311](https://github.com/Robomous/VisionSet/issues/1311) | | Not yet recorded |
 | Security, privacy and dependency audit | [#1320](https://github.com/Robomous/VisionSet/issues/1320) | | Not yet recorded |
 | Installed-artifact SDK, REST, CLI and MCP conformance | [#1318](https://github.com/Robomous/VisionSet/issues/1318) | | Not yet recorded |
