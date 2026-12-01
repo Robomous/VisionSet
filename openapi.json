@@ -4209,6 +4209,13 @@
             "title": "Format Is Lossy",
             "type": "boolean"
           },
+          "format_notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Format Notes",
+            "type": "array"
+          },
           "refusal": {
             "anyOf": [
               {

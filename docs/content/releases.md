@@ -698,6 +698,10 @@ consent_required: true` and names `attributes` in `uncarried`. A caller asking "
 format. The field is additive on the wire, and a report file written before it existed reads with the field
 derived by that same rule; a client that ignores it behaves as before.
 
+`format_notes` lists what every export of the format writes in place of something no release
+holds, in the exporter's own words; it asks for no consent. `kitti` names its placeholder
+calibration there, so `export --check` and `check_export` say it before the files are written.
+
 The refusal carries the report, so a caller can say what it is consenting to without asking
 twice: `LossyExportNotConsented.compatibility` in Python, and `detail.compatibility` on the API's
 409, in the MCP error envelope and in the CLI's `--json` refusal.

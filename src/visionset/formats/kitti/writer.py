@@ -93,6 +93,12 @@ class KittiExporter:
 
     supported_modalities = frozenset({"point_cloud"})
 
+    export_notes = (
+        "kitti writes placeholder calibration: P0-P3 are [I | 0], so a camera "
+        "field-of-view crop of the points (OpenPCDet's FOV_POINTS_ONLY) keeps only "
+        "those forward, right of and below the lidar and must be turned off.",
+    )
+
     targets = self_target(format_name, supported_geometries)
 
     def export(

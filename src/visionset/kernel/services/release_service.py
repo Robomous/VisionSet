@@ -3191,6 +3191,7 @@ def _compatibility(
         dropped_modalities=dropped_modalities,
         untagged_assets=untagged_assets,
         uncarried=uncarried,
+        format_notes=tuple(getattr(exporter, "export_notes", ())),
     )
 
 

@@ -1261,6 +1261,7 @@ def export_compatibility(value: ExportCompatibility) -> shapes.ExportCompatibili
         ],
         "untagged_assets": value.untagged_assets,
         "uncarried": [one.value for one in value.uncarried],
+        "format_notes": list(value.format_notes),
     }
 
 

@@ -18,6 +18,8 @@ from tests.formats.test_ultralytics import Fixture
 from tests.kernel.test_point_cloud_ingest import CLASSES as SCAN_CLASSES
 from tests.kernel.test_point_cloud_ingest import Scans, _car
 
+from visionset import wire
+from visionset.cli.export import _report
 from visionset.formats.kitti import KittiExporter, KittiImporter
 from visionset.formats.kitti.frames import CANONICAL, CameraBox, to_lidar_flu
 from visionset.formats.kitti.writer import calibration_text, camera_box, class_tokens, label_line
@@ -53,6 +55,7 @@ from visionset.kernel.services import (
     ReleaseService,
     WorkspaceService,
 )
+from visionset.server.models import ExportCompatibilityOut
 
 METRES = 1e-6
 RADIANS = 1e-6
@@ -371,6 +374,21 @@ def test_the_report_calls_cuboids_supported_for_kitti_and_dropped_elsewhere(
         report = released.releases.check_export(released.release_id, other)
         assert report.excluded_annotations == 2, name
         assert not report.compatible, name
+
+
+def test_the_report_names_the_placeholder_calibration_on_every_surface(
+    released: Released, capsys: pytest.CaptureFixture[str]
+) -> None:
+    kitti = released.releases.check_export(released.release_id, KittiExporter())
+    (placeholder,) = kitti.format_notes
+    assert "placeholder calibration" in placeholder and "FOV_POINTS_ONLY" in placeholder
+    assert wire.export_compatibility(kitti)["format_notes"] == [placeholder]
+    assert ExportCompatibilityOut.of(kitti).format_notes == [placeholder]
+    _report(kitti, json_out=False)
+    assert placeholder in capsys.readouterr().err
+    for name, other in exporters().items():
+        if name != "kitti":
+            assert released.releases.check_export(released.release_id, other).format_notes == ()
 
 
 def test_kitti_is_lossy_so_an_export_still_asks_for_consent(

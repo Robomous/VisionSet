@@ -177,7 +177,9 @@ back with that refusal and is written to the export directory as
 `visionset-export-report.json`, so checking first is a convenience. When the export
 would write none of the release's labels, or `recipe` has a step the target's task cannot
 serve, `refusal` carries the sentence `export_release` refuses with whatever `allow_lossy`
-says, and `consent_required` is false.
+says, and `consent_required` is false. `format_notes` says what every export of the
+format writes in place of something no release holds, such as `kitti`'s placeholder
+calibration; it asks for no consent.
 
 A class with zero annotations never makes a release incompatible, whatever its
 status; those rows are still listed with their zeros.

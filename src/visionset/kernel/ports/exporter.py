@@ -147,6 +147,10 @@ class Exporter(Protocol):
     # then asked only when the written labels hold one of them; a lossy format
     # declaring none asks every time, since its loss cannot be checked.
 
+    # Optional, read with ``getattr``: ``export_notes: tuple[str, ...]`` are
+    # sentences the compatibility report carries as ``format_notes``, for what
+    # every export of the format writes in place of something no release holds.
+
     # Optional, read with ``getattr``: ``tracked_only: bool`` says the format
     # writes a label only as an observation of a released track, as a MOT
     # sequence does. The compatibility report counts every other label dropped.

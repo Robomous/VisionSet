@@ -1618,6 +1618,9 @@ class ExportCompatibility(BaseModel):
     untagged_assets: int = Field(default=0, ge=0)
     #: What the written labels hold that the format's ``loses`` says it does not write.
     uncarried: tuple[ExportFacet, ...] = ()
+    #: What the format writes in place of something no release holds, such as a
+    #: placeholder calibration, in the exporter's own words. It asks for nothing.
+    format_notes: tuple[str, ...] = ()
 
     @model_validator(mode="before")
     @classmethod

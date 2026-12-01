@@ -328,6 +328,9 @@ def _report(report: ExportCompatibility, *, json_out: bool) -> None:
         ],
     )
 
+    if report.refusal is None:
+        for one in report.format_notes:
+            note(one)
     # On stderr with the rest of the prose, so the table alone is what a pipe
     # gets. Both numbers, always, and never added together: "gone" and "coarser"
     # are different things to consent to, and one total covering both is a

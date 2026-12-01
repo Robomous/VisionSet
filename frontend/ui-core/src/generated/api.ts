@@ -6065,6 +6065,8 @@ export interface components {
             format: string;
             /** Format Is Lossy */
             format_is_lossy: boolean;
+            /** Format Notes */
+            format_notes?: string[];
             /** Refusal */
             refusal?: string | null;
             /**

@@ -806,6 +806,7 @@ class ExportCompatibility(TypedDict):
     dropped_modalities: list[ModalityCompatibility]
     untagged_assets: int
     uncarried: list[str]
+    format_notes: list[str]
 
 
 @closed

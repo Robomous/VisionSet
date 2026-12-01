@@ -3526,6 +3526,9 @@ class ExportCompatibilityOut(BaseModel):
     # What the written labels hold that the lossy format does not write: an open
     # vocabulary (attributes, confidence, provenance, tracks, ...).
     uncarried: list[str] = Field(default_factory=list)
+    # What every export of the format writes in place of something no release
+    # holds, such as kitti's placeholder calibration. Asks for no consent.
+    format_notes: list[str] = Field(default_factory=list)
 
     @classmethod
     def of(cls, compatibility: ExportCompatibility) -> Self:
@@ -3547,6 +3550,7 @@ class ExportCompatibilityOut(BaseModel):
             ],
             untagged_assets=compatibility.untagged_assets,
             uncarried=[one.value for one in compatibility.uncarried],
+            format_notes=list(compatibility.format_notes),
         )
 
 
