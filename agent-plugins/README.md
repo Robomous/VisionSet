@@ -47,7 +47,7 @@ PyPI upload cannot bootstrap: the launcher cannot yet fetch that `visionset`.
 | --- | --- | --- |
 | Claude Code | `.claude-plugin/marketplace.json` | `claude plugin marketplace add Robomous/VisionSet`, then `claude plugin install visionset@visionset` |
 | Codex CLI | `.agents/plugins/marketplace.json` | `codex plugin marketplace add Robomous/VisionSet`, then `codex plugin add visionset@visionset` |
-| Gemini CLI | the release archive | `gemini extensions install https://github.com/Robomous/VisionSet --ref v<npm version>`, from the first release after 0.0.1b5 (see "Gemini CLI") |
+| Gemini CLI | the release archive | `gemini extensions install https://github.com/Robomous/VisionSet --ref v<npm version>`, from 0.0.1b6 (see "Gemini CLI") |
 | Copilot CLI | `.claude-plugin/marketplace.json`, unchanged | `copilot plugin marketplace add Robomous/VisionSet`, then `copilot plugin install visionset@visionset` (see "Copilot CLI") |
 
 A workspace is needed in both (`visionset init`). Claude Code finds the nearest one at or above
@@ -96,7 +96,7 @@ while a model choosing the tool, and any provider-authenticated path, were not v
 Gemini needs `gemini-extension.json` at the extension root, and the root of this repository is
 not that, so it installs from a release asset instead: `visionset-gemini-extension-<version>.tar.gz`
 holds the manifest, `runtime/` and `skills/`, attached to the GitHub Release by the same tag-bound
-release as the wheel. No release carries it yet: the first one after 0.0.1b5 will. Gemini picks an asset by a `<platform>.` prefix when a release has several,
+release as the wheel. 0.0.1b6 is the first release to carry it. Gemini picks an asset by a `<platform>.` prefix when a release has several,
 so the archive is attached as `linux.visionset-gemini-extension-<version>.tar.gz` and
 `darwin.visionset-gemini-extension-<version>.tar.gz`, identical bytes. There is none for Windows.
 The server starts in your working directory, so the nearest workspace is found as in Claude Code;
