@@ -13,6 +13,10 @@ nothing was being distributed. This is the first version that is.
 
 ### Added
 
+- **The docs say what is recorded about each browser model's licence and integrity.** `inference.md` gains a table: only
+  EfficientSAM-Ti has an admission with a recorded licence and pinned SHA-256 for both graphs; MobileSAM,
+  EfficientViT-SAM-L0, SlimSAM-77-uniform and SAM2.1-Hiera-Tiny have none, and the page says so rather than inferring one.
+  The "Tested and not tested" table gains the MobileSAM and EfficientViT-SAM-L0 row (#1317).
 - **The docs name every browser model and say which are supported.** `inference.md` lists the five registry models:
   EfficientSAM-Ti, MobileSAM and EfficientViT-SAM-L0 have a definition in `browser-inference` and are supported;
   SlimSAM-77-uniform and SAM2.1-Hiera-Tiny are registry entries only and are experimental. The browser-inference

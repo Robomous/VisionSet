@@ -995,6 +995,24 @@ browser runtime does one task, point suggest.
 
 Adding a registry model means adding its row here, with the status the table above defines.
 
+### Licence and integrity of the browser models
+
+What the repository records about each browser model's licence and about how its bytes are checked.
+A blank is a blank: nothing below is inferred from the model's name or its publisher.
+
+| Registry id | Licence recorded in the repository | Integrity pinned in the repository |
+| --- | --- | --- |
+| `efficient-sam-ti` | Code: Apache-2.0 (`admissionCatalog.ts`). Weights: no separate licence exists upstream, so none is recorded | Yes: size and SHA-256 of the encoder and the decoder, checked after download and against the registry's manifest |
+| `mobile-sam` | None | No: a registry entry and a definition, but no admission, so the app has no checksums to verify against |
+| `efficientvit-sam-l0` | None | No: a registry entry and a definition, but no admission |
+| `slimsam-77-uniform`, `sam2.1-hiera-tiny` | None | No: registry entry only |
+
+Only a model with an admission in `frontend/app/src/data/browserInference/admissionCatalog.ts` is
+offered for download in the app, and today that is EfficientSAM-Ti alone. The package itself ships no
+weights (`frontend/browser-inference/THIRD-PARTY-NOTICES.md`), so a model's licence is a question for
+the artifact that carries it. Recording a licence and checksums for another model is part of
+admitting it, not of defining it.
+
 ## Tested and not tested
 
 What CI exercises, by what a reader might assume it proves. "Stand-in" means a fake processor, model
@@ -1010,6 +1028,7 @@ the test. **No CI job downloads or runs real model weights**, and the `inference
 | SlimSAM, SAM 2.1, SAM 3, Grounding DINO | either | cuda, mps | CPU fallback, device vocabulary and fp16 gating against a stub torch (`test_device.py`) | That any model runs on the device; fp16 numerics; out-of-memory text from a real device |
 | Remote HTTP | point suggest, text detect | remote | Contract, host policy, credential handling and error text against a loopback server (`test_http_provider.py`, `test_inference_credentials_never_logged.py`) | Any real hosted endpoint |
 | Browser EfficientSAM-Ti | point suggest | browser | Worker protocol against a fake channel; the built worker running a generated single-node graph in Chromium (`browser-inference-e2e`) | The real EfficientSAM-Ti graphs: their specs skip when `model-artifacts/` is absent, and CI does not build it; the editor scenarios in `browserSuggestion.spec.ts` skip likewise |
+| Browser MobileSAM, EfficientViT-SAM-L0 | point suggest | browser | Each model's definition and arithmetic against its own unit tests (`mobileSam.test.ts`, `efficientVitSam.test.ts`) | The real graphs: no admission, so the app cannot download them, and no CI job builds or runs them |
 | Grounding DINO (text detect) | batch pre-label | cpu | The pre-label engine and job handler against a fake provider pool, including cancel, failure and restart (`test_prelabel.py`, `test_prelabel_interruptions.py`) | A pre-label run through a real model; GPU runs; long batches |
 | SlimSAM, SAM 2.1, SAM 3 | batch pre-label | any | Refused with `UnsupportedPrompt`: they answer points, not words (`test_prelabel.py`) | - |
 | Any family | batch pre-label | browser | Not offered: pre-label is server-side only | - |
