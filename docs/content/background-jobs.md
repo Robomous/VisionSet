@@ -305,8 +305,17 @@ Two more variables bound a recipe export: `VISIONSET_EXPORT_MAX_FILES` (default 
 [the export budget](preprocessing.md#the-export-budget). They are read by the route's pre-flight and by
 the worker that runs `export.release`, so an export over the budget is refused with a 409 before a job
 is queued, and a job that meets it anyway fails with `EXPORT_BUDGET_EXCEEDED` having written nothing.
-The export's cancellation point is unchanged: once, before it starts, because the exporter has no
-progress channel. They are not part of `GET /settings`.
+They are not part of `GET /settings`.
+
+An export job checks for cancellation before it starts and again before every image its format
+reads, and reports how many it has read of how many the format was handed. The `Exporter` port has
+no progress channel; the kernel's content reader, which every format reads images through, is the
+checkpoint, so a plugin changes nothing. The count is of distinct images, and the total an upper bound because a format may leave one
+out; the closing report counts every file written. A cancel is also honoured after the last image
+and after zipping, before anything is swapped in. A cancelled export returns without a result and
+leaves no directory or archive: it was only ever writing under `.tmp-`. Progress writes are throttled
+like any job's, and cancellation is noticed at the next image, so a single very large image
+finishes first.
 
 With `VISIONSET_MLFLOW_ENABLED=true`, each execution attempt also opens a run on an
 MLflow tracking server. The dispatcher hands a worker the tracking settings and an

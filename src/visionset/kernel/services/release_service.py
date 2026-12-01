@@ -747,8 +747,16 @@ class ReleaseService:
         recipe: RecipeSpec | None = None,
         recipe_name: str | None = None,
         drivers: Mapping[str, PreprocessingDriver] | None = None,
+        checkpoint: ExportCheckpoint | None = None,
     ) -> ExportResult:
         """Write this release into ``dest`` in the exporter's format.
+
+        ``checkpoint`` is called with ``(distinct files read so far, files
+        handed to the format)`` before each read, a repeated read of one file
+        included. That is the one place the kernel sees a plugin make progress
+        without a channel in the ``Exporter`` port. It may raise to stop the
+        export: what was written is then discarded exactly as a failed export's
+        is. The total is the files handed over, an upper bound for a format that leaves one out.
 
         ``target`` addresses the export to one trainer. The plugin is handed the
         manifest with every annotation the target has no task for removed, so
@@ -870,6 +878,11 @@ class ReleaseService:
         else:
             handed = plugin_manifest(addressed, view)
             reader.transform(recipe, drivers or {})
+        read = (
+            reader.read
+            if checkpoint is None
+            else _checkpointed(reader.read, checkpoint, len(handed.assets))
+        )
         self._require_destination(
             dest, allow_non_empty=allow_non_empty, owned_by_workspace=owned_by_workspace
         )
@@ -888,7 +901,7 @@ class ReleaseService:
             ) from exc
         try:
             with _workspace_write_faults(owned_by_workspace):
-                _hand_over(exporter, release, handed, dest, reader.read, assignment)
+                _hand_over(exporter, release, handed, dest, read, assignment)
             # The report is **excluded from the count**, on both sides: it is not
             # written until after the walk, and a report left by an earlier run into
             # the same directory is skipped. Both halves are needed for the same
@@ -2032,6 +2045,24 @@ def _discard_new_output(dest: Path, existing: frozenset[Path], created: bool) ->
                 path.unlink(missing_ok=True)
         except OSError:
             _logger.warning("could not remove %s after a failed export", path, exc_info=True)
+
+
+ExportCheckpoint = Callable[[int, int], None]
+
+
+class ExportInterrupted(Exception):
+    """Raised by an export's checkpoint to stop it; the output is discarded."""
+
+
+def _checkpointed(read: ContentReader, checkpoint: ExportCheckpoint, total: int) -> ContentReader:
+    seen: set[str] = set()
+
+    def counted(key: str) -> BinaryIO:
+        checkpoint(len(seen), total)
+        seen.add(key)
+        return read(key)
+
+    return counted
 
 
 def _hand_over(

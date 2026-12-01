@@ -644,9 +644,13 @@ is created. A plugin or write failure after that removes, best effort, what the 
 `dest`: the directory itself when the call created it, otherwise only paths that were not there
 before. A file that was there and that the plugin overwrote keeps its new content, files reached
 through a symlinked subdirectory are not removed, and parent directories created for `dest` stay.
-A path that cannot be removed is logged and does not replace the original failure. Cancelling an
-export job is still checked once, before it starts, because the exporter port has no progress
-channel.
+A path that cannot be removed is logged and does not replace the original failure. An export
+job is cancelled between images: the kernel calls an optional `checkpoint(done, total)` before each
+image the format reads, and the job's checkpoint raises to stop, which removes the output like any
+other failure. Memory while exporting does not grow with image size, because each image is
+transformed and written before the next is read; it does grow with the number of files, through the
+manifest the format is handed and the record kept of every file for the report, which is metadata
+and not pixels. `done` counts distinct files read and `total` is the upper bound the budget counts. A plugin that catches every exception would swallow the stop, so a format lets it pass.
 
 ## Refusals
 

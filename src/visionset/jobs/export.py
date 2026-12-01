@@ -68,6 +68,7 @@ from visionset.kernel.domain import (
 )
 from visionset.kernel.ports import ProgressReporter, resolve_target
 from visionset.kernel.services import EXPORTS_DIRNAME, ReleaseService
+from visionset.kernel.services.release_service import ExportInterrupted
 from visionset.preprocessing import registry as preprocessing_registry
 
 JOB_TYPE = EXPORT_JOB_TYPE
@@ -239,12 +240,14 @@ def run(
 ) -> dict[str, JsonValue]:
     """Export the release named in ``payload`` and return where the archive is.
 
-    ``reporter`` is consulted **once, before starting**, and not during. An
-    ``Exporter`` writes a directory and reports nothing while it does — the port
-    has no progress channel and giving it one would change every plugin's
-    signature for a number only one caller wants. So the honest cancellation
-    point is the one before any bytes are written, and the honest progress report
-    is the one this returns.
+    ``reporter`` is asked whether to stop before starting and again before every
+    file the format reads, and is told how many it has read. The ``Exporter`` port
+    has no progress channel, so the kernel's own content reader is the checkpoint:
+    a plugin is not asked to change. A cancelled export returns ``{}`` with
+    nothing left behind, because only the staging directory was ever written.
+    Progress counts distinct images read of the images handed over, which a
+    format may leave out; the closing report counts every file written. The
+    last chance to cancel is before the swap that publishes the directory.
 
     The path in ``result`` is **relative to the workspace root**, because an
     absolute one is a server-side path on the wire — the rule that keeps
@@ -286,6 +289,12 @@ def run(
     staging = destination.with_name(f"{TEMP_PREFIX}{format_name}-{token}")
     staged_archive = destination.with_name(f"{TEMP_PREFIX}{format_name}-{token}.zip")
     retired = destination.with_name(f"{TEMP_PREFIX}{format_name}-{token}.old")
+
+    def checkpoint(done: int, total: int) -> None:
+        if reporter.is_cancelled():
+            raise ExportInterrupted
+        reporter.report(processed=done, total=total)
+
     try:
         result = ReleaseService(workspace, export_budget()).export(
             release_id,
@@ -297,12 +306,19 @@ def run(
             recipe=spec,
             recipe_name=recipe_name,
             drivers=None if spec is None else preprocessing_registry.drivers(),
+            checkpoint=checkpoint,
         )
+        if reporter.is_cancelled():
+            raise ExportInterrupted
         with storage_faults("archiving the export", "exports directory"):
             # ``make_archive`` wants the name without the suffix and appends one.
             shutil.make_archive(str(staged_archive.with_suffix("")), "zip", root_dir=staging)
+            if reporter.is_cancelled():
+                raise ExportInterrupted
             _swap_directory(staging, destination, retired)
             os.replace(staged_archive, archive)
+    except ExportInterrupted:
+        return {}
     finally:
         shutil.rmtree(staging, ignore_errors=True)
         with contextlib.suppress(FileNotFoundError):
