@@ -34,7 +34,7 @@ poll needs a row to poll, a row needs a table, and a table needs a migration.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Final
 
 from pydantic import Field, StrictBool
 
@@ -58,6 +58,9 @@ from visionset.mcp._resolve import ProjectRef
 from visionset.mcp._workspace import opened_workspace
 from visionset.preprocessing import registry as preprocessing_registry
 from visionset.wire import shapes
+
+#: Far above any report a budgeted export writes, and a bound on what one call reads.
+_REPORT_MAX_BYTES: Final = 512 * 1024 * 1024
 
 TagRef = Annotated[str, Field(description="The release tag. Compared case-sensitively.")]
 """Module-level for the ``inspect.signature`` reason."""
@@ -405,7 +408,11 @@ def replay_export_report(
         return refused(f"report must be an absolute path, not {report!r}")
     if path.is_dir():
         path = path / EXPORT_REPORT_FILENAME
+    if not path.is_file():
+        return refused(f"{path} is not a file; give an export report or its directory")
     try:
+        if path.stat().st_size > _REPORT_MAX_BYTES:
+            return refused(f"{path} is larger than any export report this tool reads")
         raw = path.read_bytes()
     except OSError as exc:
         return refused(f"cannot read {path}: {exc.strerror or type(exc).__name__}")

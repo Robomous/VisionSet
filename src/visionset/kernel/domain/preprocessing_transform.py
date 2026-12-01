@@ -378,8 +378,8 @@ class PreprocessingPreview(BaseModel):
     recipe_hash: str
     showcase: bool = False
     plan: VariantPlan | None = None
-    export_width: int | None = None
-    export_height: int | None = None
+    export_width: int | None
+    export_height: int | None
     losses: tuple[PreviewLoss, ...] = ()
 
     @property

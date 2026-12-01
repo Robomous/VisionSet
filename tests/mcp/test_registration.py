@@ -93,6 +93,7 @@ SHIPPED = {
     "get_quality_report",
     "check_export",
     "assess_recipe",
+    "replay_export_report",
     "export_release",
     "list_export_targets",
     "list_augmentation_operations",

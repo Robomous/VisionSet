@@ -495,7 +495,7 @@ def recipe_replay(
     means the draws are the same but the codec or a driver is not, so the bytes
     may differ; `unrecorded` is a report older than plans, or an export without
     a recipe. Plans only: to compare bytes, export again and compare `mapping`.
-    Exits 1 on `mismatch` only.
+    Exits 1 on `mismatch`, and on a file that is not a report this build reads.
     `--json` prints `visionset.wire.export_replay`.
     """
     path = report / EXPORT_REPORT_FILENAME if report.is_dir() else report

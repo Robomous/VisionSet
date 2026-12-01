@@ -714,8 +714,10 @@ manifest with the asset in the train fold - so every variant a spec declares can
 whether or not a release exists. The geometry is `transform_manifest`'s and the pixels
 `transformed_bytes`', both reading the variant's `sample_plan`, so no operation has a preview of
 its own: variant `k` of a training image, previewed without `showcase` and under the cap, is the
-same bytes and the same labels the export writes for it. Choosing the image and `k` therefore
-chooses one of the export's own deterministic seeds. The image is capped to 512 pixels on its longer side, labels
+same draws and the same bytes the export writes for it. Its labels are the asset's as they stand
+now, placed by the same plan, so they match the export's only while the asset's labels are still
+the ones the release froze and the export's target keeps them all. Choosing the image and `k`
+therefore chooses one of the export's own deterministic seeds. The image is capped to 512 pixels on its longer side, labels
 scaled to match - a rotated box by the cap's one ratio on both axes, so it stays a rectangle and
 may sit under half a pixel off on the short axis, where the capped size was rounded, and a
 mask is resampled nearest-neighbour to the capped size, which is lossy and a preview-only
@@ -734,10 +736,11 @@ step's `op`, `version` and sampled `values` - a nested value named by its path, 
 `window.x` or the second hole's `holes.2.width` - and empty for the base image. `losses` names
 every label a step cut away (`dropped`) or cut down and kept on the shown image, with its
 `label_class` and the `step`: `resize` for a cropping resize, which every image of the asset
-loses alike, or the op that cut this variant alone. The entries an op made, summed over a
-release's training images and variants, are the report's `augment_dropped_annotations` and
-`augment_clipped_annotations`. The labels are the asset's own, before an export's target narrows them, so a label the target
-would drop anyway can still be listed; whether the target accepts the recipe at all is the
+loses alike, or the op that cut this variant alone; one label can have an entry for each. Under
+the same two conditions, the entries an op made, summed over a release's training images and
+variants, are the report's `augment_dropped_annotations` and `augment_clipped_annotations`.
+Because the labels are taken before an export's target narrows them, a label the target would
+drop anyway can still be listed; whether the target accepts the recipe at all is the
 recipe assessment's answer, which the browser shows beside the preview.
 
 The body also takes `showcase`, false by default. With it true the variant's draws are fixed at

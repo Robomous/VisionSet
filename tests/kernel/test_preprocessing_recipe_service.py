@@ -525,7 +525,7 @@ def test_the_preview_names_each_label_a_step_cut_and_says_when_it_was_shrunk(
     capped = recipes.preview(project.id, LETTERBOX, asset_id, variant=0, drivers=drivers())
 
     assert [(loss.step, loss.dropped) for loss in cut.losses][0] == ("resize", False)
-    assert {loss.step for loss in cut.losses} <= {"resize", "random_crop"}
+    assert [loss.step for loss in cut.losses] == ["resize", "random_crop"]
     assert all((loss.annotation_id, loss.label_class) == (label.id, "sign") for loss in cut.losses)
     assert not cut.downsampled
     assert cut.export_width == cut.export_height == cut.width < 48

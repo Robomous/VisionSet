@@ -384,18 +384,17 @@ def test_every_registered_op_replays_from_its_written_report(op: AugmentOp) -> N
         for k in (1, 2)
     )
     report = _report(spec=spec, recipe_hash=recipe_hash(spec), plans=(first, second))
-    swapped = _report(
-        spec=spec,
-        recipe_hash=recipe_hash(spec),
-        plans=(first.model_copy(update={"draws": second.draws}), second),
-    )
+    retagged = first.draws[0].model_copy(update={"version": 2})
+    tampered_plans = (first.model_copy(update={"draws": (retagged,)}), second)
+    swapped = _report(spec=spec, recipe_hash=recipe_hash(spec), plans=tampered_plans)
 
     read = read_export_report(_raw(report))
 
     assert read == report
     assert replay_export_report(read, HERE).outcome is ReplayOutcome.MATCH
     tampered = replay_export_report(read_export_report(_raw(swapped)), HERE)
-    assert (tampered.outcome is ReplayOutcome.MISMATCH) is (first.draws != second.draws)
+    assert tampered.outcome is ReplayOutcome.MISMATCH
+    assert [(one.content_hash, one.variant) for one in tampered.mismatches] == [(SOURCE, 1)]
 
 
 def test_a_draws_values_are_scalars_named_by_their_path() -> None:

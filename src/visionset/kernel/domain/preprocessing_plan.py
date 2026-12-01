@@ -847,7 +847,8 @@ def draw_values(draw: StepDraw) -> dict[str, DrawValue]:
     """What one draw sampled, as scalars under dotted names, without ``op`` and ``version``.
 
     A nested value is named by its path: a crop's ``window.x``, the second
-    dropout hole's ``holes.2.width``, counting from 1. Generic over every draw,
+    dropout hole's ``holes.2.width``, counting from 1; a ``None`` value is left out,
+    and no draw holds one today. Generic over every draw,
     so an operation registered later is listed without a change here.
     """
     values: dict[str, DrawValue] = {}

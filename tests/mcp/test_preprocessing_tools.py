@@ -184,6 +184,7 @@ def test_an_export_with_a_recipe_reports_the_recipe(
     replayed = payload(call("replay_export_report", report=str(tmp_path / "out")))
     assert (replayed["outcome"], replayed["plans_checked"]) == ("match", 0)
     assert error(call("replay_export_report", report="out"))["code"] == "VALIDATION_ERROR"
+    assert error(call("replay_export_report", report="/dev/zero"))["code"] == "VALIDATION_ERROR"
     (tmp_path / "not-a-report.json").write_text("[]", encoding="utf-8")
     unreadable = error(call("replay_export_report", report=str(tmp_path / "not-a-report.json")))
     assert unreadable["code"] == "EXPORT_REPORT_UNREADABLE"
