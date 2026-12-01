@@ -196,19 +196,45 @@ test("every group this file defines is published by the changes job", () => {
   }
 });
 
-test("no job is gated at the job level, which would leave a required check unreported", () => {
-  // The hazard CONTRIBUTING.md's release-gate section names: a required job that
-  // does not report on some pull requests wedges every future merge on a check
-  // that never arrives. Gating lives on steps; `if: ${{ !cancelled() }}` keeps the job itself
-  // unconditional.
+/** Each job of ci.yml with its raw text, keyed by job id. */
+function jobs() {
   const workflow = readFileSync(WORKFLOW, "utf8");
-  const jobLevelIf = [...workflow.matchAll(/^ {4}if: (.+)$/gm)].map((m) => m[1]);
-  for (const condition of jobLevelIf) {
+  const body = workflow.slice(workflow.indexOf("\njobs:\n"));
+  return [...body.split(/^(?=  [a-z0-9-]+:\n)/m)]
+    .map((text) => ({ id: /^ {2}([a-z0-9-]+):\n/.exec(text)?.[1], text }))
+    .filter((job) => job.id);
+}
+
+test("a job skipped at the job level fails open and never uses always()", () => {
+  // A job skipped by its own `if:` reports "Success", which satisfies a required check;
+  // only workflow-level `paths:` leaves one Pending. So a group gate may sit on the job,
+  // provided it opens when the changes job failed and does not defeat cancellation.
+  for (const { id, text } of jobs()) {
+    const condition = /^ {4}if: (.+)$/m.exec(text)?.[1];
+    if (condition === undefined) continue;
+    assert.doesNotMatch(condition, /always\(\)/, `${id}: use !cancelled(), not always()`);
+    if (!condition.includes("needs.changes.outputs")) continue;
     assert.ok(
-      condition === "${{ !cancelled() }}" || condition.startsWith("github.event_name =="),
-      `job-level 'if: ${condition}' can leave a required check unreported — gate the ` +
-        "steps and keep the job on always()",
+      condition.startsWith("${{ !cancelled() && (needs.changes.result == 'failure' ||"),
+      `${id}: a group-gated job must fail open: ${condition}`,
     );
+  }
+});
+
+test("matrix jobs are gated by step, because a skipped matrix job does not report its legs", () => {
+  for (const { id, text } of jobs()) {
+    if (!/^ {6}matrix:/m.test(text)) continue;
+    const condition = /^ {4}if: (.+)$/m.exec(text)?.[1] ?? "";
+    assert.ok(!condition.includes("needs.changes.outputs"), `${id}: matrix jobs gate steps, not the job`);
+  }
+});
+
+test("a job gated at the job level never repeats its whole gate on a step", () => {
+  for (const { id, text } of jobs()) {
+    const condition = /^ {4}if: \$\{\{ !cancelled\(\) && \((.+)\) \}\}$/m.exec(text)?.[1];
+    if (condition === undefined) continue;
+    const repeated = [...text.matchAll(/^ {8}if: (.+)$/gm)].filter((m) => m[1] === condition);
+    assert.equal(repeated.length, 0, `${id}: the job already skips on this condition`);
   }
 });
 
