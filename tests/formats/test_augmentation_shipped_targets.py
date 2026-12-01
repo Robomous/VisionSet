@@ -15,6 +15,7 @@ import pytest
 from visionset.formats.matrix import is_built_in
 from visionset.formats.registry import exporters
 from visionset.kernel.domain import (
+    AugmentFamily,
     AugmentOp,
     AugmentStep,
     CarriedExport,
@@ -79,10 +80,19 @@ def test_a_shipped_target_adds_no_refusal_to_any_registered_op(
         addressed = resolve_augmentation(recipe, carried, target_tasks=target.tasks)
         gained = [one for one in addressed.refusals() if one not in format_alone.refusals()]
         assert all(
-            one.geometry is GeometryType.KEYPOINTS
-            and _refusing(one.reasons) == (ReasonCode.TASK_UNSUPPORTED,)
-            and Task.POSE in target.tasks
-            and operation.op is not AugmentOp.BRIGHTNESS_CONTRAST
+            (
+                one.geometry is GeometryType.KEYPOINTS
+                and _refusing(one.reasons) == (ReasonCode.TASK_UNSUPPORTED,)
+                and Task.POSE in target.tasks
+                and operation.family is AugmentFamily.SPATIAL
+            )
+            or (
+                # coarse_dropout declares only detect, obb and pose, so a target
+                # training segmentation or classification refuses it by task.
+                operation.op is AugmentOp.COARSE_DROPOUT
+                and ReasonCode.TASK_UNSUPPORTED in one.reasons
+                and not target.tasks <= set(operation.tasks)
+            )
             for one in gained
         ), (name, operation.op, gained)
         # A lossy op's conditional entry over a label the target now refuses

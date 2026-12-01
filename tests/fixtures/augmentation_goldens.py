@@ -161,36 +161,38 @@ def recipe_documents() -> dict[str, dict[str, Any]]:
             ),
         }
     )
+    # Grouped rather than one recipe per op: each op's draw is still recorded
+    # whole under ``plan``, and the file stays under the tracked-size limit.
     documents.update(
         {
-            f"{op}": _doc(_augment(op), variants=2)
-            for op in (
-                "hue_saturation",
-                "gamma",
-                "grayscale",
-                "channel_shift",
-                "autocontrast",
-                "gaussian_blur",
-                "motion_blur",
-                "noise",
-                "jpeg",
-                "downscale",
-                "coarse_dropout",
-                "shadow",
-            )
+            "colour": _doc(
+                *(
+                    _augment(op)
+                    for op in (
+                        "hue_saturation",
+                        "gamma",
+                        "grayscale",
+                        "channel_shift",
+                        "autocontrast",
+                    )
+                ),
+                variants=2,
+            ),
+            "camera": _doc(
+                *(
+                    _augment(op)
+                    for op in ("gaussian_blur", "motion_blur", "noise", "jpeg", "downscale")
+                ),
+                variants=2,
+            ),
+            "shadow": _doc(_augment("shadow"), variants=2),
+            "coarse_dropout": _doc(_augment("coarse_dropout"), variants=2),
         }
     )
     documents.update(
         {
             "coarse_dropout-wide": _doc(
                 _augment("coarse_dropout", params={"holes": 2, "max_size": 0.5, "fill": 114}),
-                variants=2,
-            ),
-            "resize-letterbox-colour-camera": _doc(
-                _resize("letterbox", 48, 64, pad=7),
-                _augment("hue_saturation", params={"max_hue": 30.0}),
-                _augment("noise"),
-                _augment("jpeg", params={"min_quality": 10}),
                 variants=2,
             ),
         }
