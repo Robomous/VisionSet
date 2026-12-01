@@ -101,6 +101,13 @@ jobs:
       - name: Build the wheel and sdist
         run: bash scripts/build_dist.sh
 
+      - name: Build and check the Gemini CLI extension archive
+        # Not under `dist/`: the publish action uploads everything there to PyPI. The step
+        # fails on a stale manifest or an archive missing a required file, and prints the
+        # digest that the archive attached to the GitHub Release must match (step 4 of
+        # docs/content/releasing.md). It runs on a dry run too, and uploads nothing.
+        run: python3 agent-plugins/tools/build_archive.py --out-dir "$RUNNER_TEMP/gemini"
+
       # No `with:` — no credentials by design, and the action's default
       # `packages-dir` is `dist/`, which `build_dist.sh` empties before `uv build`
       # so both files there are from this run.

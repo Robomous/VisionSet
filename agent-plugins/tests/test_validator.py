@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import _support  # noqa: F401
-from bundle import CLAUDE_MCP, CODEX_MANIFEST, PLUGIN_ROOT
+from bundle import CLAUDE_MCP, CODEX_MANIFEST, GEMINI_MANIFEST, PLUGIN_ROOT
 from validate_manifests import SCHEMAS, SchemaError, check, validate, validate_marketplaces
 
 
@@ -48,6 +48,11 @@ class CopiedRootTest(unittest.TestCase):
         declaration.write_text(json.dumps(document), encoding="utf-8")
         errors = validate(self.root)
         self.assertTrue(any("escapes the plugin root" in error for error in errors), errors)
+
+    def test_gemini_extension_path_must_exist_in_the_root(self) -> None:
+        (self.root / "runtime" / "launch.py").unlink()
+        errors = validate(self.root)
+        self.assertTrue(any(GEMINI_MANIFEST in e and "does not exist" in e for e in errors), errors)
 
 
 class SchemaTest(unittest.TestCase):
@@ -90,6 +95,13 @@ class SchemaTest(unittest.TestCase):
         for index, document in enumerate(bad):
             with self.subTest(case=index):
                 self.assertNotEqual(check(document, codex, codex), [])
+
+    def test_gemini_manifest_must_pin_a_semver_and_a_launcher_path(self) -> None:
+        gemini = schema("gemini-extension.schema.json")
+        good = json.loads((PLUGIN_ROOT / GEMINI_MANIFEST).read_text(encoding="utf-8"))
+        self.assertEqual(check(good, gemini, gemini), [])
+        for bad in (dict(good, version="0.0.1b5"), {k: v for k, v in good.items() if k != "name"}):
+            self.assertNotEqual(check(bad, gemini, gemini), [])
 
     def test_codex_servers_need_a_plugin_relative_cwd(self) -> None:
         codex_mcp = schema("codex-mcp.schema.json")

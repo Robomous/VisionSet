@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+import gzip
+import io
 import json
+import os
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 from pathlib import Path
@@ -19,10 +23,12 @@ from bootstrap import (
     PROXY_ENV,
     VALIDATION_TIMEOUT,
 )
+from build_archive import PLATFORMS, asset_name, build, verify
 from bundle import (
     CLAUDE_MCP,
     CODEX_MANIFEST,
     CODEX_MCP,
+    GEMINI_MANIFEST,
     GENERATED,
     MARKETPLACES,
     PLUGIN_ROOT,
@@ -50,6 +56,7 @@ EXPECTED = (
     "agent-plugins/packages/visionset/.codex-plugin/plugin.json",
     "agent-plugins/packages/visionset/.mcp.json",
     "agent-plugins/packages/visionset/codex.mcp.json",
+    "agent-plugins/packages/visionset/gemini-extension.json",
     "agent-plugins/packages/visionset/runtime/bundle.json",
     "agent-plugins/packages/visionset/runtime/discover.py",
     "agent-plugins/packages/visionset/runtime/bootstrap.py",
@@ -67,8 +74,10 @@ EXPECTED = (
     "agent-plugins/schemas/claude-plugin.schema.json",
     "agent-plugins/schemas/codex-plugin.schema.json",
     "agent-plugins/schemas/claude-mcp.schema.json",
+    "agent-plugins/schemas/gemini-extension.schema.json",
     "agent-plugins/schemas/codex-mcp.schema.json",
     "agent-plugins/schemas/runtime-bundle.schema.json",
+    "agent-plugins/tools/build_archive.py",
     "agent-plugins/tools/bundle.py",
     "agent-plugins/tools/render_manifests.py",
     "agent-plugins/tools/validate_manifests.py",
@@ -193,8 +202,79 @@ class DeclarationTest(unittest.TestCase):
         self.assertGreater(timeout, deadline + SERVER_START)
         self.assertLess(LOCK_WAIT, LOCK_TIMEOUT)
 
+    def test_gemini_runs_the_launcher_isolated_from_its_extension_path(self) -> None:
+        server = json.loads(current()[GEMINI_MANIFEST])["mcpServers"]["visionset"]
+        self.assertEqual(server["command"], "python3")
+        self.assertEqual(server["args"], ["-I", "${extensionPath}${/}runtime${/}launch.py"])
+        self.assertEqual(sorted(server), ["args", "command"])
+
     def test_claude_code_declares_no_timeout_key(self) -> None:
         self.assertEqual(sorted(self.server(CLAUDE_MCP)), ["args", "command"])
+
+
+def archive_with(entries: dict[str, bytes], links: tuple[str, ...] = ()) -> bytes:
+    raw = io.BytesIO()
+    with tarfile.open(fileobj=raw, mode="w") as tar:
+        for name, data in entries.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+        for name in links:
+            link = tarfile.TarInfo(name)
+            link.type = tarfile.SYMTYPE
+            link.linkname = "/etc/passwd"
+            tar.addfile(link)
+    return gzip.compress(raw.getvalue(), mtime=0)
+
+
+def unpack(archive: bytes) -> dict[str, bytes]:
+    with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as tar:
+        return {
+            member.name: tar.extractfile(member).read()  # type: ignore[union-attr]
+            for member in tar.getmembers()
+        }
+
+
+class ArchiveTest(unittest.TestCase):
+    def test_the_archive_verifies_and_is_the_same_bytes_every_time(self) -> None:
+        first = build()
+        self.assertEqual(verify(first, read_version()), [])
+        with tempfile.TemporaryDirectory() as scratch:
+            copy = Path(scratch) / "visionset"
+            shutil.copytree(PLUGIN_ROOT, copy, ignore=shutil.ignore_patterns("__pycache__"))
+            for path in copy.rglob("*"):
+                os.utime(path, (1_000_000, 1_000_000))
+            self.assertEqual(build(copy), first)
+
+    def test_the_archive_holds_the_manifest_at_its_root_and_nothing_cached(self) -> None:
+        names = list(unpack(build()))
+        self.assertEqual(names, sorted(names))
+        self.assertIn(GEMINI_MANIFEST, names)
+        self.assertFalse([name for name in names if "__pycache__" in name or name.startswith(".")])
+
+    def test_one_asset_per_platform_carries_the_platform_prefix_gemini_selects_on(self) -> None:
+        names = [asset_name(platform, "0.0.1b5") for platform in PLATFORMS]
+        self.assertEqual(
+            names,
+            [
+                "linux.visionset-gemini-extension-0.0.1-beta.5.tar.gz",
+                "darwin.visionset-gemini-extension-0.0.1-beta.5.tar.gz",
+            ],
+        )
+
+    def test_a_bad_archive_is_named(self) -> None:
+        good = unpack(build())
+        stale = dict(good, **{GEMINI_MANIFEST: good[GEMINI_MANIFEST].replace(b"beta.5", b"beta.4")})
+        cases = {
+            "missing": {k: v for k, v in good.items() if k != "runtime/launch.py"},
+            "version": stale,
+            "escape": dict(good, **{"../outside.py": b""}),
+            "no skills": {k: v for k, v in good.items() if not k.startswith("skills/")},
+        }
+        for case, entries in cases.items():
+            with self.subTest(case=case):
+                self.assertNotEqual(verify(archive_with(entries), read_version()), [])
+        self.assertNotEqual(verify(archive_with(good, ("runtime/link",)), read_version()), [])
 
 
 if __name__ == "__main__":

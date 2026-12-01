@@ -22,6 +22,7 @@ from bundle import (
     CODEX_MANIFEST,
     CODEX_MARKETPLACE,
     CODEX_MCP,
+    GEMINI_MANIFEST,
     GENERATED,
     PLUGIN_ROOT,
     REPO,
@@ -38,6 +39,7 @@ SCHEMA_FOR = {
     CODEX_MANIFEST: "codex-plugin.schema.json",
     CLAUDE_MCP: "claude-mcp.schema.json",
     CODEX_MCP: "codex-mcp.schema.json",
+    GEMINI_MANIFEST: "gemini-extension.schema.json",
     RUNTIME_BUNDLE: "runtime-bundle.schema.json",
 }
 
@@ -128,7 +130,8 @@ def _relative_paths(document: Any) -> list[str]:
         for item in document:
             found += _relative_paths(item)
     elif isinstance(document, str):
-        for prefix in ("./", "${CLAUDE_PLUGIN_ROOT}/"):
+        document = document.replace("${/}", "/")
+        for prefix in ("./", "${CLAUDE_PLUGIN_ROOT}/", "${extensionPath}/"):
             if document.startswith(prefix):
                 found.append(document.removeprefix(prefix))
     return found
