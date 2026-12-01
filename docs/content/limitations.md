@@ -43,6 +43,12 @@ the CLI cannot create or edit annotations. The list, with the reason and the rou
   `panoptic` label kind that every operation refuses, while `coco-panoptic` ships and its labels
   are judged as masks. No test combines a recipe with `coco-panoptic`.
 - **Depth is not implemented.** The `depth` task appears in a target's vocabulary only.
+- **`coarse_dropout` judges boxes, rotated boxes and keypoints only.** A polygon, a mask, a lane, a
+  tag or a 3D label is refused rather than kept over a hole, and a kept box carries no mark of which
+  part is hidden. No colour-defined class is detected: the colour ops are declared `recolors` and
+  left to the person choosing them. See [pre-processing](preprocessing.md#hiding-what-survives-the-holes).
+- **No histogram equalization, CLAHE or diagonal motion blur.** `autocontrast` and an axis-aligned
+  `motion_blur` are what the built-in Pillow driver offers.
 
 ## Fidelity of import and export
 
