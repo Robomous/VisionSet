@@ -122,14 +122,19 @@ The bundle under `agent-plugins/` builds a private virtual environment and insta
   `visionset==<version>` from the bundle metadata. The bootstrap deliberately honours the user's
   `PIP_INDEX_URL`, `PIP_EXTRA_INDEX_URL`, proxy and `pip.conf` (corporate mirrors, air-gapped
   `PIP_FIND_LINKS`), which forcing PyPI would break. `--require-hashes` needs every transitive
-  dependency hashed, which needs a hashed lock of the dependency closure
-  ([#1266](https://github.com/Robomous/VisionSet/issues/1266)), and the `visionset` wheel hash is
-  not known when the bundle is built. `agent-plugins/tests/test_bootstrap.py` pins the argv
+  dependency hashed, which needs a hashed lock of the whole dependency closure, and the
+  `visionset` wheel hash is not known when the bundle is built. `agent-plugins/tests/test_bootstrap.py` pins the argv
   policy: `-I`, `--no-user`, `--no-input`, one `visionset==<version>` requirement, and no index,
   find-links, requirements-file or hash flag added by the bootstrap itself.
 - **Residual.** The `visionset` version is pinned, but its dependencies resolve from the index
   without hashes (see the table below); a compromised index or mirror can serve other bytes for
-  the pinned version. Tracked in #1266, which is open.
+  the pinned version. This is an accepted limitation for 1.0.0, not a gate: no hashed lock of the
+  closure ships. `uv.lock` and the dependency cool-down already pin and date every artifact the
+  project resolves, and the hashes in `uv.lock` are used for scanning (`pip-audit --require-hashes`
+  in `.github/workflows/security-scans.yml`), not for the plugin install. Someone who wants a
+  hash-checked install can run `uv export --locked --no-emit-project --no-dev --no-header -o
+  requirements.txt` in a checkout, which writes the closure with hashes, and install it with
+  `pip install --require-hashes -r requirements.txt`; the plugin launcher does not do this for them.
 
 ### HTTP inference endpoint (optional)
 
@@ -364,7 +369,7 @@ with an owner; S3 findings are tracked.
 | An authenticated caller can aim an inference connection at loopback, a private range or any DNS name, including any `https` host on the internet, and name any process variable outside the reserved list as its credential, so that variable's value is sent there. Unspecified, link-local and the listed metadata addresses are refused, and a credential goes over plain `http` only to loopback, unless `VISIONSET_INFERENCE_ALLOWED_HOSTS` says otherwise; `VISIONSET_INFERENCE_CREDENTIAL_ENVS` closes the variable half. The resolved address is checked before the request resolves again, so DNS rebinding between the two is narrowed, not closed | S2 | maintainers, operator, [#1331](https://github.com/Robomous/VisionSet/issues/1331) |
 | `POST /video-imports/{id}/frames` has no byte cap on its body, chunked or declared: Starlette spools the whole request before each frame's size is checked, so only a reverse proxy bounds it | S3 | maintainers, reverse proxy, [#1320](https://github.com/Robomous/VisionSet/issues/1320) |
 | The parent `visionset` process runs with the caller's environment: with a relative `PYTHONPATH` entry set by the caller, a `visionset/` package planted in the working directory shadows the installed one there and runs. The server child is not affected (`python -P`). The precondition is the caller's own relative `PYTHONPATH`, which already makes every Python started there import the working directory, so it is rated S3 | S3 | maintainers, [#1320](https://github.com/Robomous/VisionSet/issues/1320) |
-| The plugin launcher's `pip install` pins `visionset` only: its dependency closure is unpinned and unhashed, by decision ([#1334](https://github.com/Robomous/VisionSet/issues/1334)); a hashed lock is the remaining work | S3 | maintainers, [#1266](https://github.com/Robomous/VisionSet/issues/1266) |
+| The plugin launcher's `pip install` pins `visionset` only: its dependency closure is unpinned and unhashed, by decision ([#1334](https://github.com/Robomous/VisionSet/issues/1334)); no hashed lock of the closure ships for 1.0.0, an accepted limitation ([agent plugin launcher](#agent-plugin-launcher)) | S3 | maintainers, [#1266](https://github.com/Robomous/VisionSet/issues/1266) |
 | The recorded model digest is taken, at download time, from the hub that serves the file | S3 | maintainers, [#1320](https://github.com/Robomous/VisionSet/issues/1320) |
 | The source distribution ships the whole repository tree (tests, CI workflows, docker files, lockfiles, docs, frontend source) because the sdist excludes only `/agent-plugins` (`[tool.hatch.build.targets.sdist]`). It carries no secret and no workspace data (`workspace-data/` holds only a `.gitkeep`); the wheel holds only `visionset/` and its `dist-info` | S3 | maintainers, [#1320](https://github.com/Robomous/VisionSet/issues/1320) |
 | The four npm packages (`@visionset/annotator`, `@visionset/media`, `@visionset/browser-inference`, `@visionset/ui-core`) ship source maps with `sourcesContent` and relative pnpm `node_modules` paths; no home-directory path of a developer is in them. Accepted for an open-source project | S3 | maintainers, [#1320](https://github.com/Robomous/VisionSet/issues/1320) |
@@ -383,7 +388,7 @@ commit of [#1372](https://github.com/Robomous/VisionSet/pull/1372)). The wheel i
 **Scope.** What the slices [#1332](https://github.com/Robomous/VisionSet/issues/1332), [#1335](https://github.com/Robomous/VisionSet/issues/1335), [#1331](https://github.com/Robomous/VisionSet/issues/1331), [#1333](https://github.com/Robomous/VisionSet/issues/1333) and [#1334](https://github.com/Robomous/VisionSet/issues/1334) shipped, plus an audit of the built
 artifacts. The threat models behind them are [#1308](https://github.com/Robomous/VisionSet/issues/1308)
 (the `visionset mcp` child imports from the working directory), [#1266](https://github.com/Robomous/VisionSet/issues/1266)
-(plugin conformance and security CI, which also carries the hashed-lock follow-up) and [#1173](https://github.com/Robomous/VisionSet/issues/1173)
+(plugin conformance and security CI) and [#1173](https://github.com/Robomous/VisionSet/issues/1173)
 (optional MLflow tracking).
 
 **Artifact audit.** Method and result:

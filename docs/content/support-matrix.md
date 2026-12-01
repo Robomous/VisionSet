@@ -164,7 +164,8 @@ every row.
 | Python 3.11 to 3.14, other interpreters | Conditional | `pyproject.toml`: `requires-python` is `>=3.11` and the classifiers list 3.11 to 3.14. These get the packaging tests only, plus the tracking smoke on 3.11 and 3.14. The server tests are not run on them: they crash on CPython 3.14 teardown, a note in `ci.yml` |
 | Python 3.15 | Conditional | Built and installed in CI's wheel matrix, but absent from the classifiers; the `mlflow` extra does not install on it yet. The README badges list it |
 | Linux | Stable | Every CI job runs `ubuntu-latest` |
-| macOS and Windows | Unverified | No CI job runs on either: the wheel matrix lists `ubuntu-latest` only, although its comment says every OS |
+| macOS and Windows | Unverified | No CI job runs on either: the wheel matrix lists `ubuntu-latest` only. Cross-platform plugin conformance CI is not provided, because no non-Linux runners exist |
+| Hashed install lock | Not provided | The plugin launcher pins `visionset` only and leaves its dependency closure unhashed, by decision; see [the agent plugin launcher](security.md#agent-plugin-launcher) |
 | Node 24 | Stable | `.nvmrc` and the CI frontend jobs |
 | Chromium | Stable | The only browser CI drives: the app, cycle, media and browser-inference suites run in Chromium |
 | Firefox and Safari | Unverified | No CI suite drives either. Video import needs WebCodecs, `OffscreenCanvas` and module workers, and refuses a browser without them ([ingest](ingest.md#in-the-browser)) |

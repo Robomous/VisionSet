@@ -708,11 +708,11 @@ jobs:
   # The wheel job above proves the artifact installs and serves on one Python,
   # on Linux. This repeats the same install-and-serve leg (`tests/packaging`,
   # never the full suite) across every Python version `requires-python`
-  # promises and every OS `pip install visionset` is expected to work on,
-  # against the *same* wheel rather than a rebuild per leg — it is
-  # `py3-none-any`, no compiled extension, so one Linux build is every
-  # platform's artifact and a second build would test bytes nobody would
-  # actually publish.
+  # promises, on Linux only, against the *same* wheel rather than a rebuild per
+  # leg — it is `py3-none-any`, no compiled extension, so one Linux build is the
+  # artifact every platform would install and a second build would test bytes
+  # nobody would actually publish. It proves that wheel installs and serves on
+  # Linux across those Pythons; macOS and Windows have no CI job.
   #
   # Deliberately not the full suite: `tests/server` and everything that opens a
   # `starlette.testclient.TestClient` drives anyio's synchronous blocking portal,
