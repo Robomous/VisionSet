@@ -10,6 +10,7 @@ import ast
 import json
 import re
 import subprocess
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -17,6 +18,10 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 DESCRIPTOR = ROOT / "src" / "visionset" / "formats" / "verification.json"
 PAGE = ROOT / "docs" / "content" / "support-matrix.md"
+LIMITATIONS = ROOT / "docs" / "content" / "limitations.md"
+
+BASELINE_DECISION = "Ratified"
+DEFERRAL_STATUS = "Approved future work"
 
 PATH_TOKEN = re.compile(r"`((?:tests|frontend|src|scripts|docs)/[\w./-]+?)(?:::([\w]+))?`")
 NAME = re.compile(r"^`([^`]+)`$")
@@ -86,7 +91,7 @@ def what(text: str) -> list[dict[str, str]]:
 
 @pytest.fixture(scope="module")
 def evidence(text: str) -> list[dict[str, str]]:
-    return _table(text, "Proposed status")
+    return _table(text, "Required baseline")
 
 
 def _cited(cell: str) -> list[str]:
@@ -170,7 +175,7 @@ def test_every_task_has_a_known_status_and_an_owner(
     evidence: list[dict[str, str]], statuses: set[str]
 ) -> None:
     for row in evidence:
-        status = row["Proposed status"]
+        status = row["Status"]
         assert status in statuses, row["Task"]
         if status not in {"Unsupported", "Unverified"}:
             assert PATH_TOKEN.search(row["Validation owner"]), row["Task"]
@@ -184,7 +189,7 @@ def test_a_stable_task_has_an_export_a_reader_and_a_workflow(
 ) -> None:
     exports = {row["Task"]: _cited(row["Export"]) for row in what}
     workflows = {row["Task"] for row in _table(text, "Path")}
-    stable = [row for row in evidence if row["Proposed status"] == "Stable"]
+    stable = [row for row in evidence if row["Status"] == "Stable"]
     assert stable
     for row in stable:
         task = row["Task"]
@@ -203,17 +208,46 @@ def test_a_stable_task_has_an_export_a_reader_and_a_workflow(
             assert "independent_reader" in kinds, f"{row['Task']}: {name}"
 
 
-def test_a_baseline_task_below_stable_awaits_a_decision(
+def test_a_baseline_task_below_stable_has_a_ratified_decision(
     text: str, evidence: list[dict[str, str]]
 ) -> None:
-    decisions = " ".join(row["Item"] for row in _table(text, "Evidence gap"))
+    decisions = {row["Item"]: row["Status"] for row in _table(text, "Evidence gap")}
     below = [
         row["Task"]
         for row in evidence
-        if row["Required baseline"] == "yes" and row["Proposed status"] != "Stable"
+        if row["Required baseline"] == "yes" and row["Status"] != "Stable"
     ]
     assert below
-    assert [task for task in below if task not in decisions] == []
+    for task in below:
+        matching = [status for item, status in decisions.items() if task.lower() in item.lower()]
+        assert matching, f"{task} has no decision"
+        assert matching == [BASELINE_DECISION], task
+    assert set(decisions.values()) == {BASELINE_DECISION}
+
+
+def test_no_decision_is_still_needed(text: str) -> None:
+    assert not re.search(r"decision needed|awaiting a maintainer|proposed", text, re.IGNORECASE)
+
+
+def test_every_deferral_is_approved_future_work_and_stated_publicly(text: str) -> None:
+    deferrals = _table(text, "Stated in")
+    limitations = LIMITATIONS.read_text(encoding="utf-8")
+    assert deferrals
+    for row in deferrals:
+        assert row["Status"] == DEFERRAL_STATUS, row["Item"]
+        issue = re.search(r"\(#(\d+)\)", row["Item"])
+        assert issue, row["Item"]
+        assert f"#{issue.group(1)}" in limitations, row["Item"]
+
+
+def test_the_version_and_decision_date_are_well_formed(text: str) -> None:
+    version = re.search(r"^\| Matrix version \| (\d+) \|$", text, re.MULTILINE)
+    assert version is not None
+    assert int(version.group(1)) >= 2
+    decided = re.search(r"^\| Decided on \| (\d{4}-\d{2}-\d{2}) \|$", text, re.MULTILINE)
+    assert decided is not None
+    date.fromisoformat(decided.group(1))
+    assert re.search(r"^\| Status \| Ratified\b", text, re.MULTILINE)
 
 
 def test_platform_and_surface_rows_have_valid_statuses_and_sources(

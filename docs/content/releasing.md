@@ -164,7 +164,7 @@ their results, the known limitations, and the pull request or decision record. T
 
 | Gate | Tracking issue | Evidence | Status |
 | --- | --- | --- | --- |
-| Scope and support matrix frozen | [#1311](https://github.com/Robomous/VisionSet/issues/1311) | | Not yet recorded |
+| Scope and support matrix frozen | [#1311](https://github.com/Robomous/VisionSet/issues/1311) | [Support matrix](support-matrix.md) version 2, ratified 2026-12-01 at `30140db9`; [#1418](https://github.com/Robomous/VisionSet/pull/1418) | Recorded |
 | Support matrix matches the candidate | [#1311](https://github.com/Robomous/VisionSet/issues/1311) | | Not yet recorded |
 | Security, privacy and dependency audit | [#1320](https://github.com/Robomous/VisionSet/issues/1320) | | Not yet recorded |
 | Installed-artifact SDK, REST, CLI and MCP conformance | [#1318](https://github.com/Robomous/VisionSet/issues/1318) | | Not yet recorded |
@@ -174,7 +174,7 @@ their results, the known limitations, and the pull request or decision record. T
 | README and documentation accuracy | [#1325](https://github.com/Robomous/VisionSet/issues/1325) | | Not yet recorded |
 | Curation, membership and correction-to-release integrity | [#1326](https://github.com/Robomous/VisionSet/issues/1326) | | Not yet recorded |
 | Open-bug triage | | | Not yet recorded |
-| P2 deferrals ([#1250](https://github.com/Robomous/VisionSet/issues/1250), [#1251](https://github.com/Robomous/VisionSet/issues/1251), [#1252](https://github.com/Robomous/VisionSet/issues/1252), [#1269](https://github.com/Robomous/VisionSet/issues/1269)) | | | Not yet recorded |
+| P2 deferrals ([#1250](https://github.com/Robomous/VisionSet/issues/1250), [#1251](https://github.com/Robomous/VisionSet/issues/1251), [#1252](https://github.com/Robomous/VisionSet/issues/1252), [#1269](https://github.com/Robomous/VisionSet/issues/1269), [#1264](https://github.com/Robomous/VisionSet/issues/1264), [#1265](https://github.com/Robomous/VisionSet/issues/1265)) | | [Support matrix](support-matrix.md) version 2, approved future work 2026-12-01; [#1418](https://github.com/Robomous/VisionSet/pull/1418) | Recorded |
 
 ## Rollback, yank and deprecation
 

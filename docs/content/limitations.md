@@ -6,8 +6,8 @@ names the evidence behind each rating, and it is the single list of what is supp
 collects the limits that cut across those rows, so that an absence reads as a stated boundary
 and not as an omission.
 
-The ratings in the support matrix are proposals until a maintainer accepts them, and so is
-anything here that restates one. Nothing on this page is a promise.
+The ratings in the support matrix were ratified by the maintainer on 2026-12-01, and anything
+here that restates one carries the same status. Nothing on this page is a promise.
 
 ## Scope
 
@@ -39,6 +39,9 @@ the CLI cannot create or edit annotations. The list, with the reason and the rou
   them; `kitti` reports one dropped.
 - **Panoptic segmentation is rated conditional.** Every category is a thing, there is no
   `iscrowd`, and no panoptic reader has been run against the output.
+- **A recipe over `coco-panoptic` is untested.** The pre-processing compatibility code has a gated
+  `panoptic` label kind that every operation refuses, while `coco-panoptic` ships and its labels
+  are judged as masks. No test combines a recipe with `coco-panoptic`.
 - **Depth is not implemented.** The `depth` task appears in a target's vocabulary only.
 
 ## Fidelity of import and export
@@ -80,7 +83,7 @@ only. See [platforms and runtimes](support-matrix.md#platforms-and-runtimes).
 
 ## Possible future work
 
-Outside the 1.0.0 scope, and not committed to any release:
+Outside the 0.1.0 scope, and not committed to any release:
 
 - ROS 2 and MCAP
 - synchronized multisensor data
@@ -89,3 +92,15 @@ Outside the 1.0.0 scope, and not committed to any release:
 - advanced 3D segmentation
 
 Each is absent today. Listing one here says only that it is not supported.
+
+### Approved future work
+
+A maintainer approved these on 2026-12-01 as deferred past 0.1.0, and they are public future work.
+Each is absent today, and approval sets no date or release.
+
+- Mosaic augmentation (#1250)
+- MixUp, CutMix and Copy-Paste augmentation (#1251)
+- Advanced geometric augmentation packs (#1252)
+- Plugin directory submissions (#1269)
+- Copilot integration (#1264)
+- Gemini integration (#1265)

@@ -51,7 +51,7 @@ release. See the [interface comparison](docs/content/surfaces.md) for the full l
 | **Auto-label** | Configure a model for [interactive suggestions or batch pre-labeling](docs/content/inference.md). Accepted suggestions record model provenance. |
 | **Automate** | Use the Python SDK, REST API, CLI, or MCP server to manage the workflow. |
 
-The [proposed release acceptance matrix](docs/content/support-matrix.md) rates each labeling task, surface, and platform and names the evidence behind each rating. It awaits maintainer scope decisions. [Limitations](docs/content/limitations.md) lists what is not supported.
+The [release acceptance matrix](docs/content/support-matrix.md) rates each labeling task, surface, and platform and names the evidence behind each rating. The maintainer ratified it on 2026-12-01. [Limitations](docs/content/limitations.md) lists what is not supported.
 
 ## Quickstart
 
@@ -268,16 +268,16 @@ Apache-2.0 — copyright Robomous Inc. See [LICENSE](LICENSE).
 The wheel ships a compiled browser bundle, so it redistributes its dependencies too;
 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) records the notices that owes.
 
-## VisionSet 1.0 scope and limitations
+## VisionSet 0.1.0 scope and limitations
 
-The 1.0 target is local-first, SDK-first computer-vision dataset engineering: ingest and
+The 0.1.0 target is local-first, SDK-first computer-vision dataset engineering: ingest and
 annotation or review, through curated, versioned releases, to export for external consumers. This
 section describes that target. The package published today is a prerelease, and the docs in this
 repository follow `main`, so a feature described here may not be in the published package. The
-statuses below are the maintainer proposals in the [support matrix](docs/content/support-matrix.md),
+statuses below are the ratified decisions in the [support matrix](docs/content/support-matrix.md),
 which names the evidence behind each one and is the authoritative list.
 
-**Proposed as stable:** bounding-box detection, instance segmentation with polygons, keypoints and
+**Stable:** bounding-box detection, instance segmentation with polygons, keypoints and
 pose, classification, and video tracking, each with an export that an independent reader loads in
 CI. On the platform side: Linux, Chromium, browser video import with WebCodecs, and local
 inference on CPU (with stand-in models; see below). See the [tutorial](docs/content/tutorial.md) and
@@ -286,7 +286,7 @@ inference on CPU (with stand-in models; see below). See the [tutorial](docs/cont
 **Conditional (limited), unverified or unsupported:**
 
 - Oriented boxes, semantic and panoptic segmentation, 2D lanes, 3D cuboids on point-cloud scans,
-  3D paths and calibrated-image 3D cuboids are proposed as Conditional: they work, but the path is
+  3D paths and calibrated-image 3D cuboids are Conditional: they work, but the path is
   incomplete or no independent reader has checked the output. Depth is not implemented.
 - The browser cannot draw masks or place keypoints, and the surfaces differ on purpose; see
   [surfaces](docs/content/surfaces.md#intended-limits).
@@ -300,5 +300,9 @@ inference on CPU (with stand-in models; see below). See the [tutorial](docs/cont
 **Possible future work**, not supported today and not committed to any release: ROS 2 and MCAP,
 synchronized multisensor data, LeRobot, RLDS and VLA formats, dataset embeddings for similarity
 search and curation, and advanced 3D segmentation.
+
+**Approved future work**, deferred past 0.1.0 by the maintainer: Mosaic (#1250), MixUp, CutMix and
+Copy-Paste (#1251), advanced geometric augmentation (#1252), plugin directory submissions (#1269),
+Copilot (#1264) and Gemini (#1265).
 
 Read the [limitations](docs/content/limitations.md) for the full list.
