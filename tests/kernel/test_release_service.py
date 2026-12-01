@@ -19,6 +19,7 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
+from pydantic import ValidationError
 from sqlalchemy import text
 
 from visionset import __version__, wire
@@ -41,6 +42,7 @@ from visionset.kernel import (
     WorkspaceCorrupt,
 )
 from visionset.kernel.domain import (
+    CONSENT_MANIFEST_VERSION,
     MANIFEST_VERSION,
     REPORT_VERSION,
     SPLIT_MANIFEST_VERSION,
@@ -67,6 +69,7 @@ from visionset.kernel.domain import (
     SplitRecipe,
     TargetFamily,
     Task,
+    UnreviewedConsent,
     assign_split,
     canonical_bytes,
     read_export_report,
@@ -889,6 +892,39 @@ def test_a_manifest_older_than_the_recipe_cannot_contradict_the_rows_recipe(
     assert _cache_mismatches(release, legacy) == ()
     assert _cache_mismatches(release, current) == ()
     assert _cache_mismatches(release.model_copy(update={"split": None}), current) != ()
+    fixture.close()
+
+
+def test_a_consent_record_needs_its_version_and_its_row_count_must_agree(tmp_path: Path) -> None:
+    fixture = Fixture(tmp_path)
+    release = fixture.releases.publish(fixture.ready(), "v1")
+    plain = fixture.releases.manifest(release.id)
+    consent = UnreviewedConsent(asset_ids=(plain.assets[0].asset_id,))
+
+    with pytest.raises(ValidationError, match=f"needs version {CONSENT_MANIFEST_VERSION}"):
+        Manifest.model_validate(
+            {
+                **plain.model_dump(),
+                "manifest_version": CONSENT_MANIFEST_VERSION - 1,
+                "unreviewed_consent": consent,
+            }
+        )
+    with pytest.raises(ValidationError):
+        UnreviewedConsent(asset_ids=())
+    consented = Manifest.model_validate(
+        {
+            **plain.model_dump(),
+            "manifest_version": CONSENT_MANIFEST_VERSION,
+            "unreviewed_consent": consent,
+        }
+    )
+    assert _cache_mismatches(release, consented) == (
+        "the release records unreviewed asset count 0, but its manifest says 1",
+    )
+    assert _cache_mismatches(release.model_copy(update={"unreviewed_asset_count": 1}), plain) != ()
+    assert (
+        _cache_mismatches(release.model_copy(update={"unreviewed_asset_count": 1}), consented) == ()
+    )
     fixture.close()
 
 

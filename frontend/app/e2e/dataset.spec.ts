@@ -97,6 +97,7 @@ const RELEASE: Wire["ReleaseOut"] = {
   manifest_hash: "0".repeat(64),
   schema_version: 1,
   split: null,
+  unreviewed_asset_count: 0,
   visionset_version: "0.0.1",
 };
 

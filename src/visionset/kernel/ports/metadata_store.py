@@ -485,6 +485,16 @@ class UnitOfWork(Protocol):
         """
         ...
 
+    def members_emptied_under_open_work(self, dataset_id: UUID) -> list[OpenBatchWork]:
+        """Members of this dataset that lost every label under open work.
+
+        The rows of :meth:`open_batch_work_on_members` whose asset carried a
+        label when the job was cut over it (``began_labeled``) and carries none
+        now. A row older than that column carries no evidence and is never
+        returned. One row per (batch, asset); unordered.
+        """
+        ...
+
     def add_batch_assets(self, batch_id: UUID, asset_ids: Sequence[UUID]) -> list[UUID]:
         """Append assets to a batch's membership, skipping any it already holds.
 

@@ -229,6 +229,8 @@ def _at_generation_one(path: Path) -> None:
         connection.execute(text("ALTER TABLE asset DROP COLUMN point_cloud"))
         connection.execute(text("ALTER TABLE asset DROP COLUMN group_label"))
         connection.execute(text("ALTER TABLE ingest_job DROP COLUMN group_label"))
+        connection.execute(text("ALTER TABLE release DROP COLUMN unreviewed_asset_count"))
+        connection.execute(text("ALTER TABLE annotation_job_asset DROP COLUMN began_labeled"))
         connection.execute(text("DROP INDEX uq_source_project_kind_path_fps_ranges_scale"))
         connection.execute(
             text(
@@ -634,6 +636,97 @@ def test_a_generation_27_file_gains_video_import_group_labels_and_keeps_its_rows
     migrated.close()
 
 
+def test_a_generation_28_file_gains_the_release_consent_count_and_reads_it_as_zero(
+    tmp_path: Path,
+) -> None:
+    """Migration 29: a release written at 28 reads back as published without consent."""
+    fresh = SqliteMetadataStore(tmp_path / "fresh.db")
+    fresh.initialize()
+    expected = _schema(fresh)
+    fresh.close()
+
+    old = tmp_path / "old.db"
+    store = SqliteMetadataStore(old)
+    store.initialize()
+    ids = {k: uuid4().hex for k in ("w", "p", "d", "r")}
+    with store.engine.begin() as connection:
+        connection.execute(text("ALTER TABLE release DROP COLUMN unreviewed_asset_count"))
+        connection.execute(text(f"UPDATE {META_TABLE} SET format_version = 28"))
+        connection.execute(text("insert into workspace (id, name) values (:w, 'ws')"), ids)
+        connection.execute(
+            text("insert into project (id, workspace_id, name) values (:p, :w, 'rig')"), ids
+        )
+        connection.execute(
+            text("insert into dataset (id, project_id, name) values (:d, :p, 'trunk')"), ids
+        )
+        connection.execute(
+            text(
+                "insert into release (id, dataset_id, tag, manifest_hash, schema_version,"
+                " asset_count, annotation_count, split, created_at, visionset_version)"
+                " values (:r, :d, 'v1', 'abc', 1, 2, 3, null,"
+                " '2026-01-01T00:00:00+00:00', '0.0.1b5')"
+            ),
+            ids,
+        )
+    store.close()
+
+    migrated = SqliteMetadataStore(old)
+    migrated.initialize()
+    assert migrated.format_version == FORMAT_VERSION
+    assert MIGRATIONS[28].name == "release_unreviewed_consent"
+    assert _schema(migrated) == expected
+    with migrated.unit_of_work() as uow:
+        release = uow.releases.get(UUID(ids["r"]))
+    assert release is not None and release.unreviewed_asset_count == 0
+    assert release.asset_count == 2
+    migrated.close()
+
+
+def test_a_generation_29_job_row_gains_began_labeled_as_no_evidence(tmp_path: Path) -> None:
+    """Migration 30: an older row cannot say what its asset began with, so it never blocks."""
+    fresh = SqliteMetadataStore(tmp_path / "fresh.db")
+    fresh.initialize()
+    expected = _schema(fresh)
+    fresh.close()
+
+    old = tmp_path / "old.db"
+    store = SqliteMetadataStore(old)
+    store.initialize()
+    ids = {k: uuid4().hex for k in ("w", "p", "d", "m", "a", "b", "g", "j")}
+    with store.engine.begin() as connection:
+        connection.execute(text("ALTER TABLE annotation_job_asset DROP COLUMN began_labeled"))
+        connection.execute(text(f"UPDATE {META_TABLE} SET format_version = 29"))
+        for statement in (
+            "insert into workspace (id, name) values (:w, 'ws')",
+            "insert into project (id, workspace_id, name) values (:p, :w, 'rig')",
+            "insert into dataset (id, project_id, name) values (:d, :p, 'trunk')",
+            "insert into asset (id, project_id, modality, content_hash, uri)"
+            " values (:a, :p, 'image', 'deadbeef', '/rig/a.png')",
+            "insert into dataset_member (id, dataset_id, asset_id) values (:m, :d, :a)",
+            "insert into batch (id, project_id, name, state)"
+            " values (:b, :p, 'fix', 'in_annotation')",
+            "insert into task_group (id, batch_id, name) values (:g, :b, 'first_round')",
+            "insert into annotation_job (id, task_group_id, state) values (:j, :g, 'in_progress')",
+            "insert into annotation_job_asset (job_id, asset_id, progress, position, touched_at)"
+            " values (:j, :a, 'unannotated', 0, '2026-01-01T00:00:00+00:00')",
+        ):
+            connection.execute(text(statement), ids)
+    store.close()
+
+    migrated = SqliteMetadataStore(old)
+    migrated.initialize()
+    assert migrated.format_version == FORMAT_VERSION
+    assert MIGRATIONS[29].name == "job_asset_began_labeled"
+    assert _schema(migrated) == expected
+    with migrated.engine.connect() as connection:
+        began = connection.execute(text("select began_labeled from annotation_job_asset"))
+        assert began.scalar_one() is None
+    with migrated.unit_of_work() as uow:
+        assert len(uow.open_batch_work_on_members(UUID(ids["d"]))) == 1
+        assert uow.members_emptied_under_open_work(UUID(ids["d"])) == []
+    migrated.close()
+
+
 def test_the_reshaped_source_index_still_refuses_a_duplicate_origin(tmp_path: Path) -> None:
     """Migration 16 exercised for real: the index it creates has teeth on an old file.
 
@@ -757,7 +850,7 @@ _DECLARED_TAILS = {
     # docstring below says this exists to catch.
     "batch": ["parent_batch_id"],
     "annotation": ["job_id"],
-    "annotation_job_asset": ["touched_at"],
+    "annotation_job_asset": ["touched_at", "began_labeled"],
     "annotation_job": ["assignee"],
     # Migration 7 then migration 11, in that order — the second appended column
     # is what gives this table an order to get wrong, which is why it earns an

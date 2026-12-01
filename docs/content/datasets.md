@@ -133,16 +133,17 @@ and the log above is what makes it reviewable.
 The MCP omissions are deliberate: removal is a judgement about what a dataset should contain, and
 the log is an audit record a person reads ([mcp.md](mcp.md#what-is-not-here-and-why)). Removal and
 the log are deliberately not on the CLI. The CLI also has no command to open a correction batch.
-The browser has no view of the membership log; it is
-read through REST or the SDK.
+The browser reads the log, newest first, in the working copy's *Changes* panel; it has no view of
+it beyond that.
 
 ### What a release sees of the trunk
 
 Publishing freezes the live labels of every member, so a release taken while a batch is open
 could contain labels nobody has reviewed: an edited box as edited, a deleted box as gone,
-a model's proposal as it stands, and a member whose last label was deleted with an empty label
-list. Publishing therefore **refuses** in that case, with 409 `RELEASE_HAS_UNREVIEWED_WORK`
-(CLI exit 1, MCP error envelope), unless the caller consents.
+and a model's proposal as it stands. Publishing therefore **refuses** in that case, with 409
+`RELEASE_HAS_UNREVIEWED_WORK` (CLI exit 1, MCP error envelope), unless the caller consents. A
+member whose labels were all deleted in an open batch is refused outright, consent or not
+([below](#a-member-emptied-under-open-work)).
 
 The rule. Any batch in the dataset's project that is not `completed` - a correction or an
 ordinary batch - blocks when one of its jobs holds a current member of the dataset with a
@@ -163,18 +164,46 @@ edit saved while a publish is deciding waits for it instead of slipping in after
 
 **Remedy:** finish the batch and promote it, then publish again; or leave it untouched.
 
-**Finishing lifts the guard, and that is a known gap.** Completing the batch stops it blocking
-even when a model proposal was moved to skipped before completing, so those labels remain in the
-trunk as they stand and a later release includes them without consent. Whether completion should
-refuse, or skipping should drop them, is a maintainer decision that is still pending; nothing
-here changes it.
+**Finishing lifts the guard, by design.** The trunk is a live projection of the labels, and
+completing a batch is what ends its claim on a release. Completing it stops it blocking even when
+work in it was skipped or never reviewed: a model proposal moved to skipped before completing, or
+an edit nobody looked at again, stays in the trunk as it stands, and a later release includes it
+without consent. This is the settled policy, not a pending one: completion runs no extra check, and
+skipping drops no labels. Review the work before completing the batch.
+
 To snapshot the saved work as it stands anyway, consent: `allow_unreviewed: true` on `POST
 /datasets/{id}/releases`, `--allow-unreviewed` on `visionset release publish`, `allow_unreviewed`
-on the MCP `publish_release` tool. It is the responsible person's decision, not an agent's. Consent
-changes nothing about the release: the manifest and its hash are what publishing would have
-produced without the guard, and the manifest records no sign that consent was given. A release
-published later, after the batch is completed and promoted, is a different release with a
-different manifest hash when the labels differ; the earlier one does not change.
+on the MCP `publish_release` tool, or the *Publish anyway* tick in the browser's publish dialog, which
+sends the same flag once and does not remember it. It is the responsible person's decision, not an agent's. The
+labels frozen are the ones publishing would have frozen without the guard, and **the manifest
+records the consent**: when consent lifted the guard, it carries `unreviewed_consent.asset_ids`,
+every member the refusal would have counted, uncapped and sorted, and is written as manifest
+version 14, so the release's hash differs from one of the same labels published without it. The
+release row caches the count as `unreviewed_asset_count` (`ReleaseOut`, the CLI and MCP release
+documents), and `verify` cross-checks it. Consent given when nothing blocked records nothing, and
+the manifest is what it would have been without the flag. A release published later, after the
+batch is completed and promoted, is a different release with a different manifest hash; the
+earlier one does not change.
+
+#### A member emptied under open work
+
+A member that carried labels when an open batch began and carries none now would be frozen with an
+empty label list, which reads as a reviewed negative although nobody has reviewed the deletion.
+Consent cannot make that true, so publishing **refuses** it whatever `allow_unreviewed` says, with
+409 `RELEASE_HAS_DELETED_LABELS` (CLI exit 1, MCP error envelope, no `retry_with`).
+
+The rule. A batch that is not `completed` blocks when one of its jobs holds a current member with
+a recorded move (`touched_at`, as above), the asset carried at least one annotation when that job
+was cut over it at approval (`annotation_job_asset.began_labeled`), and it carries none now. How
+the labels went does not matter - an annotation delete, or deleting a track with its annotations -
+because the rule compares what the job began with against what the
+asset holds at publish. A genuine negative that somebody labeled and cleared again in the open
+batch began with nothing, so it is not refused, and with consent it is released as a negative
+again. This guard is checked before the consent guard, and its `detail` has the same shape.
+
+**Remedy:** finish the batch, which confirms the deletion (completion lifts this guard too, by the
+same settled policy); label the asset again; or remove it from the dataset. Job rows written
+before workspace format 30 carry no `began_labeled` and never block here.
 
 ## Curating: `remove_asset`
 

@@ -456,6 +456,7 @@ from visionset.kernel.domain.recipe_assessment import (
 )
 from visionset.kernel.domain.release import (
     CALIBRATED_MANIFEST_VERSION,
+    CONSENT_MANIFEST_VERSION,
     GROUPED_MANIFEST_VERSION,
     KEYPOINTS_MANIFEST_VERSION,
     MANIFEST_VERSION,
@@ -489,6 +490,7 @@ from visionset.kernel.domain.release import (
     SplitReport,
     SplitWarning,
     UnreviewedBatch,
+    UnreviewedConsent,
     assign_split,
     canonical_bytes,
     manifest_version_for,
@@ -724,6 +726,7 @@ __all__ = [
     "MASK_MANIFEST_VERSION",
     "SCAN_SEQUENCE_MANIFEST_VERSION",
     "SPLIT_MANIFEST_VERSION",
+    "CONSENT_MANIFEST_VERSION",
     "ModalityCompatibility",
     "manifest_version_for",
     "MARK_TRANSITIONS",
@@ -1086,6 +1089,7 @@ __all__ = [
     "ReleasePublished",
     "ReleaseVerification",
     "UnreviewedBatch",
+    "UnreviewedConsent",
     "SchemaChange",
     "SchemaChangePreview",
     "SchemaDiff",

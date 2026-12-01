@@ -97,6 +97,20 @@ export async function openBatch(
   await expect(page).toHaveURL(/\/projects\/[0-9a-f-]+\/overview\?batch=[0-9a-f-]+$/);
 }
 
+/** Opens the publish dialog from the dataset screen, fills the tag and presses Publish, whatever the answer. */
+export async function attemptPublish(page: Page, project: string, tag: string): Promise<void> {
+  await putAwayPanel(page);
+  await openProject(page, project, "dataset");
+  await page.getByTestId("publish-release").click();
+  await page.getByTestId("release-tag").fill(tag);
+  await page.getByTestId("publish-submit").click();
+}
+
+export async function publishInUi(page: Page, project: string, tag: string): Promise<void> {
+  await attemptPublish(page, project, tag);
+  await expect(page.getByTestId(`version-${tag}`)).toBeVisible();
+}
+
 /**
  * Pick a class and **wait until it is active**.
  *

@@ -976,6 +976,7 @@ def release(value: Release) -> shapes.Release:
         "asset_count": value.asset_count,
         "annotation_count": value.annotation_count,
         "split": None if value.split is None else split_recipe(value.split),
+        "unreviewed_asset_count": value.unreviewed_asset_count,
         "created_at": _moment(value.created_at),
         "visionset_version": value.visionset_version,
     }

@@ -3266,6 +3266,13 @@ class ReleaseOut(BaseModel):
     asset_count: int
     annotation_count: int
     split: SplitRecipeBody | None
+    unreviewed_asset_count: int = Field(
+        description=(
+            "How many member assets with unreviewed open-batch work this release was "
+            "published over with `allow_unreviewed`; 0 when no consent was needed. The "
+            "manifest's `unreviewed_consent.asset_ids` names them."
+        )
+    )
     created_at: datetime
     visionset_version: str
 
@@ -3288,6 +3295,7 @@ class ReleaseOut(BaseModel):
                 seed=release.split.seed,
                 group_by=release.split.group_by,
             ),
+            unreviewed_asset_count=release.unreviewed_asset_count,
             created_at=release.created_at,
             visionset_version=release.visionset_version,
         )

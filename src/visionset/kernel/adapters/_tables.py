@@ -484,6 +484,12 @@ class AnnotationJobAssetRow(Base):
     #: value for a row nobody has touched, and it is what the ranking's fallback
     #: population is keyed on.
     touched_at: Mapped[str | None] = mapped_column(String, nullable=True)
+    #: Whether the asset carried any annotation when this row was inserted, at
+    #: approval — the evidence the release guard compares against the asset's
+    #: labels now, since an annotation deleted afterwards leaves no record.
+    #: Written once, by the insert, and never updated. NULL on a row older than
+    #: the column, which carries no evidence either way.
+    began_labeled: Mapped[bool | None] = mapped_column(Integer, nullable=True)
 
 
 class AnnotationRow(Base):
@@ -645,6 +651,11 @@ class ReleaseRow(Base):
     split: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[str] = mapped_column(String, nullable=False)
     visionset_version: Mapped[str] = mapped_column(String, nullable=False)
+    #: How many assets the manifest's ``unreviewed_consent`` names; 0 when the
+    #: publish needed no consent. Last and nullable because it arrives by
+    #: ``ALTER TABLE``; NULL is a row written before the column existed, when no
+    #: manifest could record consent, and reads back as 0.
+    unreviewed_asset_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
 class PreprocessingRecipeRow(Base):

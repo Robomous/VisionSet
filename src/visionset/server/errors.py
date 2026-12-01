@@ -139,6 +139,7 @@ from visionset.kernel import (
     ProjectNotFound,
     PromptPointOutOfBounds,
     ReleaseContentWouldViolateSchema,
+    ReleaseHasDeletedLabels,
     ReleaseHasUnreviewedWork,
     ReleaseNotFound,
     ReleaseTagTaken,
@@ -403,6 +404,9 @@ _HTTP: Final[dict[type[VisionSetError], _Http]] = {
     # is well formed and the refusal is about open work the caller has not accepted
     # snapshotting. Complete the correction, or consent.
     ReleaseHasUnreviewedWork: _Http(409),
+    # Not retryable with any flag: the consent above does not reach it. Complete
+    # the batch, relabel the asset or remove it from the dataset.
+    ReleaseHasDeletedLabels: _Http(409),
     # A release naming bytes that are gone or will not decode. 409 for
     # ``UnserializableManifest``'s reason — the request is fine and the stored
     # state is not — and the message is exposed by being a 4xx at all, which is

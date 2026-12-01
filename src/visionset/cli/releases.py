@@ -153,7 +153,8 @@ def release_publish(
     never stops a publish.
 
     Refused when an open batch has saved work on assets the dataset holds; finish and
-    promote the batch, or pass --allow-unreviewed.
+    promote the batch, or pass --allow-unreviewed. Refused whatever the flag when an
+    asset that had labels when an open batch began has none now.
     """
     recipe = _split_of(split, seed, group_by)
     with opened_workspace(workspace) as service:
@@ -176,6 +177,11 @@ def release_publish(
         note(
             "Warning: this release has no annotations. The dataset's assets are in it, "
             "but nothing was confirmed on them."
+        )
+    if published.unreviewed_asset_count:
+        note(
+            f"Consented to unreviewed work on {published.unreviewed_asset_count} asset(s); "
+            f"the manifest records them."
         )
     for warning in warnings:
         note(f"Warning: {warning.message} [{warning.code}]")

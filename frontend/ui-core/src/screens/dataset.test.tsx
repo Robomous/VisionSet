@@ -163,6 +163,7 @@ const RELEASE_ROW = {
   split: null,
   created_at: "2026-07-31T10:00:00.000000Z",
   visionset_version: "0.0.1.dev0",
+  unreviewed_asset_count: 0,
 };
 
 const ASSET = "55555555-5555-4555-8555-555555555555";
@@ -335,6 +336,8 @@ function baseline(): void {
   // The selected image's detail names its source; a project with none is a real answer.
   on("GET", /\/sources$/, { status: 200, body: { items: [], total: 0 } });
   on("GET", /\/preprocessing-recipes$/, { status: 200, body: { items: RECIPES, total: RECIPES.length } });
+  on("GET", /\/changes$/, { status: 200, body: { items: [], total: 0 } });
+  on("GET", /\/batches$/, { status: 200, body: { items: [], total: 0 } });
 }
 
 /** The project's active schema: both classes the dataset's labels use, at the version the releases pin. */
@@ -544,6 +547,83 @@ describe("publishing", () => {
 
     expect((await screen.findByTestId("publish-error")).textContent).toContain("active schema no longer describes");
     expect(screen.queryByTestId("publish-blockers")).toBeNull();
+  });
+
+  const UNREVIEWED = {
+    status: 409,
+    body: {
+      code: "RELEASE_HAS_UNREVIEWED_WORK",
+      message: "server wording",
+      detail: {
+        batches: [{ batch_id: "b1", batch_name: "night run", asset_count: 3, asset_ids: [] }],
+        batch_total: 2,
+        asset_total: 5,
+      },
+    },
+  };
+
+  function publishedBodies(): unknown[] {
+    return sent.filter((r) => r.method === "POST").map((r) => JSON.parse(bodies.get(r) ?? "{}"));
+  }
+
+  it("asks for consent naming the open batches, and resends with allow_unreviewed only once ticked", async () => {
+    baseline();
+    let refused = true;
+    handlers.push((request) => {
+      if (request.method !== "POST" || !/\/releases$/.test(request.url)) return undefined;
+      const answer = refused ? UNREVIEWED : { status: 201, body: RELEASE_ROW };
+      refused = false;
+      return answer;
+    });
+
+    renderWithData(<DatasetScreen projectId={PROJECT} />);
+    await userEvent.click(await screen.findByTestId("publish-release"));
+    await userEvent.type(screen.getByTestId("release-tag"), "v2");
+    await userEvent.click(screen.getByTestId("publish-submit"));
+
+    const consent = await screen.findByTestId("publish-consent");
+    expect(screen.queryByTestId("publish-error")).toBeNull();
+    expect(consent.textContent).not.toContain("RELEASE_HAS_UNREVIEWED_WORK");
+    expect(screen.getByTestId("publish-consent-summary").textContent).toContain("5 assets in 2 open batches");
+    expect(screen.getByTestId("publish-consent-summary").textContent).toContain("(1 shown)");
+    expect(screen.getByTestId("publish-consent-batches").textContent).toContain("night run: 3 assets");
+    expect(screen.getByTestId("publish-submit").textContent).toContain("Publish anyway");
+    expect(screen.getByTestId("publish-submit")).toHaveProperty("disabled", true);
+    expect(publishedBodies()).toEqual([{ tag: "v2", allow_unreviewed: false }]);
+
+    await userEvent.click(screen.getByTestId("publish-consent-checkbox"));
+    await userEvent.click(screen.getByTestId("publish-submit"));
+
+    await waitFor(() => expect(publishedBodies()).toHaveLength(2));
+    expect(publishedBodies()[1]).toEqual({ tag: "v2", allow_unreviewed: true });
+    await waitFor(() => expect(screen.queryByTestId("publish-dialog")).toBeNull());
+  });
+
+  it("offers no consent for any other refusal", async () => {
+    baseline();
+    on("POST", /\/releases$/, { status: 409, body: { code: "RELEASE_TAG_TAKEN", message: "taken" } });
+
+    renderWithData(<DatasetScreen projectId={PROJECT} />);
+    await userEvent.click(await screen.findByTestId("publish-release"));
+    await userEvent.type(screen.getByTestId("release-tag"), "v2");
+    await userEvent.click(screen.getByTestId("publish-submit"));
+
+    await screen.findByTestId("publish-error");
+    expect(screen.queryByTestId("publish-consent")).toBeNull();
+    expect(screen.getByTestId("publish-submit").textContent).not.toContain("anyway");
+  });
+
+  it("still asks when the refusal carries no batches", async () => {
+    baseline();
+    on("POST", /\/releases$/, { status: 409, body: { code: "RELEASE_HAS_UNREVIEWED_WORK", message: "x" } });
+
+    renderWithData(<DatasetScreen projectId={PROJECT} />);
+    await userEvent.click(await screen.findByTestId("publish-release"));
+    await userEvent.type(screen.getByTestId("release-tag"), "v2");
+    await userEvent.click(screen.getByTestId("publish-submit"));
+
+    await screen.findByTestId("publish-consent");
+    expect(screen.queryByTestId("publish-consent-batches")).toBeNull();
   });
 
   it("refuses a split whose fractions do not sum to one, as the kernel does", async () => {
@@ -1319,10 +1399,11 @@ describe("curating the trunk", () => {
     // Every clause read off `DatasetService.remove_asset`, not assumed. The
     // release clause is the one a curator would otherwise have to guess at: a
     // release is a snapshot, so curating the trunk does not reach back into it.
-    expect(consequence.textContent).toContain("together with its annotations");
-    expect(consequence.textContent).toContain("is not deleted");
+    expect(consequence.textContent).not.toContain("together with its annotations");
+    expect(consequence.textContent).toContain("Nothing is deleted");
+    expect(consequence.textContent).toContain("its annotations and its stored data all stay in the project");
     expect(consequence.textContent).toContain("release already published is unaffected");
-    expect(consequence.textContent).toContain("Promoting the batch again will restore it");
+    expect(consequence.textContent).toContain("Promoting the batch again will put it back");
   });
 
   it("takes no action until the confirmation is answered", async () => {
@@ -2194,8 +2275,48 @@ describe("the dataset's counts name assets, whatever they are", () => {
     expect(document.querySelector('[aria-label="Selected scan"]')).not.toBeNull();
     await userEvent.click(await screen.findByTestId("preview-remove"));
     const consequence = await screen.findByTestId("remove-asset-consequence");
-    expect(consequence.textContent).toContain("This removes the scan from the dataset");
-    expect(consequence.textContent).toContain("The scan itself is not deleted");
+    expect(consequence.textContent).toContain("This takes the scan out of the dataset");
+    expect(consequence.textContent).toContain("Nothing is deleted: the scan, its annotations");
     expect(consequence.textContent).not.toMatch(/image|frame/);
+  });
+});
+
+describe("the membership log", () => {
+  const BATCH = "b1b1b1b1-0000-4000-8000-000000000001";
+  const ASSET_A = "a1a1a1a1-0000-4000-8000-000000000001";
+  const ASSET_B = "a2a2a2a2-0000-4000-8000-000000000002";
+
+  it("lists each change newest first, with the batch named, the actor and the time", async () => {
+    on("GET", /\/batches$/, { status: 200, body: { items: [{ id: BATCH, name: "night run", project_id: PROJECT, state: "completed", asset_count: 2, promoted_asset_count: 2, modalities: ["image"], parent_batch_id: null, schema_version: 3, pre_label_run: null, allowed_actions: [], progress: { total: 2, accepted: 2, annotated: 0, pre_labeled: 0, review_pending: 0, skipped: 0, unannotated: 0 } }], total: 1 } });
+    on("GET", /\/changes$/, {
+      status: 200,
+      body: {
+        items: [
+          { id: "c1", dataset_id: DATASET, operation: "promote", subject_ids: [BATCH, ASSET_A, ASSET_B], actor: "ana", occurred_at: "2020-01-01T00:00:00Z" },
+          { id: "c2", dataset_id: DATASET, operation: "remove_asset", subject_ids: [ASSET_B], actor: null, occurred_at: "2020-01-02T00:00:00Z" },
+          { id: "c3", dataset_id: DATASET, operation: "future_op", subject_ids: [], actor: "ana", occurred_at: "2020-01-03T00:00:00Z" },
+        ],
+        total: 3,
+      },
+    });
+    baseline();
+    renderWithData(<DatasetScreen projectId={PROJECT} />);
+    await userEvent.click(await screen.findByRole("button", { name: /Changes/ }));
+
+    const log = await screen.findByTestId("dataset-changes");
+    await waitFor(() => expect(within(log).getAllByRole("listitem")).toHaveLength(3));
+    const rows = within(log).getAllByRole("listitem");
+    expect(rows[0]?.textContent).toContain("future_op");
+    expect(rows[1]?.textContent).toContain("Removed asset a2a2a2a2");
+    expect(rows[1]?.textContent).toContain("Unknown actor");
+    await waitFor(() => expect(within(log).getAllByRole("listitem")[2]?.textContent).toContain("Promoted night run · 2 assets"));
+    expect(within(log).getAllByRole("listitem")[2]?.textContent).toContain("ana");
+  });
+
+  it("says the log is empty rather than drawing nothing", async () => {
+    baseline();
+    renderWithData(<DatasetScreen projectId={PROJECT} />);
+    await userEvent.click(await screen.findByRole("button", { name: /Changes/ }));
+    expect((await screen.findByTestId("dataset-changes")).textContent).toContain("No changes yet");
   });
 });

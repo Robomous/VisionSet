@@ -52,7 +52,7 @@ from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
-from typing import BinaryIO, Final, Literal, cast
+from typing import BinaryIO, Final, Literal, NamedTuple, cast
 from uuid import UUID
 
 from PIL import __version__ as PILLOW_VERSION
@@ -100,6 +100,7 @@ from visionset.kernel.domain import (
     ManifestSource,
     ManifestTrack,
     ModalityCompatibility,
+    OpenBatchWork,
     ReasonCode,
     RecipeAssessment,
     RecipeCounts,
@@ -118,6 +119,7 @@ from visionset.kernel.domain import (
     Track,
     TransformedView,
     UnreviewedBatch,
+    UnreviewedConsent,
     VariantPlan,
     assign_split,
     canonical_bytes,
@@ -161,6 +163,7 @@ from visionset.kernel.errors import (
     PreprocessingDriverNotFound,
     PreprocessingStepUnsupportedGeometry,
     ReleaseContentWouldViolateSchema,
+    ReleaseHasDeletedLabels,
     ReleaseHasUnreviewedWork,
     ReleaseNotFound,
     ReleaseTagTaken,
@@ -251,8 +254,10 @@ class ReleaseService:
                 label somebody reads.
             split: how to cut the release for training, if at all.
             allow_unreviewed: consent to snapshot work an open batch has saved
-                but nobody has reviewed. Nothing about the release changes with it:
-                the manifest and its hash are what they would be without the guard.
+                but nobody has reviewed. When it lifts the guard, the manifest
+                records it as ``unreviewed_consent``, naming every member asset the
+                refusal would have counted, and is written as version 14; when no
+                consent was needed, the manifest is what it would be without it.
 
         Returns:
             The published release.
@@ -271,6 +276,11 @@ class ReleaseService:
                 batches and completed ones never block; finishing the batch lifts
                 the guard even when a proposal was skipped first. Refused before
                 anything is written; ``allow_unreviewed`` consents.
+            ReleaseHasDeletedLabels: such a job holds a member that carried at
+                least one annotation when the job was cut over it and carries none
+                now, so the release would ship it as a reviewed negative. Checked
+                first, and ``allow_unreviewed`` does not lift it; completing the
+                batch does.
             UnserializableManifest: an annotation carries a NaN or infinite
                 coordinate, which canonical JSON cannot express.
             CalibrationMissing: an asset carrying a 3D label has no calibration,
@@ -285,8 +295,8 @@ class ReleaseService:
                 uow.hold_writes()
                 dataset = self._datasets.require_dataset(uow, dataset_id)
                 self._require_tag_free(uow, dataset, cleaned)
-                if not allow_unreviewed:
-                    _require_no_unreviewed_work(uow, dataset.id)
+                _require_no_deleted_labels(uow, dataset.id)
+                consent = _unreviewed_consent(uow, dataset.id, allow_unreviewed=allow_unreviewed)
                 active = self._schemas.require_active(uow, dataset.project_id)
 
                 assets = assets_of(uow, dataset)
@@ -314,6 +324,7 @@ class ReleaseService:
                         manifest_sources,
                         active.classes,
                         split=split,
+                        unreviewed_consent=consent,
                     ),
                     schema_version=active.version,
                     classes=active.classes,
@@ -321,6 +332,7 @@ class ReleaseService:
                     tracks=manifest_tracks,
                     sources=manifest_sources,
                     split=split,
+                    unreviewed_consent=consent,
                 )
                 project_id = dataset.project_id
                 published = uow.releases.add(
@@ -332,6 +344,7 @@ class ReleaseService:
                         asset_count=len(manifest.assets),
                         annotation_count=manifest.annotation_count,
                         split=split,
+                        unreviewed_asset_count=0 if consent is None else len(consent.asset_ids),
                         # Stamped here rather than defaulted in the domain: which
                         # build published a release is a packaging fact, and the
                         # domain has no business knowing about packaging. Same
@@ -1324,21 +1337,48 @@ def _batch_name(uow: UnitOfWork, batch_id: UUID) -> str:
     return str(batch_id) if batch is None else batch.name
 
 
-def _require_no_unreviewed_work(uow: UnitOfWork, dataset_id: UUID) -> None:
-    refusal = unreviewed_work_refusal(uow, dataset_id)
-    if refusal is not None:
-        raise refusal
+def _unreviewed_consent(
+    uow: UnitOfWork, dataset_id: UUID, *, allow_unreviewed: bool
+) -> UnreviewedConsent | None:
+    """The consent record a publish writes, or None when the guard did not apply.
+
+    Raises:
+        ReleaseHasUnreviewedWork: there is unreviewed work and no consent.
+    """
+    work = uow.open_batch_work_on_members(dataset_id)
+    if not work:
+        return None
+    if not allow_unreviewed:
+        raise _refusal_for(uow, work)
+    return UnreviewedConsent(asset_ids=tuple({each.asset_id for each in work}))
 
 
 def unreviewed_work_refusal(uow: UnitOfWork, dataset_id: UUID) -> ReleaseHasUnreviewedWork | None:
     """The refusal a publish would raise for unreviewed open-batch work, or None.
 
     The one place the rule is evaluated: ``publish`` raises what this returns and
-    the quality report reads the same value, so the two cannot disagree.
+    the quality report reads the same value, so the two cannot disagree. Work on a
+    member emptied under open work is the other refusal's, which consent never lifts.
     """
-    work = uow.open_batch_work_on_members(dataset_id)
-    if not work:
-        return None
+    emptied = {
+        (each.batch_id, each.asset_id) for each in uow.members_emptied_under_open_work(dataset_id)
+    }
+    work = [
+        each
+        for each in uow.open_batch_work_on_members(dataset_id)
+        if (each.batch_id, each.asset_id) not in emptied
+    ]
+    return _refusal_for(uow, work) if work else None
+
+
+class _GroupedWork(NamedTuple):
+    batches: tuple[UnreviewedBatch, ...]
+    batch_total: int
+    asset_total: int
+    listed: str
+
+
+def _grouped(uow: UnitOfWork, work: Sequence[OpenBatchWork]) -> _GroupedWork:
     by_batch: dict[UUID, set[UUID]] = {}
     for each in work:
         by_batch.setdefault(each.batch_id, set()).add(each.asset_id)
@@ -1352,18 +1392,60 @@ def unreviewed_work_refusal(uow: UnitOfWork, dataset_id: UUID) -> ReleaseHasUnre
         )
         for batch_id, asset_ids in ordered[:_UNREVIEWED_BATCH_CAP]
     )
-    total = len({each.asset_id for each in work})
     names = ", ".join(repr(one.batch_name) for one in batches)
     more = len(ordered) - len(batches)
-    listed = f"{names} and {more} more" if more else names
-    return ReleaseHasUnreviewedWork(
-        f"cannot publish this release: {total} asset(s) in the dataset have unreviewed work "
-        f"in open batch(es) {listed}; finish and promote the work, or "
-        f"publish with allow_unreviewed to snapshot it as it stands",
+    return _GroupedWork(
         batches=batches,
         batch_total=len(ordered),
-        asset_total=total,
+        asset_total=len({each.asset_id for each in work}),
+        listed=f"{names} and {more} more" if more else names,
     )
+
+
+def _refusal_for(uow: UnitOfWork, work: Sequence[OpenBatchWork]) -> ReleaseHasUnreviewedWork:
+    grouped = _grouped(uow, work)
+    return ReleaseHasUnreviewedWork(
+        f"cannot publish this release: {grouped.asset_total} asset(s) in the dataset have "
+        f"unreviewed work in open batch(es) {grouped.listed}; finish and promote the work, or "
+        f"publish with allow_unreviewed to snapshot it as it stands",
+        batches=grouped.batches,
+        batch_total=grouped.batch_total,
+        asset_total=grouped.asset_total,
+    )
+
+
+def deleted_labels_refusal(uow: UnitOfWork, dataset_id: UUID) -> ReleaseHasDeletedLabels | None:
+    """The refusal a publish would raise for a member emptied under open work, or None.
+
+    The one place the rule is evaluated: ``publish`` raises what this returns and
+    the quality report reads the same value, so the two cannot disagree.
+    """
+    emptied = uow.members_emptied_under_open_work(dataset_id)
+    if not emptied:
+        return None
+    grouped = _grouped(uow, emptied)
+    return ReleaseHasDeletedLabels(
+        f"cannot publish this release: {grouped.asset_total} asset(s) in the dataset had "
+        f"labels when open batch(es) {grouped.listed} began and have none now, so the "
+        f"release would ship them as reviewed negatives; allow_unreviewed does not lift "
+        f"this - finish the batch to confirm the deletion, label the asset(s) again, or "
+        f"remove them from the dataset",
+        batches=grouped.batches,
+        batch_total=grouped.batch_total,
+        asset_total=grouped.asset_total,
+    )
+
+
+def _require_no_deleted_labels(uow: UnitOfWork, dataset_id: UUID) -> None:
+    """Refuse a member emptied under open work, whatever the consent.
+
+    Raises:
+        ReleaseHasDeletedLabels: a member had labels when an open batch's job
+            began, somebody worked it there, and it has none now.
+    """
+    refusal = deleted_labels_refusal(uow, dataset_id)
+    if refusal is not None:
+        raise refusal
 
 
 def _release_schema_blockers(
@@ -1429,7 +1511,7 @@ def _manifest_annotation(annotation: Annotation) -> ManifestAnnotation:
 def _cache_mismatches(release: Release, manifest: Manifest) -> tuple[str, ...]:
     """Where the row's summary disagrees with the document it names.
 
-    The row caches three facts so that listing releases does not open a blob per
+    The row caches facts so that listing releases does not open a blob per
     row. A cache nobody checks is a fact nobody can trust, so it is checked — and
     it reads as sentences because anything in here means this build wrote a row
     that does not describe its own manifest.
@@ -1437,11 +1519,20 @@ def _cache_mismatches(release: Release, manifest: Manifest) -> tuple[str, ...]:
     The split recipe is checked once the manifest can carry one. A manifest
     written before that cannot vouch for the row's recipe either way, so there
     the row is taken at its word.
+
+    The unreviewed asset count is checked at every version: a manifest that
+    cannot record consent records none, so its row must say zero.
     """
+    consented = manifest.unreviewed_consent
     checks: list[tuple[str, object, object]] = [
         ("schema version", release.schema_version, manifest.schema_version),
         ("asset count", release.asset_count, len(manifest.assets)),
         ("annotation count", release.annotation_count, manifest.annotation_count),
+        (
+            "unreviewed asset count",
+            release.unreviewed_asset_count,
+            0 if consented is None else len(consented.asset_ids),
+        ),
     ]
     if manifest.manifest_version >= SPLIT_MANIFEST_VERSION:
         checks.append(("split", _recipe_text(release.split), _recipe_text(manifest.split)))

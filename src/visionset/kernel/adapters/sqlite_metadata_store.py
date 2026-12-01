@@ -27,6 +27,7 @@ from typing import Any, Final, Generic, TypeVar, cast
 from uuid import UUID
 
 from sqlalchemy import (
+    ColumnElement,
     Connection,
     Engine,
     and_,
@@ -34,6 +35,7 @@ from sqlalchemy import (
     create_engine,
     delete,
     event,
+    exists,
     func,
     insert,
     inspect,
@@ -820,6 +822,19 @@ class SqlUnitOfWork:
         ]
 
     def open_batch_work_on_members(self, dataset_id: UUID) -> list[OpenBatchWork]:
+        return self._open_batch_work(dataset_id)
+
+    def members_emptied_under_open_work(self, dataset_id: UUID) -> list[OpenBatchWork]:
+        held = t.AnnotationJobAssetRow
+        return self._open_batch_work(
+            dataset_id,
+            held.began_labeled == 1,
+            ~exists().where(t.AnnotationRow.asset_id == held.asset_id),
+        )
+
+    def _open_batch_work(
+        self, dataset_id: UUID, *narrowing: ColumnElement[bool]
+    ) -> list[OpenBatchWork]:
         held = t.AnnotationJobAssetRow
         rows = self._session.execute(
             select(t.BatchRow.id, held.asset_id)
@@ -837,7 +852,7 @@ class SqlUnitOfWork:
             .join(t.DatasetRow, t.DatasetRow.id == dataset_id)
             .where(t.BatchRow.project_id == t.DatasetRow.project_id)
             .where(t.BatchRow.state != BatchState.COMPLETED.value)
-            .where(held.touched_at.is_not(None))
+            .where(held.touched_at.is_not(None), *narrowing)
         ).all()
         return [OpenBatchWork(batch_id=batch_id, asset_id=asset_id) for batch_id, asset_id in rows]
 

@@ -48,6 +48,7 @@ from visionset.kernel import (
     LossyExportNotConsented,
     NotAWorkspace,
     ReleaseContentWouldViolateSchema,
+    ReleaseHasDeletedLabels,
     ReleaseHasUnreviewedWork,
     SchemaChangeWouldOrphan,
     VisionSetError,
@@ -97,6 +98,12 @@ _HINTS: Final[dict[type[BaseException], str]] = {
         "Finish the open batch (`visionset batch finish`) and promote it, or leave it "
         "untouched, then publish again. To snapshot the unreviewed work as it stands, "
         "re-run with --allow-unreviewed."
+    ),
+    # The neighbouring refusal's flag does not reach this one, and without a line
+    # saying so `--allow-unreviewed` reads as the obvious next thing to try.
+    ReleaseHasDeletedLabels: (
+        "There is no flag for this one. Finish the open batch (`visionset batch finish`) "
+        "to confirm the deletion, label the asset again, or remove it from the dataset."
     ),
     ImportNotConsented: (
         "Re-run with --dry-run to see exactly what would be dropped, then add "

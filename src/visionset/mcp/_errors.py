@@ -68,6 +68,7 @@ from visionset.kernel import (
     ModelNotFound,
     NotAWorkspace,
     ReleaseContentWouldViolateSchema,
+    ReleaseHasDeletedLabels,
     ReleaseHasUnreviewedWork,
     SchemaNotFound,
     ThumbnailNotCached,
@@ -157,6 +158,13 @@ _HINTS: Final[dict[type[BaseException], str]] = {
         "Finish the batch and promote it, then call `publish_release` again. "
         "`allow_unreviewed=true` snapshots that unreviewed work as it stands: it is the "
         "human's decision, so ask them before passing it."
+    ),
+    ReleaseHasDeletedLabels: (
+        "An asset this release would freeze lost every label in an open batch, so it "
+        "would ship as a negative nobody reviewed (the detail lists the batches and "
+        "assets, capped; the totals are exact). `allow_unreviewed` does not lift this. "
+        "Finish the batch to confirm the deletion, label the asset again, or remove it "
+        "from the dataset, then call `publish_release` again."
     ),
     ImportNotConsented: (
         "Call `inspect_import` with the same project, format and path to see exactly "

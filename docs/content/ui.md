@@ -611,7 +611,12 @@ copy's numbers are what the next release would freeze: its *Assets* against the 
 annotations and how many per asset, and the *Releases* so far. Its rail is its classes — the
 Overview's own panel, read off the trunk: one bar of every class's share and a legend in which a
 declared class nobody labelled is drawn too, because that is the gap a person training on this
-needs to see. A release's numbers are what it froze: *Assets* against the release before,
+needs to see. Under the classes a folded *Changes* panel holds the trunk's membership log, read-only,
+newest first: each line says *Promoted* a batch (by name, with the assets it contributed) or
+*Removed* an asset, who did it and when, and the band says how many entries there are. The log is
+the kernel's own and never edited; the actor is the surface that wrote it (`rest`, `cli`, `mcp`),
+not a person, and an operation this build does not know is shown as written. Only the newest ten
+show until *Show all*. A release's numbers are what it froze: *Assets* against the release before,
 *Annotations*, its *Split* (the shares and the seed) and its *Schema* with the VisionSet that
 built it. Its rail holds *Proof* — this session's integrity check, *Not verified*, *Verifying*,
 *Intact*, *Problems found*, with **Verify** beside it, and the manifest hash with two icon
@@ -625,6 +630,16 @@ their numbers, a schema a publish would move to on *Releases*, a format that can
 shape beside *Model*, recipes that could not be read beside *Recipe*, assets that have left the
 dataset since a release beside its wall's title. What blocks — a refusal, a consent, a failed
 download — stays a sentence under its row.
+
+**Publishing asks for consent when open work has not been reviewed.** *Publish* in the project
+bar opens a dialog for the tag and an optional split. If an open batch holds saved work nobody has
+finished on assets the dataset holds, the refusal (`RELEASE_HAS_UNREVIEWED_WORK`) is answered in
+the same dialog: it says how many assets in how many open batches, lists the batches the refusal
+names, and offers one tick, *Publish anyway, freezing that work as it stands*. The button reads
+*Publish anyway* and stays disabled until the tick is made; only then is the request sent again
+with `allow_unreviewed: true`. The consent is spent by that request and never remembered, and no
+other refusal offers one. `RELEASE_HAS_DELETED_LABELS`, a member whose labels an open batch
+deleted, offers no tick: it reads as an ordinary refusal sentence in the dialog.
 
 **States are chips** (`patterns/StateChip.tsx`, [`DESIGN.md`](../../DESIGN.md#states)): a
 tinted ground, a glyph that fills as the thing nears done — lucide's dashed ring, a pie in

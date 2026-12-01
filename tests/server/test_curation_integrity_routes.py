@@ -249,10 +249,10 @@ def test_a_published_release_stays_byte_identical_through_curation_correction_an
     _assert_frozen(client, v1, before)
 
 
-def test_current_behavior_a_correction_edit_delete_and_model_proposal_show_in_the_trunk_as_saved(
+def test_a_correction_edit_delete_and_model_proposal_show_in_the_trunk_as_saved(
     client: TestClient, working: tuple[str, str], assets: list[str]
 ) -> None:
-    """Pins CURRENT behavior: the trunk is a live projection; flips if a guard is approved."""
+    """The trunk is a live projection of open work: the settled policy."""
     batch_id, job_id = working
     edited, deleted, proposed = assets
     dataset_id = dataset_of(client, _project_of(client, batch_id))
@@ -362,6 +362,7 @@ def test_a_release_during_an_open_correction_with_saved_work_is_refused_unless_c
     (victim,) = _stored(client, fix_job, deleted)
     gone = client.delete(f"/jobs/{fix_job}/annotations", params={"id": [victim["id"]]})
     assert gone.status_code == 204
+    _post(client, fix_job, [payload(deleted, "lane")])
     assert client.get(f"/batches/{fix_id}").json()["state"] == "in_annotation"
 
     refused = client.post(f"/datasets/{dataset_id}/releases", json={"tag": "during"})
@@ -382,9 +383,14 @@ def test_a_release_during_an_open_correction_with_saved_work_is_refused_unless_c
     )
     assert consented.status_code == 201, consented.text
     during = consented.json()
+    assert reviewed["unreviewed_asset_count"] == 0
+    assert during["unreviewed_asset_count"] == 2
+    document = client.get(f"/releases/{during['id']}/manifest").json()
+    assert document["unreviewed_consent"] == {"asset_ids": sorted([edited, deleted])}
+    assert "unreviewed_consent" not in client.get(f"/releases/{reviewed['id']}/manifest").json()
     assert _labels(client, during["id"]) == {
         edited: [("sign", {"tier": "b"})],
-        deleted: [],
+        deleted: [("lane", {"tier": "a"})],
     }
     assert _labels(client, reviewed["id"]) == {
         edited: [("sign", {"tier": "a"})],
@@ -397,9 +403,45 @@ def test_a_release_during_an_open_correction_with_saved_work_is_refused_unless_c
     _promote(client, fix_id)
     after = _publish(client, dataset_id, "after")
 
-    assert after["manifest_hash"] == during["manifest_hash"]
+    assert after["unreviewed_asset_count"] == 0
+    assert _labels(client, after["id"]) == _labels(client, during["id"])
+    assert after["manifest_hash"] != during["manifest_hash"]
     _assert_frozen(client, during, before)
     assert client.get(f"/releases/{reviewed['id']}/verify").json()["ok"] is True
+
+
+def test_a_release_over_a_member_emptied_in_an_open_correction_is_refused_even_consented(
+    client: TestClient, working: tuple[str, str], assets: list[str]
+) -> None:
+    batch_id, job_id = working
+    deleted, negative, _ = assets
+    dataset_id = dataset_of(client, _project_of(client, batch_id))
+    _post(client, job_id, [payload(deleted, "sign")])
+    _mark(client, job_id, negative, "annotated")
+    _mark(client, job_id, assets[2], "skipped")
+    _finish(client, batch_id, job_id)
+    _promote(client, batch_id)
+    fix_id, fix_job = _correct(client, batch_id, [deleted, negative])
+    (victim,) = _stored(client, fix_job, deleted)
+    assert (
+        client.delete(f"/jobs/{fix_job}/annotations", params={"id": [victim["id"]]}).status_code
+        == 204
+    )
+
+    for body in ({"tag": "during"}, {"tag": "during", "allow_unreviewed": True}):
+        refused = client.post(f"/datasets/{dataset_id}/releases", json=body)
+        assert refused.status_code == 409, refused.text
+        assert refused.json()["code"] == "RELEASE_HAS_DELETED_LABELS"
+        (listed,) = refused.json()["detail"]["batches"]
+        assert listed["batch_id"] == fix_id
+        assert listed["asset_ids"] == [deleted]
+    assert client.get(f"/datasets/{dataset_id}/releases").json()["items"] == []
+
+    _post(client, fix_job, [payload(deleted, "lane")])
+    consented = client.post(
+        f"/datasets/{dataset_id}/releases", json={"tag": "during", "allow_unreviewed": True}
+    )
+    assert consented.status_code == 201, consented.text
 
 
 def test_a_correction_that_skips_a_promoted_asset_leaves_it_a_member_and_in_the_next_release(

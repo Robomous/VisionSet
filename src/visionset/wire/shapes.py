@@ -589,6 +589,7 @@ class Release(TypedDict):
     asset_count: int
     annotation_count: int
     split: SplitRecipe | None
+    unreviewed_asset_count: int
     created_at: str
     visionset_version: str | None
 

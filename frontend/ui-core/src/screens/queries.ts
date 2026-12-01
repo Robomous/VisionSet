@@ -75,6 +75,7 @@ import {
   checkListGeometries,
   checkListProjectAssets,
   checkListProjects,
+  checkListDatasetChanges,
   checkListReleases,
   checkListSchemaVersions,
   checkListSources,
@@ -2050,6 +2051,7 @@ export const datasetKeys = {
   annotations: (datasetId: string, assetId: string) =>
     ["datasets", datasetId, "assets", assetId, "annotations"] as const,
   releases: (datasetId: string) => ["datasets", datasetId, "releases"] as const,
+  changes: (datasetId: string) => ["datasets", datasetId, "changes"] as const,
   verification: (releaseId: string) => ["releases", releaseId, "verify"] as const,
   formats: () => ["formats"] as const,
   exportTargets: () => ["export-targets"] as const,
@@ -2221,6 +2223,7 @@ export function useRemoveDatasetAsset(datasetId: string) {
       // after it, so a cached later page now describes a window that moved.
       void queries.invalidateQueries({ queryKey: datasetKeys.allAssets(datasetId) });
       void queries.invalidateQueries({ queryKey: datasetKeys.stats(datasetId) });
+      void queries.invalidateQueries({ queryKey: datasetKeys.changes(datasetId) });
       void queries.invalidateQueries({ queryKey: ["batches"] });
     },
   });
@@ -2237,6 +2240,27 @@ export function useReleases(datasetId: string | undefined) {
           params: { path: { dataset_id: datasetId ?? "" } },
         }),
         checkListReleases,
+      ),
+  });
+}
+
+export type DatasetChange = components["schemas"]["DatasetChangeOut"];
+
+/**
+ * The trunk's append-only membership log, oldest entry first. The route is not
+ * paged: `total` is the whole log.
+ */
+export function useDatasetChanges(datasetId: string | undefined) {
+  const client = useApiClient();
+  return useQuery({
+    queryKey: datasetKeys.changes(datasetId ?? "none"),
+    enabled: datasetId !== undefined,
+    queryFn: async () =>
+      unwrap(
+        await client.GET("/datasets/{dataset_id}/changes", {
+          params: { path: { dataset_id: datasetId ?? "" } },
+        }),
+        checkListDatasetChanges,
       ),
   });
 }
@@ -2366,13 +2390,13 @@ export function usePublishRelease(datasetId: string) {
   const client = useApiClient();
   const queries = useQueryClient();
   return useMutation({
-    mutationFn: async (input: { tag: string; split?: SplitRecipe }) =>
+    mutationFn: async (input: { tag: string; split?: SplitRecipe; allowUnreviewed?: boolean }) =>
       unwrap(
         await client.POST("/datasets/{dataset_id}/releases", {
           params: { path: { dataset_id: datasetId } },
           body: {
             tag: input.tag,
-            allow_unreviewed: false,
+            allow_unreviewed: input.allowUnreviewed === true,
             ...(input.split === undefined ? {} : { split: input.split }),
           },
         }),

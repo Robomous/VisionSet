@@ -654,6 +654,25 @@ def _add_video_import_group_labels(connection: Connection) -> None:
     _add_column(connection, "video_import", "group_label")
 
 
+def _add_release_unreviewed_consent(connection: Connection) -> None:
+    """``release.unreviewed_asset_count``: the read cache of a manifest's consent record.
+
+    **Nothing to backfill.** No manifest could record consent before this column,
+    so NULL, read as 0, is the truth for every existing row.
+    """
+    _add_column(connection, "release", "unreviewed_asset_count")
+
+
+def _add_job_asset_began_labeled(connection: Connection) -> None:
+    """``annotation_job_asset.began_labeled``: whether the asset had labels at approval.
+
+    **Nothing to backfill.** Annotations are deleted outright, so an existing
+    row cannot say what its asset carried when the job was cut; NULL, read as
+    no evidence, is the truth for every one of them.
+    """
+    _add_column(connection, "annotation_job_asset", "began_labeled")
+
+
 def _restore(connection: Connection, name: str) -> None:
     listed = ", ".join(Base.metadata.tables[name].columns.keys())
     connection.execute(
@@ -695,6 +714,10 @@ MIGRATIONS: list[Migration] = [
     Migration(version=26, name="unknown_frame_timing", upgrade=_allow_unknown_frame_timing),
     Migration(version=27, name="ingest_group_labels", upgrade=_add_ingest_group_labels),
     Migration(version=28, name="video_import_group_labels", upgrade=_add_video_import_group_labels),
+    Migration(
+        version=29, name="release_unreviewed_consent", upgrade=_add_release_unreviewed_consent
+    ),
+    Migration(version=30, name="job_asset_began_labeled", upgrade=_add_job_asset_began_labeled),
 ]
 
 FORMAT_VERSION: int = MIGRATIONS[-1].version
