@@ -214,7 +214,9 @@ A later review round would be a second group beside the first, with no schema ch
 batches.complete(batch.id)  # BatchNotComplete: 2 of 5 jobs still unfinished
 ```
 
-`complete` reads the jobs and refuses if any is outstanding. Derived does not mean automatic
+`complete` reads the jobs and refuses if any is outstanding. In the browser the batch's **Complete**
+button is disabled, with the number of frames still to annotate or skip as its reason, rather than
+offered and refused; the API refuses the same move with 409. Derived does not mean automatic
  - it means the service recomputes rather than taking the caller's word, because a completed
 batch is what lets its annotated assets be promoted into the Dataset. `complete` is declared
 only while every asset is settled, so a declared `complete` means every job can be closed; the
@@ -439,6 +441,11 @@ a person's finished work needs a second opinion. One asset is one transaction: i
 move to `pre_labeled` commit together, so a run that stops midway has either not touched an asset
 or fully entered it.
 
+**Rejecting a pre-label is deleting it.** There is no reject verb: deleting the model's labels
+takes the frame back to `unannotated`, and nothing of the model's reaches a release from it. Such
+a frame is not a reviewed negative until a person marks it `annotated`, and a label drawn by hand
+afterwards is `human` provenance.
+
 **A second run extends the first, and can be asked to redo it.** A plain run is a continuation
 and nothing else: since without the flag it only writes onto `unannotated`, running it again
 after a partial run, an interruption, or a person handling some assets in the meantime costs
@@ -470,7 +477,9 @@ question onto membership instead. What the overlap must not do is let one batch 
 another batch's person just confirmed, and then let that batch promote labels nobody judged
 (#1212). The confirmation counts from the moment it is made, not from its batch's completion,
 because the deletion happens while both batches are open; nothing else about the two batches'
-progress is reconciled.
+progress is reconciled. Each batch's job keeps its own progress for the frame: labeling or skipping
+it in one leaves it `unannotated` in the other, and completing the first does not complete or
+settle the second.
 
 One exception keeps a run able to redo its own work: model labels this job's own earlier run
 wrote stay replaceable on such a frame (a frame a correction emptied and this job pre-labeled

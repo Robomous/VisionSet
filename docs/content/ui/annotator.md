@@ -60,6 +60,9 @@ accessible name.
   Finish job exactly where most jobs end. Submitting carries a tooltip saying what it means,
   because this product has no annotator identity — a submitted frame is marked for a review
   pass, not routed to a person. `Confirm labels` is not on the bar: it is on the status tag.
+  The reviewer's send-back, `Return to annotator`, is a rarer answer and lives in the *More actions*
+  menu, offered only on a frame that declares `return_to_annotator`; it keeps the frame's labels and
+  makes it editable again.
 
 **The island holds the moves made on every frame**, bottom-centre over the picture:
 `[undo] [redo] | [Skip X] | [‹] [⊞ n / m] | [Next ↵]`. It is one `toolbar`, `rounded-xl` on
