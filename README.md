@@ -248,7 +248,7 @@ Dev only — the release artifact is always the pip package.
 The inner loop while iterating: `uv run pytest <path>`, `uv run lint-imports`,
 `uv run mypy src/visionset/kernel` (the kernel only — CI checks all of `src/visionset`),
 `pnpm -r build`, `pnpm test` (no browser — the two Playwright suites sit outside it). Each is a
-subset of what CI runs on every pull request; the full list, with what each command does not
+subset of what CI runs, which skips the jobs a change cannot affect; the full list, with what each command does not
 cover, is in [CONTRIBUTING.md](CONTRIBUTING.md#checks-that-must-stay-green).
 
 ## Releases
