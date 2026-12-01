@@ -795,7 +795,8 @@ _LARGE_COLD_BOUND_SECONDS = 60.0
 _LARGE_WARM_BOUND_SECONDS = 5.0
 
 
-def _large_manifest(hashes: Sequence[str]) -> tuple[Release, Manifest]:
+def _large_manifest(hashes: Sequence[str] | None = None) -> tuple[Release, Manifest]:
+    hashes = hashes or [f"{index:064x}" for index in range(_LARGE_ASSETS)]
     sign = LabelClass(name="sign", geometries=(GeometryType.BBOX,))
     assets = tuple(
         ManifestAsset(
