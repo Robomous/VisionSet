@@ -749,6 +749,11 @@ jobs:
           name: visionset-dist
           path: dist
 
+      - name: Verify the distribution against its checksums
+        if: needs.wheel.result == 'success' && (needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true')
+        working-directory: dist
+        run: sha256sum --check --strict SHA256SUMS
+
       - name: Sync a dev environment for this Python version
         if: needs.wheel.result == 'success' && (needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true')
         run: uv sync --locked
