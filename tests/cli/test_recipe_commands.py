@@ -564,6 +564,10 @@ def test_a_preset_starts_a_recipe_that_flags_adjust_and_a_balance_is_stored(root
         (("--augment", "hflip", "--variants", "1", "--balance", "class_target:car"), "CLASS=N"),
         (("--augment", "hflip", "--balance", "uniform"), "variants_per_asset 0"),
         (("--preset", "nope"), "no recipe preset is named"),
+        (
+            ("--augment", "hflip", "--variants", "1", "--balance", "class_target:car=1,car=2"),
+            "twice",
+        ),
     ],
 )
 def test_a_preset_or_balance_the_line_cannot_mean_is_a_usage_error(

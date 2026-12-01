@@ -220,11 +220,13 @@ def _balance_of(value: str, max_variants: int | None) -> ClassBalance:
     policy, _, rest = value.partition(":")
     targets: dict[str, int] = {}
     for part in (one.strip() for one in rest.split(",") if one.strip()):
-        name, equals, count = part.rpartition("=")
-        if not equals or not name or not count.isdigit():
+        name, equals, count = (piece.strip() for piece in part.rpartition("="))
+        if not equals or not name or not (count.isascii() and count.isdigit()):
             raise typer.BadParameter(
                 f"--balance targets are CLASS=N, e.g. class_target:car=500, not {part!r}"
             )
+        if name in targets:
+            raise typer.BadParameter(f"--balance names {name!r} twice")
         targets[name] = int(count)
     try:
         chosen = BalancePolicy(policy)

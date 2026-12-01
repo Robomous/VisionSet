@@ -941,7 +941,7 @@ class ReleaseService:
                         variant_content_hash(row.source_content_hash, row.variant)
                         for row in mapping
                     ]
-                    balanced = plan_balance(addressed, recipe, assignment)
+                    balanced = plan_balance(_balanced_over(addressed, exporter), recipe, assignment)
                     preprocessing = ExportPreprocessing(
                         recipe_name=recipe_name,
                         spec=recipe,
@@ -1756,7 +1756,9 @@ def _transform_handed(
             ``transform_manifest``.
     """
     _refuse_before_transform(handed, exporter, recipe, assignment, resolution, drivers, budgeted)
-    return transform_manifest(handed, recipe, assignment)
+    return transform_manifest(
+        handed, recipe, assignment, counts=_variant_counts(handed, exporter, recipe, assignment)
+    )
 
 
 def _refuse_before_transform(
@@ -1780,7 +1782,7 @@ def _refuse_before_transform(
             f"transforms images only; export to {exporter.format_name} without a recipe"
         )
     _refuse_unresolved(resolution, handed, recipe, assignment, drivers)
-    _require_within_budget(handed, recipe, assignment, budgeted)
+    _require_within_budget(handed, exporter, recipe, assignment, budgeted)
 
 
 @dataclass(frozen=True)
@@ -1825,6 +1827,7 @@ def _estimated_bytes(hashes: Iterable[str], blobs: BlobStore) -> tuple[int, bool
 
 def _require_within_budget(
     handed: Manifest,
+    exporter: Exporter,
     recipe: RecipeSpec,
     assignment: SplitAssignment | None,
     budgeted: _Budgeted,
@@ -1833,7 +1836,7 @@ def _require_within_budget(
 
     One file for each distinct ``(content hash, variant)`` key: every asset is
     handed once and every train-fold asset once more per variant
-    :func:`variant_counts` gives it, which is what ``transform_manifest``
+    :func:`_variant_counts` gives it, which is what ``transform_manifest``
     emits, and assets sharing a content hash share their keys, as the plugin
     reads them once. A format that leaves an image out writes fewer files,
     so the count is an upper bound, and the size of each is estimated as its
@@ -1846,7 +1849,7 @@ def _require_within_budget(
         ExportBudgetExceeded: the file count or the estimated size is over.
         ExportSourceUnreadable: a source blob's size cannot be read.
     """
-    counts = variant_counts(handed, recipe, assignment)
+    counts = _variant_counts(handed, exporter, recipe, assignment)
     keys = {
         (asset.content_hash, variant)
         for asset in handed.assets
@@ -1871,6 +1874,24 @@ def _require_within_budget(
         estimated_bytes=known if complete else None,
         max_bytes=budget.max_bytes,
     )
+
+
+def _balanced_over(handed: Manifest, exporter: Exporter) -> Manifest:
+    """The labels a balance counts: those of ``handed`` the format writes, whole or degraded.
+
+    A target has already narrowed ``handed`` to what it carries; without one,
+    ``handed`` keeps every 2D label for the plugin to drop, and a class the
+    format never writes must neither set nor chase a target.
+    """
+    return _addressed_to(handed, exporter.supported_geometries | exporter.degraded_geometries)
+
+
+def _variant_counts(
+    handed: Manifest, exporter: Exporter, recipe: RecipeSpec, assignment: SplitAssignment | None
+) -> Mapping[UUID, int]:
+    """Each train asset's variant count, the one spelling transform, budget and report share."""
+    counted = handed if recipe.balance is None else _balanced_over(handed, exporter)
+    return variant_counts(counted, recipe, assignment)
 
 
 def _gib(value: int) -> str:
@@ -1910,7 +1931,11 @@ def _assessed(
     handed = _handed(manifest, exporter, target)
     resolution = _resolved(handed, recipe, assignment, target, drivers)
     budgeted = _Budgeted(budgeted.budget, cast(BlobStore, _SizeMemo(budgeted.blobs)))
-    balanced = None if assignment is None else plan_balance(handed, recipe, assignment)
+    balanced = (
+        None
+        if assignment is None
+        else plan_balance(_balanced_over(handed, exporter), recipe, assignment)
+    )
     addressed = {
         "release_id": release.id,
         "format_name": exporter.format_name,
@@ -1982,7 +2007,9 @@ def _dry_run(
     """The transform and the plugin's run into scratch, or the recipe refusal either raised."""
     reader = _DryReader()
     try:
-        view = transform_manifest(handed, recipe, assignment)
+        view = transform_manifest(
+            handed, recipe, assignment, counts=_variant_counts(handed, exporter, recipe, assignment)
+        )
         with tempfile.TemporaryDirectory(prefix="visionset-assessment-") as scratch:
             _hand_over(
                 exporter,

@@ -5,7 +5,6 @@ from __future__ import annotations
 import pytest
 
 from visionset.kernel.domain import (
-    CUTTING_SPATIAL_OPS,
     KIND_LABELS,
     RECIPE_PRESETS,
     AugmentOp,
@@ -81,7 +80,6 @@ def test_no_preset_recolors_or_cuts_after_its_holes(preset: RecipePreset) -> Non
         assert step.operation.semantics is not SemanticEffect.RECOLORS, (preset.name, step.op)
     if AugmentOp.COARSE_DROPOUT in ops:
         assert ops[-1] is AugmentOp.COARSE_DROPOUT
-        assert not CUTTING_SPATIAL_OPS & set(ops[ops.index(AugmentOp.COARSE_DROPOUT) + 1 :])
 
 
 def test_the_lane_preset_keeps_its_moves_small_and_mirrors_nothing() -> None:

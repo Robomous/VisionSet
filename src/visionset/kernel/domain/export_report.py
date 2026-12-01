@@ -399,8 +399,8 @@ def replay_export_report(report: ExportReport, environment: ExportEnvironment) -
     including an empty ``plans`` beside variant rows, which is a report
     contradicting itself rather than one that recorded nothing. A balanced
     export gave each source its own count, recorded on its ``sources`` entry,
-    and a plan past that count is a mismatch as one past ``variants_per_asset``
-    is.
+    and a plan past that count - or for a source that records none - is a
+    mismatch as one past ``variants_per_asset`` is.
     """
     preprocessing = report.preprocessing
     if preprocessing is None or report.report_version < PLANS_VERSION:
@@ -425,10 +425,7 @@ def replay_export_report(report: ExportReport, environment: ExportEnvironment) -
                     spec_hash=spec_hash,
                 ).draws,
             )
-            if recorded.variant
-            <= min(
-                spec.variants_per_asset, given.get(recorded.content_hash, spec.variants_per_asset)
-            )
+            if recorded.variant <= _bound(spec, given, recorded.content_hash)
             else None
         )
         if replayed != recorded:
@@ -465,6 +462,12 @@ def replay_export_report(report: ExportReport, environment: ExportEnvironment) -
         duplicate_plans=duplicates,
         environment=differences,
     )
+
+
+def _bound(spec: RecipeSpec, given: dict[str, int], content_hash: str) -> int:
+    if spec.balance is None:
+        return spec.variants_per_asset
+    return min(spec.variants_per_asset, given.get(content_hash, 0))
 
 
 def _keys(keys: set[tuple[str, int]]) -> tuple[PlanKey, ...]:

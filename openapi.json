@@ -2436,6 +2436,8 @@
           "max_variants": {
             "anyOf": [
               {
+                "maximum": 100000000.0,
+                "minimum": 1.0,
                 "type": "integer"
               },
               {
@@ -2449,6 +2451,8 @@
           },
           "targets": {
             "additionalProperties": {
+              "maximum": 100000000.0,
+              "minimum": 1.0,
               "type": "integer"
             },
             "default": {},

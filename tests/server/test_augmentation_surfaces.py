@@ -387,3 +387,22 @@ def test_rest_refuses_a_balance_that_cannot_mean_anything(
     assert stored.status_code == 422, stored.text
     assert stored.json()["code"] == "VALIDATION_ERROR"
     assert reason in stored.text
+
+
+@pytest.mark.parametrize(
+    "balance",
+    [
+        {"policy": "class_target", "targets": {"sign": True}},
+        {"policy": "class_target", "targets": {"sign": 2.0}},
+        {"policy": "uniform", "max_variants": True},
+    ],
+)
+def test_rest_refuses_a_balance_count_that_is_not_a_whole_number(
+    client: TestClient, balance: dict[str, Any]
+) -> None:
+    stored = client.post(
+        f"/projects/{_project(client)}/preprocessing-recipes",
+        json={"name": "bad", "spec": {**BALANCED, "balance": balance}},
+    )
+
+    assert stored.status_code == 422, stored.text

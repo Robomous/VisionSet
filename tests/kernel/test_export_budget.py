@@ -366,10 +366,18 @@ def test_assets_sharing_a_content_hash_are_one_file_per_variant_key() -> None:
     folds = SplitAssignment(train=(first.asset_id, second.asset_id))
     recipe = RecipeSpec(target=None, steps=(AugmentStep(op=AugmentOp.HFLIP),), variants_per_asset=2)
 
-    _require_within_budget(manifest, recipe, folds, _Budgeted(ExportBudget(max_files=3), _Sized(5)))  # type: ignore[arg-type]
+    writer = ImageWriter()
+    _require_within_budget(
+        manifest,
+        writer,
+        recipe,
+        folds,
+        _Budgeted(ExportBudget(max_files=3), _Sized(5)),  # type: ignore[arg-type]
+    )
     with pytest.raises(ExportBudgetExceeded) as caught:
         _require_within_budget(
             manifest,
+            writer,
             recipe,
             folds,
             _Budgeted(ExportBudget(max_files=2), _Sized(5)),  # type: ignore[arg-type]

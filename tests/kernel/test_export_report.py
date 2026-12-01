@@ -216,6 +216,19 @@ def test_a_balanced_report_reads_back_with_its_counts_and_replays_by_them() -> N
     assert replay_export_report(report, HERE).outcome is ReplayOutcome.MATCH
 
 
+def test_a_balanced_report_whose_source_records_no_count_is_a_mismatch() -> None:
+    honest = _balanced(2)
+    assert honest.preprocessing is not None
+    stripped = honest.preprocessing.model_copy(
+        update={"sources": (ExportSource(content_hash=SOURCE, asset_ids=(UUID(int=1),)),)}
+    )
+
+    result = replay_export_report(honest.model_copy(update={"preprocessing": stripped}), HERE)
+
+    assert result.outcome is ReplayOutcome.MISMATCH
+    assert [one.variant for one in result.mismatches] == [1, 2]
+
+
 def test_a_plan_past_the_count_a_balance_gave_its_source_is_a_mismatch() -> None:
     result = replay_export_report(_balanced(1), HERE)
 

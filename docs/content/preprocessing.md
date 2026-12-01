@@ -671,8 +671,9 @@ would be drawn from without a balance.
 plan is a pure function of the manifest the export hands its format, the release's folds and the
 spec, so the same release, format, target and recipe always plan the same counts:
 
-1. Each class's labels are counted on the train fold's base images, after the export is narrowed
-   to its target.
+1. Each class's labels are counted on the train fold's base images, over the labels the export
+   writes: those its target carries, or without a target those its format writes whole or
+   degraded. A class the export drops neither sets a target nor draws a variant.
 2. Each training image is driven by one class: of the classes it holds that have a target, the
    one furthest below its target, as a share of it, ties broken by name. An image holding no
    such class gets no variant.
@@ -683,7 +684,8 @@ spec, so the same release, format, target and recipe always plan the same counts
 A variant copies every label on its image, so a class sharing images with a rare class rises
 with it: balancing **cannot** raise one class alone where labels co-occur, and the plan says so
 rather than hiding it. A class with no label on the train fold cannot gain any - there is
-nothing to copy - and stays at 0 whatever its target. The last image granted can overshoot a
+nothing to copy - and stays at 0 whatever its target; a target naming a class the schema does
+not hold, such as a misspelt one, is reported the same way rather than refused. The last image granted can overshoot a
 target by its own labels, and a cap can leave a class short.
 
 The plan is reported, never assumed. A [recipe assessment](#previewing-a-recipe) carries

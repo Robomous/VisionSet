@@ -3926,8 +3926,8 @@ class ClassBalanceBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     policy: BalancePolicy
-    targets: dict[str, int] = {}
-    max_variants: int | None = None
+    targets: dict[str, Annotated[StrictInt, Field(ge=1, le=100_000_000)]] = {}
+    max_variants: Annotated[StrictInt, Field(ge=1, le=100_000_000)] | None = None
 
     @classmethod
     def of(cls, balance: ClassBalance) -> Self:

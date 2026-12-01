@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
@@ -13,6 +14,9 @@ from visionset.kernel.domain import (
     BalancePolicy,
     BboxGeometry,
     ClassBalance,
+    ClassificationGeometry,
+    Geometry,
+    GeometryType,
     LabelClass,
     Manifest,
     ManifestAnnotation,
@@ -25,11 +29,12 @@ from visionset.kernel.domain import (
     transform_manifest,
     variant_counts,
 )
+from visionset.kernel.services.release_service import _balanced_over, _variant_counts
 
 BOX = BboxGeometry(x=10.0, y=20.0, width=30.0, height=40.0)
 
 
-def _asset(content_hash: str, *classes: str) -> ManifestAsset:
+def _asset(content_hash: str, *classes: str, geometry: Geometry = BOX) -> ManifestAsset:
     return ManifestAsset(
         asset_id=uuid4(),
         content_hash=content_hash,
@@ -38,7 +43,11 @@ def _asset(content_hash: str, *classes: str) -> ManifestAsset:
         height=200,
         annotations=tuple(
             ManifestAnnotation(
-                id=uuid4(), label_class=name, schema_version=1, geometry=BOX, provenance="human"
+                id=uuid4(),
+                label_class=name,
+                schema_version=1,
+                geometry=geometry,
+                provenance="human",
             )
             for name in classes
         ),
@@ -141,13 +150,38 @@ def test_the_transform_writes_the_planned_variants_and_every_base_unchanged() ->
     assert plain.augmented_file_count == len(TRAIN) * 4
 
 
-def test_the_plan_is_a_function_of_the_manifest_and_the_spec() -> None:
-    reordered = Manifest(
-        schema_version=1, classes=MANIFEST.classes, assets=tuple(reversed(MANIFEST.assets))
+def test_the_plan_reads_the_manifest_in_its_canonical_order_and_nothing_else() -> None:
+    early = _asset("a0", "person")
+    manifest = Manifest(
+        schema_version=1, classes=MANIFEST.classes, assets=(PERSON, MIXED, CAR3, early)
+    )
+    folds = SplitAssignment(train=tuple(a.asset_id for a in (MIXED, CAR3, PERSON, early)))
+    spec = _spec(ClassBalance(policy=BalancePolicy.UNIFORM, max_variants=1))
+    rebuilt = Manifest.model_validate_json(canonical_bytes(manifest))
+
+    assert dict(variant_counts(manifest, spec, folds)) == {early.asset_id: 1}
+    assert plan_balance(rebuilt, spec, folds) == plan_balance(manifest, spec, folds)
+
+
+def test_a_balance_counts_and_plans_only_the_labels_the_format_writes() -> None:
+    tags = _asset("a7", *["scene"] * 10, geometry=ClassificationGeometry())
+    tagged = Manifest(schema_version=1, classes=MANIFEST.classes, assets=(*MANIFEST.assets, tags))
+    folds = FOLDS.model_copy(update={"train": (*FOLDS.train, tags.asset_id)})
+    boxes_only = SimpleNamespace(
+        supported_geometries=frozenset({GeometryType.BBOX}), degraded_geometries=frozenset()
     )
     spec = _spec(UNIFORM)
-    assert _counts(spec, reordered) == _counts(spec)
-    assert plan_balance(reordered, spec, FOLDS) == plan_balance(MANIFEST, spec, FOLDS)
+
+    counted = _variant_counts(tagged, boxes_only, spec, folds)  # type: ignore[arg-type]
+    plan = plan_balance(_balanced_over(tagged, boxes_only), spec, folds)  # type: ignore[arg-type]
+
+    assert dict(counted) == _counts(spec)
+    assert plan is not None
+    assert [(one.label_class, one.before, one.target) for one in plan.report.classes] == [
+        ("car", 6, 6),
+        ("person", 2, 6),
+        ("bike", 0, 6),
+    ]
 
 
 def test_no_balance_gives_every_train_image_the_same_count() -> None:
