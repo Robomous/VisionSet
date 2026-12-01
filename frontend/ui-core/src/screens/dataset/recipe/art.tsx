@@ -116,6 +116,11 @@ function result(op: AugmentOp): string {
   if (op === "rot90") return "rotate(90deg)";
   if (op === "vflip") return "scale(1, -1)";
   if (op === "rotate") return "rotate(-15deg)";
+  if (op === "translate") return "translate(8px, 4px)";
+  if (op === "zoom") return "scale(1.25)";
+  if (op === "shear") return "skewX(-15deg)";
+  if (op === "random_crop") return "scale(1.2)";
+  if (op === "random_resized_crop") return "scale(1.35)";
   return "scale(1)";
 }
 

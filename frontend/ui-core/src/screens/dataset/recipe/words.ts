@@ -62,6 +62,31 @@ const OP_COPY: Partial<Record<AugmentOp, { readonly label: string; readonly titl
     body: "Boxes more than half hidden are dropped from the variant, so the export asks first.",
   },
   shadow: { label: "Shadow", title: "Casts a soft shadow across the picture" },
+  translate: {
+    label: "Move",
+    title: "Slides the picture sideways or up and down",
+    body: "Each variant shifts by up to its share of the frame. Labels the frame's edge cuts are trimmed or dropped, so the export asks first.",
+  },
+  zoom: {
+    label: "Zoom",
+    title: "Zooms in or out about the centre",
+    body: "Zooming in crops the edges. Labels the frame's edge cuts are trimmed or dropped, so the export asks first.",
+  },
+  shear: {
+    label: "Shear",
+    title: "Slants the picture along one axis",
+    body: "Each variant slants by up to its angle. Labels the frame's edge cuts are trimmed or dropped, so the export asks first.",
+  },
+  random_crop: {
+    label: "Random crop",
+    title: "Keeps a random window of the picture",
+    body: "Labels the window cuts are trimmed or dropped, so the export asks first. Image-level tags are refused, as a crop cannot say the tagged object is still in view.",
+  },
+  random_resized_crop: {
+    label: "Resized crop",
+    title: "Keeps a random window and scales it back up",
+    body: "Labels the window cuts are trimmed or dropped, so the export asks first. Image-level tags are refused, as a crop cannot say the tagged object is still in view.",
+  },
 };
 
 const FAMILY_WORDS: Record<AugmentFamily, string> = {

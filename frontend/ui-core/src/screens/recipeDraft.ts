@@ -308,6 +308,11 @@ const OP_WORDS: Partial<Record<AugmentOp, string>> = {
   downscale: "downscale",
   coarse_dropout: "dropout",
   shadow: "shadow",
+  translate: "translate",
+  zoom: "zoom",
+  shear: "shear",
+  random_crop: "crop",
+  random_resized_crop: "resized crop",
 };
 
 /** A spec in one line: `letterbox 640×640 · flip, brightness/contrast · 2 variants`. */

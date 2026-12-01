@@ -1670,6 +1670,25 @@ describe("the augment rows read the catalog", () => {
     expect(within(dialog).getByRole("switch", { name: "Cutout" })).toBeTruthy();
   });
 
+  it("gives the spatial ops their own words and drawing, and says the export asks before a cut", async () => {
+    const more = [
+      ...CATALOG,
+      operation("zoom", { family: "spatial", loss: "lossy", parameters: [INERT_AMOUNT] }),
+      operation("random_crop", { family: "spatial", loss: "lossy", parameters: [INERT_AMOUNT] }),
+    ];
+    on("GET", /\/augmentation-operations$/, { status: 200, body: { items: more, total: more.length } });
+    baseline();
+    const dialog = await openNew();
+
+    for (const op of ["zoom", "random_crop"]) {
+      expect(dialog.querySelector(`#augment-${op}-detail`)?.textContent).toContain("so the export asks first");
+      expect(within(dialog).getByTestId(`augment-row-${op}`).querySelector(`svg[data-op="${op}"], svg.lucide`)).not.toBeNull();
+    }
+    expect(dialog.querySelector("#augment-random_crop-detail")?.textContent).toContain("Image-level tags are refused");
+    expect(within(dialog).getByRole("switch", { name: "Zoom" })).toBeTruthy();
+    expect(within(dialog).getByRole("switch", { name: "Random crop" })).toBeTruthy();
+  });
+
   it("opens a stored recipe's version and params as they are, saves nothing unchanged, and sends them back with an edit", async () => {
     const stored: RecipeSpec = {
       target: "yolo11",
