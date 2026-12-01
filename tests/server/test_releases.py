@@ -888,6 +888,8 @@ def test_an_export_writing_none_of_the_labels_is_refused_whatever_the_consent(
         f"/releases/{release}/export-compatibility", params={"format": "polygons-only"}
     )
     assert preview.json()["excluded_annotations"] == 3
+    assert preview.json()["refusal"] == response.json()["message"]
+    assert preview.json()["consent_required"] is False
 
 
 # --- a recipe on the request -----------------------------------------------------

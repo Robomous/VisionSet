@@ -560,6 +560,11 @@ class ReleaseService:
         report names the target it answers for. Without one the format alone
         is judged.
 
+        An export that would write none of the release's labels is answered
+        with the report :meth:`export` refuses by, whatever the consent:
+        ``refusal`` carries that refusal's sentence and ``consent_required`` is
+        false. A recipe's own refusal is still raised first.
+
         ``recipe`` is checked here too, as :meth:`export` will check it: the
         geometry transform runs over what the export would hand the plugin, so
         a step that cannot move a label this release carries, or augmentation
@@ -626,7 +631,7 @@ class ReleaseService:
             compatibility = _compatibility(
                 release, manifest, exporter, target, cropping=_cropping_of(recipe, view)
             )
-        return compatibility
+        return _writing_no_label(release, manifest, exporter, target) or compatibility
 
     def recipe_compatibility(
         self,
@@ -1662,16 +1667,30 @@ def _refuse_writing_no_label(
 
     Consent accepts a loss; an export carrying none of the labels is not a lossy
     copy of the release but a different dataset, of pictures read as negatives.
-    A release with no labels at all, every asset a reviewed negative, is not
-    refused, and neither is one the target writes any label of.
+    """
+    refused = _writing_no_label(release, manifest, exporter, target)
+    if refused is not None:
+        assert refused.refusal is not None
+        raise ExportSourceUnreadable(refused.refusal)
 
-    Read the way :func:`_compatibility` reads each label, stopping at the first
-    one written; only a refusal pays for the whole report its message names.
+
+def _writing_no_label(
+    release: Release,
+    manifest: Manifest,
+    exporter: Exporter,
+    target: ExportTarget | None,
+) -> ExportCompatibility | None:
+    """The report carrying the refusal of an export writing no label, or ``None``.
+
+    A release with no labels at all, every asset a reviewed negative, is not
+    refused, and neither is one the target writes any label of. Read the way
+    :func:`_compatibility` reads each label, stopping at the first one written;
+    only a refusal pays for the whole report its message names.
     """
     if not any(asset.annotations for asset in manifest.assets) or _writes_a_label(
         manifest, exporter, target
     ):
-        return
+        return None
     compatibility = _compatibility(release, manifest, exporter, target)
     subject = f"format {exporter.format_name!r}"
     if target is not None and target.name != exporter.format_name:
@@ -1679,11 +1698,16 @@ def _refuse_writing_no_label(
     shapes = sorted({row.geometry.value for row in compatibility.classes if row.annotations})
     kinds = [f"carries {', '.join(shapes)}"] if shapes else []
     kinds += [f"writes {row.modality} assets" for row in compatibility.dropped_modalities]
-    raise ExportSourceUnreadable(
-        f"{subject} would write none of the {compatibility.excluded_annotations} label(s) "
-        f"release {release.tag!r} holds, and no consent accepts an export of no labels; "
-        f"export to a target or format that {' and '.join(kinds)}, as the export target "
-        "catalog lists"
+    return compatibility.model_copy(
+        update={
+            "consent_required": False,
+            "refusal": (
+                f"{subject} would write none of the {compatibility.excluded_annotations} "
+                f"label(s) release {release.tag!r} holds, and no consent accepts an export "
+                f"of no labels; export to a target or format that {' and '.join(kinds)}, "
+                "as the export target catalog lists"
+            ),
+        }
     )
 
 
@@ -3371,14 +3395,19 @@ def _reason_for(
     if status is ClassExportStatus.DROPPED:
         written = exporter.supported_geometries | exporter.degraded_geometries
         if target is not None and geometry in written:
-            return f"{target.label} does not accept a {geometry.value}, so the export drops it"
-        return f"{exporter.format_name} cannot place a {geometry.value} and drops it"
+            return f"{target.label} does not accept {_a_or_an(geometry)}, so the export drops it"
+        return f"{exporter.format_name} cannot place {_a_or_an(geometry)} and drops it"
     if GeometryType.BBOX in exporter.supported_geometries:
         return (
-            f"{exporter.format_name} writes a {geometry.value} as its bounding box; "
+            f"{exporter.format_name} writes {_a_or_an(geometry)} as its bounding box; "
             f"the shape is lost"
         )
-    return f"{exporter.format_name} writes a {geometry.value} in a reduced form; detail is lost"
+    return f"{exporter.format_name} writes {_a_or_an(geometry)} in a reduced form; detail is lost"
+
+
+def _a_or_an(geometry: GeometryType) -> str:
+    article = "an" if geometry.value[0] in "aeiou" else "a"
+    return f"{article} {geometry.value}"
 
 
 def _loss_reason(compatibility: ExportCompatibility) -> str:

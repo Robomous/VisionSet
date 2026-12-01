@@ -1542,6 +1542,10 @@ class ExportCompatibility(BaseModel):
     #: The one rule behind both ``check`` and the gate, so they cannot disagree;
     #: ``compatible`` stays the release verdict and never absorbs the declaration.
     consent_required: bool
+    #: The sentence ``export_release`` refuses with whatever the consent, or
+    #: ``None``. Set when the export would write none of the labels the release
+    #: holds; ``consent_required`` is then false, as no ``allow_lossy`` accepts it.
+    refusal: str | None = None
     #: Annotations that will be **absent** from the output.
     #:
     #: Dropped only. Counting degraded annotations here too would make it the

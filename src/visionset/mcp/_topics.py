@@ -172,7 +172,9 @@ what the format declares it can write, so the numbers are exact. Each class has 
 release. `consent_required` is what `allow_lossy` gates: true when `compatible` is false
 or the format declares itself lossy, and `export_release` then refuses until you pass
 it. The same report comes back with that refusal and is written to the export directory
-as `visionset-export-report.json`, so checking first is a convenience.
+as `visionset-export-report.json`, so checking first is a convenience. When the export
+would write none of the release's labels, `refusal` carries the sentence `export_release`
+refuses with whatever `allow_lossy` says, and `consent_required` is false.
 
 A class with zero annotations never makes a release incompatible, whatever its
 status; those rows are still listed with their zeros.

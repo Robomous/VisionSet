@@ -634,7 +634,8 @@ loss - using the same `EXIT_ANSWER_IS_NO`. The predicate is the one `ReleaseServ
 gates on, `report.consent_required`, and **not** `compatible` alone: a format that
 declares itself lossy asks for consent even over a release whose every class it can carry, because
 that declaration covers attributes, confidence and provenance - none of which is a class, and none
-of which the per-class table can show. So:
+of which the per-class table can show. A report with a `refusal` - the export would write none of
+the release's labels, refused whatever the consent - exits 1 too, and prints that sentence. So:
 
 ```bash
 visionset export --check -p road-signs --release v1.0 -f ultralytics && \

@@ -257,6 +257,8 @@ def check_export(
     verdict: true means nothing in this release is dropped or reduced. `consent_required`
     is what `export_release` needs `allow_lossy` for: true when `compatible` is false
     or the format declares itself lossy (`format_is_lossy`), even over a clean table.
+    `refusal` is set, and `consent_required` false, when the export would write none of
+    the release's labels: `export_release` refuses that whatever `allow_lossy` says.
     `recipe` also checks what the export would refuse for that pre-processing recipe,
     and counts the labels a `fill` or `center_crop` resize would cut down or away.
 

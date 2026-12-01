@@ -191,7 +191,7 @@ def export(
             # `compatible` alone: a format that declares itself lossy asks for
             # consent over a release it carries whole, and `--check && export`
             # must not promise what the export then refuses.
-            if report.consent_required:
+            if report.consent_required or report.refusal is not None:
                 raise typer.Exit(code=EXIT_ANSWER_IS_NO)
             return
         # `out` is not None here — the guard above is what makes that true, and
@@ -332,7 +332,7 @@ def _report(report: ExportCompatibility, *, json_out: bool) -> None:
     # gets. Both numbers, always, and never added together: "gone" and "coarser"
     # are different things to consent to, and one total covering both is a
     # sentence that is wrong about half of what it counts.
-    if not report.consent_required:
+    if report.refusal is None and not report.consent_required:
         note(f"{report.format_name} carries everything this release holds.")
         return
     if not report.compatible:
@@ -351,7 +351,7 @@ def _report(report: ExportCompatibility, *, json_out: bool) -> None:
             f"{report.format_name} would leave out {report.untagged_assets} asset(s) "
             "that carry no classification tag."
         )
-    if report.format_is_lossy:
+    if report.format_is_lossy and report.refusal is None:
         # The format's blanket declaration, which the per-class table structurally
         # cannot show: it covers attributes, confidence and provenance, none of
         # which is a class. Without this line a clean table over a format that
@@ -361,4 +361,7 @@ def _report(report: ExportCompatibility, *, json_out: bool) -> None:
             "where the table above is clean — attributes, confidence and provenance "
             "are not classes."
         )
+    if report.refusal is not None:
+        note(f"{report.refusal}.")
+        return
     note("Re-run without --check and with --allow-lossy to export anyway.")

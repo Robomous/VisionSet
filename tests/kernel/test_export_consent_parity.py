@@ -7,15 +7,17 @@ whether the export, run without ``allow_lossy``, refuses - and a refusal writes 
 from __future__ import annotations
 
 from pathlib import Path
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from tests.fixtures.exporting import WRITES_NO_LABEL, writes_no_label
+from tests.formats.test_obb_export import ROTATED, SHIP
 from tests.formats.test_report_agreement import DRAWING, Fixture, _box
+from tests.formats.test_ultralytics import _target
 
 from visionset.formats.registry import exporters
 from visionset.kernel import ExportSourceUnreadable, LossyExportNotConsented
-from visionset.kernel.domain import Annotation
+from visionset.kernel.domain import Annotation, ClassExportStatus
 
 BOXES_ONLY: dict[int, list[Annotation]] = {
     0: [_box(x=8, y=6, width=20, height=22)],
@@ -60,10 +62,11 @@ def test_the_check_and_the_gate_agree_for_every_format(
     if refused_whole:
         # No consent accepts an export of no labels: the gate refuses with or without it.
         for allow_lossy in (False, True):
-            with pytest.raises(ExportSourceUnreadable, match=WRITES_NO_LABEL):
+            with pytest.raises(ExportSourceUnreadable, match=WRITES_NO_LABEL) as refusal:
                 fixture.releases.export(release_id, plugin, refused_dest, allow_lossy=allow_lossy)
+            assert str(refusal.value) == report.refusal
         assert not refused_dest.exists()
-        assert report.consent_required
+        assert not report.consent_required
         fixture.close()
         return
     try:
@@ -75,6 +78,7 @@ def test_the_check_and_the_gate_agree_for_every_format(
     else:
         refused = False
 
+    assert report.refusal is None
     assert report.consent_required is refused
     assert report.consent_required == (plugin.lossy or not report.compatible)
     if refused:
@@ -111,3 +115,34 @@ def test_a_lossless_declared_format_over_a_clean_release_does_not_ask(tmp_path: 
     fixture.close()
 
     assert report.compatible and not report.consent_required
+
+
+def test_the_check_names_the_refusal_an_obb_release_meets_at_a_detect_target(
+    tmp_path: Path,
+) -> None:
+    fixture = Fixture(tmp_path, classes=(SHIP,))
+    ship = Annotation(
+        asset_id=uuid4(),
+        label_class="ship",
+        schema_version=1,
+        geometry=ROTATED,
+        provenance="human",
+    )
+    fixture.label({0: [ship]})
+    release_id = fixture.publish()
+    plugin, target = exporters()["ultralytics"], _target("yolo11")
+
+    report = fixture.releases.check_export(release_id, plugin, target=target)
+    for allow_lossy in (False, True):
+        with pytest.raises(ExportSourceUnreadable) as refusal:
+            fixture.releases.export(
+                release_id, plugin, tmp_path / "out", allow_lossy=allow_lossy, target=target
+            )
+        assert str(refusal.value) == report.refusal
+    fixture.close()
+
+    assert report.refusal is not None and WRITES_NO_LABEL in report.refusal
+    assert not report.consent_required and not report.compatible
+    (row,) = report.classes
+    assert row.status is ClassExportStatus.DROPPED
+    assert row.reason == "ultralytics cannot place an obb and drops it"

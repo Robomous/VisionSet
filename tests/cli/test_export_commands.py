@@ -460,6 +460,13 @@ def test_an_export_writing_none_of_the_labels_is_refused_even_with_allow_lossy(
     assert "would write none of the 6 label(s)" in result.stderr
     assert not out.exists()
 
+    check = run(
+        root, "export", "-p", name, "--release", "v1.0", "--format", "classification-dir", "--check"
+    )
+    assert check.exit_code == 1, check.output
+    assert "would write none of the 6 label(s)" in check.stderr
+    assert "--allow-lossy" not in check.stderr
+
 
 def test_the_untagged_assets_a_single_tag_format_left_out_are_counted_on_stderr(
     root: Path, tmp_path: Path
@@ -593,7 +600,8 @@ def test_check_json_is_the_report_the_other_two_surfaces_publish(
     # spelling a twentieth one of its own.
     assert document["format"] == "boxes-only"
     assert document["compatible"] is False
-    assert document["consent_required"] is True
+    assert document["consent_required"] is False
+    assert "would write none of the 6 label(s)" in document["refusal"]
     assert document["excluded_annotations"] == 6
     # "gone" and "coarser" stay apart, because they are different decisions.
     assert document["degraded_annotations"] == 0
@@ -613,7 +621,8 @@ def test_check_prints_the_table_on_stdout_and_the_prose_on_stderr(
 
     assert "would drop" in result.stderr
     assert "would drop" not in result.stdout
-    assert "--allow-lossy" in result.stderr
+    assert "would write none of the 6 label(s)" in result.stderr
+    assert "--allow-lossy" not in result.stderr
 
 
 def test_check_counts_the_untagged_assets_a_single_tag_format_would_leave_out(

@@ -895,6 +895,9 @@ def test_an_export_writing_none_of_the_labels_is_refused_with_or_without_consent
         assert "would write none of the 1 label(s)" in refusal["message"]
         assert refusal.get("retry_with") is None
     assert not dest.exists()
+    report = payload(call("check_export", project=named, tag="v1.0", format="polygons-probe"))
+    assert report["refusal"] == refusal["message"]
+    assert report["consent_required"] is False
 
 
 def test_check_export_reports_what_a_format_would_drop(
@@ -911,7 +914,8 @@ def test_check_export_reports_what_a_format_would_drop(
     assert report["compatible"] is False
     assert report["format"] == "polygons-probe"
     assert report["format_is_lossy"] is False
-    assert report["consent_required"] is True
+    assert report["consent_required"] is False
+    assert "would write none of the 1 label(s)" in report["refusal"]
     assert report["excluded_annotations"] == 1
     (sign,) = [one for one in report["classes"] if one["status"] != "supported"]
     # Dropped, not degraded: this probe declares no `degraded_geometries`, so a

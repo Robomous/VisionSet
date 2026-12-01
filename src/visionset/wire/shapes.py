@@ -797,6 +797,7 @@ class ExportCompatibility(TypedDict):
     compatible: bool
     format_is_lossy: bool
     consent_required: bool
+    refusal: str | None
     excluded_annotations: int
     excluded_assets: int
     degraded_annotations: int

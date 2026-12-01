@@ -708,7 +708,8 @@ first, because it is a report and asks no consent. The
 message counts the labels and names the geometries (or the modality) a target or format must carry
 instead, and the export-target catalog lists which do: `yolo-obb`, `dota` and the `*-obb` targets
 for rotated boxes, `segmentation-png` for masks. `check_export` still answers with the report, every row
-`dropped`. A target drops a shape it does not carry even where its format would write it reduced -
+`dropped`, its `refusal` carrying the export's sentence and `consent_required` false, since no consent
+settles it. A target drops a shape it does not carry even where its format would write it reduced -
 `yolov4` or the `voc` target over a polygon, which the `darknet` or `voc` format writes as its box -
 because the plugin is never handed it. A release with no label at all, every asset a reviewed
 negative, is not refused, and an export writing any label asks for consent for the rest exactly

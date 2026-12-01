@@ -434,7 +434,9 @@ def check_export(
     blanket statement about everything a capability list cannot see, while this
     is about the labels *this* release actually holds. `consent_required` is the
     one answer to "will export refuse without `allow_lossy=true`": it is true
-    when either says so.
+    when either says so. `refusal` is set, and `consent_required` false, when
+    the export would write none of the release's labels: it refuses that with
+    the same sentence, 409 `EXPORT_SOURCE_UNREADABLE`, whatever the consent.
 
     A GET because it writes nothing and answers the same thing every time — a
     release is immutable, so this response is as stable as the release is.

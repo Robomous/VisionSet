@@ -374,6 +374,9 @@ def _export_issues(compatibility: ExportCompatibility) -> list[QualityIssue]:
         issues.append(
             _issue(scope, QualityCode.EXPORT_ASSETS_UNTAGGED, compatibility.untagged_assets)
         )
+    if compatibility.refusal is not None:
+        refused = dict(guard="EXPORT_SOURCE_UNREADABLE", consent=None)
+        issues = [one.model_copy(update=refused) if one.enforced else one for one in issues]
     return issues
 
 
