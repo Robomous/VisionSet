@@ -623,6 +623,9 @@ Real KITTI and nuScenes checks run only when `VISIONSET_POINTCLOUD_SAMPLES` name
 outside the repository, and never in CI. [CONTRIBUTING.md](../../CONTRIBUTING.md#checks-that-must-stay-green)
 states the layout, the licences (KITTI CC BY-NC-SA 3.0, nuScenes Terms of Use, non-commercial) and
 the rule that these files are never committed. The repository records no hash of its own for them.
+The nuScenes checks also run on a subset of `v1.0-mini`'s scenes: the scene counts follow the keyframes
+present, and the mean point-count bound, which was measured on the full 18,538 annotations, is skipped
+visibly on a subset.
 The samples used for the recorded runs are:
 
 - KITTI object detection frames `000000` to `000002` (`velodyne`, `label_2`, `calib`), as redistributed
@@ -631,8 +634,8 @@ The samples used for the recorded runs are:
   `59a02fdaaab3b7e903713cb618e8f53efcaf71c144436ddfcdf4f28bdbd73d20` and
   `8bffebb1a97e4c5a13083a84934d68030e6c137f86a4e43d45698ba1f8106c43`.
 - The full nuScenes `v1.0-mini` archive (10 scenes, 404 `LIDAR_TOP` keyframes, 18,538 annotations),
-  registration-gated at the publisher. The hash of the downloaded archive was not recorded; the
-  JSON tables and `LIDAR_TOP` files were checksummed after extraction, for example
+  registration-gated at the publisher. The archive `v1.0-mini.tgz` has SHA-256
+  `e5d9c2b5ced29f9e3d39651e2093d27e892d0571f10962409974b21033a254ee`; the JSON tables and `LIDAR_TOP` files were checksummed after extraction, for example
   `sample_annotation.json` at `49703705e98ddea281ca321aae3b7352a8b6495840fe654cf0717c5b7b721080`
   and `sample_data.json` at `db18a189bd73648013d3e77ce6f5236d7c5997c0bdbf71166ddd8a6cb5c2c288`.
 
