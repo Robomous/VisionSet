@@ -235,5 +235,5 @@ export function sizeProblem(flow: RecipeFlow): string | undefined {
 
 /** What holds the save: the first problem down the page. */
 export function pageProblem(flow: RecipeFlow): string | undefined {
-  return flow.problems.name ?? sizeProblem(flow) ?? flow.problems.augment[0];
+  return flow.problems.name ?? sizeProblem(flow) ?? flow.problems.augment[0] ?? flow.problems.balance[0];
 }

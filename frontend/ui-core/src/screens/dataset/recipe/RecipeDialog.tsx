@@ -36,6 +36,11 @@
  *
  * ## The catalog
  *
+ * The presets (`GET /recipe-presets`) are the same kind of read; the picker is
+ * absent while they have not loaded, and a failed read costs nothing else. The
+ * classes a balance targets are the release's schema version's, else the
+ * project's newest.
+ *
  * The augmentations are the server's catalog (`GET /augmentation-operations`),
  * read once: a row per operation, its parameters drawn from what it declares.
  * With a release and a model, each row also carries the resolver's verdict for
@@ -53,16 +58,21 @@ import {
   useCreatePreprocessingRecipe,
   useDeletePreprocessingRecipe,
   useExportTargets,
+  useRecipePresets,
+  useSchemaVersions,
   usePreprocessingRecipes,
   useUpdatePreprocessingRecipe,
   type AugmentOperation,
   type ExportTarget,
   type PreprocessingRecipe,
   type Release,
+  type SchemaVersion,
 } from "../../queries";
 import { useAssessments } from "./assessment";
+import { BalanceFields } from "./balance";
 import { ConsequencePane } from "./consequence";
 import { AugmentFields, Basics, SizeFields, usePeek } from "./fields";
+import { PresetPicker } from "./presets";
 import { useRecipeFlow, type RecipeFlow, type Stored } from "./flow";
 import { RecipeHeader, SaveBar, Saved } from "./frame";
 import { EASE_OUT, pageProblem } from "./words";
@@ -307,6 +317,9 @@ function Editor({ projectId, release, exportTarget, opened, seed, catalog, opera
   const assessments = useAssessments(release, flow.draft.target === "" ? exportTarget : flow.draft.target, operations, flow.spec);
   const { saving, refusal, done, save, again } = useRecipeSave(projectId, flow, onSaved);
   const { peek, on } = usePeek();
+  const presets = useRecipePresets();
+  const schemas = useSchemaVersions(projectId);
+  const classes = classNamesOf(schemas.data?.items ?? [], release);
   const problem = pageProblem(flow);
   // The save needs the whole recipe sound and, for a stored one, a change to save.
   const blocked = problem !== undefined || flow.spec === null || (flow.stored !== null && !flow.dirty);
@@ -331,8 +344,10 @@ function Editor({ projectId, release, exportTarget, opened, seed, catalog, opera
       {/* One scroll for both panes while they stack; side by side, the controls scroll on their own. */}
       <div className="grid min-h-0 flex-1 overflow-y-auto @min-[40rem]:grid-cols-[minmax(0,1fr)_16rem] @min-[40rem]:overflow-hidden" data-testid="recipe-body">
         <div className="@container flex min-w-0 flex-col gap-5 px-5 py-4 @min-[40rem]:overflow-y-auto" data-testid="recipe-controls">
+          <PresetPicker flow={flow} presets={presets.data ?? []} />
           <SizeFields flow={flow} peekOn={on} />
           <AugmentFields flow={flow} verdicts={assessments.verdicts} failure={operationsFailure} />
+          <BalanceFields flow={flow} classes={classes} />
         </div>
         <ConsequencePane projectId={projectId} release={release} flow={flow} peek={peek} assessments={assessments} />
       </div>
@@ -346,6 +361,13 @@ function Editor({ projectId, release, exportTarget, opened, seed, catalog, opera
       />
     </form>
   );
+}
+
+/** The class names of the release's schema version, else of the newest one. */
+function classNamesOf(versions: readonly SchemaVersion[], release: Release | undefined): readonly string[] {
+  const newest = [...versions].sort((a, b) => b.version - a.version)[0];
+  const schema = release === undefined ? newest : (versions.find((one) => one.version === release.schema_version) ?? newest);
+  return schema?.classes.map((one) => one.name) ?? [];
 }
 
 function targetsNotice(failed: unknown, count: number, onRetry: () => void): ReactNode {

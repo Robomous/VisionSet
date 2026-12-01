@@ -18,10 +18,10 @@
 
 import { useState, type JSX } from "react";
 
-import { cn, Skeleton, ToggleGroup, ToggleGroupItem } from "@robomous/ui-core";
+import { cn, Skeleton, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, ToggleGroup, ToggleGroupItem } from "@robomous/ui-core";
 import { REFUSAL_PROSE, refusalProse } from "../../../data/refusals";
 import { formatCount } from "../../../lib/format";
-import { usePreprocessingPreview, useReleaseAssignment, type PreprocessingPreview, type RecipeAssessment, type Release } from "../../queries";
+import { usePreprocessingPreview, useReleaseAssignment, type BalanceReport, type PreprocessingPreview, type RecipeAssessment, type Release } from "../../queries";
 import type { ResizeChoice } from "../../recipeDraft";
 import { DescriptionList, DescriptionRow } from "../../../patterns/DataDisplay";
 import { ArtStage, FitArt } from "./art";
@@ -314,6 +314,7 @@ function Counts({ tag, model, assessments }: { readonly tag: string; readonly mo
       ) : (
         <div className={cn("transition-opacity duration-150 motion-reduce:transition-none", stale && "opacity-60")} data-stale={stale || undefined}>
           <Answer assessment={draft.data} />
+          {draft.data.balance !== null && <Distribution report={draft.data.balance} />}
         </div>
       )}
     </section>
@@ -355,4 +356,51 @@ function Answer({ assessment }: { readonly assessment: RecipeAssessment }): JSX.
       )}
     </dl>
   );
+}
+
+/** What a balance plans, per class: the train fold's labels before and after, and the target. */
+function Distribution({ report }: { readonly report: BalanceReport }): JSX.Element {
+  return (
+    <div className="mt-3 flex flex-col gap-1.5" data-testid="recipe-balance-report">
+      <p className="text-pretty" data-testid="recipe-balance-summary">
+        {formatCount(report.variants)} {report.variants === 1 ? "variant" : "variants"} for {formatCount(report.images)} train {report.images === 1 ? "image" : "images"}
+      </p>
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>Class</TableHead>
+            <TableHead className="text-end">Before</TableHead>
+            <TableHead className="text-end">After</TableHead>
+            <TableHead className="text-end">Target</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {report.classes.map((one) => {
+            const note = classNote(one);
+            return (
+              <TableRow key={one.label_class} data-testid={`recipe-balance-class-${one.label_class}`}>
+                <TableCell className="max-w-24 truncate" title={one.label_class}>
+                  {one.label_class}
+                  {note !== undefined && (
+                    <span className="block text-pretty whitespace-normal text-muted-foreground" data-testid={`recipe-balance-note-${one.label_class}`}>
+                      {note}
+                    </span>
+                  )}
+                </TableCell>
+                <TableCell className="text-end tabular-nums">{formatCount(one.before)}</TableCell>
+                <TableCell className="text-end tabular-nums">{formatCount(one.after)}</TableCell>
+                <TableCell className="text-end tabular-nums">{one.target === null ? "–" : formatCount(one.target)}</TableCell>
+              </TableRow>
+            );
+          })}
+        </TableBody>
+      </Table>
+    </div>
+  );
+}
+
+function classNote(one: BalanceReport["classes"][number]): string | undefined {
+  if (one.target === null) return undefined;
+  if (one.before === 0) return "no train label to copy";
+  return one.after < one.target ? "below target" : undefined;
 }

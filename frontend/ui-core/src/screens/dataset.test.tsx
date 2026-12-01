@@ -366,6 +366,7 @@ const RECIPES = [
         { kind: "augment", op: "hflip", amount: 0.2, version: 1, params: {} },
       ],
       variants_per_asset: 1,
+      balance: null,
     },
     created_at: "2026-08-20T10:00:00.000000Z",
     updated_at: "2026-08-20T10:00:00.000000Z",

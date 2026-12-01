@@ -24,6 +24,9 @@ export type AugmentStepSpec = components["schemas"]["AugmentStepBody"];
 export type AugmentOp = components["schemas"]["AugmentOp"];
 export type ResizeStrategy = components["schemas"]["ResizeStrategy"];
 
+export type ClassBalance = components["schemas"]["ClassBalanceBody"];
+export type BalanceChoice = "off" | ClassBalance["policy"];
+
 export type ResizeChoice = ResizeStrategy | "none";
 
 const RESIZE_STRATEGIES: readonly string[] = ["stretch", "letterbox", "fill", "center_crop"] satisfies readonly ResizeStrategy[];
@@ -93,6 +96,11 @@ export interface RecipeDraft {
   /** In the order they run. */
   readonly augments: readonly DraftAugment[];
   readonly variants: string;
+  /** Off until the person turns it on: balancing is never automatic. */
+  readonly balance: BalanceChoice;
+  /** Class name to the target as typed; a blank entry names no target. */
+  readonly balanceTargets: Readonly<Record<string, string>>;
+  readonly maxVariants: string;
   readonly touched: readonly ResizeField[];
 }
 
@@ -105,6 +113,9 @@ export const EMPTY_DRAFT: RecipeDraft = {
   padValue: "114",
   augments: [],
   variants: "0",
+  balance: "off",
+  balanceTargets: {},
+  maxVariants: "",
   touched: [],
 };
 
@@ -126,6 +137,9 @@ export function draftFromSpec(name: string, spec: RecipeSpec): RecipeDraft {
       params: Object.fromEntries(Object.entries(step.params).map(([name, value]) => [name, typeof value === "boolean" ? value : String(value)])),
     })),
     variants: String(spec.variants_per_asset),
+    balance: spec.balance == null ? "off" : spec.balance.policy,
+    balanceTargets: Object.fromEntries(Object.entries(spec.balance?.targets ?? {}).map(([name, count]) => [name, String(count)])),
+    maxVariants: spec.balance?.max_variants == null ? "" : String(spec.balance.max_variants),
     touched: ["strategy", "width", "height"],
   };
 }
@@ -163,7 +177,7 @@ function integer(text: string): number | null {
 }
 
 export interface SpecProblem {
-  readonly step: "resize" | "augment";
+  readonly step: "resize" | "augment" | "balance";
   readonly text: string;
 }
 
@@ -228,6 +242,7 @@ export function draftToSpec(draft: RecipeDraft, operations: readonly AugmentOper
   } else if (variants === null) {
     problems.push({ step: "augment", text: `Variants per image is a whole number from 0 to ${VARIANTS_MAX}.` });
   }
+  const balance = balanceOf(draft, problems);
   for (const step of draft.augments) {
     steps.push({
       kind: "augment",
@@ -245,8 +260,32 @@ export function draftToSpec(draft: RecipeDraft, operations: readonly AugmentOper
       target: draft.target === "" ? null : draft.target,
       steps,
       variants_per_asset: draft.augments.length === 0 ? 0 : (variants ?? 0),
+      balance,
     },
   };
+}
+
+/** The balance as the wire takes it, or `null` while it is off; a problem is added to `problems`. */
+function balanceOf(draft: RecipeDraft, problems: SpecProblem[]): ClassBalance | null {
+  if (draft.balance === "off") return null;
+  const problem = (text: string): void => void problems.push({ step: "balance", text });
+  if (draft.augments.length === 0) problem("Balancing needs at least one augmentation, so there are variants to plan.");
+  const typed = draft.maxVariants.trim();
+  const cap = typed === "" ? null : integer(typed);
+  if (typed !== "" && (cap === null || cap < 1)) problem("Max variants is a whole number of at least 1, or empty for no cap.");
+  const targets: Record<string, number> = {};
+  if (draft.balance === "class_target") {
+    for (const [name, text] of Object.entries(draft.balanceTargets)) {
+      if (text.trim() === "") continue;
+      const count = integer(text);
+      if (count === null || count < 1) problem(`The target for ${name} is a whole number of at least 1, or empty for none.`);
+      else targets[name] = count;
+    }
+    if (Object.keys(targets).length === 0 && !problems.some((one) => one.step === "balance" && one.text.startsWith("The target"))) {
+      problem("Set a target for at least one class.");
+    }
+  }
+  return { policy: draft.balance, targets, max_variants: cap };
 }
 
 /** `Amount`, from `amount`. */
@@ -327,6 +366,7 @@ export function describeRecipeSpec(spec: RecipeSpec): string {
     parts.push(ops.join(", "));
     parts.push(`${spec.variants_per_asset} ${spec.variants_per_asset === 1 ? "variant" : "variants"}`);
   }
+  if (ops.length > 0 && spec.balance != null) parts.push(spec.balance.policy === "uniform" ? "balanced" : "balanced to targets");
   return parts.length === 0 ? "No transform" : parts.join(" · ");
 }
 
@@ -340,6 +380,14 @@ export function canonicalSpec(spec: RecipeSpec): string {
   return JSON.stringify({
     target: spec.target ?? null,
     variants_per_asset: spec.variants_per_asset,
+    balance:
+      spec.balance == null
+        ? null
+        : {
+            policy: spec.balance.policy,
+            targets: Object.fromEntries(Object.entries(spec.balance.targets).sort(([a], [b]) => a.localeCompare(b))),
+            max_variants: spec.balance.max_variants ?? null,
+          },
     steps: spec.steps.map((step) =>
       step.kind === "resize"
         ? { kind: "resize", strategy: step.strategy, width: step.width, height: step.height, pad_value: step.pad_value }

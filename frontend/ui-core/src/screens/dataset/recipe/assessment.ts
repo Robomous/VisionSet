@@ -56,6 +56,7 @@ export function probeSpec(operations: readonly AugmentOperation[]): RecipeSpec {
       return { kind: "augment", op: step.op, amount: Number(step.amount), version: step.version, params: {} };
     }),
     variants_per_asset: 1,
+    balance: null,
   };
 }
 

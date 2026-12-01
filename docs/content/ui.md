@@ -774,6 +774,20 @@ last off clears it, which are the spec's own two cross-field rules; every other 
 request body is said beside the save and holds it. Those are the body's shape, not a kernel rule
 the client is mirroring: the server still answers 422 to a body the form did not build.
 
+**A preset and a balance.** Above the fit, *Start from a preset* is a select over the server's
+preset catalog (`GET /recipe-presets`, read once a session; absent until it loads, and a failed
+read costs nothing else): each option is the preset's title, what it does and the tasks it suits.
+Nothing applies until one is chosen; choosing one replaces the draft's augmentations and variants
+with the preset's and keeps the name, the model, the resize and the balance, and the line under
+the select then says the draft started from it and is the person's to edit and save. Below the
+augmentations, *Balance* (training images only) is a toggle group, *Off* by default - balancing is
+never automatic - then *Uniform* and *Class targets*. *Class targets* lists the classes of the
+release's schema version (else the project's newest), each with a numeric target where a blank
+field names no target, and either policy takes an optional *Max variants*. A rule the request
+body would break - balancing without an augmentation, no class target, a number below 1 - is said
+beside the save and holds it (`recipeDraft.ts`), and a recipe stored with a balance reads back
+into the same fields.
+
 **What they make.** The right pane is a preview and, when the dialog was opened from a release's
 export, the counts for that release. The preview is the server's own render
 (`POST /projects/{id}/preprocessing-preview`) of the release's first training image through the
@@ -796,7 +810,11 @@ training images, the variants added, validation and test said to be unchanged, t
 written, and the labels a cropping resize drops or clips when it does. A release without a split
 gives one count, said as such; a draft an export would refuse says that refusal in prose instead
 of counts. With no model, here or in the export, the pane asks for one rather than guess what a
-format writes. Opened without a release, the pane shows only the drawing. The recipe stays the
+format writes. For a balancing draft the counts are followed by what the balance plans - *N variants
+for M train images* and a table of each class's training labels before and after, with its
+target - whether or not the export would refuse; a class with a target and no training label says
+*no train label to copy*, and one the plan leaves short says *below target*. A class can rise
+without a target, because a variant copies every label on its image. Opened without a release, the pane shows only the drawing. The recipe stays the
 project's either way.
 
 Saving is a create for a new recipe and a whole-replace `PUT` at the stored name for one that

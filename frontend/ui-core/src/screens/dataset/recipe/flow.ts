@@ -23,6 +23,7 @@ import {
   touch,
   AMOUNT,
   type AugmentOp,
+  type BalanceChoice,
   type DraftAugment,
   type RecipeDraft,
   type RecipeSpec,
@@ -39,6 +40,7 @@ export interface Stored {
 export interface Problems {
   readonly resize: readonly string[];
   readonly augment: readonly string[];
+  readonly balance: readonly string[];
   readonly name: string | null;
 }
 
@@ -67,6 +69,11 @@ export interface RecipeFlow {
   /** One parameter of a step that is on; `amount` is the step's own field. */
   readonly setParam: (op: AugmentOp, name: string, value: string | boolean) => void;
   readonly setVariants: (value: string) => void;
+  readonly setBalance: (choice: BalanceChoice) => void;
+  readonly setBalanceTarget: (name: string, value: string) => void;
+  readonly setMaxVariants: (value: string) => void;
+  /** A preset's spec replaces the steps and the variants; the name, model, resize and balance stay. */
+  readonly applyPreset: (spec: RecipeSpec) => void;
   readonly setName: (value: string) => void;
   /** Puts the stored recipe back — or, for a new one, the draft it started from. */
   readonly reset: () => void;
@@ -108,6 +115,7 @@ export function useRecipeFlow(targets: readonly ExportTarget[], operations: read
   const problems: Problems = {
     resize: outcome.kind === "problems" ? outcome.problems.filter((one) => one.step === "resize").map((one) => one.text) : [],
     augment: outcome.kind === "problems" ? outcome.problems.filter((one) => one.step === "augment").map((one) => one.text) : [],
+    balance: outcome.kind === "problems" ? outcome.problems.filter((one) => one.step === "balance").map((one) => one.text) : [],
     name: name.trim() === "" ? "Enter a name for the recipe." : null,
   };
   const dirty =
@@ -157,6 +165,16 @@ export function useRecipeFlow(targets: readonly ExportTarget[], operations: read
         }),
       })),
     setVariants: (variants) => edit((current) => ({ ...current, variants })),
+    setBalance: (balance) => edit((current) => ({ ...current, balance })),
+    setBalanceTarget: (name, value) => edit((current) => ({ ...current, balanceTargets: { ...current.balanceTargets, [name]: value } })),
+    setMaxVariants: (maxVariants) => edit((current) => ({ ...current, maxVariants })),
+    applyPreset: (preset) =>
+      edit((current) => {
+        const from = draftFromSpec(current.name, preset);
+        const sized = preset.steps.some((step) => step.kind === "resize");
+        const resize = sized ? { strategy: from.strategy, width: from.width, height: from.height, padValue: from.padValue, touched: from.touched } : {};
+        return { ...current, ...resize, augments: from.augments, variants: from.variants };
+      }),
     setName: (value) => {
       setTypedName(true);
       edit((current) => ({ ...current, name: value }));
