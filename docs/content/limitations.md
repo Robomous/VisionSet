@@ -75,8 +75,9 @@ evidence ids and no `target` report.
 - **Import-only is not round trip.** `nuscenes` is import-only. `kitti` is written and read, but
   evidence against real KITTI and nuScenes data is opt-in and does not run in CI, so full
   fidelity to either dataset is not claimed. See [import](import.md#formats).
-- **Lane formats.** The `tusimple` writer resamples lanes onto fixed rows, and the `openlane-2d`
-  writer's `uv` layout differs from upstream OpenLane's. No lane dataset's own tool (TuSimple, CULane,
+- **Lane formats.** The `tusimple` writer resamples lanes onto fixed rows. The `openlane-2d` writer
+  follows upstream OpenLane's layout but writes no `xyz` and a `null` camera calibration, and an
+  image sequence with no recorded timing is written as single frames, so its lane tracks are lost. No lane dataset's own tool (TuSimple, CULane,
   CurveLanes, BDD100K, OpenLane) has read an export.
 - **Video tracking carries 2D boxes in `mot`.** Mask tracking (MOTS) is not supported, and no
   CLEAR-MOT or IDF1 figure is claimed for an export.

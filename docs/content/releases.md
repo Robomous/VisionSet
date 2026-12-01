@@ -1486,6 +1486,23 @@ per-vertex field and drop it, which their `lossy = True` already covers. `openla
 the one lane format with an importer, which reads `0` back as occluded and `1` as visible; see
 [import](import.md#formats).
 
+`openlane-2d` writes upstream OpenLane's layout, the one its 2D evaluation reads: `uv` as
+`[[u...], [v...]]`, `category` an upstream category integer, `attribute` the lane's left-to-right
+position (`1` to `4` from `position_role`, else `0`) and a float `visibility` per point. A class
+named after an upstream category (`white-dash`, `left-curbside`, `category-<n>`, ...) writes that
+category, so an imported lane keeps it; any other lane takes its category from style and colour,
+and road edges take the curbside categories `20` and `21` in left-to-right order. Every image
+sequence the release holds a lane in is written as `labels/<fold>/segment-<source-id>/`, each frame
+named by its timestamp in OpenLane's 10 ns units, with the matching pictures under `images/`; a
+split that cuts a sequence writes its part of it under each fold. A lane a track observes carries that track's integer `track_id`: its imported id when that is a
+non-negative integer, otherwise the next free one in its segment. A lane no track observes carries
+`null`, because an identity is never invented; an untracked lane is written once, at the first
+position holding its asset, so a frame whose bytes repeat another's does not repeat its labels.
+OpenLane names a segment's frames by their timestamp, so a sequence with a frame of unknown timing,
+or two frames of one timestamp, is written as single frames instead, every `track_id` `null`, and
+its tracks do not survive the export. Every other image is `labels/<fold>/<hash>.json`. No `xyz` is written, and `intrinsic`
+and `extrinsic` are `null` because VisionSet records no calibration.
+
 The lane vocabulary is a convention on attribute names - `style`, `color`, `position_role`, each
 a `select` - defined in `visionset/formats/lanes/_core.py` and not in the kernel, because the
 domain does not know what a road is and the same geometry labels railway tracks. A missing

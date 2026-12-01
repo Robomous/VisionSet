@@ -145,7 +145,7 @@ naming the kinds to accept. See [mcp-tools.md](mcp-tools.md).
 | `coco` | `annotations/instances_*.json` with images under `images/<fold>/` or `images/`, the layout the COCO exporter writes, or `person_keypoints_*.json` when no instances file is present; boxes, single-ring polygons, and RLE `segmentation` objects (compressed string or uncompressed list `counts`, `size` `[height, width]`) as masks; a category's `keypoints` names and 1-based `skeleton` as its keypoint spec, and each of its rows carrying a `keypoints` array as one keypoints label of `(x, y, v)` triplets (a row of it without one keeps its shape) | `iscrowd` (the region is kept), a polygon of several rings (kept as one rasterized mask), an RLE mask that is malformed or not its image's size, a keypoints row's box and segmentation (`geometry`), a keypoints array that is not one triplet per name or whose `v` is not `0`, `1` or `2` (`label`), keypoints on a category naming none, captions and other non-instances files (a `person_keypoints_*` file beside an instances file repeats its objects), an attribute value that is not a string, a boolean or a number. A malformed keypoint spec, or one category given two specs, refuses the source. Panoptic files are not read |
 | `coco-panoptic` | `panoptic_*.json` under `annotations/` or at the top, each picture's RGB segment PNG in the directory named after the JSON (beside it or at the top), pictures under `images/<split>/`, `images/`, `<split>/` or the top; each segment as one mask of its category | Void pixels, a PNG not the size of its picture, a segment of an undeclared category (`label`); `iscrowd` 1, `isthing` 0, `supercategory`, `color` and other fields (`attribute`) |
 | `segmentation-png` | Pictures and name-matched class-index PNG masks laid out as a `segmentation.json` descriptor at the top states: `images/` + `masks/`, with split directories when it names them, or Pascal VOC's `JPEGImages/` + `SegmentationClass/`; one mask per class present in each picture | Ignored pixels, a picture with no mask (not imported), a mask with no picture or not the size of its picture. No descriptor, a PNG mode the encoding does not read, an id the descriptor does not declare or a colour outside its palette refuses the source |
-| `openlane-2d` | `labels/**/*.json`, one document per image naming it in `file_path`, the layout the OpenLane 2D exporter writes; lanes as polylines with their per-vertex `visibility`; each `segment-*` directory as an image sequence and its lanes' `track_id` as tracks | 3D points (`xyz`), a camera calibration, a track id outside a `segment-*` sequence, a lane `attribute` other than `1` to `4` or the exporter's own, a `visibility` that is not one `0` or `1` per point (the lane is kept without it), malformed lanes |
+| `openlane-2d` | `labels/**/*.json`, one document per image naming it in `file_path`, the layout the OpenLane 2D exporter writes; lanes as polylines in upstream's `uv` layout or the old exporter's points, with their per-vertex `visibility`; each `segment-*` directory as an image sequence and its lanes' `track_id` as tracks | 3D points (`xyz`), a camera calibration, a track id outside a `segment-*` sequence, a lane `attribute` other than `0` to `4` or the old exporter's echo, a `visibility` that is not one `0` or `1` per point (the lane is kept without it), malformed lanes |
 | `ultralytics` | `data.yaml` with `names` and pictures under any `images/` directory, labels at the matching `labels/` path, the layout the exporter writes; boxes (four values) and polygons (six or more, an even count); with `kpt_shape: [N, 2 or 3]`, every row as `class cx cy w h` and `N` points of `x y` or `x y v`, one keypoints label per row, every class a keypoints class whose spec names `kp1` to `kpN` with no skeleton; or a class tree (`train`/`val`/`test` directories of class directories) as tags | Malformed rows, an unknown class index, a zero-area or wholly outside box, a label file with no picture, the labels of a picture whose size cannot be read; in a pose dataset each row's box (`geometry`), `flip_idx` (`attribute`), and a row that is not `kpt_shape`'s length or whose `v` is not `0`, `1` or `2` (`label`). A `kpt_shape` naming no keypoint, or one most label rows are not the length of, refuses the source |
 | `yolov5-yaml` | The same layout with `nc` and a list of `names`; a pose row keeps its box | As `ultralytics`, but the keypoints of a pose dataset are a `geometry` loss |
 | `darknet` | `obj.names` (and `obj.data`) with the same `images/` and `labels/` layout | As `ultralytics`, bar pose datasets |
@@ -569,25 +569,25 @@ same class on the same picture is a `label` loss. `classes.txt` declares the cla
 order, including unused ones. A picture under `images/` with no row is imported untagged.
 
 **OpenLane 2D.** A lane's `category` becomes its class, under OpenLane's own names (`white-dash`,
-`yellow-solid`, ... and `unknown` for `0`); the exporter's road edges, `13` and `14`, both read
-back as `road_edge`, the class name the exporter writes them from, and a category with no name
-becomes `category-<n>`. `visibility` reads `1` as visible and `0` as occluded, so a lane exported
-with occluded vertices imports back with the same `visibility`. OpenLane has no "unknown", so an
-import never produces an unlabeled vertex, and a lane exported without visibility comes back
-all-visible. The exporter maps style and colour to the category and writes no class name, so the
-lane attributes and the source class are not recovered: only the category is. Upstream OpenLane's
-column-major `uv` (`[[u...], [v...]]`) is a different layout and is refused rather than guessed.
-One case cannot be told apart: a two-point lane is `[[a, b], [c, d]]` in both layouts, and is read
-as the two points `(a, b)` and `(c, d)`. A document with any longer column-major lane is refused
-whole, so only a document whose every lane has two points can be misread. A lane `attribute` is
-OpenLane's left-to-right position and is carried as the `position_role` lane attribute: `1`
-(left-left) is `adjacent_left`, `2` (left) `ego_left`, `3` (right) `ego_right` and `4`
-(right-right) `adjacent_right`, and a class carrying one defines `position_role` as the lane
-vocabulary does. The exporter writes the lane's category there instead, beside its own
-`lane_<n>` track id, so a value equal to the category on a lane whose `track_id` is `lane_<n>` at
-its own position `n` is that echo and is neither carried nor reported; on any other lane the value
-is read like any other. Any other value is an `attribute` loss. A symbolic link to a directory under `labels/` is refused, not
-followed.
+`yellow-solid`, ..., `left-curbside`, `right-curbside`, and `unknown` for `0`), and a category with
+no name becomes `category-<n>`. The exporter writes a class named after a category as that
+category, so an imported lane keeps its category through a round trip. A `road_edge` class, which
+earlier exports wrote as `13` or `14`, is now written as the curbside `20` or `21` and imports back
+as `left-curbside` or `right-curbside`. `visibility` reads `1` as
+visible and `0` as occluded, so a lane exported with occluded vertices imports back with the same
+`visibility`. OpenLane has no "unknown", so an import never produces an unlabeled vertex, and a
+lane exported without visibility comes back all-visible. A lane's `uv` is read in upstream
+OpenLane's layout, `[[u...], [v...]]`, which the exporter writes. Earlier VisionSet exports wrote
+`[[u, v], ...]` points with a `track_id` of `lane_<n>` at the lane's own position `n`, and a lane
+carrying that marker is read the old way: its points as points, its category `13` or `14` as the
+class `road_edge`, and an `attribute` equal to its category as the old exporter's echo, neither
+carried nor reported. Only a two-point lane reads the same both ways, and the marker decides it.
+Upstream has no `13` or `14`, so on any other lane they are `category-13` and `category-14`. A lane
+`attribute` is OpenLane's left-to-right position and is carried as the `position_role` lane
+attribute: `1` (left-left) is `adjacent_left`, `2` (left) `ego_left`, `3` (right) `ego_right` and
+`4` (right-right) `adjacent_right`, and a class carrying one defines `position_role` as the lane
+vocabulary does. `0` is no position. Any other value is an `attribute` loss. A symbolic link to a
+directory under `labels/` is refused, not followed.
 
 **OpenLane segments are sequences.** A directory named `segment-*` whose documents are all named by
 a number, as upstream OpenLane names a frame by its timestamp, is one image sequence named after the
@@ -598,11 +598,11 @@ becomes its label's track id, as the integer's decimal text or the name as writt
 spells an integer id of the same segment, such as `"7"` beside `7`, is not assumed to be that lane:
 its label is kept untracked and reported as an `attribute` loss. The segment's directory name
 becomes the source's name and must be a valid one, so a name a source cannot carry refuses the
-source at inspection. The exporter
-writes `lane_<n>`, its echo of the lane's order in the image rather than an identity, so that value
-is neither carried nor reported. Any other track id outside a sequence, such as in the exporter's
-fold directories or a segment with a document not named by a number, is an `attribute` loss, as is
-one that is neither an integer nor a non-blank name.
+source at inspection. The old exporter's `lane_<n>` is its echo of the lane's order in the image
+rather than an identity, so that value is neither carried nor reported. Any other track id outside
+a sequence, such as in a fold directory or a segment with a document not named by a number, is an
+`attribute` loss, as is one that is neither an integer nor a non-blank name.
+
 **MOTChallenge sequences.** Every directory under the source holding a `seqinfo.ini` is one
 sequence, named by the file's `name`; two directories naming one sequence refuse the source. Its
 `[Sequence]` section must give `name`, `imDir`, `frameRate`, `seqLength`, `imWidth`, `imHeight` and

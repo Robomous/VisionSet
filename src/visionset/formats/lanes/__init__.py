@@ -44,14 +44,18 @@ from __future__ import annotations
 
 import io
 import json
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
+from uuid import UUID
 
 from visionset.formats._layout import (
     IMAGES_DIRNAME,
     dimensions_of,
     folds_of,
+    held_frames,
     write_image,
+    write_image_as,
 )
 from visionset.formats._targets import self_target
 from visionset.formats.lanes._core import (
@@ -66,11 +70,21 @@ from visionset.formats.lanes._core import (
     lanes_of,
     refuse,
 )
+from visionset.formats.lanes.reader import (
+    CATEGORY_NAMES,
+    POSITIONS,
+    SECONDS_PER_TICK,
+    UNNAMED_CATEGORY_PREFIX,
+)
+from visionset.formats.lanes.reader import SEGMENT_PREFIX as OPENLANE_SEGMENT_PREFIX
 from visionset.formats.lanes.reader import OpenLane2dImporter as OpenLane2dImporter
 from visionset.kernel.domain import (
     GeometryType,
     Manifest,
     ManifestAsset,
+    ManifestSource,
+    ManifestTrack,
+    PolylineGeometry,
     Release,
     SplitAssignment,
     VertexVisibility,
@@ -97,6 +111,16 @@ CULANE_MASK_WIDTH: Final = 16
 
 #: Where CULane's masks go. The upstream dataset's own directory name.
 CULANE_MASK_DIRNAME: Final = f"laneseg_label_w{CULANE_MASK_WIDTH}"
+
+#: Upstream OpenLane's curbside categories.
+OPENLANE_LEFT_CURB: Final = 20
+OPENLANE_RIGHT_CURB: Final = 21
+
+#: A class named after an upstream category writes that category back.
+_OPENLANE_CATEGORY_IDS: Final = {name: category for category, name in CATEGORY_NAMES.items()}
+
+#: ``position_role`` → OpenLane's ``attribute``, the reader's map inverted.
+_OPENLANE_ATTRIBUTES: Final = {role: attribute for attribute, role in POSITIONS.items()}
 
 
 class TuSimpleExporter:
@@ -245,7 +269,25 @@ class CuLaneExporter:
 
 
 class OpenLane2dExporter:
-    """OpenLane 2D: one JSON per image, categories from style and colour."""
+    """OpenLane 2D: one JSON per frame, upstream's layout, a segment per image sequence.
+
+    A lane is written the way upstream OpenLane's 2D evaluation reads it: ``uv``
+    as ``[[u...], [v...]]``, ``category`` an upstream category integer,
+    ``attribute`` its left-to-right position (``1`` to ``4``, else ``0``) and a
+    float ``visibility`` per point. ``track_id`` is the integer of the track
+    observing the lane, and ``null`` on a lane no track observes: an identity is
+    never invented. ``xyz`` is not written, because VisionSet holds no 3D lane.
+
+    Every image sequence of the release that holds a lane is a
+    ``segment-<source-id>/`` directory under its fold, each frame named by its
+    timestamp in OpenLane's 10 ns units, so the importer reads the segment back
+    as one sequence and its lanes' ``track_id`` back as tracks. A frame holds the
+    lanes observed at its position and, at the first position holding its asset,
+    the asset's untracked lanes. A sequence with a frame of unknown timing, or
+    two frames of one timestamp, cannot be named that way and is written as
+    single frames with every ``track_id`` null. Every other image is
+    ``<hash>.json`` directly under its fold.
+    """
 
     format_name = "openlane-2d"
 
@@ -265,21 +307,23 @@ class OpenLane2dExporter:
         content: ContentReader,
         assignment: SplitAssignment | None,
     ) -> None:
-        for asset, fold, name in _walk(manifest, dest, content, assignment):
-            _write_json(
-                dest / LABELS_DIRNAME / fold,
-                asset,
-                ".json",
-                {
-                    # Null because VisionSet records no camera calibration
-                    # anywhere. OpenLane's readers accept it, and inventing a
-                    # matrix would be a claim nobody made — the COCO exporter's
-                    # `licenses` argument, one format over.
-                    "intrinsic": None,
-                    "extrinsic": None,
-                    "file_path": f"{IMAGES_DIRNAME}/{fold}/{name}",
-                    "lane_lines": _openlane_lines(lanes_of(asset)),
-                },
+        _validate_manifest_classes(manifest)
+        folds = folds_of(manifest, assignment)
+        frames = _openlane_segments(manifest)
+        in_segment = {frame.asset.content_hash for frame in frames}
+        for frame in frames:
+            fold = folds[frame.asset.asset_id]
+            into = f"{fold}/{OPENLANE_SEGMENT_PREFIX}{frame.source_id}"
+            name = write_image_as(frame.asset, dest / IMAGES_DIRNAME / into, frame.stem, content)
+            _write_openlane(dest / LABELS_DIRNAME / into, frame.stem, f"{into}/{name}", frame.lanes)
+        for asset in manifest.assets:
+            if asset.content_hash in in_segment:
+                continue
+            fold = folds[asset.asset_id]
+            name = write_image(asset, dest / IMAGES_DIRNAME / fold, content)
+            lanes: list[tuple[Lane, int | None]] = [(lane, None) for lane in lanes_of(asset)]
+            _write_openlane(
+                dest / LABELS_DIRNAME / fold, asset.content_hash, f"{fold}/{name}", lanes
             )
 
 
@@ -382,14 +426,128 @@ def _bdd_label(index: int, lane: Lane) -> dict[str, Any]:
     }
 
 
-def _openlane_lines(lanes: list[Lane]) -> list[dict[str, Any]]:
-    """OpenLane's ``lane_lines``, numbered in left-to-right order.
+@dataclass(frozen=True, slots=True)
+class _OpenLaneFrame:
+    source_id: UUID
+    stem: str
+    asset: ManifestAsset
+    lanes: list[tuple[Lane, int | None]]
 
-    Road edges take categories 13 and 14 — left and right — assigned by the order
-    they appear, which is v1's rule and is why the ordering has to be settled
-    before anything is numbered.
 
-    ``visibility`` is OpenLane's binary per-point flag, 1 visible and 0 not.
+def _openlane_segments(manifest: Manifest) -> list[_OpenLaneFrame]:
+    """Every frame of every timed image sequence holding a lane.
+
+    A lane a track observes is written at its observed position; an untracked
+    one once, at the first position that holds its asset, so a frame whose bytes
+    repeat another's does not repeat its labels.
+    """
+    by_source: dict[UUID, list[ManifestTrack]] = {}
+    for track in manifest.tracks:
+        by_source.setdefault(track.source_id, []).append(track)
+    identities = {
+        track_id: identity
+        for tracks in by_source.values()
+        for track_id, identity in _openlane_identities(tracks, manifest).items()
+    }
+    observed = {
+        observation.annotation_id: (track.source_id, observation.position, identities[track.id])
+        for track in manifest.tracks
+        if track.id in identities
+        for observation in track.observations
+    }
+    frames = []
+    placed: set[UUID] = set()
+    for source in manifest.sources:
+        if source.kind != "image_sequence":
+            continue
+        held = held_frames(manifest, source.source_id)
+        stems = _openlane_stems(source)
+        if stems is None or not any(lanes_of(asset) for asset in held.values()):
+            continue
+        for position, asset in sorted(held.items()):
+            lanes: list[tuple[Lane, int | None]] = []
+            for lane in lanes_of(asset):
+                at = observed.get(lane.annotation.id)
+                if at is None and lane.annotation.id not in placed:
+                    placed.add(lane.annotation.id)
+                    lanes.append((lane, None))
+                elif at is not None and at[:2] == (source.source_id, position):
+                    lanes.append((lane, at[2]))
+            frames.append(_OpenLaneFrame(source.source_id, stems[position], asset, lanes))
+    return frames
+
+
+def _openlane_stems(source: ManifestSource) -> dict[int, str] | None:
+    """Each position's frame name, its timestamp in OpenLane's 10 ns units.
+
+    ``None`` when a frame has no timing or two share one: OpenLane names a
+    segment's frames by their timestamp, so such a sequence is written as
+    single frames, its lanes untracked.
+    """
+    stems: dict[int, str] = {}
+    for occurrence in source.occurrences:
+        if occurrence.timestamp is None:
+            return None
+        stems[occurrence.position] = str(round(occurrence.timestamp / SECONDS_PER_TICK))
+    return stems if len(set(stems.values())) == len(stems) else None
+
+
+def _openlane_identities(tracks: list[ManifestTrack], manifest: Manifest) -> dict[UUID, int]:
+    """Each lane track's integer: its imported id when that is one, else the next free."""
+    polylines = {
+        annotation.id
+        for asset in manifest.assets
+        for annotation in asset.annotations
+        if isinstance(annotation.geometry, PolylineGeometry)
+    }
+    kept: dict[UUID, int] = {}
+    others: list[UUID] = []
+    for track in tracks:
+        if not any(one.annotation_id in polylines for one in track.observations):
+            continue
+        external = track.external_id
+        if (
+            external is not None
+            and external.isascii()
+            and external.isdigit()
+            and str(int(external)) == external
+        ):
+            kept[track.id] = int(external)
+            continue
+        others.append(track.id)
+    following = max(kept.values(), default=-1)
+    for offset, track_id in enumerate(others, 1):
+        kept[track_id] = following + offset
+    return kept
+
+
+def _write_openlane(
+    into: Path, stem: str, image: str, lanes: list[tuple[Lane, int | None]]
+) -> None:
+    into.mkdir(parents=True, exist_ok=True)
+    document = {
+        # Null because VisionSet records no camera calibration anywhere.
+        # OpenLane's readers accept it, and inventing a matrix would be a claim
+        # nobody made.
+        "intrinsic": None,
+        "extrinsic": None,
+        "file_path": f"{IMAGES_DIRNAME}/{image}",
+        "lane_lines": _openlane_lines(lanes),
+    }
+    (into / f"{stem}.json").write_text(
+        json.dumps(document, indent=2, allow_nan=False) + "\n", encoding="utf-8"
+    )
+
+
+def _openlane_lines(lanes: list[tuple[Lane, int | None]]) -> list[dict[str, Any]]:
+    """OpenLane's ``lane_lines``, in left-to-right order.
+
+    The category is the class's own when the class is named after one, as an
+    imported class is, so a round trip keeps it. Otherwise road edges take the
+    curbside categories, ``20`` and ``21``, by the order they appear (v1's rule
+    for its left and right edges), and every other lane its style and colour.
+
+    ``visibility`` is OpenLane's per-point flag, 1 visible and 0 not.
     ``VISIBLE`` writes 1 and ``OCCLUDED`` writes 0. ``UNLABELED`` writes 1, and
     so does a lane with no visibility at all: OpenLane has no "unknown", and an
     unjudged vertex carries no claim that anything hid it, so it is written the
@@ -398,30 +556,41 @@ def _openlane_lines(lanes: list[Lane]) -> list[dict[str, Any]]:
     """
     written = []
     edges = 0
-    for index, lane in enumerate(lanes):
-        if lane.position == "road_edge":
+    for lane, identity in lanes:
+        category = _named_category(lane.label_class)
+        if category is None and lane.position == "road_edge":
             edges += 1
-            category = 13 if edges == 1 else 14
-        elif lane.position == "crosswalk":
-            category = 0
-        else:
+            category = OPENLANE_LEFT_CURB if edges == 1 else OPENLANE_RIGHT_CURB
+        elif category is None and lane.position != "crosswalk":
             category = OPENLANE_CATEGORIES.get((lane.style, lane.color), 0)
         written.append(
             {
-                "category": category,
+                "category": category or 0,
                 "visibility": _openlane_visibility(lane),
-                "uv": [[round(x, PRECISION), round(y, PRECISION)] for x, y in lane.points],
-                "attribute": category,
-                "track_id": f"lane_{index}",
+                "uv": [
+                    [round(x, PRECISION) for x, _ in lane.points],
+                    [round(y, PRECISION) for _, y in lane.points],
+                ],
+                "attribute": _OPENLANE_ATTRIBUTES.get(lane.position, 0),
+                "track_id": identity,
             }
         )
     return written
 
 
-def _openlane_visibility(lane: Lane) -> list[int]:
+def _named_category(label_class: str) -> int | None:
+    if label_class in _OPENLANE_CATEGORY_IDS:
+        return _OPENLANE_CATEGORY_IDS[label_class]
+    number = label_class.removeprefix(UNNAMED_CATEGORY_PREFIX)
+    if number != label_class and number.isascii() and number.isdigit():
+        return int(number)
+    return None
+
+
+def _openlane_visibility(lane: Lane) -> list[float]:
     if lane.visibility is None:
-        return [1] * len(lane.points)
-    return [0 if state is VertexVisibility.OCCLUDED else 1 for state in lane.visibility]
+        return [1.0] * len(lane.points)
+    return [0.0 if state is VertexVisibility.OCCLUDED else 1.0 for state in lane.visibility]
 
 
 def _write_culane_mask(asset: ManifestAsset, lanes: list[Lane], into: Path) -> None:

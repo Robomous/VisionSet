@@ -10,7 +10,7 @@ format, and a caller asking for CULane wants both.
 | `curvelanes` | `labels/<fold>/<hash>.lines.json` | supported |
 | `bdd100k-lane` | `labels/<fold>/<hash>.json`, `poly2d` with `closed: false` | supported |
 | `culane` | `labels/<fold>/<hash>.lines.txt` + `laneseg_label_w16/<fold>/<hash>.png` | supported |
-| `openlane-2d` | `labels/<fold>/<hash>.json` | supported |
+| `openlane-2d` | `labels/<fold>/<hash>.json`, or `labels/<fold>/segment-<source-id>/<timestamp>.json` for an image sequence | supported |
 
 All five declare `lossy = True`: a lane file has fields for a lane, and none of them has
 anywhere to put an annotation's arbitrary attributes, its confidence, its provenance or its id.
@@ -36,12 +36,17 @@ and unlabeled — like a lane with no visibility at all — writes `1`, because 
 "unknown" and an unjudged vertex is no claim of occlusion. TuSimple, CurveLanes, BDD100K and
 CULane have no per-vertex field and drop it; their `lossy` flag already says so.
 
+OpenLane 2D writes upstream's layout: `uv` as `[[u...], [v...]]`, an upstream `category` (a class
+named after one writes it back), `attribute` as the lane's position (`1` to `4`, else `0`), and
+each image sequence holding a lane as a `segment-<source-id>/` directory whose lanes carry their
+track's integer `track_id`; an untracked lane carries `null`.
+
 `reader.py` is the inverse for OpenLane 2D, the one lane format with an importer: `0` reads back
-as occluded and `1` as visible, a lane's category becomes its class, and what the domain cannot
-hold (3D points, camera calibration, track ids) is reported as an import loss. A two-point
-lane's `uv` reads the same in OpenLane's upstream column-major layout and in the `[u, v]` points
-the exporter writes; it is read as points, so a document whose every lane has two points cannot
-be told apart from an upstream one. See
+as occluded and `1` as visible, a lane's category becomes its class, a segment becomes an image
+sequence and its track ids tracks, and what the domain cannot hold (3D points, camera calibration,
+track ids outside a segment) is reported as an import loss. It also reads earlier exports'
+`[[u, v], ...]` points: a two-point lane, the one shape both layouts share, is read as points only
+when its `track_id` is the old exporter's `lane_<n>` at its own position. See
 [import](../../../../docs/content/import.md#formats).
 
 ## Drawing lanes

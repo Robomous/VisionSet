@@ -11,7 +11,7 @@ from uuid import UUID, uuid4
 import pytest
 from tests.fixtures.media import write_image
 
-from visionset.formats.lanes import OpenLane2dImporter
+from visionset.formats.lanes import OpenLane2dExporter, OpenLane2dImporter
 from visionset.kernel import AssetNotInJob, ImportSourceUnreadable
 from visionset.kernel.domain import (
     SEQUENCED_MANIFEST_VERSION,
@@ -421,3 +421,45 @@ def test_an_imported_track_releases_and_a_rerun_keeps_the_hash(imported: Importe
     ]
     assert imported.run(src).batch_id is None
     assert releases.publish(dataset_id, "v2").manifest_hash == first.manifest_hash
+
+
+def test_an_exported_segment_keeps_its_tracks_through_a_reimport(
+    imported: Imported, tmp_path: Path
+) -> None:
+    frames = _three()
+    frames[1][2].append(_lane(None, category=2, uv=[[12.0, 14.0], [20.0, 4.0]]))
+    run = imported.run(_segment(imported.root / "src", "segment-1", frames))
+    batch_id = run.batch_id
+    assert batch_id is not None
+    (source_id,) = run.source_ids
+    imported.settle(imported.working(batch_id), batch_id)
+    DatasetService(imported.workspace).promote(batch_id)
+    dataset_id = ProjectService(imported.workspace).get_dataset(imported.project.id).id
+    releases = ReleaseService(imported.workspace)
+    exported = tmp_path / "exported"
+    releases.export(
+        releases.publish(dataset_id, "v1").id,
+        OpenLane2dExporter(),
+        exported,
+        allow_lossy=True,
+    )
+
+    segment = exported / "labels" / "train" / f"segment-{source_id}"
+    documents = [json.loads(path.read_text()) for path in sorted(segment.glob("*.json"))]
+    assert sorted(path.stem for path in segment.glob("*.json")) == ["0", "100000000", "200000000"]
+    assert [[lane["track_id"] for lane in one["lane_lines"]] for one in documents] == [
+        [7, 8],
+        [7, None, 8],
+        [7, 8],
+    ]
+
+    again = Imported(tmp_path / "again")
+    rerun = again.run(exported)
+    assert rerun.losses == ()
+    (copied,) = rerun.source_ids
+    assert {key: _positions(d) for key, d in again.tracked(copied).items()} == {
+        "7": [0, 1, 2],
+        "8": [0, 1, 2],
+    }
+    assert [o.timestamp for o in again.sources.occurrences(copied)] == [0.0, 1.0, 2.0]
+    again.workspace.close()

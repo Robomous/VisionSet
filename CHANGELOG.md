@@ -16,6 +16,7 @@ Releases 0.0.1b5 and earlier are in [CHANGELOG-0.0.1b5-and-earlier.md](CHANGELOG
 ### Added
 
 - **The Dataset section shows the quality report.** The working copy's and each release's rail carry a folded *Quality* panel whose band gives the answer (*2 blocking*, *No problems found*); open, it lists each finding's message, remedy, count and guard, linking to where the remedy is made. A release's report re-reads every blob, so it waits for *Check*. It grants no consent and changes no data (#1314)
+- **`openlane-2d` exports upstream OpenLane's layout and keeps lane tracks.** A lane's `uv` is `[[u...], [v...]]`, `attribute` its left-to-right position (`1` to `4`, else `0`), road edges the curbside categories `20` and `21`, and a class named after an upstream category writes that category back, so an imported lane keeps it. Every image sequence holding a lane is written as `segment-<source-id>/`, frames named by timestamp, each tracked lane with its track's integer `track_id`; an untracked lane carries `null` and is written once per asset. A sequence with no recorded timing is written as single frames, its tracks lost. The importer reads upstream's layout and still reads earlier exports' `[u, v]` points, telling a two-point lane apart by the old `lane_<n>` track id; `13` and `14` read as `road_edge` only there, and `attribute` `0` is no longer a loss. A test-local reader parses the export as upstream's 2D evaluation does (#365)
 
 ### Fixed
 
