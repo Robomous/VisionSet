@@ -402,6 +402,51 @@ def test_the_points_route_serves_each_scan_as_a_vspc_buffer(
     assert seen == {"pcd", "ply"}
 
 
+@pytest.mark.parametrize("frame", ["lidar_flu", "lidar_rfu", "camera_rdf"])
+def test_a_cuboid_reads_back_as_written_in_each_frame_beside_a_thinned_full_scan(
+    client: TestClient, runner: InlineDispatcher, frame: str
+) -> None:
+    project = project_with_schema(client, classes=[CAR_3D])
+    crowd = tuple((float(i % 50), float(i // 50), (i % 7) / 10) for i in range(2500))
+    registered = client.post(
+        f"/projects/{project}/sources/point-clouds",
+        files=[("files", ("crowd.pcd", pcd_ascii(crowd), "application/octet-stream"))],
+        data={"frame": frame},
+    )
+    job = client.post(f"/sources/{registered.json()['id']}/ingest-jobs")
+    runner.wait()
+    batch = client.get(f"/ingest-jobs/{job.json()['id']}").json()["batch_id"]
+    (scan,) = [item["id"] for item in client.get(f"/batches/{batch}/assets").json()["items"]]
+    job_id = _open(client, batch)
+    geometry = {
+        "type": "cuboid_3d",
+        "center": [12.5, -3.25, 0.75],
+        "size": [4.5, 1.75, 1.5],
+        "yaw": 1.0,
+    }
+
+    written = client.post(
+        f"/jobs/{job_id}/annotations",
+        json=[
+            {
+                "asset_id": scan,
+                "label_class": "car_3d",
+                "geometry": geometry,
+                "attributes": {},
+                "provenance": "human",
+            }
+        ],
+    )
+    (read_back,) = client.get(f"/jobs/{job_id}/assets/{scan}/annotations").json()["items"]
+    thinned = _points(client, project, scan, max_points=1000)
+
+    assert written.status_code == 201, written.text
+    assert read_back["geometry"] == geometry
+    asset = client.get(f"/projects/{project}/assets/{scan}").json()
+    assert asset["point_cloud"]["point_count"] == 2500
+    assert len(_decoded(thinned.content)[1]) == 834
+
+
 def test_the_points_route_answers_304_to_its_own_etag(
     client: TestClient, scans: dict[str, Any]
 ) -> None:

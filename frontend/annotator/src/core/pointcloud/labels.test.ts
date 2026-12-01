@@ -65,6 +65,27 @@ describe("cuboidCorners3D", () => {
     expectClose(front(corners), [12, -3, 1.5]);
   });
 
+  it("pins the eight corners of a turned box to literal coordinates in every frame", () => {
+    const turned: Cuboid3DGeometry = { type: "cuboid_3d", center: [10, -3, 1.5], size: [4, 2, 1], yaw: 0.5 };
+    const sorted = (frame: Parameters<typeof cuboidCorners3D>[1]): number[][] =>
+      cuboidCorners3D(turned, frame)
+        .map((corner) => corner.map((value) => Math.round(value * 1e6) / 1e6 + 0))
+        .sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]);
+
+    expect(sorted("lidar_flu")).toEqual([
+      [7.765409, -3.081269, 1], [7.765409, -3.081269, 2], [8.72426, -4.836434, 1], [8.72426, -4.836434, 2],
+      [11.27574, -1.163566, 1], [11.27574, -1.163566, 2], [12.234591, -2.918731, 1], [12.234591, -2.918731, 2],
+    ]);
+    expect(sorted("lidar_rfu")).toEqual([
+      [8.163566, -1.72426, 1], [8.163566, -1.72426, 2], [9.918731, -0.765409, 1], [9.918731, -0.765409, 2],
+      [10.081269, -5.234591, 1], [10.081269, -5.234591, 2], [11.836434, -4.27574, 1], [11.836434, -4.27574, 2],
+    ]);
+    expect(sorted("camera_rdf")).toEqual([
+      [8.163566, -3.5, 2.77574], [8.163566, -2.5, 2.77574], [9.918731, -3.5, 3.734591], [9.918731, -2.5, 3.734591],
+      [10.081269, -3.5, -0.734591], [10.081269, -2.5, -0.734591], [11.836434, -3.5, 0.22426], [11.836434, -2.5, 0.22426],
+    ]);
+  });
+
   it("keeps a top face: corners with bit 2 clear are above the others", () => {
     const corners = cuboidCorners3D(BOX, "lidar_flu");
     corners.forEach((corner, i) => expect(corner[2]).toBe((i & 4) === 0 ? 0.5 : -0.5));
