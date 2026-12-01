@@ -64,6 +64,13 @@ This installs the inference runtime, including PyTorch and Transformers. Use
 those weights in the workspace's `models/` directory. See [inference](inference.md) for model
 configuration, browser inference, and HTTP connections.
 
+Without the extra, everything outside suggesting, pre-labeling and downloading weights still works,
+including labeling by hand; see [what the extra gates](inference.md#running-a-model-here-needs-the-local-inference-extra),
+which also gives its approximate size and the Docker override files for NVIDIA and CPU hosts.
+Only the download needs the network: once the weights are in `models/`, loads read that cache and
+do not reach the hub ([fetching weights](inference.md#fetching-weights)). Models behind an access
+gate, such as SAM 3, also need an `HF_TOKEN` ([details](inference.md#fetching-weights)).
+
 ## Optional extras, for checking exports
 
 Contributors can use the `yolo` and `coco` dependency groups to check exports with Ultralytics and

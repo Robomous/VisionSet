@@ -60,6 +60,16 @@ def test_a_second_gpu_is_still_a_cuda_device() -> None:
     assert resolve(device="cuda:1", precision="fp16", cuda=True) == ("cuda:1", True)
 
 
+def test_an_ordinal_past_the_last_gpu_is_not_checked_here() -> None:
+    """The documented gap: resolution asks whether CUDA exists, never how many devices.
+
+    The stub has no device count to consult, so a check added here fails this
+    test; until one is, the ordinal travels on and torch refuses it when the model
+    is moved.
+    """
+    assert resolve(device="cuda:7", precision="fp16", cuda=True) == ("cuda:7", True)
+
+
 def test_cuda_on_a_machine_with_no_gpu_falls_back_to_the_cpu(
     caplog: pytest.LogCaptureFixture,
 ) -> None:

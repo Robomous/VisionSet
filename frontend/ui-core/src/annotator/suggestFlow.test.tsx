@@ -1273,4 +1273,20 @@ describe("a refusal", () => {
     expect(screen.getByTestId("annotation-page")).toBeTruthy();
     expect(screen.getByTestId("object-total").textContent).toBe("0 objects");
   });
+
+  it("can be retried, and the failed attempt wrote nothing", async () => {
+    suggestRefusal = { status: 502, code: "INFERENCE_ENDPOINT_UNAVAILABLE", message: "down" };
+    await open();
+    await arm();
+    clickCanvas();
+    await screen.findByTestId("suggest-refused");
+
+    suggestRefusal = null;
+    clickCanvas();
+
+    await screen.findByTestId("suggest-shown");
+    expect(asks()).toHaveLength(2);
+    expect(screen.getByTestId("object-total").textContent).toBe("0 objects");
+    expect(sent.some((row) => row.path.endsWith("/annotations"))).toBe(false);
+  });
 });
