@@ -25,6 +25,7 @@ from visionset.kernel.domain import (
     ExportPreprocessing,
     ExportReport,
     ExportSource,
+    ObjectSnapshot,
     PlanKey,
     RecipeSpec,
     ReplayOutcome,
@@ -33,6 +34,7 @@ from visionset.kernel.domain import (
     draw_values,
     read_export_report,
     recipe_hash,
+    recipe_reads_labels,
     replay_export_report,
     sample_plan,
 )
@@ -54,6 +56,7 @@ DRIVERS = (
     ExportDriver(step_kind="resize", name="drivers.Resize", version="1.0"),
 )
 HERE = ExportEnvironment(pillow_version="12.0.0", drivers=DRIVERS)
+OBJECTS = ObjectSnapshot(width=64, height=48, boxes=((40.0, 8.0, 60.0, 20.0), (2.0, 3.0, 9.0, 9.0)))
 
 #: A report as a build before report versions wrote it, typed out by hand.
 LEGACY = """{
@@ -164,7 +167,7 @@ def test_a_current_report_reads_back_into_the_value_that_wrote_it() -> None:
 
     raw = _raw(report)
 
-    assert json.loads(raw)["report_version"] == REPORT_VERSION == 3
+    assert json.loads(raw)["report_version"] == REPORT_VERSION == 4
     assert "balance" not in json.loads(raw)["preprocessing"]
     assert read_export_report(raw) == report
 
@@ -448,18 +451,25 @@ def test_a_report_written_before_consent_required_derives_it(
 @pytest.mark.parametrize("op", list(AugmentOp), ids=str)
 def test_every_registered_op_replays_from_its_written_report(op: AugmentOp) -> None:
     spec = RecipeSpec(target=None, steps=(AugmentStep(op=op),), variants_per_asset=2)
+    objects = OBJECTS if recipe_reads_labels(spec) else None
     first, second = (
         ExportPlan(
             content_hash=SOURCE,
             variant=k,
-            draws=sample_plan(spec, content_hash=SOURCE, variant=k).draws,
+            objects=objects,
+            draws=sample_plan(spec, content_hash=SOURCE, variant=k, objects=objects).draws,
         )
         for k in (1, 2)
     )
-    report = _report(spec=spec, recipe_hash=recipe_hash(spec), plans=(first, second))
+    digest = None if objects is None else objects.digest()
+    rows = (
+        _row(1).model_copy(update={"objects": digest}),
+        _row(2).model_copy(update={"objects": digest}),
+    )
+    report = _report(spec=spec, recipe_hash=recipe_hash(spec), plans=(first, second), mapping=rows)
     retagged = first.draws[0].model_copy(update={"version": 2})
     tampered_plans = (first.model_copy(update={"draws": (retagged,)}), second)
-    swapped = _report(spec=spec, recipe_hash=recipe_hash(spec), plans=tampered_plans)
+    swapped = _report(spec=spec, recipe_hash=recipe_hash(spec), plans=tampered_plans, mapping=rows)
 
     read = read_export_report(_raw(report))
 
@@ -484,3 +494,41 @@ def test_a_draws_values_are_scalars_named_by_their_path() -> None:
     assert set(draw_values(crop)) == {"window.x", "window.y", "window.width", "window.height"}
     assert {"holes.2.width", "fill"} <= set(draw_values(dropout))
     assert draw_values(crop)["window.x"] == crop.window.x  # type: ignore[union-attr]
+
+
+def test_one_image_under_two_labellings_replays_as_two_variants_not_a_duplicate() -> None:
+    spec = RecipeSpec(
+        target=None, steps=(AugmentStep(op=AugmentOp.OBJECT_SAFE_CROP),), variants_per_asset=1
+    )
+    other = ObjectSnapshot(width=64, height=48, boxes=((1.0, 1.0, 5.0, 5.0),))
+    plans = tuple(
+        ExportPlan(
+            content_hash=SOURCE,
+            variant=1,
+            objects=objects,
+            draws=sample_plan(spec, content_hash=SOURCE, variant=1, objects=objects).draws,
+        )
+        for objects in (OBJECTS, other)
+    )
+    rows = tuple(
+        _row(1).model_copy(update={"file": f"{n}.jpg", "objects": plan.objects_digest})
+        for n, plan in enumerate(plans)
+    )
+    report = _report(spec=spec, recipe_hash=recipe_hash(spec), plans=plans, mapping=rows)
+
+    replayed = replay_export_report(read_export_report(_raw(report)), HERE)
+
+    assert replayed.outcome is ReplayOutcome.MATCH
+    assert (replayed.plans_checked, replayed.duplicate_plans) == (2, ())
+
+
+def test_the_written_version_follows_the_recipe_not_the_variants_it_wrote() -> None:
+    reads = RecipeSpec(
+        target=None, steps=(AugmentStep(op=AugmentOp.OBJECT_SAFE_CROP),), variants_per_asset=1
+    )
+    unread = _report(spec=reads, recipe_hash=recipe_hash(reads), plans=(), mapping=())
+    legacy = _report()
+
+    assert ExportReport.written(EXPORT_COMPATIBILITY, unread.preprocessing).report_version == 4
+    assert ExportReport.written(EXPORT_COMPATIBILITY, legacy.preprocessing).report_version == 3
+    assert ExportReport.written(EXPORT_COMPATIBILITY, None).report_version == 3

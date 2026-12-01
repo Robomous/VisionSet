@@ -124,11 +124,13 @@ export function RecipeDialog({ projectId, release, exportTarget, recipe, editor,
           event.preventDefault();
           (event.currentTarget as HTMLElement | null)?.focus();
         }}
-        // Two panes need 47.5rem; the saved view's sentence reads best at 24rem.
-        // The width follows the view (250ms). A container, so the panes stack by
-        // the dialog's own width rather than the window's.
+        // A workspace for a desktop: the editor takes the window up to 96rem wide and tall,
+        // so the controls and the preview have room; the saved view's sentence reads best at
+        // 24rem. The width follows the view (250ms). A container, so the panes stack by the
+        // dialog's own width rather than the window's.
         className={cn(
-          "@container flex max-h-[calc(100dvh-2rem)] w-[58rem] max-w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden overscroll-contain p-0 text-xs/relaxed outline-none sm:max-w-[calc(100vw-2rem)]",
+          "@container flex max-h-[calc(100dvh-2rem)] w-[min(96rem,calc(100vw-2rem))] max-w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden overscroll-contain p-0 text-xs/relaxed outline-none sm:max-w-[calc(100vw-2rem)]",
+          "has-[[data-testid=recipe-body]]:h-[min(64rem,calc(100dvh-2rem))]",
           "has-[[data-testid=recipe-saved]]:w-[24rem]",
           "transition-[width] duration-250 motion-reduce:transition-none",
           EASE_OUT,
@@ -342,11 +344,13 @@ function Editor({ projectId, release, exportTarget, opened, seed, catalog, opera
       <RecipeHeader editing={flow.stored?.name ?? null} />
       <Basics flow={flow} notice={notice} usage={usage} />
       {/* One scroll for both panes while they stack; side by side, the controls scroll on their own. */}
-      <div className="grid min-h-0 flex-1 overflow-y-auto @min-[40rem]:grid-cols-[minmax(0,1fr)_16rem] @min-[40rem]:overflow-hidden" data-testid="recipe-body">
-        <div className="@container flex min-w-0 flex-col gap-5 px-5 py-4 @min-[40rem]:overflow-y-auto" data-testid="recipe-controls">
+      <div className="grid min-h-0 flex-1 overflow-y-auto @min-[40rem]:grid-cols-[minmax(0,1fr)_20rem] @min-[68rem]:grid-cols-[minmax(0,1fr)_24rem] @min-[88rem]:grid-cols-[minmax(0,1fr)_30rem] @min-[40rem]:overflow-hidden" data-testid="recipe-body">
+        <div className="@container flex min-w-0 flex-col gap-5 px-5 py-4 @min-[40rem]:overflow-y-auto @min-[68rem]:grid @min-[68rem]:grid-cols-2 @min-[68rem]:grid-rows-[auto_auto_1fr] @min-[68rem]:content-start @min-[68rem]:gap-x-8 @min-[68rem]:px-6" data-testid="recipe-controls">
           <PresetPicker flow={flow} presets={presets.data ?? []} />
           <SizeFields flow={flow} peekOn={on} />
-          <AugmentFields flow={flow} verdicts={assessments.verdicts} failure={operationsFailure} />
+          <div className="min-w-0 @min-[44rem]:col-start-2 @min-[44rem]:row-span-3 @min-[44rem]:row-start-1">
+            <AugmentFields flow={flow} verdicts={assessments.verdicts} failure={operationsFailure} />
+          </div>
           <BalanceFields flow={flow} classes={classes} />
         </div>
         <ConsequencePane projectId={projectId} release={release} flow={flow} peek={peek} assessments={assessments} />

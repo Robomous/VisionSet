@@ -24,8 +24,14 @@ from uuid import UUID
 from fastapi import Path, Response, status
 
 from visionset.kernel.domain import PreprocessingRecipe, augment_operations, recipe_presets
+from visionset.kernel.ports import resolve_target
 from visionset.kernel.services import PreprocessingRecipeService
-from visionset.server.dependencies import DriversDep, WorkspaceDep, protected_router
+from visionset.server.dependencies import (
+    DriversDep,
+    ExportersDep,
+    WorkspaceDep,
+    protected_router,
+)
 from visionset.server.errors import documented
 from visionset.server.models import (
     AugmentOperationOut,
@@ -137,6 +143,7 @@ def delete_preprocessing_recipe(workspace: WorkspaceDep, project_id: UUID, name:
 def preview_preprocessing(
     workspace: WorkspaceDep,
     drivers: DriversDep,
+    exporters: ExportersDep,
     response: Response,
     project_id: UUID,
     body: PreprocessingPreviewBody,
@@ -155,11 +162,14 @@ def preview_preprocessing(
     `ASSET_NOT_FOUND`. A step that cannot transform a geometry the asset carries
     is 409 `PREPROCESSING_STEP_UNSUPPORTED_GEOMETRY`, and a step needing a source
     size the asset never recorded, or an asset whose bytes are gone, is 409
-    `EXPORT_SOURCE_UNREADABLE`. A rendered image in an encoding this server
-    cannot name is 422 `UNSUPPORTED_MEDIA`, and a step kind no installed driver
-    applies is 500 `PREPROCESSING_DRIVER_NOT_FOUND`. An asset carrying a 3D label
-    with no calibration is 409 `CALIBRATION_MISSING`, and one whose calibration
-    was measured at another size is 422 `CALIBRATION_RESOLUTION_MISMATCH`.
+    `EXPORT_SOURCE_UNREADABLE`. `target` narrows the labels as an export to it
+    does; an unknown one is 404 `EXPORT_TARGET_NOT_FOUND`, and one two installed
+    formats declare 500 `EXPORT_TARGET_CONFLICT`. A rendered image in
+    an encoding this server cannot name is 422 `UNSUPPORTED_MEDIA`, and a step
+    kind no installed driver applies is 500 `PREPROCESSING_DRIVER_NOT_FOUND`. An
+    asset carrying a 3D label with no calibration is 409 `CALIBRATION_MISSING`,
+    and one whose calibration was measured at another size is 422
+    `CALIBRATION_RESOLUTION_MISMATCH`.
     """
     preview = PreprocessingRecipeService(workspace).preview(
         project_id,
@@ -168,6 +178,7 @@ def preview_preprocessing(
         variant=body.variant,
         drivers=drivers,
         showcase=body.showcase,
+        target=None if body.target is None else resolve_target(exporters, body.target)[1],
     )
     response.headers["Cache-Control"] = _NO_STORE
     return PreprocessingPreviewOut.of(preview)

@@ -48,6 +48,7 @@ from visionset.kernel.domain import (
     JpegDraw,
     MotionBlurDraw,
     NoiseDraw,
+    ObjectSafeCropDraw,
     RandomCropDraw,
     RandomResizedCropDraw,
     ResizeStep,
@@ -289,6 +290,7 @@ class PillowAugmentDriver:
             AugmentOp.SHEAR,
             AugmentOp.RANDOM_CROP,
             AugmentOp.RANDOM_RESIZED_CROP,
+            AugmentOp.OBJECT_SAFE_CROP,
         )
     )
 
@@ -379,7 +381,12 @@ def _augmented(source: Image.Image, draw: StepDraw) -> Image.Image:
         case ShadowDraw(strength=strength, degrees=degrees):
             return _on_bands(source, lambda one: _shadowed(one, strength, degrees), whole=True)
         case (
-            TranslateDraw() | ZoomDraw() | ShearDraw() | RandomCropDraw() | RandomResizedCropDraw()
+            TranslateDraw()
+            | ZoomDraw()
+            | ShearDraw()
+            | RandomCropDraw()
+            | RandomResizedCropDraw()
+            | ObjectSafeCropDraw()
         ):
             mapped = spatial_map(draw, source.width, source.height)
             return source.transform(

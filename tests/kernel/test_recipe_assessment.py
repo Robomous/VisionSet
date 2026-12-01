@@ -121,11 +121,13 @@ EVERYTHING = RecipeSpec(
     target=None,
     steps=(
         ResizeStep(strategy=ResizeStrategy.FILL, width=48, height=32),
+        # A step that reads labels reads them before anything moves them, and
         # coarse_dropout judges what it hides once, so it comes after every cut.
         *(
             AugmentStep(op=operation.op, version=operation.version)
             for operation in sorted(
-                augment_operations(), key=lambda one: one.op is AugmentOp.COARSE_DROPOUT
+                augment_operations(),
+                key=lambda one: (not one.reads_labels, one.op is AugmentOp.COARSE_DROPOUT),
             )
         ),
     ),
@@ -858,7 +860,8 @@ def test_an_assessment_of_a_large_release_at_the_variants_cap_is_measured(
                 *(
                     AugmentStep(op=operation.op, version=operation.version)
                     for operation in sorted(
-                        augment_operations(), key=lambda one: one.op is AugmentOp.COARSE_DROPOUT
+                        augment_operations(),
+                        key=lambda one: (not one.reads_labels, one.op is AugmentOp.COARSE_DROPOUT),
                     )
                 ),
             ),

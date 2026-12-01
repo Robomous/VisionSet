@@ -132,6 +132,7 @@ from visionset.kernel.domain.export_job import (
     recipe_usage,
 )
 from visionset.kernel.domain.export_report import (
+    OBJECTS_VERSION,
     REPORT_VERSION,
     EnvironmentDifference,
     ExportDriver,
@@ -149,6 +150,7 @@ from visionset.kernel.domain.export_report import (
     ReplayOutcome,
     ReplayResult,
     StepSkipReason,
+    plan_order,
     read_export_report,
     replay_export_report,
 )
@@ -337,6 +339,7 @@ from visionset.kernel.domain.preprocessing import (
     CUTTING_SPATIAL_OPS,
     EVERY_GEOMETRY,
     MAX_DEGREES,
+    OBJECT_MIN_SIZE,
     OCCLUDABLE_GEOMETRIES,
     PIXEL_GEOMETRIES,
     PIXEL_VALUE_OPS,
@@ -362,6 +365,7 @@ from visionset.kernel.domain.preprocessing import (
     augment_operations,
     brightness_contrast_factors,
     recipe_hash,
+    recipe_reads_labels,
     rot90_quarter_turns,
     variant_seed,
 )
@@ -392,6 +396,8 @@ from visionset.kernel.domain.preprocessing_compatibility import (
 )
 from visionset.kernel.domain.preprocessing_plan import (
     JPEG_MAX_QUALITY,
+    OBJECT_CROP_ATTEMPTS,
+    OBJECT_SNAPSHOT_DOMAIN,
     RESIZED_CROP_ATTEMPTS,
     STEP_STREAM_DOMAIN,
     AutocontrastDraw,
@@ -410,6 +416,9 @@ from visionset.kernel.domain.preprocessing_plan import (
     JpegDraw,
     MotionBlurDraw,
     NoiseDraw,
+    ObjectBox,
+    ObjectSafeCropDraw,
+    ObjectSnapshot,
     RandomCropDraw,
     RandomResizedCropDraw,
     Rot90Draw,
@@ -441,6 +450,7 @@ from visionset.kernel.domain.preprocessing_presets import (
 )
 from visionset.kernel.domain.preprocessing_transform import (
     CROP_KEEP_FRACTION,
+    OBJECTS_MARKER,
     VARIANT_ID_NAMESPACE,
     AugmentLoss,
     CanvasFit,
@@ -454,6 +464,7 @@ from visionset.kernel.domain.preprocessing_transform import (
     canvas_fit,
     fit_within,
     letterbox_fit,
+    object_snapshot,
     plugin_manifest,
     source_of_content_hash,
     transform_manifest,
@@ -906,6 +917,8 @@ __all__ = [
     "PlanKey",
     "PlanMismatch",
     "REPORT_VERSION",
+    "OBJECTS_VERSION",
+    "plan_order",
     "ReplayOutcome",
     "ReplayResult",
     "StepSkipReason",
@@ -1002,6 +1015,13 @@ __all__ = [
     "StepStream",
     "VariantPlan",
     "sample_plan",
+    "OBJECT_CROP_ATTEMPTS",
+    "OBJECT_SNAPSHOT_DOMAIN",
+    "ObjectBox",
+    "ObjectSafeCropDraw",
+    "ObjectSnapshot",
+    "OBJECT_MIN_SIZE",
+    "recipe_reads_labels",
     "sample_step",
     "DrawValue",
     "draw_values",
@@ -1068,6 +1088,8 @@ __all__ = [
     "letterbox_fit",
     "canvas_fit",
     "variant_content_hash",
+    "OBJECTS_MARKER",
+    "object_snapshot",
     "source_of_content_hash",
     "plugin_manifest",
     "fit_within",

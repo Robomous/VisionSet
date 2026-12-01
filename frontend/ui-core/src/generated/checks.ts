@@ -115,7 +115,7 @@ export const checkAugmentFamily: Check<Schemas["AugmentFamily"]> =
   /*#__PURE__*/ oneOf(["spatial", "photometric"] as const);
 
 export const checkAugmentOp: Check<Schemas["AugmentOp"]> =
-  /*#__PURE__*/ oneOf(["hflip", "brightness_contrast", "rot90", "vflip", "rotate", "hue_saturation", "gamma", "grayscale", "channel_shift", "autocontrast", "gaussian_blur", "motion_blur", "noise", "jpeg", "downscale", "coarse_dropout", "shadow", "translate", "zoom", "shear", "random_crop", "random_resized_crop"] as const);
+  /*#__PURE__*/ oneOf(["hflip", "brightness_contrast", "rot90", "vflip", "rotate", "hue_saturation", "gamma", "grayscale", "channel_shift", "autocontrast", "gaussian_blur", "motion_blur", "noise", "jpeg", "downscale", "coarse_dropout", "shadow", "translate", "zoom", "shear", "random_crop", "random_resized_crop", "object_safe_crop"] as const);
 
 export const checkParameterKind: Check<Schemas["ParameterKind"]> =
   /*#__PURE__*/ oneOf(["float", "int", "bool"] as const);
@@ -136,7 +136,7 @@ export const checkTask: Check<Schemas["Task"]> =
   /*#__PURE__*/ openOneOf(["detect", "segment", "classify", "pose", "obb", "semantic", "depth"] as const);
 
 export const checkAugmentOperationOut: Check<Schemas["AugmentOperationOut"]> =
-  /*#__PURE__*/ object({ "drivers": [true, arrayOf(isString)], "family": [true, checkAugmentFamily], "geometries": [true, arrayOf(checkGeometryType)], "loss": [true, checkLossPolicy], "modalities": [true, arrayOf(oneOf(["image", "point_cloud"] as const))], "op": [true, checkAugmentOp], "parameters": [true, arrayOf(checkAugmentParameterOut)], "preview": [true, isBoolean], "semantics": [true, checkSemanticEffect], "tasks": [true, arrayOf(checkTask)], "version": [true, isInteger] } as const);
+  /*#__PURE__*/ object({ "drivers": [true, arrayOf(isString)], "family": [true, checkAugmentFamily], "geometries": [true, arrayOf(checkGeometryType)], "loss": [true, checkLossPolicy], "modalities": [true, arrayOf(oneOf(["image", "point_cloud"] as const))], "op": [true, checkAugmentOp], "parameters": [true, arrayOf(checkAugmentParameterOut)], "preview": [true, isBoolean], "reads_labels": [true, isBoolean], "semantics": [true, checkSemanticEffect], "tasks": [true, arrayOf(checkTask)], "version": [true, isInteger] } as const);
 
 export const checkAugmentOperationPage: Check<Schemas["AugmentOperationPage"]> =
   /*#__PURE__*/ object({ "items": [true, arrayOf(checkAugmentOperationOut)], "total": [true, isInteger] } as const);

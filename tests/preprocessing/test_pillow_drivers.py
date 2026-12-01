@@ -22,6 +22,7 @@ from visionset.kernel.domain import (
     Manifest,
     ManifestAnnotation,
     ManifestAsset,
+    ObjectSnapshot,
     RecipeSpec,
     ResizeStep,
     ResizeStrategy,
@@ -29,6 +30,7 @@ from visionset.kernel.domain import (
     canvas_fit,
     letterbox_fit,
     rot90_quarter_turns,
+    sample_step,
     transform_manifest,
     variant_seed,
 )
@@ -452,14 +454,25 @@ def test_brightness_contrast_scales_a_flat_image_by_the_kernels_brightness_facto
 # --- determinism, within one environment --------------------------------------
 
 
+#: The labels a step that reads them is handed through its draw: the driver never sees them.
+_OBJECTS = ObjectSnapshot(width=40, height=30, boxes=((2.0, 5.0, 6.0, 9.0),))
+
+
+def _applied(step: AugmentStep, source: bytes, *, seed: bytes, variant: int) -> bytes:
+    if not step.operation.reads_labels:
+        return AUGMENT.apply(step, source, seed=seed, variant=variant)
+    draw = sample_step(step, seed, objects=_OBJECTS)
+    return AUGMENT.apply(step, source, seed=seed, variant=variant, draw=draw)
+
+
 @pytest.mark.parametrize("op", list(AugmentOp))
 def test_the_same_seed_gives_identical_bytes(op: AugmentOp) -> None:
     step = AugmentStep(op=op)
     seed = variant_seed("recipe", "content", 2)
     source = _jpeg((48, 36))
 
-    first = AUGMENT.apply(step, source, seed=seed, variant=2)
-    second = AUGMENT.apply(step, source, seed=seed, variant=2)
+    first = _applied(step, source, seed=seed, variant=2)
+    second = _applied(step, source, seed=seed, variant=2)
 
     assert first == second
 
@@ -496,8 +509,8 @@ def test_the_showcase_seed_changes_the_source_and_is_deterministic(op: AugmentOp
     else:
         source = _marked((40, 30), (3, 7))
 
-    first = AUGMENT.apply(step, source, seed=SHOWCASE_SEED, variant=1)
-    second = AUGMENT.apply(step, source, seed=SHOWCASE_SEED, variant=1)
+    first = _applied(step, source, seed=SHOWCASE_SEED, variant=1)
+    second = _applied(step, source, seed=SHOWCASE_SEED, variant=1)
 
     assert first != source
     assert first == second

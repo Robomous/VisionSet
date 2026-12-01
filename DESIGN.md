@@ -54,6 +54,11 @@ a component — in `frontend/ui-core/src/patterns/` when several screens use it,
 when one does — so a screen applies the pattern by using the component rather than restating
 its rules.
 
+VisionSet is designed desktop first: a wide, landscape window is the target, tablets in landscape
+keep every function in fewer columns, and phones must not break but are not designed for. The
+rule and what it means for dialog and pane widths are in
+[Product UI principles](docs/content/ui/product-principles.md).
+
 ### Info buttons
 
 **What a choice means beyond its label goes behind an info button beside the label — not in

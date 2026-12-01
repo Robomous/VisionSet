@@ -4157,7 +4157,8 @@ class AugmentOperationOut(BaseModel):
     `op` and `version` are what an `augment` step names. `geometries`, `tasks`
     and `modalities` are what it can serve; anything not listed is refused.
     `drivers` names the built-in drivers that apply it, and `preview` whether a
-    preview's `showcase` can show it at its declared strength.
+    preview's `showcase` can show it at its declared strength. `reads_labels`
+    says it chooses its draw from the image's labels too.
     """
 
     op: AugmentOp
@@ -4171,6 +4172,7 @@ class AugmentOperationOut(BaseModel):
     loss: LossPolicy
     drivers: list[str]
     preview: bool
+    reads_labels: bool
 
     @classmethod
     def of(cls, operation: AugmentOperation) -> Self:
@@ -4186,6 +4188,7 @@ class AugmentOperationOut(BaseModel):
             loss=operation.loss,
             drivers=list(operation.drivers),
             preview=operation.preview,
+            reads_labels=operation.reads_labels,
         )
 
 
@@ -4328,6 +4331,7 @@ class PreprocessingPreviewBody(BaseModel):
     asset_id: UUID
     variant: int = 0
     showcase: bool = False
+    target: str | None = None
 
     @model_validator(mode="after")
     def _the_variant_exists(self) -> Self:

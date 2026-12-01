@@ -7,7 +7,9 @@ It is a value — a function of ``(recipe, content hash, k)`` and nothing else �
 so the geometry transform and the pixel driver read the same plan whether it
 was sampled once and handed to both or sampled on each side: there is nothing
 else it could be. A preview shows one, and a per-output provenance record can
-serialize one.
+serialize one. A recipe holding a step that reads labels adds one input, the
+:class:`ObjectSnapshot` of the image's labels, read once and carried on the
+plan, so its plan is a function of ``(recipe, content hash, snapshot, k)``.
 
 The legacy operations keep reading the fixed words of the variant seed they
 always read — brightness word 1, contrast word 2, rot90 word 3 — so every
@@ -25,10 +27,10 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass, field
-from math import exp, log, sqrt
+from math import ceil, exp, floor, log, sqrt
 from typing import Annotated, Final, Literal, assert_never
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from visionset.kernel.domain.affine import Affine, scaling, shearing, translation
 from visionset.kernel.domain.preprocessing import (
@@ -53,6 +55,7 @@ from visionset.kernel.domain.preprocessing import (
     MIN_QUALITY,
     MIN_SCALE,
     MIN_SIZE,
+    OBJECT_MIN_SIZE,
     PAD_FILL,
     SHOWCASE_SEED,
     AugmentOp,
@@ -61,12 +64,17 @@ from visionset.kernel.domain.preprocessing import (
     RecipeSpec,
     brightness_contrast_factors,
     recipe_hash,
+    recipe_reads_labels,
     rot90_quarter_turns,
     variant_seed,
 )
+from visionset.kernel.domain.release import canonical_bytes, sha256_hex
 
 STEP_STREAM_DOMAIN: Final = b"visionset:augment:step-stream:1\x00"
 """The tag every step stream's key is digested under, apart from every other digest here."""
+
+OBJECT_SNAPSHOT_DOMAIN: Final = b"visionset:augment:object-snapshot:1\x00"
+"""The tag an :class:`ObjectSnapshot`'s digest is taken under, apart from every other digest."""
 
 JPEG_MAX_QUALITY: Final = 95
 """The highest quality a ``jpeg`` step draws, the quality a JPEG source is re-encoded at."""
@@ -350,6 +358,27 @@ class RandomCropDraw(BaseModel):
     window: CropWindow
 
 
+class ObjectSafeCropDraw(BaseModel):
+    """The window one variant keeps, chosen to hold one object whole; the variant is its size.
+
+    ``objects`` is how many objects the snapshot held and ``target`` the one
+    the window holds, counted from 1 in the snapshot's order. ``fallback``
+    says the draw alone did not choose the window: ``no_objects`` - the image
+    holds none, and the window is the first draw's size, centred - or
+    ``widened`` - no window drawn within the bounded attempts held the object
+    drawn with it, and the first is widened to hold the first object drawn.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    op: Literal[AugmentOp.OBJECT_SAFE_CROP] = AugmentOp.OBJECT_SAFE_CROP
+    version: int = Field(default=1, ge=1)
+    window: CropWindow
+    objects: int = Field(ge=0)
+    target: int | None = Field(default=None, ge=1)
+    fallback: Literal["no_objects", "widened"] | None = None
+
+
 class RandomResizedCropDraw(BaseModel):
     """The window one variant keeps, scaled back to the canvas it was cut from.
 
@@ -387,10 +416,55 @@ StepDraw = Annotated[
     | ZoomDraw
     | ShearDraw
     | RandomCropDraw
-    | RandomResizedCropDraw,
+    | RandomResizedCropDraw
+    | ObjectSafeCropDraw,
     Field(discriminator="op"),
 ]
 """What one augmentation step drew for one variant, discriminated by ``op``."""
+
+
+_Coordinate = Annotated[float, Field(allow_inf_nan=False)]
+ObjectBox = tuple[_Coordinate, _Coordinate, _Coordinate, _Coordinate]
+"""One object's axis-aligned bounding box, ``(left, top, right, bottom)`` in canvas pixels."""
+
+
+class ObjectSnapshot(BaseModel):
+    """The labels a step that reads them chooses its draw from, as it reads them.
+
+    ``width × height`` is the canvas the step runs on - the image after the
+    resize, before any step that moves a label - and ``boxes`` holds every
+    object's bounding box on it in the pixel-edge frame, sorted, so the order
+    labels were written in never changes a draw. A label with no position, an
+    image-level tag or a keypoint set wholly unlabeled, is not an object, and
+    neither is one lying partly off the canvas, which no window holds whole. The
+    snapshot is read from the immutable manifest once per image, and
+    :meth:`digest` names it in the variant's seed and in its content key.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    width: int = Field(ge=1)
+    height: int = Field(ge=1)
+    boxes: tuple[ObjectBox, ...] = ()
+
+    @field_validator("boxes")
+    @classmethod
+    def _canonical(cls, value: tuple[ObjectBox, ...]) -> tuple[ObjectBox, ...]:
+        for left, top, right, bottom in value:
+            if right < left or bottom < top:
+                raise ValueError("an object box's right and bottom lie at or past its left and top")
+        return tuple(sorted(value))
+
+    @model_validator(mode="after")
+    def _on_the_canvas(self) -> ObjectSnapshot:
+        for left, top, right, bottom in self.boxes:
+            if left < 0 or top < 0 or right > self.width or bottom > self.height:
+                raise ValueError("an object box lies wholly on the canvas")
+        return self
+
+    def digest(self) -> str:
+        """The sha256 of the snapshot's canonical bytes, under :data:`OBJECT_SNAPSHOT_DOMAIN`."""
+        return sha256_hex(OBJECT_SNAPSHOT_DOMAIN + canonical_bytes(self))
 
 
 class VariantPlan(BaseModel):
@@ -399,6 +473,9 @@ class VariantPlan(BaseModel):
     ``draws`` holds one entry per augmentation step, in the recipe's order.
     ``showcase`` says the draws are each step at its declared strength — a
     preview's plan — rather than seeded ones; an export's plans never set it.
+    ``objects`` is the snapshot a recipe holding a step that reads labels was
+    sampled from, and is ``None``, and left out of the serialized plan, for
+    every other recipe.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -407,13 +484,19 @@ class VariantPlan(BaseModel):
     content_hash: str
     variant: int = Field(ge=1)
     showcase: bool = False
+    objects: ObjectSnapshot | None = Field(default=None, exclude_if=lambda value: value is None)
     draws: tuple[StepDraw, ...]
 
     def seed(self) -> bytes:
         """The digest this plan was sampled from: the variant seed, or :data:`SHOWCASE_SEED`."""
         if self.showcase:
             return SHOWCASE_SEED
-        return variant_seed(self.recipe_hash, self.content_hash, self.variant)
+        return variant_seed(
+            self.recipe_hash,
+            self.content_hash,
+            self.variant,
+            None if self.objects is None else self.objects.digest(),
+        )
 
     def draw_for(self, step: AugmentStep) -> StepDraw:
         """The draw for one of the recipe's augmentation steps.
@@ -696,6 +779,108 @@ def _random_resized_crop(step: AugmentStep, seed: bytes) -> RandomResizedCropDra
     return RandomResizedCropDraw(version=step.version, window=window, fallback=True)
 
 
+#: How many windows ``object_safe_crop`` v1 draws before it widens the first,
+#: and so how many words of its stream it may read: four per attempt.
+OBJECT_CROP_ATTEMPTS: Final = 10
+
+_Hull = tuple[int, int, int, int]
+
+
+def _hull(box: ObjectBox, width: int, height: int) -> _Hull:
+    """The whole-pixel box holding ``box``, on the canvas."""
+    left, top, right, bottom = box
+    near_x = min(max(floor(left), 0), width)
+    near_y = min(max(floor(top), 0), height)
+    far_x = max(min(ceil(right), width), near_x)
+    return near_x, near_y, far_x, max(min(ceil(bottom), height), near_y)
+
+
+def _start(near: int, far: int, size: int, extent: int, word: int | None) -> int:
+    """Where a ``size``-pixel window on ``[0, extent]`` starts so it holds ``[near, far]``.
+
+    Drawn uniformly over every whole-pixel start that holds it, from ``word``;
+    with ``word`` ``None``, the start that centres it as nearly as the canvas allows.
+    """
+    low, high = max(0, far - size), min(near, extent - size)
+    if word is None:
+        return min(max(round((near + far - size) / 2), low), high)
+    return low + (word * (high - low + 1) >> 32)
+
+
+def _object_window(
+    hull: _Hull, size: tuple[int, int], snapshot: ObjectSnapshot, words: tuple[int, int] | None
+) -> CropWindow:
+    left, top, right, bottom = hull
+    window_width, window_height = size
+    x = _start(left, right, window_width, snapshot.width, None if words is None else words[0])
+    y = _start(top, bottom, window_height, snapshot.height, None if words is None else words[1])
+    return _pixel_window((x, y, window_width, window_height), snapshot)
+
+
+def _pixel_window(rect: tuple[int, int, int, int], snapshot: ObjectSnapshot) -> CropWindow:
+    """A whole-pixel ``(x, y, width, height)`` as the shares :func:`crop_rect` rounds back to it."""
+    x, y, window_width, window_height = rect
+    return CropWindow(
+        x=x / snapshot.width,
+        y=y / snapshot.height,
+        width=window_width / snapshot.width,
+        height=window_height / snapshot.height,
+    )
+
+
+def _object_safe_crop(
+    step: AugmentStep, seed: bytes, snapshot: ObjectSnapshot
+) -> ObjectSafeCropDraw:
+    smallest = _parameter(step, OBJECT_MIN_SIZE)
+    width, height = snapshot.width, snapshot.height
+    hulls = [_hull(box, width, height) for box in snapshot.boxes]
+    count = len(hulls)
+
+    def sized(share: float) -> tuple[int, int]:
+        return max(1, round(share * width)), max(1, round(share * height))
+
+    def centred(size: tuple[int, int]) -> ObjectSafeCropDraw:
+        x, y = (width - size[0]) // 2, (height - size[1]) // 2
+        window = _pixel_window((x, y, *size), snapshot)
+        return ObjectSafeCropDraw(
+            version=step.version, window=window, objects=0, fallback="no_objects"
+        )
+
+    def widened(index: int, size: tuple[int, int], fallback: bool) -> ObjectSafeCropDraw:
+        left, top, right, bottom = hulls[index]
+        fitted = (max(size[0], right - left), max(size[1], bottom - top))
+        return ObjectSafeCropDraw(
+            version=step.version,
+            window=_object_window(hulls[index], fitted, snapshot, None),
+            objects=count,
+            target=index + 1,
+            fallback="widened" if fallback and fitted != size else None,
+        )
+
+    if seed == SHOWCASE_SEED:
+        return centred(sized(smallest)) if not hulls else widened(0, sized(smallest), False)
+    stream = step_stream(seed, step)
+    first: tuple[int, tuple[int, int]] | None = None
+    for attempt in range(OBJECT_CROP_ATTEMPTS):
+        base = 4 * attempt
+        size = sized(smallest + (1.0 - smallest) * stream.word(base) / 2**32)
+        if not hulls:
+            return centred(size)
+        index = stream.word(base + 1) % count
+        first = first or (index, size)
+        left, top, right, bottom = hulls[index]
+        if right - left <= size[0] and bottom - top <= size[1]:
+            words = (stream.word(base + 2), stream.word(base + 3))
+            return ObjectSafeCropDraw(
+                version=step.version,
+                window=_object_window(hulls[index], size, snapshot, words),
+                objects=count,
+                target=index + 1,
+            )
+    assert first is not None
+    return widened(*first, True)
+
+
 def crop_rect(window: CropWindow, width: int, height: int) -> tuple[int, int, int, int]:
     """``window`` on a ``width × height`` canvas, as ``(left, top, right, bottom)``.
 
@@ -709,7 +894,14 @@ def crop_rect(window: CropWindow, width: int, height: int) -> tuple[int, int, in
     return left, top, right, bottom
 
 
-SpatialDraw = TranslateDraw | ZoomDraw | ShearDraw | RandomCropDraw | RandomResizedCropDraw
+SpatialDraw = (
+    TranslateDraw
+    | ZoomDraw
+    | ShearDraw
+    | RandomCropDraw
+    | RandomResizedCropDraw
+    | ObjectSafeCropDraw
+)
 """The draws whose pixels and labels move through one affine map onto a canvas."""
 
 
@@ -748,7 +940,7 @@ def spatial_map(draw: SpatialDraw, width: int, height: int) -> SpatialMap:
         case ShearDraw():
             lean = shearing(draw.degrees, draw.axis, about=centre)
             return SpatialMap(lean, width, height, None, False, draw.fill)
-        case RandomCropDraw():
+        case RandomCropDraw() | ObjectSafeCropDraw():
             left, top, right, bottom = crop_rect(draw.window, width, height)
             cut = translation(float(-left), float(-top))
             return SpatialMap(cut, right - left, bottom - top, (1.0, 0.0), True)
@@ -782,8 +974,17 @@ def dropout_rects(
     return tuple(rects)
 
 
-def sample_step(step: AugmentStep, seed: bytes) -> StepDraw:
-    """What one augmentation step draws from one variant seed."""
+def sample_step(
+    step: AugmentStep, seed: bytes, *, objects: ObjectSnapshot | None = None
+) -> StepDraw:
+    """What one augmentation step draws from one variant seed.
+
+    ``objects`` is the snapshot a step that reads labels chooses from; every
+    other step ignores it.
+
+    Raises:
+        ValueError: the step reads labels and ``objects`` is ``None``.
+    """
     match step.op:
         case AugmentOp.HFLIP:
             return HflipDraw(version=step.version)
@@ -835,6 +1036,13 @@ def sample_step(step: AugmentStep, seed: bytes) -> StepDraw:
             return _random_crop(step, seed)
         case AugmentOp.RANDOM_RESIZED_CROP:
             return _random_resized_crop(step, seed)
+        case AugmentOp.OBJECT_SAFE_CROP:
+            if objects is None:
+                raise ValueError(
+                    "object_safe_crop chooses its window from the labels, and no snapshot "
+                    "of them was given"
+                )
+            return _object_safe_crop(step, seed, objects)
         case _:
             assert_never(step.op)
 
@@ -874,6 +1082,7 @@ def sample_plan(
     variant: int,
     showcase: bool = False,
     spec_hash: str | None = None,
+    objects: ObjectSnapshot | None = None,
 ) -> VariantPlan:
     """The plan of augmented variant ``variant`` (``1..n``) of one image.
 
@@ -881,19 +1090,36 @@ def sample_plan(
     of one spec, which saves re-encoding it per variant; it is computed when
     omitted. Variant 0 is the base image, which draws nothing and has no plan.
 
+    ``objects`` is the image's :class:`ObjectSnapshot`, which a recipe holding
+    a step that reads labels needs and every other recipe ignores: its plan
+    neither carries one nor seeds from one, so its draws are what they always were.
+
     Raises:
-        ValueError: ``variant`` is below 1.
+        ValueError: ``variant`` is below 1, or the recipe reads labels and
+            ``objects`` is ``None``.
     """
     if variant < 1:
         raise ValueError(f"variant 0 is the base image and has no plan, and {variant} is below it")
+    snapshot = objects if recipe_reads_labels(spec) else None
+    if snapshot is None and recipe_reads_labels(spec):
+        raise ValueError("this recipe chooses draws from the labels, and no snapshot was given")
     plan_hash = recipe_hash(spec) if spec_hash is None else spec_hash
-    seed = SHOWCASE_SEED if showcase else variant_seed(plan_hash, content_hash, variant)
+    seed = (
+        SHOWCASE_SEED
+        if showcase
+        else variant_seed(
+            plan_hash, content_hash, variant, None if snapshot is None else snapshot.digest()
+        )
+    )
     return VariantPlan(
         recipe_hash=plan_hash,
         content_hash=content_hash,
         variant=variant,
         showcase=showcase,
+        objects=snapshot,
         draws=tuple(
-            sample_step(step, seed) for step in spec.steps if isinstance(step, AugmentStep)
+            sample_step(step, seed, objects=snapshot)
+            for step in spec.steps
+            if isinstance(step, AugmentStep)
         ),
     )

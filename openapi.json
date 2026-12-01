@@ -1004,13 +1004,14 @@
           "zoom",
           "shear",
           "random_crop",
-          "random_resized_crop"
+          "random_resized_crop",
+          "object_safe_crop"
         ],
         "title": "AugmentOp",
         "type": "string"
       },
       "AugmentOperationOut": {
-        "description": "One registered version of one augmentation, as the registry declares it.\n\n`op` and `version` are what an `augment` step names. `geometries`, `tasks`\nand `modalities` are what it can serve; anything not listed is refused.\n`drivers` names the built-in drivers that apply it, and `preview` whether a\npreview's `showcase` can show it at its declared strength.",
+        "description": "One registered version of one augmentation, as the registry declares it.\n\n`op` and `version` are what an `augment` step names. `geometries`, `tasks`\nand `modalities` are what it can serve; anything not listed is refused.\n`drivers` names the built-in drivers that apply it, and `preview` whether a\npreview's `showcase` can show it at its declared strength. `reads_labels`\nsays it chooses its draw from the image's labels too.",
         "properties": {
           "drivers": {
             "items": {
@@ -1057,6 +1058,10 @@
             "title": "Preview",
             "type": "boolean"
           },
+          "reads_labels": {
+            "title": "Reads Labels",
+            "type": "boolean"
+          },
           "semantics": {
             "$ref": "#/components/schemas/SemanticEffect"
           },
@@ -1083,7 +1088,8 @@
           "semantics",
           "loss",
           "drivers",
-          "preview"
+          "preview",
+          "reads_labels"
         ],
         "title": "AugmentOperationOut",
         "type": "object"
@@ -6365,6 +6371,17 @@
           },
           "spec": {
             "$ref": "#/components/schemas/RecipeSpecBody"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target"
           },
           "variant": {
             "default": 0,
@@ -18995,7 +19012,7 @@
     },
     "/projects/{project_id}/preprocessing-preview": {
       "post": {
-        "description": "Render one asset through a spec, the way an export would write it.\n\nThe same kernel path as an export, over the one asset as if it were in the\ntrain fold, so every variant the spec declares can be seen whether or not a\nrelease exists. The image is capped to 512 pixels on its longer side, with\nthe annotations scaled to match, and comes back base64-encoded beside its\n`media_type`. Never cached: the spec is the request's own. With `showcase`\ntrue the variant's draws are fixed at each step's declared strength, so\nthe picture shows what a step does rather than one seeded draw of it.\n\nAn unknown project is 404 `PROJECT_NOT_FOUND` and an asset outside it 404\n`ASSET_NOT_FOUND`. A step that cannot transform a geometry the asset carries\nis 409 `PREPROCESSING_STEP_UNSUPPORTED_GEOMETRY`, and a step needing a source\nsize the asset never recorded, or an asset whose bytes are gone, is 409\n`EXPORT_SOURCE_UNREADABLE`. A rendered image in an encoding this server\ncannot name is 422 `UNSUPPORTED_MEDIA`, and a step kind no installed driver\napplies is 500 `PREPROCESSING_DRIVER_NOT_FOUND`. An asset carrying a 3D label\nwith no calibration is 409 `CALIBRATION_MISSING`, and one whose calibration\nwas measured at another size is 422 `CALIBRATION_RESOLUTION_MISMATCH`.",
+        "description": "Render one asset through a spec, the way an export would write it.\n\nThe same kernel path as an export, over the one asset as if it were in the\ntrain fold, so every variant the spec declares can be seen whether or not a\nrelease exists. The image is capped to 512 pixels on its longer side, with\nthe annotations scaled to match, and comes back base64-encoded beside its\n`media_type`. Never cached: the spec is the request's own. With `showcase`\ntrue the variant's draws are fixed at each step's declared strength, so\nthe picture shows what a step does rather than one seeded draw of it.\n\nAn unknown project is 404 `PROJECT_NOT_FOUND` and an asset outside it 404\n`ASSET_NOT_FOUND`. A step that cannot transform a geometry the asset carries\nis 409 `PREPROCESSING_STEP_UNSUPPORTED_GEOMETRY`, and a step needing a source\nsize the asset never recorded, or an asset whose bytes are gone, is 409\n`EXPORT_SOURCE_UNREADABLE`. `target` narrows the labels as an export to it\ndoes; an unknown one is 404 `EXPORT_TARGET_NOT_FOUND`, and one two installed\nformats declare 500 `EXPORT_TARGET_CONFLICT`. A rendered image in\nan encoding this server cannot name is 422 `UNSUPPORTED_MEDIA`, and a step\nkind no installed driver applies is 500 `PREPROCESSING_DRIVER_NOT_FOUND`. An\nasset carrying a 3D label with no calibration is 409 `CALIBRATION_MISSING`,\nand one whose calibration was measured at another size is 422\n`CALIBRATION_RESOLUTION_MISMATCH`.",
         "operationId": "preview_preprocessing",
         "parameters": [
           {

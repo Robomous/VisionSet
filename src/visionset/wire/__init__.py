@@ -1355,6 +1355,7 @@ def augment_operation(value: AugmentOperation) -> shapes.AugmentOperation:
         "loss": value.loss.value,
         "drivers": list(value.drivers),
         "preview": value.preview,
+        "reads_labels": value.reads_labels,
     }
 
 
@@ -1493,12 +1494,13 @@ def _replayed_plan(value: ExportPlan) -> shapes.ReplayedPlan:
     return {
         "content_hash": value.content_hash,
         "variant": value.variant,
+        "objects": value.objects_digest,
         "draws": [sampled_draw(one) for one in value.draws],
     }
 
 
 def _plan_key(value: PlanKey) -> shapes.PlanKey:
-    return {"content_hash": value.content_hash, "variant": value.variant}
+    return {"content_hash": value.content_hash, "variant": value.variant, "objects": value.objects}
 
 
 def export_replay(value: ReplayResult) -> shapes.ExportReplay:
@@ -1533,6 +1535,7 @@ def export_file_mapping(value: ExportFileMapping) -> shapes.ExportFileMapping:
         "source_content_hash": value.source_content_hash,
         "exported_sha256": value.exported_sha256,
         "variant": value.variant,
+        "objects": value.objects,
     }
 
 

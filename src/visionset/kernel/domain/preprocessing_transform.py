@@ -39,6 +39,7 @@ from visionset.kernel.domain.geometry import (
     PolylineGeometry,
     VertexVisibility,
     mask_area,
+    mask_enclosing_box,
     obb_corners,
 )
 from visionset.kernel.domain.preprocessing import (
@@ -65,6 +66,9 @@ from visionset.kernel.domain.preprocessing_plan import (
     JpegDraw,
     MotionBlurDraw,
     NoiseDraw,
+    ObjectBox,
+    ObjectSafeCropDraw,
+    ObjectSnapshot,
     RandomCropDraw,
     RandomResizedCropDraw,
     Rot90Draw,
@@ -110,6 +114,12 @@ Fold = Literal["train", "val", "test"]
 #: augmented file is read and named under: ``<hash>-aug<k>``. A content hash
 #: is hexadecimal, so the marker cannot occur inside one.
 VARIANT_MARKER: Final = "-aug"
+
+#: What follows a source content hash in the key of a variant whose plan read
+#: the labels: ``<hash>-obj<digest>-aug<k>``, ``<digest>`` its
+#: :class:`ObjectSnapshot`'s whole digest, so one image under two different
+#: labels is two files.
+OBJECTS_MARKER: Final = "-obj"
 
 #: The namespace a variant's annotation id is derived in. A manifest annotation
 #: id is a UUID, and ``"{id}-aug{k}"`` is not one, so the manifest handed to a
@@ -265,7 +275,8 @@ class TransformedFile(BaseModel):
     label is absent from ``annotations``. Every variant of an image repeats
     its base image's two. ``augment_losses`` is what a lossy augmentation cut
     from this variant alone, beyond the resize; it is left out of the
-    serialized file while empty.
+    serialized file while empty. ``plan`` is the plan a variant's labels were
+    moved by, the one the pixel driver applies too, and is never serialized.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -280,6 +291,15 @@ class TransformedFile(BaseModel):
     dropped: tuple[UUID, ...] = ()
     clipped: tuple[UUID, ...] = ()
     augment_losses: tuple[AugmentLoss, ...] = Field(default=(), exclude_if=_empty)
+    plan: VariantPlan | None = Field(default=None, exclude=True)
+
+    @property
+    def key(self) -> str:
+        """The content key the export reads and names this file under."""
+        objects = None if self.plan is None else self.plan.objects
+        return variant_content_hash(
+            self.content_hash, self.variant, None if objects is None else objects.digest()
+        )
 
 
 class TransformedView(BaseModel):
@@ -407,8 +427,10 @@ def transform_manifest(
     preview asks for every variant a single image could get. Base images are emitted for every asset
     whatever its fold, resized when the spec says so.
 
-    Each variant's draws are its :func:`sample_plan`, the same value the pixel
-    driver reads. ``showcase`` samples every plan from :data:`SHOWCASE_SEED`, so
+    Each variant's draws are its :func:`sample_plan`, carried on the file as
+    the value the pixel driver reads. A recipe holding a step that reads
+    labels samples it from the asset's :func:`object_snapshot` too, read once
+    per asset. ``showcase`` samples every plan from :data:`SHOWCASE_SEED`, so
     each augmentation lands at its declared strength rather than one draw of
     it — a preview's way of showing what a step does. An export never sets it.
 
@@ -439,18 +461,108 @@ def transform_manifest(
     for asset in manifest.assets:
         fold = fold_of.get(asset.asset_id)
         files.append(_base_file(asset, resize, fold))
-        if fold != "train":
-            continue
-        for k in range(1, counts.get(asset.asset_id, 0) + 1):
+        variants = counts.get(asset.asset_id, 0) if fold == "train" else 0
+        objects = object_snapshot(asset, spec) if variants else None
+        for k in range(1, variants + 1):
             plan = sample_plan(
                 spec,
                 content_hash=asset.content_hash,
                 variant=k,
                 showcase=showcase,
                 spec_hash=spec_hash,
+                objects=objects,
             )
             files.append(_variant_file(asset, resize, augments, plan))
     return TransformedView(files=tuple(files))
+
+
+def object_snapshot(asset: ManifestAsset, spec: RecipeSpec) -> ObjectSnapshot | None:
+    """``asset``'s labels as the step of ``spec`` that reads them sees them, or ``None``.
+
+    ``None`` for a recipe no step of which reads labels. Otherwise the labels
+    where the resize left them - where such a step runs, since a recipe
+    holding one moves no label before it - each as its bounding box: a box's
+    own, the corners of a rotated box, every vertex of a polygon or path,
+    every keypoint with a position, a mask's foreground pixels. Only a label
+    lying wholly on the canvas is an object: one partly off it is never whole.
+
+    Raises:
+        PreprocessingStepUnsupportedGeometry: the resize or the reading step
+            cannot carry a geometry the asset holds.
+        ExportSourceUnreadable: the canvas size is unknown, because the
+            manifest never recorded one and no resize decides it.
+    """
+    reader = next(
+        (
+            step
+            for step in spec.steps
+            if isinstance(step, AugmentStep) and step.operation.reads_labels
+        ),
+        None,
+    )
+    if reader is None:
+        return None
+    resize = next((step for step in spec.steps if isinstance(step, ResizeStep)), None)
+    placed = _placed(asset, resize)
+    _refuse_unsupported(asset, reader, [geometry for _, geometry in placed.labels])
+    width, height = _known_size(placed.width, placed.height, asset, reader.name)
+    boxes = (_on_canvas_box(_object_box(geometry), width, height) for _, geometry in placed.labels)
+    return ObjectSnapshot(
+        width=width, height=height, boxes=tuple(box for box in boxes if box is not None)
+    )
+
+
+def _on_canvas_box(box: ObjectBox | None, width: int, height: int) -> ObjectBox | None:
+    """``box`` when it lies wholly on the canvas, clamped of float noise; ``None`` otherwise.
+
+    A label already partly off the image cannot be held whole by any window, so
+    it is not an object the step can keep.
+    """
+    if box is None:
+        return None
+    left, top, right, bottom = box
+    if not (_on_canvas(left, top, width, height) and _on_canvas(right, bottom, width, height)):
+        return None
+    return (
+        min(max(left, 0.0), width),
+        min(max(top, 0.0), height),
+        min(max(right, 0.0), width),
+        min(max(bottom, 0.0), height),
+    )
+
+
+def _object_box(geometry: Geometry) -> ObjectBox | None:
+    match geometry:
+        case BboxGeometry():
+            right, bottom = geometry.x + geometry.width, geometry.y + geometry.height
+            return (geometry.x, geometry.y, right, bottom)
+        case ObbGeometry():
+            points: list[Point] = list(obb_corners(geometry))
+        case PolygonGeometry():
+            points = list(geometry.points)
+        case KeypointsGeometry() | PolylineGeometry():
+            points = (
+                list(geometry.points)
+                if geometry.visibility is None
+                else [
+                    point
+                    for point, seen in zip(geometry.points, geometry.visibility, strict=True)
+                    if seen is not VertexVisibility.UNLABELED
+                ]
+            )
+        case MaskGeometry():
+            box = mask_enclosing_box(geometry)
+            if box is None:
+                return None
+            return (box.x, box.y, box.x + box.width, box.y + box.height)
+        case ClassificationGeometry() | Polyline3DGeometry() | Cuboid3DGeometry():
+            return None
+        case _:
+            assert_never(geometry)
+    if not points:
+        return None
+    xs, ys = [x for x, _ in points], [y for _, y in points]
+    return (min(xs), min(ys), max(xs), max(ys))
 
 
 def _fold_of(folds: SplitAssignment | None) -> dict[UUID, Fold]:
@@ -546,6 +658,7 @@ def _variant_file(
                 | ShearDraw()
                 | RandomCropDraw()
                 | RandomResizedCropDraw()
+                | ObjectSafeCropDraw()
             ) as spatial:
                 if moves or (width is not None and height is not None):
                     width, height = _known_size(width, height, asset, step.name)
@@ -593,6 +706,7 @@ def _variant_file(
         dropped=placed.dropped,
         clipped=placed.clipped,
         augment_losses=tuple(losses.values()),
+        plan=plan,
     )
 
 
@@ -1400,22 +1514,31 @@ def _unreachable_3d(geometry: Polyline3DGeometry | Cuboid3DGeometry) -> Assertio
     return AssertionError(f"no pixel-moving step transforms a {geometry.type.value}")
 
 
-def variant_content_hash(content_hash: str, variant: int) -> str:
+def variant_content_hash(content_hash: str, variant: int, objects: str | None = None) -> str:
     """The key an exported file is read and named under.
 
     Variant 0 is the source hash itself, so a base image keeps its
     original-hash-derived name; variant ``k`` is ``"{hash}-aug{k}"``, which is
-    both the name on disk and what the export's content reader resolves.
+    both the name on disk and what the export's content reader resolves. A
+    variant whose plan read the labels passes ``objects``, its snapshot's
+    digest, and is ``"{hash}-obj{digest}-aug{k}"``.
     """
-    return content_hash if variant == 0 else f"{content_hash}{VARIANT_MARKER}{variant}"
+    if variant == 0:
+        return content_hash
+    if objects is None:
+        return f"{content_hash}{VARIANT_MARKER}{variant}"
+    return f"{content_hash}{OBJECTS_MARKER}{objects}{VARIANT_MARKER}{variant}"
 
 
 def source_of_content_hash(key: str) -> tuple[str, int]:
     """The source hash and variant index a content key was built from."""
     head, marker, tail = key.rpartition(VARIANT_MARKER)
-    if marker and tail.isdigit():
-        return head, int(tail)
-    return key, 0
+    if not (marker and tail.isdigit()):
+        return key, 0
+    source, tagged, tag = head.rpartition(OBJECTS_MARKER)
+    if tagged and tag and all(c in "0123456789abcdef" for c in tag):
+        return source, int(tail)
+    return head, int(tail)
 
 
 def plugin_manifest(manifest: Manifest, view: TransformedView) -> Manifest:
@@ -1437,7 +1560,7 @@ def plugin_manifest(manifest: Manifest, view: TransformedView) -> Manifest:
     assets = tuple(
         ManifestAsset(
             asset_id=file.asset_id,
-            content_hash=variant_content_hash(file.content_hash, file.variant),
+            content_hash=file.key,
             uri=sources[file.asset_id].uri,
             width=file.width,
             height=file.height,

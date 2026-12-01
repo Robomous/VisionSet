@@ -67,10 +67,16 @@ export function operationOf(operations: readonly AugmentOperation[], op: string,
   return operations.find((one) => one.op === op && one.version === version);
 }
 
-/** The steps in the order a recipe may hold them: what hides part of the picture is judged once, so it follows every step that can cut. */
-export function occludersLast<T extends { readonly op: string; readonly version: number }>(steps: readonly T[], operations: readonly AugmentOperation[]): T[] {
-  const hides = (step: T): boolean => operationOf(operations, step.op, step.version)?.semantics === "occludes";
-  return [...steps.filter((step) => !hides(step)), ...steps.filter(hides)];
+/**
+ * The steps in the order a recipe may hold them: what reads the labels reads them
+ * before any step moves them, so it comes first, and what hides part of the
+ * picture is judged once, so it follows every step that can cut.
+ */
+export function inRecipeOrder<T extends { readonly op: string; readonly version: number }>(steps: readonly T[], operations: readonly AugmentOperation[]): T[] {
+  const of = (step: T): AugmentOperation | undefined => operationOf(operations, step.op, step.version);
+  const reads = (step: T): boolean => of(step)?.reads_labels === true;
+  const hides = (step: T): boolean => of(step)?.semantics === "occludes";
+  return [...steps.filter(reads), ...steps.filter((step) => !reads(step) && !hides(step)), ...steps.filter((step) => !reads(step) && hides(step))];
 }
 
 /** A step switched on: the operation's version, its declared amount, and no params beyond their defaults. */
@@ -358,6 +364,7 @@ const OP_WORDS: Partial<Record<AugmentOp, string>> = {
   shear: "shear",
   random_crop: "crop",
   random_resized_crop: "resized crop",
+  object_safe_crop: "object-safe crop",
 };
 
 /** A spec in one line: `letterbox 640×640 · flip, brightness/contrast · 2 variants`. */

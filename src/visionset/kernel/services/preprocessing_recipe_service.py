@@ -30,6 +30,7 @@ from visionset.kernel.domain import (
     EXPORT_JOB_TYPE,
     Annotation,
     BackgroundJobState,
+    ExportTarget,
     Manifest,
     ManifestAnnotation,
     ManifestAsset,
@@ -50,7 +51,6 @@ from visionset.kernel.domain import (
     recipe_usage,
     require_calibration,
     require_image,
-    sample_plan,
     transform_manifest,
 )
 from visionset.kernel.errors import (
@@ -65,7 +65,11 @@ from visionset.kernel.errors import (
 )
 from visionset.kernel.ports import PreprocessingDriver, UnitOfWork, driver_for
 from visionset.kernel.services.dataset_service import DatasetService
-from visionset.kernel.services.release_service import ReleaseService, transformed_bytes
+from visionset.kernel.services.release_service import (
+    ReleaseService,
+    carried_by_target,
+    transformed_bytes,
+)
 from visionset.kernel.services.workspace_service import WorkspaceService
 
 #: What a recipe name may look like: a slug, because it travels as a path
@@ -214,6 +218,7 @@ class PreprocessingRecipeService:
         drivers: Mapping[str, PreprocessingDriver],
         max_edge: int = PREVIEW_MAX_EDGE,
         showcase: bool = False,
+        target: ExportTarget | None = None,
     ) -> PreprocessingPreview:
         """One asset through ``spec``, as the export would write it, sized for a screen.
 
@@ -233,6 +238,9 @@ class PreprocessingRecipeService:
         — hflip mirrors, rot90 makes one quarter turn, brightness and contrast
         use the full ``amount`` — so the picture shows what a step does rather
         than one seeded draw of it; an export never uses it.
+        ``target`` narrows the asset's labels to what an export to it carries,
+        with the function the export narrows by, so a step that reads labels
+        chooses from the labels that export does.
 
         Raises:
             ProjectNotFound: no such project in this workspace.
@@ -273,6 +281,8 @@ class PreprocessingRecipeService:
                 ),
             )
         manifest = Manifest(schema_version=1, assets=(manifest_asset,))
+        if target is not None:
+            manifest = carried_by_target(manifest, target)
         view = transform_manifest(
             manifest,
             spec,
@@ -282,17 +292,7 @@ class PreprocessingRecipeService:
         )
         file = next(one for one in view.files if one.variant == variant)
         spec_hash = recipe_hash(spec)
-        plan = (
-            sample_plan(
-                spec,
-                content_hash=asset.content_hash,
-                variant=variant,
-                showcase=showcase,
-                spec_hash=spec_hash,
-            )
-            if variant > 0
-            else None
-        )
+        plan = file.plan
         try:
             with self._workspace.blob_store.get(asset.content_hash) as stream:
                 pixels = stream.read()
@@ -307,6 +307,7 @@ class PreprocessingRecipeService:
             content_hash=asset.content_hash,
             variant=variant,
             showcase=showcase,
+            plan=plan,
         )
         fitted = fit_within(file, max_edge)
         if (fitted.width, fitted.height) != (file.width, file.height):

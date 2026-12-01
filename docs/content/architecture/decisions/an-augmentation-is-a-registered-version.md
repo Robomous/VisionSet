@@ -29,7 +29,9 @@ one sampled plan that every consumer reads.** Four consequences hold together:
   seed derived from it. The decision is value-based, never construction-based, so a spec spelled
   with `version: 1` and one without it serialize alike.
 - **Draws are derived, positionally, and sampled once per plan.** A `VariantPlan` is a function
-  of `(recipe, content hash, k)` and nothing else. The geometry transform and the pixel driver
+  of `(recipe, content hash, k)` and nothing else - amended for an operation registered as
+  reading labels, whose plan also reads one immutable label snapshot; see
+  [the amendment](#amendment-operations-that-read-labels). The geometry transform and the pixel driver
   both read it, so neither draws on its own. The three legacy operations read the fixed words of
   the variant seed they always read (brightness word 1, contrast word 2, `rot90` word 3); an
   operation registered after them reads a `StepStream` derived from the seed and its own
@@ -118,7 +120,8 @@ cuts is dropped whole, as `rotate` drops keypoints.
 The plan is a function of `(recipe, content hash, k)` and not of the labels, and that is what an
 object-safe crop - a window chosen so it keeps at least one object - cannot be: the pixel driver
 never sees a label, and two assets sharing one content hash share one variant file. It was not
-registered; offering it means revisiting this rule, not working around it.
+registered; offering it means revisiting this rule, not working around it. The rule was revisited:
+see [the amendment](#amendment-operations-that-read-labels).
 
 [#1246](https://github.com/Robomous/VisionSet/issues/1246) let every resize strategy and every
 affine op carry a mask, resampled nearest-neighbour through the same map onto the output canvas
@@ -137,3 +140,38 @@ function of the manifest the export hands its format, the folds and the spec; th
 `k` is still a function of `(recipe, content hash, k)` alone, so the rule above holds unchanged.
 The transform, the export budget and the assessment read one function for those counts, and the
 export report, at version 3, records them per source so a replay bounds each plan by its own.
+
+## Amendment: operations that read labels
+
+Accepted with [#1242](https://github.com/Robomous/VisionSet/issues/1242), which kept the
+object-safe crop in scope. The paragraphs above are left as they were decided; this is what
+changed.
+
+**An explicitly versioned operation may read an immutable, canonical snapshot of the image's
+labels.** The registry declares it, as `reads_labels`, so no surface infers it. Its plan is a
+function of `(recipe, content hash, snapshot, k)`, and every other plan stays a function of
+`(recipe, content hash, k)`, byte for byte. The consequences hold together:
+
+- **The snapshot is a value read once.** `ObjectSnapshot` holds the canvas the step runs on and
+  the bounding box of each label lying wholly on it, sorted, read once per image from the release's
+  frozen manifest as the export narrows it; a preview addressed to the same target narrows it by
+  the same function.
+  The recipe refuses a step that moves a label before the reading step, so the snapshot never
+  depends on another step's draw. Its digest is the sha256 of its canonical bytes under its own
+  domain tag.
+- **The snapshot is part of the identity.** The variant seed digests the snapshot's digest beside
+  the recipe hash, the content hash and `k`, and the variant's key is `<hash>-obj<digest>-aug<k>`.
+  One image under two label geometries is two variants and two files; a recipe that reads no labels
+  passes no snapshot, so its seeds, keys and plans are what they were.
+- **One plan, carried.** The plan carries the snapshot it was sampled from and every consumer reads
+  that plan: the geometry transform, the pixel driver, the preview, the assessment and the export
+  report. The pixel driver is still handed a draw and never a label, and a draw that reads labels
+  cannot be sampled without its snapshot.
+- **The report records the snapshot.** An export whose recipe reads labels writes report version 4,
+  each plan carrying its snapshot whole and each mapping row its digest, so a replay re-derives the
+  plan from the report alone; every other export writes version 3 as before, and versions 1 to 3
+  still read.
+
+`object_safe_crop` v1 is the first such operation. What it guarantees, how it falls back and what
+it refuses are in
+[Choosing the window from the labels](../../preprocessing.md#choosing-the-window-from-the-labels).

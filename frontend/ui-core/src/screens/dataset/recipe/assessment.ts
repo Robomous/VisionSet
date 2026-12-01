@@ -13,7 +13,7 @@
 import { useEffect, useState } from "react";
 
 import { useRecipeAssessment, type AugmentOperation, type RecipeAssessment, type Release, type StepCompatibility } from "../../queries";
-import { latestOperations, newAugment, occludersLast, type RecipeSpec } from "../../recipeDraft";
+import { inRecipeOrder, latestOperations, newAugment, type RecipeSpec } from "../../recipeDraft";
 
 /** How long the draft must be still before it is sent. */
 export const SETTLE_MS = 300;
@@ -51,7 +51,7 @@ export function verdictsByStep(entries: readonly StepCompatibility[]): ReadonlyM
 export function probeSpec(operations: readonly AugmentOperation[]): RecipeSpec {
   return {
     target: null,
-    steps: occludersLast(
+    steps: inRecipeOrder(
       latestOperations(operations).map((operation) => {
         const step = newAugment(operation);
         return { kind: "augment" as const, op: step.op, amount: Number(step.amount), version: step.version, params: {} };

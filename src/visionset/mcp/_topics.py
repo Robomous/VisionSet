@@ -216,7 +216,8 @@ excluded from `file_count`.
 
 `recipe` applies one of the project's pre-processing recipes (`list_preprocessing_recipes`):
 every image is resized as the recipe says and augmented variants are written for the
-train fold, named `<hash>-aug<k>` beside their source. The result separates
+train fold, named `<hash>-aug<k>` beside their source, or `<hash>-obj<digest>-aug<k>`
+when a step such as `object_safe_crop` chooses its draw from the labels. The result separates
 `source_file_count` from `augmented_file_count`, and `preprocessing` carries the recipe
 as it ran, its hash, the Pillow version and a file-to-source mapping; the report on
 disk carries the same. An augmenting recipe refuses a release published without a

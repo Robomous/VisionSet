@@ -52,7 +52,7 @@ export function ConsequencePane({
       className="flex min-w-0 flex-col gap-4 border-t border-border/70 bg-muted/40 p-4 @min-[40rem]:overflow-y-auto @min-[40rem]:border-t-0 @min-[40rem]:border-s"
       data-testid="recipe-consequence"
     >
-      <Preview projectId={projectId} assetIds={assignment.data?.train.slice(0, SAMPLES)} flow={flow} variants={variants} peek={peek} refused={assessments.draft.data?.refusal != null} />
+      <Preview projectId={projectId} assetIds={assignment.data?.train.slice(0, SAMPLES)} flow={flow} variants={variants} peek={peek} refused={assessments.draft.data?.refusal != null} target={assessments.target} />
       {release !== undefined && <Counts tag={release.tag} model={model} assessments={assessments} />}
     </aside>
   );
@@ -65,6 +65,7 @@ function Preview({
   variants,
   peek,
   refused,
+  target,
 }: {
   readonly projectId: string;
   readonly assetIds: readonly string[] | undefined;
@@ -72,6 +73,7 @@ function Preview({
   readonly variants: number;
   readonly peek: ResizeChoice | null;
   readonly refused: boolean;
+  readonly target: string | undefined;
 }): JSX.Element {
   const [chosen, setChosen] = useState(0);
   const [sample, setSample] = useState(0);
@@ -82,7 +84,7 @@ function Preview({
   const showcase = illustrative && shown > 0;
   const specKey = useSettled(JSON.stringify(flow.spec), SETTLE_MS);
   const spec = JSON.parse(specKey) as RecipeFlow["spec"];
-  const preview = usePreprocessingPreview(projectId, assetId, shown, spec, specKey, showcase);
+  const preview = usePreprocessingPreview(projectId, assetId, shown, spec, specKey, showcase, target ?? null);
   const picture = assetId !== undefined && !preview.isError ? preview.data : undefined;
   const stale = preview.isPlaceholderData || specKey !== JSON.stringify(flow.spec);
   return (
