@@ -107,6 +107,9 @@ def publish_release(
     Refuses (`RELEASE_HAS_UNREVIEWED_WORK`) while an open batch has
     saved work on an asset the dataset holds: the release would freeze unreviewed labels.
     Finish and promote the batch; `allow_unreviewed=true` only with the human's consent.
+    Refuses (`RELEASE_HAS_DELETED_LABELS`) whatever `allow_unreviewed` says when an asset
+    that had labels when an open batch began has none now: it would ship as a negative
+    nobody reviewed. Finish the batch, label the asset again, or remove it.
     """
     with opened_workspace() as workspace:
         resolved = ProjectService(workspace).resolve(project)

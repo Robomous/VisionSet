@@ -120,6 +120,7 @@ EXPECTED: dict[str, tuple[int, str]] = {
     "ProjectNameTaken": (409, "PROJECT_NAME_TAKEN"),
     "ReleaseTagTaken": (409, "RELEASE_TAG_TAKEN"),
     "ReleaseHasUnreviewedWork": (409, "RELEASE_HAS_UNREVIEWED_WORK"),
+    "ReleaseHasDeletedLabels": (409, "RELEASE_HAS_DELETED_LABELS"),
     "PreprocessingRecipeNameTaken": (409, "PREPROCESSING_RECIPE_NAME_TAKEN"),
     "TokenNameTaken": (409, "TOKEN_NAME_TAKEN"),
     "InferenceConnectionNameTaken": (409, "INFERENCE_CONNECTION_NAME_TAKEN"),

@@ -997,3 +997,43 @@ def test_publishing_refuses_unreviewed_correction_work_until_the_human_consents(
     )
     assert consented["tag"] == "during"
     assert consented["unreviewed_asset_count"] == 1
+
+
+def test_publishing_refuses_a_member_emptied_in_an_open_batch_whatever_the_consent(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _, batch_id, job_id = open_batch(monkeypatch, tmp_path, count=1)
+    asset_id = payload(call("next_pending_assets", job_id=job_id, count=1))["items"][0]["id"]
+    payload(
+        call(
+            "add_annotations",
+            job_id=job_id,
+            annotations=[
+                {
+                    "asset_id": asset_id,
+                    "label_class": "sign",
+                    "geometry": BBOX,
+                    "provenance": "human",
+                }
+            ],
+        )
+    )
+    payload(call("complete_job", job_id=job_id))
+    payload(call("complete_batch", batch_id=batch_id))
+    payload(call("promote_batch", batch_id=batch_id))
+    project = payload(call("get_batch", batch_id=batch_id))["project_id"]
+    correction = str(
+        payload(call("create_correction_batch", batch_id=batch_id, name="fixes"))["id"]
+    )
+    fix_job = str(payload(call("approve_batch", batch_id=correction))["jobs"][0]["id"])
+    payload(call("start_batch", batch_id=correction))
+    (label,) = payload(call("list_asset_annotations", job_id=fix_job, asset_id=asset_id))["items"]
+    payload(call("delete_annotations", job_id=fix_job, annotation_ids=[label["id"]]))
+
+    refused = error(call("publish_release", project=project, tag="during", allow_unreviewed=True))
+
+    assert refused["code"] == "RELEASE_HAS_DELETED_LABELS"
+    assert refused.get("retry_with") is None
+    assert "`allow_unreviewed` does not lift" in refused["hint"]
+    assert refused["detail"]["batches"][0]["asset_ids"] == [asset_id]
+    assert payload(call("list_releases", project=project))["items"] == []

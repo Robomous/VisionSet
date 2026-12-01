@@ -997,6 +997,46 @@ class ReleaseHasUnreviewedWork(VisionSetError):
         self.asset_total = asset_total
 
 
+class ReleaseHasDeletedLabels(VisionSetError):
+    """A member's labels were deleted in an open batch, so a release would ship it as a negative.
+
+    The rule: a batch in the dataset's project that is not ``completed`` blocks
+    when one of its jobs holds a current member of the dataset with a recorded
+    move (``touched_at`` set), the asset carried at least one annotation when
+    that job was cut over it, and it carries none now. A release would freeze
+    such an asset with an empty label list, which reads as a reviewed negative
+    although nobody has reviewed the deletion. An asset that had no labels when
+    the job began — a genuine negative somebody labeled and cleared again — is
+    not blocked by this rule.
+
+    Not overridable: ``allow_unreviewed`` does not lift it. Complete the batch,
+    which confirms the deletion, label the asset again, or remove it from the
+    dataset. A job cut before workspace format 30 recorded nothing about the
+    labels it began with, so its rows never block here.
+    """
+
+    #: ``UnreviewedBatch`` entries, one per open batch, capped by the service.
+    batches: object | None = None
+    #: Distinct open batches holding such an asset, uncapped.
+    batch_total: int = 0
+    #: Distinct affected assets across every batch, uncapped.
+    asset_total: int = 0
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        batches: object | None = None,
+        batch_total: int = 0,
+        asset_total: int = 0,
+    ) -> None:
+        super().__init__(message)
+        if batches is not None:
+            self.batches = batches
+        self.batch_total = batch_total
+        self.asset_total = asset_total
+
+
 class EmptyRelease(VisionSetError):
     """Publication was asked for on a dataset with nothing in it.
 

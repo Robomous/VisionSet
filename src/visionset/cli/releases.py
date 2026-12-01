@@ -153,7 +153,8 @@ def release_publish(
     never stops a publish.
 
     Refused when an open batch has saved work on assets the dataset holds; finish and
-    promote the batch, or pass --allow-unreviewed.
+    promote the batch, or pass --allow-unreviewed. Refused whatever the flag when an
+    asset that had labels when an open batch began has none now.
     """
     recipe = _split_of(split, seed, group_by)
     with opened_workspace(workspace) as service:

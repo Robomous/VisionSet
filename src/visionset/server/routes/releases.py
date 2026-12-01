@@ -204,6 +204,12 @@ def publish_release(workspace: WorkspaceDep, dataset_id: UUID, body: ReleaseCrea
     batches, and completed ones, never block. Finishing the batch lifts the guard even when a
     model proposal was skipped first; those labels then stay in the trunk as they stand.
 
+    Whatever `allow_unreviewed` says, such a batch is 409 `RELEASE_HAS_DELETED_LABELS`, with
+    the same `detail`, when it holds a member that carried a label when its job began and
+    carries none now: the release would ship that asset as a negative nobody reviewed.
+    Finish the batch to confirm the deletion, label the asset again, or remove it from the
+    dataset. An asset that began with no labels is never refused this way.
+
     The active schema must also describe every annotation the release would
     freeze. Otherwise publishing is 409
     `RELEASE_CONTENT_WOULD_VIOLATE_SCHEMA`, with per-class blockers in `detail`.

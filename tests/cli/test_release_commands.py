@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from io import BytesIO
 from pathlib import Path
@@ -120,6 +121,57 @@ def _unreviewed_correction(root: Path, name: str) -> None:
         JobService(service).mark(job.id, parent.asset_ids[0], AssetProgress.SKIPPED)
 
 
+def _emptied_correction(root: Path) -> str:
+    """A promoted labeled asset whose only label an open correction deleted."""
+    with WorkspaceService.open(root) as service:
+        project = ProjectService(service).create("emptied")
+        SchemaService(service).create_version(
+            project.id, [LabelClass(name="sign", geometries=(GeometryType.BBOX,))]
+        )
+        batches = BatchService(service)
+        jobs = JobService(service)
+        annotations = AnnotationService(service)
+        content_hash = service.blob_store.put(BytesIO(b"emptied"))
+        with service.unit_of_work() as uow:
+            asset = uow.assets.add(
+                Asset(
+                    project_id=project.id,
+                    content_hash=content_hash,
+                    uri="/tmp/emptied.png",
+                    width=640,
+                    height=480,
+                )
+            )
+        batch = batches.create(project.id, "first", [asset.id])
+        batches.approve(batch.id)
+        (job,) = batches.jobs(batch.id)
+        batches.start(batch.id)
+        jobs.start(job.id)
+        annotations.add(
+            job.id,
+            [
+                Annotation(
+                    asset_id=asset.id,
+                    label_class="sign",
+                    schema_version=1,
+                    geometry=BboxGeometry(x=1, y=2, width=30, height=40),
+                    provenance="human",
+                )
+            ],
+        )
+        jobs.complete(job.id)
+        batches.complete(batch.id)
+        DatasetService(service).promote(batch.id)
+        correction = batches.create_correction(batch.id, "fixes")
+        batches.approve(correction.id)
+        batches.start(correction.id)
+        (fix,) = batches.jobs(correction.id)
+        jobs.start(fix.id)
+        (label,) = annotations.for_asset(fix.id, asset.id)
+        annotations.delete(fix.id, [label.id])
+    return project.name
+
+
 # --- publish -----------------------------------------------------------------
 
 
@@ -162,6 +214,25 @@ def test_publishing_over_unreviewed_correction_work_exits_one_until_allowed(
     said = run(root, "release", "publish", "--tag", "v1.1", "-p", name, "--allow-unreviewed")
     assert said.exit_code == 0, said.output
     assert "Consented to unreviewed work on" in plain(said.stderr)
+
+
+def test_publishing_over_a_member_emptied_in_an_open_batch_exits_one_even_when_allowed(
+    root: Path,
+) -> None:
+    name = _emptied_correction(root)
+
+    said = run(root, "release", "publish", "--tag", "v1", "-p", name, "--allow-unreviewed")
+    assert said.exit_code == 1, said.output
+    assert "no flag" in plain(said.stderr)
+
+    result = run(
+        root, "release", "publish", "--tag", "v1", "-p", name, "--allow-unreviewed", "--json"
+    )
+    assert result.exit_code == 1, result.output
+    refused = json.loads(result.stdout)["error"]
+    assert refused["code"] == "RELEASE_HAS_DELETED_LABELS"
+    assert refused["detail"]["asset_total"] == 1
+    assert "v1" not in ok(root, "release", "list", "-p", name)
 
 
 def test_publishing_an_empty_trunk_exits_one(root: Path, tmp_path: Path) -> None:

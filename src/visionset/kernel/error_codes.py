@@ -137,6 +137,7 @@ ERROR_CODES: Final[Mapping[type[errors.VisionSetError], str]] = {
     errors.ProjectNotFound: "PROJECT_NOT_FOUND",
     errors.PromptPointOutOfBounds: "PROMPT_POINT_OUT_OF_BOUNDS",
     errors.ReleaseContentWouldViolateSchema: "RELEASE_CONTENT_WOULD_VIOLATE_SCHEMA",
+    errors.ReleaseHasDeletedLabels: "RELEASE_HAS_DELETED_LABELS",
     errors.ReleaseHasUnreviewedWork: "RELEASE_HAS_UNREVIEWED_WORK",
     errors.ReleaseNotFound: "RELEASE_NOT_FOUND",
     errors.ReleaseTagTaken: "RELEASE_TAG_TAKEN",
@@ -267,7 +268,9 @@ def error_detail(exc: BaseException) -> dict[str, Any] | None:
                 loss.model_dump(mode="json") for loss in exc.losses if isinstance(loss, ImportLoss)
             ]
         }
-    if isinstance(exc, errors.ReleaseHasUnreviewedWork) and isinstance(exc.batches, tuple):
+    if isinstance(
+        exc, errors.ReleaseHasUnreviewedWork | errors.ReleaseHasDeletedLabels
+    ) and isinstance(exc.batches, tuple):
         return {
             "batches": [
                 one.model_dump(mode="json")

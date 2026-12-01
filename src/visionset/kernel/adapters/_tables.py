@@ -484,6 +484,12 @@ class AnnotationJobAssetRow(Base):
     #: value for a row nobody has touched, and it is what the ranking's fallback
     #: population is keyed on.
     touched_at: Mapped[str | None] = mapped_column(String, nullable=True)
+    #: Whether the asset carried any annotation when this row was inserted, at
+    #: approval — the evidence the release guard compares against the asset's
+    #: labels now, since an annotation deleted afterwards leaves no record.
+    #: Written once, by the insert, and never updated. NULL on a row older than
+    #: the column, which carries no evidence either way.
+    began_labeled: Mapped[bool | None] = mapped_column(Integer, nullable=True)
 
 
 class AnnotationRow(Base):

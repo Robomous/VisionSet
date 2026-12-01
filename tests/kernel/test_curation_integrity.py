@@ -24,6 +24,7 @@ from tests.kernel.test_annotation_conformance import (
     ANNOTATED,
     PRE_LABELED,
     SKIPPED,
+    UNANNOTATED,
     Fixture,
     _model_label,
     _tree_bytes,
@@ -36,6 +37,7 @@ from visionset.kernel import (
     AssetNotFound,
     AssetNotInBatch,
     BatchNotComplete,
+    ReleaseHasDeletedLabels,
     ReleaseHasUnreviewedWork,
 )
 from visionset.kernel.domain import (
@@ -506,6 +508,7 @@ def _work_in_correction(fixture: Fixture) -> tuple[Batch, AnnotationJob]:
     fixture.annotations.update(fix_job.id, [sign.model_copy(update={"attributes": {"tier": "b"}})])
     (victim,) = fixture.annotations.for_asset(fix_job.id, deleted)
     fixture.annotations.delete(fix_job.id, [victim.id])
+    fixture.annotations.add(fix_job.id, [_valid(deleted, "lane")])
     fixture.annotations.enter_unreviewed(fix_job.id, [_model_label(third)])
     assert fixture.progress_of(fix_job, third) is PRE_LABELED
     return correction, fix_job
@@ -606,7 +609,7 @@ def test_consent_is_recorded_in_the_new_manifest_and_leaves_earlier_releases_byt
 
     during_labels = _labels(fixture, during)
     assert during_labels[edited] == [{"class": "sign", "attributes": {"tier": "b"}}]
-    assert during_labels[deleted] == []
+    assert during_labels[deleted] == [{"class": "lane", "attributes": {"tier": "a"}}]
     proposal = next(
         asset.annotations
         for asset in fixture.releases.manifest(during.id).assets
@@ -651,7 +654,87 @@ def test_completing_the_correction_lifts_the_refusal_without_consent(tmp_path: P
     fixture.batches.complete(correction.id)
     after = fixture.releases.publish(dataset_id, "after")
 
-    assert after.annotation_count == 3
+    assert after.annotation_count == 4
+    fixture.close()
+
+
+# --- a member emptied under open work would ship as a reviewed negative: no consent lifts it ---
+
+
+def test_a_member_emptied_in_an_open_correction_is_refused_even_with_consent(
+    tmp_path: Path,
+) -> None:
+    fixture = _promoted_pair(tmp_path)
+    dataset_id = fixture.dataset_id
+    deleted = fixture.assets[1]
+    fixture.releases.publish(dataset_id, "reviewed")
+    correction, fix_job = _correct(fixture)
+    (victim,) = fixture.annotations.for_asset(fix_job.id, deleted)
+    fixture.annotations.delete(fix_job.id, [victim.id])
+
+    for consent in (False, True):
+        with pytest.raises(ReleaseHasDeletedLabels) as refused:
+            fixture.releases.publish(dataset_id, "during", allow_unreviewed=consent)
+        assert error_code(refused.value) == "RELEASE_HAS_DELETED_LABELS"
+        assert error_detail(refused.value) == {
+            "batches": [
+                {
+                    "batch_id": str(correction.id),
+                    "batch_name": "fix",
+                    "asset_count": 1,
+                    "asset_ids": [str(deleted)],
+                }
+            ],
+            "batch_total": 1,
+            "asset_total": 1,
+        }
+    assert [release.tag for release in fixture.releases.list(dataset_id)] == ["reviewed"]
+
+    fixture.jobs.mark(fix_job.id, deleted, ANNOTATED)
+    fixture.jobs.mark(fix_job.id, fixture.assets[2], ANNOTATED)
+    fixture.jobs.complete(fix_job.id)
+    fixture.batches.complete(correction.id)
+    after = fixture.releases.publish(dataset_id, "after")
+    assert _labels(fixture, after)[deleted] == []
+    fixture.close()
+
+
+def test_a_negative_cleared_again_releases_and_an_emptied_labeled_member_refuses(
+    tmp_path: Path,
+) -> None:
+    """Identical in every stored fact but what each asset carried when the correction began."""
+    fixture = _promoted_pair(tmp_path)
+    dataset_id = fixture.dataset_id
+    first_job = fixture.batches.jobs(fixture.batch_id)[0]
+    _, deleted, negative = fixture.assets
+    _, fix_job = _correct(fixture)
+    (added,) = fixture.annotations.add(fix_job.id, [_valid(negative, "sign")])
+    fixture.annotations.delete(fix_job.id, [added.id])
+    (victim,) = fixture.annotations.for_asset(fix_job.id, deleted)
+    fixture.annotations.delete(fix_job.id, [victim.id])
+
+    with fixture.workspace.unit_of_work() as uow:
+        for asset in (deleted, negative):
+            assert fixture.progress_of(fix_job, asset) is UNANNOTATED
+            assert uow.asset_touched(fix_job.id, asset) is not None
+            assert fixture.progress_of(first_job, asset) is ANNOTATED
+            assert fixture.datasets.annotations_for(dataset_id, asset) == []
+
+    with pytest.raises(ReleaseHasDeletedLabels) as refused:
+        fixture.releases.publish(dataset_id, "during", allow_unreviewed=True)
+    detail = error_detail(refused.value)
+    assert detail is not None
+    assert detail["asset_total"] == 1
+    assert detail["batches"][0]["asset_ids"] == [str(deleted)]
+
+    fixture.annotations.add(fix_job.id, [_valid(deleted, "lane")])
+    during = fixture.releases.publish(dataset_id, "during", allow_unreviewed=True)
+    labels = _labels(fixture, during)
+    assert labels[negative] == []
+    assert labels[deleted] == [{"class": "lane", "attributes": {"tier": "a"}}]
+    recorded = fixture.releases.manifest(during.id).unreviewed_consent
+    assert recorded is not None
+    assert set(recorded.asset_ids) == {deleted, negative}
     fixture.close()
 
 
@@ -847,6 +930,26 @@ def test_a_track_edit_in_an_open_batch_blocks_a_release(tmp_path: Path, operatio
 
     detail = error_detail(refused.value)
     assert detail is not None
+    assert detail["batches"][0]["batch_id"] == str(batch.id)
+    world.workspace.close()
+
+
+def test_deleting_a_track_with_its_annotations_in_an_open_batch_refuses_even_with_consent(
+    tmp_path: Path,
+) -> None:
+    world, clip, state = _promoted_clip(tmp_path, "delete")
+    releases = ReleaseService(world.workspace)
+    dataset_id = ProjectService(world.workspace).get_dataset(world.project.id).id
+    batch = world.batches.create_correction(clip.batch_id, "track-fix")
+    (fix_job,) = world.working(batch.id)
+
+    world.tracks.delete_with_annotations(fix_job.id, state["main"].id)
+
+    with pytest.raises(ReleaseHasDeletedLabels) as refused:
+        releases.publish(dataset_id, "during", allow_unreviewed=True)
+    detail = error_detail(refused.value)
+    assert detail is not None
+    assert detail["asset_total"] == 3
     assert detail["batches"][0]["batch_id"] == str(batch.id)
     world.workspace.close()
 

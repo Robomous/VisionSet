@@ -35,7 +35,7 @@ from typing import Any, Generic, Protocol, TypeVar, cast
 from uuid import UUID
 
 from pydantic import BaseModel, TypeAdapter
-from sqlalchemy import delete, select
+from sqlalchemy import delete, exists, select
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
@@ -776,7 +776,13 @@ def _job_write_children(session: Session, entity: AnnotationJob, *, inserting: b
         return
     statement = sqlite_insert(t.AnnotationJobAssetRow).values(
         [
-            {"job_id": entity.id, "asset_id": asset_id, "progress": progress, "position": position}
+            {
+                "job_id": entity.id,
+                "asset_id": asset_id,
+                "progress": progress,
+                "position": position,
+                "began_labeled": exists().where(t.AnnotationRow.asset_id == asset_id),
+            }
             for position, (asset_id, progress) in enumerate(entity.progress.items())
         ]
     )

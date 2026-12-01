@@ -285,6 +285,9 @@
     "ReleaseContentWouldViolateSchema": [
       "VisionSetError"
     ],
+    "ReleaseHasDeletedLabels": [
+      "VisionSetError"
+    ],
     "ReleaseHasUnreviewedWork": [
       "VisionSetError"
     ],
@@ -543,6 +546,7 @@
     "ProjectNotFound": "PROJECT_NOT_FOUND",
     "PromptPointOutOfBounds": "PROMPT_POINT_OUT_OF_BOUNDS",
     "ReleaseContentWouldViolateSchema": "RELEASE_CONTENT_WOULD_VIOLATE_SCHEMA",
+    "ReleaseHasDeletedLabels": "RELEASE_HAS_DELETED_LABELS",
     "ReleaseHasUnreviewedWork": "RELEASE_HAS_UNREVIEWED_WORK",
     "ReleaseNotFound": "RELEASE_NOT_FOUND",
     "ReleaseTagTaken": "RELEASE_TAG_TAKEN",

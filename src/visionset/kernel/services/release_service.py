@@ -52,7 +52,7 @@ from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
-from typing import BinaryIO, Final, Literal, cast
+from typing import BinaryIO, Final, Literal, NamedTuple, cast
 from uuid import UUID
 
 from PIL import __version__ as PILLOW_VERSION
@@ -163,6 +163,7 @@ from visionset.kernel.errors import (
     PreprocessingDriverNotFound,
     PreprocessingStepUnsupportedGeometry,
     ReleaseContentWouldViolateSchema,
+    ReleaseHasDeletedLabels,
     ReleaseHasUnreviewedWork,
     ReleaseNotFound,
     ReleaseTagTaken,
@@ -275,6 +276,11 @@ class ReleaseService:
                 batches and completed ones never block; finishing the batch lifts
                 the guard even when a proposal was skipped first. Refused before
                 anything is written; ``allow_unreviewed`` consents.
+            ReleaseHasDeletedLabels: such a job holds a member that carried at
+                least one annotation when the job was cut over it and carries none
+                now, so the release would ship it as a reviewed negative. Checked
+                first, and ``allow_unreviewed`` does not lift it; completing the
+                batch does.
             UnserializableManifest: an annotation carries a NaN or infinite
                 coordinate, which canonical JSON cannot express.
             CalibrationMissing: an asset carrying a 3D label has no calibration,
@@ -289,6 +295,7 @@ class ReleaseService:
                 uow.hold_writes()
                 dataset = self._datasets.require_dataset(uow, dataset_id)
                 self._require_tag_free(uow, dataset, cleaned)
+                _require_no_deleted_labels(uow, dataset.id)
                 consent = _unreviewed_consent(uow, dataset.id, allow_unreviewed=allow_unreviewed)
                 active = self._schemas.require_active(uow, dataset.project_id)
 
@@ -1356,7 +1363,14 @@ def unreviewed_work_refusal(uow: UnitOfWork, dataset_id: UUID) -> ReleaseHasUnre
     return _refusal_for(uow, work) if work else None
 
 
-def _refusal_for(uow: UnitOfWork, work: Sequence[OpenBatchWork]) -> ReleaseHasUnreviewedWork:
+class _GroupedWork(NamedTuple):
+    batches: tuple[UnreviewedBatch, ...]
+    batch_total: int
+    asset_total: int
+    listed: str
+
+
+def _grouped(uow: UnitOfWork, work: Sequence[OpenBatchWork]) -> _GroupedWork:
     by_batch: dict[UUID, set[UUID]] = {}
     for each in work:
         by_batch.setdefault(each.batch_id, set()).add(each.asset_id)
@@ -1370,17 +1384,48 @@ def _refusal_for(uow: UnitOfWork, work: Sequence[OpenBatchWork]) -> ReleaseHasUn
         )
         for batch_id, asset_ids in ordered[:_UNREVIEWED_BATCH_CAP]
     )
-    total = len({each.asset_id for each in work})
     names = ", ".join(repr(one.batch_name) for one in batches)
     more = len(ordered) - len(batches)
-    listed = f"{names} and {more} more" if more else names
-    return ReleaseHasUnreviewedWork(
-        f"cannot publish this release: {total} asset(s) in the dataset have unreviewed work "
-        f"in open batch(es) {listed}; finish and promote the work, or "
-        f"publish with allow_unreviewed to snapshot it as it stands",
+    return _GroupedWork(
         batches=batches,
         batch_total=len(ordered),
-        asset_total=total,
+        asset_total=len({each.asset_id for each in work}),
+        listed=f"{names} and {more} more" if more else names,
+    )
+
+
+def _refusal_for(uow: UnitOfWork, work: Sequence[OpenBatchWork]) -> ReleaseHasUnreviewedWork:
+    grouped = _grouped(uow, work)
+    return ReleaseHasUnreviewedWork(
+        f"cannot publish this release: {grouped.asset_total} asset(s) in the dataset have "
+        f"unreviewed work in open batch(es) {grouped.listed}; finish and promote the work, or "
+        f"publish with allow_unreviewed to snapshot it as it stands",
+        batches=grouped.batches,
+        batch_total=grouped.batch_total,
+        asset_total=grouped.asset_total,
+    )
+
+
+def _require_no_deleted_labels(uow: UnitOfWork, dataset_id: UUID) -> None:
+    """Refuse a member emptied under open work, whatever the consent.
+
+    Raises:
+        ReleaseHasDeletedLabels: a member had labels when an open batch's job
+            began, somebody worked it there, and it has none now.
+    """
+    emptied = uow.members_emptied_under_open_work(dataset_id)
+    if not emptied:
+        return
+    grouped = _grouped(uow, emptied)
+    raise ReleaseHasDeletedLabels(
+        f"cannot publish this release: {grouped.asset_total} asset(s) in the dataset had "
+        f"labels when open batch(es) {grouped.listed} began and have none now, so the "
+        f"release would ship them as reviewed negatives; allow_unreviewed does not lift "
+        f"this - finish the batch to confirm the deletion, label the asset(s) again, or "
+        f"remove them from the dataset",
+        batches=grouped.batches,
+        batch_total=grouped.batch_total,
+        asset_total=grouped.asset_total,
     )
 
 

@@ -663,6 +663,16 @@ def _add_release_unreviewed_consent(connection: Connection) -> None:
     _add_column(connection, "release", "unreviewed_asset_count")
 
 
+def _add_job_asset_began_labeled(connection: Connection) -> None:
+    """``annotation_job_asset.began_labeled``: whether the asset had labels at approval.
+
+    **Nothing to backfill.** Annotations are deleted outright, so an existing
+    row cannot say what its asset carried when the job was cut; NULL, read as
+    no evidence, is the truth for every one of them.
+    """
+    _add_column(connection, "annotation_job_asset", "began_labeled")
+
+
 def _restore(connection: Connection, name: str) -> None:
     listed = ", ".join(Base.metadata.tables[name].columns.keys())
     connection.execute(
@@ -707,6 +717,7 @@ MIGRATIONS: list[Migration] = [
     Migration(
         version=29, name="release_unreviewed_consent", upgrade=_add_release_unreviewed_consent
     ),
+    Migration(version=30, name="job_asset_began_labeled", upgrade=_add_job_asset_began_labeled),
 ]
 
 FORMAT_VERSION: int = MIGRATIONS[-1].version
