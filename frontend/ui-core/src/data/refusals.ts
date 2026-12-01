@@ -201,6 +201,8 @@ export const REFUSAL_PROSE: Record<string, string> = {
     "The active schema no longer describes some annotations in this dataset.",
   RELEASE_HAS_UNREVIEWED_WORK:
     "An open batch has saved work on assets in this dataset that nobody has reviewed, so a release now would freeze it. Finish the batch, or publish anyway to freeze that work as it stands.",
+  RELEASE_HAS_DELETED_LABELS:
+    "Some assets in this dataset lost all their labels in an open batch, so a release now would ship them as reviewed negatives. Finish the batch to confirm the deletion, label them again, or remove them from the dataset.",
 
   // Pre-processing recipes. The two 409s arrive on an export, where the
   // remedy is a different release or a different recipe; the kernel's own

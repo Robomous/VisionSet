@@ -38,6 +38,16 @@ describe("refusalProse — RELEASE_HAS_UNREVIEWED_WORK", () => {
   });
 });
 
+describe("refusalProse — RELEASE_HAS_DELETED_LABELS", () => {
+  it("names the remedies and never offers publishing anyway, which the server would refuse", () => {
+    const prose = refusalProse(new ApiError({ code: "RELEASE_HAS_DELETED_LABELS", message: "server wording" }));
+    expect(prose).toMatch(/finish the batch/i);
+    expect(prose).toMatch(/label them again/i);
+    expect(prose).not.toMatch(/publish anyway/i);
+    expect(prose).not.toContain("server wording");
+  });
+});
+
 describe("refusalProse — CALIBRATION_IN_USE", () => {
   it("returns the fixed sentence, not the server message", () => {
     const prose = refusalProse(new ApiError({ code: "CALIBRATION_IN_USE", message: "server wording" }));
