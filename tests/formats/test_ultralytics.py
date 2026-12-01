@@ -367,25 +367,23 @@ def _target(name: str) -> ExportTarget:
     return found
 
 
-def test_a_tags_only_release_addressed_to_a_detect_target_is_not_a_class_tree(
+def test_a_tags_only_release_addressed_to_a_detect_target_is_refused_not_a_class_tree(
     tmp_path: Path,
 ) -> None:
     """The task follows the target, not the dialect.
 
     The dialect can lay out ``classify``, but ``yolov10`` has no such task and
-    carries no tag, so the service hands the plugin a manifest with no tag in
-    it and the export is the detect layout with nothing on its images.
+    carries no tag, so the export would write none of the release's labels: it
+    is refused, whatever the consent, rather than written as a class tree or as
+    pictures with empty label files.
     """
     fixture = Fixture(tmp_path)
     fixture.label({0: [_tag()], 1: [_tag()]})
-    out = fixture.export(fixture.publish(), tmp_path / "out", target=_target("yolov10"))
+    with pytest.raises(ExportSourceUnreadable, match="target 'yolov10'"):
+        fixture.export(fixture.publish(), tmp_path / "out", target=_target("yolov10"))
     fixture.close()
 
-    assert (out / DATA_FILENAME).exists()
-    assert not (out / "train").exists()
-    labels = sorted((out / "labels" / "train").iterdir())
-    assert len(labels) == 3
-    assert all(path.read_text(encoding="utf-8") == "" for path in labels)
+    assert not (tmp_path / "out").exists()
 
 
 def test_a_polygon_release_addressed_to_a_detect_target_is_written_as_detect(

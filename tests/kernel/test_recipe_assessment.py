@@ -19,6 +19,7 @@ from uuid import UUID, uuid4
 import pytest
 from pydantic import ValidationError
 from tests.fixtures.calibration import calibration
+from tests.fixtures.exporting import WRITES_NO_LABEL, writes_no_label
 from tests.formats.test_kitti_export import Released
 from tests.formats.test_ultralytics import Fixture
 from tests.kernel.test_export_seam import ImageWriter
@@ -29,7 +30,12 @@ from tests.kernel.test_release_service import Fixture as Bare
 from visionset.formats.kitti import KittiExporter
 from visionset.formats.registry import exporters
 from visionset.formats.ultralytics import UltralyticsExporter
-from visionset.kernel import ReleaseNotFound, VisionSetError, WorkspaceCorrupt
+from visionset.kernel import (
+    ExportSourceUnreadable,
+    ReleaseNotFound,
+    VisionSetError,
+    WorkspaceCorrupt,
+)
 from visionset.kernel.domain import (
     GEOMETRY_TASKS,
     SPLIT_MANIFEST_VERSION,
@@ -221,6 +227,22 @@ def _agrees(
     )
     assert assessment.target == (None if target is None else target.name)
     assert assessment.format_name == exporter.format_name
+    if writes_no_label(releases.check_export(release_id, exporter, target=target)):
+        # Refused before any recipe refusal, as the export refuses it, whatever the consent.
+        assert assessment.refusal is not None
+        assert assessment.refusal.code == "EXPORT_SOURCE_UNREADABLE"
+        assert WRITES_NO_LABEL in assessment.refusal.message
+        with pytest.raises(ExportSourceUnreadable) as consented:
+            releases.require_export_consent(
+                release_id,
+                exporter,
+                allow_lossy=True,
+                target=target,
+                recipe=recipe,
+                drivers=drivers,
+            )
+        assert str(consented.value) == assessment.refusal.message
+        return
     try:
         report = releases.check_export(
             release_id, exporter, target=target, recipe=recipe, drivers=drivers

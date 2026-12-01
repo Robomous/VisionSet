@@ -13,6 +13,7 @@ from uuid import uuid4
 import pytest
 from pydantic import TypeAdapter, ValidationError
 from tests.fixtures.calibration import calibration
+from tests.fixtures.exporting import writes_no_label
 from tests.formats.test_ultralytics import Fixture, _box
 from tests.kernel.test_import_service import FakeImporter, World, _image
 
@@ -21,6 +22,7 @@ from visionset.formats.registry import exporters
 from visionset.kernel import (
     CalibrationMissing,
     CalibrationResolutionMismatch,
+    ExportSourceUnreadable,
     LossyExportNotConsented,
     PreprocessingStepUnsupportedGeometry,
 )
@@ -539,8 +541,10 @@ def test_every_format_drops_a_3d_class_by_count_and_needs_lossy_consent(
         (row,) = [one for one in report.classes if one.geometry is GeometryType.POLYLINE_3D]
         assert (row.status, row.annotations, row.assets) == (ClassExportStatus.DROPPED, 1, 1)
         assert report.excluded_annotations >= 1
-        with pytest.raises(LossyExportNotConsented):
+        refusal = ExportSourceUnreadable if writes_no_label(report) else LossyExportNotConsented
+        with pytest.raises(refusal):
             fixture.releases.export(release_id, exporter, tmp_path / "refused")
+        assert not (tmp_path / "refused").exists()
     finally:
         fixture.close()
 

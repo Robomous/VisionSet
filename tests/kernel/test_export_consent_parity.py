@@ -10,10 +10,11 @@ from pathlib import Path
 from uuid import UUID
 
 import pytest
+from tests.fixtures.exporting import WRITES_NO_LABEL, writes_no_label
 from tests.formats.test_report_agreement import DRAWING, Fixture, _box
 
 from visionset.formats.registry import exporters
-from visionset.kernel import LossyExportNotConsented
+from visionset.kernel import ExportSourceUnreadable, LossyExportNotConsented
 from visionset.kernel.domain import Annotation
 
 BOXES_ONLY: dict[int, list[Annotation]] = {
@@ -23,6 +24,19 @@ BOXES_ONLY: dict[int, list[Annotation]] = {
 }
 
 RELEASES = {"mixed": DRAWING, "boxes-only": BOXES_ONLY}
+
+_LANES = {"bdd100k-lane", "culane", "curvelanes", "openlane-2d", "tusimple"}
+_NO_BOX = {"cvat-video", "dota", "kitti", "mot", "yolo-obb"}
+
+#: The formats that would write none of each release's labels, whatever the consent.
+WRITING_NO_LABEL = {
+    "mixed": frozenset(_LANES | _NO_BOX),
+    "boxes-only": frozenset(
+        _LANES
+        | _NO_BOX
+        | {"classification", "classification-dir", "coco-panoptic", "segmentation-png"}
+    ),
+}
 
 
 def _release(tmp_path: Path, drawing: dict[int, list[Annotation]]) -> tuple[Fixture, UUID]:
@@ -41,6 +55,17 @@ def test_the_check_and_the_gate_agree_for_every_format(
     report = fixture.releases.check_export(release_id, plugin)
     refused_dest = tmp_path / "refused"
 
+    refused_whole = format_name in WRITING_NO_LABEL[release_name]
+    assert writes_no_label(report) is refused_whole
+    if refused_whole:
+        # No consent accepts an export of no labels: the gate refuses with or without it.
+        for allow_lossy in (False, True):
+            with pytest.raises(ExportSourceUnreadable, match=WRITES_NO_LABEL):
+                fixture.releases.export(release_id, plugin, refused_dest, allow_lossy=allow_lossy)
+        assert not refused_dest.exists()
+        assert report.consent_required
+        fixture.close()
+        return
     try:
         fixture.releases.export(release_id, plugin, refused_dest)
     except LossyExportNotConsented as refusal:

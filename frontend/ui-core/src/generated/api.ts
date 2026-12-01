@@ -3605,7 +3605,9 @@ export interface paths {
          *     404 `EXPORT_TARGET_NOT_FOUND` or 404 `EXPORT_FORMAT_NOT_FOUND` on this
          *     request. A format that cannot carry everything the release holds is 409
          *     `LOSSY_EXPORT_NOT_CONSENTED` on this request too, and retrying is the
-         *     identical call plus `allow_lossy=true`. An unknown release is 404
+         *     identical call plus `allow_lossy=true`. One that would write none of the
+         *     release's labels is 409 `EXPORT_SOURCE_UNREADABLE` whatever `allow_lossy`
+         *     says, naming what a target or format must carry instead. An unknown release is 404
          *     `RELEASE_NOT_FOUND`. None of these creates a job, so a caller holding a
          *     job id holds one that will run. A target two installed formats both
          *     declare is 500 `EXPORT_TARGET_CONFLICT`, a mis-set export budget variable is

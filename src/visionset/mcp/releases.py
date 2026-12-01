@@ -461,9 +461,10 @@ def export_release(
     Every image is checked against its content hash first; a missing or altered one
     refuses with `EXPORT_SOURCE_UNREADABLE` (`verify_release` says which). A format
     that cannot carry everything the release holds refuses until `allow_lossy=true`;
-    call `check_export` for the numbers. `recipe` applies a pre-processing recipe
-    (`list_preprocessing_recipes`) and writes augmented variants for the train fold;
-    an export that writes scans (`kitti`) refuses any recipe with
+    call `check_export` for the numbers. One that would write none of the release's labels
+    refuses with `EXPORT_SOURCE_UNREADABLE` whatever `allow_lossy` says. `recipe` applies a
+    pre-processing recipe (`list_preprocessing_recipes`) and writes augmented variants for the
+    train fold; an export that writes scans (`kitti`) refuses any recipe with
     `EXPORT_SOURCE_UNREADABLE`, and one that would write more files or an estimated size
     than the export budget allows refuses with `EXPORT_BUDGET_EXCEEDED`. A report is written
     to `dest` as `visionset-export-report.json`.

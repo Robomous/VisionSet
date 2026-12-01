@@ -30,6 +30,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from PIL import Image
+from tests.fixtures.exporting import export_or_refused
 from tests.formats.test_kitti_export import Released
 from tests.formats.test_tfrecord import _parse_example, _parse_records
 from tests.formats.test_ultralytics import CLASSES, Fixture, _box
@@ -54,6 +55,7 @@ from visionset.kernel.domain import (
     PolygonGeometry,
     PolylineGeometry,
 )
+from visionset.kernel.errors import ExportSourceUnreadable
 from visionset.kernel.ports import Exporter, resolve_target
 
 #: Formats that write no annotations at all, and are therefore outside the
@@ -343,8 +345,12 @@ def _installed() -> dict[str, Exporter]:
 def _export(
     fixture: Fixture, release_id: UUID, plugin: Exporter, dest: Path
 ) -> ExportCompatibility:
-    result = fixture.releases.export(release_id, plugin, dest, allow_lossy=True)
-    return result.compatibility
+    return export_or_refused(fixture.releases, release_id, plugin, dest)
+
+
+def _count(counter: Callable[[Path], Counter[str]], dest: Path) -> Counter[str]:
+    """What a format wrote, by class; nothing where the export was refused."""
+    return counter(dest) if dest.exists() else Counter()
 
 
 @pytest.fixture
@@ -398,7 +404,7 @@ def test_the_report_agrees_with_what_the_format_wrote(
     release_id = labelled.publish()
     dest = tmp_path / f"out-{format_name}"
     report = _export(labelled, release_id, _installed()[format_name], dest)
-    written = COUNTERS[format_name](dest)
+    written = _count(COUNTERS[format_name], dest)
     labelled.close()
 
     for declared in report.classes:
@@ -425,7 +431,7 @@ def test_excluded_annotations_is_exactly_what_is_missing_from_the_output(
     release_id = labelled.publish()
     dest = tmp_path / f"out-{format_name}"
     report = _export(labelled, release_id, _installed()[format_name], dest)
-    written = COUNTERS[format_name](dest)
+    written = _count(COUNTERS[format_name], dest)
     held = sum(one.annotations for one in report.classes)
     labelled.close()
 
@@ -694,7 +700,7 @@ def test_the_general_formats_declare_polyline_truthfully(
     release_id = laned.publish()
     dest = tmp_path / f"out-{format_name}"
     report = _export(laned, release_id, _installed()[format_name], dest)
-    written = COUNTERS[format_name](dest)
+    written = _count(COUNTERS[format_name], dest)
     laned.close()
 
     plugin = _installed()[format_name]
@@ -750,7 +756,7 @@ def test_a_class_labelled_two_ways_gets_a_report_row_for_each(
     release_id = mixed.publish()
     dest = tmp_path / f"out-{format_name}"
     report = _export(mixed, release_id, _installed()[format_name], dest)
-    written = COUNTERS[format_name](dest)
+    written = _count(COUNTERS[format_name], dest)
     mixed.close()
 
     rows = [one for one in report.classes if one.label_class == "sign"]
@@ -903,6 +909,32 @@ def test_a_target_keeping_tags_reports_the_same_drop(tmp_path: Path, labelled: F
 
     (tag,) = [one for one in report.classes if one.label_class == "weather"]
     assert tag.status is ClassExportStatus.DROPPED
+
+
+@pytest.mark.parametrize("name", ["yolov4", "voc"])
+def test_a_target_not_carrying_a_shape_its_format_reduces_drops_it_and_refuses_alone(
+    tmp_path: Path, name: str
+) -> None:
+    """The format writes a polygon as its box; the target carries boxes only and is handed none."""
+    fixture = Fixture(tmp_path)
+    fixture.label({0: [_polygon()]})
+    release_id = fixture.publish()
+    plugin, target = resolve_target(_installed(), name)
+    by_format = fixture.releases.check_export(release_id, plugin)
+    by_target = fixture.releases.check_export(release_id, plugin, target=target)
+    with pytest.raises(ExportSourceUnreadable, match="would write none of the 1 label"):
+        fixture.releases.export(
+            release_id, plugin, tmp_path / "out", allow_lossy=True, target=target
+        )
+    fixture.close()
+
+    ((_, by_format_status),) = [
+        (one.label_class, one.status) for one in by_format.classes if one.annotations
+    ]
+    (lane,) = [one for one in by_target.classes if one.annotations]
+    assert by_format_status is ClassExportStatus.DEGRADED
+    assert lane.status is ClassExportStatus.DROPPED
+    assert not (tmp_path / "out").exists()
 
 
 # --- a recipe at export ---------------------------------------------------------

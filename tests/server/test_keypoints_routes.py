@@ -519,19 +519,19 @@ def test_coco_reports_the_keypoints_class_written_whole(
     assert report["compatible"] is True
 
 
-def test_an_export_dropping_keypoints_is_refused_without_consent(
+def test_an_export_dropping_every_keypoint_is_refused_whatever_the_consent(
     client: TestClient, released: tuple[str, str], tmp_path: Path
 ) -> None:
     release_id, _ = released
 
-    refused = client.post(f"/releases/{release_id}/export", params={"format": "voc"})
-
-    assert refused.status_code == 409, refused.text
-    assert refused.json()["code"] == "LOSSY_EXPORT_NOT_CONSENTED"
-    (face,) = [
-        one
-        for one in refused.json()["detail"]["compatibility"]["classes"]
-        if one["label_class"] == "face"
-    ]
+    for consent in ("false", "true"):
+        refused = client.post(
+            f"/releases/{release_id}/export", params={"format": "voc", "allow_lossy": consent}
+        )
+        assert refused.status_code == 409, refused.text
+        assert refused.json()["code"] == "EXPORT_SOURCE_UNREADABLE"
+        assert "carries keypoints" in refused.json()["message"]
+    preview = client.get(f"/releases/{release_id}/export-compatibility", params={"format": "voc"})
+    (face,) = [one for one in preview.json()["classes"] if one["label_class"] == "face"]
     assert face["status"] == "dropped"
     assert not (tmp_path / "ws" / "exports").exists()

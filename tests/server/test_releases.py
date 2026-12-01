@@ -76,6 +76,13 @@ def release(client: TestClient, dataset: str) -> str:
     return str(client.post(f"/datasets/{dataset}/releases", json={"tag": "v1"}).json()["id"])
 
 
+@pytest.fixture()
+def mixed_release(client: TestClient, runner: InlineDispatcher, tmp_path: Path) -> str:
+    """Three boxes and one lane polygon: a format writing one shape drops only the other."""
+    dataset = promoted_dataset(client, runner, tmp_path, lanes=1)
+    return str(client.post(f"/datasets/{dataset}/releases", json={"tag": "v1"}).json()["id"])
+
+
 # --- publishing ---------------------------------------------------------------
 
 
@@ -593,10 +600,11 @@ def test_an_unknown_target_is_404_and_names_what_is_installed(
 
 
 def test_a_target_narrows_its_format_and_the_plugin_is_handed_only_what_it_carries(
-    client: TestClient, release: str
+    client: TestClient, mixed_release: str
 ) -> None:
-    """The release holds boxes; the trainer takes polygons; the format could write both."""
+    """The release holds boxes and a polygon; the trainer takes polygons; the format writes both."""
     with_exporters(client.app, TargetedExporter())
+    release = mixed_release
 
     refused = client.post(f"/releases/{release}/export", params={"target": "polygon-trainer"})
     assert refused.status_code == 409
@@ -613,18 +621,19 @@ def test_a_target_narrows_its_format_and_the_plugin_is_handed_only_what_it_carri
 
     consented = exported(client, release, target="polygon-trainer", allow_lossy="true")
     with zipfile.ZipFile(io.BytesIO(consented.content)) as archive:
-        assert archive.read("annotations.txt") == b"0"
+        assert archive.read("annotations.txt") == b"1"
         written = json.loads(archive.read(EXPORT_REPORT_FILENAME))
     assert written["target"] == "polygon-trainer"
 
 
 def test_the_job_carries_the_target_and_the_resolved_format(
-    client: TestClient, release: str
+    client: TestClient, mixed_release: str
 ) -> None:
     with_exporters(client.app, TargetedExporter())
 
     launched = client.post(
-        f"/releases/{release}/export", params={"target": "polygon-trainer", "allow_lossy": "true"}
+        f"/releases/{mixed_release}/export",
+        params={"target": "polygon-trainer", "allow_lossy": "true"},
     )
     settled = client.get(f"/background-jobs/{launched.json()['id']}").json()
 
@@ -827,7 +836,7 @@ def test_an_unknown_format_is_404_from_the_pre_flight_too(client: TestClient, re
 
 
 def test_a_lossless_format_that_would_drop_a_class_is_refused_with_the_report(
-    client: TestClient, release: str
+    client: TestClient, mixed_release: str
 ) -> None:
     """The reason the report is in `detail`.
 
@@ -835,6 +844,7 @@ def test_a_lossless_format_that_would_drop_a_class_is_refused_with_the_report(
     second round trip, and it is the same document the pre-flight returns.
     """
     with_exporters(client.app, PolygonsOnlyExporter())
+    release = mixed_release
 
     response = client.post(f"/releases/{release}/export", params={"format": "polygons-only"})
 
@@ -849,12 +859,35 @@ def test_a_lossless_format_that_would_drop_a_class_is_refused_with_the_report(
     assert carried == preview.json()
 
 
-def test_the_report_travels_inside_the_archive_as_well(client: TestClient, release: str) -> None:
+def test_the_report_travels_inside_the_archive_as_well(
+    client: TestClient, mixed_release: str
+) -> None:
     with_exporters(client.app, PolygonsOnlyExporter())
 
-    response = exported(client, release, format="polygons-only", allow_lossy="true")
+    response = exported(client, mixed_release, format="polygons-only", allow_lossy="true")
 
     assert EXPORT_REPORT_FILENAME in _names_in(response.content)
+
+
+def test_an_export_writing_none_of_the_labels_is_refused_whatever_the_consent(
+    client: TestClient, release: str
+) -> None:
+    """The release holds boxes only, and `polygons-only` writes none of them."""
+    with_exporters(client.app, PolygonsOnlyExporter())
+
+    for consent in ("false", "true"):
+        response = client.post(
+            f"/releases/{release}/export",
+            params={"format": "polygons-only", "allow_lossy": consent},
+        )
+        assert response.status_code == 409
+        assert response.json()["code"] == "EXPORT_SOURCE_UNREADABLE"
+        assert "would write none of the 3 label(s)" in response.json()["message"]
+        assert "carries bbox" in response.json()["message"]
+    preview = client.get(
+        f"/releases/{release}/export-compatibility", params={"format": "polygons-only"}
+    )
+    assert preview.json()["excluded_annotations"] == 3
 
 
 # --- a recipe on the request -----------------------------------------------------

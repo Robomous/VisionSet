@@ -23,7 +23,7 @@ import pytest
 from tests.formats.test_ultralytics import CLASSES, Fixture, _box
 
 from visionset.formats.coco import ANNOTATIONS_DIRNAME, CocoExporter
-from visionset.kernel import ExportSourceUnreadable, LossyExportNotConsented
+from visionset.kernel import ExportSourceUnreadable
 from visionset.kernel.domain import (
     Annotation,
     ClassificationGeometry,
@@ -235,19 +235,20 @@ def test_a_release_of_boxes_and_polygons_exports_with_no_consent_at_all(
     assert result.compatibility.format_is_lossy is False
 
 
-def test_a_classification_tag_makes_the_release_need_consent(tmp_path: Path) -> None:
-    """COCO instances have nowhere to put a label that is about the whole image."""
+def test_a_tags_only_release_is_refused_whatever_the_consent(tmp_path: Path) -> None:
+    """COCO instances have nowhere to put a label about the whole image: none would be written."""
     fixture = Fixture(tmp_path)
     fixture.label({0: [_tag()]})
     release_id = fixture.publish()
 
-    with pytest.raises(LossyExportNotConsented) as refusal:
-        fixture.releases.export(release_id, CocoExporter(), tmp_path / "out")
+    for allow_lossy in (False, True):
+        with pytest.raises(ExportSourceUnreadable, match="would write none of the 1 label"):
+            fixture.releases.export(
+                release_id, CocoExporter(), tmp_path / "out", allow_lossy=allow_lossy
+            )
 
-    carried = refusal.value.compatibility
-    assert carried is not None
-    excluded = [one.label_class for one in carried.excluded]  # type: ignore[attr-defined]
-    assert excluded == ["weather"]
+    report = fixture.releases.check_export(release_id, CocoExporter())
+    assert [one.label_class for one in report.excluded] == ["weather"]
     assert not (tmp_path / "out").exists()
     fixture.close()
 

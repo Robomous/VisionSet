@@ -30,7 +30,7 @@ from visionset.kernel.domain import (
     SourceKind,
     TrackDetail,
 )
-from visionset.kernel.errors import ImportSourceUnreadable
+from visionset.kernel.errors import ExportSourceUnreadable, ImportSourceUnreadable
 from visionset.kernel.services import (
     BatchService,
     ImportService,
@@ -297,13 +297,14 @@ def test_an_image_track_format_drops_the_scans_and_says_so(
     published = publish(workspace, NuScenesImporter(), src)
 
     report = published.releases.check_export(published.release_id, exporter)
-    result = published.releases.export(
-        published.release_id, exporter, tmp_path / "out", allow_lossy=True
-    )
+    with pytest.raises(ExportSourceUnreadable, match="writes point_cloud assets"):
+        published.releases.export(
+            published.release_id, exporter, tmp_path / "out", allow_lossy=True
+        )
 
     (dropped,) = report.dropped_modalities
     assert (dropped.modality, dropped.assets, dropped.annotations) == ("point_cloud", 2, 3)
-    assert result.file_count == 0
+    assert not (tmp_path / "out").exists()
 
 
 def test_a_chain_that_disagrees_with_the_timestamps_keeps_its_order_and_no_time(

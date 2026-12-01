@@ -655,9 +655,9 @@ writes images: it is still discovered, and a release's scans are reported droppe
 than breaking the export. `kitti` is the one installed format that writes a point cloud, and it
 writes nothing else, so it reports a release's images dropped by count and every other format
 reports its scans dropped.
-A release holding nothing a format can carry still exports, as the report and no error: the
-`ultralytics`, `yolo-obb`, `yolov5-yaml` and `darknet` dialects then write no descriptor, because
-no fold exists for its `train` key to name.
+A release whose every label sits on assets a format cannot open is refused, as below; one holding
+no label at all still exports, and handed no asset the `ultralytics`, `yolo-obb`, `yolov5-yaml` and
+`darknet` dialects write no descriptor, because no fold exists for its `train` key to name.
 
 **A tracked-only format drops what no track observes.** A format may declare `tracked_only`, as
 [`mot`](#the-motchallenge-format) and [`cvat-video`](#the-cvat-xml-formats) do, because a MOT row or a
@@ -695,6 +695,25 @@ derived by that same rule; a client that ignores it behaves as before.
 The refusal carries the report, so a caller can say what it is consenting to without asking
 twice: `LossyExportNotConsented.compatibility` in Python, and `detail.compatibility` on the API's
 409, in the MCP error envelope and in the CLI's `--json` refusal.
+
+### An export of no labels is refused whatever the consent
+
+Consent accepts a loss. An export that would drop **every** label the release holds - every row
+of the report `dropped`, whether by the format, the target, a tracked-only or single-tag rule or
+modality - is not a lossy copy of the release but a set of pictures that read as negatives, so
+`export` and `require_export_consent` refuse it with `409 EXPORT_SOURCE_UNREADABLE` before anything
+is written, with or without `allow_lossy`, and before any recipe refusal, and `assess_recipe`
+answers with that refusal; `check_export` given a recipe still raises the recipe's own refusal
+first, because it is a report and asks no consent. The
+message counts the labels and names the geometries (or the modality) a target or format must carry
+instead, and the export-target catalog lists which do: `yolo-obb`, `dota` and the `*-obb` targets
+for rotated boxes, `segmentation-png` for masks. `check_export` still answers with the report, every row
+`dropped`. A target drops a shape it does not carry even where its format would write it reduced -
+`yolov4` or the `voc` target over a polygon, which the `darknet` or `voc` format writes as its box -
+because the plugin is never handed it. A release with no label at all, every asset a reviewed
+negative, is not refused, and an export writing any label asks for consent for the rest exactly
+as before. The rule is applied in
+the release service, so the SDK, REST, the CLI and MCP refuse alike.
 
 ### Every export writes its own report
 
