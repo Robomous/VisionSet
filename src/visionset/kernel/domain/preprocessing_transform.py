@@ -116,11 +116,10 @@ Fold = Literal["train", "val", "test"]
 VARIANT_MARKER: Final = "-aug"
 
 #: What follows a source content hash in the key of a variant whose plan read
-#: the labels: ``<hash>-obj<digest>-aug<k>``, ``<digest>`` the first
-#: :data:`OBJECTS_KEY_LENGTH` hex characters of its :class:`ObjectSnapshot`'s
-#: digest, so one image under two different labels is two files.
+#: the labels: ``<hash>-obj<digest>-aug<k>``, ``<digest>`` its
+#: :class:`ObjectSnapshot`'s whole digest, so one image under two different
+#: labels is two files.
 OBJECTS_MARKER: Final = "-obj"
-OBJECTS_KEY_LENGTH: Final = 16
 
 #: The namespace a variant's annotation id is derived in. A manifest annotation
 #: id is a UUID, and ``"{id}-aug{k}"`` is not one, so the manifest handed to a
@@ -1522,14 +1521,13 @@ def variant_content_hash(content_hash: str, variant: int, objects: str | None = 
     original-hash-derived name; variant ``k`` is ``"{hash}-aug{k}"``, which is
     both the name on disk and what the export's content reader resolves. A
     variant whose plan read the labels passes ``objects``, its snapshot's
-    digest, and is ``"{hash}-obj{digest[:16]}-aug{k}"``.
+    digest, and is ``"{hash}-obj{digest}-aug{k}"``.
     """
     if variant == 0:
         return content_hash
     if objects is None:
         return f"{content_hash}{VARIANT_MARKER}{variant}"
-    tag = objects[:OBJECTS_KEY_LENGTH]
-    return f"{content_hash}{OBJECTS_MARKER}{tag}{VARIANT_MARKER}{variant}"
+    return f"{content_hash}{OBJECTS_MARKER}{objects}{VARIANT_MARKER}{variant}"
 
 
 def source_of_content_hash(key: str) -> tuple[str, int]:
@@ -1538,7 +1536,7 @@ def source_of_content_hash(key: str) -> tuple[str, int]:
     if not (marker and tail.isdigit()):
         return key, 0
     source, tagged, tag = head.rpartition(OBJECTS_MARKER)
-    if tagged and len(tag) == OBJECTS_KEY_LENGTH and all(c in "0123456789abcdef" for c in tag):
+    if tagged and tag and all(c in "0123456789abcdef" for c in tag):
         return source, int(tail)
     return head, int(tail)
 

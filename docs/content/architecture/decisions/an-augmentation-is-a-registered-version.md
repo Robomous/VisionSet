@@ -160,7 +160,7 @@ function of `(recipe, content hash, snapshot, k)`, and every other plan stays a 
   depends on another step's draw. Its digest is the sha256 of its canonical bytes under its own
   domain tag.
 - **The snapshot is part of the identity.** The variant seed digests the snapshot's digest beside
-  the recipe hash, the content hash and `k`, and the variant's key is `<hash>-obj<digest[:16]>-aug<k>`.
+  the recipe hash, the content hash and `k`, and the variant's key is `<hash>-obj<digest>-aug<k>`.
   One image under two label geometries is two variants and two files; a recipe that reads no labels
   passes no snapshot, so its seeds, keys and plans are what they were.
 - **One plan, carried.** The plan carries the snapshot it was sampled from and every consumer reads

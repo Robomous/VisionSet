@@ -450,7 +450,6 @@ from visionset.kernel.domain.preprocessing_presets import (
 )
 from visionset.kernel.domain.preprocessing_transform import (
     CROP_KEEP_FRACTION,
-    OBJECTS_KEY_LENGTH,
     OBJECTS_MARKER,
     VARIANT_ID_NAMESPACE,
     AugmentLoss,
@@ -1089,7 +1088,6 @@ __all__ = [
     "letterbox_fit",
     "canvas_fit",
     "variant_content_hash",
-    "OBJECTS_KEY_LENGTH",
     "OBJECTS_MARKER",
     "object_snapshot",
     "source_of_content_hash",

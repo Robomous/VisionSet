@@ -300,8 +300,8 @@ def test_the_key_and_the_seed_carry_the_snapshot_digest_and_nothing_else_moves_t
     assert snapshots[0] == snapshots[1]
     assert snapshots[0].digest() != snapshots[2].digest()
     (same,), (also,), (other,) = (_variants(spec, one) for one in (renamed, relabelled, moved))
-    assert same.key == also.key == f"{CONTENT}-obj{snapshots[0].digest()[:16]}-aug1"
-    assert other.key == f"{CONTENT}-obj{snapshots[2].digest()[:16]}-aug1"
+    assert same.key == also.key == f"{CONTENT}-obj{snapshots[0].digest()}-aug1"
+    assert other.key == f"{CONTENT}-obj{snapshots[2].digest()}-aug1"
     expected_seed = hashlib.sha256(
         f"{recipe_hash(spec)}:{CONTENT}:{snapshots[0].digest()}:1".encode()
     ).digest()
@@ -455,7 +455,7 @@ def test_preview_is_the_export_and_preflight_counts_what_the_export_writes(
             assert row.objects == plan.objects_digest == preview.plan.objects.digest()
             assert sha256(preview.image).hexdigest() == row.exported_sha256
             assert preview.plan.draws == plan.draws
-            key = f"{preview.content_hash}-obj{row.objects[:16]}-aug{k}"
+            key = f"{preview.content_hash}-obj{row.objects}-aug{k}"
             assert [one.geometry for one in preview.annotations] == [
                 one.geometry for one in handed[key].annotations
             ]

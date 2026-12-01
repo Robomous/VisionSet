@@ -564,7 +564,7 @@ says what that costs:
   silently and no new truncation rule comes with it.
 - **Identity.** The variant seed is `sha256(f"{recipe_hash}:{content_hash}:{digest}:{k}")`, the
   digest the sha256 of the snapshot's canonical bytes under its own domain tag, and the variant's
-  key is `<hash>-obj<digest[:16]>-aug<k>`. Two assets sharing one image under different label
+  key is `<hash>-obj<digest>-aug<k>`. Two assets sharing one image under different label
   geometry are two variants with two files; under the same geometry - a class renamed, say - they
   are one, because the pixels are. Every recipe without the step keeps `<hash>-aug<k>`, its seed,
   its plans and its report exactly as before.
@@ -768,8 +768,7 @@ refusal comes before any output exists.
 
 A base image keeps its original-hash-derived name; variant `k` is `<hash>-aug<k>`, with its label
 file named the same way beside it - or `<hash>-obj<digest>-aug<k>` under a recipe whose plans
-[read labels](#choosing-the-window-from-the-labels), `<digest>` the first 16 hex characters of the
-snapshot's digest. Inside the kernel that key is what the export's content
+[read labels](#choosing-the-window-from-the-labels), `<digest>` the snapshot's whole digest. Inside the kernel that key is what the export's content
 reader resolves: the plugin sees one manifest asset per file to write, the base under its source
 hash and each variant under its `-aug` key, sharing the source's `asset_id` so the plugin's own
 fold lookup keeps it with its source.
