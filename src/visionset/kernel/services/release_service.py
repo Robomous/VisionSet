@@ -59,6 +59,11 @@ from PIL import __version__ as PILLOW_VERSION
 from pydantic import ValidationError
 
 from visionset import __version__
+from visionset.kernel.adapters.directory_reservation import (
+    DirectoryInUse,
+    DirectoryReservation,
+    reserve,
+)
 from visionset.kernel.adapters.storage_faults import storage_faults, translate
 from visionset.kernel.domain import (
     CROPPING_STRATEGIES,
@@ -830,9 +835,12 @@ class ReleaseService:
         export writes nothing. An asset the format cannot open is not read, so
         its blob is not checked: an image export does not refuse over a scan.
 
-        A plugin or write failure after ``dest`` is created removes what this
-        call wrote there — the directory itself when it created it — and
-        leaves anything that was already in it.
+        ``dest`` is reserved from its creation until the export returns, so a
+        second export into it, from this process or another, is refused
+        before it writes. A plugin or write failure, or a checkpoint that
+        stops the export, removes what this call wrote there — the directory
+        itself when it created it and found it empty under the reservation —
+        and leaves anything that was already in it.
 
         The plugin is handed the split assignment cut over the whole frozen
         manifest, the one :meth:`assignment` reports and the augmentation
@@ -862,7 +870,8 @@ class ReleaseService:
                 release holds (a pose export beside boxes, say).
             ExportDestinationRefused: ``dest`` is relative, inside or
                 containing the workspace (outside its ``exports/`` when
-                ``owned_by_workspace``), a file, or cannot be created or read.
+                ``owned_by_workspace``), a file, cannot be created or read, or
+                is reserved by another export.
             ExportDestinationNotEmpty: ``dest`` holds files and
                 ``allow_non_empty`` is false.
             WorkspaceCorrupt: the manifest blob is gone, or is not a manifest.
@@ -900,73 +909,69 @@ class ReleaseService:
             dest, allow_non_empty=allow_non_empty, owned_by_workspace=owned_by_workspace
         )
         _require_intact_blobs(self._workspace.blob_store, addressed)
-        created = not dest.exists()
-        existing = frozenset() if created else frozenset(dest.rglob("*"))
-        try:
-            dest.mkdir(parents=True, exist_ok=True)
-        except OSError as exc:
-            if owned_by_workspace and (
-                fault := translate(exc, "creating the export", "exports directory")
-            ):
-                raise fault from exc
-            raise ExportDestinationRefused(
-                f"cannot create the export directory {dest}: {exc.strerror or exc}"
-            ) from exc
-        try:
-            with _workspace_write_faults(owned_by_workspace):
-                _hand_over(exporter, release, handed, dest, read, assignment)
-            # The report is **excluded from the count**, on both sides: it is not
-            # written until after the walk, and a report left by an earlier run into
-            # the same directory is skipped. Both halves are needed for the same
-            # property — ``file_count`` describes what the *exporter* produced, so
-            # an exporter writing nothing reports zero rather than one, and exporting
-            # twice into one directory still agrees with itself.
-            written = [
-                path
-                for path in dest.rglob("*")
-                if path.is_file() and path.name != EXPORT_REPORT_FILENAME
-            ]
-            preprocessing = None
-            if recipe is not None:
-                mapping = reader.mapping(dest, written)
-                keys = [
-                    variant_content_hash(row.source_content_hash, row.variant) for row in mapping
+        created, reservation = _reserve_destination(dest, owned_by_workspace)
+        with reservation:
+            existing = _claimed(dest, refuse_occupied=not (allow_non_empty or owned_by_workspace))
+            try:
+                with _workspace_write_faults(owned_by_workspace):
+                    _hand_over(exporter, release, handed, dest, read, assignment)
+                # The report is **excluded from the count**, on both sides: it is not
+                # written until after the walk, and a report left by an earlier run into
+                # the same directory is skipped. Both halves are needed for the same
+                # property — ``file_count`` describes what the *exporter* produced, so
+                # an exporter writing nothing reports zero rather than one, and exporting
+                # twice into one directory still agrees with itself.
+                written = [
+                    path
+                    for path in dest.rglob("*")
+                    if path.is_file() and path.name != EXPORT_REPORT_FILENAME
                 ]
-                preprocessing = ExportPreprocessing(
-                    recipe_name=recipe_name,
-                    spec=recipe,
-                    recipe_hash=recipe_hash(recipe),
-                    pillow_version=PILLOW_VERSION,
-                    mapping=mapping,
-                    dropped_annotations=0 if view is None else view.dropped_count,
-                    clipped_annotations=0 if view is None else view.clipped_count,
-                    augment_dropped_annotations=0 if view is None else view.augment_dropped_count,
-                    augment_clipped_annotations=0 if view is None else view.augment_clipped_count,
-                    plans=reader.plans(keys),
-                    sources=reader.sources(keys),
-                    drivers=reader.drivers(keys),
-                    steps=reader.steps(recipe, keys),
-                )
-            with _workspace_write_faults(owned_by_workspace):
-                _write_report(dest, compatibility, preprocessing)
-        except BaseException:
-            _discard_new_output(dest, existing, created)
-            raise
-        source_annotations, augmented_annotations = _annotation_counts(handed, view)
-        return ExportResult(
-            compatibility=compatibility,
-            release_id=release.id,
-            format_name=exporter.format_name,
-            target=None if target is None else target.name,
-            directory=dest,
-            file_count=len(written),
-            total_bytes=sum(path.stat().st_size for path in written),
-            source_file_count=reader.read_count(variant=0),
-            augmented_file_count=reader.read_count(variant=None) - reader.read_count(variant=0),
-            source_annotation_count=source_annotations,
-            augmented_annotation_count=augmented_annotations,
-            preprocessing=preprocessing,
-        )
+                preprocessing = None
+                if recipe is not None:
+                    mapping = reader.mapping(dest, written)
+                    keys = [
+                        variant_content_hash(row.source_content_hash, row.variant)
+                        for row in mapping
+                    ]
+                    preprocessing = ExportPreprocessing(
+                        recipe_name=recipe_name,
+                        spec=recipe,
+                        recipe_hash=recipe_hash(recipe),
+                        pillow_version=PILLOW_VERSION,
+                        mapping=mapping,
+                        dropped_annotations=0 if view is None else view.dropped_count,
+                        clipped_annotations=0 if view is None else view.clipped_count,
+                        augment_dropped_annotations=0
+                        if view is None
+                        else view.augment_dropped_count,
+                        augment_clipped_annotations=0
+                        if view is None
+                        else view.augment_clipped_count,
+                        plans=reader.plans(keys),
+                        sources=reader.sources(keys),
+                        drivers=reader.drivers(keys),
+                        steps=reader.steps(recipe, keys),
+                    )
+                with _workspace_write_faults(owned_by_workspace):
+                    _write_report(dest, compatibility, preprocessing)
+            except BaseException:
+                _discard_new_output(dest, existing, created and not existing)
+                raise
+            source_annotations, augmented_annotations = _annotation_counts(handed, view)
+            return ExportResult(
+                compatibility=compatibility,
+                release_id=release.id,
+                format_name=exporter.format_name,
+                target=None if target is None else target.name,
+                directory=dest,
+                file_count=len(written),
+                total_bytes=sum(path.stat().st_size for path in written),
+                source_file_count=reader.read_count(variant=0),
+                augmented_file_count=reader.read_count(variant=None) - reader.read_count(variant=0),
+                source_annotation_count=source_annotations,
+                augmented_annotation_count=augmented_annotations,
+                preprocessing=preprocessing,
+            )
 
     def _budgeted(self) -> _Budgeted:
         return _Budgeted(self._export_budget, self._workspace.blob_store)
@@ -2110,6 +2115,72 @@ def _workspace_write_faults(owned_by_workspace: bool) -> AbstractContextManager[
     if owned_by_workspace:
         return storage_faults("writing the export", "exports directory")
     return nullcontext()
+
+
+_RESERVE_ATTEMPTS: Final = 3
+
+
+def _reserve_destination(dest: Path, owned_by_workspace: bool) -> tuple[bool, DirectoryReservation]:
+    """Create ``dest`` if missing and reserve it, refusing one another export holds.
+
+    Returns whether this call created it. The reservation, not the earlier check,
+    is what makes the output this export's: two exports to one directory, or to
+    two directories one inside the other, in one process or two, cannot both hold
+    it, so the one that finds it held writes nothing. A directory removed or
+    replaced while it was being reserved is created and reserved again.
+    """
+    for _ in range(_RESERVE_ATTEMPTS):
+        try:
+            dest.mkdir(parents=True)
+            created = True
+        except FileExistsError:
+            created = False
+        except OSError as exc:
+            if owned_by_workspace and (
+                fault := translate(exc, "creating the export", "exports directory")
+            ):
+                raise fault from exc
+            raise ExportDestinationRefused(
+                f"cannot create the export directory {dest}: {exc.strerror or exc}"
+            ) from exc
+        try:
+            return created, reserve(dest)
+        except DirectoryInUse as exc:
+            raise ExportDestinationRefused(
+                f"another export is writing into {dest}; wait for it to finish, "
+                f"or choose another directory"
+            ) from exc
+        except FileNotFoundError as exc:
+            if dest.is_symlink():
+                raise ExportDestinationRefused(
+                    f"cannot create the export directory {dest}: it is a link to nothing"
+                ) from exc
+            continue
+        except OSError as exc:
+            raise ExportDestinationRefused(
+                f"cannot reserve the export directory {dest}: {exc.strerror or exc}"
+            ) from exc
+    raise ExportDestinationRefused(f"{dest} kept disappearing while it was being reserved")
+
+
+def _claimed(dest: Path, *, refuse_occupied: bool) -> frozenset[Path]:
+    """What is in a reserved ``dest`` before this export writes, which its cleanup keeps.
+
+    Checked again under the reservation: an export that finished between the
+    destination check and the reservation left files the check never saw.
+    """
+    try:
+        existing = frozenset(dest.rglob("*"))
+    except OSError as exc:
+        raise ExportDestinationRefused(
+            f"cannot read the export directory {dest}: {exc.strerror or exc}"
+        ) from exc
+    if existing and refuse_occupied:
+        raise ExportDestinationNotEmpty(
+            f"{dest} is not empty; choose an empty directory, or re-run with "
+            f"allow_non_empty to write beside what is there"
+        )
+    return existing
 
 
 def _discard_new_output(dest: Path, existing: frozenset[Path], created: bool) -> None:

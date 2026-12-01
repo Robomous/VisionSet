@@ -609,8 +609,9 @@ third-party format shows `no_recorded_evidence`. `--format yolo`, the
 former name of `ultralytics`, still works for one release and prints a deprecation line on stderr.
 
 `--out` is resolved against the working directory and must lie outside the workspace; a directory
-that already holds files is refused unless `--allow-non-empty`, and a release whose image blobs no
-longer match their hashes is refused before anything is written. See
+that already holds files is refused unless `--allow-non-empty`, one another export is writing into
+is refused, and a release whose image blobs no longer match their hashes is refused before anything
+is written. See
 [releases.md](releases.md#the-destination-is-the-callers) for the full rules.
 
 A release tag is **case-sensitive** where a project name is not: a tag is an identifier, not a label

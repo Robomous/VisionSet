@@ -1155,9 +1155,9 @@ class ExportSourceUnreadable(VisionSetError):
 class ExportDestinationRefused(VisionSetError):
     """The directory an export was asked to write into cannot take one.
 
-    Relative, inside or containing the workspace, a file, or impossible to
-    create. Nothing
-    overrides it: the remedy is a different path.
+    Relative, inside or containing the workspace, a file, impossible to
+    create, or reserved by another export still writing into it. Nothing
+    overrides it: the remedy is a different path, or waiting for the other export.
     """
 
 

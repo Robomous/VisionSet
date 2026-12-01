@@ -1645,7 +1645,20 @@ same paths with the same codes:
   passes `allow_non_empty` (`--allow-non-empty` on the CLI; MCP's envelope carries
   `retry_with: "allow_non_empty"`). Two exports in one directory would otherwise mix - a split
   release's `val`/`test` files beside an unsplit one's `train` - under a report naming only the
-  second.
+  second;
+- a directory **another export is writing into** - or one inside or around it - is
+  `EXPORT_DESTINATION_REFUSED`, and the refused export writes nothing. Once that export has written
+  a file, the empty-directory check above answers first with `EXPORT_DESTINATION_NOT_EMPTY`, and a
+  retry with `allow_non_empty` then meets `EXPORT_DESTINATION_REFUSED` until the other export
+  returns. Once the destination is checked, `ReleaseService.export` creates it if missing and
+  reserves it for the whole run, with an advisory lock (`flock`) on the directory itself, and a
+  shared one on each directory above it, so nested destinations conflict and sibling ones do not.
+  The lock names the directory, not a spelling of its path. It holds between two exports in one process, or two processes, whatever
+  surface or workspace started them. The operating system drops it when its holder exits or is
+  killed, so a crash leaves no stale reservation, and nothing is written into or beside the
+  directory to hold it. The emptiness check is made again under the reservation, so an export
+  that finished in between is seen. The REST export job builds into its own `.tmp-` directory, so
+  its runs never meet the lock.
 
 Even with consent the directory is **not** emptied - deleting files under a path a caller named
 is not the kernel's to do - so `ExportResult`'s counts then describe the directory once the
@@ -1653,9 +1666,12 @@ plugin has run rather than this run alone. The REST export job replaces its own 
 building into a temp sibling and swapping it in, because it built the path itself. An export into
 a caller's directory is written in place, but an export that **fails** - a refusal the plugin raises
 mid-write, such as TuSimple's unsorted lane or a pose export over mixed geometries, or an error
-while writing - is cleaned up by `ReleaseService.export` itself: a directory it created is removed,
-and in an existing one only what the run added is, so files that were there stay and a retry does not meet
-`EXPORT_DESTINATION_NOT_EMPTY`. That holds on every surface (REST, CLI, MCP, SDK), because all go through the
+while writing, or a cancellation - is cleaned up by `ReleaseService.export` itself, before it lets the
+reservation go: a directory it created and found empty under the reservation is removed, and
+otherwise only what the run added is, so files that were there stay, another export's finished
+output stays, and a retry does not meet `EXPORT_DESTINATION_NOT_EMPTY`. Where the platform or file
+system cannot lock a directory - Windows, or a network file system such as NFS - the export logs a warning and runs
+unreserved, and two exports into one directory there can still discard each other's output. That holds on every surface (REST, CLI, MCP, SDK), because all go through the
 service. An exporter called directly, without the service, owns no such cleanup and may leave files. Only a
 process killed mid-export leaves a partial directory: delete it, or choose a fresh one, and export again.
 
@@ -1880,7 +1896,7 @@ carries the identical body under `detail.compatibility`.
 | `WorkspaceCorrupt` | The manifest blob is gone, or is not a readable manifest, or the trunk holds an asset that is not stored. All are guarantees failing rather than entities missing. |
 | `ExportSourceUnreadable` | The release names bytes an export cannot use - the blob is gone, no longer matches its content hash, is not an image the format can write, or is a scan `kitti` cannot decode; also a recipe given for an export that writes scans, and a release the format has no layout for, such as an `ultralytics` pose export holding boxes too or two keypoint counts, or a `coco` keypoints class without a spec whose labels disagree about the count. **409, not 500**: the request is fine and the stored state is not, so the message names the asset and reaches the caller. For a missing or altered blob the remedy is `verify` and then restoring it; for the recipe, exporting without it. A previous generation of this tool swallowed this and shipped a training set one image short. |
 | `ExportBudgetExceeded` | A recipe export would hand its format more files, or an estimated size, than the [export budget](preprocessing.md#the-export-budget) allows (100,000 files and 64 GiB by default). Refused at pre-flight, and again in the export job's worker, before anything is written; an export without a recipe is not held to it. 409. |
-| `ExportDestinationRefused` | The export directory is relative, inside or containing the workspace, a file, or cannot be created or read. Not overridable; the remedy is another path. |
+| `ExportDestinationRefused` | The export directory is relative, inside or containing the workspace, a file, cannot be created or read, or another export is writing into it. Not overridable; the remedy is another path, or waiting for the other export. |
 | `ExportDestinationNotEmpty` | The export directory already holds files and the caller has not passed `allow_non_empty`. Overridable; the files are then kept and counted. |
 | `ExportFormatNotFound` | Nothing is installed under that format name. Raised by the registry in `visionset.formats`, not by this service - the kernel never sees a name. |
 | `ExportTargetNotFound` | No installed format declares a target under that name. Raised by `resolve_target` on the port, over the exporters the surface passed in; the message names the installed targets. |
