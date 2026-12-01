@@ -502,8 +502,10 @@ The alpha tags mark development milestones. Published releases use a Git tag in 
 and a Python distribution version in PEP 440. See the [version mapping](#versioning).
 
 The Python wheel and sdist go to PyPI. The npm workflow publishes `@visionset/annotator`,
-`@visionset/media`, and `@visionset/ui-core` in dependency order. The browser app ships in
-the wheel. Follow the [release runbook](docs/content/releasing.md) to build, publish, and
+`@visionset/media`, and `@visionset/ui-core` in dependency order, which
+`tests/scripts/release_packages.test.mjs` holds to the frontend packages not marked `private`.
+The browser app ships in the wheel, and so does `@visionset/browser-inference`, which is private
+and bundled into the app rather than published. Follow the [release runbook](docs/content/releasing.md) to build, publish, and
 verify the artifacts.
 
 ## Commits

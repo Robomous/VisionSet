@@ -462,6 +462,26 @@ _GENERATION = re.compile(r"(.+)-r([1-9][0-9]*)")
 _TRASH = re.compile(r"\.trash-(.+)-[0-9a-f]{12}")
 # pip's console-script header for an interpreter path that contains spaces.
 _SH_LAUNCHER = re.compile(r"""'''exec' (?:"([^"]+)"|(\S+)) "\$0" "\$@\"""")
+# pip's script maker (distlib `_build_shebang`) writes a plain `#!` line only for a path without
+# a space that fits the limit; otherwise the path reaches /bin/sh, double-quoted only when it
+# holds a space, and a character the shell interprets there yields a script that cannot start.
+_SHEBANG_LIMIT = 127
+_SHEBANG_LIMIT_MACOS = 512
+_SHELL_QUOTED = frozenset('"$`\\')
+_SHELL_BARE = frozenset("'\"$`\\|&;<>()*?[]{}\t\r")
+
+
+def launcher_refusal(python: str, *, macos: bool) -> str | None:
+    """Why pip cannot write a working console script for this interpreter path, or None."""
+    if "\n" in python:
+        return "a line break"
+    limit = _SHEBANG_LIMIT_MACOS if macos else _SHEBANG_LIMIT
+    if " " not in python and len(os.fsencode(python)) + 3 <= limit:
+        return None
+    unsafe = sorted(set(python) & (_SHELL_QUOTED if " " in python else _SHELL_BARE))
+    if not unsafe:
+        return None
+    return " ".join(repr(character) for character in unsafe)
 
 
 def layout(root: str, key: str, console_script: str, windows: bool) -> Layout:
@@ -959,6 +979,16 @@ class _Job:
 
     def build(self, root: str, base: str, number: int, interpreter: Interpreter) -> Bootstrapped:
         lay = layout(root, f"{base}-r{number}", self.bundle.console_script, self.host.windows)
+        unusable = launcher_refusal(lay.python, macos=self.host.macos)
+        if unusable is not None and not self.host.windows:
+            raise BootstrapError(
+                Code.BAD_DATA_DIR,
+                self.shown(
+                    f"pip cannot write a working command under {lay.runtime}: the path holds "
+                    f"{unusable}, which its /bin/sh launcher cannot carry"
+                ),
+                hint=f"set {DATA_ENV} to a shorter path without those characters",
+            )
         deadline = self.clock.monotonic() + self.install_timeout
         shown_version = ".".join(map(str, interpreter.version))
         self.progress(

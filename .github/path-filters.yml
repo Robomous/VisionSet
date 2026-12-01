@@ -91,6 +91,7 @@ frontend:
   - "scripts/generate_client.mjs"
   - "scripts/sync_versions.mjs"
   - "scripts/bundle_static.mjs"
+  - "scripts/npm_dist_tag.mjs"
   # `pnpm test` is the frontend job's last step and it ends in `pnpm test:scripts`,
   # so this is where `tests/scripts/*.test.mjs` actually runs — `tests/**` belongs
   # to `python`, whose pytest never collects them. Without this line, editing one
@@ -101,6 +102,10 @@ frontend:
   # Read as text by `tests/scripts/security_scans_workflow.test.mjs`, which holds its
   # actions to commits and its downloaded tools to exact versions.
   - ".github/workflows/security-scans.yml"
+  # Read as text by `tests/scripts/release_packages.test.mjs`, which holds the published
+  # package set, the action pins and the Gemini archive upload.
+  - ".github/workflows/publish-npm.yml"
+  - ".github/workflows/publish-pypi.yml"
   # Read as text by `tests/scripts/frames_per_request.test.mjs`, which holds the
   # browser's upload chunk to this route's bound; a change to the bound alone has
   # to wake the job that runs it.
@@ -233,8 +238,6 @@ inert:
   - ".github/dependabot.yml"
   # The groups `security-scans.yml`'s own `changes` job reads.
   - ".github/security-path-filters.yml"
-  - ".github/workflows/publish-npm.yml"
-  - ".github/workflows/publish-pypi.yml"
   - ".github/workflows/react-doctor.yml"
   # React Doctor's settings. Read only by that workflow, which filters on its own
   # `paths:`, and by `pnpm doctor` locally; no ci.yml job reads it.

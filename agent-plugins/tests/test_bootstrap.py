@@ -37,6 +37,7 @@ from bootstrap import (
     OsWritableFileSystem,
     cached_prefixes,
     data_root,
+    launcher_refusal,
     layout,
     runtime_key,
 )
@@ -1447,6 +1448,27 @@ class KeyTest(unittest.TestCase):
         self.assertEqual((one.lock, one.log), (two.lock, two.log))
         self.assertEqual(one.lock, "/d/locks/k.lock")
         self.assertFalse(one.lock.startswith(one.runtime))
+
+
+class LauncherRefusalTest(unittest.TestCase):
+    def test_a_path_that_fits_a_plain_shebang_carries_any_character(self) -> None:
+        self.assertIsNone(launcher_refusal("/home/o'brien/$x/bin/python", macos=False))
+
+    def test_past_the_linux_limit_a_shell_character_is_refused(self) -> None:
+        python = "/home/o'brien/" + "x" * 120 + "/bin/python"
+        self.assertEqual(launcher_refusal(python, macos=False), '"\'"')
+        self.assertIsNone(launcher_refusal(python, macos=True))
+        plain = "/home/obrien/" + "x" * 120 + "/bin/python"
+        self.assertIsNone(launcher_refusal(plain, macos=False))
+
+    def test_a_quoted_path_refuses_only_what_double_quotes_expand(self) -> None:
+        base = "/Users/me/Library/Application Support/"
+        self.assertIsNone(launcher_refusal(base + "o'brien (1)/bin/python", macos=True))
+        for character in '"$`\\':
+            self.assertIsNotNone(launcher_refusal(base + character + "/bin/python", macos=True))
+
+    def test_a_line_break_is_refused_at_any_length(self) -> None:
+        self.assertEqual(launcher_refusal("/a\nb/bin/python", macos=False), "a line break")
 
 
 class WindowsTest(unittest.TestCase):

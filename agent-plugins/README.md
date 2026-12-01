@@ -134,9 +134,22 @@ start.
 ### Upgrade and uninstall
 
 A new version builds its own runtime beside the old one under the data root; nothing is
-rewritten in place. Uninstall the plugin or extension with its client, then delete the data root
-(see "The plugin-owned runtime") to remove everything the plugin created. Your own `visionset`
-environments and your workspaces are never touched. Release maintainers: the archive is checked
+rewritten in place, and the older runtime stays until the data root is removed. Your own
+`visionset` environments and your workspaces are never touched.
+
+| Client | Upgrade | Uninstall | What is left to delete |
+| --- | --- | --- | --- |
+| Claude Code | `claude plugin marketplace update visionset`, then `claude plugin update visionset@visionset` and restart | `claude plugin uninstall visionset@visionset` | Nothing: it deletes the plugin's data directory, every runtime with it, unless you pass `--keep-data`. A `--prepare` run in a terminal without `VISIONSET_PLUGIN_DATA` built under the OS default data root instead, which you delete as for Codex |
+| Codex CLI | `codex plugin marketplace upgrade visionset` (a Git marketplace; not verified), then `codex plugin add visionset@visionset` again | `codex plugin remove visionset@visionset` | The data root, `~/.local/share/visionset-agent-plugin` on Linux and `~/Library/Application Support/visionset-agent-plugin` on macOS, or your `VISIONSET_PLUGIN_DATA` |
+| Gemini CLI | `gemini extensions update visionset` (not verified) | `gemini extensions uninstall visionset` | The same data root as Codex |
+| Copilot CLI | as Claude Code, with `copilot` (not verified) | `copilot plugin uninstall visionset@visionset` (not verified) | Not verified; check both data roots |
+
+Verified on Linux x86_64 in isolated profiles against a local clone with the version bumped and
+committed between install and upgrade: Claude Code 2.1.334 and Codex CLI 0.172.0 each installed
+`0.0.1-beta.5`, built its runtime, upgraded to `0.0.1-beta.6`, built a second runtime beside the
+first without changing it, and uninstalled as the table says; the project directory was untouched.
+The Gemini row is the 0.71.1 evidence above; no Gemini or Copilot CLI was available for this run.
+Release maintainers: the archive is checked
 by `python3 agent-plugins/tools/build_archive.py --out-dir <empty dir>`, which the PyPI workflow runs;
 it packs only git-tracked files and refuses a symlink, an untracked file or a non-empty directory.
 
@@ -176,7 +189,10 @@ Never edit a generated file by hand; change `metadata.json` or the generator and
 | `PIP_INDEX_URL`, `PIP_EXTRA_INDEX_URL`, `PIP_FIND_LINKS`, `PIP_NO_INDEX`, `PIP_CONFIG_FILE` and the other allow-listed index and network variables, `pip.conf`, netrc | Honoured as pip honours them. Every other `PIP_*` variable is dropped, and a `pip.conf` that sets `target`, `prefix`, `root`, `user` and similar fails setup with `BAD_PIP_CONFIG` |
 
 A `VISIONSET_PLUGIN_DATA` inside the project is refused, even when the project is the home
-directory; `CLAUDE_PLUGIN_DATA` and the OS default under home are accepted there. After
+directory; `CLAUDE_PLUGIN_DATA` and the OS default under home are accepted there. A data root whose runtime
+path pip would have to hand to `/bin/sh` (it has a space, or its interpreter path is longer than
+124 bytes on Linux) is refused with `BAD_DATA_DIR` when that path holds a character the shell
+would interpret, such as an apostrophe or `$`; set `VISIONSET_PLUGIN_DATA` to a plainer path. After
 `GENERATIONS_EXHAUSTED`, remove the superseded `runtimes/<base>-r*` directories by hand.
 
 The rules, and what the tests prove, are in the decision record's "Settled by bootstrap"

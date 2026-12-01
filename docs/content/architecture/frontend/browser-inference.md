@@ -10,6 +10,10 @@ no UI, and it has no knowledge that VisionSet exists.
 The package depends on ONNX Runtime Web. Its root entrypoint can be imported
 independently of the VisionSet workspace and any UI framework.
 
+It is `private` and not published to npm. The app bundles it, and the bundle, with the ONNX Runtime
+WebAssembly files and their notices, ships in the wheel; its API carries no compatibility promise
+outside this repository.
+
 ## What it is not
 
 It does not implement `VisionSetBrowserInferenceRuntime`, the optional port
