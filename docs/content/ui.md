@@ -515,8 +515,8 @@ kernel's `promote`.
 
 **First, what ends or branches the batch:** *Delete batch*, quiet like the rest and in the
 destructive colour only under the pointer or the focus, and disabled with its reason wherever the
-batch does not declare `delete`; and on a
-completed batch *Correct*, a ghost button that says its name (its tooltip: *Create correction
+batch does not declare `delete`, its confirmation handing the focus back to it when dismissed
+with Escape or *Cancel*; and on a completed batch *Correct*, a ghost button that says its name (its tooltip: *Create correction
 batch*), whose new correction then opens in the panel. A hairline parts them from what follows,
 and is drawn only where it parts something. **Then
 one forward step per state**, as

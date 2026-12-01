@@ -13,6 +13,10 @@ Releases 0.0.1b5 and earlier are in [CHANGELOG-0.0.1b5-and-earlier.md](CHANGELOG
 
 ## [Unreleased]
 
+### Fixed
+
+- **Dismissing the Delete batch confirmation returns the focus to the button that opened it.** Escape or Cancel left the focus on the page, so a keyboard user lost their place in the batch panel. The dialog is opened from a plain button rather than a dialog trigger, so it now remembers what was focused when it opened and returns there (#1400)
+
 ## [0.0.1b6] — 2026-12-01
 
 ### Added
