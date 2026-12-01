@@ -14,6 +14,10 @@ nothing was being distributed. This is the first version that is.
 ### Added
 
 - **The docs say what a refused export leaves behind.** Through `ReleaseService.export` (REST, CLI, MCP, SDK) a failed export removes what it added and restores the destination, so a retry does not meet `EXPORT_DESTINATION_NOT_EMPTY`; only a bare exporter called directly may leave files, and only a killed process leaves a partial directory. `test_refusal_leaves_destination_unchanged.py` pins this for TuSimple and the Ultralytics pose refusal (#1373).
+- **The inference docs draw the point-suggest path and state what two pre-label runs do.** The backend inference page
+  gains a sequence for a suggestion (server and browser) that writes nothing until accepted; `background-jobs.md` says
+  two runs over the same frames label each frame once and that an out-of-memory failure leaves finished frames written,
+  both as pinned by `test_prelabel_resource_and_concurrency.py` (#1317).
 - **The docs say what is recorded about each browser model's licence and integrity.** `inference.md` gains a table: only
   EfficientSAM-Ti has an admission with a recorded licence and pinned SHA-256 for both graphs; MobileSAM,
   EfficientViT-SAM-L0, SlimSAM-77-uniform and SAM2.1-Hiera-Tiny have none, and the page says so rather than inferring one.

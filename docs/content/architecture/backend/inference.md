@@ -312,6 +312,33 @@ capability is then unreachable while every test agrees with the guess that built
 it. The rule this restates: a family entry is a string read out of a config, and
 the test that holds it names the configs it was read from.
 
+## A point suggestion is a proposal; only an accepted one is written
+
+```mermaid
+sequenceDiagram
+    participant E as editor
+    participant S as POST /inference/suggest
+    participant P as point-prompt runner
+    participant B as browser runtime (worker)
+    participant A as annotation write
+
+    alt server connection
+        E->>S: asset, positive and negative points, allowed_geometries
+        S->>P: points in the asset's pixels
+        P-->>S: masks (the image embedding is cached, not recorded)
+        S-->>E: regions, model_ref, confidence, nothing stored
+    else browser model
+        E->>B: prepareImage once, then suggest with the accumulated points
+        B-->>E: regions, model_ref, confidence, nothing stored
+    end
+    E->>A: accept: provenance model, the answer's model_ref and confidence
+    Note over E,A: discarding a suggestion costs nothing
+```
+
+Both paths return the same three things a label needs to name its source, and neither writes: a
+suggestion made and dropped leaves the workspace as it was. The browser path never calls the
+server route; the editor sends the same accumulated points either way, not a diff. Batch proposals take the other road, below, and arrive `pre_labeled`.
+
 ## A model's label reaches a release only after a person judged it
 
 ```mermaid
