@@ -67,8 +67,9 @@ placeholder in the published table, because no geometry carries a panoptic label
 `coco-panoptic` export is judged over the export's `mask` labels instead, so flips, 90-degree
 turns and brightness are accepted, and `rotate`, the moves, zoom, shear, crops and a resize are
 conditional. The resolver can judge those masks as panoptic segments instead (`judged_as`), which
-refuses every step before anything is written; no format declares that yet. No test
-combines a recipe with `coco-panoptic`, so that path is `unverified` end to end. This is a documented limitation, not a behavior this matrix changes.
+refuses every step before anything is written; no format declares that yet. One test exports a
+horizontal flip over `coco-panoptic` and reads the variant's segments back mirrored; every other
+step over it is `unverified` end to end. This is a documented limitation, not a behavior this matrix changes.
 
 **QA and validation.** The column names what is checked when a label is written or exported. It
 is the kernel's validation of each geometry plus the export compatibility report. No dedicated

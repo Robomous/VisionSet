@@ -1231,7 +1231,8 @@ holds. A box, a tag and every other geometry are dropped. A panoptic map gives e
 segment and, unlike a class map, keeps segments of one class apart, so nothing is merged: an asset
 where two masks or polygons claim one pixel **refuses the export**, naming the asset and both
 annotations, and so does one that covers no pixel - a panoptic segment holds at least one - and a
-mask not the size of its picture. Resolve the overlap, or export to `coco`, which keeps
+mask not the size of its picture. Every picture is checked before the first file is written, so a
+refusal leaves the writer's output empty. Resolve the overlap, or export to `coco`, which keeps
 overlapping masks. Attributes, confidence and provenance have nowhere to go, so `lossy` is true.
 
 What has been checked is in the

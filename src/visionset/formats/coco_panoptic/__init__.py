@@ -20,9 +20,9 @@ void, where no segment is. ``segments_info`` gives each segment its
 boxes, tags and every other geometry are dropped, and attributes, confidence
 and provenance have nowhere to go, so the format is lossy.
 
-Refused by asset: two segments claiming one pixel, since a panoptic map gives
-each pixel one owner; a mask or polygon covering no pixel; a mask not the size
-of its picture.
+Refused by asset, over the whole manifest before anything is written: two
+segments claiming one pixel, since a panoptic map gives each pixel one owner; a
+mask or polygon covering no pixel; a mask not the size of its picture.
 """
 
 from __future__ import annotations
@@ -110,6 +110,8 @@ class CocoPanopticExporter:
             {"id": category_id, "name": name, "supercategory": name, "isthing": ISTHING}
             for name, category_id in ids.items()
         ]
+        for asset in manifest.assets:
+            _segment_map(asset, ids, declared)
         folds = folds_of(manifest, assignment)
         present = set(folds.values())
         documents: dict[str, dict[str, Any]] = {
@@ -181,6 +183,20 @@ def _write_segments(
     from PIL import Image
 
     width, height = dimensions_of(asset)
+    owner, segments = _segment_map(asset, ids, declared)
+    row_major = array("I")
+    for y in range(height):
+        row_major.extend(owner[y::height])
+    target.parent.mkdir(parents=True, exist_ok=True)
+    Image.frombytes("RGB", (width, height), rgb_of(row_major)).save(target, format="PNG")
+    return segments
+
+
+def _segment_map(
+    asset: ManifestAsset, ids: dict[str, int], declared: set[str]
+) -> tuple[array[int], list[dict[str, Any]]]:
+    """One picture's segment id per pixel, column-major, and its ``segments_info``; or refuse."""
+    width, height = dimensions_of(asset)
     try:
         total = check_mask_size(height, width)
     except MaskEncodingError as exc:
@@ -235,12 +251,7 @@ def _write_segments(
                 "iscrowd": 0,
             }
         )
-    row_major = array("I")
-    for y in range(height):
-        row_major.extend(owner[y::height])
-    target.parent.mkdir(parents=True, exist_ok=True)
-    Image.frombytes("RGB", (width, height), rgb_of(row_major)).save(target, format="PNG")
-    return segments
+    return owner, segments
 
 
 def rgb_of(ids: Sequence[int]) -> bytes:

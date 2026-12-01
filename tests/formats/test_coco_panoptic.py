@@ -25,12 +25,16 @@ from visionset.kernel import ImportSourceUnreadable
 from visionset.kernel.domain import (
     Annotation,
     AssetProgress,
+    AugmentOp,
+    AugmentStep,
     GeometryType,
     ImportConsent,
     ImportLossKind,
     LabelClass,
     MaskGeometry,
     PolygonGeometry,
+    RecipeSpec,
+    SplitRecipe,
     mask_area,
     mask_enclosing_box,
     rasterize_polygon,
@@ -48,8 +52,12 @@ from visionset.kernel.services import (
     ReleaseService,
     WorkspaceService,
 )
+from visionset.preprocessing import registry as preprocessing_registry
 
 WIDTH, HEIGHT = 8, 6
+
+#: Every asset in the train fold, the one fold variants are drawn for.
+ALL_TRAIN = SplitRecipe(train=1.0, val=0.0, test=0.0)
 
 #: Row-major segment ids: sky (7) and road (1) are stuff, road holding a hole that car 300
 #: fills; car 70000 is a second car, its id in the blue channel; person 5 is a crowd; 0 is void.
@@ -510,6 +518,75 @@ def test_two_overlapping_segments_refuse_the_export_naming_both(tmp_path: Path) 
     message = str(refusal.value)
     assert str(manifest.assets[0].asset_id) in message
     assert str(road) in message and str(car) in message
+
+
+def test_an_overlap_on_any_picture_refuses_before_the_writer_writes_anything(
+    tmp_path: Path,
+) -> None:
+    fixture = Fixture(tmp_path / "origin", images=2, classes=(ROAD, CAR))
+    fixture.label(
+        {
+            0: [_annotation("road", HOLED)],
+            1: [_annotation("road", HOLED), _annotation("car", HOLED)],
+        }
+    )
+    release_id = fixture.publish()
+    release = fixture.releases.get(release_id)
+    manifest = fixture.releases.manifest(release_id)
+    clean_first = sorted(manifest.assets, key=lambda asset: len(asset.annotations))
+    dest = tmp_path / "out"
+    dest.mkdir()
+
+    with pytest.raises(ExportSourceUnreadable, match="claim the same pixels"):
+        CocoPanopticExporter().export(
+            release,
+            manifest.model_copy(update={"assets": tuple(clean_first)}),
+            dest,
+            content=fixture.workspace.blob_store.get,
+            assignment=None,
+        )
+    fixture.close()
+
+    assert list(dest.iterdir()) == []
+
+
+def _flipped_recipe(op: AugmentOp) -> RecipeSpec:
+    return RecipeSpec(target=None, steps=(AugmentStep(op=op),), variants_per_asset=1)
+
+
+def test_a_flip_writes_each_variant_s_segments_mirrored_under_the_same_categories(
+    tmp_path: Path,
+) -> None:
+    """Segment ids number a picture's segments, so a variant is compared by category per pixel."""
+    fixture = Fixture(tmp_path / "origin", images=1, classes=(ROAD, CAR))
+    fixture.label({0: [_annotation("road", HOLED), _annotation("car", ISLAND)]})
+    release_id = fixture.publish(split=ALL_TRAIN)
+    dest = tmp_path / "out"
+    fixture.releases.export(
+        release_id,
+        CocoPanopticExporter(),
+        dest,
+        allow_lossy=True,
+        recipe=_flipped_recipe(AugmentOp.HFLIP),
+        drivers=preprocessing_registry.drivers(),
+    )
+    fixture.close()
+
+    document = json.loads((dest / "annotations" / "panoptic_train.json").read_text("utf-8"))
+    categories = {}
+    for annotation in document["annotations"]:
+        png = dest / "annotations" / "panoptic_train" / annotation["file_name"]
+        _, _, values = read_segment_map(png, png.name)
+        category_of = {one["id"]: one["category_id"] for one in annotation["segments_info"]}
+        assert set(values) - {0} == set(category_of)
+        categories[annotation["file_name"]] = [category_of.get(value, 0) for value in values]
+    (base,) = [name for name in categories if "-aug" not in name]
+    (variant,) = [name for name in categories if "-aug" in name]
+
+    assert set(categories[base]) == {0, 1, 2}
+    for y in range(H):
+        row = categories[base][y * W : (y + 1) * W]
+        assert categories[variant][y * W : (y + 1) * W] == row[::-1]
 
 
 def test_the_report_degrades_polygons_and_drops_boxes(tmp_path: Path) -> None:

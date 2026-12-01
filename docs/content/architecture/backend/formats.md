@@ -43,7 +43,7 @@ Forty-five plugins in [`pyproject.toml`](../../../../pyproject.toml)'s
 | `yolo-obb` | [`yolo_obb/`](../../../../src/visionset/formats/yolo_obb/) - Ultralytics OBB rows, four normalized corners per rotated box, under the `ultralytics` layout and `data.yaml`; shares [`_yolo_writer.py`](../../../../src/visionset/formats/_yolo_writer.py) and the corner rules in [`_obb.py`](../../../../src/visionset/formats/_obb.py) |
 | `dota` | [`dota/`](../../../../src/visionset/formats/dota/) - `<fold>/images` and `<fold>/labelTxt`, four pixel corners, a category and `difficult` per rotated box; shares [`_obb.py`](../../../../src/visionset/formats/_obb.py) with `yolo-obb` |
 | `coco` | [`coco/`](../../../../src/visionset/formats/coco/) - boxes, polygons and masks as compressed RLE |
-| `coco-panoptic` | [`coco_panoptic/`](../../../../src/visionset/formats/coco_panoptic/) - `panoptic_<fold>.json` and one RGB segment PNG per picture; masks whole, polygons rasterized, overlaps refused |
+| `coco-panoptic` | [`coco_panoptic/`](../../../../src/visionset/formats/coco_panoptic/) - `panoptic_<fold>.json` and one RGB segment PNG per picture; masks whole, polygons rasterized, overlaps refused over the whole release before anything is written |
 | `segmentation-png` | [`segmentation_png/`](../../../../src/visionset/formats/segmentation_png/) - one class-index PNG per picture and the `segmentation.json` descriptor its importer requires; masks whole, polygons rasterized |
 | `voc` | [`voc/`](../../../../src/visionset/formats/voc/) |
 | `labelme` | [`labelme/`](../../../../src/visionset/formats/labelme/) - one LabelMe JSON document beside each picture, rectangles and polygons in pixels |
