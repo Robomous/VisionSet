@@ -206,6 +206,10 @@ flowchart TD
   re-queues. The `ProcessPoolExecutor` cannot be used after one of its workers died, so every job
   claimed afterwards fails with "the worker pool would not accept the job" until the server is
   restarted; launch those again after the restart.
+- **A tracking run** (with `VISIONSET_MLFLOW_ENABLED=true`) can read `RUNNING` on the tracking
+  server after either crash, unless a surviving worker or the server's sweep closes it.
+  The job row stays authoritative; [runs left open](tracking.md#runs-left-open) says which are
+  closed from elsewhere and which are not.
 - **An ingest left at `running`** is the one run nothing resumes - see above, and
   [ingest.md](ingest.md#what-a-run-that-fails-partway-leaves) for what each interruption leaves.
   An ingest that *failed* (its row reads `failed`, for example after a full disk) is resumable on

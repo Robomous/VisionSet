@@ -25,8 +25,11 @@ tools on the same machine, so VisionSet reads it only after `VISIONSET_MLFLOW_EN
 With tracking off, VisionSet does not import the MLflow client, creates no client and opens no
 connection.
 
-The `mlflow` extra installs `mlflow-skinny`, which carries the client and the REST store. A tracking
-server is an `http://` or `https://` URI. The skinny client cannot open a `sqlite://` or other
+The `mlflow` extra installs `mlflow-skinny`, which carries the client and the REST store. The
+extra requires `mlflow-skinny` 3.18.0 or newer; the full `mlflow` package at the same version or
+newer works in its place. VisionSet's lock and the development Compose server's image are both at
+3.18.0, and CI runs the adapter against that version on Python 3.11 and 3.14. A newer client or
+server is not run in CI. A tracking server is an `http://` or `https://` URI. The skinny client cannot open a `sqlite://` or other
 database store; install the full `mlflow` package if you point VisionSet at one. A `file://` store
 (a local directory) is refused by MLflow itself unless `MLFLOW_ALLOW_FILE_STORE=true` is set.
 
@@ -236,9 +239,9 @@ its update:
 MLflow's client reads a run back before marking it finished. Closing a run its worker left open
 ([runs left open](#runs-left-open)) adds one search of the experiment for running runs carrying a
 given VisionSet id; the search names only that id, `visionset.execution_source`, and the `RUNNING`
-status. The user is recorded as
-`unknown`: VisionSet does not send the operating-system user name, the host name or the working
-directory.
+status. VisionSet creates each run with
+the user `unknown` and does not send the operating-system user name, the host name or the working
+directory; a test asserts the create-run request and that nothing identifying the machine is sent.
 
 What the tracked operations put in those fields is listed under
 [background jobs](#background-jobs), and follows these rules: no images, annotations, model weights,
@@ -312,7 +315,7 @@ Pre-labeling adds what it was asked for and what it did:
 | Parameter | `minimum_confidence` | A number from 0 to 1. |
 | Parameter | `replace_model_labels` | `True` or `False`. |
 | Parameter | `requested_geometries` | When the launch narrowed the shapes, as a sorted, comma-separated list. Absent means every shape the model produces. |
-| Parameter | `model_id`, `model_revision` | When the run succeeded and the model that answered is named as `<id>@<40-character commit>`. A model named any other way, including by a path or an address, is left out. The provider is not recorded. |
+| Parameter | `model_id`, `model_revision` | When the run succeeded and the model that answered is named as `<id>@<40-character commit>`. A model named any other way, including by an absolute path or an address, is left out; the test is the shape of the id, so a relative `weights/yolo` has the shape of `<owner>/<name>` and is recorded as it is written. The provider is not recorded. |
 | Metric | `annotations_written_count`, `annotations_replaced_count`, `assets_protected_count`, `assets_skipped_count`, `regions_discarded_count`, `regions_out_of_bounds_count` | When the run returns. |
 
 These counts are what the job did, not how good the model is: none of them is an accuracy figure.
@@ -361,7 +364,7 @@ registered with MLflow.
 | Kind | Key | When |
 | --- | --- | --- |
 | Tag | `visionset.connection_id` | Always, from the job. |
-| Parameter | `model_id` | When the attempt returns and the id is `<name>` or `<owner>/<name>`. A path or an address is left out. |
+| Parameter | `model_id` | When the attempt returns and the id is `<name>` or `<owner>/<name>`. An absolute path, a deeper path or an address is left out; a relative `dir/name` has the shape of `<owner>/<name>` and is recorded. |
 | Parameter | `model_revision` | With `model_id`, when the revision is a 40-character commit. |
 | Parameter | `model_provider` | When the run succeeded and the connection records which installed driver serves it. |
 | Parameter | `model_family` | When the run succeeded and the downloaded configuration declared the kind of model. |
@@ -408,8 +411,8 @@ imports MLflow and sends nothing. It happens before the job's clock starts, so i
   deliveries and then gives them up.
 - When tracking cannot be set up in a process (the client is missing, or `MLFLOW_TRACKING_URI` is
   absent or refused), that process logs the reason once and tracks nothing. Jobs run as usual. An
-  unreadable `VISIONSET_MLFLOW_ENABLED` is logged by the server at startup, and jobs then run
-  untracked.
+  unreadable `VISIONSET_MLFLOW_ENABLED` is logged as a warning when the server starts its job
+  dispatcher, once the workspace has opened, and jobs then run untracked.
 
 ### Runs left open
 
@@ -434,8 +437,13 @@ closing their runs as the dispatcher fails them. The run then ends up with which
 last, and can carry both `visionset.reconciled` and a `visionset.job_state` other than `failed`.
 The job's row is still the answer.
 
+A run's close is queued behind the job, not sent by it, so a run can read `RUNNING` for as long as
+that close is waiting: until the delivery thread sends it, or the exiting process flushes it (up to
+10 seconds). A process killed before then never sends it.
+
 Treat a `RUNNING` run with no live job behind it as abandoned, and read the job's state from
-VisionSet.
+VisionSet, whose job database stays authoritative. [Recovering a
+workspace](recovery.md#interrupted-work) lists what a crash leaves on the VisionSet side.
 
 ## Command line and MCP
 

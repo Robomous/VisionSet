@@ -71,6 +71,18 @@ Only the download needs the network: once the weights are in `models/`, loads re
 do not reach the hub ([fetching weights](inference.md#fetching-weights)). Models behind an access
 gate, such as SAM 3, also need an `HF_TOKEN` ([details](inference.md#fetching-weights)).
 
+## Recording runs on MLflow
+
+Tracking is optional and off by default. To use it, install the `mlflow` extra in the same
+environment as VisionSet, then turn it on; the base install never imports the client:
+
+```bash
+python -m pip install --pre 'visionset[mlflow]'
+```
+
+The extra requires `mlflow-skinny` 3.18.0 or newer. See [experiment tracking](tracking.md) for
+turning it on, the supported setups and what is sent.
+
 ## Optional extras, for checking exports
 
 Contributors can use the `yolo` and `coco` dependency groups to check exports with Ultralytics and
