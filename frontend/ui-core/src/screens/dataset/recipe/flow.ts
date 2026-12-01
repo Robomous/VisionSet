@@ -19,6 +19,7 @@ import {
   EMPTY_DRAFT,
   latestOperations,
   newAugment,
+  occludersLast,
   sameSpec,
   touch,
   AMOUNT,
@@ -148,7 +149,7 @@ export function useRecipeFlow(targets: readonly ExportTarget[], operations: read
       edit((current) => {
         const operation = latestOperations(operations).find((one) => one.op === op);
         const others = current.augments.filter((one) => one.op !== op);
-        const augments = on && operation !== undefined ? [...others, newAugment(operation)] : others;
+        const augments = on && operation !== undefined ? occludersLast([...others, newAugment(operation)], operations) : others;
         // The spec's own pairing rule, moved with the switch so nobody meets the
         // refusal: the first augmentation needs a variant to make, and with the
         // last one off there is nothing left to make.

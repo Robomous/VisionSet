@@ -32,6 +32,8 @@ import {
   draftFromSpec,
   draftToSpec,
   EMPTY_DRAFT,
+  newAugment,
+  occludersLast,
   touch,
   type AugmentOp,
   type DraftAugment,
@@ -401,6 +403,17 @@ describe("the resolver's verdicts, per operation", () => {
       variants_per_asset: 1,
       balance: null,
     });
+  });
+
+  it("puts an occluding operation after every other step, in the probe and in the draft, because the kernel refuses it before a cut", () => {
+    const catalog = [
+      operation("coarse_dropout", { family: "photometric", semantics: "occludes", loss: "lossy", parameters: [INERT_AMOUNT] }),
+      operation("translate", { family: "spatial", loss: "lossy", parameters: [INERT_AMOUNT] }),
+      operation("hflip"),
+    ];
+    expect(probeSpec(catalog).steps.map((one) => (one.kind === "augment" ? one.op : null))).toEqual(["translate", "hflip", "coarse_dropout"]);
+    const steps = [newAugment(catalog[0]!), newAugment(catalog[1]!), newAugment(catalog[2]!)];
+    expect(occludersLast(steps, catalog).map((one) => one.op)).toEqual(["translate", "hflip", "coarse_dropout"]);
   });
 });
 

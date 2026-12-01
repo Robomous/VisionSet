@@ -67,6 +67,12 @@ export function operationOf(operations: readonly AugmentOperation[], op: string,
   return operations.find((one) => one.op === op && one.version === version);
 }
 
+/** The steps in the order a recipe may hold them: what hides part of the picture is judged once, so it follows every step that can cut. */
+export function occludersLast<T extends { readonly op: string; readonly version: number }>(steps: readonly T[], operations: readonly AugmentOperation[]): T[] {
+  const hides = (step: T): boolean => operationOf(operations, step.op, step.version)?.semantics === "occludes";
+  return [...steps.filter((step) => !hides(step)), ...steps.filter(hides)];
+}
+
 /** A step switched on: the operation's version, its declared amount, and no params beyond their defaults. */
 export function newAugment(operation: AugmentOperation): DraftAugment {
   const amount = operation.parameters.find((one) => one.name === AMOUNT)?.default;
