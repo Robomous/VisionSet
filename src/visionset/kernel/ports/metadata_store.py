@@ -278,6 +278,36 @@ class UnitOfWork(Protocol):
         """
         ...
 
+    def job_head(self, job_id: UUID) -> AnnotationJob | None:
+        """The job without its progress map: ``progress`` is ``{}``, whatever is stored.
+
+        For a write that needs the job's state and identity and, through
+        :meth:`progress_of`, only the assets it touches. ``Repository.get``
+        hydrates every asset's progress, a cost that grows with the job, and a
+        write paying it per call is what made an annotation write slower in a
+        large job.
+
+        A head is not a job: never hand it to anything that reads ``progress``
+        as the whole map, and never write it back with ``Repository.update``.
+        """
+        ...
+
+    def batch_head(self, batch_id: UUID) -> Batch | None:
+        """The batch without its membership: ``asset_ids`` is ``[]``, whatever is stored.
+
+        :meth:`job_head`'s counterpart, for a caller that needs the batch's
+        state, project and pinned schema and never its members.
+        """
+        ...
+
+    def progress_of(self, job_id: UUID, asset_ids: Collection[UUID]) -> dict[UUID, AssetProgress]:
+        """The stored progress of each named asset the job carries.
+
+        An asset the job does not carry is absent from the answer, which is how a
+        caller tells "not in this job" from any progress value.
+        """
+        ...
+
     def set_asset_progress(
         self,
         job_id: UUID,

@@ -908,6 +908,24 @@ class BatchService:
         self._require_project(uow, batch.project_id)
         return batch
 
+    def require_batch_head(self, uow: UnitOfWork, batch_id: UUID) -> Batch:
+        """:meth:`require_batch` without the membership: ``asset_ids`` is ``[]``.
+
+        For a caller that reads the batch's state, project or pinned schema and
+        nothing else, so it does not pay for a membership that grows with the
+        batch. Never hand the result to anything that reads ``asset_ids``.
+
+        Raises:
+            BatchNotFound: no such batch in this workspace.
+        """
+        batch = uow.batch_head(batch_id)
+        if batch is None:
+            raise BatchNotFound(
+                f"no batch {batch_id} in workspace {self._workspace.workspace.name!r}"
+            )
+        self._require_project(uow, batch.project_id)
+        return batch
+
     def require_draft(self, uow: UnitOfWork, batch_id: UUID) -> Batch:
         """The batch, refusing it if its membership is already frozen.
 

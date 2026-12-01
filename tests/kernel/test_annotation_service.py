@@ -455,6 +455,39 @@ def test_add_costs_the_same_statements_however_many_boxes_it_carries(
     assert counts[0] == counts[1]
 
 
+def test_a_write_never_hydrates_a_whole_job_or_batch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fixture = Fixture(tmp_path, asset_width=100, asset_height=80)
+    job = fixture.working()
+    unit_of_work = fixture.workspace.unit_of_work
+
+    class _Forbidden:
+        def get(self, entity_id: UUID) -> Any:
+            raise AssertionError(f"a write hydrated {entity_id} with its whole child collection")
+
+    class _Guarded(CountingUnitOfWork):
+        @property
+        def annotation_jobs(self) -> Any:
+            return _Forbidden()
+
+        @property
+        def batches(self) -> Any:
+            return _Forbidden()
+
+    @contextmanager
+    def guarded() -> Iterator[Any]:
+        with unit_of_work() as uow:
+            yield _Guarded(uow)
+
+    monkeypatch.setattr(fixture.workspace, "unit_of_work", guarded)
+    (stored,) = fixture.annotations.add(job.id, [_box(fixture.assets[0])])
+    moved = stored.geometry.model_copy(update={"x": 5.0})
+    fixture.annotations.update(job.id, [stored.model_copy(update={"geometry": moved})])
+    fixture.annotations.delete(job.id, [stored.id])
+    fixture.close()
+
+
 def test_add_refuses_a_later_box_on_an_asset_an_earlier_box_already_read(
     tmp_path: Path,
 ) -> None:

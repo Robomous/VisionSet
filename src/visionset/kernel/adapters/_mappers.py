@@ -28,7 +28,7 @@ knowing before adding the next one.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Generic, Protocol, TypeVar, cast
@@ -670,6 +670,10 @@ def _batch_to_domain(session: Session, row: Any) -> Batch:
         .where(t.BatchAssetRow.batch_id == row.id)
         .order_by(t.BatchAssetRow.position)
     ).all()
+    return batch_head(row, members)
+
+
+def batch_head(row: Any, members: Sequence[UUID] = ()) -> Batch:
     return Batch(
         id=row.id,
         project_id=row.project_id,
@@ -728,12 +732,16 @@ def _job_to_domain(session: Session, row: Any) -> AnnotationJob:
         .where(t.AnnotationJobAssetRow.job_id == row.id)
         .order_by(t.AnnotationJobAssetRow.position)
     ).all()
+    return job_head(row, {asset_id: AssetProgress(progress) for asset_id, progress in rows})
+
+
+def job_head(row: Any, progress: Mapping[UUID, AssetProgress] | None = None) -> AnnotationJob:
     return AnnotationJob(
         id=row.id,
         task_group_id=row.task_group_id,
         state=row.state,
         assignee=row.assignee,
-        progress={asset_id: AssetProgress(progress) for asset_id, progress in rows},
+        progress=dict(progress or {}),
     )
 
 

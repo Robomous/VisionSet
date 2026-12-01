@@ -197,10 +197,10 @@ class AnnotationService:
             WorkspaceCorrupt: the open batch has no pinned schema version.
         """
         with self._workspace.unit_of_work() as uow:
-            job = self._jobs.require_job(uow, job_id)
-            batch = self._jobs.require_open_batch(uow, job)
+            job, batch = self._jobs.require_writable_job(uow, job_id)
             self._jobs.hold_open_job(uow, job)
             schema = self.pinned_schema(batch)
+            job = self._jobs.with_progress(uow, job, (a.asset_id for a in annotations))
 
             # `job_id` is stamped exactly like `schema_version`, and for the same
             # reason: the service knows which round this is and the caller does
@@ -452,9 +452,11 @@ class AnnotationService:
             WorkspaceCorrupt: the open batch has no pinned schema version.
         """
         with self._workspace.unit_of_work() as uow:
-            job = self._jobs.require_job(uow, job_id)
-            batch = self._jobs.require_open_batch(uow, job)
+            job, batch = self._jobs.require_writable_job(uow, job_id)
             self._jobs.hold_open_job(uow, job)
+            job = self._jobs.with_progress(
+                uow, job, _assets_of_stored(uow, (a.id for a in annotations))
+            )
             stored = self.update_in(uow, job, batch, annotations)
 
         self.announce(job.id, batch.id, AnnotationOperation.UPDATE, stored)
@@ -559,9 +561,9 @@ class AnnotationService:
             AssetNotWritable: an asset's progress says its labeling is over.
         """
         with self._workspace.unit_of_work() as uow:
-            job = self._jobs.require_job(uow, job_id)
-            batch = self._jobs.require_open_batch(uow, job)
+            job, batch = self._jobs.require_writable_job(uow, job_id)
             self._jobs.hold_open_job(uow, job)
+            job = self._jobs.with_progress(uow, job, _assets_of_stored(uow, annotation_ids))
             doomed = self.delete_in(uow, job, annotation_ids)
 
         self.announce(job.id, batch.id, AnnotationOperation.DELETE, doomed)
@@ -719,6 +721,12 @@ def _require_asset_in_job(job: AnnotationJob, asset_id: UUID) -> None:
             f"job {job.id} does not carry asset {asset_id}; a job's assets are fixed "
             f"when its batch is approved"
         )
+
+
+def _assets_of_stored(uow: UnitOfWork, annotation_ids: Iterable[UUID]) -> set[UUID]:
+    """The assets the stored annotations among these ids sit on; an unknown id adds none."""
+    stored = (uow.annotations.get(annotation_id) for annotation_id in annotation_ids)
+    return {annotation.asset_id for annotation in stored if annotation is not None}
 
 
 def require_writable(job: AnnotationJob, asset_id: UUID) -> None:

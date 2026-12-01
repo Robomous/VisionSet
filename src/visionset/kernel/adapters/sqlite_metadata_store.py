@@ -62,6 +62,7 @@ from visionset.kernel.adapters.migrations import (
 )
 from visionset.kernel.adapters.storage_faults import disk_full, not_writable, storage_faults
 from visionset.kernel.domain import (
+    AnnotationJob,
     AnnotationJobState,
     AnnotationSchema,
     AnnotationSummary,
@@ -69,6 +70,7 @@ from visionset.kernel.domain import (
     AssetProgress,
     BackgroundJob,
     BackgroundJobState,
+    Batch,
     BatchState,
     FrameOccurrence,
     Modality,
@@ -598,6 +600,27 @@ class SqlUnitOfWork:
         if result.rowcount != 1:
             return None
         return self.jobs.get(candidate)
+
+    def job_head(self, job_id: UUID) -> AnnotationJob | None:
+        row = self._session.get(t.AnnotationJobRow, job_id)
+        return None if row is None else m.job_head(row)
+
+    def batch_head(self, batch_id: UUID) -> Batch | None:
+        row = self._session.get(t.BatchRow, batch_id)
+        return None if row is None else m.batch_head(row)
+
+    def progress_of(self, job_id: UUID, asset_ids: Collection[UUID]) -> dict[UUID, AssetProgress]:
+        wanted = list(dict.fromkeys(asset_ids))
+        found: dict[UUID, AssetProgress] = {}
+        carried = t.AnnotationJobAssetRow
+        for start in range(0, len(wanted), _IN_CLAUSE_LIMIT):
+            rows = self._session.execute(
+                select(carried.asset_id, carried.progress)
+                .where(carried.job_id == job_id)
+                .where(carried.asset_id.in_(wanted[start : start + _IN_CLAUSE_LIMIT]))
+            ).all()
+            found.update({asset_id: AssetProgress(state) for asset_id, state in rows})
+        return found
 
     def set_asset_progress(
         self,
