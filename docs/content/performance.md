@@ -95,7 +95,7 @@ The machine is a shared desktop and was not otherwise idle; see [Variance](#vari
 | --- | ---: | --- | ---: | ---: | ---: | ---: | --- |
 | images-small | 500 | ingest | 7.58 | 15.2 | 86 | 66 | |
 | images-small | 500 | import | 4.84 | 9.7 | 102 | 65 | |
-| images-small | 500 | curate | 0.79 | 1.6 | 82 | 1 | annotate write p50 10.9 / p95 14.0 ms |
+| images-small | 500 | curate | 0.79 | 1.6 | 82 | 1 | annotate write p50 2.4 / p95 2.5 ms |
 | images-small | 500 | browse | 0.16 | 0.3 | 81 | 0 | asset page p50 30.8 / p95 35.5 ms |
 | images-small | 500 | publish | 0.28 | 0.6 | 87 | 0 | |
 | images-small | 500 | verify | 0.06 | 0.1 | 85 | 0 | |
@@ -104,7 +104,7 @@ The machine is a shared desktop and was not otherwise idle; see [Variance](#vari
 | images-small | 500 | export-recipe | 17.06 | 34.1 | 113 | 416 | |
 | images-medium | 2,000 | ingest | 26.66 | 13.3 | 100 | 259 | |
 | images-medium | 2,000 | import | 18.59 | 9.3 | 153 | 263 | |
-| images-medium | 2,000 | curate | 1.63 | 0.8 | 87 | 2 | annotate write p50 17.0 / p95 33.3 ms |
+| images-medium | 2,000 | curate | 1.63 | 0.8 | 87 | 2 | annotate write p50 2.4 / p95 2.7 ms |
 | images-medium | 2,000 | browse | 0.94 | 0.5 | 86 | 0 | asset page p50 43.1 / p95 56.9 ms |
 | images-medium | 2,000 | publish | 1.09 | 0.5 | 111 | 2 | |
 | images-medium | 2,000 | verify | 0.27 | 0.1 | 106 | 0 | |
@@ -113,7 +113,7 @@ The machine is a shared desktop and was not otherwise idle; see [Variance](#vari
 | images-medium | 2,000 | export-recipe | 64.52 | 32.3 | 194 | 1,662 | |
 | images-large | 5,000 | ingest | 65.49 | 13.1 | 123 | 645 | |
 | images-large | 5,000 | import | 45.68 | 9.1 | 244 | 656 | |
-| images-large | 5,000 | curate | 3.37 | 0.7 | 100 | 3 | annotate write p50 30.4 / p95 63.2 ms |
+| images-large | 5,000 | curate | 3.37 | 0.7 | 100 | 3 | annotate write p50 2.4 / p95 2.6 ms |
 | images-large | 5,000 | browse | 3.48 | 0.7 | 94 | 0 | asset page p50 60.5 / p95 88.3 ms |
 | images-large | 5,000 | publish | 2.69 | 0.5 | 156 | 5 | |
 | images-large | 5,000 | verify | 0.69 | 0.1 | 148 | 0 | |
@@ -191,7 +191,7 @@ Per-item cost from 500 to 5,000 images, in ms per image:
 | export | 2.5 | 2.5 | 2.6 | linear (mostly the zip) |
 | export-recipe | 34.1 | 32.3 | 30.6 | linear |
 | asset page (one page, p50 ms) | 30.8 | 43.1 | 60.5 | grows with the trunk; see [Findings](#findings) |
-| annotate write (one call, p50 ms) | 10.9 | 17.0 | 30.4 | grows with the job; see [Findings](#findings) |
+| annotate write (one call, p50 ms) | 2.4 | 2.4 | 2.4 | flat; see [note](#annotation-write-re-measured) |
 
 Peak RSS grows with the dataset and not with the work done: import used 102, 153 and 244 MiB
 (about 30 KB per imported asset on top of start-up), and the sequence import, with 12 labels per
@@ -306,16 +306,32 @@ None was fixed in this change.
 - **An unfiltered trunk page grows with the trunk.** Every page lists the whole membership and
   the whole change log before it windows, so p50 went from 31 ms at 500 assets to 61 ms at 5,000.
   This is still well inside interactive at the measured sizes.
-- **An annotation write grows with the job it is written into.** `AnnotationService.add`
-  refreshes its job's progress map, and an approved batch without a partition, which includes
-  every imported batch, is one job. A single-box write took p50 30 ms / p95 63 ms in a
-  5,000-asset job, against 11 / 14 ms in a 500-asset one. Partitioning a batch (`BySize`) keeps
-  jobs small.
 - **A repeated recipe assessment costs as much as the first.** 1.51 s against 1.72 s at 5,000
   assets with 2 variants. Tracked in [#1293](https://github.com/Robomous/VisionSet/issues/1293).
 - **A recipe export has no budget.** 5,000 sources with 2 variants wrote 12,000 images
   (10,500 in the train fold) and peaked at 4.1 GiB of extra disk with nothing estimating it beforehand.
   Bounding it is [#1248](https://github.com/Robomous/VisionSet/issues/1248).
+
+### Annotation write, re-measured
+
+The table's `annotate write` figures come from a later run than the rest of the baseline: the
+first run took 11 / 14 ms (p50 / p95) at 500 assets and 30 / 63 ms at 5,000, because
+`AnnotationService.add`, `update` and `delete` hydrated the whole job (every asset's progress)
+and the whole batch (every member id) to answer a question about one asset. They now read the
+job and batch rows, and the progress of only the assets they touch
+(`UnitOfWork.job_head`, `batch_head`, `progress_of`). Same machine, `--scenarios import,curate`
+at 500, 2,000 and 5,000 images (p50 / p95 ms):
+
+| Assets | Before | After |
+| ---: | ---: | ---: |
+| 500 | 4.7 / 7.9 | 2.4 / 2.5 |
+| 2,000 | 11.2 / 28.7 | 2.4 / 2.7 |
+| 5,000 | 23.2 / 47.7 | 2.4 / 2.6 |
+
+The "before" column was re-measured the same day, hence lower than the original run. A job's size
+no longer shows in a write, so an imported, unpartitioned batch is as interactive as a
+partitioned one. What remains per touched asset is a list of that asset's own annotations, which
+grows with the labels on the asset and not with the job.
 
 ## Thresholds
 
