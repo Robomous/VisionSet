@@ -23,6 +23,15 @@ nothing was being distributed. This is the first version that is.
   through the SDK and API. `releases.md` now lists everything `coco` drops, and the tool-strip tooltips are described as
   they are. Part of #1313.
 - **The architecture pages match the delivery surfaces.** The server, MCP, wire, providers and inference pages now state the upload size limits, the MCP destructive-tool environment variable, the `http` driver's host policy and the two parity gates, and link the surfaces page that lists the intended gaps. Part of #1318.
+- **The performance page's limits are held against the code, and the baseline was re-run.** A new test reads the
+  "Limits the code enforces" table in `performance.md` and fails when a value differs from the constant in the code
+  (point and byte caps, viewer budget, sample cache, importer text and document caps, video frame, pixel and
+  open-import limits, variants per asset, upload sizes, default job workers), and reads the table, plus the decode
+  bound and progress interval stated elsewhere on the page. Other new tests pin
+  the video import's frame and pixel ceilings at the exact value, `variants_per_asset` at 0 and 8, the default cache's
+  128 MiB bound and two concurrent decodes, and the progress reporter's write and cancel-read throttle. The baseline
+  and large-scan benchmarks were re-run on the recorded machine and stayed within 10% of the page, apart from three
+  faster rows now noted there. The pre-labeling cancellation row now says it is polled before every asset. Part of #1321.
 - **The inference docs say what CI proves and what it does not.** `inference.md` gains a "Tested and not tested" table
   by family, task and runtime, and now covers the empty-cache error, interrupted-download recovery, credential redaction
   in remote error text and pre-label cancel and restart; two sequence diagrams cover pre-label cancellation and
