@@ -13,6 +13,9 @@ nothing was being distributed. This is the first version that is.
 
 ### Added
 
+- **The inference docs say which models can pre-label.** Batch pre-labeling needs a text-detect model
+  (Grounding DINO or a remote `text_detect` endpoint); the SAM families answer points and are refused with
+  `UnsupportedPrompt`. `inference.md` no longer lists pre-label for "any local family" (#1317).
 - **The 2D annotation docs match what is tested.** `annotations.md` lists every refusal a write can meet and the current
   key table, and records how a negative sample is marked (`PUT /jobs/{job_id}/assets/{asset_id}/progress` with
   `annotated`, since the editor has no control for it) and the limits kept on purpose: no keyboard way to draw or move a
