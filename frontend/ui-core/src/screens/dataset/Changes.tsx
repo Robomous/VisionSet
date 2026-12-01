@@ -10,29 +10,10 @@ import { useState, type JSX } from "react";
 import { Button } from "@robomous/ui-core";
 import { Async } from "../../data/Async";
 import { formatCount, formatWhen } from "../../lib/format";
-import { useBatches, useDatasetChanges, type DatasetChange } from "../queries";
+import { useBatches, useDatasetChanges } from "../queries";
+import { describeChange } from "./changes";
 
 const SHOWN = 10;
-
-function shortId(id: string): string {
-  return id.slice(0, 8);
-}
-
-/** What one entry did and to what, in a line. `operation` is open, so an unknown one is shown as written. */
-export function describeChange(change: DatasetChange, batchName: (id: string) => string | undefined): { readonly verb: string; readonly subject: string } {
-  const [first, ...rest] = change.subject_ids;
-  if (change.operation === "promote" && first !== undefined) {
-    const assets = rest.length;
-    return {
-      verb: "Promoted",
-      subject: `${batchName(first) ?? `batch ${shortId(first)}`} · ${formatCount(assets)} ${assets === 1 ? "asset" : "assets"}`,
-    };
-  }
-  if (change.operation === "remove_asset" && first !== undefined) {
-    return { verb: "Removed", subject: `asset ${shortId(first)}` };
-  }
-  return { verb: change.operation, subject: change.subject_ids.map(shortId).join(", ") };
-}
 
 export function Changes({ projectId, datasetId }: { readonly projectId: string; readonly datasetId: string | undefined }): JSX.Element {
   const changes = useDatasetChanges(datasetId);

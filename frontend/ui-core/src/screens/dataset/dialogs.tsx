@@ -100,6 +100,162 @@ function describeUnreviewed(work: UnreviewedWork): string {
   return `${assets} in ${batches} ${work.assetTotal === 1 ? "has" : "have"} saved work that nobody has finished${listed}.`;
 }
 
+type Fractions = { readonly train: string; readonly val: string; readonly test: string };
+
+function SplitFields({
+  fractions,
+  seed,
+  sum,
+  balanced,
+  onFraction,
+  onSeed,
+}: {
+  readonly fractions: Fractions;
+  readonly seed: string;
+  readonly sum: number;
+  readonly balanced: boolean;
+  readonly onFraction: (fold: keyof Fractions, value: string) => void;
+  readonly onSeed: (value: string) => void;
+}): JSX.Element {
+  return (
+    <div className="grid grid-cols-4 gap-2">
+      {(["train", "val", "test"] as const).map((fold) => (
+        <div key={fold} className="flex flex-col gap-1">
+          <Label htmlFor={`fraction-${fold}`} className="text-xs">
+            {fold}
+          </Label>
+          <Input
+            id={`fraction-${fold}`}
+            data-testid={`fraction-${fold}`}
+            type="number"
+            step="0.05"
+            min="0"
+            max="1"
+            value={fractions[fold]}
+            onChange={(event) => onFraction(fold, event.target.value)}
+          />
+        </div>
+      ))}
+      <div className="flex flex-col gap-1">
+        <Label htmlFor="split-seed" className="text-xs">
+          seed
+        </Label>
+        <Input
+          id="split-seed"
+          data-testid="split-seed"
+          type="number"
+          value={seed}
+          onChange={(event) => onSeed(event.target.value)}
+        />
+      </div>
+      <p className="col-span-4 text-xs text-muted-foreground" data-testid="split-hint">
+        {balanced
+          ? "The split keys on each asset's content hash, so the same seed gives the same folds on every machine."
+          : `Fractions must sum to 1 — they sum to ${sum.toFixed(2)}.`}
+      </p>
+    </div>
+  );
+}
+
+function ConsentAlert({
+  failure,
+  unreviewed,
+  consented,
+  onConsented,
+}: {
+  readonly failure: ReturnType<typeof asApiError>;
+  readonly unreviewed: UnreviewedWork | null;
+  readonly consented: boolean;
+  readonly onConsented: (consented: boolean) => void;
+}): JSX.Element {
+  return (
+    <Alert variant="destructive" data-testid="publish-consent">
+      <AlertTitle>Some work in this dataset has not been reviewed</AlertTitle>
+      <AlertDescription>
+        <p>{refusalProse(failure)}</p>
+        {unreviewed !== null && (
+          <>
+            <p className="mt-2 text-sm" data-testid="publish-consent-summary">
+              {describeUnreviewed(unreviewed)}
+            </p>
+            <ul className="mt-2 list-disc pl-5 text-sm" data-testid="publish-consent-batches">
+              {unreviewed.batches.map((batch) => (
+                <li key={batch.batch_id}>
+                  {batch.batch_name}: {formatCount(batch.asset_count)} {batch.asset_count === 1 ? "asset" : "assets"}
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+        <label className="mt-2 flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            className="accent-primary"
+            data-testid="publish-consent-checkbox"
+            checked={consented}
+            onChange={(event) => onConsented(event.target.checked)}
+          />
+          Publish anyway, freezing that work as it stands.
+        </label>
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+function ClassBlockers({ blockers }: { readonly blockers: NonNullable<ReturnType<typeof classBlockers>> }): JSX.Element {
+  return (
+    <div className="flex flex-col gap-1 text-sm" data-testid="publish-blockers">
+      <ul className="list-disc pl-5">
+        {blockers.map((blocker) => (
+          <li key={blocker.label_class}>{describeClassCount(blocker)}</li>
+        ))}
+      </ul>
+      <p className="text-muted-foreground" data-testid="publish-remedy">
+        Correct those labels in a new batch, remove the assets from the dataset, or
+        publish a schema version that describes the classes again — then publish.
+      </p>
+    </div>
+  );
+}
+
+function publishRequest({
+  tag,
+  consenting,
+  split,
+  fractions,
+  seed,
+}: {
+  readonly tag: string;
+  readonly consenting: boolean;
+  readonly split: boolean;
+  readonly fractions: Fractions;
+  readonly seed: string;
+}): Parameters<ReturnType<typeof usePublishRelease>["mutate"]>[0] {
+  return {
+    tag: tag.trim(),
+    ...(consenting ? { allowUnreviewed: true } : {}),
+    ...(split
+      ? {
+          split: {
+            train: Number(fractions.train),
+            val: Number(fractions.val),
+            test: Number(fractions.test),
+            seed: Number(seed),
+          },
+        }
+      : {}),
+  };
+}
+
+function PublishSubmit({ disabled, pending, needsConsent }: { readonly disabled: boolean; readonly pending: boolean; readonly needsConsent: boolean }): JSX.Element {
+  return (
+    <Button type="submit" variant="default" data-testid="publish-submit" disabled={disabled}>
+      <Upload className="size-4" aria-hidden="true" />
+      {pending ? "Publishing…" : needsConsent ? "Publish anyway" : "Publish"}
+    </Button>
+  );
+}
+
 export function PublishDialog({
   datasetId,
   open,
@@ -138,20 +294,7 @@ export function PublishDialog({
     const consenting = needsConsent && consented;
     setConsented(false);
     publish.mutate(
-      {
-        tag: tag.trim(),
-        ...(consenting ? { allowUnreviewed: true } : {}),
-        ...(split
-          ? {
-              split: {
-                train: Number(fractions.train),
-                val: Number(fractions.val),
-                test: Number(fractions.test),
-                seed: Number(seed),
-              },
-            }
-          : {}),
-      },
+      publishRequest({ tag, consenting, split, fractions, seed }),
       {
         onSuccess: () => {
           setTag("");
@@ -197,44 +340,14 @@ export function PublishDialog({
           </label>
 
           {split && (
-            <div className="grid grid-cols-4 gap-2">
-              {(["train", "val", "test"] as const).map((fold) => (
-                <div key={fold} className="flex flex-col gap-1">
-                  <Label htmlFor={`fraction-${fold}`} className="text-xs">
-                    {fold}
-                  </Label>
-                  <Input
-                    id={`fraction-${fold}`}
-                    data-testid={`fraction-${fold}`}
-                    type="number"
-                    step="0.05"
-                    min="0"
-                    max="1"
-                    value={fractions[fold]}
-                    onChange={(event) =>
-                      setFractions((current) => ({ ...current, [fold]: event.target.value }))
-                    }
-                  />
-                </div>
-              ))}
-              <div className="flex flex-col gap-1">
-                <Label htmlFor="split-seed" className="text-xs">
-                  seed
-                </Label>
-                <Input
-                  id="split-seed"
-                  data-testid="split-seed"
-                  type="number"
-                  value={seed}
-                  onChange={(event) => setSeed(event.target.value)}
-                />
-              </div>
-              <p className="col-span-4 text-xs text-muted-foreground" data-testid="split-hint">
-                {balanced
-                  ? "The split keys on each asset's content hash, so the same seed gives the same folds on every machine."
-                  : `Fractions must sum to 1 — they sum to ${sum.toFixed(2)}.`}
-              </p>
-            </div>
+            <SplitFields
+              fractions={fractions}
+              seed={seed}
+              sum={sum}
+              balanced={balanced}
+              onFraction={(fold, value) => setFractions((current) => ({ ...current, [fold]: value }))}
+              onSeed={setSeed}
+            />
           )}
 
           {publish.isError && !needsConsent && (
@@ -243,64 +356,19 @@ export function PublishDialog({
             </FieldError>
           )}
           {needsConsent && (
-            <Alert variant="destructive" data-testid="publish-consent">
-              <AlertTitle>Some work in this dataset has not been reviewed</AlertTitle>
-              <AlertDescription>
-                <p>{refusalProse(failure)}</p>
-                {unreviewed !== null && (
-                  <>
-                    <p className="mt-2 text-sm" data-testid="publish-consent-summary">
-                      {describeUnreviewed(unreviewed)}
-                    </p>
-                    <ul className="mt-2 list-disc pl-5 text-sm" data-testid="publish-consent-batches">
-                      {unreviewed.batches.map((batch) => (
-                        <li key={batch.batch_id}>
-                          {batch.batch_name}: {formatCount(batch.asset_count)} {batch.asset_count === 1 ? "asset" : "assets"}
-                        </li>
-                      ))}
-                    </ul>
-                  </>
-                )}
-                <label className="mt-2 flex items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    className="accent-primary"
-                    data-testid="publish-consent-checkbox"
-                    checked={consented}
-                    onChange={(event) => setConsented(event.target.checked)}
-                  />
-                  Publish anyway, freezing that work as it stands.
-                </label>
-              </AlertDescription>
-            </Alert>
+            <ConsentAlert failure={failure} unreviewed={unreviewed} consented={consented} onConsented={setConsented} />
           )}
-          {blockers !== null && (
-            <div className="flex flex-col gap-1 text-sm" data-testid="publish-blockers">
-              <ul className="list-disc pl-5">
-                {blockers.map((blocker) => (
-                  <li key={blocker.label_class}>{describeClassCount(blocker)}</li>
-                ))}
-              </ul>
-              <p className="text-muted-foreground" data-testid="publish-remedy">
-                Correct those labels in a new batch, remove the assets from the dataset, or
-                publish a schema version that describes the classes again — then publish.
-              </p>
-            </div>
-          )}
+          {blockers !== null && <ClassBlockers blockers={blockers} />}
 
           <DialogFooter>
             <Button type="button" variant="outline" onClick={close}>
               Cancel
             </Button>
-            <Button
-              type="submit"
-              variant="default"
-              data-testid="publish-submit"
+            <PublishSubmit
               disabled={tag.trim() === "" || publish.isPending || (split && !balanced) || (needsConsent && !consented)}
-            >
-              <Upload className="size-4" aria-hidden="true" />
-              {publish.isPending ? "Publishing…" : needsConsent ? "Publish anyway" : "Publish"}
-            </Button>
+              pending={publish.isPending}
+              needsConsent={needsConsent}
+            />
           </DialogFooter>
         </form>
       </DialogContent>
