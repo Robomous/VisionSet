@@ -14,6 +14,7 @@ import zipfile
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
@@ -32,7 +33,8 @@ from tests.server._flow import asset_ids, dataset_of, open_job
 from tests.server._jobs import InlineDispatcher
 from tests.server.test_releases import exported
 
-from visionset.kernel.domain import ObbGeometry, obb_corners
+from visionset.kernel.domain import Annotation, BboxGeometry, ObbGeometry, obb_corners
+from visionset.kernel.services import AnnotationService, WorkspaceService
 
 _CLASS_OF_TYPE = {document["type"]: name for name, document in SHAPES.items()}
 
@@ -318,6 +320,110 @@ def test_pre_labeled_is_not_a_state_a_person_can_assign(
 
     assert refused.status_code == 409
     assert refused.json()["code"] == "INVALID_TRANSITION"
+
+
+def _pre_label(root: Path, job_id: str, asset_ids: list[str]) -> dict[str, str]:
+    workspace = WorkspaceService.open(root)
+    try:
+        written = AnnotationService(workspace).enter_unreviewed(
+            UUID(job_id),
+            [
+                Annotation(
+                    asset_id=UUID(asset_id),
+                    label_class="sign",
+                    schema_version=1,
+                    geometry=BboxGeometry(x=1.0, y=1.0, width=5.0, height=5.0),
+                    attributes={"tier": "a"},
+                    provenance="model",
+                    model_ref="detector@1",
+                    confidence=0.9,
+                )
+                for asset_id in asset_ids
+            ],
+        )
+    finally:
+        workspace.close()
+    return {str(item.asset_id): str(item.id) for item in written}
+
+
+def test_a_rejected_pre_label_is_gone_from_the_release_and_unreviewed_is_not_reviewed_empty(
+    client: TestClient, tmp_path: Path, working: tuple[str, str], assets: list[str]
+) -> None:
+    batch_id, job_id = working
+    kept, rejected, undecided = assets
+    guesses = _pre_label(tmp_path / "ws", job_id, assets)
+    assert _progress(client, job_id)["pre_labeled"] == 3
+    (guess,) = _stored(client, job_id, kept)
+    assert (
+        client.patch(
+            f"/jobs/{job_id}/annotations",
+            json=[
+                _update(
+                    guess,
+                    attributes={"tier": "b"},
+                    model_ref=guess["model_ref"],
+                    confidence=guess["confidence"],
+                )
+            ],
+        ).status_code
+        == 200
+    )
+
+    rejection = client.delete(f"/jobs/{job_id}/annotations", params={"id": guesses[rejected]})
+
+    assert rejection.status_code == 204
+    assert _stored(client, job_id, rejected) == []
+    counts = _progress(client, job_id)
+    assert (counts["annotated"], counts["unannotated"], counts["pre_labeled"]) == (1, 1, 1)
+    assert client.post(f"/jobs/{job_id}/complete").json()["code"] == "JOB_NOT_COMPLETE"
+
+    assert _mark(client, job_id, rejected, "annotated").status_code == 200
+    assert _mark(client, job_id, undecided, "skipped").status_code == 200
+    _finish(client, batch_id, job_id)
+    client.post(f"/batches/{batch_id}/promote")
+
+    project_id = client.get(f"/batches/{batch_id}").json()["project_id"]
+    release = _publish(client, dataset_of(client, project_id), "v1")
+    assert (release["asset_count"], release["annotation_count"]) == (2, 1)
+    files = _archive(
+        exported(client, release["id"], format="ultralytics", allow_lossy=True).content
+    )
+    labels = sorted(
+        content.decode() for name, content in files.items() if name.startswith("labels/")
+    )
+    assert len(labels) == 2
+    assert labels[0] == ""
+    assert labels[1].startswith("1 ")
+
+
+def test_two_open_batches_over_one_asset_keep_their_own_progress(
+    client: TestClient, working: tuple[str, str], assets: list[str]
+) -> None:
+    batch_id, job_id = working
+    project_id = client.get(f"/batches/{batch_id}").json()["project_id"]
+    labeled, skipped, _ = assets
+    beside = client.post(
+        f"/projects/{project_id}/batches", json={"name": "beside", "asset_ids": [labeled, skipped]}
+    ).json()["id"]
+    assert client.post(f"/batches/{beside}/approve").status_code == 200
+    assert client.post(f"/batches/{beside}/start").status_code == 200
+    beside_job = client.get(f"/batches/{beside}/jobs").json()["items"][0]["id"]
+    assert client.post(f"/jobs/{beside_job}/start").status_code == 200
+
+    _post(client, job_id, [payload(labeled, "sign")])
+    _mark(client, job_id, skipped, "skipped")
+
+    mine = _progress(client, job_id)
+    assert (mine["annotated"], mine["skipped"]) == (1, 1)
+    theirs = _progress(client, beside_job)
+    assert (theirs["unannotated"], theirs["annotated"], theirs["skipped"]) == (2, 0, 0)
+
+    _mark(client, job_id, assets[2], "skipped")
+    _finish(client, batch_id, job_id)
+
+    assert client.get(f"/batches/{beside}").json()["state"] == "in_annotation"
+    assert _progress(client, beside_job)["unannotated"] == 2
+    assert client.post(f"/jobs/{beside_job}/complete").json()["code"] == "JOB_NOT_COMPLETE"
 
 
 # --- review states ---

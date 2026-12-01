@@ -473,6 +473,88 @@ def test_correcting_a_pre_labeled_asset_is_what_makes_it_promotable(tmp_path: Pa
     fixture.close()
 
 
+def test_a_rejected_pre_label_is_gone_from_the_release_and_unreviewed_is_not_reviewed_empty(
+    tmp_path: Path,
+) -> None:
+    fixture = Fixture(tmp_path, images=4)
+    job = fixture.working()
+    kept, rejected, abandoned, undecided = fixture.assets
+    guesses = {
+        asset_id: fixture.annotations.enter_unreviewed(job.id, [_model_label(asset_id)])[0]
+        for asset_id in fixture.assets
+    }
+    fixture.annotations.update(
+        job.id, [guesses[kept].model_copy(update={"attributes": {"tier": "b"}})]
+    )
+
+    for asset_id in (rejected, abandoned):
+        fixture.annotations.delete(job.id, [guesses[asset_id].id])
+        assert fixture.progress_of(job, asset_id) is UNANNOTATED
+        assert fixture.annotations.for_asset(job.id, asset_id) == []
+    assert fixture.progress_of(job, undecided) is PRE_LABELED
+
+    with pytest.raises(JobNotComplete):
+        fixture.jobs.complete(job.id)
+
+    fixture.jobs.mark(job.id, rejected, ANNOTATED)
+    fixture.jobs.mark(job.id, abandoned, SKIPPED)
+    fixture.jobs.mark(job.id, undecided, SKIPPED)
+    fixture.close_out(job)
+
+    assert fixture.datasets.member_asset_ids(fixture.dataset_id) == {kept, rejected}
+    release = fixture.releases.publish(fixture.dataset_id, "v1")
+    manifest = fixture.releases.manifest(release.id)
+    by_asset = {asset.asset_id: asset.annotations for asset in manifest.assets}
+    assert [annotation.id for annotation in by_asset[kept]] == [guesses[kept].id]
+    assert not by_asset[rejected]
+    assert release.annotation_count == 1
+    fixture.close()
+
+
+def test_a_rejected_pre_label_can_be_replaced_by_a_hand_drawn_label(tmp_path: Path) -> None:
+    fixture = Fixture(tmp_path, images=1)
+    job = fixture.working()
+    (asset_id,) = fixture.assets
+    (guess,) = fixture.annotations.enter_unreviewed(job.id, [_model_label(asset_id)])
+    fixture.annotations.delete(job.id, [guess.id])
+
+    (drawn,) = fixture.annotations.add(job.id, [_valid(asset_id, "lane")])
+
+    assert fixture.progress_of(job, asset_id) is ANNOTATED
+    assert [item.id for item in fixture.annotations.for_asset(job.id, asset_id)] == [drawn.id]
+    fixture.close_out(job)
+    manifest = fixture.releases.manifest(fixture.releases.publish(fixture.dataset_id, "v1").id)
+    ((published,),) = (asset.annotations for asset in manifest.assets)
+    assert published.id == drawn.id
+    assert published.provenance == "human"
+    fixture.close()
+
+
+def test_two_open_batches_over_one_asset_keep_their_own_progress(tmp_path: Path) -> None:
+    fixture = Fixture(tmp_path, images=2)
+    labeled, skipped = fixture.assets
+    beside = fixture.batches.create(fixture.project.id, "beside", [labeled, skipped])
+    job_a = fixture.working()
+    job_b = fixture.working(beside.id)
+
+    fixture.annotations.add(job_a.id, [_valid(labeled, "sign")])
+    fixture.jobs.mark(job_a.id, skipped, SKIPPED)
+
+    assert fixture.progress_of(job_a, labeled) is ANNOTATED
+    assert fixture.progress_of(job_a, skipped) is SKIPPED
+    assert fixture.progress_of(job_b, labeled) is UNANNOTATED
+    assert fixture.progress_of(job_b, skipped) is UNANNOTATED
+
+    fixture.close_out(job_a)
+
+    assert fixture.batches.get(beside.id).state.value == "in_annotation"
+    assert fixture.progress_of(job_b, labeled) is UNANNOTATED
+    assert fixture.progress_of(job_b, skipped) is UNANNOTATED
+    with pytest.raises(JobNotComplete):
+        fixture.jobs.complete(job_b.id)
+    fixture.close()
+
+
 # --- review: return to the annotator, accept, and what each state forbids ---
 
 
