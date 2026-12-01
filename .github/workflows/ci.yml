@@ -69,7 +69,7 @@ jobs:
   # cancel.
   #
   # *A failure here opens the gate rather than closing it.* Every job and step condition
-  # below begins `needs.changes.result == 'failure' ||`, so if this job breaks —
+  # below begins `needs.changes.result != 'success' ||`, so if this job breaks —
   # a bad pattern, an API hiccup, a rename nobody caught — the jobs run in full,
   # exactly as they did before any of this existed. The expensive direction is
   # the safe one.
@@ -136,7 +136,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result == 'failure' || needs.changes.outputs.python == 'true' || needs.changes.outputs['docs-tests'] == 'true') }}
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs['docs-tests'] == 'true') }}
     steps:
       # `persist-credentials: false` on every checkout in this file, and the reason
       # is the step that comes after it rather than this one. By default the action
@@ -168,7 +168,7 @@ jobs:
         run: uv sync --locked
 
       - name: Ruff (lint + format)
-        if: needs.changes.result == 'failure' || needs.changes.outputs.python == 'true'
+        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
         run: |
           uv run ruff check .
           uv run ruff format --check .
@@ -176,44 +176,45 @@ jobs:
       # One invocation: the kernel's strict flags are per-module config in
       # pyproject.toml, so `mypy src/visionset` already checks the kernel strictly.
       - name: Mypy (strict kernel, full src)
-        if: needs.changes.result == 'failure' || needs.changes.outputs.python == 'true'
+        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
         run: uv run mypy src/visionset
 
       - name: Import contracts (import-linter)
-        if: needs.changes.result == 'failure' || needs.changes.outputs.python == 'true'
+        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
         run: uv run lint-imports
 
       - name: MCP tool reference drift gate
-        if: needs.changes.result == 'failure' || needs.changes.outputs.python == 'true'
+        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
         run: uv run python scripts/export_mcp_tools.py --check
 
       - name: Error code reference drift gate
-        if: needs.changes.result == 'failure' || needs.changes.outputs.python == 'true'
+        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
         run: uv run python scripts/export_error_codes.py --check
 
       - name: Export target catalog drift gate
-        if: needs.changes.result == 'failure' || needs.changes.outputs.python == 'true'
+        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
         run: uv run python scripts/export_target_catalog.py --check
 
       - name: Augmentation matrix drift gate
-        if: needs.changes.result == 'failure' || needs.changes.outputs.python == 'true'
+        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
         run: uv run python scripts/export_augmentation_matrix.py --check
 
       # `-n auto` resolves to the runner's core count.
       - name: Pytest
-        if: needs.changes.result == 'failure' || needs.changes.outputs.python == 'true'
+        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
         run: uv run pytest -n auto
 
       # A change that only touches README.md or docs/content: the generated pages' drift
       # gates and the tests that execute or cross-check the documentation.
       - name: Documentation tests
-        if: needs.changes.result == 'failure' || (needs.changes.outputs.python != 'true' && needs.changes.outputs['docs-tests'] == 'true')
+        if: needs.changes.result != 'success' || (needs.changes.outputs.python != 'true' && needs.changes.outputs['docs-tests'] == 'true')
         run: |
           uv run python scripts/export_mcp_tools.py --check
           uv run python scripts/export_error_codes.py --check
           uv run python scripts/export_target_catalog.py --check
           uv run python scripts/export_augmentation_matrix.py --check
-          uv run pytest tests/docs tests/formats/test_support_matrix_doc.py tests/kernel/test_documented_resource_limits.py tests/inference/test_browser_registry_parity.py
+          uv run python scripts/export_format_matrix.py --check
+          uv run pytest tests/docs tests/kernel/test_augmentation_matrix_doc.py tests/mcp/test_annotation_tools.py tests/server/test_session.py tests/surfaces/test_public_surface_snapshots.py tests/test_versioning.py tests/server/test_errors.py tests/surfaces/test_cross_surface_parity.py tests/formats/test_format_matrix_doc.py tests/formats/test_support_matrix_doc.py tests/kernel/test_documented_resource_limits.py tests/inference/test_browser_registry_parity.py
 
   # The agent-plugin bundle under `agent-plugins/`. Its own job rather than steps in
   # `python`, because the bundle's contract is that it needs nothing the distribution
@@ -224,7 +225,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result == 'failure' || needs.changes.outputs['agent-plugins'] == 'true') }}
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs['agent-plugins'] == 'true') }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -272,28 +273,28 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        if: needs.changes.result == 'failure' || needs.changes.outputs.python == 'true'
+        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
         uses: astral-sh/setup-uv@v7
         with:
           version: "0.12.3"
           enable-cache: true
 
       - name: Sync environment
-        if: needs.changes.result == 'failure' || needs.changes.outputs.python == 'true'
+        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
         run: uv sync --locked
 
       # `uv run` puts the virtualenv's bin/ on PATH, so `visionset` is the
       # installation under test — which the HTTP leg starts a server with and the
       # MCP leg spawns a server with.
       - name: Drive the cycle over ${{ matrix.surface }}
-        if: needs.changes.result == 'failure' || needs.changes.outputs.python == 'true'
+        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
         run: ${{ matrix.run }}
 
   frontend:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result == 'failure' || needs.changes.outputs.frontend == 'true') }}
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true') }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -360,7 +361,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result == 'failure' || needs.changes.outputs.frontend == 'true') }}
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true') }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -454,7 +455,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result == 'failure' || needs.changes.outputs.frontend == 'true') }}
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true') }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -513,7 +514,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result == 'failure' || needs.changes.outputs.frontend == 'true') }}
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true') }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -571,7 +572,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result == 'failure' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true') }}
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true') }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -648,7 +649,7 @@ jobs:
     env:
       VISIONSET_REQUIRE_WHEEL: "1"
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result == 'failure' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true') }}
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true') }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -732,25 +733,25 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        if: needs.wheel.result == 'success' && (needs.changes.result == 'failure' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true')
+        if: needs.wheel.result == 'success' && (needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true')
         uses: astral-sh/setup-uv@v7
         with:
           version: "0.12.3"
           enable-cache: true
 
       - name: Download the distribution the `wheel` job already built
-        if: needs.wheel.result == 'success' && (needs.changes.result == 'failure' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true')
+        if: needs.wheel.result == 'success' && (needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true')
         uses: actions/download-artifact@v8
         with:
           name: visionset-dist
           path: dist
 
       - name: Sync a dev environment for this Python version
-        if: needs.wheel.result == 'success' && (needs.changes.result == 'failure' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true')
+        if: needs.wheel.result == 'success' && (needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true')
         run: uv sync --locked
 
       - name: Install the wheel into a clean venv and serve the app
-        if: needs.wheel.result == 'success' && (needs.changes.result == 'failure' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true')
+        if: needs.wheel.result == 'success' && (needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true')
         run: uv run pytest tests/packaging -q
 
   # #67: the vision document's success metric, automated — install → project →
@@ -778,7 +779,7 @@ jobs:
       YOLO_OFFLINE: "true"
       MPLBACKEND: Agg
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result == 'failure' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true') }}
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true') }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -887,7 +888,7 @@ jobs:
       # gigabytes or hanging on somebody else's uptime.
       HF_HUB_OFFLINE: "1"
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result == 'failure' || needs.changes.outputs.inference == 'true') }}
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.inference == 'true') }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -957,18 +958,18 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        if: needs.changes.result == 'failure' || needs.changes.outputs.python == 'true' || needs.changes.outputs.docker == 'true'
+        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.docker == 'true'
         uses: astral-sh/setup-uv@v7
         with:
           version: "0.12.3"
           enable-cache: true
 
       - name: Sync environment with the mlflow extra
-        if: needs.changes.result == 'failure' || needs.changes.outputs.python == 'true' || needs.changes.outputs.docker == 'true'
+        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.docker == 'true'
         run: uv sync --locked --extra mlflow --python ${{ matrix.python-version }}
 
       - name: The tracking adapter, with the client present
-        if: needs.changes.result == 'failure' || needs.changes.outputs.python == 'true' || needs.changes.outputs.docker == 'true'
+        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.docker == 'true'
         run: |
           uv run pytest \
             tests/tracking \
@@ -981,7 +982,7 @@ jobs:
       - name: The adapter against a real tracking server
         if: >-
           matrix.python-version == '3.14' &&
-          (needs.changes.result == 'failure' || needs.changes.outputs.python == 'true' || needs.changes.outputs.docker == 'true')
+          (needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.docker == 'true')
         env:
           VISIONSET_REQUIRE_MLFLOW_SERVER: "1"
         run: uv run pytest tests/tracking/test_tracking_real_server.py -rs
@@ -1017,7 +1018,7 @@ jobs:
       YOLO_OFFLINE: "true"
       MPLBACKEND: Agg
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result == 'failure' || needs.changes.outputs.formats == 'true') }}
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.formats == 'true') }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -1144,7 +1145,7 @@ jobs:
       # at all. That is the strict end on purpose — a threshold here would be a
       # gate that lets some known vulnerabilities through by configuration.
       - name: Review the dependency changes
-        if: needs.changes.result == 'failure' || needs.changes.outputs.dependencies == 'true'
+        if: needs.changes.result != 'success' || needs.changes.outputs.dependencies == 'true'
         uses: actions/dependency-review-action@v5.0.1
 
   openapi:
@@ -1152,7 +1153,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result == 'failure' || needs.changes.outputs.python == 'true') }}
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.python == 'true') }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -1200,7 +1201,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result == 'failure' || needs.changes.outputs.docs == 'true') }}
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.docs == 'true') }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -1247,7 +1248,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result == 'failure' || needs.changes.outputs.docker == 'true') }}
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.docker == 'true') }}
     steps:
       - uses: actions/checkout@v7
         with:
