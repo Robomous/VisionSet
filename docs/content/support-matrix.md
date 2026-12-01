@@ -165,7 +165,7 @@ every row.
 | Python 3.15 | Conditional | Built and installed in CI's wheel matrix, but absent from the classifiers; the `mlflow` extra does not install on it yet. The README badges list it |
 | Linux | Stable | Every CI job runs `ubuntu-latest` |
 | macOS and Windows | Unverified | No CI job runs on either: the wheel matrix lists `ubuntu-latest` only. Cross-platform plugin conformance CI is not provided, because no non-Linux runners exist |
-| Hashed install lock | Not provided | The plugin launcher pins `visionset` only and leaves its dependency closure unhashed, by decision; see [the agent plugin launcher](security.md#agent-plugin-launcher) |
+| Hashed install lock | Unsupported | The plugin launcher pins `visionset` only and leaves its dependency closure unhashed, by decision, and no hashed lock of the closure ships for 1.0.0; see [the agent plugin launcher](security.md#agent-plugin-launcher) |
 | Node 24 | Stable | `.nvmrc` and the CI frontend jobs |
 | Chromium | Stable | The only browser CI drives: the app, cycle, media and browser-inference suites run in Chromium |
 | Firefox and Safari | Unverified | No CI suite drives either. Video import needs WebCodecs, `OffscreenCanvas` and module workers, and refuses a browser without them ([ingest](ingest.md#in-the-browser)) |
