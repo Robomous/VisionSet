@@ -1644,3 +1644,351 @@ test("a refused save and a closed batch: the user is told, nothing stored change
     expect(await stored(request, job, first)).toHaveLength(1);
   });
 });
+
+const TAG_CLASSES: readonly ClassBody[] = [
+  { name: "daytime", geometries: ["classification_tag"], color: "#a855f7" },
+  { name: "indoor", geometries: ["classification_tag"], color: "#14b8a6" },
+];
+
+async function tagNames(request: APIRequestContext, job: string, asset: string): Promise<string[]> {
+  const rows = await stored<Labelled & { readonly provenance: string }>(request, job, asset);
+  for (const row of rows) {
+    expect(row.geometry.type).toBe("classification_tag");
+    expect(row.provenance).toBe("human");
+  }
+  return rows.map((row) => row.label_class).sort();
+}
+
+test("a tag-only schema: tags are assigned in the browser, reload, release and export, and a correction leaves the earlier release as it was", async ({
+  page,
+  request,
+}) => {
+  test.slow();
+  const { project, job } = await seed(request, TAG_CLASSES, 2);
+  await page.goto(`./jobs/${job}`);
+  await expect(page.getByTestId("annotation-page")).toBeVisible();
+  await expect(page.getByTestId("tag-count")).toHaveText("0 assigned");
+  let both = "";
+  let one = "";
+  let v1: Release | null = null;
+  let manifestBefore = "";
+
+  await test.step("two tags on the first frame and one on the second are stored as whole-image labels", async () => {
+    both = await assetOf(page);
+    await page.getByTestId("tag-chip-daytime").click();
+    await page.getByTestId("tag-chip-indoor").click();
+    await expect(page.getByTestId("tag-count")).toHaveText("2 assigned");
+    await expect(page.getByTestId("object-total")).toHaveText("0 objects");
+    await saved(page);
+    expect(await tagNames(request, job, both)).toEqual(["daytime", "indoor"]);
+
+    await page.getByTestId("save-and-next").click();
+    await expect(page.getByTestId("asset-position")).toContainText("2/2");
+    one = await assetOf(page);
+    await expect(page.getByTestId("tag-count")).toHaveText("0 assigned");
+    await page.getByTestId("tag-chip-daytime").click();
+    await saved(page);
+    expect(await tagNames(request, job, one)).toEqual(["daytime"]);
+    expect(await progress(request, job)).toMatchObject({ annotated: 2, unannotated: 0 });
+  });
+
+  await test.step("a reload brings the same tags back, each frame with its own", async () => {
+    await reloaded(page);
+    await expect(page.getByTestId("tag-count")).toHaveText("1 assigned");
+    await expect(page.getByTestId("tag-chip-daytime")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("tag-chip-indoor")).toHaveAttribute("aria-pressed", "false");
+    await page.getByTestId("prev-asset").click();
+    await expect(page.getByTestId("tag-count")).toHaveText("2 assigned");
+    await expect(page.getByTestId("tag-chip-indoor")).toHaveAttribute("aria-pressed", "true");
+  });
+
+  await test.step("released, COCO drops every tag and says so, and CVAT writes all three", async () => {
+    await completeInUi(page, BATCH);
+    await publishInUi(page, TAG);
+    v1 = await releaseOf(request, project, TAG);
+    expect(v1.asset_count).toBe(2);
+    expect(v1.annotation_count).toBe(3);
+    manifestBefore = await (await request.get(`/releases/${v1.id}/manifest`, { headers: headers() })).text();
+
+    const coco = await exportInUi(page, TAG, /^coco(?![\w-])/i, "would be dropped");
+    const report = await expectReportAsDeclared(request, coco, "coco");
+    expect(report.excluded_annotations).toBe(3);
+    expect(report.classes.map((row) => row.geometry)).toEqual(["classification_tag", "classification_tag"]);
+    const written = JSON.parse(zipEntry(coco, "annotations/instances_train.json").toString("utf8")) as {
+      annotations: unknown[];
+    };
+    expect(written.annotations).toHaveLength(0);
+
+    const cvat = await exportInUi(page, TAG, /^cvat-images/i);
+    await expectReportAsDeclared(request, cvat, "cvat-images");
+    const shapes = cvatShapes(cvat);
+    expect(shapes.map((shape) => `${shape.kind}:${shape.attrs["label"]}`).sort()).toEqual([
+      "tag:daytime",
+      "tag:daytime",
+      "tag:indoor",
+    ]);
+    const bothName = `${await contentHash(request, project, both)}.png`;
+    the(shapes, "tag", "indoor", bothName);
+    expect(shapes.filter((shape) => shape.image === bothName)).toHaveLength(2);
+  });
+
+  await test.step("a correction removes one tag and publishes v2, and v1 is byte for byte what it was", async () => {
+    const parent = (await json<{ items: { id: string; name: string }[] }>(
+      await request.get(`/projects/${project}/batches`, { headers: headers() }),
+      "GET batches",
+    )).items.find((one) => one.name === BATCH);
+    const correction = await json<{ id: string }>(
+      await request.post(`/batches/${parent?.id}/corrections`, {
+        headers: headers(),
+        data: { name: CORRECTION, asset_ids: [both] },
+      }),
+      "POST corrections",
+    );
+    await json(await request.post(`/batches/${correction.id}/approve`, { headers: headers(), data: {} }), "approve");
+    await json(await request.post(`/batches/${correction.id}/start`, { headers: headers() }), "start");
+    const jobs = await json<{ items: { id: string }[] }>(
+      await request.get(`/batches/${correction.id}/jobs`, { headers: headers() }),
+      "GET jobs",
+    );
+
+    await page.goto(`./jobs/${jobs.items[0].id}?asset=${both}`);
+    await expect(page.getByTestId("annotation-page")).toBeVisible();
+    await expect(page.getByTestId("tag-count")).toHaveText("2 assigned");
+    await page.getByTestId("tag-chip-indoor").click();
+    await expect(page.getByTestId("tag-chip-indoor")).toHaveAttribute("aria-pressed", "false");
+    await saved(page);
+    expect(await tagNames(request, jobs.items[0].id, both)).toEqual(["daytime"]);
+
+    await completeInUi(page, CORRECTION, true);
+    await publishInUi(page, "v2");
+
+    const before = v1 as unknown as Release;
+    expect((await releaseOf(request, project, TAG)).manifest_hash).toBe(before.manifest_hash);
+    expect(await (await request.get(`/releases/${before.id}/manifest`, { headers: headers() })).text()).toBe(
+      manifestBefore,
+    );
+    const v2 = await releaseOf(request, project, "v2");
+    expect(v2.manifest_hash).not.toBe(before.manifest_hash);
+    expect(v2.annotation_count).toBe(2);
+  });
+});
+
+async function attemptPublish(page: Page, tag: string): Promise<void> {
+  await putAwayPanel(page);
+  await openProject(page, PROJECT, "dataset");
+  await page.getByTestId("publish-release").click();
+  await page.getByTestId("release-tag").fill(tag);
+  await page.getByTestId("publish-submit").click();
+}
+
+async function releaseTags(request: APIRequestContext, project: string): Promise<string[]> {
+  const dataset = await json<{ id: string }>(
+    await request.get(`/projects/${project}/dataset`, { headers: headers() }),
+    "GET dataset",
+  );
+  const releases = await json<{ items: { tag: string }[] }>(
+    await request.get(`/datasets/${dataset.id}/releases`, { headers: headers() }),
+    "GET releases",
+  );
+  return releases.items.map((one) => one.tag).sort();
+}
+
+test("refused moves in the browser: completing with a frame unjudged, a repeated release tag and a release over an open correction", async ({
+  page,
+  request,
+}) => {
+  test.slow();
+  const { project, job, batch } = await seed(request, BOXES, 2);
+  await page.goto(`./jobs/${job}`);
+  await expect(page.getByTestId("annotation-page")).toBeVisible();
+  const labelled = await assetOf(page);
+  const untouched = (await json<{ items: { id: string }[] }>(
+    await request.get(`/batches/${batch}/assets`, { headers: headers() }),
+    "GET batch assets",
+  )).items.map((one) => one.id).find((id) => id !== labelled) as string;
+  const frame = await frameOf(page, ASSET);
+  await drawBoxAt(page, frame, "crate");
+  await expect(page.getByTestId("object-total")).toHaveText("1 object");
+  await saved(page);
+
+  await test.step("a batch with a frame nobody judged offers no Complete, says why, and the API refuses the same move", async () => {
+    await openBatch(page, PROJECT, BATCH);
+    const complete = page.getByTestId(`complete-${BATCH}`);
+    await expect(complete).toBeDisabled();
+    await complete.hover();
+    await expect(page.getByRole("tooltip").filter({ hasText: "still to annotate or skip" })).toBeVisible();
+    await expect(page.getByTestId("complete-confirm")).toHaveCount(0);
+
+    const same = await refusal(await request.post(`/batches/${batch}/complete`, { headers: headers() }));
+    expect(same.status).toBe(409);
+    expect(["JOB_NOT_COMPLETE", "BATCH_NOT_COMPLETE"]).toContain(same.code);
+    expect((await json<{ state: string }>(await request.get(`/batches/${batch}`, { headers: headers() }), "GET batch")).state).toBe(
+      "in_annotation",
+    );
+    expect(await progress(request, job)).toMatchObject({ annotated: 1, unannotated: 1 });
+    expect(await stored(request, job, untouched)).toHaveLength(0);
+  });
+
+  await test.step("once judged, the batch completes and v1 is published", async () => {
+    expect(
+      (await request.put(`/jobs/${job}/assets/${untouched}/progress`, { headers: headers(), data: { progress: "annotated" } })).ok(),
+    ).toBe(true);
+    await page.goto(`./jobs/${job}`);
+    await expect(page.getByTestId("annotation-page")).toBeVisible();
+    await completeInUi(page, BATCH);
+    await publishInUi(page, TAG);
+  });
+
+  let manifestBefore = "";
+  await test.step("a second release under the same tag is refused in the dialog and v1 is unchanged", async () => {
+    const before = await releaseOf(request, project, TAG);
+    manifestBefore = await (await request.get(`/releases/${before.id}/manifest`, { headers: headers() })).text();
+
+    await attemptPublish(page, TAG);
+    const shown = page.getByTestId("publish-error");
+    await expect(shown).toContainText("tags are never reused");
+    await expect(shown).not.toContainText("RELEASE_TAG_TAKEN");
+    await expect(page.getByTestId("publish-dialog")).toBeVisible();
+
+    expect(await releaseTags(request, project)).toEqual([TAG]);
+    const dataset = await json<{ id: string }>(
+      await request.get(`/projects/${project}/dataset`, { headers: headers() }),
+      "GET dataset",
+    );
+    const same = await refusal(
+      await request.post(`/datasets/${dataset.id}/releases`, { headers: headers(), data: { tag: TAG } }),
+    );
+    expect(same).toMatchObject({ status: 409, code: "RELEASE_TAG_TAKEN" });
+    expect((await releaseOf(request, project, TAG)).manifest_hash).toBe(before.manifest_hash);
+    await page.getByTestId("publish-dialog").getByRole("button", { name: "Cancel" }).click();
+    await expect(page.getByTestId("publish-dialog")).toHaveCount(0);
+  });
+
+  await test.step("a correction with a saved edit still open blocks the next release, and the API says the same", async () => {
+    const correction = await json<{ id: string }>(
+      await request.post(`/batches/${batch}/corrections`, {
+        headers: headers(),
+        data: { name: CORRECTION, asset_ids: [labelled] },
+      }),
+      "POST corrections",
+    );
+    await json(await request.post(`/batches/${correction.id}/approve`, { headers: headers(), data: {} }), "approve");
+    await json(await request.post(`/batches/${correction.id}/start`, { headers: headers() }), "start");
+    const jobs = await json<{ items: { id: string }[] }>(
+      await request.get(`/batches/${correction.id}/jobs`, { headers: headers() }),
+      "GET jobs",
+    );
+    await page.goto(`./jobs/${jobs.items[0].id}?asset=${labelled}`);
+    await expect(page.getByTestId("annotation-page")).toBeVisible();
+    await drawBoxAt(page, await frameOf(page, ASSET), "pallet", { x: 180, y: 40, width: 100, height: 80 });
+    await expect(page.getByTestId("object-total")).toHaveText("2 objects");
+    await saved(page);
+
+    await attemptPublish(page, "v2");
+    const shown = page.getByTestId("publish-error");
+    await expect(shown).toContainText("nobody has reviewed");
+    await expect(shown).not.toContainText("RELEASE_HAS_UNREVIEWED_WORK");
+    expect(await releaseTags(request, project)).toEqual([TAG]);
+    const dataset = await json<{ id: string }>(
+      await request.get(`/projects/${project}/dataset`, { headers: headers() }),
+      "GET dataset",
+    );
+    const same = await refusal(
+      await request.post(`/datasets/${dataset.id}/releases`, { headers: headers(), data: { tag: "v2" } }),
+    );
+    expect(same).toMatchObject({ status: 409, code: "RELEASE_HAS_UNREVIEWED_WORK" });
+    await page.getByTestId("publish-dialog").getByRole("button", { name: "Cancel" }).click();
+
+    await completeInUi(page, CORRECTION, true);
+    await publishInUi(page, "v2");
+    expect(await releaseTags(request, project)).toEqual([TAG, "v2"]);
+    const first = await releaseOf(request, project, TAG);
+    expect(await (await request.get(`/releases/${first.id}/manifest`, { headers: headers() })).text()).toBe(manifestBefore);
+  });
+});
+
+const A11Y_CLASSES: readonly ClassBody[] = [
+  { name: "crate", geometries: ["bbox"], color: "#38bdf8" },
+  { name: "daytime", geometries: ["classification_tag"], color: "#a855f7" },
+];
+
+test("accessible names and states: class rows, tag chips, review moves and the delete dialog expose roles, and the dialog traps focus and cancels on Escape", async ({
+  page,
+  request,
+}) => {
+  test.slow();
+  const { job, batch } = await seed(request, A11Y_CLASSES, 2);
+  await page.goto(`./jobs/${job}`);
+  await expect(page.getByTestId("annotation-page")).toBeVisible();
+  const frame = await frameOf(page, ASSET);
+
+  await test.step("a class row is a named group whose name button is current only once chosen", async () => {
+    const row = page.getByRole("group", { name: "crate", exact: true });
+    await expect(row).toBeVisible();
+    const choose = row.getByRole("button", { name: "crate", exact: true });
+    await expect(choose).not.toHaveAttribute("aria-current", "true");
+    await expect(row.getByRole("button", { pressed: true })).toHaveCount(0);
+    await choose.click();
+    await expect(choose).toHaveAttribute("aria-current", "true");
+    await expect(row.getByRole("button", { pressed: true })).toHaveCount(1);
+    await expect(page.getByRole("group", { name: "daytime", exact: true })).toHaveCount(0);
+  });
+
+  await test.step("a tag chip is a named toggle button that reports its state", async () => {
+    const chip = page.getByRole("button", { name: /^daytime/ });
+    await expect(chip).toHaveAttribute("aria-pressed", "false");
+    await chip.click();
+    await expect(chip).toHaveAttribute("aria-pressed", "true");
+    await chip.click();
+    await expect(chip).toHaveAttribute("aria-pressed", "false");
+  });
+
+  await test.step("a drawn object is a named row with a named delete control", async () => {
+    await drawBoxAt(page, frame, "crate");
+    await expect(page.getByRole("button", { name: "Select object 1, crate" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Delete object 1" })).toBeVisible();
+    await saved(page);
+  });
+
+  await test.step("the review moves are named buttons and a menu item, and Escape closes the menu with focus kept", async () => {
+    await page.getByRole("button", { name: /submit for review/i }).click();
+    await expect(page.getByTestId("asset-position")).toContainText("2/2");
+    await page.getByTestId("prev-asset").click();
+    await expect(page.getByTestId("asset-progress")).toHaveAttribute("data-progress", "review_pending");
+    await expect(page.getByRole("button", { name: /submit for review/i })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^accept/i })).toBeVisible();
+
+    const more = page.getByRole("button", { name: "More actions" });
+    await more.click();
+    await expect(page.getByRole("menu")).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Return to annotator" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    await expect(more).toBeFocused();
+    await expect(page.getByTestId("asset-progress")).toHaveAttribute("data-progress", "review_pending");
+  });
+
+  await test.step("the delete dialog is named, traps Tab both ways and cancels on Escape", async () => {
+    await openBatch(page, PROJECT, BATCH);
+    const trigger = page.getByTestId(`delete-batch-${BATCH}`);
+    await trigger.click();
+    const dialog = page.getByRole("dialog", { name: `Delete ${BATCH}?` });
+    await expect(dialog).toBeVisible();
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+    await expect(dialog).toHaveAccessibleDescription(/The annotations stay\./);
+    await expect(dialog.getByRole("button", { name: "Cancel" })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Delete batch" })).toBeVisible();
+
+    const inside = (): Promise<boolean> =>
+      dialog.evaluate((node) => node.contains(document.activeElement));
+    await expect.poll(inside).toBe(true);
+    for (const key of ["Tab", "Tab", "Tab", "Tab", "Shift+Tab", "Shift+Tab", "Shift+Tab"]) {
+      await page.keyboard.press(key);
+      expect(await inside(), `focus after ${key}`).toBe(true);
+    }
+
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    expect((await request.get(`/batches/${batch}`, { headers: headers() })).status()).toBe(200);
+  });
+});
