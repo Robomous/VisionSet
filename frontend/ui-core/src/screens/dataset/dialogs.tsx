@@ -7,14 +7,18 @@ import { Upload } from "lucide-react";
 import { useState, type FormEvent, type JSX } from "react";
 
 import { asApiError } from "../../data/errors";
+import { formatCount } from "../../lib/format";
 import { assetNoun } from "../../lib/assetNoun";
-import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle, FieldDescription, FieldError, Input, Label } from "@robomous/ui-core";
-import { classBlockers, describeClassCount, refusalProse } from "../../data/refusals";
+import { Alert, AlertDescription, AlertTitle, Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle, FieldDescription, FieldError, Input, Label } from "@robomous/ui-core";
+import { classBlockers, describeClassCount, refusalProse, unreviewedWork, type UnreviewedWork } from "../../data/refusals";
 import { trunkAssetLabel } from "../datasetAsset";
 import { usePublishRelease, useRemoveDatasetAsset, type DatasetAsset } from "../queries";
 
 /** The 409 that names classes: the active schema no longer describes some of the trunk. */
 const CONTENT_VIOLATES_SCHEMA = "RELEASE_CONTENT_WOULD_VIOLATE_SCHEMA";
+
+/** The 409 consent answers: open batches hold saved work nobody has reviewed. */
+const HAS_UNREVIEWED_WORK = "RELEASE_HAS_UNREVIEWED_WORK";
 
 /**
  * Curation, and a confirmation that says what it actually costs.
@@ -56,10 +60,9 @@ export function RemoveAssetDialog({
       <DialogContent data-testid="remove-asset-dialog">
         <DialogTitle>Remove {trunkAssetLabel(asset)} from the dataset?</DialogTitle>
         <DialogDescription data-testid="remove-asset-consequence">
-          This removes the {noun} from the dataset, together with its annotations. The {noun} itself
-          is not deleted: the file, its annotations and its stored data remain in the project, and
-          any release already published is unaffected. Promoting the batch again will restore it to
-          the dataset.
+          This takes the {noun} out of the dataset. Nothing is deleted: the {noun}, its annotations
+          and its stored data all stay in the project, and any release already published is
+          unaffected. Promoting the batch again will put it back in the dataset.
         </DialogDescription>
         {remove.isError && (
           <FieldError data-testid="remove-asset-error">{refusalProse(remove.error)}</FieldError>
@@ -90,6 +93,13 @@ export function RemoveAssetDialog({
 }
 
 
+function describeUnreviewed(work: UnreviewedWork): string {
+  const batches = `${formatCount(work.batchTotal)} open ${work.batchTotal === 1 ? "batch" : "batches"}`;
+  const assets = `${formatCount(work.assetTotal)} ${work.assetTotal === 1 ? "asset" : "assets"}`;
+  const listed = work.batches.length < work.batchTotal ? ` (${formatCount(work.batches.length)} shown)` : "";
+  return `${assets} in ${batches} ${work.assetTotal === 1 ? "has" : "have"} saved work that nobody has finished${listed}.`;
+}
+
 export function PublishDialog({
   datasetId,
   open,
@@ -104,6 +114,7 @@ export function PublishDialog({
   const [split, setSplit] = useState(false);
   const [fractions, setFractions] = useState({ train: "0.7", val: "0.15", test: "0.15" });
   const [seed, setSeed] = useState("0");
+  const [consented, setConsented] = useState(false);
 
   const sum = Number(fractions.train) + Number(fractions.val) + Number(fractions.test);
   // The kernel compares with `math.isclose(..., abs_tol=1e-9)` because
@@ -113,12 +124,23 @@ export function PublishDialog({
   const failure = publish.isError ? asApiError(publish.error) : null;
   const blockers =
     failure?.code === CONTENT_VIOLATES_SCHEMA ? classBlockers(failure.detail) : null;
+  const needsConsent = failure?.code === HAS_UNREVIEWED_WORK;
+  const unreviewed = needsConsent ? unreviewedWork(failure.detail) : null;
+
+  function close(): void {
+    setConsented(false);
+    publish.reset();
+    onClose();
+  }
 
   function submit(event: FormEvent): void {
     event.preventDefault();
+    const consenting = needsConsent && consented;
+    setConsented(false);
     publish.mutate(
       {
         tag: tag.trim(),
+        ...(consenting ? { allowUnreviewed: true } : {}),
         ...(split
           ? {
               split: {
@@ -133,14 +155,14 @@ export function PublishDialog({
       {
         onSuccess: () => {
           setTag("");
-          onClose();
+          close();
         },
       },
     );
   }
 
   return (
-    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
+    <Dialog open={open} onOpenChange={(next) => !next && close()}>
       <DialogContent data-testid="publish-dialog">
         <DialogTitle>Publish a release</DialogTitle>
         <DialogDescription>
@@ -215,10 +237,42 @@ export function PublishDialog({
             </div>
           )}
 
-          {publish.isError && (
+          {publish.isError && !needsConsent && (
             <FieldError data-testid="publish-error">
               {refusalProse(publish.error)}
             </FieldError>
+          )}
+          {needsConsent && (
+            <Alert variant="destructive" data-testid="publish-consent">
+              <AlertTitle>Some work in this dataset has not been reviewed</AlertTitle>
+              <AlertDescription>
+                <p>{refusalProse(failure)}</p>
+                {unreviewed !== null && (
+                  <>
+                    <p className="mt-2 text-sm" data-testid="publish-consent-summary">
+                      {describeUnreviewed(unreviewed)}
+                    </p>
+                    <ul className="mt-2 list-disc pl-5 text-sm" data-testid="publish-consent-batches">
+                      {unreviewed.batches.map((batch) => (
+                        <li key={batch.batch_id}>
+                          {batch.batch_name}: {formatCount(batch.asset_count)} {batch.asset_count === 1 ? "asset" : "assets"}
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+                <label className="mt-2 flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    className="accent-primary"
+                    data-testid="publish-consent-checkbox"
+                    checked={consented}
+                    onChange={(event) => setConsented(event.target.checked)}
+                  />
+                  Publish anyway, freezing that work as it stands.
+                </label>
+              </AlertDescription>
+            </Alert>
           )}
           {blockers !== null && (
             <div className="flex flex-col gap-1 text-sm" data-testid="publish-blockers">
@@ -235,17 +289,17 @@ export function PublishDialog({
           )}
 
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose}>
+            <Button type="button" variant="outline" onClick={close}>
               Cancel
             </Button>
             <Button
               type="submit"
               variant="default"
               data-testid="publish-submit"
-              disabled={tag.trim() === "" || publish.isPending || (split && !balanced)}
+              disabled={tag.trim() === "" || publish.isPending || (split && !balanced) || (needsConsent && !consented)}
             >
               <Upload className="size-4" aria-hidden="true" />
-              {publish.isPending ? "Publishing…" : "Publish"}
+              {publish.isPending ? "Publishing…" : needsConsent ? "Publish anyway" : "Publish"}
             </Button>
           </DialogFooter>
         </form>

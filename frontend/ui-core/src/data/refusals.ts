@@ -200,7 +200,7 @@ export const REFUSAL_PROSE: Record<string, string> = {
   RELEASE_CONTENT_WOULD_VIOLATE_SCHEMA:
     "The active schema no longer describes some annotations in this dataset.",
   RELEASE_HAS_UNREVIEWED_WORK:
-    "An open batch has saved work on assets in this dataset that nobody has reviewed, so a release now would freeze it. Finish the batch, or ask whoever owns the release to consent through the CLI or API.",
+    "An open batch has saved work on assets in this dataset that nobody has reviewed, so a release now would freeze it. Finish the batch, or publish anyway to freeze that work as it stands.",
 
   // Pre-processing recipes. The two 409s arrive on an export, where the
   // remedy is a different release or a different recipe; the kernel's own
@@ -340,6 +340,39 @@ export function classBlockers(detail: Record<string, unknown> | null): readonly 
   const blockers = detail?.["blockers"];
   if (!Array.isArray(blockers) || !blockers.every(isClassCount)) return null;
   return blockers;
+}
+
+/** One open batch a release would freeze unreviewed work from. */
+export interface UnreviewedBatch {
+  readonly batch_id: string;
+  readonly batch_name: string;
+  readonly asset_count: number;
+}
+
+export interface UnreviewedWork {
+  readonly batches: readonly UnreviewedBatch[];
+  readonly batchTotal: number;
+  readonly assetTotal: number;
+}
+
+function isUnreviewedBatch(value: unknown): value is UnreviewedBatch {
+  if (typeof value !== "object" || value === null) return false;
+  const candidate = value as Record<string, unknown>;
+  return typeof candidate["batch_id"] === "string" && typeof candidate["batch_name"] === "string" && typeof candidate["asset_count"] === "number";
+}
+
+/**
+ * The open batches a `RELEASE_HAS_UNREVIEWED_WORK` refusal names, with the
+ * uncapped totals, or null when the detail does not carry them. `batches` is
+ * capped by the kernel, so the totals — not its length — are the count.
+ */
+export function unreviewedWork(detail: Record<string, unknown> | null): UnreviewedWork | null {
+  const batches = detail?.["batches"];
+  const batchTotal = detail?.["batch_total"];
+  const assetTotal = detail?.["asset_total"];
+  if (!Array.isArray(batches) || !batches.every(isUnreviewedBatch)) return null;
+  if (typeof batchTotal !== "number" || typeof assetTotal !== "number") return null;
+  return { batches, batchTotal, assetTotal };
 }
 
 /** One blocker as a sentence: `lane: 12 annotations across 3 assets.` */

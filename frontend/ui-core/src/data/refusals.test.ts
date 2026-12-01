@@ -29,10 +29,11 @@ describe("refusalProse — browser target refusals", () => {
 });
 
 describe("refusalProse — RELEASE_HAS_UNREVIEWED_WORK", () => {
-  it("names the browser remedy and the consent path, not the server message", () => {
+  it("names the finish-the-batch remedy and the in-browser consent, not the server message", () => {
     const prose = refusalProse(new ApiError({ code: "RELEASE_HAS_UNREVIEWED_WORK", message: "server wording" }));
     expect(prose).toMatch(/finish the batch/i);
-    expect(prose).toMatch(/CLI or API/);
+    expect(prose).toMatch(/publish anyway/i);
+    expect(prose).not.toMatch(/CLI|API/);
     expect(prose).not.toContain("server wording");
   });
 });
