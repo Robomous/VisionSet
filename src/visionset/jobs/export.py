@@ -245,8 +245,9 @@ def run(
     has no progress channel, so the kernel's own content reader is the checkpoint:
     a plugin is not asked to change. A cancelled export returns ``{}`` with
     nothing left behind, because only the staging directory was ever written.
-    A format writes files the reader never sees (labels, a report), so the
-    progress total counts images and is an upper bound.
+    Progress counts distinct images read of the images handed over, which a
+    format may leave out; the closing report counts every file written. The
+    last chance to cancel is before the swap that publishes the directory.
 
     The path in ``result`` is **relative to the workspace root**, because an
     absolute one is a server-side path on the wire — the rule that keeps
@@ -307,9 +308,13 @@ def run(
             drivers=None if spec is None else preprocessing_registry.drivers(),
             checkpoint=checkpoint,
         )
+        if reporter.is_cancelled():
+            raise ExportInterrupted
         with storage_faults("archiving the export", "exports directory"):
             # ``make_archive`` wants the name without the suffix and appends one.
             shutil.make_archive(str(staged_archive.with_suffix("")), "zip", root_dir=staging)
+            if reporter.is_cancelled():
+                raise ExportInterrupted
             _swap_directory(staging, destination, retired)
             os.replace(staged_archive, archive)
     except ExportInterrupted:

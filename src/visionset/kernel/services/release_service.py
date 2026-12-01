@@ -751,12 +751,12 @@ class ReleaseService:
     ) -> ExportResult:
         """Write this release into ``dest`` in the exporter's format.
 
-        ``checkpoint`` is called with ``(files read so far, files handed to the
-        format)`` before each file the format reads, which is the one place the
-        kernel sees a plugin make progress without a channel in the ``Exporter``
-        port. It may raise to stop the export: what was written is then
-        discarded exactly as a failed export's is. The total is the files
-        handed over, an upper bound for a format that leaves one out.
+        ``checkpoint`` is called with ``(distinct files read so far, files
+        handed to the format)`` before each read, a repeated read of one file
+        included. That is the one place the kernel sees a plugin make progress
+        without a channel in the ``Exporter`` port. It may raise to stop the
+        export: what was written is then discarded exactly as a failed export's
+        is. The total is the files handed over, an upper bound for a format that leaves one out.
 
         ``target`` addresses the export to one trainer. The plugin is handed the
         manifest with every annotation the target has no task for removed, so
@@ -2055,12 +2055,11 @@ class ExportInterrupted(Exception):
 
 
 def _checkpointed(read: ContentReader, checkpoint: ExportCheckpoint, total: int) -> ContentReader:
-    done = 0
+    seen: set[str] = set()
 
     def counted(key: str) -> BinaryIO:
-        nonlocal done
-        checkpoint(done, total)
-        done += 1
+        checkpoint(len(seen), total)
+        seen.add(key)
         return read(key)
 
     return counted

@@ -650,7 +650,7 @@ image the format reads, and the job's checkpoint raises to stop, which removes t
 other failure. Memory while exporting does not grow with image size, because each image is
 transformed and written before the next is read; it does grow with the number of files, through the
 manifest the format is handed and the record kept of every file for the report, which is metadata
-and not pixels. `total` in the checkpoint and in job progress is the upper bound the budget counts.
+and not pixels. `done` counts distinct files read and `total` is the upper bound the budget counts. A plugin that catches every exception would swallow the stop, so a format lets it pass.
 
 ## Refusals
 

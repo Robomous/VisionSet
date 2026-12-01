@@ -310,8 +310,9 @@ They are not part of `GET /settings`.
 An export job checks for cancellation before it starts and again before every image its format
 reads, and reports how many it has read of how many the format was handed. The `Exporter` port has
 no progress channel; the kernel's content reader, which every format reads images through, is the
-checkpoint, so a plugin changes nothing. The total is an upper bound, because a format may leave an
-image out and writes files the reader never sees. A cancelled export returns without a result and
+checkpoint, so a plugin changes nothing. The count is of distinct images, and the total an upper bound because a format may leave one
+out; the closing report counts every file written. A cancel is also honoured after the last image
+and after zipping, before anything is swapped in. A cancelled export returns without a result and
 leaves no directory or archive: it was only ever writing under `.tmp-`. Progress writes are throttled
 like any job's, and cancellation is noticed at the next image, so a single very large image
 finishes first.

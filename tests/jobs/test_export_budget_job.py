@@ -141,22 +141,24 @@ def _reading_payload(
     return tmp_path / "ws", payload
 
 
+def _no_files_or_staging(root: Path) -> bool:
+    return not any(path.is_file() or ".tmp-" in path.name for path in (root / "exports").rglob("*"))
+
+
 def test_a_job_cancelled_while_writing_leaves_no_output(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     root, payload = _reading_payload(tmp_path, monkeypatch)
-    reporter = Reporter(cancel_after=2)
+    reporter = Reporter(cancel_after=3)
 
     result = export_job.run(root, payload, reporter)
 
     assert result == {}
-    assert not any(path.is_file() or ".tmp-" in path.name for path in (root / "exports").rglob("*"))
-    assert reporter.reports
-    processed, total = reporter.reports[-1]
-    assert total is not None and processed < total
+    assert _no_files_or_staging(root)
+    assert reporter.reports == [(0, 5), (1, 5)]
 
 
-def test_a_finished_job_reports_every_file_it_read(
+def test_a_job_reports_each_image_before_it_is_read_then_the_files_written(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     root, payload = _reading_payload(tmp_path, monkeypatch)
@@ -164,5 +166,23 @@ def test_a_finished_job_reports_every_file_it_read(
 
     result = export_job.run(root, payload, reporter)
 
-    processed, total = reporter.reports[-1]
-    assert processed == total == result["file_count"]
+    assert reporter.reports[:-1] == [(index, 5) for index in range(5)]
+    assert reporter.reports[-1] == (result["file_count"], result["file_count"])
+
+
+@pytest.mark.parametrize("extra_checks", [0, 1])
+def test_a_cancel_after_the_last_image_still_publishes_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, extra_checks: int
+) -> None:
+    root, payload = _reading_payload(tmp_path, monkeypatch)
+    export_job.run(root, payload, Reporter())
+    archive = next((root / "exports").rglob("*.zip"))
+    before = archive.stat().st_mtime_ns
+    reads = 5
+    reporter = Reporter(cancel_after=1 + reads + extra_checks)
+
+    result = export_job.run(root, payload, reporter)
+
+    assert result == {}
+    assert archive.stat().st_mtime_ns == before
+    assert not any(".tmp-" in path.name for path in (root / "exports").rglob("*"))
