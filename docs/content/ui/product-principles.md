@@ -9,6 +9,16 @@ See [Navigation](navigation.md), [The annotation workspace](annotator.md), and
 
 ## Principles
 
+**Desktop first.** VisionSet is a professional tool used on desktop and laptop screens, so
+ a screen is designed for a wide, landscape window first and made to degrade from there. A
+ surface that has panes - controls beside a preview, a list beside its detail - uses the
+ width it is given: it widens up to its content's useful size instead of stopping at a
+ comfortable-for-a-phone column, and it spends the height on the thing being worked on
+ rather than on empty margin. Tablets in landscape keep every function, in fewer columns;
+ the layout stacks by the surface's own width (a container query) rather than by guessing a
+ device. A phone is not a target: nothing may break on one, but no desktop layout gives
+ up space, density or a second column to suit it.
+
 1. **Data first.** VisionSet is a dataset tool, and every project-level screen surfaces real
    data — counts, distributions, samples — before configuration. The test: if a screen would
    render identically for an empty project and a 100k-image one, it is wrong. A schema
@@ -317,7 +327,10 @@ here.
   stacked single fields; `max-w-2xl` for a form whose fields sit side by side (its grid
   splits on a *viewport* breakpoint, so the box must be wide enough for a split it cannot
   prevent); `max-w-3xl` for a dialog whose content is a grid rather than a form. Three
-  sizes; a fourth needs a written reason rather than an eye-picked value. **Any dialog
+  sizes; a fourth needs a written reason rather than an eye-picked value - the recipe editor
+  is the one: a workspace of controls beside a preview, `min(96rem, 100vw - 2rem)` wide and
+  `min(64rem, 100dvh - 2rem)` tall, because its two panes and the operation list are the
+  work rather than a form about it. **Any dialog
   whose content grows with the data carries `max-h-[85vh] overflow-y-auto`** — a centred
   dialog taller than the viewport overflows off both edges and takes its own footer with
   it, which is not a state a person can recover from.
