@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+import gzip
+import io
 import json
+import os
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 from pathlib import Path
@@ -19,15 +23,22 @@ from bootstrap import (
     PROXY_ENV,
     VALIDATION_TIMEOUT,
 )
+from build_archive import PLATFORMS, asset_name, build, members, verify
+from build_archive import main as build_main
 from bundle import (
     CLAUDE_MCP,
     CODEX_MANIFEST,
     CODEX_MCP,
+    GEMINI_MANIFEST,
     GENERATED,
+    MARKETPLACES,
     PLUGIN_ROOT,
+    BundleError,
     load_metadata,
+    plugin_version,
     read_version,
     render,
+    render_marketplaces,
     stale,
 )
 from discover import OVERRIDE_ENV, PROBE_TIMEOUT
@@ -40,12 +51,15 @@ from launcher import (
 )
 
 EXPECTED = (
+    ".agents/plugins/marketplace.json",
+    ".claude-plugin/marketplace.json",
     "agent-plugins/README.md",
     "agent-plugins/metadata.json",
     "agent-plugins/packages/visionset/.claude-plugin/plugin.json",
     "agent-plugins/packages/visionset/.codex-plugin/plugin.json",
     "agent-plugins/packages/visionset/.mcp.json",
     "agent-plugins/packages/visionset/codex.mcp.json",
+    "agent-plugins/packages/visionset/gemini-extension.json",
     "agent-plugins/packages/visionset/runtime/bundle.json",
     "agent-plugins/packages/visionset/runtime/discover.py",
     "agent-plugins/packages/visionset/runtime/bootstrap.py",
@@ -58,11 +72,15 @@ EXPECTED = (
     "agent-plugins/packages/visionset/skills/release/SKILL.md",
     "agent-plugins/packages/visionset/skills/setup/SKILL.md",
     "agent-plugins/packages/visionset/skills/setup/references/runtime-errors.md",
+    "agent-plugins/schemas/claude-marketplace.schema.json",
+    "agent-plugins/schemas/codex-marketplace.schema.json",
     "agent-plugins/schemas/claude-plugin.schema.json",
     "agent-plugins/schemas/codex-plugin.schema.json",
     "agent-plugins/schemas/claude-mcp.schema.json",
+    "agent-plugins/schemas/gemini-extension.schema.json",
     "agent-plugins/schemas/codex-mcp.schema.json",
     "agent-plugins/schemas/runtime-bundle.schema.json",
+    "agent-plugins/tools/build_archive.py",
     "agent-plugins/tools/bundle.py",
     "agent-plugins/tools/render_manifests.py",
     "agent-plugins/tools/validate_manifests.py",
@@ -98,6 +116,11 @@ class TreeTest(unittest.TestCase):
         files = current()
         self.assertEqual(sorted(files), sorted(GENERATED))
         self.assertEqual(stale(PLUGIN_ROOT, files), [])
+
+    def test_committed_marketplaces_are_what_the_generator_writes(self) -> None:
+        files = render_marketplaces(load_metadata(), read_version())
+        self.assertEqual(sorted(files), sorted(MARKETPLACES))
+        self.assertEqual(stale(_support.REPO, files, MARKETPLACES), [])
 
     def test_a_version_change_is_drift(self) -> None:
         drift = stale(PLUGIN_ROOT, render(load_metadata(), "9.9.9"))
@@ -182,8 +205,111 @@ class DeclarationTest(unittest.TestCase):
         self.assertGreater(timeout, deadline + SERVER_START)
         self.assertLess(LOCK_WAIT, LOCK_TIMEOUT)
 
+    def test_gemini_runs_the_launcher_isolated_from_its_extension_path(self) -> None:
+        server = json.loads(current()[GEMINI_MANIFEST])["mcpServers"]["visionset"]
+        self.assertEqual(server["command"], "python3")
+        self.assertEqual(server["args"], ["-I", "${extensionPath}${/}runtime${/}launch.py"])
+        self.assertEqual(sorted(server), ["args", "command"])
+
     def test_claude_code_declares_no_timeout_key(self) -> None:
         self.assertEqual(sorted(self.server(CLAUDE_MCP)), ["args", "command"])
+
+
+def archive_with(entries: dict[str, bytes], links: tuple[str, ...] = ()) -> bytes:
+    raw = io.BytesIO()
+    with tarfile.open(fileobj=raw, mode="w") as tar:
+        for name, data in entries.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+        for name in links:
+            link = tarfile.TarInfo(name)
+            link.type = tarfile.SYMTYPE
+            link.linkname = "/etc/passwd"
+            tar.addfile(link)
+    return gzip.compress(raw.getvalue(), mtime=0)
+
+
+def unpack(archive: bytes) -> dict[str, bytes]:
+    with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as tar:
+        return {
+            member.name: tar.extractfile(member).read()  # type: ignore[union-attr]
+            for member in tar.getmembers()
+        }
+
+
+def tracked_copy(scratch: str) -> Path:
+    copy = Path(scratch) / "visionset"
+    shutil.copytree(PLUGIN_ROOT, copy, ignore=shutil.ignore_patterns("__pycache__"))
+    subprocess.run(["git", "init", "-q", str(copy)], check=True)
+    subprocess.run(["git", "-C", str(copy), "add", "-A"], check=True)
+    return copy
+
+
+class ArchiveTest(unittest.TestCase):
+    def test_the_archive_verifies_and_is_the_same_bytes_every_time(self) -> None:
+        first = build()
+        self.assertEqual(verify(first, read_version()), [])
+        with tempfile.TemporaryDirectory() as scratch:
+            copy = tracked_copy(scratch)
+            for path in copy.rglob("*"):
+                os.utime(path, (1_000_000, 1_000_000))
+            self.assertEqual(build(copy), first)
+
+    def test_an_untracked_file_is_refused_not_packed(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            copy = tracked_copy(scratch)
+            (copy / "skills" / "stray.md").write_text("x", encoding="utf-8")
+            with self.assertRaises(BundleError):
+                members(copy)
+
+    def test_a_symlink_is_refused_not_followed(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            copy = tracked_copy(scratch)
+            link = copy / "runtime" / "launch.py"
+            link.unlink()
+            link.symlink_to("/etc/passwd")
+            subprocess.run(["git", "-C", str(copy), "add", "-A"], check=True)
+            with self.assertRaises(BundleError):
+                members(copy)
+
+    def test_a_non_empty_out_dir_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            (Path(scratch) / "old.tar.gz").write_bytes(b"")
+            self.assertEqual(build_main(["--out-dir", scratch]), 2)
+
+    def test_the_archive_holds_the_manifest_at_its_root_and_nothing_cached(self) -> None:
+        names = list(unpack(build()))
+        self.assertEqual(names, sorted(names))
+        self.assertIn(GEMINI_MANIFEST, names)
+        self.assertFalse([name for name in names if "__pycache__" in name or name.startswith(".")])
+
+    def test_one_asset_per_platform_carries_the_platform_prefix_gemini_selects_on(self) -> None:
+        names = [asset_name(platform, "0.0.1b5") for platform in PLATFORMS]
+        self.assertEqual(
+            names,
+            [
+                "linux.visionset-gemini-extension-0.0.1-beta.5.tar.gz",
+                "darwin.visionset-gemini-extension-0.0.1-beta.5.tar.gz",
+            ],
+        )
+
+    def test_a_bad_archive_is_named(self) -> None:
+        good = unpack(build())
+        pinned = plugin_version(read_version()).encode()
+        stale = dict(
+            good, **{GEMINI_MANIFEST: good[GEMINI_MANIFEST].replace(pinned, b"0.0.0-stale")}
+        )
+        cases = {
+            "missing": {k: v for k, v in good.items() if k != "runtime/launch.py"},
+            "version": stale,
+            "escape": dict(good, **{"../outside.py": b""}),
+            "no skills": {k: v for k, v in good.items() if not k.startswith("skills/")},
+        }
+        for case, entries in cases.items():
+            with self.subTest(case=case):
+                self.assertNotEqual(verify(archive_with(entries), read_version()), [])
+        self.assertNotEqual(verify(archive_with(good, ("runtime/link",)), read_version()), [])
 
 
 if __name__ == "__main__":

@@ -9,7 +9,8 @@ installed wheel serves the app.
 The npm release contains `@visionset/annotator`, `@visionset/media`, and `@visionset/ui-core`.
 `@visionset/app` is private and its bundle ships in the Python wheel. The browser inference package
 ships with the app bundle. The agent plugin has its own manifests, generated from the same
-repository version.
+repository version, and the GitHub Release carries the Gemini CLI extension archive, because
+Gemini installs only from a release asset.
 
 Use the [PyPI release history](https://pypi.org/project/visionset/#history) to find published versions
 and [GitHub Releases](https://github.com/Robomous/VisionSet/releases) for the notes tied to each tag.
@@ -74,7 +75,8 @@ git push origin "$release_tag"
 
 Dispatch [the PyPI workflow](../../.github/workflows/publish-pypi.yml) against the release tag. The
 workflow refuses a ref that is not the tag derived from `VERSION`, then builds the wheel and source
-distribution from that ref and uploads them through PyPI Trusted Publishing.
+distribution from that ref and uploads them through PyPI Trusted Publishing. It also builds and checks
+the Gemini extension archive, on a dry run too, and prints the SHA-256 of the archive in the step's log.
 
 It dry-runs by default: the `dry-run` input is `true` unless you set it to `false`, and a dry run
 builds and checks the artifacts but uploads nothing. Run it once as a dry run, then dispatch it again
@@ -88,9 +90,28 @@ gh workflow run publish-pypi.yml --ref "$release_tag" -f dry-run=false
 After the workflow succeeds, create the GitHub Release for the same tag. Prepare `notes.md` from the
 corresponding section of [CHANGELOG.md](../../CHANGELOG.md). Include `--prerelease` for a beta.
 
+Attach the Gemini archive. The build is reproducible, so rebuild it from the tagged checkout and
+confirm the digest of the uncompressed tar equals the one in the workflow's log; the compressed
+bytes can differ with the zlib on the machine, so the tar digest is the one to compare. The two
+files are the same bytes under the `linux.` and `darwin.` names Gemini selects an asset by. Attach nothing else under a name that starts
+with another platform, and do not attach the archive under an unprefixed name next to other assets,
+because Gemini then falls back to the source tarball, which cannot install.
+
 ```bash
+git checkout "$release_tag"
+rm -rf dist-gemini
+python3 agent-plugins/tools/build_archive.py --out-dir dist-gemini
+```
+
+The first output line is the tar digest; it must equal the line printed by the workflow's
+"Build and check the Gemini CLI extension archive" step. Then attach the two files by exact name:
+
+```bash
+npm_version="${release_tag#v}"
 gh release create "$release_tag" --verify-tag --prerelease \
-  --title "VisionSet $(cat VERSION)" --notes-file notes.md
+  --title "VisionSet $(cat VERSION)" --notes-file notes.md \
+  "dist-gemini/linux.visionset-gemini-extension-$npm_version.tar.gz" \
+  "dist-gemini/darwin.visionset-gemini-extension-$npm_version.tar.gz"
 ```
 
 ### 5. Publish the npm packages
@@ -134,6 +155,13 @@ npm_version=$(node -p 'require("./frontend/ui-core/package.json").version')
 )
 ```
 
+For Gemini CLI, install the published archive in a throwaway profile, naming the tag because Gemini
+never selects a prerelease as the latest release. This needs a trusted folder and a workspace:
+
+```bash
+GEMINI_CLI_HOME="$(mktemp -d)" gemini extensions install https://github.com/Robomous/VisionSet --ref "$release_tag" --consent
+```
+
 While the server runs, open `http://127.0.0.1:8000/app` and confirm the browser app loads. Stop the
 server to continue to the npm check. The installed ui-core package should list concrete versions
 of annotator and media. If npm returns a 404 immediately after publishing, retry after registry
@@ -174,7 +202,7 @@ their results, the known limitations, and the pull request or decision record. T
 | README and documentation accuracy | [#1325](https://github.com/Robomous/VisionSet/issues/1325) | | Not yet recorded |
 | Curation, membership and correction-to-release integrity | [#1326](https://github.com/Robomous/VisionSet/issues/1326) | | Not yet recorded |
 | Open-bug triage | | | Not yet recorded |
-| P2 deferrals ([#1250](https://github.com/Robomous/VisionSet/issues/1250), [#1251](https://github.com/Robomous/VisionSet/issues/1251), [#1252](https://github.com/Robomous/VisionSet/issues/1252), [#1269](https://github.com/Robomous/VisionSet/issues/1269), [#1264](https://github.com/Robomous/VisionSet/issues/1264), [#1265](https://github.com/Robomous/VisionSet/issues/1265)) | | [Support matrix](support-matrix.md) version 2, approved future work 2026-12-01; [#1418](https://github.com/Robomous/VisionSet/pull/1418) | Recorded |
+| P2 deferrals ([#1250](https://github.com/Robomous/VisionSet/issues/1250), [#1251](https://github.com/Robomous/VisionSet/issues/1251), [#1252](https://github.com/Robomous/VisionSet/issues/1252), [#1269](https://github.com/Robomous/VisionSet/issues/1269)) | | [Support matrix](support-matrix.md) version 2, approved future work 2026-12-01; [#1418](https://github.com/Robomous/VisionSet/pull/1418) | Recorded |
 
 ## Rollback, yank and deprecation
 

@@ -168,6 +168,8 @@ every row.
 | Python 3.15 | Conditional | Built and installed in CI's wheel matrix, but absent from the classifiers; the `mlflow` extra does not install on it yet. The README badges list it |
 | Linux | Stable | Every CI job runs `ubuntu-latest` |
 | macOS and Windows | Unverified | No CI job runs on either: the wheel matrix lists `ubuntu-latest` only. Cross-platform plugin conformance CI is not provided, because no non-Linux runners exist |
+| Claude Code, Codex CLI and Gemini CLI plugins | Conditional | Linux x86_64 only, installed and started through each client with a local stub model or an MCP client, never a real model; Gemini installs from the release archive and its published-release path is unrun. [Agent plugins](../../agent-plugins/README.md#install) |
+| Copilot CLI plugin | Unverified | Installs from the Claude Code marketplace file with its skills; whether the server starts and answers a tool call was not observed. [Agent plugins](../../agent-plugins/README.md#copilot-cli) |
 | Hashed install lock | Unsupported | The plugin launcher pins `visionset` only and leaves its dependency closure unhashed, by decision, and no hashed lock of the closure ships for 0.1.0; see [the agent plugin launcher](security.md#agent-plugin-launcher) |
 | Node 24 | Stable | `.nvmrc` and the CI frontend jobs |
 | Chromium | Stable | The only browser CI drives: the app, cycle, media and browser-inference suites run in Chromium |
@@ -215,7 +217,7 @@ a new tool changes the gap, and the status moves only by a later decision.
 
 ### Approved future work
 
-Six P2 items are deferred past 0.1.0. They are unsupported today, accepted as later work, and
+Four P2 items are deferred past 0.1.0. They are unsupported today, accepted as later work, and
 stated publicly in [Limitations](limitations.md#possible-future-work). Approval schedules nothing
 and promises no release.
 
@@ -225,8 +227,6 @@ and promises no release.
 | MixUp, CutMix and Copy-Paste (#1251) | Approved future work | [Limitations](limitations.md#possible-future-work) |
 | Advanced geometric augmentation packs (#1252) | Approved future work | [Limitations](limitations.md#possible-future-work) |
 | Plugin directory submissions (#1269) | Approved future work | [Limitations](limitations.md#possible-future-work) |
-| Copilot integration (#1264) | Approved future work | [Limitations](limitations.md#possible-future-work) |
-| Gemini integration (#1265) | Approved future work | [Limitations](limitations.md#possible-future-work) |
 
 ## How the matrix stays honest
 

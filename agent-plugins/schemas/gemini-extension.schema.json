@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "Hand-written for the fields this bundle emits, from https://github.com/google-gemini/gemini-cli/blob/main/docs/extensions/reference.md and checked against gemini-cli 0.71.1. Gemini expands ${extensionPath} and ${/} in args and requires the manifest at the extension root. The semver pattern is this bundle's own rule.",
+  "type": "object",
+  "required": [
+    "name",
+    "version",
+    "description",
+    "mcpServers"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$"
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1
+    },
+    "mcpServers": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/stdioServer"
+      }
+    }
+  },
+  "$defs": {
+    "stdioServer": {
+      "type": "object",
+      "required": [
+        "command",
+        "args"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "type": "string",
+          "minLength": 1
+        },
+        "args": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

@@ -28,8 +28,23 @@ CLAUDE_MANIFEST = ".claude-plugin/plugin.json"
 CODEX_MANIFEST = ".codex-plugin/plugin.json"
 CLAUDE_MCP = ".mcp.json"
 CODEX_MCP = "codex.mcp.json"
+GEMINI_MANIFEST = "gemini-extension.json"
 RUNTIME_BUNDLE = "runtime/bundle.json"
-GENERATED = (CLAUDE_MANIFEST, CODEX_MANIFEST, CLAUDE_MCP, CODEX_MCP, RUNTIME_BUNDLE)
+GENERATED = (
+    CLAUDE_MANIFEST,
+    CODEX_MANIFEST,
+    CLAUDE_MCP,
+    CODEX_MCP,
+    GEMINI_MANIFEST,
+    RUNTIME_BUNDLE,
+)
+
+# Repository marketplaces sit at the repository root, where `claude plugin marketplace add` and
+# `codex plugin marketplace add` look when given this repository.
+CLAUDE_MARKETPLACE = ".claude-plugin/marketplace.json"
+CODEX_MARKETPLACE = ".agents/plugins/marketplace.json"
+MARKETPLACES = (CLAUDE_MARKETPLACE, CODEX_MARKETPLACE)
+MARKETPLACE_NAME = "visionset"
 
 DISTRIBUTION = "visionset"
 CONSOLE_SCRIPT = "visionset"
@@ -171,6 +186,22 @@ def render(metadata: Metadata, pep440: str) -> dict[str, str]:
         "env_vars": list(CODEX_ENV_VARS),
         "startup_timeout_sec": host_startup_timeout(),
     }
+    # Gemini CLI expands ${extensionPath} and ${/} in `args`, and starts the server in the
+    # user's directory, so the launcher sees the same cwd a Claude Code start does.
+    gemini = {
+        "name": metadata.name,
+        "version": plugin_version(pep440),
+        "description": metadata.description,
+        "mcpServers": {
+            metadata.name: {
+                "command": INTERPRETER,
+                "args": [
+                    *INTERPRETER_FLAGS,
+                    "${extensionPath}${/}" + LAUNCHER.replace("/", "${/}"),
+                ],
+            }
+        },
+    }
     runtime = {
         "distribution": DISTRIBUTION,
         "console_script": CONSOLE_SCRIPT,
@@ -183,18 +214,52 @@ def render(metadata: Metadata, pep440: str) -> dict[str, str]:
         CODEX_MANIFEST: _dump(codex),
         CLAUDE_MCP: _dump({"mcpServers": {metadata.name: claude_server}}),
         CODEX_MCP: _dump({"mcpServers": {metadata.name: codex_server}}),
+        GEMINI_MANIFEST: _dump(gemini),
         RUNTIME_BUNDLE: _dump(runtime),
     }
 
 
-def stale(root: Path, files: dict[str, str]) -> list[str]:
+def render_marketplaces(metadata: Metadata, pep440: str) -> dict[str, str]:
+    """The repository marketplace files, keyed by their path relative to the repository root."""
+    source = "./" + PLUGIN_ROOT.relative_to(REPO).as_posix()
+    claude = {
+        "name": MARKETPLACE_NAME,
+        "owner": {"name": metadata.publisher},
+        "metadata": {"description": metadata.description},
+        "plugins": [
+            {
+                "name": metadata.name,
+                "source": source,
+                "description": metadata.description,
+                "version": plugin_version(pep440),
+                "license": metadata.license,
+                "homepage": metadata.repository,
+            }
+        ],
+    }
+    codex = {
+        "name": MARKETPLACE_NAME,
+        "interface": {"displayName": "VisionSet"},
+        "plugins": [
+            {
+                "name": metadata.name,
+                "source": {"source": "local", "path": source},
+                "policy": {"installation": "AVAILABLE", "authentication": "ON_INSTALL"},
+                "category": "Developer Tools",
+            }
+        ],
+    }
+    return {CLAUDE_MARKETPLACE: _dump(claude), CODEX_MARKETPLACE: _dump(codex)}
+
+
+def stale(root: Path, files: dict[str, str], generated: tuple[str, ...] = GENERATED) -> list[str]:
     """Generated paths whose committed bytes differ from `files`, are missing, or are orphans."""
     out = []
     for relative, text in files.items():
         target = root / relative
         if not target.is_file() or target.read_text(encoding="utf-8") != text:
             out.append(relative)
-    for relative in GENERATED:
+    for relative in generated:
         if relative not in files and (root / relative).exists():
             out.append(relative)
     return sorted(out)

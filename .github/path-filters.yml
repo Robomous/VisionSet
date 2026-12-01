@@ -174,9 +174,12 @@ formats:
 # of, the frontend package whose version spelling it shares, the maintainer skills its
 # end-user skills must not copy, and the two things those skills are checked against: the
 # served tool listing, built from the distribution's source, and the documentation pages
-# they link to.
+# they link to. The two repository marketplace entries live at the root, where the clients
+# look for them, and are generated from the bundle.
 agent-plugins:
   - "agent-plugins/**"
+  - ".claude-plugin/**"
+  - ".agents/plugins/**"
   - "src/visionset/**"
   - "docs/content/**"
   - ".agents/skills/**"

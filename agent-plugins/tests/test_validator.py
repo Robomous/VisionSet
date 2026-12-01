@@ -9,8 +9,8 @@ from pathlib import Path
 from typing import Any
 
 import _support  # noqa: F401
-from bundle import CLAUDE_MCP, CODEX_MANIFEST, PLUGIN_ROOT
-from validate_manifests import SCHEMAS, SchemaError, check, validate
+from bundle import CLAUDE_MCP, CODEX_MANIFEST, GEMINI_MANIFEST, PLUGIN_ROOT
+from validate_manifests import SCHEMAS, SchemaError, check, validate, validate_marketplaces
 
 
 def schema(name: str) -> dict[str, Any]:
@@ -49,10 +49,36 @@ class CopiedRootTest(unittest.TestCase):
         errors = validate(self.root)
         self.assertTrue(any("escapes the plugin root" in error for error in errors), errors)
 
+    def test_gemini_extension_path_must_exist_in_the_root(self) -> None:
+        (self.root / "runtime" / "launch.py").unlink()
+        errors = validate(self.root)
+        self.assertTrue(any(GEMINI_MANIFEST in e and "does not exist" in e for e in errors), errors)
+
 
 class SchemaTest(unittest.TestCase):
     def test_committed_files_validate(self) -> None:
         self.assertEqual(validate(), [])
+        self.assertEqual(validate_marketplaces(), [])
+
+    def test_a_marketplace_must_name_the_plugin_root(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            repo = Path(scratch)
+            for relative in (".claude-plugin/marketplace.json", ".agents/plugins/marketplace.json"):
+                target = repo / relative
+                target.parent.mkdir(parents=True)
+                shutil.copy(_support.REPO / relative, target)
+            root = repo / "agent-plugins/packages/visionset"
+            root.mkdir(parents=True)
+            (repo / "agent-plugins/packages/other").mkdir()
+            self.assertEqual(validate_marketplaces(repo, root), [])
+            claude = repo / ".claude-plugin/marketplace.json"
+            claude.write_text(
+                claude.read_text(encoding="utf-8").replace("packages/visionset", "packages/other"),
+                encoding="utf-8",
+            )
+            errors = validate_marketplaces(repo, root)
+            self.assertEqual(len(errors), 1, errors)
+            self.assertIn("not the plugin root", errors[0])
 
     def test_the_schemas_refuse_what_they_should(self) -> None:
         codex = schema("codex-plugin.schema.json")
@@ -69,6 +95,13 @@ class SchemaTest(unittest.TestCase):
         for index, document in enumerate(bad):
             with self.subTest(case=index):
                 self.assertNotEqual(check(document, codex, codex), [])
+
+    def test_gemini_manifest_must_pin_a_semver_and_a_launcher_path(self) -> None:
+        gemini = schema("gemini-extension.schema.json")
+        good = json.loads((PLUGIN_ROOT / GEMINI_MANIFEST).read_text(encoding="utf-8"))
+        self.assertEqual(check(good, gemini, gemini), [])
+        for bad in (dict(good, version="0.0.1b5"), {k: v for k, v in good.items() if k != "name"}):
+            self.assertNotEqual(check(bad, gemini, gemini), [])
 
     def test_codex_servers_need_a_plugin_relative_cwd(self) -> None:
         codex_mcp = schema("codex-mcp.schema.json")

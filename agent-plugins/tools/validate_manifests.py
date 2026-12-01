@@ -17,9 +17,12 @@ from typing import Any
 
 from bundle import (
     CLAUDE_MANIFEST,
+    CLAUDE_MARKETPLACE,
     CLAUDE_MCP,
     CODEX_MANIFEST,
+    CODEX_MARKETPLACE,
     CODEX_MCP,
+    GEMINI_MANIFEST,
     GENERATED,
     PLUGIN_ROOT,
     REPO,
@@ -27,11 +30,16 @@ from bundle import (
 )
 
 SCHEMAS = REPO / "agent-plugins" / "schemas"
+MARKETPLACE_SCHEMA_FOR = {
+    CLAUDE_MARKETPLACE: "claude-marketplace.schema.json",
+    CODEX_MARKETPLACE: "codex-marketplace.schema.json",
+}
 SCHEMA_FOR = {
     CLAUDE_MANIFEST: "claude-plugin.schema.json",
     CODEX_MANIFEST: "codex-plugin.schema.json",
     CLAUDE_MCP: "claude-mcp.schema.json",
     CODEX_MCP: "codex-mcp.schema.json",
+    GEMINI_MANIFEST: "gemini-extension.schema.json",
     RUNTIME_BUNDLE: "runtime-bundle.schema.json",
 }
 
@@ -122,7 +130,8 @@ def _relative_paths(document: Any) -> list[str]:
         for item in document:
             found += _relative_paths(item)
     elif isinstance(document, str):
-        for prefix in ("./", "${CLAUDE_PLUGIN_ROOT}/"):
+        document = document.replace("${/}", "/")
+        for prefix in ("./", "${CLAUDE_PLUGIN_ROOT}/", "${extensionPath}/"):
             if document.startswith(prefix):
                 found.append(document.removeprefix(prefix))
     return found
@@ -160,8 +169,38 @@ def validate(root: Path = PLUGIN_ROOT, schemas: Path = SCHEMAS) -> list[str]:
     return errors
 
 
+def _marketplace_sources(document: Any) -> list[str]:
+    sources = []
+    for plugin in document["plugins"]:
+        source = plugin["source"]
+        sources.append(source["path"] if isinstance(source, dict) else source)
+    return sources
+
+
+def validate_marketplaces(
+    repo: Path = REPO, plugin_root: Path = PLUGIN_ROOT, schemas: Path = SCHEMAS
+) -> list[str]:
+    """Each marketplace file fits its schema and names the plugin root, and nothing else."""
+    errors = []
+    for relative, schema_name in MARKETPLACE_SCHEMA_FOR.items():
+        target = repo / relative
+        if not target.is_file():
+            errors.append(f"{relative}: missing")
+            continue
+        document = json.loads(target.read_text(encoding="utf-8"))
+        schema = json.loads((schemas / schema_name).read_text(encoding="utf-8"))
+        problems = check(document, schema, schema)
+        errors += [f"{relative}: {message}" for message in problems]
+        if problems:
+            continue
+        for source in _marketplace_sources(document):
+            if (repo / source).resolve() != plugin_root.resolve():
+                errors.append(f"{relative}: source {source!r} is not the plugin root")
+    return errors
+
+
 def main() -> int:
-    errors = validate()
+    errors = validate() + validate_marketplaces()
     for message in errors:
         print(f"error: {message}", file=sys.stderr)
     return 1 if errors else 0

@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "Hand-written for the fields this bundle emits. Codex publishes no machine-readable schema for .agents/plugins/marketplace.json; the shape was accepted by `codex plugin marketplace add` and listed by `codex plugin list` on Codex CLI 0.172.0 (2026-12-01).",
+  "type": "object",
+  "required": ["name", "plugins"],
+  "additionalProperties": false,
+  "properties": {
+    "name": {"type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"},
+    "interface": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {"displayName": {"type": "string", "minLength": 1}}
+    },
+    "plugins": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "source", "policy", "category"],
+        "additionalProperties": false,
+        "properties": {
+          "name": {"type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"},
+          "source": {
+            "type": "object",
+            "required": ["source", "path"],
+            "additionalProperties": false,
+            "properties": {
+              "source": {"const": "local"},
+              "path": {"type": "string", "pattern": "^\\./[^.]"}
+            }
+          },
+          "policy": {
+            "type": "object",
+            "required": ["installation", "authentication"],
+            "additionalProperties": false,
+            "properties": {
+              "installation": {"enum": ["AVAILABLE", "INSTALLED_BY_DEFAULT", "NOT_AVAILABLE"]},
+              "authentication": {"enum": ["ON_INSTALL", "ON_USE"]}
+            }
+          },
+          "category": {"type": "string", "minLength": 1}
+        }
+      }
+    }
+  }
+}

@@ -78,6 +78,9 @@ To connect an MCP client to a workspace, add this configuration:
 See the [MCP setup guide](docs/content/mcp.md), [tool reference](docs/content/mcp-tools.md), and
 [end-to-end walkthrough](docs/content/mcp-walkthrough.md). On `main`, Codex and Claude Code can
 also use the [agent plugin](agent-plugins/README.md), which launches a compatible installed CLI.
+Gemini CLI installs it from a release archive that exists from the first release after 0.0.1b5.
+The marketplaces pin the `VERSION` on `main`, so an install between a version bump and the PyPI
+upload cannot bootstrap.
 
 You can also manage the workflow from the terminal and label the images in the browser:
 
@@ -302,7 +305,6 @@ synchronized multisensor data, LeRobot, RLDS and VLA formats, dataset embeddings
 search and curation, and advanced 3D segmentation.
 
 **Approved future work**, deferred past 0.1.0 by the maintainer: Mosaic (#1250), MixUp, CutMix and
-Copy-Paste (#1251), advanced geometric augmentation (#1252), plugin directory submissions (#1269),
-Copilot (#1264) and Gemini (#1265).
+Copy-Paste (#1251), advanced geometric augmentation (#1252) and plugin directory submissions (#1269).
 
 Read the [limitations](docs/content/limitations.md) for the full list.

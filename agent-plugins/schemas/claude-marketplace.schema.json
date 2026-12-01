@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "Hand-written for the fields this bundle emits, from https://code.claude.com/docs/en/plugin-marketplaces (read 2026-12-01). Claude Code publishes no machine-readable schema for .claude-plugin/marketplace.json; `claude plugin validate` is authoritative and accepted the generated file with Claude Code 2.1.333.",
+  "type": "object",
+  "required": ["name", "owner", "plugins"],
+  "additionalProperties": false,
+  "properties": {
+    "name": {"type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"},
+    "owner": {
+      "type": "object",
+      "required": ["name"],
+      "additionalProperties": false,
+      "properties": {"name": {"type": "string", "minLength": 1}}
+    },
+    "metadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {"description": {"type": "string", "minLength": 1}}
+    },
+    "plugins": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "source"],
+        "additionalProperties": false,
+        "properties": {
+          "name": {"type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"},
+          "source": {"type": "string", "pattern": "^\\./[^.]"},
+          "description": {"type": "string", "minLength": 1},
+          "version": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$"
+          },
+          "license": {"type": "string", "minLength": 1},
+          "homepage": {"type": "string", "pattern": "^https://"}
+        }
+      }
+    }
+  }
+}
