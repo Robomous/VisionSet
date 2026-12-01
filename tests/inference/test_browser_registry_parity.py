@@ -10,6 +10,7 @@ matched to a curated backend (model_id, revision) or deferred with a reason.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -18,6 +19,15 @@ from visionset.inference.registry import registered
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 REGISTRY = REPO_ROOT / "frontend/app/src/data/browserInference/fixtures/registry-v1.json"
+
+MODELS_DIR = REPO_ROOT / "frontend/browser-inference/src/models"
+DOCS = REPO_ROOT / "docs/content/inference.md"
+
+SUPPORTED: dict[str, str] = {
+    "efficient-sam-ti": "efficient-sam-ti",
+    "mobile-sam": "mobilesam",
+    "efficientvit-sam-l0": "efficientvit-sam-l0",
+}
 
 MATCHED: dict[str, tuple[str, str]] = {
     "sam2.1-hiera-tiny": (
@@ -84,3 +94,36 @@ def test_matched_pair_is_curated(browser_id: str) -> None:
 @pytest.mark.parametrize("browser_id", sorted(DEFERRED))
 def test_deferred_reason_is_given(browser_id: str) -> None:
     assert DEFERRED[browser_id].strip(), f"{browser_id!r} is deferred without a reason"
+
+
+def definition_ids() -> set[str]:
+    pattern = re.compile(r'^\s+id: "([^"]+)",$', re.MULTILINE)
+    return {
+        found
+        for path in MODELS_DIR.glob("*.ts")
+        if not path.name.endswith(".test.ts")
+        for found in pattern.findall(path.read_text())
+    }
+
+
+def documented_status() -> dict[str, str]:
+    row = re.compile(r"^\| `([^`]+)` \| [^|]+ \| (supported|experimental) \|", re.MULTILINE)
+    return dict(row.findall(DOCS.read_text()))
+
+
+def test_supported_models_are_exactly_those_with_a_definition() -> None:
+    assert set(SUPPORTED.values()) == definition_ids(), (
+        "SUPPORTED and the definitions in frontend/browser-inference/src/models/ disagree"
+    )
+    assert SUPPORTED.keys() <= browser_ids(), "SUPPORTED names an id not in the browser registry"
+
+
+def test_docs_table_lists_every_registry_model_with_its_status() -> None:
+    expected = {
+        browser_id: "supported" if browser_id in SUPPORTED else "experimental"
+        for browser_id in browser_ids()
+    }
+    assert documented_status() == expected, (
+        "the status table in docs/content/inference.md must have exactly one row per registry "
+        "model, supported only if it has a browser-inference definition"
+    )

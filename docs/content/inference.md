@@ -976,6 +976,25 @@ you want when you are asking *is my setup working, or is it the model?*. It also
 It is deliberately absent from the model list. Nobody choosing a model should be offered a
 segmenter that cannot segment; typing the id is the whole of how you reach it.
 
+## Browser models and their status
+
+The browser registry (`frontend/app/src/data/browserInference/fixtures/registry-v1.json`) lists five
+models. Only a model with a definition in `frontend/browser-inference/src/models/` is **supported**:
+the worker knows its graph names, input shapes and point limit, and the package carries tests for
+that definition. The rest are **experimental**: they are in the registry, but nothing in
+`browser-inference` can run them yet and no test covers them. Whichever way a model is listed, the
+browser runtime does one task, point suggest.
+
+| Registry id | Model | Status | What that means |
+| --- | --- | --- | --- |
+| `efficient-sam-ti` | EfficientSAM-Ti | supported | Has a definition and tests; the real graphs are exercised only locally (see *Tested and not tested*) |
+| `mobile-sam` | MobileSAM | supported | Has a definition (`mobilesam`) and tests; the real graphs are exercised only locally |
+| `efficientvit-sam-l0` | EfficientViT-SAM-L0 | supported | Has a definition and tests; the real graphs are exercised only locally |
+| `slimsam-77-uniform` | SlimSAM-77-uniform | experimental | Registry entry only: no browser definition, no tests; the same checkpoint family is served by a backend provider |
+| `sam2.1-hiera-tiny` | SAM2.1-Hiera-Tiny | experimental | Registry entry only: no browser definition, no tests; served by a backend provider |
+
+Adding a registry model means adding its row here, with the status the table above defines.
+
 ## Tested and not tested
 
 What CI exercises, by what a reader might assume it proves. "Stand-in" means a fake processor, model

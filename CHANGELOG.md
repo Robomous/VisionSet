@@ -13,6 +13,11 @@ nothing was being distributed. This is the first version that is.
 
 ### Added
 
+- **The docs name every browser model and say which are supported.** `inference.md` lists the five registry models:
+  EfficientSAM-Ti, MobileSAM and EfficientViT-SAM-L0 have a definition in `browser-inference` and are supported;
+  SlimSAM-77-uniform and SAM2.1-Hiera-Tiny are registry entries only and are experimental. The browser-inference
+  architecture page no longer says EfficientSAM-Ti is the only model, and `test_browser_registry_parity.py` fails when a
+  registry model has no row in the table or its status disagrees with the definitions (#1317).
 - **The inference docs say which models can pre-label.** Batch pre-labeling needs a text-detect model
   (Grounding DINO or a remote `text_detect` endpoint); the SAM families answer points and are refused with
   `UnsupportedPrompt`. `inference.md` no longer lists pre-label for "any local family" (#1317).
