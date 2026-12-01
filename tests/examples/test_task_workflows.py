@@ -93,6 +93,7 @@ def test_every_task_names_its_consumer(example: ModuleType, run: Any) -> None:
     for item in run.evidence:
         by_task.setdefault(item.task, set()).add(item.depth)
     assert set(by_task) == set(example.TASKS)
-    for task in ("semantic-segmentation", "lanes", "tracking", "point-cloud"):
+    for task in ("semantic-segmentation", "lanes", "tracking", "point-cloud", "augmentation"):
         assert "parsed (example reader)" in by_task[task], task
     assert "refused" in by_task["point-cloud"]
+    assert "refused" in by_task["augmentation"]

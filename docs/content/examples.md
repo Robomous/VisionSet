@@ -455,6 +455,7 @@ reported (`allow_lossy=report.consent_required`).
 ```bash
 uv run python examples/task_workflows.py                     # into examples/workspace-data/task-workflows
 uv run python examples/task_workflows.py ./scratch --only obb,tracking
+uv run python examples/task_workflows.py ./scratch --only augmentation --train
 uv run python examples/task_workflows.py ./scratch --train   # adds the training steps
 ```
 
@@ -462,7 +463,8 @@ Without the reader libraries the run takes a few seconds and records each third-
 as `skipped`. `VISIONSET_REQUIRE_READERS=1` turns a skip into a failure.
 [`tests/examples/test_task_workflows.py`](../../tests/examples/test_task_workflows.py) runs it in
 the existing `python` job: every task reaches a verified release, the curated asset is in no
-release, and no capture group straddles two folds.
+release, no capture group straddles two folds, and the augmentation run's refusal and train-only
+checks ran.
 
 ## Each task's path
 
@@ -475,11 +477,49 @@ does the same work. The CLI writes no labels on any task.
 | Bounding-box detection | stills | browser box tool, REST, MCP | letterbox and `hflip` on the `yolo11` target | `coco`, `yolo11` target | `pycocotools`: loaded; `ultralytics`: loaded, trained one epoch |
 | Instance segmentation | stills | polygons: browser, REST, MCP; masks: REST, MCP, SDK, importers | letterbox and `hflip` on the `yolo11` target | `coco`, `yolo11` target | `pycocotools`: masks decoded; `ultralytics`: loaded, trained one epoch |
 | Semantic segmentation | stills | masks: REST, MCP, SDK, importers; polygons from the browser are rasterized on export | `hflip` | `segmentation-png` | Example reader (Pillow); `torch`: a small conv net trained 40 steps, loss falls |
-| Oriented boxes | stills | browser oriented-box tool, REST, MCP | `hflip` on `dota` | `dota`, `yolo11-obb` target | `ultralytics` DOTA converter: read, matched against the `yolo-obb` export, trained one epoch on the converted tree |
+| Oriented boxes | stills | browser oriented-box tool, REST, MCP | `hflip` on `dota` | `dota`, `yolo-obb` | `ultralytics` DOTA converter: read, matched against the `yolo-obb` export, trained one epoch on the converted tree |
 | Keypoints and pose | stills | REST, MCP, SDK, importers; the browser draws them read-only | `brightness_contrast` (flips are refused under a pose target) | `coco`, `yolo11` target | `COCOeval`: keypoint AP 1.0 against itself; `ultralytics`: loaded, trained one epoch |
 | 2D lanes | stills | browser polyline tool, REST, MCP | `hflip` on `tusimple` | `tusimple`, `culane`, `openlane-2d` | Example readers: every TuSimple sample within 1 px of a drawn lane, flipped variants mirrored; CULane rows parsed |
 | Video tracking | four generated clips, frames posted as the browser posts them | browser video import and tracks region, REST | none: `unverified` for tracks | `mot`, `cvat-video` | `motmetrics`: MOTA and IDF1 1.0 against itself, identity swaps cost switches; `cvat-video` tracks parsed |
 | Point-cloud cuboids | generated binary PCD scans with a car-sized cluster | browser cuboid tool and 3D view, REST, MCP; `kitti` and `nuscenes` importers | refused by preflight: a recipe transforms images only | `kitti` | `pykitti` reads calibration and scan when installed; example label parser; the exported box encloses the same points the drawn cuboid does |
+| Augmentation (`augmentation`) | stills: many cars, few signs, some images with nothing | browser box tool, REST, MCP; the recipe also from the browser recipe editor or `visionset recipe create --preset detection --balance uniform` | `object_safe_crop`, then the `detection` preset, `uniform` balance, 4 variants at most | `coco`, `yolo11` target, each with the recipe; `yolo11` without it | `pycocotools`: loaded, labels counted against the report; `ultralytics`: loaded, trained one epoch; example checks of folds, counts and replay |
+
+## The augmentation run
+
+`augmentation` is detection again with a training recipe a person would use: the `detection`
+[preset](preprocessing.md#presets) read from the catalog with `recipe_preset("detection")`, an
+`object_safe_crop` in front of it (it must come before every step that moves a label), and a
+`uniform` [balance](preprocessing.md#balancing-classes). The schema is deliberately lopsided: one
+image in three holds a car and a sign, one holds three cars, and one holds nothing and is submitted
+as annotated with no labels. The run then shows, in order:
+
+1. **Consent is genuinely required.** `coco` writes every box, so its preflight without the recipe
+   asks for none; with the recipe it reports the labels the crop and the holes drop or cut down.
+   The export without `allow_lossy` raises `LossyExportNotConsented` and the destination is never
+   created. The export that follows passes exactly `allow_lossy=report.consent_required`.
+2. **`pycocotools` reads the `coco` export of the recipe.** Its label count over the three folds
+   equals the release's labels plus every copy the balance planned, less the copies the report
+   says the augmentation cut, and no variant image is in the validation or test file.
+3. **Train only.** A `yolo11` export without the recipe and one with it are compared file by file:
+   every validation and test image and label is byte-identical, and every `-aug` file is under
+   `train`.
+4. **The preflight is what was written.** `assess_recipe` before the export and the report after
+   it agree on the balance, the files per fold, the variants and the copies cut; the variant label
+   files hold at most the copies planned per class. Sign rises toward the target and car rises
+   with it, because a variant copies every label on its image and the car-and-sign images are the
+   ones balanced.
+5. **The report replays.** `replay_export_report(read_export_report(...), export_environment(drivers))`
+   answers `match`.
+6. **`ultralytics` loads the balanced export**, and with `--train` trains one CPU epoch on it.
+
+A recorded run (`--only augmentation --train`, `VISIONSET_REQUIRE_READERS=1`, CPython 3.13 on
+Linux x86_64, `ultralytics` 8.4.220, `pycocotools` 2.0.11): 11 released assets and 20 labels;
+the `coco` preflight with the recipe reports 1 label dropped and 7 cut down; the balance takes
+sign from 2 to 8 training labels (target 8) and car from 8 to 14 with 6 variants over the two
+car-and-sign training images; 11 variant labels are written (6 car, 5 sign, 1 cut);
+`pycocotools` counts 31 labels (21 train, 5 val, 5 test); 6 plans replay as `match`; the epoch
+ends with finite losses. `pycocotools` and `ultralytics` are the third-party readers; the fold,
+count and replay checks are the example's own and run without them.
 
 A real video file is imported in the browser only, decoded there by WebCodecs; see
 [ingest](ingest.md). The SDK and REST take the frames a client already materialized, which is what
@@ -524,13 +564,12 @@ loader, loss and validator, not that a model is any good.
 | 2D lanes | Test-local readers of all five layouts | The lifecycle only; no third-party lane tool |
 | Video tracking | `motmetrics` loaded the export | `motmetrics` scores it, also in `format-smoke` ([`test_mot_motmetrics.py`](../../tests/formats/test_mot_motmetrics.py)) |
 | Point-cloud cuboids | A test-local parser checks hand-computed values | A geometric check: the exported box, moved through the exported calibration, encloses the same scan points as the drawn cuboid; `pykitti` reads the calibration and scan |
+| Augmentation | Kernel tests of each step, the balance plan and the replay; the browser recipe editor | One preset, a balance and a label-reading crop through real exports: refused without consent, held-out folds byte-identical to a plain export, preflight counts equal to the files written, read by `pycocotools` and trained on by `ultralytics` |
 
 ## What it does not show
 
-- **Augmentation presets, balancing and train-only loss consent** wait on #1237, which is not
-  merged. The example uses only the recipe steps that exist today (resize, `hflip`,
-  `brightness_contrast`), and [pre-processing](preprocessing.md) owns them. The augmentation
-  workflow will be added when #1237 lands.
+- **Recipe semantics** are owned by [pre-processing](preprocessing.md); the example uses one
+  preset, one balance policy and one label-reading crop, and repeats none of the rules.
 - **Model-assisted labeling** is documented in [inference](inference.md) (#1317), and installing
   the agent plugins in [agent plugins](../../agent-plugins/README.md#install) (#1255). The example
   repeats neither.

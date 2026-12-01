@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """One complete path per labeling task, ending in a tool that is not VisionSet.
 
-Nine tasks, one workspace, one lifecycle. Each task gets its own project and
-walks the same stages:
+Nine tasks, and a tenth run of detection that augments, one workspace, one
+lifecycle. Each gets its own project and walks the same stages:
 
     generated media -> ingest under capture groups -> author -> review (one label
     sent back and corrected) -> accept -> promote -> quality report -> curate
@@ -14,6 +14,12 @@ The media is generated at run time: stills for the image tasks, frames of a
 short clip for tracking (posted the way the browser posts the frames it
 decoded), and PCD scans with a car-sized cluster of points for the 3D task.
 Nothing is downloaded and nothing is committed.
+
+``augmentation`` is detection again, imbalanced on purpose, exported through
+the ``detection`` preset behind an ``object_safe_crop`` and a ``uniform``
+balance: refused without consent, then written with exactly the consent the
+preflight asked for, its held-out folds byte-identical to a plain export, its
+variants where the preflight planned them, and its report replayed.
 
 Labels are written through the SDK, the route every surface shares. Keypoints,
 masks and scans have no browser editor for some steps and the SDK (or REST or
@@ -49,7 +55,7 @@ import shutil
 import struct
 import sys
 import xml.etree.ElementTree as ElementTree
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from io import BytesIO
 from pathlib import Path
@@ -67,9 +73,12 @@ from visionset.kernel.domain import (
     AssetProgress,
     AugmentOp,
     AugmentStep,
+    BalancePolicy,
     BboxGeometry,
+    ClassBalance,
     ClassificationGeometry,
     Cuboid3DGeometry,
+    ExportReport,
     GeometryType,
     IncomingFrame,
     KeypointsGeometry,
@@ -78,8 +87,10 @@ from visionset.kernel.domain import (
     ObbGeometry,
     PolygonGeometry,
     PolylineGeometry,
+    RecipeAssessment,
     RecipeSpec,
     Release,
+    ReplayOutcome,
     ResizeStep,
     ResizeStrategy,
     ScanFrame,
@@ -89,8 +100,11 @@ from visionset.kernel.domain import (
     VertexVisibility,
     VideoMetadata,
     mask_from_bitmap,
+    read_export_report,
+    recipe_preset,
+    replay_export_report,
 )
-from visionset.kernel.errors import VisionSetError
+from visionset.kernel.errors import LossyExportNotConsented, VisionSetError
 from visionset.kernel.ports import resolve_target
 from visionset.kernel.services import (
     AnnotationService,
@@ -107,6 +121,7 @@ from visionset.kernel.services import (
     TrackService,
     VideoImportService,
     WorkspaceService,
+    export_environment,
 )
 from visionset.preprocessing import registry as preprocessing_registry
 
@@ -130,6 +145,7 @@ TASKS = (
     "lanes",
     "tracking",
     "point-cloud",
+    "augmentation",
 )
 
 
@@ -367,7 +383,10 @@ def drawing(workspace: WorkspaceService, draw: Callable[[int, UUID], list[Annota
     def annotate(job: AnnotationJob, assets: list[Asset]) -> None:
         annotations = AnnotationService(workspace)
         for index, asset in enumerate(assets):
-            annotations.add(job.id, draw(index, asset.id))
+            if drawn := draw(index, asset.id):
+                annotations.add(job.id, drawn)
+            else:
+                JobService(workspace).mark(job.id, asset.id, AssetProgress.ANNOTATED)
 
     return annotate
 
@@ -402,6 +421,7 @@ def export(
     target: bool = False,
     recipe: tuple[str, RecipeSpec] | None = None,
     project_id: UUID | None = None,
+    folder: str | None = None,
 ) -> Path:
     """Preflight, then export with consent given only for what the preflight reported."""
     installed = registry.exporters()
@@ -415,7 +435,8 @@ def export(
     if recipe is not None:
         assert project_id is not None
         recipes = PreprocessingRecipeService(workspace)
-        recipes.create(project_id, recipe[0], recipe[1])
+        if recipe[0] not in {saved.name for saved in recipes.list(project_id)}:
+            recipes.create(project_id, recipe[0], recipe[1])
         spec = recipes.for_release(release.id, recipe[0]).spec
         drivers = preprocessing_registry.drivers()
     report = releases.check_export(
@@ -427,7 +448,7 @@ def export(
         f"degraded={report.degraded_annotations}",
         flush=True,
     )
-    out = run.dest / "exports" / task / name
+    out = run.dest / "exports" / task / (folder or name)
     result = releases.export(
         release.id,
         plugin,
@@ -839,8 +860,8 @@ def obb(run: Run, workspace: WorkspaceService) -> None:
         recipe=("flip", flip_recipe(resize=False)),
         project_id=done.project_id,
     )
-    yolo = export(run, workspace, task, done.release, "yolo11-obb", target=True)
-    ultralytics_load(run, task, "yolo11-obb", yolo / "data.yaml", "obb")
+    yolo = export(run, workspace, task, done.release, "yolo-obb")
+    ultralytics_load(run, task, "yolo-obb", yolo / "data.yaml", "obb")
     with consumer(run, task, "dota", "ultralytics convert_dota_to_yolo_obb"):
         converter = _require("ultralytics.data.converter", "uv sync --group yolo")
         root = _dota_root(dota, run.dest / "exports" / task / "dota-as-ultralytics")
@@ -1380,6 +1401,236 @@ def _load_velo(path: Path) -> list[Vector]:
     return [struct.unpack_from("<fff", data, offset) for offset in range(0, len(data), 16)]
 
 
+# --- augmentation and class balance -------------------------------------------------
+
+BALANCED = "detection-balanced"
+
+
+def balanced_detection_recipe() -> RecipeSpec:
+    """The ``detection`` preset behind an ``object_safe_crop``, balanced toward the largest class.
+
+    The crop must come before every step that moves a label, so it goes first.
+    """
+    preset = recipe_preset("detection").spec
+    return RecipeSpec(
+        target=None,
+        steps=(AugmentStep(op=AugmentOp.OBJECT_SAFE_CROP), *preset.steps),
+        variants_per_asset=4,
+        balance=ClassBalance(policy=BalancePolicy.UNIFORM),
+    )
+
+
+def augmentation(run: Run, workspace: WorkspaceService) -> None:
+    """Detection, imbalanced on purpose: many cars, few signs, some images with nothing."""
+    task = "augmentation"
+    classes = (
+        LabelClass(name="car", geometries=(GeometryType.BBOX,)),
+        LabelClass(name="sign", geometries=(GeometryType.BBOX,)),
+    )
+
+    def draw(index: int, asset_id: UUID) -> list[Annotation]:
+        if index % 3 == 2:
+            return []
+        if index % 3 == 1:
+            return [
+                label(asset_id, "car", BboxGeometry(x=x, y=36.0, width=18.0, height=14.0))
+                for x in (2.0, 23.0, 44.0)
+            ]
+        return [
+            label(asset_id, "car", BboxGeometry(x=6.0, y=30.0, width=24.0, height=16.0)),
+            label(asset_id, "sign", BboxGeometry(x=44.0, y=6.0, width=10.0, height=14.0)),
+        ]
+
+    def correct(annotation: Annotation) -> Annotation:
+        return moved(annotation, x=annotation.geometry.x + 1.0)  # type: ignore[union-attr]
+
+    done = lifecycle(
+        workspace,
+        task,
+        classes,
+        gather_stills(workspace, run.dest, task),
+        drawing(workspace, draw),
+        correct,
+    )
+    spec = balanced_detection_recipe()
+    PreprocessingRecipeService(workspace).create(done.project_id, BALANCED, spec)
+    run.record(
+        task,
+        "coco + recipe",
+        "export without allow_lossy",
+        "refused",
+        _refused_without_consent(run, workspace, task, done.release, spec),
+    )
+    coco = export(
+        run,
+        workspace,
+        task,
+        done.release,
+        "coco",
+        recipe=(BALANCED, spec),
+        project_id=done.project_id,
+        folder="coco-balanced",
+    )
+    expected = _written_labels(_report(coco), done.release.annotation_count)
+    with consumer(run, task, "coco + recipe", "pycocotools"):
+        counts, variants_outside_train = {}, 0
+        for fold, api in pycocotools_folds(coco):
+            counts[fold] = len(api.getAnnIds())
+            if not fold.endswith("train"):
+                images = api.dataset["images"]
+                variants_outside_train += sum("-aug" in image["file_name"] for image in images)
+        if sum(counts.values()) != expected or variants_outside_train:
+            raise SystemExit(
+                f"{task}: pycocotools found {counts} labels and {variants_outside_train} "
+                f"variants outside train; the report says {expected} labels, train only"
+            )
+        run.record(task, "coco + recipe", "pycocotools", "loaded", f"labels per fold {counts}")
+
+    drivers = preprocessing_registry.drivers()
+    plugin, target = resolve_target(registry.exporters(), "yolo11")
+    assessment = ReleaseService(workspace).assess_recipe(
+        done.release.id, plugin, spec, target=target, drivers=drivers
+    )
+    if assessment.counts is None or assessment.balance is None:
+        raise SystemExit(f"{task}: the assessment refused the recipe: {assessment.refusal}")
+    plain = export(run, workspace, task, done.release, "yolo11", target=True, folder="plain")
+    augmented = export(
+        run,
+        workspace,
+        task,
+        done.release,
+        "yolo11",
+        target=True,
+        recipe=(BALANCED, spec),
+        project_id=done.project_id,
+        folder="balanced",
+    )
+    run.record(
+        task,
+        "yolo11 + recipe",
+        "example checks",
+        "parsed (example reader)",
+        _check_balanced_export(task, plain, augmented, assessment, drivers),
+    )
+    ultralytics_load(run, task, "yolo11 + recipe", augmented / "data.yaml", "detect")
+    ultralytics_train(run, task, "yolo11 + recipe", augmented / "data.yaml", "yolo11n.yaml")
+
+
+def _refused_without_consent(
+    run: Run, workspace: WorkspaceService, task: str, release: Release, spec: RecipeSpec
+) -> str:
+    """``coco`` writes every box, so the consent the recipe asks for is the crop's alone."""
+    releases, plugin = ReleaseService(workspace), registry.exporter("coco")
+    drivers = preprocessing_registry.drivers()
+    if releases.check_export(release.id, plugin).consent_required:
+        raise SystemExit(f"{task}: coco asks for consent without a recipe")
+    report = releases.check_export(release.id, plugin, recipe=spec, drivers=drivers)
+    if not report.consent_required:
+        raise SystemExit(f"{task}: a cropping recipe asked for no consent")
+    unconsented = run.dest / "exports" / task / "coco-unconsented"
+    try:
+        releases.export(release.id, plugin, unconsented, recipe=spec, drivers=drivers)
+    except LossyExportNotConsented:
+        pass
+    else:
+        raise SystemExit(f"{task}: the export wrote a lossy recipe without consent")
+    if unconsented.exists():
+        raise SystemExit(f"{task}: the refused export left {unconsented} behind")
+    return (
+        f"LossyExportNotConsented for {report.excluded_annotations} dropped and "
+        f"{report.degraded_annotations} cut-down label(s); {unconsented.name} never created"
+    )
+
+
+def _report(out: Path) -> ExportReport:
+    return read_export_report((out / "visionset-export-report.json").read_bytes())
+
+
+def _written_labels(report: ExportReport, release_labels: int) -> int:
+    """The release's labels, plus every planned variant copy, less what the augmentation cut."""
+    pre = report.preprocessing
+    assert pre is not None and pre.balance is not None
+    copies = sum(c.after - c.before for c in pre.balance.classes)
+    return release_labels + copies - pre.augment_dropped_annotations
+
+
+def _check_balanced_export(
+    task: str,
+    plain: Path,
+    augmented: Path,
+    assessment: RecipeAssessment,
+    drivers: Mapping[str, Any],
+) -> str:
+    """Validation and test untouched, variants in train only, and the preflight's numbers kept."""
+
+    def files(root: Path) -> dict[Path, bytes]:
+        return {p.relative_to(root): p.read_bytes() for p in root.rglob("*") if p.is_file()}
+
+    def held_out(tree: dict[Path, bytes]) -> dict[Path, bytes]:
+        return {path: data for path, data in tree.items() if {"val", "test"} & set(path.parts)}
+
+    before, after = files(plain), files(augmented)
+    if not held_out(before) or held_out(before) != held_out(after):
+        raise SystemExit(f"{task}: validation or test differs from the export without a recipe")
+    variants = [path for path in after if "-aug" in path.name]
+    if any("train" not in path.parts for path in variants):
+        raise SystemExit(f"{task}: a variant was written outside the train fold")
+
+    report = _report(augmented)
+    pre, counts, balance = report.preprocessing, assessment.counts, assessment.balance
+    assert pre is not None and counts is not None and balance is not None
+    images = [path for path in after if path.parts[0] == "images"]
+    written = {
+        fold: sum(fold in path.parts for path in images) for fold in ("train", "val", "test")
+    }
+    planned = {"train": counts.train_images, "val": counts.val_images, "test": counts.test_images}
+    variant_rows = sum(row.variant > 0 for row in pre.mapping)
+    if (
+        pre.balance != balance
+        or written != planned
+        or variant_rows != counts.augmented_files
+        or len([p for p in variants if p.parts[0] == "images"]) != counts.augmented_files
+        or pre.augment_dropped_annotations != counts.augment_dropped_labels
+    ):
+        raise SystemExit(
+            f"{task}: the preflight planned {planned} images, {counts.augmented_files} variants "
+            f"and {counts.augment_dropped_labels} dropped copies; the export wrote {written}, "
+            f"{variant_rows} and {pre.augment_dropped_annotations}"
+        )
+    sign = next(c for c in balance.classes if c.label_class == "sign")
+    assert sign.target is not None
+    if abs(sign.target - sign.after) >= abs(sign.target - sign.before):
+        raise SystemExit(f"{task}: the balance did not move sign toward its target: {sign}")
+
+    names = _data_yaml_names(augmented / "data.yaml")
+    per_class: dict[str, int] = dict.fromkeys(names, 0)
+    for path, data in after.items():
+        if path.parts[0] == "labels" and "-aug" in path.name:
+            for row in data.decode("utf-8").splitlines():
+                per_class[names[int(row.split()[0])]] += 1
+    copies = {c.label_class: c.after - c.before for c in balance.classes}
+    if (
+        any(per_class[name] > copies[name] for name in per_class)
+        or sum(per_class.values()) != sum(copies.values()) - pre.augment_dropped_annotations
+    ):
+        raise SystemExit(
+            f"{task}: variant labels written {per_class}, planned copies {copies}, "
+            f"{pre.augment_dropped_annotations} dropped"
+        )
+
+    replay = replay_export_report(report, export_environment(drivers))
+    if replay.outcome is not ReplayOutcome.MATCH:
+        raise SystemExit(f"{task}: the export report does not replay: {replay.outcome}")
+    classes = ", ".join(
+        f"{c.label_class} {c.before}->{c.after} (target {c.target})" for c in balance.classes
+    )
+    return (
+        f"held-out folds byte-identical to a plain export; {counts.augmented_files} variants, "
+        f"train only, as planned; {classes}; variant labels written {per_class} "
+        f"({pre.augment_dropped_annotations} cut); report replays: {replay.plans_checked} plans"
+    )
+
+
 # --- running it ---------------------------------------------------------------------
 
 STEPS: dict[str, Callable[[Run, WorkspaceService], None]] = {
@@ -1392,6 +1643,7 @@ STEPS: dict[str, Callable[[Run, WorkspaceService], None]] = {
     "lanes": lanes,
     "tracking": tracking,
     "point-cloud": point_cloud,
+    "augmentation": augmentation,
 }
 
 
