@@ -206,7 +206,11 @@ macOS behaviour is covered by fakes, not by a run on either system.
 - **Reuse proves the runtime works.** pip writes the venv interpreter's absolute path into the
   console script, as a `#!` line or as a `/bin/sh` launcher, which pip uses when the path has
   spaces (the path is quoted) or would make the `#!` line longer than 127 bytes (it may not be
-  quoted). Both launcher forms are read. On POSIX,
+  quoted). Both launcher forms are read. That launcher hands the path to the shell, so a
+  generation path that needs it and holds a character the shell interprets there (an
+  apostrophe or `$` unquoted, `$`, a backquote, a backslash or `"` quoted), or any line break,
+  fails with `BAD_DATA_DIR` before pip runs, rather than as a `VALIDATION_FAILED` that rebuilt
+  on every start (`test_a_long_data_path_with_an_apostrophe_is_refused_before_pip_runs`). On POSIX,
   a generation whose named interpreter is missing or lies outside the generation (its data root
   was moved, or was built through a symlink that is gone) is broken. Otherwise bootstrap runs its
   console script's `--version` (which must be inside the range) and `mcp --help`. A runtime is
@@ -631,7 +635,10 @@ repository.
   beside the old one (`test_a_second_version_is_built_beside_the_first_without_touching_it`),
   and bootstrap writes nothing but under the plugin data root. Uninstalling the Gemini extension
   removed its directory and left the plugin data root and the workspace byte-identical; deleting
-  the data root removes the rest. pip's own cache is pip's, not the plugin's. A directory the
+  the data root removes the rest. Claude Code 2.1.334 deletes the plugin's data directory, every
+  runtime in it, on `claude plugin uninstall` unless `--keep-data` is passed; Codex CLI 0.172.0's
+  `codex plugin remove` deletes its cache copy and leaves the data root. pip's own cache is pip's,
+  not the plugin's. A directory the
   plugin does not own is never touched (`test_a_directory_this_plugin_does_not_own_is_never_touched`).
 
 Known limits: macOS, Windows (the launcher refuses it) and Linux arm64 are unverified for every

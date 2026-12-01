@@ -598,6 +598,35 @@ class RealSafetyTest(unittest.TestCase):
         self.assertIs(raised.exception.code, Code.BAD_DATA_DIR)
         self.assertIn("Permission denied", raised.exception.message)
 
+    def assertRefusedBeforePip(self, data: Path, shown: str) -> None:
+        self.ws.env[DATA_ENV] = str(data)
+        with self.assertRaises(BootstrapError) as raised:
+            self.ws.bootstrap()
+        self.assertIs(raised.exception.code, Code.BAD_DATA_DIR)
+        self.assertIn(shown, raised.exception.message)
+        self.assertIn(DATA_ENV, raised.exception.hint)
+        self.assertEqual(list((data / "runtimes").iterdir()), [])
+        self.assertFalse((data / "logs").exists() and any((data / "logs").iterdir()))
+
+    def test_a_long_data_path_with_an_apostrophe_is_refused_before_pip_runs(self) -> None:
+        # Past 127 bytes pip writes a /bin/sh launcher that leaves an unquoted path to the shell.
+        self.assertRefusedBeforePip(self.ws.root / ("o'brien" + "x" * 120), "'")
+
+    def test_a_data_path_with_a_space_and_a_dollar_is_refused_before_pip_runs(self) -> None:
+        # A path with a space is double-quoted, where the shell still expands `$`.
+        self.assertRefusedBeforePip(self.ws.root / "cost $HOME", "$")
+
+    def test_a_short_data_path_with_an_apostrophe_still_builds(self) -> None:
+        data = self.ws.root / "o'brien"
+        python = data / "runtimes" / "0.0.1b5-py3XX-00000000-r1" / "venv" / "bin" / "python"
+        if len(os.fsencode(str(python))) + 3 > 127:
+            self.skipTest("the temporary directory is too deep for a plain #! line")
+        self.ws.env[DATA_ENV] = str(data)
+        built, _ = self.ws.bootstrap()
+        self.assertTrue(Path(built.console_script).read_text(encoding="utf-8").startswith("#!/"))
+        printed = subprocess.run([built.console_script, "--version"], capture_output=True)
+        self.assertEqual(printed.stdout, b"0.0.1b5\n")
+
     def test_a_world_writable_data_directory_is_refused(self) -> None:
         self.ws.data.mkdir(mode=0o700)
         self.ws.data.chmod(0o777)
