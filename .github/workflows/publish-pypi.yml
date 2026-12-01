@@ -29,6 +29,12 @@ name: Publish to PyPI
 # leaves every pull request BLOCKED forever with nothing red to read.
 on:
   workflow_dispatch:
+    inputs:
+      dry-run:
+        description: "Build and check only; upload nothing. Set to false to publish."
+        required: true
+        default: true
+        type: boolean
 
 jobs:
   publish:
@@ -77,6 +83,21 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile
 
+      - name: The ref must be the release tag derived from VERSION
+        # `v` plus the npm spelling of VERSION, the tag the runbook names. A branch,
+        # or a tag that disagrees with the tagged tree, would publish bytes no
+        # release tag describes, and a published version cannot be replaced.
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          expected="v$(node -p 'require("./frontend/ui-core/package.json").version')"
+          if [ "$REF_TYPE" != "tag" ] || [ "$REF_NAME" != "$expected" ]; then
+            echo "::error::dispatch against the tag $expected, not $REF_TYPE $REF_NAME"
+            exit 1
+          fi
+          pnpm version:check
+
       - name: Build the wheel and sdist
         run: bash scripts/build_dist.sh
 
@@ -84,4 +105,5 @@ jobs:
       # `packages-dir` is `dist/`, which `build_dist.sh` empties before `uv build`
       # so both files there are from this run.
       - name: Publish
+        if: ${{ !inputs.dry-run }}
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
