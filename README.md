@@ -76,8 +76,11 @@ To connect an MCP client to a workspace, add this configuration:
 ```
 
 See the [MCP setup guide](docs/content/mcp.md), [tool reference](docs/content/mcp-tools.md), and
-[end-to-end walkthrough](docs/content/mcp-walkthrough.md). On `main`, Codex, Claude Code and Gemini CLI can
+[end-to-end walkthrough](docs/content/mcp-walkthrough.md). On `main`, Codex and Claude Code can
 also use the [agent plugin](agent-plugins/README.md), which launches a compatible installed CLI.
+Gemini CLI installs it from a release archive that exists from the first release after 0.0.1b5.
+The marketplaces pin the `VERSION` on `main`, so an install between a version bump and the PyPI
+upload cannot bootstrap.
 
 You can also manage the workflow from the terminal and label the images in the browser:
 

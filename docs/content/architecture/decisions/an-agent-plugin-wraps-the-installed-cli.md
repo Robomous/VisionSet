@@ -107,7 +107,7 @@ through that client by the launcher and answered a real `tools/list` (see "Settl
 launcher"). `installed` means that, and also that the plugin was installed from the repository
 marketplace and the client itself made a real `tools/call` against a temporary workspace (see
 "Settled by the marketplaces"). `listed` means the client installed the plugin from the
-repository marketplace and offered its skills, and nothing else was observed.
+repository marketplace or release archive and offered its skills, and nothing else was observed.
 
 | Client | Linux x86_64 | Linux arm64 | macOS arm64 | macOS x86_64 | Windows x86_64 |
 | --- | --- | --- | --- | --- | --- |
@@ -116,7 +116,7 @@ repository marketplace and offered its skills, and nothing else was observed.
 | Codex desktop | untested | untested | untested | untested | untested |
 | Copilot CLI | listed | untested | untested | untested | untested |
 | VS Code Copilot | untested | untested | untested | untested | untested |
-| Gemini CLI | launched | untested | untested | untested | untested |
+| Gemini CLI | listed | untested | untested | untested | untested |
 | Cursor, OpenCode (MCP-only) | untested | untested | untested | untested | untested |
 
 Several things are left to later work: the data directory used when a client gives none, the
@@ -609,7 +609,8 @@ repository.
 - **Reproducible, and verified before it ships.** Entries are sorted, with a zero mtime, no
   owner, fixed modes and a gzip header with no name or time. The builder fails on a stale
   manifest, a missing required file, a version that is not the pinned one, a path that leaves the
-  archive or a link, and the contract tests hold each.
+  archive or a link, a symlink or untracked file in the source tree, and a non-empty output
+  directory. Members come from `git ls-files`, and the contract tests hold each.
 - **Install and start.** A local install of the extracted archive listed `visionset`
   0.0.1-beta.5 with its six skills and `gemini mcp list` showed it `Connected` from a project
   subdirectory, the launcher having built the plugin-owned runtime from PyPI first. The server
@@ -619,7 +620,7 @@ repository.
   Gemini's asset selection was checked by running its own function over the asset names. A
   `tools/call` through the manifest's own command, from a subdirectory, returned the temporary
   workspace's `list_projects`; Gemini itself did not make a call, because that needs a model
-  account.
+  account; no Gemini command lists an extension's tools without one, so Gemini is rated `listed`.
 - **Copilot is documented, not adapted, by maintainer decision.** Copilot CLI added the
   repository's `.claude-plugin/marketplace.json` as a marketplace and installed the plugin with
   its six skills, unchanged. Its documentation promises `${PLUGIN_ROOT}`; whether the launch and

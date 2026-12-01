@@ -35,7 +35,9 @@ cannot run a console script.
 ### As an agent plugin
 
 Claude Code, Codex and Gemini CLI can install VisionSet as a plugin instead: it starts `visionset mcp`
-and adds six workflow skills. Gemini installs from an archive attached to the GitHub Release.
+and adds six workflow skills. Gemini installs from an archive attached to the GitHub Release, which
+exists from the first release after 0.0.1b5. Claude Code and Codex install from `main`, which pins
+the `VERSION` on `main`, so an install between a version bump and the PyPI upload cannot bootstrap.
 Copilot CLI installs the Claude Code plugin, but that its server starts is unverified. The plugin
 reuses a compatible `visionset` already installed for you and otherwise builds a private
 environment of its own, without GPU extras and without touching any environment of yours. The

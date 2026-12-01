@@ -16,6 +16,7 @@ import gzip
 import hashlib
 import io
 import json
+import subprocess
 import sys
 import tarfile
 from pathlib import Path, PurePosixPath
@@ -40,20 +41,29 @@ def asset_name(platform: str, pep440: str) -> str:
     return f"{platform}.visionset-gemini-extension-{plugin_version(pep440)}.tar.gz"
 
 
+def git_files(root: Path, *flags: str) -> list[str]:
+    result = subprocess.run(
+        ["git", "-C", str(root), "ls-files", "-z", *flags, "--", *INCLUDED],
+        capture_output=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        raise BundleError(f"git ls-files failed in {root}: {result.stderr.decode().strip()}")
+    return sorted(name for name in result.stdout.decode().split("\0") if name)
+
+
 def members(root: Path) -> list[str]:
-    found = []
-    for name in INCLUDED:
-        path = root / name
-        files = [path] if path.is_file() else sorted(path.rglob("*"))
-        for file in files:
-            relative = file.relative_to(root)
-            if "__pycache__" in relative.parts or not file.is_file():
-                continue
-            found.append(relative.as_posix())
-    return sorted(found)
+    untracked = git_files(root, "--others", "--exclude-standard")
+    if untracked:
+        raise BundleError(f"{untracked[0]}: not tracked by git, so it would ship unreviewed")
+    tracked = git_files(root, "--cached")
+    for name in tracked:
+        if (root / name).is_symlink():
+            raise BundleError(f"{name}: is a symlink")
+    return tracked
 
 
-def build(root: Path = PLUGIN_ROOT) -> bytes:
+def build_tar(root: Path = PLUGIN_ROOT) -> bytes:
     raw = io.BytesIO()
     with tarfile.open(fileobj=raw, mode="w", format=tarfile.USTAR_FORMAT) as tar:
         for relative in members(root):
@@ -62,10 +72,18 @@ def build(root: Path = PLUGIN_ROOT) -> bytes:
             info.size = len(data)
             info.mode = 0o644
             tar.addfile(info, io.BytesIO(data))
+    return raw.getvalue()
+
+
+def compress(tar: bytes) -> bytes:
     out = io.BytesIO()
     with gzip.GzipFile(filename="", mode="wb", fileobj=out, mtime=0, compresslevel=9) as gz:
-        gz.write(raw.getvalue())
+        gz.write(tar)
     return out.getvalue()
+
+
+def build(root: Path = PLUGIN_ROOT) -> bytes:
+    return compress(build_tar(root))
 
 
 def verify(archive: bytes, pep440: str) -> list[str]:
@@ -88,7 +106,9 @@ def verify(archive: bytes, pep440: str) -> list[str]:
         return errors
     manifest = json.loads(files[GEMINI_MANIFEST])
     if manifest["version"] != plugin_version(pep440):
-        errors.append(f"{GEMINI_MANIFEST}: version {manifest['version']!r} is not {pep440!r}")
+        errors.append(
+            f"{GEMINI_MANIFEST}: version {manifest['version']!r} is not {plugin_version(pep440)!r}"
+        )
     if json.loads(files[RUNTIME_BUNDLE])["version"] != pep440:
         errors.append(f"{RUNTIME_BUNDLE}: version is not {pep440!r}")
     for server in manifest["mcpServers"].values():
@@ -110,7 +130,8 @@ def main(argv: list[str] | None = None) -> int:
         current = render(load_metadata(), version)
         if (args.root / GEMINI_MANIFEST).read_text(encoding="utf-8") != current[GEMINI_MANIFEST]:
             raise BundleError(f"{GEMINI_MANIFEST} is stale; run render_manifests.py")
-        archive = build(args.root)
+        tar = build_tar(args.root)
+        archive = compress(tar)
         errors = verify(archive, version)
     except BundleError as error:
         print(f"error: {error}", file=sys.stderr)
@@ -119,8 +140,12 @@ def main(argv: list[str] | None = None) -> int:
         for message in errors:
             print(f"error: {message}", file=sys.stderr)
         return 1
+    if args.out_dir.exists() and any(args.out_dir.iterdir()):
+        print(f"error: {args.out_dir} is not empty; remove it first", file=sys.stderr)
+        return 2
     args.out_dir.mkdir(parents=True, exist_ok=True)
     digest = hashlib.sha256(archive).hexdigest()
+    print(f"{hashlib.sha256(tar).hexdigest()}  uncompressed tar (identical across zlib versions)")
     for platform in PLATFORMS:
         name = asset_name(platform, version)
         (args.out_dir / name).write_bytes(archive)

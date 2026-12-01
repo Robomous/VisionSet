@@ -40,12 +40,14 @@ Python distribution.
 
 The repository root carries one marketplace file for each client, **generated** from
 `metadata.json` and `VERSION` like the manifests. Both name `agent-plugins/packages/visionset/`.
+On `main` they pin the `VERSION` on `main`, so a GitHub install made between a version bump and the
+PyPI upload cannot bootstrap: the launcher cannot yet fetch that `visionset`.
 
 | Client | Marketplace file | Install |
 | --- | --- | --- |
 | Claude Code | `.claude-plugin/marketplace.json` | `claude plugin marketplace add Robomous/VisionSet`, then `claude plugin install visionset@visionset` |
 | Codex CLI | `.agents/plugins/marketplace.json` | `codex plugin marketplace add Robomous/VisionSet`, then `codex plugin add visionset@visionset` |
-| Gemini CLI | the release archive | `gemini extensions install Robomous/VisionSet --ref v<version>`, once a release carries the archive (see "Gemini CLI") |
+| Gemini CLI | the release archive | `gemini extensions install https://github.com/Robomous/VisionSet --ref v<npm version>`, from the first release after 0.0.1b5 (see "Gemini CLI") |
 | Copilot CLI | `.claude-plugin/marketplace.json`, unchanged | `copilot plugin marketplace add Robomous/VisionSet`, then `copilot plugin install visionset@visionset` (see "Copilot CLI") |
 
 A workspace is needed in both (`visionset init`). Claude Code finds the nearest one at or above
@@ -94,14 +96,17 @@ while a model choosing the tool, and any provider-authenticated path, were not v
 Gemini needs `gemini-extension.json` at the extension root, and the root of this repository is
 not that, so it installs from a release asset instead: `visionset-gemini-extension-<version>.tar.gz`
 holds the manifest, `runtime/` and `skills/`, attached to the GitHub Release by the same tag-bound
-release as the wheel. Gemini picks an asset by a `<platform>.` prefix when a release has several,
+release as the wheel. No release carries it yet: the first one after 0.0.1b5 will. Gemini picks an asset by a `<platform>.` prefix when a release has several,
 so the archive is attached as `linux.visionset-gemini-extension-<version>.tar.gz` and
 `darwin.visionset-gemini-extension-<version>.tar.gz`, identical bytes. There is none for Windows.
 The server starts in your working directory, so the nearest workspace is found as in Claude Code;
 `VISIONSET_WORKSPACE` and the `VISIONSET_PLUGIN_*` variables reach it. Gemini starts no extension
 server in an untrusted folder, so trust the project first. Name the release tag with
-`--ref v<npm version>` (`v0.0.1-beta.5`): without a ref Gemini asks GitHub for the latest
-release, which is never a prerelease. Skills appear in `gemini extensions list`.
+`--ref v<npm version>`: without a ref Gemini asks GitHub for the latest release, which is never a
+prerelease. The source is the full `https://github.com/Robomous/VisionSet` URL: Gemini 0.71.1 reads
+`Robomous/VisionSet` as a local path and refuses it together with `--ref`. On Windows no asset
+matches, Gemini falls back to the source tarball and fails with a "configuration file not found"
+no-manifest error. Skills appear in `gemini extensions list`.
 
 | | Gemini CLI 0.71.1 |
 | --- | --- |
@@ -112,13 +117,14 @@ release, which is never a prerelease. Skills appear in `gemini extensions list`.
 | Uninstall | removes the extension; plugin data directory and workspace byte-identical |
 | Release asset choice with a wheel and an sdist beside it | the function Gemini uses picked the `<platform>.` asset on Linux and macOS and none on Windows |
 
-Not verified: Gemini's own `extensions install Robomous/VisionSet` against a published release
+Not verified: Gemini's own `extensions install` against a published release
 (none carries the archive yet), `extensions update`, a model choosing the tools or skills, macOS,
 Windows and Linux arm64.
 
 ### Copilot CLI
 
-Copilot CLI 1.0.117 reads the Claude Code marketplace file unchanged: the commands above added it
+Copilot CLI 1.0.117 reads the Claude Code marketplace file unchanged: the same two commands, run
+against a local clone of this repository rather than `Robomous/VisionSet` on GitHub, added it
 and installed the plugin with its six skills. There is no Copilot adapter. Not verified: that
 Copilot starts the server and makes a tool call (it needs an entitlement that was not available),
 that it expands `${CLAUDE_PLUGIN_ROOT}` (its documentation promises `${PLUGIN_ROOT}`), and VS Code.
@@ -131,7 +137,8 @@ A new version builds its own runtime beside the old one under the data root; not
 rewritten in place. Uninstall the plugin or extension with its client, then delete the data root
 (see "The plugin-owned runtime") to remove everything the plugin created. Your own `visionset`
 environments and your workspaces are never touched. Release maintainers: the archive is checked
-by `python3 agent-plugins/tools/build_archive.py --out-dir <dir>`, which the PyPI workflow runs.
+by `python3 agent-plugins/tools/build_archive.py --out-dir <empty dir>`, which the PyPI workflow runs;
+it packs only git-tracked files and refuses a symlink, an untracked file or a non-empty directory.
 
 ## Working on it
 

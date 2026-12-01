@@ -91,15 +91,27 @@ After the workflow succeeds, create the GitHub Release for the same tag. Prepare
 corresponding section of [CHANGELOG.md](../../CHANGELOG.md). Include `--prerelease` for a beta.
 
 Attach the Gemini archive. The build is reproducible, so rebuild it from the tagged checkout and
-confirm the digest equals the one in the workflow's log; the two files are the same bytes under the
-`linux.` and `darwin.` names Gemini selects an asset by. Attach nothing else under a name that starts
+confirm the digest of the uncompressed tar equals the one in the workflow's log; the compressed
+bytes can differ with the zlib on the machine, so the tar digest is the one to compare. The two
+files are the same bytes under the `linux.` and `darwin.` names Gemini selects an asset by. Attach nothing else under a name that starts
 with another platform, and do not attach the archive under an unprefixed name next to other assets,
 because Gemini then falls back to the source tarball, which cannot install.
 
 ```bash
+git checkout "$release_tag"
+rm -rf dist-gemini
 python3 agent-plugins/tools/build_archive.py --out-dir dist-gemini
+```
+
+The first output line is the tar digest; it must equal the line printed by the workflow's
+"Build and check the Gemini CLI extension archive" step. Then attach the two files by exact name:
+
+```bash
+npm_version="${release_tag#v}"
 gh release create "$release_tag" --verify-tag --prerelease \
-  --title "VisionSet $(cat VERSION)" --notes-file notes.md dist-gemini/*.tar.gz
+  --title "VisionSet $(cat VERSION)" --notes-file notes.md \
+  "dist-gemini/linux.visionset-gemini-extension-$npm_version.tar.gz" \
+  "dist-gemini/darwin.visionset-gemini-extension-$npm_version.tar.gz"
 ```
 
 ### 5. Publish the npm packages
@@ -147,7 +159,7 @@ For Gemini CLI, install the published archive in a throwaway profile, naming the
 never selects a prerelease as the latest release. This needs a trusted folder and a workspace:
 
 ```bash
-GEMINI_CLI_HOME="$(mktemp -d)" gemini extensions install Robomous/VisionSet --ref "$release_tag" --consent
+GEMINI_CLI_HOME="$(mktemp -d)" gemini extensions install https://github.com/Robomous/VisionSet --ref "$release_tag" --consent
 ```
 
 While the server runs, open `http://127.0.0.1:8000/app` and confirm the browser app loads. Stop the

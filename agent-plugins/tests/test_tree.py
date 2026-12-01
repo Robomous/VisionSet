@@ -23,7 +23,8 @@ from bootstrap import (
     PROXY_ENV,
     VALIDATION_TIMEOUT,
 )
-from build_archive import PLATFORMS, asset_name, build, verify
+from build_archive import PLATFORMS, asset_name, build, members, verify
+from build_archive import main as build_main
 from bundle import (
     CLAUDE_MCP,
     CODEX_MANIFEST,
@@ -32,7 +33,9 @@ from bundle import (
     GENERATED,
     MARKETPLACES,
     PLUGIN_ROOT,
+    BundleError,
     load_metadata,
+    plugin_version,
     read_version,
     render,
     render_marketplaces,
@@ -235,16 +238,45 @@ def unpack(archive: bytes) -> dict[str, bytes]:
         }
 
 
+def tracked_copy(scratch: str) -> Path:
+    copy = Path(scratch) / "visionset"
+    shutil.copytree(PLUGIN_ROOT, copy, ignore=shutil.ignore_patterns("__pycache__"))
+    subprocess.run(["git", "init", "-q", str(copy)], check=True)
+    subprocess.run(["git", "-C", str(copy), "add", "-A"], check=True)
+    return copy
+
+
 class ArchiveTest(unittest.TestCase):
     def test_the_archive_verifies_and_is_the_same_bytes_every_time(self) -> None:
         first = build()
         self.assertEqual(verify(first, read_version()), [])
         with tempfile.TemporaryDirectory() as scratch:
-            copy = Path(scratch) / "visionset"
-            shutil.copytree(PLUGIN_ROOT, copy, ignore=shutil.ignore_patterns("__pycache__"))
+            copy = tracked_copy(scratch)
             for path in copy.rglob("*"):
                 os.utime(path, (1_000_000, 1_000_000))
             self.assertEqual(build(copy), first)
+
+    def test_an_untracked_file_is_refused_not_packed(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            copy = tracked_copy(scratch)
+            (copy / "skills" / "stray.md").write_text("x", encoding="utf-8")
+            with self.assertRaises(BundleError):
+                members(copy)
+
+    def test_a_symlink_is_refused_not_followed(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            copy = tracked_copy(scratch)
+            link = copy / "runtime" / "launch.py"
+            link.unlink()
+            link.symlink_to("/etc/passwd")
+            subprocess.run(["git", "-C", str(copy), "add", "-A"], check=True)
+            with self.assertRaises(BundleError):
+                members(copy)
+
+    def test_a_non_empty_out_dir_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            (Path(scratch) / "old.tar.gz").write_bytes(b"")
+            self.assertEqual(build_main(["--out-dir", scratch]), 2)
 
     def test_the_archive_holds_the_manifest_at_its_root_and_nothing_cached(self) -> None:
         names = list(unpack(build()))
@@ -264,7 +296,10 @@ class ArchiveTest(unittest.TestCase):
 
     def test_a_bad_archive_is_named(self) -> None:
         good = unpack(build())
-        stale = dict(good, **{GEMINI_MANIFEST: good[GEMINI_MANIFEST].replace(b"beta.5", b"beta.4")})
+        pinned = plugin_version(read_version()).encode()
+        stale = dict(
+            good, **{GEMINI_MANIFEST: good[GEMINI_MANIFEST].replace(pinned, b"0.0.0-stale")}
+        )
         cases = {
             "missing": {k: v for k, v in good.items() if k != "runtime/launch.py"},
             "version": stale,
