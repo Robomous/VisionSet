@@ -78,6 +78,7 @@ SKIPPED_TOOLS = {
     "tail": "coreutils",
     "awk": "coreutils",
     "date": "coreutils",
+    "sha256sum": "coreutils",
     "id": "coreutils",
     "read": "shell builtin",
     "jq": "JSON filter on a visionset command's output",
