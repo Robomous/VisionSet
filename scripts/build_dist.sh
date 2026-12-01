@@ -54,6 +54,18 @@ echo "==> uv build (dependency cool-down applied to the build backend)"
 rm -rf dist
 bash "$root/scripts/cooldown.sh" uv build
 
+# One digest file next to the artifacts, so whoever tests or installs them can
+# prove they are the bytes this build produced. Names are relative to `dist/`.
+echo "==> dist/SHA256SUMS"
+(
+  cd dist
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum -- *.whl *.tar.gz > SHA256SUMS
+  else
+    shasum -a 256 -- *.whl *.tar.gz > SHA256SUMS
+  fi
+)
+
 echo
 echo "built:"
 ls -la dist

@@ -7,6 +7,7 @@ module, before any fixture builds a venv.
 
 from __future__ import annotations
 
+import hashlib
 import os
 import sys
 from pathlib import Path
@@ -32,11 +33,40 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 VERSION = (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip()
 
 
+CHECKSUMS_NAME = "SHA256SUMS"
+
+
+def verify_checksum(wheel: Path, sums: Path) -> None:
+    """Raise unless ``sums`` lists ``wheel`` and its digest matches the bytes on disk."""
+    for line in sums.read_text(encoding="utf-8").splitlines():
+        digest, _, name = line.partition(" ")
+        if name.lstrip(" *") == wheel.name:
+            actual = hashlib.sha256(wheel.read_bytes()).hexdigest()
+            if actual != digest:
+                raise RuntimeError(
+                    f"{wheel.name} does not match {sums}: expected {digest}, got {actual}"
+                )
+            return
+    raise RuntimeError(f"{sums} does not list {wheel.name}")
+
+
+def _checked(wheel: Path, *, required: bool) -> Path:
+    sums = wheel.parent / CHECKSUMS_NAME
+    if sums.is_file():
+        verify_checksum(wheel, sums)
+    elif required:
+        raise RuntimeError(
+            f"{sums} is missing next to {wheel.name}; `bash scripts/build_dist.sh` writes it, "
+            f"and {WHEEL_REQUIRED_ENV}=1 refuses an unchecked wheel."
+        )
+    return wheel
+
+
 def wheel_path() -> Path:
     """The wheel under test: named, or the newest in ``dist/``."""
     named = os.environ.get(WHEEL_ENV)
     if named:
-        return Path(named)
+        return _checked(Path(named), required=False)
     # **Opt-in even when `dist/` holds one.** A developer who built a wheel once
     # should not silently start paying a minute on every `uv run pytest`; and
     # `dist/` is git-ignored, so its contents are not a signal anybody chose.
@@ -51,7 +81,7 @@ def wheel_path() -> Path:
             f"{WHEEL_MISSING_HINT} ({WHEEL_REQUIRED_ENV}=1 is set, so a missing "
             f"wheel is an error, not a skip.)"
         )
-    return built[-1]
+    return _checked(built[-1], required=True)
 
 
 def clean_env() -> dict[str, str]:

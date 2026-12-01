@@ -4,7 +4,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from tests.packaging._wheel import wheel_path
+from tests.packaging._wheel import REPO_ROOT, clean_env, console_script, wheel_path
 
 
 @pytest.fixture(scope="session")
@@ -26,3 +26,26 @@ def installed(tmp_path_factory: pytest.TempPathFactory) -> Path:
         capture_output=True,
     )
     return venv
+
+
+@pytest.fixture
+def foreign_cwd(tmp_path: Path) -> Path:
+    cwd = tmp_path / "elsewhere"
+    cwd.mkdir()
+    assert not cwd.resolve().is_relative_to(REPO_ROOT)
+    return cwd
+
+
+@pytest.fixture
+def workspace(installed: Path, foreign_cwd: Path, tmp_path: Path) -> Path:
+    root = tmp_path / "ws"
+    result = subprocess.run(
+        [str(console_script(installed)), "init", str(root)],
+        cwd=foreign_cwd,
+        env=clean_env(),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    return root
