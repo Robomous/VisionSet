@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import random
 from collections import Counter
 from collections.abc import Callable, Sequence
+from fractions import Fraction
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -43,6 +45,11 @@ from visionset.kernel.domain import (
     Verdict,
     mask_area,
     mask_enclosing_box,
+    mask_flipped_vertically,
+    mask_from_rows,
+    mask_mirrored,
+    mask_rotated_once,
+    mask_rows,
     rasterize_polygon,
     rasterize_rings,
     split_class_map,
@@ -690,6 +697,122 @@ def test_an_allowed_step_writes_each_variant_s_segments_moved_with_its_picture(
         assert len(picture) == len(base_picture) and len(picture[0]) == len(base_picture[0])
     else:
         assert moved(base_picture)[turn] == picture
+
+
+@pytest.mark.parametrize(("width", "height"), [(1, 1), (4, 4), (5, 3), (3, 8), (7, 6)])
+def test_a_flip_or_turn_moves_every_mask_pixel_exactly_where_the_picture_s_pixel_goes(
+    width: int, height: int
+) -> None:
+    rng = random.Random(width * 100 + height)
+    rows = [[rng.randint(0, 1) for _ in range(width)] for _ in range(height)]
+    mask = mask_from_rows(rows)
+    picture = Image.frombytes("L", (width, height), bytes(255 * v for row in rows for v in row))
+
+    for move, transpose in [
+        (mask_mirrored, Image.Transpose.FLIP_LEFT_RIGHT),
+        (mask_flipped_vertically, Image.Transpose.FLIP_TOP_BOTTOM),
+        (mask_rotated_once, Image.Transpose.ROTATE_90),
+    ]:
+        moved, turned = move(mask), picture.transpose(transpose)
+        assert moved.size == (turned.height, turned.width)
+        assert b"".join(mask_rows(moved)) == bytes(v // 255 for v in turned.tobytes())
+
+
+# Shares TRIANGLE's slanted edge, which runs through the pixel centres (40.5, 6.5) and (33.5, 15.5).
+COMPLEMENT = PolygonGeometry(points=[(44.0, 2.0), (44.0, 20.0), (30.0, 20.0)])
+
+Points = list[tuple[float, float]]
+_STEPS: dict[
+    str, tuple[Callable[[Points, int, int], Points], Callable[[MaskGeometry], MaskGeometry]]
+] = {
+    "h": (lambda points, w, h: [(w - x, y) for x, y in points], mask_mirrored),
+    "v": (lambda points, w, h: [(x, h - y) for x, y in points], mask_flipped_vertically),
+    "r": (lambda points, w, h: [(y, w - x) for x, y in points], mask_rotated_once),
+}
+
+
+def _moved(polygon: PolygonGeometry, steps: str) -> tuple[PolygonGeometry, MaskGeometry]:
+    """The polygon moved by ``steps``, and its original raster moved pixel for pixel alike."""
+    points, mask, (w, h) = (
+        list(polygon.points),
+        rasterize_polygon(polygon, height=H, width=W),
+        (W, H),
+    )
+    for step in steps:
+        move_points, move_mask = _STEPS[step]
+        points, mask = move_points(points, w, h), move_mask(mask)
+        w, h = (h, w) if step == "r" else (w, h)
+    return PolygonGeometry(points=points), mask
+
+
+def _centre_on_boundary(polygon: PolygonGeometry, x: int, y: int) -> bool:
+    px, py = Fraction(2 * x + 1, 2), Fraction(2 * y + 1, 2)
+    ring = [(Fraction(a), Fraction(b)) for a, b in polygon.points]
+    for (x0, y0), (x1, y1) in zip(ring, [*ring[1:], *ring[:1]], strict=True):
+        cross = (x1 - x0) * (py - y0) - (y1 - y0) * (px - x0)
+        if cross == 0 and min(x0, x1) <= px <= max(x0, x1) and min(y0, y1) <= py <= max(y0, y1):
+            return True
+    return False
+
+
+def _lit(mask: MaskGeometry) -> set[tuple[int, int]]:
+    return {(x, y) for y, row in enumerate(mask_rows(mask)) for x, value in enumerate(row) if value}
+
+
+@pytest.mark.parametrize("steps", ["h", "v", "r", "rr", "rrr"])
+def test_a_moved_polygon_s_raster_differs_only_where_a_pixel_centre_sits_on_its_edge(
+    steps: str,
+) -> None:
+    """A centre on a left or top edge is lit, so a flip can move that tie to the other side.
+
+    The difference stays on the boundary, never empties a segment, and two polygons sharing
+    that edge still claim each tied pixel once between them.
+    """
+    drawn = {}
+    for polygon in (TRIANGLE, COMPLEMENT):
+        moved, expected = _moved(polygon, steps)
+        height, width = expected.size
+        raster = rasterize_polygon(moved, height=height, width=width)
+        assert raster.size == expected.size and mask_area(raster) > 0
+        changed = _lit(raster) ^ _lit(expected)
+        assert all(_centre_on_boundary(moved, x, y) for x, y in changed)
+        assert abs(mask_area(raster) - mask_area(expected)) <= len(changed)
+        drawn[polygon is TRIANGLE] = (raster, changed)
+
+    assert not _lit(drawn[True][0]) & _lit(drawn[False][0])
+    if steps in {"h", "rr"}:
+        assert drawn[True][1] and drawn[False][1]
+
+
+def test_a_flip_that_ties_a_polygon_onto_a_mask_s_pixels_refuses_before_writing(
+    tmp_path: Path,
+) -> None:
+    fixture = Fixture(tmp_path / "origin", images=1, classes=(ROAD, CAR))
+    fixture.label(
+        {
+            0: [
+                _annotation("road", rasterize_polygon(COMPLEMENT, height=H, width=W)),
+                _annotation("car", TRIANGLE),
+            ]
+        }
+    )
+    release_id = fixture.publish(split=ALL_TRAIN)
+    export = partial(
+        fixture.releases.export,
+        release_id,
+        CocoPanopticExporter(),
+        allow_lossy=True,
+        drivers=preprocessing_registry.drivers(),
+    )
+    export(tmp_path / "vflipped", recipe=_flipped_recipe(AugmentOp.VFLIP))
+    dest = tmp_path / "hflipped"
+
+    with pytest.raises(ExportSourceUnreadable, match="claim the same pixels") as refusal:
+        export(dest, recipe=_flipped_recipe(AugmentOp.HFLIP))
+    fixture.close()
+
+    assert "augmented" in str(refusal.value)
+    assert not dest.exists() or list(dest.iterdir()) == []
 
 
 def _refusal(attempt: Callable[[], object]) -> RecipeRefusal | None:

@@ -44,7 +44,11 @@ evidence ids and no `target` report.
   contrast.** Its masks and polygons are judged as the panoptic segments it writes them as, a
   gated label kind that every other operation refuses, a resize included, before anything is
   written. A crop, an arbitrary turn or
-  a move would have to say which segment owns each resampled pixel, and none is judged to.
+  a move would have to say which segment owns each resampled pixel, and none is judged to. A mask
+  moves pixel for pixel. A polygon is rasterized after the move, and a pixel centre exactly on its
+  edge is lit only where that edge is the polygon's left or top side, so a flip can move the tie
+  to the other side: only such pixels differ, no segment empties, and two polygons sharing the
+  edge still split it. A mask holding that pixel then overlaps, and the export refuses.
 - **Depth is not implemented.** The `depth` task is a word of the target vocabulary that no
   shipped target lists.
 - **`coarse_dropout` judges boxes, rotated boxes and keypoints only.** A polygon, a mask, a lane, a

@@ -65,6 +65,7 @@ from visionset.kernel.domain import (
     rasterize_polygon,
 )
 from visionset.kernel.domain.geometry import mask_runs
+from visionset.kernel.domain.preprocessing_transform import VARIANT_MARKER
 from visionset.kernel.domain.rle import check_mask_size
 from visionset.kernel.errors import ExportSourceUnreadable
 from visionset.kernel.ports import ContentReader
@@ -228,11 +229,17 @@ def _segment_map(
         bits = int.from_bytes(mask_bitmap(mask), "big")
         if bits & occupied:
             other = next(one for held, one in drawn if held & bits)
+            remedy = (
+                "on this augmented copy, a polygon edge through pixel centres rasterizes to "
+                "its other side after the flip or turn; drop that step, or redraw the polygon "
+                "as a mask"
+                if VARIANT_MARKER in asset.content_hash
+                else "remove the overlap, or export to coco, which keeps overlapping masks"
+            )
             raise ExportSourceUnreadable(
                 f"asset {asset.asset_id}: annotations {other.id} ({other.label_class!r}) and "
                 f"{annotation.id} ({annotation.label_class!r}) claim the same pixels, and a "
-                "panoptic segment map gives each pixel one segment; remove the overlap, or "
-                "export to coco, which keeps overlapping masks"
+                f"panoptic segment map gives each pixel one segment; {remedy}"
             )
         occupied |= bits
         drawn.append((bits, annotation))
