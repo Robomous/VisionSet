@@ -160,6 +160,15 @@ is tested against a fake provider pool; a killed real process is simulated by a 
 abandoned loop, not by killing a worker. See the
 [sequence](architecture/backend/jobs.md#pre-label-cancellation-and-restart).
 
+**Two runs over the same frames label each frame once.** Nothing locks a batch against a second
+launch. Each frame is still written by one guarded transaction, so when two runs reach the same
+frame the first writes it and the second finds it no longer `unannotated`, counts it skipped, and
+moves on: every frame ends `pre_labeled` with exactly one set of labels, and the two runs' labeled
+counts add up to the batch. A run that dies on a model error, such as `INFERENCE_OUT_OF_MEMORY`,
+leaves the frames before it written and the rest untouched, and a later run finishes them
+(`tests/inference/test_prelabel_resource_and_concurrency.py`). Tested with a fake provider; a
+failure in the middle of a frame's own write is not exercised, because the fake fails before it.
+
 **Progress is throttled.** At most one write per `VISIONSET_JOB_PROGRESS_MIN_INTERVAL_S`
 (half a second by default). `IngestService._record_progress` writes after every
 item and argues, correctly for its own case, that no cadence constant suits both
