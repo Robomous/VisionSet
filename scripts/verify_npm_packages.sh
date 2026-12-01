@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
-# Verifies the actual `@visionset/annotator`, `@visionset/media`, `@visionset/ui-core`
-# and `@visionset/browser-inference` npm tarballs — not the workspace `dist/`, which every other check reaches through
-# a pnpm symlink and an already-built declaration file. #839: `tsc` with
+# Verifies the actual npm tarballs of the three published packages, `@visionset/annotator`,
+# `@visionset/media` and `@visionset/ui-core` — not the workspace `dist/`, which every other
+# check reaches through a pnpm symlink and an already-built declaration file. #839: `tsc` with
 # `moduleResolution: "bundler"` emitted extensionless relative specifiers that
-# only a bundler resolves; Node's own ESM resolver does not. This packs all three
-# four tarballs and installs them in a lone project outside the workspace — no
+# only a bundler resolves; Node's own ESM resolver does not. This packs the tarballs and
+# installs them in a lone project outside the workspace — no
 # `pnpm-workspace.yaml` above it, so nothing here can resolve a package any way
 # other than how installing these tarballs for real would.
+#
+# `@visionset/browser-inference` is private and ships only inside the app bundle in the
+# wheel. It is packed here as well, because the packed tree is where its worker, ORT runtime
+# and Node-importable core entry are checked with nothing from the workspace beside them.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

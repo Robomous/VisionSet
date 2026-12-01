@@ -45,30 +45,19 @@ on:
         required: true
         default: true
         type: boolean
-      # `latest` is the default *while every published version is a prerelease*,
-      # and that is the opposite of the usual advice for a reason worth writing
-      # down. The convention — a prerelease must not move `latest` — exists to
-      # stop a bare `npm install` handing someone a beta when a stable release
-      # exists. No stable release exists here: `0.0.1-beta.1` onward is the whole
-      # history. Publishing under `beta` therefore protects nobody and simply
-      # leaves `latest` on an *older* beta, so `npm install @visionset/ui-core`
-      # resolves to the previous release while the newer one sits unreachable
-      # without naming a tag. `pip install visionset` already resolves to the
-      # newest, because pip falls back to prereleases when there is no stable —
-      # so the two registries disagreed about what "the current release" means.
+      # `auto` resolves through scripts/npm_dist_tag.mjs: `latest` for a stable version,
+      # and for a prerelease only while no stable version is published (otherwise
+      # `latest` would sit on an older beta). Once a stable version exists, a prerelease
+      # goes to `beta`, and naming `latest` for one is refused.
       #
-      # **Change this back to `beta` the day a stable version ships**, at which
-      # point the convention starts protecting someone and `latest` must mean the
-      # stable line.
-      #
-      # Note npm's trusted publishing can only set a tag *at publish time*: OIDC
-      # authorises `npm publish` and nothing else, so `npm dist-tag add` cannot
-      # move a tag afterwards from this workflow (npm/cli#8547). The tag chosen
-      # here is the only one a release gets.
+      # npm's trusted publishing can only set a tag *at publish time*: OIDC authorises
+      # `npm publish` and nothing else, so `npm dist-tag add` cannot move a tag
+      # afterwards from this workflow (npm/cli#8547). The tag chosen here is the only
+      # one a release gets.
       dist-tag:
-        description: "npm dist-tag to publish under (latest while all versions are prereleases)"
+        description: "npm dist-tag; auto = latest for stable, beta for a prerelease once a stable exists"
         required: true
-        default: latest
+        default: auto
         type: string
 
 jobs:
@@ -136,6 +125,15 @@ jobs:
           fi
           pnpm version:check
 
+      - name: Resolve the dist-tag
+        id: dist-tag
+        env:
+          REQUESTED: ${{ inputs.dist-tag }}
+        run: |
+          tag=$(node scripts/npm_dist_tag.mjs "$REQUESTED")
+          echo "publishing under $tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
       - name: Build
         run: pnpm -r build
 
@@ -169,18 +167,18 @@ jobs:
       # publish rights. `$DIST_TAG` is read by the shell as data instead.
       - name: Publish @visionset/annotator
         env:
-          DIST_TAG: ${{ inputs.dist-tag }}
+          DIST_TAG: ${{ steps.dist-tag.outputs.tag }}
           DRY_RUN_FLAG: ${{ inputs.dry-run && '--dry-run' || '' }}
         run: pnpm --filter @visionset/annotator publish --access public --tag "$DIST_TAG" --no-git-checks $DRY_RUN_FLAG
 
       - name: Publish @visionset/media
         env:
-          DIST_TAG: ${{ inputs.dist-tag }}
+          DIST_TAG: ${{ steps.dist-tag.outputs.tag }}
           DRY_RUN_FLAG: ${{ inputs.dry-run && '--dry-run' || '' }}
         run: pnpm --filter @visionset/media publish --access public --tag "$DIST_TAG" --no-git-checks $DRY_RUN_FLAG
 
       - name: Publish @visionset/ui-core
         env:
-          DIST_TAG: ${{ inputs.dist-tag }}
+          DIST_TAG: ${{ steps.dist-tag.outputs.tag }}
           DRY_RUN_FLAG: ${{ inputs.dry-run && '--dry-run' || '' }}
         run: pnpm --filter @visionset/ui-core publish --access public --tag "$DIST_TAG" --no-git-checks $DRY_RUN_FLAG

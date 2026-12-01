@@ -7,8 +7,9 @@ MCP server, and compiled browser app. The [packaging tests](../../tests/packagin
 installed wheel serves the app.
 
 The npm release contains `@visionset/annotator`, `@visionset/media`, and `@visionset/ui-core`.
-`@visionset/app` is private and its bundle ships in the Python wheel. The browser inference package
-ships with the app bundle. The agent plugin has its own manifests, generated from the same
+`@visionset/app` is private and its bundle ships in the Python wheel. `@visionset/browser-inference`
+is private too: it is not published to npm, and it ships only inside that app bundle, together with
+the ONNX Runtime WebAssembly files and their notices. The agent plugin has its own manifests, generated from the same
 repository version, and the GitHub Release carries the Gemini CLI extension archive, because
 Gemini installs only from a release asset.
 
@@ -22,9 +23,11 @@ Publish with pnpm so it rewrites `workspace:*` dependencies to concrete versions
 Publish annotator and media before ui-core, which depends on both. The media package includes its
 browser decoding worker and [third-party notices](../../THIRD-PARTY-NOTICES.md).
 
-Use the `latest` dist-tag while every published version is a prerelease. Once a stable release
-exists, use `beta` for prereleases and keep `latest` on the stable line. Trusted publishing can
-publish a package, but changing a dist-tag after publication requires an authenticated npm session.
+The npm workflow's `dist-tag` input defaults to `auto`, which
+[`scripts/npm_dist_tag.mjs`](../../scripts/npm_dist_tag.mjs) resolves: a stable version goes to
+`latest`, and a prerelease goes to `latest` only while no stable version is published, otherwise to
+`beta`. Naming `latest` for a prerelease once a stable version exists is refused. Trusted publishing
+can publish a package, but changing a dist-tag after publication requires an authenticated npm session.
 
 ## Cutting a release
 
@@ -76,10 +79,11 @@ git push origin "$release_tag"
 Dispatch [the PyPI workflow](../../.github/workflows/publish-pypi.yml) against the release tag. The
 workflow refuses a ref that is not the tag derived from `VERSION`, then builds the wheel and source
 distribution from that ref and uploads them through PyPI Trusted Publishing. It also builds and checks
-the Gemini extension archive, on a dry run too, and prints the SHA-256 of the archive in the step's log.
+the Gemini extension archive, on a dry run too, and uploads it with its `SHA256SUMS` as the workflow
+artifact `gemini-extension-<tag>`.
 
 It dry-runs by default: the `dry-run` input is `true` unless you set it to `false`, and a dry run
-builds and checks the artifacts but uploads nothing. Run it once as a dry run, then dispatch it again
+builds and checks the artifacts but uploads nothing to PyPI. Run it once as a dry run, then dispatch it again
 with the upload enabled.
 
 ```bash
@@ -90,29 +94,29 @@ gh workflow run publish-pypi.yml --ref "$release_tag" -f dry-run=false
 After the workflow succeeds, create the GitHub Release for the same tag. Prepare `notes.md` from the
 corresponding section of [CHANGELOG.md](../../CHANGELOG.md). Include `--prerelease` for a beta.
 
-Attach the Gemini archive. The build is reproducible, so rebuild it from the tagged checkout and
-confirm the digest of the uncompressed tar equals the one in the workflow's log; the compressed
-bytes can differ with the zlib on the machine, so the tar digest is the one to compare. The two
-files are the same bytes under the `linux.` and `darwin.` names Gemini selects an asset by. Attach nothing else under a name that starts
+Attach the Gemini archive from the publishing run. The two files are the same bytes under the
+`linux.` and `darwin.` names Gemini selects an asset by. Attach nothing else under a name that starts
 with another platform, and do not attach the archive under an unprefixed name next to other assets,
 because Gemini then falls back to the source tarball, which cannot install.
 
 ```bash
-git checkout "$release_tag"
+run_id=$(gh run list --workflow publish-pypi.yml --branch "$release_tag" --status success \
+  --limit 1 --json databaseId --jq '.[0].databaseId')
 rm -rf dist-gemini
-python3 agent-plugins/tools/build_archive.py --out-dir dist-gemini
-```
-
-The first output line is the tar digest; it must equal the line printed by the workflow's
-"Build and check the Gemini CLI extension archive" step. Then attach the two files by exact name:
-
-```bash
+gh run download "$run_id" -n "gemini-extension-$release_tag" -D dist-gemini
+(cd dist-gemini && sha256sum --check --strict SHA256SUMS)
 npm_version="${release_tag#v}"
 gh release create "$release_tag" --verify-tag --prerelease \
   --title "VisionSet $(cat VERSION)" --notes-file notes.md \
   "dist-gemini/linux.visionset-gemini-extension-$npm_version.tar.gz" \
   "dist-gemini/darwin.visionset-gemini-extension-$npm_version.tar.gz"
 ```
+
+The build is reproducible, so `python3 agent-plugins/tools/build_archive.py --out-dir <empty dir>`
+from the tagged checkout is an independent check: its first output line, the digest of the
+uncompressed tar, must equal the one in the workflow's "Build and check the Gemini CLI extension
+archive" step. Compare that line rather than the compressed files, whose bytes can differ with the
+zlib on the machine.
 
 ### 5. Publish the npm packages
 
@@ -121,11 +125,12 @@ the same tag check as the PyPI workflow, packs the packages, checks that their d
 to concrete versions, and publishes them in dependency order using npm Trusted Publishing.
 
 It also dry-runs by default. A dry run passes `--dry-run` to each `pnpm publish`, so the packages are
-packed and checked but not uploaded. Pass `-f dry-run=false` to publish.
+packed and checked but not uploaded. Pass `-f dry-run=false` to publish. The "Resolve the dist-tag"
+step prints the tag the packages will be published under.
 
 ```bash
-gh workflow run publish-npm.yml --ref "$release_tag" -f dist-tag=latest
-gh workflow run publish-npm.yml --ref "$release_tag" -f dist-tag=latest -f dry-run=false
+gh workflow run publish-npm.yml --ref "$release_tag"
+gh workflow run publish-npm.yml --ref "$release_tag" -f dry-run=false
 ```
 
 ### 6. Verify it from outside

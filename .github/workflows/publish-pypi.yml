@@ -58,7 +58,7 @@ jobs:
     # `contents: read`, so the same pin would buy little and cost every action
     # bump a hand-resolved digest. Dependabot's `github-actions` ecosystem updates
     # a pinned digest and the version comment beside it together, so the
-    # three-day cool-down in .github/dependabot.yml still governs these five.
+    # three-day cool-down in .github/dependabot.yml still governs these six.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         # Nothing is pushed back from here — the wheel leaves over PyPI's API, not
@@ -104,9 +104,19 @@ jobs:
       - name: Build and check the Gemini CLI extension archive
         # Not under `dist/`: the publish action uploads everything there to PyPI. The step
         # fails on a stale manifest or an archive missing a required file, and prints the
-        # digest that the archive attached to the GitHub Release must match (step 4 of
-        # docs/content/releasing.md). It runs on a dry run too, and uploads nothing.
-        run: python3 agent-plugins/tools/build_archive.py --out-dir "$RUNNER_TEMP/gemini"
+        # digest a local rebuild from the tag must match. It runs on a dry run too.
+        run: |
+          python3 agent-plugins/tools/build_archive.py --out-dir "$RUNNER_TEMP/gemini"
+          cd "$RUNNER_TEMP/gemini" && sha256sum -- *.tar.gz > SHA256SUMS
+
+      # The release-asset source for step 4 of docs/content/releasing.md, so the GitHub
+      # Release carries the bytes this run checked rather than a hand rebuild.
+      - name: Upload the Gemini CLI extension archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gemini-extension-${{ github.ref_name }}
+          path: ${{ runner.temp }}/gemini/
+          if-no-files-found: error
 
       # No `with:` — no credentials by design, and the action's default
       # `packages-dir` is `dist/`, which `build_dist.sh` empties before `uv build`

@@ -151,7 +151,7 @@ src/visionset/          Single Python distribution (one wheel, one import namesp
 frontend/
   annotator/            @visionset/annotator — headless annotation engine (no React in core/)
   media/                @visionset/media — browser video import and sampling
-  browser-inference/    @visionset/browser-inference — ONNX execution in a browser worker
+  browser-inference/    @visionset/browser-inference — ONNX execution in a browser worker (bundled, never published)
   ui-core/              @visionset/ui-core — domain components, tokens, generated API contract
   app/                  @visionset/app — OSS product shell (Vite + React, never published)
 agent-plugins/          Client manifests, launcher, and end-user skills
