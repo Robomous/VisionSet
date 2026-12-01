@@ -35,9 +35,12 @@ A release takes the trunk as it is when `publish` runs. Publishing is refused wi
 `RELEASE_HAS_UNREVIEWED_WORK` while an open batch has saved work on a member
 asset, unless the caller consents (`allow_unreviewed`, CLI `--allow-unreviewed`); the rule, the
 remedy and what consent does are in [what a release sees of the trunk](datasets.md#what-a-release-sees-of-the-trunk).
-With consent, labels an open batch has saved but nobody has reviewed are included, and
-so is a member whose last label an open batch deleted, with an empty label list; the manifest
-names those members in `unreviewed_consent` (manifest version 14). An asset reviewed as empty is a member with no labels and exports as a
+With consent, labels an open batch has saved but nobody has reviewed are included; the manifest
+names those members in `unreviewed_consent` (manifest version 14). A member that had labels when an
+open batch began and has none now is never included that way: publishing refuses with 409
+`RELEASE_HAS_DELETED_LABELS` whatever the consent, because an empty label list would read as a
+reviewed negative ([a member emptied under open work](datasets.md#a-member-emptied-under-open-work)).
+A genuine negative cleared again in an open batch began with no labels and is released as one. An asset reviewed as empty is a member with no labels and exports as a
 negative where the format can say so; a `skipped` or `pre_labeled` asset is never promoted into the
 trunk. The exception is an asset already promoted: if a correction later marks it `pre_labeled` or
 `skipped`, it stays a member and is released with whatever labels it holds, because promotion only

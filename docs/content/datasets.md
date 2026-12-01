@@ -140,9 +140,10 @@ it beyond that.
 
 Publishing freezes the live labels of every member, so a release taken while a batch is open
 could contain labels nobody has reviewed: an edited box as edited, a deleted box as gone,
-a model's proposal as it stands, and a member whose last label was deleted with an empty label
-list. Publishing therefore **refuses** in that case, with 409 `RELEASE_HAS_UNREVIEWED_WORK`
-(CLI exit 1, MCP error envelope), unless the caller consents.
+and a model's proposal as it stands. Publishing therefore **refuses** in that case, with 409
+`RELEASE_HAS_UNREVIEWED_WORK` (CLI exit 1, MCP error envelope), unless the caller consents. A
+member whose labels were all deleted in an open batch is refused outright, consent or not
+([below](#a-member-emptied-under-open-work)).
 
 The rule. Any batch in the dataset's project that is not `completed` - a correction or an
 ordinary batch - blocks when one of its jobs holds a current member of the dataset with a
@@ -182,6 +183,26 @@ documents), and `verify` cross-checks it. Consent given when nothing blocked rec
 the manifest is what it would have been without the flag. A release published later, after the
 batch is completed and promoted, is a different release with a different manifest hash; the
 earlier one does not change.
+
+#### A member emptied under open work
+
+A member that carried labels when an open batch began and carries none now would be frozen with an
+empty label list, which reads as a reviewed negative although nobody has reviewed the deletion.
+Consent cannot make that true, so publishing **refuses** it whatever `allow_unreviewed` says, with
+409 `RELEASE_HAS_DELETED_LABELS` (CLI exit 1, MCP error envelope, no `retry_with`).
+
+The rule. A batch that is not `completed` blocks when one of its jobs holds a current member with
+a recorded move (`touched_at`, as above), the asset carried at least one annotation when that job
+was cut over it at approval (`annotation_job_asset.began_labeled`), and it carries none now. How
+the labels went does not matter - an annotation delete, deleting a track with its annotations, or
+a replacing pre-label run - because the rule compares what the job began with against what the
+asset holds at publish. A genuine negative that somebody labeled and cleared again in the open
+batch began with nothing, so it is not refused, and with consent it is released as a negative
+again. This guard is checked before the consent guard, and its `detail` has the same shape.
+
+**Remedy:** finish the batch, which confirms the deletion (completion lifts this guard too, by the
+same settled policy); label the asset again; or remove it from the dataset. Job rows written
+before workspace format 30 carry no `began_labeled` and never block here.
 
 ## Curating: `remove_asset`
 

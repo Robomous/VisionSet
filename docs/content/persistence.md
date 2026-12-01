@@ -210,11 +210,12 @@ MIGRATIONS: list[Migration] = [
     Migration(
         version=29, name="release_unreviewed_consent", upgrade=_add_release_unreviewed_consent
     ),
+    Migration(version=30, name="job_asset_began_labeled", upgrade=_add_job_asset_began_labeled),
 ]
-FORMAT_VERSION: int = MIGRATIONS[-1].version  # 29
+FORMAT_VERSION: int = MIGRATIONS[-1].version  # 30
 ```
 
-**Generation 1 is the baseline, and the twenty-eight entries after it are ordinary migrations.** An
+**Generation 1 is the baseline, and the twenty-nine entries after it are ordinary migrations.** An
 earlier numbering got this schema to its present shape before 0.0.1b3 and was collapsed into
 generation 1: `_tables.py` **is** generation 1, a fresh database is created directly at it, and
 the three rules below are in force for every entry appended after it. 0.0.1b1 and 0.0.1b2 were
@@ -297,6 +298,12 @@ Migration 29 appends a nullable `unreviewed_asset_count` to `release`, the read 
 manifest's consent record ([releases.md](releases.md#the-manifests-own-format-version)). It
 backfills nothing: no manifest could record consent before it, so NULL, read as 0, is the truth
 for every existing release.
+Migration 30 appends a nullable `began_labeled` to `annotation_job_asset`: whether the asset
+carried any annotation when the job was cut over it, written once by the insert at approval and
+never updated. The release guard compares it with the asset's labels at publish
+([datasets.md](datasets.md#a-member-emptied-under-open-work)). It backfills nothing: annotations are
+deleted outright, so an existing row cannot say what its asset began with, and NULL is read as no
+evidence.
 
 **There are no downgrade paths, deliberately.** Nothing walks a file backwards and the
 tests no longer do either. A downgrade is a compatibility promise and a promise is owed

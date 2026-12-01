@@ -638,7 +638,8 @@ the same dialog: it says how many assets in how many open batches, lists the bat
 names, and offers one tick, *Publish anyway, freezing that work as it stands*. The button reads
 *Publish anyway* and stays disabled until the tick is made; only then is the request sent again
 with `allow_unreviewed: true`. The consent is spent by that request and never remembered, and no
-other refusal offers one.
+other refusal offers one. `RELEASE_HAS_DELETED_LABELS`, a member whose labels an open batch
+deleted, offers no tick: it reads as an ordinary refusal sentence in the dialog.
 
 **States are chips** (`patterns/StateChip.tsx`, [`DESIGN.md`](../../DESIGN.md#states)): a
 tinted ground, a glyph that fills as the thing nears done — lucide's dashed ring, a pie in
