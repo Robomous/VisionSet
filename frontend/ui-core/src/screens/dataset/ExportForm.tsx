@@ -14,7 +14,7 @@ import { useEffect, useRef, useState, type JSX, type ReactNode } from "react";
 
 import { asApiError } from "../../data/errors";
 import { Alert, AlertDescription, AlertTitle, FieldError } from "@robomous/ui-core";
-import { describeClassCount, describeTargetDrops, jobFailureProse, lostAssets, lostClasses, refusalProse } from "../../data/refusals";
+import { describeClassCount, describeLostDetails, describeTargetDrops, jobFailureProse, lostAssets, lostClasses, lostDetails, refusalProse } from "../../data/refusals";
 import { EmptyState, ErrorState } from "../../patterns/AsyncStates";
 import { ExportTargetSelect } from "../../patterns/ExportTargetSelect";
 import { saveBlob } from "../download";
@@ -260,7 +260,7 @@ function lossyWarning(formats: ReturnType<typeof useFormats>, chosen: ExportTarg
     return { title: `Not known whether ${chosen.label} loses shapes`, body: "The formats could not be read. The export asks before dropping a shape.", testId: "lossy-unknown" };
   }
   const lossy = formats.data?.items.find((one) => one.name === chosen.format)?.lossy === true;
-  return lossy ? { title: `${chosen.label} cannot take everything the schema allows`, body: "The export asks before it drops a shape.", testId: "lossy-hint" } : null;
+  return lossy ? { title: `${chosen.label} may not carry everything`, body: "The export asks first, and only if this version holds something it would lose.", testId: "lossy-hint" } : null;
 }
 
 /** Whatever went wrong, each in its own sentence: the refusal, the job that stopped, the download that failed. */
@@ -293,13 +293,18 @@ function Consent({
   readonly consented: boolean;
   readonly onConsented: (next: boolean) => void;
 }): JSX.Element {
+  const whole = lostAssets(failure?.detail ?? null);
+  const details = lostDetails(failure?.detail ?? null);
+  const shapesKept = lost !== null && lost.length === 0 && whole.untagged === 0 && whole.modalities.length === 0;
+  const detailsOnly = chosen !== undefined && shapesKept && details.length > 0;
   return (
     <Alert variant="destructive" data-testid="lossy-consent">
-      <AlertTitle>Some shapes cannot be exported</AlertTitle>
+      <AlertTitle>{detailsOnly ? "Some label details cannot be exported" : "Some shapes cannot be exported"}</AlertTitle>
       <AlertDescription>
         {/* The sentence names the target and the counts when the 409
             carried its report; without one, the vocabulary's own line. */}
-        <p>{chosen !== undefined && lost !== null ? describeTargetDrops(chosen, lost, lostAssets(failure?.detail ?? null)) : refusalProse(failure)}</p>
+        <p>{chosen !== undefined && lost !== null ? describeTargetDrops(chosen, lost, whole) : refusalProse(failure)}</p>
+        {chosen !== undefined && details.length > 0 && <p data-testid="lossy-details">{describeLostDetails(chosen.label, details)}</p>}
         {lost !== null && lost.length > 0 && (
           <ul className="mt-2 list-disc pl-5 text-sm" data-testid="lossy-classes">
             {lost.map((one) => (

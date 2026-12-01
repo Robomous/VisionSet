@@ -1074,6 +1074,55 @@ describe("export, and the third gate word", () => {
     expect(within(consent).queryByTestId("lossy-classes")).toBeNull();
   });
 
+  it("asks about label details, not shapes, when every shape is carried", async () => {
+    baseline();
+    handlers.push((request) =>
+      request.method === "POST" && request.url.includes("/export")
+        ? {
+            status: 409,
+            body: {
+              code: "LOSSY_EXPORT_NOT_CONSENTED",
+              message: "server wording",
+              detail: {
+                compatibility: {
+                  release_id: RELEASE,
+                  format: "ultralytics",
+                  target: "yolov10",
+                  compatible: true,
+                  format_is_lossy: true,
+                  consent_required: true,
+                  excluded_annotations: 0,
+                  excluded_assets: 0,
+                  degraded_annotations: 0,
+                  degraded_assets: 0,
+                  dropped_modalities: [],
+                  untagged_assets: 0,
+                  uncarried: ["attributes", "keypoint_names"],
+                  classes: [
+                    { label_class: "car", geometry: "bbox", status: "supported", annotations: 40, assets: 9, reason: null },
+                  ],
+                },
+              },
+            },
+          }
+        : undefined,
+    );
+
+    renderWithData(<DatasetScreen projectId={PROJECT} />);
+    await openReleaseExport();
+    await userEvent.click(screen.getByTestId("export-target"));
+    await userEvent.click(await screen.findByRole("option", { name: /YOLOv10/ }));
+    await userEvent.click(screen.getByTestId("export-submit"));
+
+    const consent = await screen.findByTestId("lossy-consent");
+    expect(consent.textContent).toContain("Some label details cannot be exported");
+    expect(consent.textContent).not.toContain("Some shapes cannot be exported");
+    expect(within(consent).getByTestId("lossy-details").textContent).toBe(
+      "YOLOv10 does not write the attributes and keypoint names these labels hold.",
+    );
+    expect(within(consent).queryByTestId("lossy-classes")).toBeNull();
+  });
+
   it("forgets a consent once the question changes: another recipe, another target", async () => {
     baseline();
     handlers.push((request) =>

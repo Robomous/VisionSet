@@ -432,7 +432,7 @@ test("a rotated box, a review that is refused, a confirmed model label and a ref
 
     await page.getByTestId("export-target").click();
     await page.getByRole("option", { name: /yolo-obb/i }).click();
-    // The format is lossy as a format (a corner is read back within a tolerance), so the first press asks.
+    // Every box is written, but the confirmed model box's provenance has nowhere to go, so the first press asks.
     await page.getByTestId("export-submit").click();
     const consent = page.getByTestId("lossy-consent");
     await expect(consent).toContainText("yolo-obb accepts rotated boxes only");
@@ -561,17 +561,20 @@ async function completeInUi(page: Page, batch: string, correction = false, phase
 
 const publishInUi = (page: Page, tag: string): Promise<void> => publishIn(page, PROJECT, tag);
 
-/** Every format exported here asks first — lossy as a format, or dropping a shape — so consent is always given. */
-async function exportInUi(page: Page, tag: string, option: RegExp, says?: string): Promise<Buffer> {
+/** Consent is given where the export asks for it; `asks` false says this export must not ask. */
+async function exportInUi(page: Page, tag: string, option: RegExp, says?: string, asks = true): Promise<Buffer> {
   await page.getByTestId(`version-${tag}`).click();
   await expect(page.getByTestId("section-export")).toBeVisible();
   await page.getByTestId("export-target").click();
   await page.getByRole("option", { name: option }).click();
-  await page.getByTestId("export-submit").click();
   const consent = page.getByTestId("lossy-consent");
-  if (says !== undefined) await expect(consent).toContainText(says);
-  await consent.getByTestId("lossy-checkbox").check();
+  if (asks) {
+    await page.getByTestId("export-submit").click();
+    if (says !== undefined) await expect(consent).toContainText(says);
+    await consent.getByTestId("lossy-checkbox").check();
+  }
   const [download] = await Promise.all([page.waitForEvent("download"), page.getByTestId("export-submit").click()]);
+  if (!asks) await expect(consent).toHaveCount(0);
   const archive = readFileSync((await download.path()) as string);
   expect(archive.subarray(0, 2).toString("latin1")).toBe("PK");
   return archive;
@@ -1023,7 +1026,8 @@ test("a frame reviewed as empty is released as a negative, and a skipped one is 
   });
 
   await test.step("the YOLO11 export writes the empty frame as an empty label file and leaves the skipped one out", async () => {
-    const archive = await exportInUi(page, TAG, /^YOLO11(?![\w-])/i);
+    // One human box and an empty frame: nothing YOLO11 would lose, so it does not ask.
+    const archive = await exportInUi(page, TAG, /^YOLO11(?![\w-])/i, undefined, false);
     const labels = [...zipEntries(archive).keys()].filter((name) => /^labels\/.+\.txt$/.test(name));
     expect(labels).toHaveLength(2);
     const hashOf = async (asset: string): Promise<string> => contentHash(request, project, asset);
