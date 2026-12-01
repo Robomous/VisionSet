@@ -224,9 +224,11 @@ async function armSuggestTool(page: Page): Promise<void> {
 /**
  * Switches to Local and downloads the model, then waits for the real "ready"
  * signal: the Local control swaps the acquire button for "Ready" once
- * `listTargets()` answers non-empty (`SuggestBar.tsx`). There is no separate
- * target-selection control to click — Phase F ships exactly one browser target,
- * and choosing Local already set it as the active suggestion target.
+ * `listTargets()` answers non-empty (`SuggestBar.tsx`), or for "Ready, not saved"
+ * when the browser refused to persist the model. The caller names which one it
+ * expects, so a persisted scenario never passes on session-only readiness. There
+ * is no separate target-selection control to click — Phase F ships exactly one
+ * browser target, and choosing Local already set it as the active suggestion target.
  *
  * **Assumes the suggest tool is already armed** (see {@link armSuggestTool}).
  * Clicking `tool-suggest` again here would call `toggleSuggest()` a second time —
@@ -234,10 +236,13 @@ async function armSuggestTool(page: Page): Promise<void> {
  * already exists (`session !== null` → `setSession(null)`), unmounting the very
  * bar this helper is trying to drive rather than doing nothing.
  */
-async function acquireAndSelectBrowserTarget(page: Page): Promise<void> {
+async function acquireAndSelectBrowserTarget(
+  page: Page,
+  readyLabel: "Ready" | "Ready, not saved" = "Ready",
+): Promise<void> {
   await page.getByTestId("suggest-target-browser").click();
   await page.getByTestId("suggest-device-acquire-efficient-sam-ti").click();
-  await expect(page.getByTestId("suggest-device-section").getByText("Ready", { exact: true })).toBeVisible({
+  await expect(page.getByTestId("suggest-device-section").getByText(readyLabel, { exact: true })).toBeVisible({
     timeout: 60_000,
   });
 }
@@ -435,8 +440,8 @@ test.describe("browser suggestion", () => {
     const sent: Request[] = [];
     await openJobWithBrowserRuntime(page, sent, true);
     await armSuggestTool(page);
-    await acquireAndSelectBrowserTarget(page);
-    await expect(page.getByTestId("suggest-device-session-only")).toBeVisible();
+    await acquireAndSelectBrowserTarget(page, "Ready, not saved");
+    await expect(page.getByTestId("suggest-device-session-only")).toHaveText("Ready, not saved");
     await makeBrowserSuggestion(page);
 
     await page.reload();
