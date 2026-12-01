@@ -34,8 +34,9 @@ adds no tool, no business rule and no transport of its own. Six consequences hol
   adds no `--allow-destructive`; a user opts in through the same flag or variable as without a
   plugin.
 - **Support is claimed per client, from evidence.** Claude Code and Codex (CLI and local
-  desktop) are the primary targets. Copilot and Gemini are adopted only if a thin adapter
-  suffices. Cursor and OpenCode get a documented MCP-only fallback, never a native claim. A
+  desktop) are the primary targets. Gemini CLI is a thin generated adapter shipped as a release
+  archive; Copilot CLI is claimed only as documented and install-verified, with no adapter of its
+  own. Cursor and OpenCode get a documented MCP-only fallback, never a native claim. A
   client or platform without a passing conformance run is documented as untested.
 
 ## What it rules out
@@ -105,15 +106,17 @@ answered a real MCP call. Where this section and the rule above differ, this sec
 through that client by the launcher and answered a real `tools/list` (see "Settled by the
 launcher"). `installed` means that, and also that the plugin was installed from the repository
 marketplace and the client itself made a real `tools/call` against a temporary workspace (see
-"Settled by the marketplaces").
+"Settled by the marketplaces"). `listed` means the client installed the plugin from the
+repository marketplace and offered its skills, and nothing else was observed.
 
 | Client | Linux x86_64 | Linux arm64 | macOS arm64 | macOS x86_64 | Windows x86_64 |
 | --- | --- | --- | --- | --- | --- |
 | Claude Code | installed | untested | untested | untested | untested |
 | Codex CLI | installed | untested | untested | untested | untested |
 | Codex desktop | untested | untested | untested | untested | untested |
-| Copilot CLI and VS Code | untested | untested | untested | untested | untested |
-| Gemini CLI | untested | untested | untested | untested | untested |
+| Copilot CLI | listed | untested | untested | untested | untested |
+| VS Code Copilot | untested | untested | untested | untested | untested |
+| Gemini CLI | launched | untested | untested | untested | untested |
 | Cursor, OpenCode (MCP-only) | untested | untested | untested | untested | untested |
 
 Several things are left to later work: the data directory used when a client gives none, the
@@ -579,3 +582,57 @@ Known limits.
 Known limits: the GitHub-hosted form of the install commands, interactive trust and approval
 prompts, Codex desktop and IDE, a real model and every other platform are unverified. Claude Code
 read the plugin in place from a local directory marketplace, so its cache copy was not run.
+
+## Settled by the Gemini and Copilot clients
+
+[#1265](https://github.com/Robomous/VisionSet/issues/1265),
+[#1264](https://github.com/Robomous/VisionSet/issues/1264) and
+[#1267](https://github.com/Robomous/VisionSet/issues/1267). Checked on 2026-12-01 on Linux x86_64
+in isolated profiles with Gemini CLI 0.71.1, Copilot CLI 1.0.117 and `visionset` 0.0.1b5. The
+tested clients were installed for throwaway testing only and are not a dependency of the
+repository.
+
+- **Gemini is a release archive, by maintainer decision.** Gemini reads `gemini-extension.json`
+  from the root of an extension, so installing the repository cannot work: the plugin root is
+  `agent-plugins/packages/visionset/`. A GitHub release installs from one asset. The manifest is
+  generated like the others and `tools/build_archive.py` packs it with `runtime/` and `skills/`.
+  The tag-bound PyPI workflow builds and checks the archive on every run, dry runs included, and
+  the release carries the same bytes. There is no second pipeline and no mirror repository.
+- **Gemini's asset rule.** With more than one asset Gemini takes the one named `<platform>.` or
+  `<platform>.<arch>.`, and a single unprefixed asset only when it is the release's only asset,
+  otherwise it falls back to the source tarball, which has no manifest at its root. The archive
+  is therefore published once per supported platform, `linux.` and `darwin.`, as identical bytes,
+  so attaching other assets to the release does not break the install. Without `--ref`, Gemini
+  asks GitHub for the latest release, which never is a prerelease, so a beta is installed with
+  `--ref v<npm version>`. Windows gets no asset
+  because the launcher refuses it.
+- **Reproducible, and verified before it ships.** Entries are sorted, with a zero mtime, no
+  owner, fixed modes and a gzip header with no name or time. The builder fails on a stale
+  manifest, a missing required file, a version that is not the pinned one, a path that leaves the
+  archive or a link, and the contract tests hold each.
+- **Install and start.** A local install of the extracted archive listed `visionset`
+  0.0.1-beta.5 with its six skills and `gemini mcp list` showed it `Connected` from a project
+  subdirectory, the launcher having built the plugin-owned runtime from PyPI first. The server
+  inherits the user's working directory, so the nearest-workspace rule applies as under Claude
+  Code. The manifest needs no `cwd` or `env`: the variables the user sets reach the server. An
+  untrusted folder disables the extension's server. The GitHub-hosted install path was not run;
+  Gemini's asset selection was checked by running its own function over the asset names. A
+  `tools/call` through the manifest's own command, from a subdirectory, returned the temporary
+  workspace's `list_projects`; Gemini itself did not make a call, because that needs a model
+  account.
+- **Copilot is documented, not adapted, by maintainer decision.** Copilot CLI added the
+  repository's `.claude-plugin/marketplace.json` as a marketplace and installed the plugin with
+  its six skills, unchanged. Its documentation promises `${PLUGIN_ROOT}`; whether the launch and
+  a tool call work, and whether it expands `${CLAUDE_PLUGIN_ROOT}`, was not observed because
+  running a session needs an entitlement that was not available. VS Code was not tried. A
+  Copilot user whose server does not start uses the MCP-only configuration.
+- **Upgrade and uninstall touch only plugin-owned state.** A new version builds its runtime
+  beside the old one (`test_a_second_version_is_built_beside_the_first_without_touching_it`),
+  and bootstrap writes nothing but under the plugin data root. Uninstalling the Gemini extension
+  removed its directory and left the plugin data root and the workspace byte-identical; deleting
+  the data root removes the rest. pip's own cache is pip's, not the plugin's. A directory the
+  plugin does not own is never touched (`test_a_directory_this_plugin_does_not_own_is_never_touched`).
+
+Known limits: macOS, Windows (the launcher refuses it) and Linux arm64 are unverified for every
+client. The `darwin.` asset is built, not tested. The first `gemini mcp list` after the build
+reported `Disconnected` once and every repeat reported `Connected`; the cause was not isolated.

@@ -102,5 +102,3 @@ Each is absent today, and approval sets no date or release.
 - MixUp, CutMix and Copy-Paste augmentation (#1251)
 - Advanced geometric augmentation packs (#1252)
 - Plugin directory submissions (#1269)
-- Copilot integration (#1264)
-- Gemini integration (#1265)

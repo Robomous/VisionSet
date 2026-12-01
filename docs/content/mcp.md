@@ -34,10 +34,12 @@ cannot run a console script.
 
 ### As an agent plugin
 
-Claude Code and Codex can install VisionSet as a plugin instead: it starts `visionset mcp` and
-adds six workflow skills. It reuses a compatible `visionset` already installed for you and
-otherwise builds a private environment of its own, without GPU extras and without touching any
-environment of yours. The install steps, the versions checked and the limits are in
+Claude Code, Codex and Gemini CLI can install VisionSet as a plugin instead: it starts `visionset mcp`
+and adds six workflow skills. Gemini installs from an archive attached to the GitHub Release.
+Copilot CLI installs the Claude Code plugin, but that its server starts is unverified. The plugin
+reuses a compatible `visionset` already installed for you and otherwise builds a private
+environment of its own, without GPU extras and without touching any environment of yours. The
+install steps, the versions checked and the limits are in
 [`agent-plugins/README.md`](https://github.com/Robomous/VisionSet/blob/main/agent-plugins/README.md#install).
 Cursor, OpenCode and every other client use the configuration above.
 

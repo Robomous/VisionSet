@@ -82,6 +82,7 @@ SKIPPED_TOOLS = {
     "read": "shell builtin",
     "jq": "JSON filter on a visionset command's output",
     "gh": "GitHub CLI",
+    "gemini": "third-party agent client the release verification installs into",
     "mlflow": "third-party server the tracking page configures",
     "python": "interpreter; a script argument is checked for existence",
     "python3": "interpreter; a script argument is checked for existence",

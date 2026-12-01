@@ -25,6 +25,7 @@ Python distribution.
 | `packages/visionset/` | The plugin root. Every client installs this directory, and nothing outside it |
 | `packages/visionset/.claude-plugin/plugin.json`, `.mcp.json` | Claude Code manifest and server declaration, **generated** |
 | `packages/visionset/.codex-plugin/plugin.json`, `codex.mcp.json` | Codex manifest and server declaration, **generated** |
+| `packages/visionset/gemini-extension.json` | Gemini CLI manifest and server declaration, **generated**; it must sit at the root of the release archive, so only the archive installs it |
 | `packages/visionset/runtime/` | The launcher, standard library only; `bundle.json` in it is **generated** and carries the rendered compatibility range |
 | `packages/visionset/runtime/launch.py` | The command both clients run (`python3 -I runtime/launch.py`): a prelude that parses on any Python 3, which refuses a Python older than 3.11 and runs `launcher.py` |
 | `packages/visionset/runtime/launcher.py` | Finds or builds the runtime within a bounded time, re-checks it and supervises `visionset mcp` |
@@ -32,7 +33,7 @@ Python distribution.
 | `packages/visionset/runtime/bootstrap.py` | Builds the plugin-owned runtime when discovery finds nothing: a private virtual environment under the plugin's data directory, populated by its own pip with the pinned `visionset` |
 | `packages/visionset/skills/` | End-user skills, shared by every client; see "The skills" below |
 | `schemas/` | Hand-written schemas for the files the generator emits, each citing its source |
-| `tools/` | `render_manifests.py` (generator), `validate_manifests.py` (schema and containment check), `validate_skills.py` (the skills' rules) |
+| `tools/` | `render_manifests.py` (generator), `build_archive.py` (the reproducible Gemini release archive), `validate_manifests.py` (schema and containment check), `validate_skills.py` (the skills' rules) |
 | `tests/` | Contract tests; they run on a bare interpreter and never import `visionset` |
 
 ## Install
@@ -44,6 +45,8 @@ The repository root carries one marketplace file for each client, **generated** 
 | --- | --- | --- |
 | Claude Code | `.claude-plugin/marketplace.json` | `claude plugin marketplace add Robomous/VisionSet`, then `claude plugin install visionset@visionset` |
 | Codex CLI | `.agents/plugins/marketplace.json` | `codex plugin marketplace add Robomous/VisionSet`, then `codex plugin add visionset@visionset` |
+| Gemini CLI | the release archive | `gemini extensions install Robomous/VisionSet --ref v<version>`, once a release carries the archive (see "Gemini CLI") |
+| Copilot CLI | `.claude-plugin/marketplace.json`, unchanged | `copilot plugin marketplace add Robomous/VisionSet`, then `copilot plugin install visionset@visionset` (see "Copilot CLI") |
 
 A workspace is needed in both (`visionset init`). Claude Code finds the nearest one at or above
 the project. Codex does not, so set `VISIONSET_WORKSPACE` to its absolute path in the
@@ -86,6 +89,50 @@ while a model choosing the tool, and any provider-authenticated path, were not v
   `$CLAUDE_CONFIG_DIR/mcp-needs-auth-cache.json` or fix the cause (usually no workspace) and
   restart.
 
+### Gemini CLI
+
+Gemini needs `gemini-extension.json` at the extension root, and the root of this repository is
+not that, so it installs from a release asset instead: `visionset-gemini-extension-<version>.tar.gz`
+holds the manifest, `runtime/` and `skills/`, attached to the GitHub Release by the same tag-bound
+release as the wheel. Gemini picks an asset by a `<platform>.` prefix when a release has several,
+so the archive is attached as `linux.visionset-gemini-extension-<version>.tar.gz` and
+`darwin.visionset-gemini-extension-<version>.tar.gz`, identical bytes. There is none for Windows.
+The server starts in your working directory, so the nearest workspace is found as in Claude Code;
+`VISIONSET_WORKSPACE` and the `VISIONSET_PLUGIN_*` variables reach it. Gemini starts no extension
+server in an untrusted folder, so trust the project first. Name the release tag with
+`--ref v<npm version>` (`v0.0.1-beta.5`): without a ref Gemini asks GitHub for the latest
+release, which is never a prerelease. Skills appear in `gemini extensions list`.
+
+| | Gemini CLI 0.71.1 |
+| --- | --- |
+| Archive installed (`gemini extensions install <extracted dir>`), version `0.0.1-beta.5` | yes |
+| Six skills listed | yes |
+| `gemini mcp list` from a project subdirectory | `Connected`, after the launcher built the runtime (once `Disconnected` on the first run, not isolated) |
+| `tools/call` of `list_projects` through the manifest's own command | yes, by an MCP client, not by Gemini: a model call needs an account |
+| Uninstall | removes the extension; plugin data directory and workspace byte-identical |
+| Release asset choice with a wheel and an sdist beside it | the function Gemini uses picked the `<platform>.` asset on Linux and macOS and none on Windows |
+
+Not verified: Gemini's own `extensions install Robomous/VisionSet` against a published release
+(none carries the archive yet), `extensions update`, a model choosing the tools or skills, macOS,
+Windows and Linux arm64.
+
+### Copilot CLI
+
+Copilot CLI 1.0.117 reads the Claude Code marketplace file unchanged: the commands above added it
+and installed the plugin with its six skills. There is no Copilot adapter. Not verified: that
+Copilot starts the server and makes a tool call (it needs an entitlement that was not available),
+that it expands `${CLAUDE_PLUGIN_ROOT}` (its documentation promises `${PLUGIN_ROOT}`), and VS Code.
+Use the MCP-only configuration in the [MCP guide](../docs/content/mcp.md) if the server does not
+start.
+
+### Upgrade and uninstall
+
+A new version builds its own runtime beside the old one under the data root; nothing is
+rewritten in place. Uninstall the plugin or extension with its client, then delete the data root
+(see "The plugin-owned runtime") to remove everything the plugin created. Your own `visionset`
+environments and your workspaces are never touched. Release maintainers: the archive is checked
+by `python3 agent-plugins/tools/build_archive.py --out-dir <dir>`, which the PyPI workflow runs.
+
 ## Working on it
 
 The version is never written here. It is the repository `VERSION`, mapped to semver the
@@ -96,6 +143,7 @@ python3 agent-plugins/tools/render_manifests.py          # after editing metadat
 python3 agent-plugins/tools/render_manifests.py --check  # exit 1 when a generated file is stale
 python3 agent-plugins/tools/validate_manifests.py
 python3 agent-plugins/tools/validate_skills.py
+python3 agent-plugins/tools/build_archive.py --out-dir /tmp/visionset-gemini  # the Gemini archive
 bash scripts/check.sh agent-plugins                      # the tests, ruff and mypy, as CI runs them
 ```
 
