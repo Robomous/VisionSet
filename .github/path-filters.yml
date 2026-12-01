@@ -47,6 +47,15 @@ python:
   # The committed contract the `openapi` job regenerates and compares against, so
   # a hand-edit with no source change still has to face it.
   - "openapi.json"
+  # Read as text by tests under `tests/`: the TypeScript test sources that the wire,
+  # mask-geometry, simplification and clip-range parity tests parse, the Vite config
+  # the wheel test inspects, and the compose file the tracking pin test reads.
+  - "frontend/annotator/src/core/wire.test.ts"
+  - "frontend/annotator/src/core/mask/maskGeometry.test.ts"
+  - "frontend/annotator/src/core/geometry/simplify.test.ts"
+  - "frontend/media/src/ranges.test.ts"
+  - "frontend/app/vite.config.ts"
+  - "docker/compose.yaml"
   # The exceptions file and licence allow-list read by `scripts/security_exceptions.py`
   # and `scripts/licence_audit.py`, which `tests/scripts` holds to their contract.
   - "security/**"
@@ -130,6 +139,11 @@ docs:
 # import, not the whole `python` group.
 inference:
   - "src/visionset/**"
+  - "frontend/annotator/src/core/mask/maskGeometry.test.ts"
+  - "frontend/annotator/src/core/geometry/simplify.test.ts"
+  - "frontend/app/src/data/browserInference/fixtures/registry-v1.json"
+  - "frontend/browser-inference/src/models/**"
+  - "docs/content/inference.md"
   - "tests/inference/**"
   - "tests/server/**"
   - "tests/cli/**"

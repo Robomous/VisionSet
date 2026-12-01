@@ -465,12 +465,12 @@ being `workflow_dispatch`-only, requiring it would block every merge permanently
 `.github/path-filters.yml` decides it, and `ci.yml`'s `changes` job publishes one boolean per
 group: `python`, `frontend`, `docker`, `docs`, `agent-plugins`, `docs-tests` (README.md and
 `docs/content/**`: only the documentation checks run), `inference`, `formats` and
-`dependencies`. Jobs stay on and skip their steps; if the filter job itself fails, the work runs.
+`dependencies`. A job whose group did not change is skipped by its own `if:`, which GitHub reports as a passing check, so a required job never goes unreported; matrix jobs skip their steps instead, because a skipped matrix job does not report its per-leg names. If the filter job itself fails, the work runs.
 Anything that is not a pull request runs every group. `repo-gates` runs on every change, because
 its inputs are the whole repository. `.github/security-path-filters.yml` does the same for the
 dependency audits in `security-scans.yml`, which runs `exceptions` and `secrets` unconditionally.
 `React Doctor` filters on its own `paths:`, so it must never be made a required check.
-`node scripts/check_ci_path_coverage.mjs` fails on an unclassified path or a dead pattern.
+`node scripts/check_ci_path_coverage.mjs` fails on an unclassified path or a dead pattern. `tests/scripts/ci_job_reads.test.mjs` fails when a file a gated job executes names a repository path outside that job's groups; fix the group, or list a false positive with its reason.
 
 The [merge rule](#merging) holds regardless of what the ruleset enforces.
 
