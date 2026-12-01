@@ -196,6 +196,14 @@ next download. Whichever the library does with the partial file, the retry ends 
 passes the integrity check. Both paths are tested against a fake hub (`tests/inference/test_interrupted_weights_download.py`);
 no test interrupts a transfer from the real hub.
 
+**Downloading needs the network; nothing else does.** **Download weights** is the only step that
+reaches the Hugging Face Hub, with no mirror. With no network, or with `HF_HUB_OFFLINE=1` set in the
+server's environment, it fails as `LOCAL_INFERENCE_UNAVAILABLE` (HTTP 500) with the library's reason
+in the message, and the connection stays `not_set_up`. VisionSet does not read `HF_HUB_OFFLINE`
+itself and has no dedicated offline error. Detecting, suggesting and pre-labelling load from the
+workspace cache only, as described below. Neither this failure nor the offline variable is covered by
+a test of its own; the failure path is the one the fake hub exercises.
+
 **Some models have to be asked for first.** A publisher can put its weights behind an access gate,
 where the files are served only to accounts that have been granted them. `facebook/sam3` is one:
 its weights are under Meta's SAM License and access is granted by request. Two steps, once per
@@ -263,8 +271,10 @@ gone, **Download weights** is a real transfer, which is why it is the remedy the
 
 **The expected digests are local.** A completed download records the per-file digests the hub
 publishes for that commit under `<workspace>/models/.digests/`, once, and a check compares against
-that record without the network. A snapshot with no usable record - downloaded before records
-existed, pinned to a revision that is not a whole commit hash, or whose record does not parse - is
+that record without the network. The record is a courtesy written after the files are in place: if
+the hub's listing cannot be read at that moment, the download still ends ready and only a warning
+is logged. A snapshot with no usable record - downloaded before records existed, left without one
+that way, pinned to a revision that is not a whole commit hash, or whose record does not parse - is
 checked against the hub's live listing instead; **Download weights** on a ready connection writes
 the missing record.
 
