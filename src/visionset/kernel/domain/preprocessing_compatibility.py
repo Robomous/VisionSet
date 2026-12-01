@@ -86,8 +86,12 @@ class ReasonCode(OpenVocabulary):
     UNKNOWN_COMBINATION = "unknown_combination"
 
 
-class LabelKind(StrEnum):
-    """A row of the published compatibility table: one kind of label a dataset can hold."""
+class LabelKind(OpenVocabulary):
+    """A row of the published compatibility table: one kind of label a dataset can hold.
+
+    Open on the wire because it travels only as a recipe preset's list of the
+    kinds it serves, which a client renders member by member.
+    """
 
     CLASSIFICATION = "classification"
     BBOX = "bbox"

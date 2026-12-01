@@ -214,6 +214,19 @@ def recipe_documents() -> dict[str, dict[str, Any]]:
             ),
         }
     )
+    # The two balance policies, grouped: a balance changes the hash and never a draw.
+    documents.update(
+        {
+            "balance-uniform": {
+                **_doc(_augment("hflip"), variants=2),
+                "balance": {"policy": "uniform"},
+            },
+            "balance-class-target": {
+                **_doc(_augment("hflip"), variants=2),
+                "balance": {"policy": "class_target", "targets": {"car": 3}, "max_variants": 5},
+            },
+        }
+    )
     return documents
 
 

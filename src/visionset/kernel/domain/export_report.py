@@ -19,12 +19,16 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from visionset.kernel.domain.preprocessing import RecipeSpec, recipe_hash
+from visionset.kernel.domain.preprocessing_balance import BalanceReport
 from visionset.kernel.domain.preprocessing_plan import StepDraw, sample_plan
 from visionset.kernel.domain.release import ExportCompatibility
 from visionset.kernel.errors import ExportReportUnreadable, ExportReportVersionUnsupported
 
 #: The ``report_version`` this build writes. A report without the key is version 1.
-REPORT_VERSION: Final = 2
+REPORT_VERSION: Final = 3
+
+#: The first version that records a plan per written variant.
+PLANS_VERSION: Final = 2
 
 
 class ExportFileMapping(BaseModel):
@@ -66,12 +70,18 @@ class ExportSource(BaseModel):
     Two assets can hold identical bytes, so one content hash may name several.
     Only ids: the manifest's ``uri`` is a location on the machine that ingested
     it and never reaches the report.
+
+    ``variants`` is how many augmented variants a balance planned for those
+    bytes, the most any of its assets got; it is left out of the report when
+    the recipe does not balance, because every train image then gets
+    ``variants_per_asset``.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     content_hash: str
     asset_ids: tuple[UUID, ...]
+    variants: int | None = Field(default=None, ge=0, exclude_if=lambda value: value is None)
 
 
 class ExportDriver(BaseModel):
@@ -145,6 +155,10 @@ class ExportPreprocessing(BaseModel):
     by, ordered by source hash and then numerically by variant; ``sources`` the manifest assets
     behind each source hash read; ``drivers`` which driver applied each step
     kind; ``steps`` what each recipe step ran over and skipped.
+
+    ``balance`` arrived with version 3: the policy and every class's training
+    labels before and after, for a recipe that balances, and ``None``
+    otherwise. It is left out of the report while ``None``.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -162,6 +176,7 @@ class ExportPreprocessing(BaseModel):
     sources: tuple[ExportSource, ...] = ()
     drivers: tuple[ExportDriver, ...] = ()
     steps: tuple[ExportStepOutcome, ...] = ()
+    balance: BalanceReport | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class ExportResult(BaseModel):
@@ -316,8 +331,9 @@ class ReplayOutcome(StrEnum):
 class PlanMismatch(BaseModel):
     """One recorded plan and what the spec derives for it instead.
 
-    ``replayed`` is ``None`` when the recorded variant is outside the spec's
-    ``1..variants_per_asset``, so no plan exists for it.
+    ``replayed`` is ``None`` when the recorded variant is outside the
+    ``1..n`` its source was given - ``variants_per_asset``, or the count a
+    balance recorded for the source - so no plan exists for it.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -381,13 +397,21 @@ def replay_export_report(report: ExportReport, environment: ExportEnvironment) -
     version-2 report promises a plan per written variant, so one missing,
     repeated or naming a file the export did not write is a mismatch too —
     including an empty ``plans`` beside variant rows, which is a report
-    contradicting itself rather than one that recorded nothing.
+    contradicting itself rather than one that recorded nothing. A balanced
+    export gave each source its own count, recorded on its ``sources`` entry,
+    and a plan past that count is a mismatch as one past ``variants_per_asset``
+    is.
     """
     preprocessing = report.preprocessing
-    if preprocessing is None or report.report_version < REPORT_VERSION:
+    if preprocessing is None or report.report_version < PLANS_VERSION:
         return ReplayResult(outcome=ReplayOutcome.UNRECORDED)
     spec = preprocessing.spec
     spec_hash = recipe_hash(spec)
+    given = {
+        source.content_hash: source.variants
+        for source in preprocessing.sources
+        if source.variants is not None
+    }
     mismatches: list[PlanMismatch] = []
     for recorded in preprocessing.plans:
         replayed = (
@@ -401,7 +425,10 @@ def replay_export_report(report: ExportReport, environment: ExportEnvironment) -
                     spec_hash=spec_hash,
                 ).draws,
             )
-            if recorded.variant <= spec.variants_per_asset
+            if recorded.variant
+            <= min(
+                spec.variants_per_asset, given.get(recorded.content_hash, spec.variants_per_asset)
+            )
             else None
         )
         if replayed != recorded:

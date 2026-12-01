@@ -139,6 +139,7 @@ from visionset.kernel.domain import (
     manifest_version_for,
     manifest_within,
     normalize_release_tag,
+    plan_balance,
     plugin_manifest,
     read_export_report,
     recipe_hash,
@@ -155,6 +156,7 @@ from visionset.kernel.domain import (
     transform_manifest,
     validate_schema_annotation,
     variant_content_hash,
+    variant_counts,
     variant_seed,
 )
 from visionset.kernel.domain.layout import EXPORTS_DIRNAME
@@ -939,6 +941,7 @@ class ReleaseService:
                         variant_content_hash(row.source_content_hash, row.variant)
                         for row in mapping
                     ]
+                    balanced = plan_balance(addressed, recipe, assignment)
                     preprocessing = ExportPreprocessing(
                         recipe_name=recipe_name,
                         spec=recipe,
@@ -954,9 +957,10 @@ class ReleaseService:
                         if view is None
                         else view.augment_clipped_count,
                         plans=reader.plans(keys),
-                        sources=reader.sources(keys),
+                        sources=reader.sources(keys, None if balanced is None else balanced.counts),
                         drivers=reader.drivers(keys),
                         steps=reader.steps(recipe, keys),
+                        balance=None if balanced is None else balanced.report,
                     )
                 with _workspace_write_faults(owned_by_workspace):
                     _write_report(dest, compatibility, preprocessing)
@@ -1828,24 +1832,25 @@ def _require_within_budget(
     """Refuse a recipe export larger than the budget, counting what it would hand the plugin.
 
     One file for each distinct ``(content hash, variant)`` key: every asset is
-    handed once and every train-fold asset ``variants_per_asset`` more times,
-    which is what ``transform_manifest`` emits, and assets sharing a content
-    hash share their keys, as the plugin reads them once. A format that leaves
-    an image out writes fewer files, so the count is an upper bound, and the
-    size of each is estimated as its source blob's. The bytes are summed over
-    those same keys as the assessment's ``estimated_bytes`` is over the keys
-    the plugin read, so the two differ only by what a format leaves out. A
-    blob that is gone adds nothing, but the sizes that are known still refuse.
+    handed once and every train-fold asset once more per variant
+    :func:`variant_counts` gives it, which is what ``transform_manifest``
+    emits, and assets sharing a content hash share their keys, as the plugin
+    reads them once. A format that leaves an image out writes fewer files,
+    so the count is an upper bound, and the size of each is estimated as its
+    source blob's. The bytes are summed over those same keys as the
+    assessment's ``estimated_bytes`` is over the keys the plugin read, so the
+    two differ only by what a format leaves out. A blob that is gone adds
+    nothing, but the sizes that are known still refuse.
 
     Raises:
         ExportBudgetExceeded: the file count or the estimated size is over.
         ExportSourceUnreadable: a source blob's size cannot be read.
     """
-    train = frozenset() if assignment is None else frozenset(assignment.train)
+    counts = variant_counts(handed, recipe, assignment)
     keys = {
         (asset.content_hash, variant)
         for asset in handed.assets
-        for variant in range(1 + (recipe.variants_per_asset if asset.asset_id in train else 0))
+        for variant in range(1 + counts.get(asset.asset_id, 0))
     }
     budget = budgeted.budget
     known, complete = _estimated_bytes((content_hash for content_hash, _ in keys), budgeted.blobs)
@@ -1855,7 +1860,12 @@ def _require_within_budget(
     raise ExportBudgetExceeded(
         f"the export would hand its format up to {len(keys):,} files "
         f"(limit {budget.max_files:,}), {size} (limit {_gib(budget.max_bytes)}); "
-        "lower variants_per_asset or raise the export budget",
+        + (
+            "lower variants_per_asset or raise the export budget"
+            if recipe.balance is None
+            else "lower variants_per_asset, set the balance's max_variants or raise the "
+            "export budget"
+        ),
         files=len(keys),
         max_files=budget.max_files,
         estimated_bytes=known if complete else None,
@@ -1900,11 +1910,13 @@ def _assessed(
     handed = _handed(manifest, exporter, target)
     resolution = _resolved(handed, recipe, assignment, target, drivers)
     budgeted = _Budgeted(budgeted.budget, cast(BlobStore, _SizeMemo(budgeted.blobs)))
+    balanced = None if assignment is None else plan_balance(handed, recipe, assignment)
     addressed = {
         "release_id": release.id,
         "format_name": exporter.format_name,
         "target": None if target is None else target.name,
         "resolution": resolution,
+        "balance": None if balanced is None else balanced.report,
     }
     try:
         _refuse_before_transform(
@@ -2496,16 +2508,28 @@ class _RecordingReader:
         plans = [run.plan for run in self._runs(keys) if run.plan is not None]
         return tuple(sorted(plans, key=lambda plan: (plan.content_hash, plan.variant)))
 
-    def sources(self, keys: Collection[str]) -> tuple[ExportSource, ...]:
-        """The manifest assets behind every source hash the written keys read."""
+    def sources(
+        self, keys: Collection[str], counts: Mapping[UUID, int] | None = None
+    ) -> tuple[ExportSource, ...]:
+        """The manifest assets behind every source hash the written keys read.
+
+        ``counts`` is a balance's variants per asset, recorded per source as the
+        most any of its assets got; ``None`` when the recipe does not balance.
+        """
         hashes = sorted({self._produced[key].source_content_hash for key in keys})
-        return tuple(
-            ExportSource(
-                content_hash=content_hash,
-                asset_ids=tuple(sorted(self._asset_ids.get(content_hash, ()), key=str)),
+        sources: list[ExportSource] = []
+        for content_hash in hashes:
+            asset_ids = tuple(sorted(self._asset_ids.get(content_hash, ()), key=str))
+            sources.append(
+                ExportSource(
+                    content_hash=content_hash,
+                    asset_ids=asset_ids,
+                    variants=None
+                    if counts is None
+                    else max((counts.get(one, 0) for one in asset_ids), default=0),
+                )
             )
-            for content_hash in hashes
-        )
+        return tuple(sources)
 
     def drivers(self, keys: Collection[str]) -> tuple[ExportDriver, ...]:
         """The driver that applied each step kind over the written keys."""

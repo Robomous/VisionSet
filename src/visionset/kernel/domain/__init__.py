@@ -348,6 +348,8 @@ from visionset.kernel.domain.preprocessing import (
     AugmentOperation,
     AugmentParameter,
     AugmentStep,
+    BalancePolicy,
+    ClassBalance,
     LossPolicy,
     ParameterKind,
     ParameterValue,
@@ -362,6 +364,13 @@ from visionset.kernel.domain.preprocessing import (
     recipe_hash,
     rot90_quarter_turns,
     variant_seed,
+)
+from visionset.kernel.domain.preprocessing_balance import (
+    BalancedClass,
+    BalancePlan,
+    BalanceReport,
+    plan_balance,
+    variant_counts,
 )
 from visionset.kernel.domain.preprocessing_compatibility import (
     GATED_KINDS,
@@ -423,6 +432,12 @@ from visionset.kernel.domain.preprocessing_plan import (
     sample_step,
     spatial_map,
     step_stream,
+)
+from visionset.kernel.domain.preprocessing_presets import (
+    RECIPE_PRESETS,
+    RecipePreset,
+    recipe_preset,
+    recipe_presets,
 )
 from visionset.kernel.domain.preprocessing_transform import (
     CROP_KEEP_FRACTION,
@@ -1033,6 +1048,17 @@ __all__ = [
     "RecipeSpec",
     "ResizeStep",
     "Step",
+    "BalancePolicy",
+    "ClassBalance",
+    "BalancePlan",
+    "BalanceReport",
+    "BalancedClass",
+    "plan_balance",
+    "variant_counts",
+    "RECIPE_PRESETS",
+    "RecipePreset",
+    "recipe_preset",
+    "recipe_presets",
     "TransformedAnnotation",
     "VARIANT_ID_NAMESPACE",
     "TransformedFile",

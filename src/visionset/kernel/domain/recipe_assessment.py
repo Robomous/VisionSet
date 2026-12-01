@@ -14,6 +14,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from visionset.kernel.domain.preprocessing_balance import BalanceReport
 from visionset.kernel.domain.preprocessing_compatibility import AugmentationResolution
 
 
@@ -67,6 +68,9 @@ class RecipeAssessment(BaseModel):
     ``resolution`` is every verdict the resolver gives, refused or not.
     Exactly one of ``counts`` and ``refusal`` is set: an export that would
     refuse the recipe writes nothing, so there is nothing to count.
+    ``balance`` is what a balancing recipe plans over the train fold, refused
+    or not, and ``None`` for a recipe that does not balance or a release
+    without a split.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -77,6 +81,7 @@ class RecipeAssessment(BaseModel):
     resolution: AugmentationResolution
     counts: RecipeCounts | None = None
     refusal: RecipeRefusal | None = None
+    balance: BalanceReport | None = None
 
     @model_validator(mode="after")
     def _counted_or_refused(self) -> Self:

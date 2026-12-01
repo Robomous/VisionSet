@@ -225,8 +225,10 @@ class PreprocessingRecipeService:
         pixels scaled together, which is the one step an export does not take.
 
         ``variant`` 0 is the base image; ``1..variants_per_asset`` are the
-        augmented outputs. Asking for a variant the spec does not make is a
-        caller's error and is refused by the surface before it reaches here.
+        augmented outputs, every one of them whatever a balance would give
+        this image in an export, drawn under the balanced spec's own hash.
+        Asking for a variant the spec does not make is a caller's error and is
+        refused by the surface before it reaches here.
         ``showcase`` fixes the variant's draws at each step's declared strength
         — hflip mirrors, rot90 makes one quarter turn, brightness and contrast
         use the full ``amount`` — so the picture shows what a step does rather
@@ -272,7 +274,11 @@ class PreprocessingRecipeService:
             )
         manifest = Manifest(schema_version=1, assets=(manifest_asset,))
         view = transform_manifest(
-            manifest, spec, SplitAssignment(train=(asset.id,)), showcase=showcase
+            manifest,
+            spec,
+            SplitAssignment(train=(asset.id,)),
+            showcase=showcase,
+            counts={asset.id: spec.variants_per_asset},
         )
         file = next(one for one in view.files if one.variant == variant)
         spec_hash = recipe_hash(spec)

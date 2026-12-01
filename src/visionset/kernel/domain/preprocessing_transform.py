@@ -15,7 +15,7 @@ is a hash-pinned contract and this document is derived and transient.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from math import pi, radians
 from typing import Final, Literal, NamedTuple, assert_never
 from uuid import NAMESPACE_URL, UUID, uuid5
@@ -50,6 +50,7 @@ from visionset.kernel.domain.preprocessing import (
     ResizeStep,
     recipe_hash,
 )
+from visionset.kernel.domain.preprocessing_balance import variant_counts
 from visionset.kernel.domain.preprocessing_plan import (
     AutocontrastDraw,
     BrightnessContrastDraw,
@@ -394,12 +395,16 @@ def transform_manifest(
     folds: SplitAssignment | None,
     *,
     showcase: bool = False,
+    counts: Mapping[UUID, int] | None = None,
 ) -> TransformedView:
     """Every file one recipe makes of one manifest, geometry included.
 
     Augmented variants are generated for ``train``-fold assets only — a model
     must never validate on a variant of an image it trained on — so a spec
-    that augments requires ``folds``. Base images are emitted for every asset
+    that augments requires ``folds``. How many each gets is
+    :func:`variant_counts`: ``variants_per_asset``, or what a balance plans.
+    ``counts`` replaces that plan for a caller that holds one of its own: a
+    preview asks for every variant a single image could get. Base images are emitted for every asset
     whatever its fold, resized when the spec says so.
 
     Each variant's draws are its :func:`sample_plan`, the same value the pixel
@@ -428,13 +433,15 @@ def transform_manifest(
     spec_hash = recipe_hash(spec)
     resize = next((step for step in spec.steps if isinstance(step, ResizeStep)), None)
     augments = tuple(step for step in spec.steps if isinstance(step, AugmentStep))
+    if counts is None:
+        counts = variant_counts(manifest, spec, folds)
     files: list[TransformedFile] = []
     for asset in manifest.assets:
         fold = fold_of.get(asset.asset_id)
         files.append(_base_file(asset, resize, fold))
         if fold != "train":
             continue
-        for k in range(1, spec.variants_per_asset + 1):
+        for k in range(1, counts.get(asset.asset_id, 0) + 1):
             plan = sample_plan(
                 spec,
                 content_hash=asset.content_hash,

@@ -12,7 +12,11 @@ from visionset.kernel.domain import (
     REPORT_VERSION,
     AugmentOp,
     AugmentStep,
+    BalancedClass,
+    BalancePolicy,
+    BalanceReport,
     BrightnessContrastDraw,
+    ClassBalance,
     EnvironmentDifference,
     ExportDriver,
     ExportEnvironment,
@@ -20,6 +24,7 @@ from visionset.kernel.domain import (
     ExportPlan,
     ExportPreprocessing,
     ExportReport,
+    ExportSource,
     PlanKey,
     RecipeSpec,
     ReplayOutcome,
@@ -159,8 +164,63 @@ def test_a_current_report_reads_back_into_the_value_that_wrote_it() -> None:
 
     raw = _raw(report)
 
-    assert json.loads(raw)["report_version"] == REPORT_VERSION == 2
+    assert json.loads(raw)["report_version"] == REPORT_VERSION == 3
+    assert "balance" not in json.loads(raw)["preprocessing"]
     assert read_export_report(raw) == report
+
+
+def test_a_version_2_report_reads_and_still_replays_its_plans() -> None:
+    document = _report().document()
+    document["report_version"] = 2
+
+    report = read_export_report(json.dumps(document))
+
+    assert (report.report_version, report.preprocessing.balance) == (2, None)  # type: ignore[union-attr]
+    assert replay_export_report(report, HERE).outcome is ReplayOutcome.MATCH
+
+
+BALANCED = SPEC.model_copy(update={"balance": ClassBalance(policy=BalancePolicy.UNIFORM)})
+
+
+def _balanced(given: int) -> ExportReport:
+    plans = tuple(
+        ExportPlan(
+            content_hash=SOURCE,
+            variant=k,
+            draws=sample_plan(BALANCED, content_hash=SOURCE, variant=k).draws,
+        )
+        for k in (1, 2)
+    )
+    return _report(
+        spec=BALANCED,
+        recipe_hash=recipe_hash(BALANCED),
+        plans=plans,
+        sources=(ExportSource(content_hash=SOURCE, asset_ids=(UUID(int=1),), variants=given),),
+        balance=BalanceReport(
+            policy=BalancePolicy.UNIFORM,
+            variants=given,
+            images=1,
+            classes=(BalancedClass(label_class="car", before=1, after=1 + given, target=3),),
+        ),
+    )
+
+
+def test_a_balanced_report_reads_back_with_its_counts_and_replays_by_them() -> None:
+    report = _balanced(2)
+    raw = _raw(report)
+
+    assert json.loads(raw)["preprocessing"]["balance"]["classes"] == [
+        {"label_class": "car", "before": 1, "after": 3, "target": 3}
+    ]
+    assert read_export_report(raw) == report
+    assert replay_export_report(report, HERE).outcome is ReplayOutcome.MATCH
+
+
+def test_a_plan_past_the_count_a_balance_gave_its_source_is_a_mismatch() -> None:
+    result = replay_export_report(_balanced(1), HERE)
+
+    assert result.outcome is ReplayOutcome.MISMATCH
+    assert [(one.variant, one.replayed) for one in result.mismatches] == [(2, None)]
 
 
 def test_a_report_from_a_newer_build_is_refused_with_its_version() -> None:

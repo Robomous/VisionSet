@@ -893,6 +893,60 @@ Step = Annotated[ResizeStep | AugmentStep, Field(discriminator="kind")]
 """Every step a recipe can hold, discriminated the way ``Geometry`` is."""
 
 
+class BalancePolicy(StrEnum):
+    """How a balanced recipe sets each class's target count of training labels.
+
+    ``uniform`` raises every class toward the train fold's largest class.
+    ``class_target`` raises the classes it names toward the counts it names,
+    and leaves every other class to whatever co-occurrence gives it.
+    """
+
+    UNIFORM = "uniform"
+    CLASS_TARGET = "class_target"
+
+
+#: How many classes a ``class_target`` balance can name.
+MAX_BALANCE_TARGETS: Final = 1000
+
+
+class ClassBalance(BaseModel):
+    """Which train images a recipe draws variants for, and how many each.
+
+    Without it every train image gets ``variants_per_asset`` variants. With
+    it, ``variants_per_asset`` is the most any one image gets and the counts
+    are planned per image toward each class's target, counted in labels;
+    ``max_variants`` caps the variants the whole export draws. ``targets``
+    holds the count per class for ``class_target`` and is empty for
+    ``uniform``. Both are left out of the serialized balance while they hold
+    their defaults.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    policy: BalancePolicy
+    targets: dict[str, Annotated[StrictInt, Field(ge=1, le=100_000_000)]] = Field(
+        default_factory=dict, exclude_if=lambda value: not value
+    )
+    max_variants: StrictInt | None = Field(
+        default=None, ge=1, le=100_000_000, exclude_if=lambda value: value is None
+    )
+
+    @model_validator(mode="after")
+    def _targets_fit_the_policy(self) -> ClassBalance:
+        if self.policy is BalancePolicy.UNIFORM and self.targets:
+            raise ValueError("a uniform balance targets the largest class and names no targets")
+        if self.policy is BalancePolicy.CLASS_TARGET and not self.targets:
+            raise ValueError("a class_target balance names at least one class and its target")
+        if len(self.targets) > MAX_BALANCE_TARGETS:
+            raise ValueError(f"a balance names at most {MAX_BALANCE_TARGETS} classes")
+        if any(not name.strip() for name in self.targets):
+            raise ValueError("a balance target names a class, not an empty string")
+        return self
+
+    def __hash__(self) -> int:
+        return hash((self.policy, tuple(sorted(self.targets.items())), self.max_variants))
+
+
 class RecipeSpec(BaseModel):
     """The value an export snapshots: the steps, and how many variants they make.
 
@@ -901,6 +955,10 @@ class RecipeSpec(BaseModel):
     export. ``variants_per_asset`` counts *augmented* outputs: variant 0 is the
     base image and always exists, variants 1..n exist only when augmentation
     does, which is what the cross-field rules below hold in both directions.
+
+    ``balance`` plans how many of those variants each train image gets; see
+    :class:`ClassBalance`. It is left out of the serialized spec while it is
+    ``None``, so every recipe written before it existed keeps its hash.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -908,6 +966,7 @@ class RecipeSpec(BaseModel):
     target: str | None
     steps: tuple[Step, ...]
     variants_per_asset: int = Field(default=0, ge=0, le=8)
+    balance: ClassBalance | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def _steps_and_variants_agree(self) -> RecipeSpec:
@@ -938,6 +997,11 @@ class RecipeSpec(BaseModel):
             raise ValueError(
                 "variants_per_asset asks for augmented outputs and no augmentation "
                 "step says what they are; add one or set it to 0"
+            )
+        if self.balance is not None and self.variants_per_asset < 1:
+            raise ValueError(
+                "a balance plans augmented variants and variants_per_asset 0 allows none; "
+                "set variants_per_asset to the most one image may get"
             )
         return self
 
