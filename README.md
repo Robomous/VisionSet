@@ -17,6 +17,8 @@ and versioning computer-vision training datasets. Annotate images, video frames,
 scans in a local workspace. The browser app, REST API, CLI, and MCP server all use the same Python
 SDK and ship in one installable package.
 
+**[Website](https://www.visionset.org/)** · [Quickstart](#quickstart) · [Documentation](#documentation) · [PyPI](https://pypi.org/project/visionset/)
+
 ## See it
 
 The shots below are the app on a local workspace: frames cut from a traffic clip and labeled with
@@ -160,7 +162,7 @@ implementation of that host, not the only one there could be.
 
 ## Documentation
 
-Start with [docs/content/install.md](docs/content/install.md) and [docs/content/tutorial.md](docs/content/tutorial.md).
+The project website is at [www.visionset.org](https://www.visionset.org/). Start with [docs/content/install.md](docs/content/install.md) and [docs/content/tutorial.md](docs/content/tutorial.md).
 [docs/content/README.md](docs/content/README.md) indexes the rest — one page per subsystem, each written to
 explain the decisions rather than restate the code.
 
