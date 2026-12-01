@@ -649,8 +649,9 @@ for (const viewport of [
 
     expect(layout.width).toBeLessThanOrEqual(viewport.width - 32);
     expect(layout.past).toEqual([]);
-    // Five fits, five common sizes, eight variant counts: the clip check has something to measure.
-    expect(layout.radios).toBe(18);
+    // Five fits, five common sizes, eight variant counts, the preview's original and one variant,
+    // three balance policies: the clip check has something to measure.
+    expect(layout.radios).toBe(23);
     expect(layout.clipped).toEqual([]);
     expect(layout.switches).toHaveLength(AUGMENTATIONS.length);
     expect(new Set(layout.switches).size).toBe(1);
