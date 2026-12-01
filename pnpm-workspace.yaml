@@ -29,6 +29,9 @@ minimumReleaseAgeExclude:
   # First-party package, released from our own CI minutes before it is
   # consumed here — the supply-chain cool-down guards third-party releases.
   - "@robomous/ui-core"
+  # GHSA-ghv9-86vm-4v8m (critical): every release that fixes it is younger than the
+  # cool-down. Security fixes are never delayed; 7.1.0 is the oldest patched release.
+  - "cross-spawn@7.1.0"
 
 # Packages permitted to run an install script. pnpm runs none by default, because a
 # postinstall is arbitrary code executing with your credentials at install time —
@@ -63,3 +66,6 @@ allowBuilds:
 overrides:
   js-yaml@4.3.0: 4.3.2
   minimatch@^10: ^11.0.1
+  # cross-spawn: GHSA-ghv9-86vm-4v8m, fixed in 7.1.0; eslint declares ^7.0.6.
+  # Drop the entry once the lockfile resolves a patched release on its own.
+  cross-spawn@7.0.6: 7.1.0
