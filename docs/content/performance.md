@@ -141,9 +141,11 @@ Within some rows, the time divides as follows:
   recipe: 93.0 s writing and 60.2 s zipping.
 - **The split** (`assignment`) took 0.11 s at 5,000 assets and 0.38 s for the sequence. Verify
   re-hashed 5,000 blobs (594 MB) in 0.58 s.
-- **Assessment repeated** at 5,000 assets took 1.51 s against 1.72 s cold: a repeat costs about
-  the same as the first call, which is
-  [#1293](https://github.com/Robomous/VisionSet/issues/1293) (no cache yet).
+- **Assessment repeated** at 5,000 assets took 1.51 s against 1.72 s cold on this run, which
+  predates the [assessment cache](preprocessing.md#the-assessment-cache)
+  ([#1293](https://github.com/Robomous/VisionSet/issues/1293)); with it a repeat skips the
+  format (20,000 assets at 8 variants through `assess_recipe`: 18.8 to 19.6 s cold, 1.06 to
+  1.64 s repeated).
 
 ### Variance
 
@@ -306,8 +308,10 @@ Only the entries below remain open; the annotation write latency that was listed
 - **An unfiltered trunk page grows with the trunk.** Every page lists the whole membership and
   the whole change log before it windows, so p50 went from 31 ms at 500 assets to 61 ms at 5,000.
   This is still well inside interactive at the measured sizes.
-- **A repeated recipe assessment costs as much as the first.** 1.51 s against 1.72 s at 5,000
-  assets with 2 variants. Tracked in [#1293](https://github.com/Robomous/VisionSet/issues/1293).
+- **A repeated recipe assessment cost as much as the first when this was recorded.** 1.51 s
+  against 1.72 s at 5,000 assets with 2 variants. Fixed by the
+  [assessment cache](preprocessing.md#the-assessment-cache)
+  ([#1293](https://github.com/Robomous/VisionSet/issues/1293)); the table above is not re-run.
 - **A recipe export has no budget.** 5,000 sources with 2 variants wrote 12,000 images
   (10,500 in the train fold) and peaked at 4.1 GiB of extra disk with nothing estimating it beforehand.
   Bounding it is [#1248](https://github.com/Robomous/VisionSet/issues/1248).

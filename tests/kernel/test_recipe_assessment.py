@@ -10,7 +10,8 @@ from __future__ import annotations
 
 import tempfile
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -31,6 +32,7 @@ from visionset.formats.ultralytics import UltralyticsExporter
 from visionset.kernel import ReleaseNotFound, VisionSetError, WorkspaceCorrupt
 from visionset.kernel.domain import (
     GEOMETRY_TASKS,
+    SPLIT_MANIFEST_VERSION,
     Annotation,
     Asset,
     AugmentationResolution,
@@ -62,12 +64,14 @@ from visionset.kernel.domain import (
     TargetFamily,
     Task,
     augment_operations,
+    canonical_bytes,
     rasterize_polygon,
 )
 from visionset.kernel.error_codes import error_code
-from visionset.kernel.ports import Exporter, PreprocessingDriver
-from visionset.kernel.services import CalibrationService, ReleaseService
-from visionset.kernel.services.release_service import _assessed, _Budgeted
+from visionset.kernel.ports import ContentReader, Exporter, PreprocessingDriver
+from visionset.kernel.services import CalibrationService, ReleaseService, WorkspaceService
+from visionset.kernel.services.assessment_cache import AssessmentCache, DryRun
+from visionset.kernel.services.release_service import _assessed, _assessment_key, _Budgeted
 from visionset.preprocessing import registry as preprocessing_registry
 
 SPLIT = SplitRecipe(train=0.6, val=0.2, test=0.2, seed=7)
@@ -576,15 +580,130 @@ def test_assessing_changes_nothing_about_the_release(kinds: AllKinds) -> None:
     assert kinds.releases.verify(kinds.split_id).ok
 
 
-# --- cost ---------------------------------------------------------------------
+# --- the cache ----------------------------------------------------------------
 
-#: Tens of thousands of assets at the variants cap. Measured at about 28 s on a
-#: desktop core: about 7 s placing the variants' labels, and the rest the dry run
-#: that counts what the plugin reads, building the manifest it is handed and
-#: letting it write into scratch. The bound leaves room for a slower runner and
-#: still catches a fourfold regression.
-_LARGE_ASSETS = 20_000
-_LARGE_BOUND_SECONDS = 120.0
+
+class _CountingWriter(ImageWriter):
+    format_name = "counting-writer"
+
+    def __init__(self, delay: float = 0.0) -> None:
+        super().__init__()
+        self.runs = 0
+        self._delay = delay
+
+    def export(
+        self, release: Release, manifest: Manifest, dest: Path, *, content: ContentReader
+    ) -> None:
+        self.runs += 1
+        time.sleep(self._delay)
+        super().export(release, manifest, dest, content=content)
+
+
+class _OtherWriter(_CountingWriter):
+    format_name = "other-writer"
+
+
+def _assess(
+    releases: ReleaseService,
+    release_id: UUID,
+    exporter: Exporter,
+    recipe: RecipeSpec = FLIP,
+    **kwargs: object,
+) -> RecipeAssessment:
+    kwargs.setdefault("drivers", _drivers())
+    kwargs.setdefault("target", _narrow(GeometryType.BBOX, frozenset()))
+    return releases.assess_recipe(release_id, exporter, recipe, **kwargs)  # type: ignore[arg-type]
+
+
+def test_a_repeated_assessment_does_not_run_the_format_again(kinds: AllKinds) -> None:
+    kinds.workspace.recipe_assessments.clear()
+    writer = _CountingWriter()
+
+    first = _assess(kinds.releases, kinds.split_id, writer)
+    again = _assess(ReleaseService(kinds.workspace), kinds.split_id, writer)
+
+    assert again == first
+    assert first.counts is not None
+    assert writer.runs == 1
+
+
+def test_an_assessment_is_recomputed_when_any_input_it_reads_differs(kinds: AllKinds) -> None:
+    kinds.workspace.recipe_assessments.clear()
+    writer = _CountingWriter()
+    _assess(kinds.releases, kinds.split_id, writer, RESIZES[0])
+    differing: list[dict[str, object]] = [
+        {"recipe": RESIZES[1]},
+        {"target": _narrow(GeometryType.BBOX, frozenset({Task.DETECT}))},
+        {"release_id": kinds.whole_id},
+        {"exporter": _OtherWriter()},
+    ]
+
+    for change in differing:
+        exporter = change.get("exporter", writer)
+        before = exporter.runs  # type: ignore[attr-defined]
+        arguments: dict[str, object] = {
+            "release_id": kinds.split_id,
+            "exporter": exporter,
+            "recipe": RESIZES[0],
+            **change,
+        }
+        _assess(kinds.releases, **arguments)  # type: ignore[arg-type]
+        assert exporter.runs == before + 1, change  # type: ignore[attr-defined]
+
+
+def test_the_drivers_and_the_budget_are_judged_on_every_call_beside_a_warm_entry(
+    kinds: AllKinds,
+) -> None:
+    kinds.workspace.recipe_assessments.clear()
+    writer = _CountingWriter()
+    assert _assess(kinds.releases, kinds.split_id, writer).counts is not None
+
+    undriven = _assess(kinds.releases, kinds.split_id, writer, drivers={})
+    tight = ReleaseService(kinds.workspace, ExportBudget(max_files=1, max_bytes=10**9))
+    over = _assess(tight, kinds.split_id, writer)
+
+    assert undriven.refusal is not None
+    assert undriven.refusal.code == "PREPROCESSING_DRIVER_NOT_FOUND"
+    assert over.refusal is not None
+    assert over.refusal.code == "EXPORT_BUDGET_EXCEEDED"
+    assert writer.runs == 1
+
+
+def test_a_blob_that_goes_missing_after_an_assessment_is_not_estimated_from_a_stale_size(
+    tmp_path: Path,
+) -> None:
+    fixture = Fixture(tmp_path, images=2, classes=(KINDS[GeometryType.BBOX],))
+    try:
+        fixture.label({0: [_label(GeometryType.BBOX)]})
+        release_id = fixture.publish()
+        writer = _CountingWriter()
+        warm = _assess(fixture.releases, release_id, writer, RESIZES[0])
+        content_hash = fixture.releases.manifest(release_id).assets[0].content_hash
+        (fixture.root / "blobs" / content_hash[:2] / content_hash[2:4] / content_hash).unlink()
+
+        after = _assess(fixture.releases, release_id, writer, RESIZES[0])
+    finally:
+        fixture.close()
+
+    assert warm.counts is not None
+    assert warm.counts.estimated_bytes is not None
+    assert after.counts is not None
+    assert after.counts.estimated_bytes is None
+    assert after.counts.source_files == warm.counts.source_files
+    assert writer.runs == 1
+
+
+def test_concurrent_identical_assessments_run_the_format_once(kinds: AllKinds) -> None:
+    kinds.workspace.recipe_assessments.clear()
+    writer = _CountingWriter(0.3)
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        answers = list(
+            pool.map(lambda _: _assess(kinds.releases, kinds.split_id, writer), range(6))
+        )
+
+    assert writer.runs == 1
+    assert all(answer == answers[0] for answer in answers)
 
 
 class _NoSizes:
@@ -592,12 +711,98 @@ class _NoSizes:
         raise FileNotFoundError(content_hash)
 
 
-def _large_manifest() -> tuple[Release, Manifest]:
+def test_targets_of_one_name_and_different_geometries_do_not_share_an_entry(
+    kinds: AllKinds,
+) -> None:
+    kinds.workspace.recipe_assessments.clear()
+    writer = _CountingWriter()
+    bbox_only = _narrow(GeometryType.BBOX, frozenset())
+    polygon_only = bbox_only.model_copy(
+        update={"supported_geometries": frozenset({GeometryType.POLYGON})}
+    )
+
+    _assess(kinds.releases, kinds.split_id, writer, RESIZES[0], target=bbox_only)
+    _assess(kinds.releases, kinds.split_id, writer, RESIZES[0], target=polygon_only)
+
+    assert polygon_only.name == bbox_only.name
+    assert writer.runs == 2
+
+
+def test_a_release_whose_row_split_alone_differs_does_not_share_an_entry() -> None:
+    hashes = [f"{index:064x}" for index in range(8)]
+    release, manifest = _large_manifest(hashes)
+    older = manifest.model_copy(
+        update={"manifest_version": SPLIT_MANIFEST_VERSION - 1, "split": None}
+    )
+    resplit = release.model_copy(
+        update={"split": SplitRecipe(train=0.5, val=0.25, test=0.25, seed=9)}
+    )
+    unlimited = _Budgeted(ExportBudget(max_files=10**9, max_bytes=10**15), _NoSizes())  # type: ignore[arg-type]
+    cache = AssessmentCache()
+    writer = _CountingWriter()
+
+    for one in (release, resplit):
+        _assessed(one, older, writer, RESIZES[0], None, _drivers(), unlimited, cache)
+
+    assert resplit.manifest_hash == release.manifest_hash
+    assert resplit.id == release.id
+    assert _assessment_key(release, writer, RESIZES[0], None) != _assessment_key(
+        resplit, writer, RESIZES[0], None
+    )
+    assert writer.runs == 2
+
+
+def _dry(sources: int = 0) -> DryRun:
+    return DryRun(
+        counts=RecipeCounts(source_files=0, augmented_files=0), sources=(("h", 1),) * sources
+    )
+
+
+def test_the_assessment_cache_is_bounded_and_keeps_no_error() -> None:
+    cache = AssessmentCache(max_bytes=_dry(10).nbytes * 2, max_entries=2)
+    for name in "abc":
+        cache.get_or_run((name,), _dry)
+    assert [("a",) in cache, ("b",) in cache, ("c",) in cache] == [False, True, True]
+
+    cache.get_or_run(("big",), lambda: _dry(100))
+    assert ("big",) not in cache
+    assert cache.nbytes <= _dry(10).nbytes * 2
+
+    def failing() -> DryRun:
+        raise RuntimeError("not a recipe refusal")
+
+    for _ in range(2):
+        with pytest.raises(RuntimeError):
+            cache.get_or_run(("bad",), failing)
+    assert ("bad",) not in cache
+
+    cache.clear()
+    assert len(cache) == 0
+    assert cache.nbytes == 0
+
+
+# --- cost ---------------------------------------------------------------------
+
+#: Tens of thousands of assets at the variants cap, through ``assess_recipe`` over
+#: a real workspace: the manifest read and parsed from the blob store and every
+#: source blob stat-ed. Measured on one desktop core over four runs at 18.8-19.6 s
+#: cold (manifest read, the transform, the labels' placement and the plugin's dry
+#: run) and 1.06-1.64 s repeated (manifest read and parsed again, refusals judged
+#: afresh, the key, one stat per blob). A shared CI runner under ``pytest -n auto``
+#: took 78.9 s cold, about 4x the desktop, so each bound is 4x that slowest figure,
+#: rounded up: a guard against a regression in kind, not a benchmark.
+_LARGE_ASSETS = 20_000
+_LARGE_COLD_BOUND_SECONDS = 300.0
+_LARGE_WARM_BOUND_SECONDS = 25.0
+
+
+def _large_manifest(hashes: Sequence[str] | None = None) -> tuple[Release, Manifest]:
+    hashes = hashes or [f"{index:064x}" for index in range(_LARGE_ASSETS)]
     sign = LabelClass(name="sign", geometries=(GeometryType.BBOX,))
     assets = tuple(
         ManifestAsset(
             asset_id=uuid4(),
-            content_hash=f"{index:064x}",
+            content_hash=hashes[index],
             uri=f"/data/{index}.png",
             width=640,
             height=480,
@@ -612,7 +817,7 @@ def _large_manifest() -> tuple[Release, Manifest]:
                 for box in range(3)
             ),
         )
-        for index in range(_LARGE_ASSETS)
+        for index in range(len(hashes))
     )
     manifest = Manifest(schema_version=1, classes=(sign,), assets=assets, split=SPLIT)
     release = Release(
@@ -627,31 +832,52 @@ def _large_manifest() -> tuple[Release, Manifest]:
     return release, manifest
 
 
-def test_an_assessment_of_a_large_release_at_the_variants_cap_is_measured() -> None:
-    release, manifest = _large_manifest()
-    recipe = RecipeSpec(
-        target=None,
-        steps=(
-            ResizeStep(strategy=ResizeStrategy.LETTERBOX, width=640, height=640),
-            *(
-                AugmentStep(op=operation.op, version=operation.version)
-                for operation in augment_operations()
+def test_an_assessment_of_a_large_release_at_the_variants_cap_is_measured(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    workspace = WorkspaceService.init(tmp_path / "ws")
+    try:
+        hashes = [
+            workspace.blob_store.put(BytesIO(f"asset-{index}".encode()))
+            for index in range(_LARGE_ASSETS)
+        ]
+        release, manifest = _large_manifest(hashes)
+        release = release.model_copy(
+            update={"manifest_hash": workspace.blob_store.put(BytesIO(canonical_bytes(manifest)))}
+        )
+        monkeypatch.setattr(ReleaseService, "get", lambda self, release_id: release)
+        releases = ReleaseService(workspace, ExportBudget(max_files=10**9, max_bytes=10**15))
+        recipe = RecipeSpec(
+            target=None,
+            steps=(
+                ResizeStep(strategy=ResizeStrategy.LETTERBOX, width=640, height=640),
+                *(
+                    AugmentStep(op=operation.op, version=operation.version)
+                    for operation in augment_operations()
+                ),
             ),
-        ),
-        variants_per_asset=8,
-    )
+            variants_per_asset=8,
+        )
 
-    unlimited = _Budgeted(ExportBudget(max_files=10**9, max_bytes=10**15), _NoSizes())  # type: ignore[arg-type]
-    started = time.perf_counter()
-    assessment = _assessed(release, manifest, ImageWriter(), recipe, None, _drivers(), unlimited)
-    elapsed = time.perf_counter() - started
+        started = time.perf_counter()
+        assessment = releases.assess_recipe(release.id, ImageWriter(), recipe, drivers=_drivers())
+        cold = time.perf_counter() - started
+        started = time.perf_counter()
+        again = releases.assess_recipe(release.id, ImageWriter(), recipe, drivers=_drivers())
+        warm = time.perf_counter() - started
+    finally:
+        workspace.close()
 
     assert assessment.counts is not None
     assert assessment.counts.source_files == _LARGE_ASSETS
     assert assessment.counts.train_images is not None
     assert assessment.counts.augmented_files == 8 * (assessment.counts.train_images // 9)
-    print(f"assessed {_LARGE_ASSETS} assets at 8 variants in {elapsed:.2f}s")
-    assert elapsed < _LARGE_BOUND_SECONDS
+    assert assessment.counts.estimated_bytes is not None
+    assert again == assessment
+    print(f"assessed {_LARGE_ASSETS} assets at 8 variants: cold {cold:.2f}s, warm {warm:.3f}s")
+    assert cold < _LARGE_COLD_BOUND_SECONDS
+    assert warm < _LARGE_WARM_BOUND_SECONDS
+    assert warm < cold / 10
 
 
 def test_each_fold_is_counted_apart(sparse: Sparse) -> None:

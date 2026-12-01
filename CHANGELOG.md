@@ -186,6 +186,7 @@ nothing was being distributed. This is the first version that is.
 
 ### Changed
 
+- **A repeated recipe assessment no longer runs the format again.** `ReleaseService.assess_recipe` keeps the dry run's result per open workspace, bounded to 256 entries and about 64 MiB, keyed on the release, the recipe, the format and the target; drivers, the export budget and blob sizes are still judged on every call, so counts stay exact. The REST server shares the cache across requests; MCP and the CLI open a workspace per call and never hit it. `WorkspaceService.recipe_assessments` is a new property on the SDK surface. On 20,000 assets at 8 variants a repeat takes 1.06 to 1.64 s against 18.8 to 19.6 s cold (#1293)
 - **The documentation states what 1.0 covers and what it does not, and several stale claims are corrected.** A new
   [`limitations.md`](docs/content/limitations.md) page lists the limits that cut across the support matrix and the only
   possible future work (ROS 2 and MCAP, synchronized multisensor data, LeRobot, RLDS and VLA formats, dataset embeddings, advanced

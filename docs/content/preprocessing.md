@@ -163,8 +163,8 @@ images the format reads - `classification-dir` leaves out an untagged picture, a
 `clipped_labels` are what a cropping resize cuts away or down. A format that refuses the layout
 it is handed, such as a pose export beside boxes, is reported as the export would raise it. An
 unknown release or a damaged manifest still raises. The assessment transforms the whole manifest
-and runs the format over it; twenty thousand assets at eight variants took about 28 seconds on
-one desktop core when it was measured.
+and runs the format over it, so its result is [cached](#the-assessment-cache): a repeat of the
+same release and recipe does not run the format again.
 
 What the export carries is `carried_by(manifest, folds)` over the manifest the export hands its
 plugin - after the format and the target have narrowed it, so a label the export drops is never
@@ -558,8 +558,56 @@ with `letterbox` 640x640, `hflip` and `brightness_contrast` at two variants wrot
 93 s, about 31 ms per source image and flat from 500 to 5,000. With the zip the background export
 adds, it took 153 s and peaked at 4.1 GiB of extra disk for a 594 MB release. A recipe export is
 held to a [budget](#the-export-budget) that is checked before anything is written. A recipe assessment of the same release
-took 1.7 s, and asking again took as long, because nothing is cached
-([#1293](https://github.com/Robomous/VisionSet/issues/1293)).
+took 1.7 s on that baseline, which predates the [assessment cache](#the-assessment-cache).
+
+## The assessment cache
+
+Assessing a recipe runs the format, so it is the dialog's slowest repeated call. Measured through
+`assess_recipe` over a real workspace on one desktop core, a release of 20,000 assets at the cap of
+eight variants took 18.8 to 19.6 s cold, and a repeat of the same assessment takes 1.06 to 1.64
+s. The repeat is not free: it reads and parses the manifest again, judges the refusals below,
+builds the key and stats each source blob once. What it skips is the transform and the format's
+dry run, which are nearly all of the cold time. The counts are the ones the cold call produced, so
+they stay exact and equal to an export's.
+
+**What is kept.** The result of the transform and the format's dry run: either the recipe refusal
+it raised, or the counts (files, folds, dropped and clipped labels) and, for each distinct image
+the format read, its content hash and how many files it was read for. Nothing else is kept, and
+the transformed manifest is not.
+
+**What is answered on every call.** The refusals that read the installed drivers, the
+[export budget](#the-export-budget) or blob sizes: a missing driver, an incompatible step, a
+scan in the export, an export over the budget, and a blob whose size cannot be read. They run
+before the cache is consulted, so changing the drivers or the budget takes effect at once.
+`estimated_bytes` is summed from the blob store each time, so a blob that goes missing after an
+assessment makes it null rather than repeating its old size. Each blob is stat-ed once per call.
+A recipe that one of these refuses is refused afresh every time, and for a resolution refusal that
+includes running the transform first, because it must report the same first offender an export
+would; a repeated refused assessment of a very large release is therefore not cheap.
+
+**The key.** The release id, its manifest hash and split recipe, the recipe's canonical hash
+(`recipe_hash`), the format name, the exporter's class and the geometry and modality sets the
+export hands its plugin are read from, and the whole target definition rather than its name. A
+release is immutable and a recipe is named by its content, so an entry only answers the inputs it
+was made from. Drivers and the budget are not part of the key because nothing kept depends on
+them; they are judged first, as above.
+
+**Ownership.** One cache per open workspace, held by `WorkspaceService.recipe_assessments`. The
+REST server opens one workspace for the whole app and builds a `ReleaseService` per request, so
+every request shares the cache. MCP opens a fresh workspace for each tool call and the CLI for
+each command, so neither ever hits it: their repeats run the format again. The cache lives in
+memory only and is empty after a restart.
+
+**Limits.** At most 256 entries and an estimated 64 MiB, least recently used out first. An entry
+is estimated at 1 KiB plus 192 bytes for each distinct image the format read, so the 20,000-image
+case is about 3.7 MiB. An entry larger than the bound is answered and not kept.
+
+**Failure paths.** Concurrent identical requests run the format once; the others wait and share
+its answer. A recipe refusal from the transform or the format is kept, because it follows from
+the key. Any other error, such as a damaged manifest or a format that crashes, is never kept: it
+reaches every waiting caller and the next call runs again. A format installed under a name and
+class it already had, with different behaviour, in a running process is not detected; restart the
+server.
 
 ## The export budget
 
