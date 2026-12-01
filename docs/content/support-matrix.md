@@ -1,28 +1,30 @@
 # Support matrix
 
-The proposed release acceptance matrix: what each kind of labeling task supports today, on which
+The release acceptance matrix: what each kind of labeling task supports today, on which
 surface and platform, and what each claim rests on. It is the page a release candidate is judged
 against. [Limitations and possible future work](limitations.md) collects the limits that cut across rows.
 
 | | |
 | --- | --- |
-| Matrix version | 1 |
-| Pinned commit | `486494cf` |
-| Status | Proposed, pending maintainer scope decisions |
+| Matrix version | 2 |
+| Pinned commit | `30140db9` |
+| Decided on | 2026-12-01 |
+| Status | Ratified by the maintainer for 0.1.0 |
 
-Every row is a proposal. Nothing here changes what the software does, and a status is not a
-promise until a maintainer accepts it. A cell that could not be checked against code or a test
-says `unverified` instead of guessing.
+A maintainer ratified this matrix on 2026-12-01; the [decisions](#maintainer-decisions) are
+recorded below. Nothing here changes what the software does. A cell that could not be checked
+against code or a test says `unverified` instead of guessing. Version 2 was reconciled against
+the pinned commit: a row whose evidence no longer holds changes its status or its limit.
 
 ## Categories
 
 | Category | Used as a status | Meaning |
 | --- | --- | --- |
-| Stable | yes | Required for 1.0.0. The task has a complete path from data in to an export, an independent reader of that export runs in CI, and a test owns the row. A limit may be named in the row, but it does not remove the path. |
-| Conditional | yes | It works, but the path is incomplete or no independent reader has checked its output. It may ship, described by its limit. |
+| Stable | yes | Required for 0.1.0. The task has a complete path from data in to an export, an independent reader of that export runs in CI, and a test owns the row. A limit may be named in the row, but it does not remove the path. |
+| Conditional | yes | It works, but the path is incomplete or no independent reader has checked its output. It ships for 0.1.0, described by its limit. |
 | Unsupported | yes | Nothing implements it. It is listed so that its absence reads as a decision rather than an omission. |
 | Unverified | yes | No test or CI job exercises it, so no claim is made either way. |
-| Approved future work | no | Unsupported today and accepted by a maintainer for a later release. None is recorded yet. |
+| Approved future work | no | Unsupported today and accepted by a maintainer for a release after 0.1.0, and stated publicly in [Limitations](limitations.md#possible-future-work). The [deferrals](#approved-future-work) list them. |
 | Intentionally asymmetric | no | A surface that does not offer what another does, on purpose. See [Surfaces](#surfaces). |
 
 An **independent reader** is code that is not VisionSet's own plugin: a third-party library such
@@ -38,7 +40,7 @@ that carry the task, and the full, generated list of what each one reads and wri
 evidence behind it, is the verification matrix. The same join is `visionset format matrix`.
 Pre-processing verdicts come from the
 [augmentation matrix](preprocessing.md#which-step-serves-which-label), which is also generated.
-`rotate` is conditional wherever it is listed: it runs only with the export's lossy consent.
+`rotate` is conditional wherever it is listed: it runs only with the export's lossy consent. A recipe export is also held to a size budget checked before anything is written; see [pre-processing](preprocessing.md#the-export-budget).
 
 ### What each task does
 
@@ -64,7 +66,7 @@ kind, and it is gated: every operation refuses it with `unknown_combination`. Th
 placeholder in the published table, because no geometry carries a panoptic label. A recipe over a
 `coco-panoptic` export is judged over the export's `mask` labels instead, so flips, 90-degree
 turns and brightness are accepted, `rotate` is conditional and a resize is refused. No test
-combines a recipe with `coco-panoptic`, so that path is `unverified` end to end.
+combines a recipe with `coco-panoptic`, so that path is `unverified` end to end. This is a documented limitation, not a behavior this matrix changes.
 
 **QA and validation.** The column names what is checked when a label is written or exported. It
 is the kernel's validation of each geometry plus the export compatibility report. No dedicated
@@ -73,7 +75,7 @@ dataset-review or label-quality tooling is claimed for any task.
 **Inference assist.** What a connection can produce is in
 [inference](inference.md#what-a-connection-can-be-asked-for): boxes and polygons today. Tests:
 `tests/inference/test_detections.py`, `tests/inference/test_sam_provider.py`,
-`tests/inference/test_http_provider.py` and `frontend/app/e2e/browserSuggestion.spec.ts`.
+`tests/inference/test_http_provider.py` and `frontend/app/e2e/browserSuggestion.spec.ts`. Batch pre-labeling is text detection only: the SAM families refuse it, so point suggestion is interactive only.
 
 ### Evidence and status
 
@@ -82,7 +84,7 @@ knows (`Task` in `kernel/domain/export_target.py`: `detect`, `segment`, `classif
 `semantic`, `depth`). That is a vocabulary, not a capability: an export carries only the
 geometries its format writes, and a task with no geometry behind it is absence rather than a drop.
 
-| Task | Required baseline | Trainer vocabulary against actual export | Independent reader | Proposed status | Validation owner | Limitation |
+| Task | Required baseline | Trainer vocabulary against actual export | Independent reader | Status | Validation owner | Limitation |
 | --- | --- | --- | --- | --- | --- | --- |
 | Classification, single and multi-label | yes | `classify` on the YOLO targets, carried by `ultralytics` as a class tree | `ultralytics` (the library loads the class tree; it trains one epoch on the `classification-dir` tree) | Stable | `tests/formats/test_classification.py`, `tests/formats/test_classification_dir.py`, `frontend/app/e2e/tags.spec.ts` | Single-label is the `classification-dir` dialect, not a domain rule: it keeps the first tag by name and reports the rest dropped |
 | Bounding-box detection | yes | `detect` on every YOLO target and the Darknet targets, carried as boxes | `coco` (`pycocotools`), `ultralytics` (loads the export and trains one epoch on it) | Stable | `tests/formats/test_coco.py`, `tests/formats/test_ultralytics_roundtrip.py`, `tests/formats/test_ultralytics_train_smoke.py`, `frontend/app/e2e/bbox.spec.ts` | None recorded |
@@ -166,7 +168,7 @@ every row.
 | Python 3.15 | Conditional | Built and installed in CI's wheel matrix, but absent from the classifiers; the `mlflow` extra does not install on it yet. The README badges list it |
 | Linux | Stable | Every CI job runs `ubuntu-latest` |
 | macOS and Windows | Unverified | No CI job runs on either: the wheel matrix lists `ubuntu-latest` only. Cross-platform plugin conformance CI is not provided, because no non-Linux runners exist |
-| Hashed install lock | Unsupported | The plugin launcher pins `visionset` only and leaves its dependency closure unhashed, by decision, and no hashed lock of the closure ships for 1.0.0; see [the agent plugin launcher](security.md#agent-plugin-launcher) |
+| Hashed install lock | Unsupported | The plugin launcher pins `visionset` only and leaves its dependency closure unhashed, by decision, and no hashed lock of the closure ships for 0.1.0; see [the agent plugin launcher](security.md#agent-plugin-launcher) |
 | Node 24 | Stable | `.nvmrc` and the CI frontend jobs |
 | Chromium | Stable | The only browser CI drives: the app, cycle, media and browser-inference suites run in Chromium |
 | Firefox and Safari | Unverified | No CI suite drives either. Video import needs WebCodecs, `OffscreenCanvas` and module workers, and refuses a browser without them ([ingest](ingest.md#in-the-browser)) |
@@ -180,7 +182,7 @@ every row.
 
 ## Scope freezes and deferrals
 
-Outside the mandatory 1.0.0 scope, as set by epic #1310:
+Outside the mandatory 0.1.0 scope, as set by epic #1310:
 
 - ROS 2 and MCAP
 - synchronized multisensor data
@@ -189,26 +191,42 @@ Outside the mandatory 1.0.0 scope, as set by epic #1310:
 - embeddings
 - advanced 3D segmentation
 
-They do not appear as Approved future work until a maintainer says so. [Limitations](limitations.md) names five of them as possible future work; new foundation models are out of the mandatory scope and are not named there.
+These are not approved future work: no maintainer has scheduled them. [Limitations](limitations.md)
+names five of them as possible future work; new foundation models are out of the mandatory scope
+and are not named there.
 
-### Awaiting a maintainer decision
+## Maintainer decisions
 
-None of these is decided. The first four rows are the required baseline tasks that this page
-proposes to ship as Conditional rather than Stable. Issue #1311 requires a documented maintainer
-decision for any omission from the baseline, and the evidence gap is what each decision weighs.
+Decided on 2026-12-01, for matrix version 2. Issue #1311 requires a documented maintainer decision
+for any omission from the required baseline, and the evidence gap is what each decision weighed.
+
+### Baseline tasks ratified as Conditional
+
+These four required baseline tasks ship in 0.1.0 as Conditional, not Stable. Their evidence gaps
+stay as the documented limitation in the [evidence table](#evidence-and-status). A new reader or
+a new tool changes the gap, and the status moves only by a later decision.
 
 | Item | Status | Evidence gap |
 | --- | --- | --- |
-| Oriented boxes as Conditional for 1.0.0 | Decision needed | No independent reader of `dota` output; `yolo-obb` is trained for one epoch by `ultralytics`, which is a smoke and not evidence of quality |
-| Semantic segmentation as Conditional for 1.0.0 | Decision needed | The only independent reader is a test-local PNG decoder over VisionSet's own layout; no mask tool in the browser |
-| 2D lanes as Conditional for 1.0.0 | Decision needed | Each lane format has a test-local reader and none a third-party tool; the `openlane-2d` `uv` layout differs from upstream; one importer for five exporters |
-| Point-cloud 3D cuboids as Conditional for 1.0.0 | Decision needed | The independent reader of the `kitti` export is test-authored from the published conventions, not the official devkit's code or a third-party loader; real-data evidence is opt-in and does not run in CI |
-| Mosaic augmentation (#1250) | Decision needed | Not applicable |
-| MixUp, CutMix and Copy-Paste (#1251) | Decision needed | Not applicable |
-| Advanced geometric augmentation packs (#1252) | Decision needed | Not applicable |
-| Plugin directory submissions (#1269) | Decision needed | Not applicable |
-| Copilot integration (#1264) | Decision needed | Not applicable |
-| Gemini integration (#1265) | Decision needed | Not applicable |
+| Oriented boxes as Conditional for 0.1.0 | Ratified | No independent reader of `dota` output; `yolo-obb` is trained for one epoch by `ultralytics`, which is a smoke and not evidence of quality |
+| Semantic segmentation as Conditional for 0.1.0 | Ratified | The only independent reader is a test-local PNG decoder over VisionSet's own layout; no mask tool in the browser |
+| 2D lanes as Conditional for 0.1.0 | Ratified | Each lane format has a test-local reader and none a third-party tool; the `openlane-2d` `uv` layout differs from upstream; one importer for five exporters |
+| Point-cloud 3D cuboids as Conditional for 0.1.0 | Ratified | The independent reader of the `kitti` export is test-authored from the published conventions, not the official devkit's code or a third-party loader; real-data evidence is opt-in and does not run in CI |
+
+### Approved future work
+
+Six P2 items are deferred past 0.1.0. They are unsupported today, accepted as later work, and
+stated publicly in [Limitations](limitations.md#possible-future-work). Approval schedules nothing
+and promises no release.
+
+| Item | Status | Stated in |
+| --- | --- | --- |
+| Mosaic augmentation (#1250) | Approved future work | [Limitations](limitations.md#possible-future-work) |
+| MixUp, CutMix and Copy-Paste (#1251) | Approved future work | [Limitations](limitations.md#possible-future-work) |
+| Advanced geometric augmentation packs (#1252) | Approved future work | [Limitations](limitations.md#possible-future-work) |
+| Plugin directory submissions (#1269) | Approved future work | [Limitations](limitations.md#possible-future-work) |
+| Copilot integration (#1264) | Approved future work | [Limitations](limitations.md#possible-future-work) |
+| Gemini integration (#1265) | Approved future work | [Limitations](limitations.md#possible-future-work) |
 
 ## How the matrix stays honest
 
@@ -224,8 +242,9 @@ reads this page's tables and fails when:
   or source, or a surface row has an unknown status;
 - a Stable task lacks an export, an independent reader that `verification.json` records, or a
   workflow row;
-- a required baseline task rated below Stable is missing from the decisions table;
-- the pinned commit is not a hash, or is not in the repository (checked only in a full clone).
+- a required baseline task rated below Stable is missing from the decisions table, or its decision is not Ratified, or a decision is still marked as needed;
+- an approved deferral is not recorded as Approved future work, or its issue is missing from the limitations page;
+- the matrix version is not a positive integer, the decision date is not a date, or the pinned commit is not a hash or is not in the repository (checked only in a full clone).
 
 The test checks that the page cites real things. It does not run them, and it cannot tell
 whether a claim is true. That is the release candidate's job: before each RC, every row is
