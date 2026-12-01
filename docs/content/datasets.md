@@ -195,8 +195,8 @@ Consent cannot make that true, so publishing **refuses** it whatever `allow_unre
 The rule. A batch that is not `completed` blocks when one of its jobs holds a current member with
 a recorded move (`touched_at`, as above), the asset carried at least one annotation when that job
 was cut over it at approval (`annotation_job_asset.began_labeled`), and it carries none now. How
-the labels went does not matter - an annotation delete, deleting a track with its annotations, or
-a replacing pre-label run - because the rule compares what the job began with against what the
+the labels went does not matter - an annotation delete, or deleting a track with its annotations -
+because the rule compares what the job began with against what the
 asset holds at publish. A genuine negative that somebody labeled and cleared again in the open
 batch began with nothing, so it is not refused, and with consent it is released as a negative
 again. This guard is checked before the consent guard, and its `detail` has the same shape.

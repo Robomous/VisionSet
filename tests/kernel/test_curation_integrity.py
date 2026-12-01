@@ -699,6 +699,25 @@ def test_a_member_emptied_in_an_open_correction_is_refused_even_with_consent(
     fixture.close()
 
 
+def test_reassigning_the_job_keeps_a_member_emptied_under_open_work_refused(
+    tmp_path: Path,
+) -> None:
+    fixture = _promoted_pair(tmp_path)
+    dataset_id = fixture.dataset_id
+    deleted = fixture.assets[1]
+    _, fix_job = _correct(fixture)
+    (victim,) = fixture.annotations.for_asset(fix_job.id, deleted)
+    fixture.annotations.delete(fix_job.id, [victim.id])
+
+    fixture.jobs.assign(fix_job.id, "ada")
+    fixture.jobs.assign(fix_job.id, None)
+
+    for consent in (False, True):
+        with pytest.raises(ReleaseHasDeletedLabels):
+            fixture.releases.publish(dataset_id, "during", allow_unreviewed=consent)
+    fixture.close()
+
+
 def test_a_negative_cleared_again_releases_and_an_emptied_labeled_member_refuses(
     tmp_path: Path,
 ) -> None:
