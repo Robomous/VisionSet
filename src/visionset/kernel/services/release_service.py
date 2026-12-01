@@ -1357,9 +1357,17 @@ def unreviewed_work_refusal(uow: UnitOfWork, dataset_id: UUID) -> ReleaseHasUnre
     """The refusal a publish would raise for unreviewed open-batch work, or None.
 
     The one place the rule is evaluated: ``publish`` raises what this returns and
-    the quality report reads the same value, so the two cannot disagree.
+    the quality report reads the same value, so the two cannot disagree. Work on a
+    member emptied under open work is the other refusal's, which consent never lifts.
     """
-    work = uow.open_batch_work_on_members(dataset_id)
+    emptied = {
+        (each.batch_id, each.asset_id) for each in uow.members_emptied_under_open_work(dataset_id)
+    }
+    work = [
+        each
+        for each in uow.open_batch_work_on_members(dataset_id)
+        if (each.batch_id, each.asset_id) not in emptied
+    ]
     return _refusal_for(uow, work) if work else None
 
 
@@ -1406,18 +1414,17 @@ def _refusal_for(uow: UnitOfWork, work: Sequence[OpenBatchWork]) -> ReleaseHasUn
     )
 
 
-def _require_no_deleted_labels(uow: UnitOfWork, dataset_id: UUID) -> None:
-    """Refuse a member emptied under open work, whatever the consent.
+def deleted_labels_refusal(uow: UnitOfWork, dataset_id: UUID) -> ReleaseHasDeletedLabels | None:
+    """The refusal a publish would raise for a member emptied under open work, or None.
 
-    Raises:
-        ReleaseHasDeletedLabels: a member had labels when an open batch's job
-            began, somebody worked it there, and it has none now.
+    The one place the rule is evaluated: ``publish`` raises what this returns and
+    the quality report reads the same value, so the two cannot disagree.
     """
     emptied = uow.members_emptied_under_open_work(dataset_id)
     if not emptied:
-        return
+        return None
     grouped = _grouped(uow, emptied)
-    raise ReleaseHasDeletedLabels(
+    return ReleaseHasDeletedLabels(
         f"cannot publish this release: {grouped.asset_total} asset(s) in the dataset had "
         f"labels when open batch(es) {grouped.listed} began and have none now, so the "
         f"release would ship them as reviewed negatives; allow_unreviewed does not lift "
@@ -1427,6 +1434,18 @@ def _require_no_deleted_labels(uow: UnitOfWork, dataset_id: UUID) -> None:
         batch_total=grouped.batch_total,
         asset_total=grouped.asset_total,
     )
+
+
+def _require_no_deleted_labels(uow: UnitOfWork, dataset_id: UUID) -> None:
+    """Refuse a member emptied under open work, whatever the consent.
+
+    Raises:
+        ReleaseHasDeletedLabels: a member had labels when an open batch's job
+            began, somebody worked it there, and it has none now.
+    """
+    refusal = deleted_labels_refusal(uow, dataset_id)
+    if refusal is not None:
+        raise refusal
 
 
 def _release_schema_blockers(

@@ -36,6 +36,7 @@ from visionset.kernel.domain.quality import assemble, capped
 from visionset.kernel.errors import (
     CalibrationMissing,
     CalibrationResolutionMismatch,
+    ReleaseHasDeletedLabels,
     ReleaseHasUnreviewedWork,
     WorkspaceCorrupt,
 )
@@ -43,6 +44,7 @@ from visionset.kernel.ports import Exporter, UnitOfWork
 from visionset.kernel.services.dataset_service import DatasetService, assets_of
 from visionset.kernel.services.release_service import (
     ReleaseService,
+    deleted_labels_refusal,
     frozen_assets,
     schema_blockers,
     unreviewed_work_refusal,
@@ -69,7 +71,8 @@ class QualityService:
     def assess_dataset(self, dataset_id: UUID) -> QualityReport:
         """What a publish of this dataset's trunk, as it stands, would freeze and refuse.
 
-        ``UNREVIEWED_WORK``, ``ANNOTATION_SCHEMA_VIOLATION`` and ``DATASET_EMPTY``
+        ``MEMBER_EMPTIED_UNDER_OPEN_WORK``, ``UNREVIEWED_WORK``,
+        ``ANNOTATION_SCHEMA_VIOLATION`` and ``DATASET_EMPTY``
         are evaluated by the functions ``ReleaseService.publish`` calls, so the
         report names a blocking issue exactly when publish would refuse.
 
@@ -91,6 +94,9 @@ class QualityService:
             if not members:
                 issues.append(_issue(scope, QualityCode.DATASET_EMPTY, 0, guard="EMPTY_RELEASE"))
 
+            emptied = deleted_labels_refusal(uow, dataset.id)
+            if emptied is not None:
+                issues.append(_emptied(scope, emptied))
             refusal = unreviewed_work_refusal(uow, dataset.id)
             if refusal is not None:
                 issues.append(_unreviewed(scope, refusal))
@@ -371,6 +377,28 @@ def _export_issues(compatibility: ExportCompatibility) -> list[QualityIssue]:
     return issues
 
 
+def _emptied(scope: QualityScope, refusal: ReleaseHasDeletedLabels) -> QualityIssue:
+    batches: tuple[UnreviewedBatch, ...] = refusal.batches  # type: ignore[assignment]
+    ids = sorted({str(asset) for each in batches for asset in each.asset_ids})
+    evidence, _ = capped(ids)
+    total = refusal.asset_total
+    return QualityIssue(
+        code=QualityCode.MEMBER_EMPTIED_UNDER_OPEN_WORK,
+        severity=_B,
+        scope=scope,
+        message=(
+            f"{total} asset(s) in the dataset had labels when {refusal.batch_total} open "
+            f"batch(es) began and have none now"
+        ),
+        remedy=_TABLE[QualityCode.MEMBER_EMPTIED_UNDER_OPEN_WORK][2],
+        count=total,
+        evidence=evidence,
+        evidence_total=total,
+        guard="RELEASE_HAS_DELETED_LABELS",
+        consent=None,
+    )
+
+
 def _unreviewed(scope: QualityScope, refusal: ReleaseHasUnreviewedWork) -> QualityIssue:
     batches: tuple[UnreviewedBatch, ...] = refusal.batches  # type: ignore[assignment]
     ids = [str(asset) for each in batches for asset in each.asset_ids]
@@ -426,8 +454,14 @@ _TABLE: Final[dict[str, tuple[QualitySeverity, str, str]]] = {
         _B,
         "Open batches hold saved work on assets the dataset contains.",
         "Complete or correct the open batches, or re-label or remove the assets from the dataset; "
-        "allow_unreviewed snapshots the saved work as it stands, but never lifts "
-        "RELEASE_HAS_DELETED_LABELS for a member emptied under open work.",
+        "allow_unreviewed snapshots the saved work as it stands.",
+    ),
+    QualityCode.MEMBER_EMPTIED_UNDER_OPEN_WORK: (
+        _B,
+        "Members had labels when an open batch began and have none now, so a release would "
+        "ship them as reviewed negatives.",
+        "Finish the batch to confirm the deletion, label the assets again, or remove them from "
+        "the dataset; allow_unreviewed does not lift this.",
     ),
     QualityCode.CALIBRATION_MISSING: (
         _B,

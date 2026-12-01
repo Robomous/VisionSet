@@ -24,7 +24,11 @@ from tests.kernel.test_annotation_conformance import (
 from visionset.formats.classification_dir import ClassificationDirExporter
 from visionset.formats.coco import CocoExporter
 from visionset.formats.yolov5_yaml import Yolov5YamlExporter
-from visionset.kernel import CalibrationMissing, ReleaseHasUnreviewedWork
+from visionset.kernel import (
+    CalibrationMissing,
+    ReleaseHasDeletedLabels,
+    ReleaseHasUnreviewedWork,
+)
 from visionset.kernel.domain import (
     EVIDENCE_CAP,
     Annotation,
@@ -174,7 +178,6 @@ def test_a_dirty_draft_reports_exactly_the_seeded_defects(tmp_path: Path) -> Non
     assert by_code["UNREVIEWED_WORK"].evidence == (str(assets[0]),)
     remedy = by_code["UNREVIEWED_WORK"].remedy
     assert "Complete or correct the open batches" in remedy
-    assert "never lifts RELEASE_HAS_DELETED_LABELS" in remedy
     assert by_code["MEDIA_MISSING"].evidence == (str(unlabeled),)
     assert by_code["MEDIA_MISSING"].guard is None
     assert by_code["UNLABELED_ASSET"].evidence == (str(unlabeled),)
@@ -282,6 +285,32 @@ def test_the_report_names_unreviewed_work_exactly_when_publish_refuses(
         assert found.count == refused.asset_total
         assert found.evidence_total == refused.asset_total
         assert found.guard == "RELEASE_HAS_UNREVIEWED_WORK"
+    fixture.close()
+
+
+def test_a_member_emptied_under_open_work_is_reported_with_the_guard_consent_never_lifts(
+    tmp_path: Path,
+) -> None:
+    fixture, assets = _publishable(tmp_path)
+    correction = fixture.batches.create_correction(fixture.batch_id, "fix", [])
+    fix_job = fixture.working(correction.id)
+    (victim,) = fixture.annotations.for_asset(fix_job.id, assets[0])
+    fixture.annotations.delete(fix_job.id, [victim.id])
+    fixture.jobs.mark(fix_job.id, assets[1], SKIPPED)
+
+    report = _quality(fixture).assess_dataset(fixture.dataset_id)
+
+    emptied = _issue(report, "MEMBER_EMPTIED_UNDER_OPEN_WORK")
+    assert emptied.guard == "RELEASE_HAS_DELETED_LABELS"
+    assert emptied.consent is None
+    assert emptied.evidence == (str(assets[0]),)
+    unreviewed = _issue(report, "UNREVIEWED_WORK")
+    assert unreviewed.consent == "allow_unreviewed"
+    assert unreviewed.evidence == (str(assets[1]),)
+    for consent in (False, True):
+        with pytest.raises(ReleaseHasDeletedLabels) as refused:
+            fixture.releases.publish(fixture.dataset_id, "v1", allow_unreviewed=consent)
+        assert refused.value.asset_total == emptied.count
     fixture.close()
 
 
