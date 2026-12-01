@@ -32,7 +32,18 @@ import {
   type Frame,
   type Point,
 } from "../e2e/_frame";
-import { activate, images, openBatch, openProject, putAwayPanel, token, zipEntries, zipEntry } from "./_walk";
+import {
+  activate,
+  attemptPublish as attemptPublishIn,
+  images,
+  openBatch,
+  openProject,
+  publishInUi as publishIn,
+  putAwayPanel,
+  token,
+  zipEntries,
+  zipEntry,
+} from "./_walk";
 import { emptyWorkspace } from "./_workspace";
 
 const ASSET = { width: 320, height: 240 } as const;
@@ -548,14 +559,7 @@ async function completeInUi(page: Page, batch: string, correction = false, phase
   });
 }
 
-async function publishInUi(page: Page, tag: string): Promise<void> {
-  await putAwayPanel(page);
-  await openProject(page, PROJECT, "dataset");
-  await page.getByTestId("publish-release").click();
-  await page.getByTestId("release-tag").fill(tag);
-  await page.getByTestId("publish-submit").click();
-  await expect(page.getByTestId(`version-${tag}`)).toBeVisible();
-}
+const publishInUi = (page: Page, tag: string): Promise<void> => publishIn(page, PROJECT, tag);
 
 /** Every format exported here asks first — lossy as a format, or dropping a shape — so consent is always given. */
 async function exportInUi(page: Page, tag: string, option: RegExp, says?: string): Promise<Buffer> {
@@ -1773,13 +1777,7 @@ test("a tag-only schema: tags are assigned in the browser, reload, release and e
   });
 });
 
-async function attemptPublish(page: Page, tag: string): Promise<void> {
-  await putAwayPanel(page);
-  await openProject(page, PROJECT, "dataset");
-  await page.getByTestId("publish-release").click();
-  await page.getByTestId("release-tag").fill(tag);
-  await page.getByTestId("publish-submit").click();
-}
+const attemptPublish = (page: Page, tag: string): Promise<void> => attemptPublishIn(page, PROJECT, tag);
 
 async function releaseTags(request: APIRequestContext, project: string): Promise<string[]> {
   const dataset = await json<{ id: string }>(
@@ -1885,9 +1883,12 @@ test("refused moves in the browser: completing with a frame unjudged, a repeated
     await saved(page);
 
     await attemptPublish(page, "v2");
-    const shown = page.getByTestId("publish-error");
-    await expect(shown).toContainText("nobody has reviewed");
-    await expect(shown).not.toContainText("RELEASE_HAS_UNREVIEWED_WORK");
+    const consent = page.getByTestId("publish-consent");
+    await expect(consent).toBeVisible();
+    await expect(consent).not.toContainText("RELEASE_HAS_UNREVIEWED_WORK");
+    await expect(page.getByTestId("publish-error")).toHaveCount(0);
+    await expect(page.getByTestId("publish-consent-batches")).toContainText(CORRECTION);
+    await expect(page.getByTestId("publish-submit")).toBeDisabled();
     expect(await releaseTags(request, project)).toEqual([TAG]);
     const dataset = await json<{ id: string }>(
       await request.get(`/projects/${project}/dataset`, { headers: headers() }),
