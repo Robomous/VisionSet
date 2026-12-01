@@ -24,6 +24,7 @@ nothing was being distributed. This is the first version that is.
   pre-label run cancelled or failed during a forward pass leaves whole frames only, and that a restart after a crash
   finishes the batch without duplicating or replacing a label a person reviewed; and that labels a model proposed
   reach a release only once judged, still naming the model and revision. Part of #1317.
+- **The cross-surface parity suite now covers ingest and dataset import, and every known gap carries its reason.** `tests/surfaces` runs ingest (fresh, duplicate and unreadable files, nothing new, blank batch name, unknown project) through the SDK, REST, the CLI and MCP, and dataset import (lossless, refused, consented for the wrong kind, consented, unknown format) through the SDK, the CLI and MCP. Dataset import on REST is a named gap, and each `NOT_OFFERED` row now states why and is checked against the sentence in the docs that states the limit. `docs/content/surfaces.md` says outright that MCP and the CLI offer no job cancel. Part of #1318.
 - **3D scan annotation is covered against the real server.** `frontend/app/cycle/point-cloud-annotation.spec.ts` runs in the
   browser cycle job and checks three things the stubbed `pointCloud.spec.ts` cannot: a cuboid drawn on an uploaded binary PCD
   scan is stored as drawn, with `human` provenance, and is still there after a reload; a cuboid brought in by

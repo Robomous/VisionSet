@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, Final
 from uuid import UUID
 
-from tests.fixtures.media import write_image
+from tests.fixtures.media import write_image, write_unsupported_file
 
 from visionset.kernel.domain import (
     Annotation,
@@ -46,6 +46,13 @@ SIGN: Final[dict[str, Any]] = {
     "attributes": [{"name": "occluded", "kind": "boolean", "required": True}],
 }
 LANE: Final[dict[str, Any]] = {"name": "lane", "geometries": ["polygon"]}
+
+FOLDERS: Final[dict[str, list[tuple[str, int | None]]]] = {
+    "fresh": [("a.png", 10), ("b.png", 11), ("c.png", 12)],
+    "mixed": [("a.png", 10), ("b.png", 11), ("copy-of-a.png", 10), ("notes.txt", None)],
+    "known": [(f"still-{i}.png", i) for i in range(IMAGES)],
+}
+"""Folder layouts as (file name, image seed); no seed is a file that is not an image."""
 
 STAGES: Final = ("empty", "project", "schema", "open", "promoted", "released", "messy")
 
@@ -157,3 +164,14 @@ def queue_job(world: World) -> None:
         world.queued_job = workspace.job_queue.enqueue(spec).id
     finally:
         workspace.close()
+
+
+def write_folder(directory: Path, layout: str) -> Path:
+    """The named layout in ``directory``; equal seeds are equal bytes, so a repeat dedups."""
+    directory.mkdir(parents=True, exist_ok=True)
+    for name, seed in FOLDERS[layout]:
+        if seed is None:
+            write_unsupported_file(directory / name)
+        else:
+            write_image(directory / name, seed=seed)
+    return directory

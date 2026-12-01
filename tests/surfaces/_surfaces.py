@@ -26,21 +26,25 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import TypeAdapter
 from tests.cli._flow import run as cli_run
+from tests.fixtures.coco_source import write_coco_source
 from tests.mcp._flow import call as mcp_call
 from tests.server._api import served_app
 from tests.server._jobs import ManualDispatcher
-from tests.surfaces._world import PROJECT, TAG, World
+from tests.surfaces._world import PROJECT, TAG, World, write_folder
 
 from visionset import wire
 from visionset.formats import registry
-from visionset.kernel.domain import Annotation, Geometry, LabelClass
+from visionset.kernel.domain import Annotation, Geometry, ImportConsent, ImportLossKind, LabelClass
 from visionset.kernel.error_codes import error_code, error_detail
 from visionset.kernel.services import (
     AnnotationService,
     BatchService,
+    ImportService,
+    IngestService,
     QualityService,
     ReleaseService,
     SchemaService,
+    SourceService,
     TokenService,
     WorkspaceService,
 )
@@ -115,6 +119,57 @@ def tree_hashes(directory: Path) -> dict[str, Any]:
 def _envelope(body: dict[str, Any], names: dict[str, str]) -> Outcome:
     error = body.get("error", body)
     return refused(error["code"], scrub(error.get("detail"), names))
+
+
+def _failure_fields(failures: list[dict[str, Any]]) -> list[tuple[str, str, str]]:
+    return sorted((Path(f["name"]).name, f["kind"], f["reason"]) for f in failures)
+
+
+def _ingest_fields(
+    world: World,
+    *,
+    processed: int,
+    failures: list[dict[str, Any]],
+    batch_id: str | None,
+    group_label: str | None,
+) -> Outcome:
+    """What every surface can state about a run, with the batch and the assets read off the kernel.
+
+    The REST job reports no created or deduplicated split, so the compared counts are what
+    was processed, what failed, and how many assets and batches the project then holds.
+    """
+    with WorkspaceService.open(world.root) as workspace:
+        assets = len(IngestService(workspace).assets(world.project_id))
+        batches = BatchService(workspace)
+        batch = None if batch_id is None else batches.get(UUID(batch_id))
+        batch_count = len(batches.list(world.project_id))
+    return ok(
+        processed=processed,
+        failures=_failure_fields(failures),
+        group_label=group_label,
+        batch=(
+            None
+            if batch is None
+            else {
+                "name": batch.name,
+                "state": batch.state.value,
+                "asset_count": len(batch.asset_ids),
+            }
+        ),
+        project_assets=assets,
+        project_batches=batch_count,
+    )
+
+
+def _consent(kinds: list[str]) -> ImportConsent:
+    return ImportConsent(kinds=frozenset(ImportLossKind(kind) for kind in kinds))
+
+
+def _import_fields(document: dict[str, Any], names: dict[str, str]) -> Outcome:
+    stable = {k: v for k, v in document.items() if k not in {"project_id", "source_ids"}}
+    stable["batch"] = None if document["batch_id"] is None else "<batch>"
+    del stable["batch_id"]
+    return ok(**scrub(stable, names))
 
 
 class Surface:
@@ -295,6 +350,37 @@ class Sdk(Surface):
 
         return self._try(act)
 
+    def ingest(self, folder: str, *, project: str, batch_name: str | None) -> Outcome:
+        directory = write_folder(self.scratch / "drop", folder)
+
+        def act(ws: WorkspaceService) -> Outcome:
+            project_id = uuid4() if project == "unknown" else self.world.project_id
+            source = SourceService(ws).register_images(project_id, directory)
+            run = IngestService(ws).ingest(source.id, batch_name=batch_name)
+            return _ingest_fields(
+                self.world,
+                processed=run.read + run.failed,
+                failures=[plain(wire.ingest_failure(f)) for f in run.failures],
+                batch_id=None if run.batch_id is None else str(run.batch_id),
+                group_label=run.group_label,
+            )
+
+        return self._try(act)
+
+    def import_dataset(self, source: str, *, lossy: bool, consent: list[str]) -> Outcome:
+        directory = write_coco_source(self.scratch / "dataset", lossy=lossy)
+
+        def act(ws: WorkspaceService) -> Outcome:
+            run = ImportService(ws).commit(
+                self.world.project_id,
+                registry.pick_importer(registry.importers(), source)[0],
+                directory,
+                consent=_consent(consent),
+            )
+            return _import_fields(plain(wire.import_run(run)), self.names)
+
+        return self._try(act)
+
 
 class Rest(Surface):
     name = "rest"
@@ -396,6 +482,37 @@ class Rest(Surface):
             lambda body: ok(state=body["state"], cancel_requested=body["cancel_requested"]),
         )
 
+    def ingest(self, folder: str, *, project: str, batch_name: str | None) -> Outcome:
+        directory = write_folder(self.scratch / "drop", folder)
+        project_id = uuid4() if project == "unknown" else self.world.project_id
+        parts = [
+            ("files", (path.name, path.read_bytes(), "application/octet-stream"))
+            for path in sorted(directory.iterdir())
+        ]
+        source = self._answer(
+            self.client.post(f"/projects/{project_id}/sources/images", files=parts), 201
+        )
+        if "refused" in source:
+            return source
+        launched = self._answer(
+            self.client.post(
+                f"/sources/{source['id']}/ingest-jobs",
+                json={} if batch_name is None else {"batch_name": batch_name},
+            ),
+            202,
+        )
+        if "refused" in launched:
+            return launched
+        job = self.client.get(f"/ingest-jobs/{launched['id']}").json()
+        assert job["state"] == "completed", job
+        return _ingest_fields(
+            self.world,
+            processed=job["processed"],
+            failures=job["failures"],
+            batch_id=job["batch_id"],
+            group_label=job["group_label"],
+        )
+
 
 class Cli(Surface):
     name = "cli"
@@ -445,6 +562,33 @@ class Cli(Surface):
             *argv, "--out", str(dest), *(["--allow-lossy"] if allow_lossy else [])
         )
         return self._fold(code, body, lambda document: _export_fields(document, tree_hashes(dest)))
+
+    def ingest(self, folder: str, *, project: str, batch_name: str | None) -> Outcome:
+        directory = write_folder(self.scratch / "drop", folder)
+        argv = [
+            "ingest",
+            str(directory),
+            "--project",
+            "no-such-project" if project == "unknown" else PROJECT,
+        ]
+        code, body = self._run(*argv, *([] if batch_name is None else ["--batch-name", batch_name]))
+        return self._fold(
+            code,
+            body,
+            lambda document: _ingest_fields(
+                self.world,
+                processed=document["created"] + document["deduplicated"] + document["failed"],
+                failures=document["failures"],
+                batch_id=document["batch_id"],
+                group_label=document["group_label"],
+            ),
+        )
+
+    def import_dataset(self, source: str, *, lossy: bool, consent: list[str]) -> Outcome:
+        directory = write_coco_source(self.scratch / "dataset", lossy=lossy)
+        flags = [arg for kind in consent for arg in ("--consent-lossy", kind)]
+        code, body = self._run("import", source, str(directory), "--project", PROJECT, *flags)
+        return self._fold(code, body, lambda document: _import_fields(document, self.names))
 
 
 class Mcp(Surface):
@@ -537,6 +681,33 @@ class Mcp(Surface):
             format=format_name,
             dest=str(dest),
             allow_lossy=allow_lossy,
+        )
+
+    def ingest(self, folder: str, *, project: str, batch_name: str | None) -> Outcome:
+        directory = write_folder(self.scratch / "drop", folder)
+        return self._fold(
+            "ingest",
+            lambda body: _ingest_fields(
+                self.world,
+                processed=body["created"] + body["deduplicated"] + body["failed"],
+                failures=body["failures"],
+                batch_id=body["batch_id"],
+                group_label=body["group_label"],
+            ),
+            project="no-such-project" if project == "unknown" else PROJECT,
+            path=str(directory),
+            batch_name=batch_name,
+        )
+
+    def import_dataset(self, source: str, *, lossy: bool, consent: list[str]) -> Outcome:
+        directory = write_coco_source(self.scratch / "dataset", lossy=lossy)
+        return self._fold(
+            "import_dataset",
+            lambda body: _import_fields(body, self.names),
+            project=PROJECT,
+            format=source,
+            path=str(directory),
+            consent_lossy=consent,
         )
 
 

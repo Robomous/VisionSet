@@ -55,12 +55,14 @@ cd /tmp && PATH=/tmp/vs/bin:$PATH python -I "$OLDPWD/examples/http_end_to_end.py
 **Cross-surface parity.** The examples show that each surface works; they do not show that the
 four agree. [`tests/surfaces/test_cross_surface_parity.py`](../../tests/surfaces/test_cross_surface_parity.py)
 runs one table of operations - schema versions, batch creation, annotation writes, release
-publishing, export and its consent check, job cancellation - with the same input on a fresh
-workspace per surface (the SDK, REST, the CLI with `--json`, and MCP). Ids, timestamps and paths
-are scrubbed, and the results, the refusal codes and details, and the exported file set with each
-file's content hash must be equal. Operations a surface does not offer - batch creation and
-annotation writes on the CLI, job cancellation on the CLI and MCP - are named rows in the same
-file, asserted against the real command tree and tool list, so adding one fails a test until the
+publishing, export and its consent check, ingest, dataset import and its consent check, job
+cancellation - with the same input on a fresh workspace per surface (the SDK, REST, the CLI with
+`--json`, and MCP). Ids, timestamps and paths are scrubbed, and the results, the refusal codes and
+details, and the exported file set with each file's content hash must be equal. Operations a
+surface does not offer - batch creation and annotation writes on the CLI, job cancellation on the
+CLI and MCP, dataset import on REST - are named rows in the same file, each with its reason and the
+sentence in the docs that states it, asserted against the real command tree and tool list, so
+adding one fails a test until the
 row moves into the table on purpose.
 
 They overlap by design and none subsumes another. The SDK example walks the whole cycle
