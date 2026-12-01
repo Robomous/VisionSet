@@ -163,18 +163,25 @@ edit saved while a publish is deciding waits for it instead of slipping in after
 
 **Remedy:** finish the batch and promote it, then publish again; or leave it untouched.
 
-**Finishing lifts the guard, and that is a known gap.** Completing the batch stops it blocking
-even when a model proposal was moved to skipped before completing, so those labels remain in the
-trunk as they stand and a later release includes them without consent. Whether completion should
-refuse, or skipping should drop them, is a maintainer decision that is still pending; nothing
-here changes it.
+**Finishing lifts the guard, by design.** The trunk is a live projection of the labels, and
+completing a batch is what ends its claim on a release. Completing it stops it blocking even when
+work in it was skipped or never reviewed: a model proposal moved to skipped before completing, or
+an edit nobody looked at again, stays in the trunk as it stands, and a later release includes it
+without consent. This is the settled policy, not a pending one: completion runs no extra check, and
+skipping drops no labels. Review the work before completing the batch.
+
 To snapshot the saved work as it stands anyway, consent: `allow_unreviewed: true` on `POST
 /datasets/{id}/releases`, `--allow-unreviewed` on `visionset release publish`, `allow_unreviewed`
-on the MCP `publish_release` tool. It is the responsible person's decision, not an agent's. Consent
-changes nothing about the release: the manifest and its hash are what publishing would have
-produced without the guard, and the manifest records no sign that consent was given. A release
-published later, after the batch is completed and promoted, is a different release with a
-different manifest hash when the labels differ; the earlier one does not change.
+on the MCP `publish_release` tool. It is the responsible person's decision, not an agent's. The
+labels frozen are the ones publishing would have frozen without the guard, and **the manifest
+records the consent**: when consent lifted the guard, it carries `unreviewed_consent.asset_ids`,
+every member the refusal would have counted, uncapped and sorted, and is written as manifest
+version 14, so the release's hash differs from one of the same labels published without it. The
+release row caches the count as `unreviewed_asset_count` (`ReleaseOut`, the CLI and MCP release
+documents), and `verify` cross-checks it. Consent given when nothing blocked records nothing, and
+the manifest is what it would have been without the flag. A release published later, after the
+batch is completed and promoted, is a different release with a different manifest hash; the
+earlier one does not change.
 
 ## Curating: `remove_asset`
 
