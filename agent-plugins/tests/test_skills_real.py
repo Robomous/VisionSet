@@ -390,6 +390,9 @@ class SkillWorkflowTest(unittest.TestCase):
                 "update_annotations": correct,
                 "delete_annotations": remove,
                 "list_batch_assets": remaining,
+                "confirm_pre_labeled": lambda: self.assertEqual(
+                    self.use("confirm_pre_labeled", job_id=state["job"])["confirmed"], []
+                ),
             },
         )
 
