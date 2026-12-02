@@ -27,8 +27,9 @@ is not refused**: a client reports a server that exits as failed, drops its stde
 and remembers the failure, so the server starts and its tools answer
 ``NOT_A_WORKSPACE`` with the remedy, or create one with ``init_workspace``.
 
-Closing again matters for the same reason it does in ``server``: an uncheckpointed SQLite leaves ``visionset.db-wal`` behind, and the child is
-about to open the file for itself.
+Closing again matters for the same reason it does in ``server``: an uncheckpointed
+SQLite leaves ``visionset.db-wal`` behind, and the child is about to open the file for
+itself.
 
 **Nothing is printed on stdout, ever.** Stdout belongs to the JSON-RPC stream, so
 a single stray line would corrupt the protocol before the first message. The
