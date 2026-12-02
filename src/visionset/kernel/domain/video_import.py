@@ -23,6 +23,7 @@ frames on the grid but never to say how many of them there should be.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
 from typing import BinaryIO, Final
@@ -252,3 +253,19 @@ class StagedFrame(BaseModel):
         nothing rather than a value invented to fill a column.
         """
         return self.requested_timestamp if self.source_timestamp is None else self.source_timestamp
+
+
+@dataclass(frozen=True)
+class VideoIngestResult:
+    """How one server-side ingest ended.
+
+    ``batch_id`` is ``None`` exactly when ``cancelled``: the session was aborted
+    and nothing reached the project.
+    """
+
+    import_id: UUID
+    source_id: UUID
+    batch_id: UUID | None
+    frame_count: int
+    materializer: str
+    cancelled: bool = False

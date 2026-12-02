@@ -14,10 +14,12 @@ the source as ``VideoProvenance.materializer``. See the decision
 ``docs/content/architecture/decisions/a-server-decoder-is-an-optional-system-program.md``.
 """
 
+import os
+import re
 from collections.abc import Callable, Generator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol, runtime_checkable
+from typing import Final, Protocol, runtime_checkable
 
 from visionset.kernel.domain import VideoMetadata, VideoProvenance
 
@@ -26,6 +28,20 @@ ShouldStop = Callable[[], bool]
 
 The shape a job handler already holds as ``ProgressReporter.is_cancelled``.
 """
+
+
+_SCHEME: Final = re.compile(r"^[A-Za-z][A-Za-z0-9+.\-]*:")
+_DRIVE: Final = re.compile(r"^[A-Za-z]:[\\/]")
+
+
+def names_a_protocol(text: str) -> bool:
+    """Whether ``text`` is a URL or a protocol spelling (``http:``, ``pipe:``) rather than a path.
+
+    A Windows drive letter (``C:\\clip.mp4``) is a path. Every surface that takes a
+    clip as text asks this before resolving it, because a relative path resolved
+    first would turn ``pipe:0`` into a file name nobody meant.
+    """
+    return bool(_SCHEME.match(text)) and not (os.name == "nt" and _DRIVE.match(text))
 
 
 @dataclass(frozen=True)

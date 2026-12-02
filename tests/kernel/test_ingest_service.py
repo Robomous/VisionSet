@@ -2,9 +2,9 @@
 
 **There is no video here at all**, and that is the service's shape rather than an
 omission in its tests: `IngestService` reads a directory of files this process can
-open. A clip is decoded by a browser and arrives through `VideoImportService`,
-which has its own file. The multi-frame assertions that remain are about animated
-GIFs, which really are decomposed here.
+open. A clip's frames arrive through `VideoImportService`, decoded by a browser or
+by `VideoIngestService`, which have their own files. The multi-frame assertions
+that remain are about animated GIFs, which really are decomposed here.
 
 Assertions are about the contract rather than the implementation: "one blob" is
 counted on disk because that is the acceptance criterion in the issue, and "the
@@ -487,7 +487,10 @@ def test_a_video_in_the_directory_is_told_where_clips_go(tmp_path: Path) -> None
     result = fixture.ingest.ingest(source.id)
 
     assert result.failures[0].kind is IngestFailureKind.UNSUPPORTED
-    assert "browser" in result.failures[0].reason
+    reason = result.failures[0].reason
+    assert "Ingest the clip by itself as a video" in reason
+    assert "system video decoder" in reason
+    assert "browser" in reason
     fixture.close()
 
 

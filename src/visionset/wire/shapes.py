@@ -281,6 +281,16 @@ class IngestJob(TypedDict):
 
 
 @closed
+class VideoIngest(TypedDict):
+    import_id: str
+    source_id: str
+    batch_id: str | None
+    frame_count: int
+    materializer: str
+    cancelled: bool
+
+
+@closed
 class ObservedLabel(TypedDict):
     annotation_id: str
     track_id: str

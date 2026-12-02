@@ -13,7 +13,6 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from contextlib import closing
-from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
@@ -24,7 +23,11 @@ from visionset.kernel.domain import (
     IncomingFrame,
     TimeRange,
     VideoImport,
+    VideoIngestResult,
+    VideoMetadata,
     VideoProvenance,
+    canonical_ranges,
+    expected_frames,
 )
 from visionset.kernel.errors import WorkspaceCorrupt
 from visionset.kernel.ports import DecodedFrame, FrameRequest, ShouldStop, VideoDecoder
@@ -38,22 +41,6 @@ if TYPE_CHECKING:
 
 APPEND_CHUNK: Final = 16
 """Frames staged per ``append_frames`` call; at most this many are held at once."""
-
-
-@dataclass(frozen=True)
-class VideoIngestResult:
-    """How one server-side ingest ended.
-
-    ``batch_id`` is ``None`` exactly when ``cancelled``: the session was aborted
-    and nothing reached the project.
-    """
-
-    import_id: UUID
-    source_id: UUID
-    batch_id: UUID | None
-    frame_count: int
-    materializer: str
-    cancelled: bool = False
 
 
 class VideoIngestService:
@@ -72,6 +59,8 @@ class VideoIngestService:
         display_name: str | None = None,
         extraction_fps: float = DEFAULT_EXTRACTION_FPS,
         ranges: Sequence[TimeRange] = (),
+        start_seconds: float | None = None,
+        end_seconds: float | None = None,
         scale_percent: int = 100,
         batch_id: UUID | None = None,
         batch_name: str | None = None,
@@ -84,8 +73,11 @@ class VideoIngestService:
         ``path`` is a regular file the caller has already decided may be read —
         a CLI argument or an upload a route has staged; ``display_name`` names
         the source when the path's own name is not the one a person chose.
-        ``should_stop`` is asked between frames, and ``on_progress`` hears the
-        session after each staged chunk.
+        ``start_seconds`` and ``end_seconds`` select one window of the clip, the
+        end defaulting to the clip's own; they are the surfaces' spelling of
+        ``ranges`` and cannot be combined with it. ``should_stop`` is asked
+        between frames, and ``on_progress`` hears the session after each staged
+        chunk.
 
         Nothing is written before the decoder has identified itself and read the
         clip, so a missing decoder or an unreadable file refuses with no session.
@@ -94,12 +86,18 @@ class VideoIngestService:
             VideoDecoderUnavailable: no usable decoder on this machine.
             VideoNotDecodable: the path is not a clip the decoder reads.
             VideoDecodeFailed: decoding failed partway; the session was aborted.
+            ValueError: the window is empty, starts past the clip's end, or is
+                combined with ``ranges``.
             plus everything ``VideoImportService.start``, ``append_frames`` and
             ``commit`` raise, after which the session is aborted.
         """
         stop = should_stop or _never
         materializer = self._decoder.identity().materializer
         metadata = self._decoder.probe(path)
+        if start_seconds is not None or end_seconds is not None:
+            if ranges:
+                raise ValueError("a start or end time cannot be combined with ranges")
+            ranges = _window(metadata, start_seconds, end_seconds)
         session = self._imports.start(
             project_id,
             display_name=display_name or path.name,
@@ -135,6 +133,49 @@ class VideoIngestService:
             frame_count=session.expected_frame_count,
             materializer=materializer,
         )
+
+    def check(
+        self,
+        path: Path,
+        *,
+        extraction_fps: float = DEFAULT_EXTRACTION_FPS,
+        start_seconds: float | None = None,
+        end_seconds: float | None = None,
+        scale_percent: int = 100,
+    ) -> VideoMetadata:
+        """What ``ingest`` would refuse about the decoder, the file and the cut, writing nothing.
+
+        For a surface that answers before it hands the work on, so a missing
+        decoder or an unreadable clip is refused on the request that offered it.
+        The project and batch target are not checked; ``ingest`` checks them.
+
+        Raises:
+            VideoDecoderUnavailable: no usable decoder on this machine.
+            VideoNotDecodable: the path is not a clip the decoder reads.
+            ValueError: the rate, scale or window is unusable, or holds no frame.
+        """
+        self._decoder.identity()
+        metadata = self._decoder.probe(path)
+        ranges: Sequence[TimeRange] = ()
+        if start_seconds is not None or end_seconds is not None:
+            ranges = _window(metadata, start_seconds, end_seconds)
+        selection = VideoProvenance(
+            metadata=metadata,
+            extraction_fps=extraction_fps,
+            ranges=canonical_ranges(ranges, duration_seconds=metadata.duration_seconds),
+            scale_percent=scale_percent,
+        )
+        count = expected_frames(
+            selection.ranges,
+            duration_seconds=metadata.duration_seconds,
+            fps=selection.extraction_fps,
+        )
+        if count <= 0:
+            raise ValueError(
+                f"the selected window holds no frame at {extraction_fps} fps;"
+                " widen it or raise the rate"
+            )
+        return metadata
 
     def _stage(
         self,
@@ -200,3 +241,16 @@ class VideoIngestService:
 
 def _never() -> bool:
     return False
+
+
+def _window(
+    metadata: VideoMetadata, start_seconds: float | None, end_seconds: float | None
+) -> tuple[TimeRange, ...]:
+    start = 0.0 if start_seconds is None else start_seconds
+    end = metadata.duration_seconds if end_seconds is None else end_seconds
+    if start >= metadata.duration_seconds:
+        raise ValueError(
+            f"the start time {start}s is at or past the clip's end"
+            f" ({metadata.duration_seconds:.3f}s)"
+        )
+    return (TimeRange(start_seconds=start, end_seconds=end),)

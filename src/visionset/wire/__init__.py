@@ -165,6 +165,7 @@ from visionset.kernel.domain import (
     TrackStatus,
     TransformedAnnotation,
     VertexVisibility,
+    VideoIngestResult,
     VideoProvenance,
     WeightDownload,
     WeightsCache,
@@ -486,6 +487,22 @@ def ingest_failure(value: IngestFailure) -> shapes.IngestFailure:
         "name": value.name,
         "kind": value.kind.value,
         "reason": value.reason,
+    }
+
+
+def video_ingest(value: VideoIngestResult) -> shapes.VideoIngest:
+    """One clip decoded on this machine: the import it filled and the batch it landed in.
+
+    ``batch_id`` is null exactly when ``cancelled``. ``materializer`` is the decoder
+    build recorded on the source, the identity its determinism is promised under.
+    """
+    return {
+        "import_id": str(value.import_id),
+        "source_id": str(value.source_id),
+        "batch_id": None if value.batch_id is None else str(value.batch_id),
+        "frame_count": value.frame_count,
+        "materializer": value.materializer,
+        "cancelled": value.cancelled,
     }
 
 

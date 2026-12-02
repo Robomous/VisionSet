@@ -1483,7 +1483,7 @@ def test_a_video_source_cannot_be_run_as_an_ingest(fixture: Fixture) -> None:
     import_id = fixture.start()
     source_id = fixture.imports.get(import_id).source_id
 
-    with pytest.raises(UnsupportedMedia, match="not read by this server"):
+    with pytest.raises(UnsupportedMedia, match="not read by a folder ingest"):
         fixture.ingest.enqueue(source_id)
     with pytest.raises(UnsupportedMedia):
         fixture.ingest.ingest(source_id)

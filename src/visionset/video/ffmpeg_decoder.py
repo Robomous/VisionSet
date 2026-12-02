@@ -40,7 +40,13 @@ from typing import IO, Any, Final
 
 from visionset.kernel.domain import VideoMetadata, VideoProvenance, expected_frames, grid_bounds
 from visionset.kernel.errors import VideoDecodeFailed, VideoDecoderUnavailable, VideoNotDecodable
-from visionset.kernel.ports import DecodedFrame, DecoderIdentity, FrameRequest, ShouldStop
+from visionset.kernel.ports import (
+    DecodedFrame,
+    DecoderIdentity,
+    FrameRequest,
+    ShouldStop,
+    names_a_protocol,
+)
 
 FFMPEG: Final = "ffmpeg"
 FFPROBE: Final = "ffprobe"
@@ -79,8 +85,6 @@ POLL_SECONDS: Final = 0.1
 STATS_WAIT_SECONDS: Final = 10.0
 PROBE_OUTPUT_LIMIT: Final = 1024 * 1024
 
-_SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.\-]*:")
-_DRIVE = re.compile(r"^[A-Za-z]:[\\/]")
 _VERSION = re.compile(r"^n?(\d+)\.(\d+)")
 _CODEC_NAMES: Final[Mapping[str, str]] = {"h264": "avc"}
 """FFmpeg's codec names where the browser's differ, so provenance reads the same."""
@@ -128,7 +132,7 @@ def clip_path(path: Path) -> Path:
     """
     text = str(path)
     name = path.name or text
-    if _SCHEME.match(text) and not (os.name == "nt" and _DRIVE.match(text)):
+    if names_a_protocol(text):
         raise VideoNotDecodable("a URL or protocol is not a file on this machine", name=name)
     try:
         resolved = path.resolve(strict=True)

@@ -52,6 +52,7 @@ from visionset.kernel.ports.video_decoder import (
     FrameRequest,
     ShouldStop,
     VideoDecoder,
+    names_a_protocol,
 )
 
 __all__ = [
@@ -91,6 +92,7 @@ __all__ = [
     "ShouldStop",
     "VideoDecoder",
     "WeightsSource",
+    "names_a_protocol",
     "resolve_target",
     "supported_modalities_of",
     "validate_targets",

@@ -10,19 +10,15 @@ the session on any failure or cancellation so nothing staged reaches the project
 from __future__ import annotations
 
 from collections.abc import Generator
-from io import BytesIO
 from pathlib import Path
 from uuid import UUID
 
 import pytest
-from PIL import Image
+from tests.fixtures.video_decoder import IDENTITY, METADATA, FakeDecoder
 
 from visionset.kernel.domain import (
     TimeRange,
     VideoImportState,
-    VideoMetadata,
-    VideoProvenance,
-    grid_bounds,
 )
 from visionset.kernel.errors import (
     FrameTimestampOffGrid,
@@ -32,11 +28,8 @@ from visionset.kernel.errors import (
     VideoNotDecodable,
 )
 from visionset.kernel.ports import (
-    DecodedFrame,
-    DecoderIdentity,
-    FrameRequest,
-    ShouldStop,
     VideoDecoder,
+    names_a_protocol,
 )
 from visionset.kernel.services import (
     BatchService,
@@ -44,74 +37,6 @@ from visionset.kernel.services import (
     VideoIngestService,
     WorkspaceService,
 )
-
-IDENTITY = DecoderIdentity(name="fake", version="1.0", config="q=1")
-METADATA = VideoMetadata(width=32, height=24, fps=25.0, duration_seconds=6.0, codec="avc")
-
-
-def _jpeg(seed: int, size: tuple[int, int]) -> bytes:
-    buffer = BytesIO()
-    Image.new("RGB", size, ((seed * 37) % 256, (seed * 11) % 256, 90)).save(
-        buffer, format="JPEG", quality=95
-    )
-    return buffer.getvalue()
-
-
-class FakeDecoder:
-    def __init__(
-        self,
-        *,
-        unavailable: bool = False,
-        undecodable: bool = False,
-        fail_after: int | None = None,
-        late_by: float = 0.0,
-    ) -> None:
-        self.unavailable = unavailable
-        self.undecodable = undecodable
-        self.fail_after = fail_after
-        self.late_by = late_by
-        self.extracted = 0
-        self.closed = False
-        self.requests: list[FrameRequest] = []
-
-    def identity(self) -> DecoderIdentity:
-        if self.unavailable:
-            raise VideoDecoderUnavailable("no decoder here; install one")
-        return IDENTITY
-
-    def probe(self, path: Path) -> VideoMetadata:
-        if self.undecodable:
-            raise VideoNotDecodable("no video stream", name=path.name)
-        return METADATA
-
-    def extract(
-        self, request: FrameRequest, should_stop: ShouldStop
-    ) -> Generator[DecodedFrame, None, None]:
-        self.requests.append(request)
-        selection = request.selection
-        size = (selection.stored_width, selection.stored_height)
-        try:
-            for ordinal in _ordinals(selection):
-                if should_stop():
-                    return
-                if self.fail_after is not None and self.extracted >= self.fail_after:
-                    raise VideoDecodeFailed("the decoder died", name=request.path.name)
-                self.extracted += 1
-                grid = ordinal / selection.extraction_fps
-                yield DecodedFrame(
-                    ordinal=ordinal,
-                    source_timestamp=max(0.0, grid - 0.013) + self.late_by,
-                    content=_jpeg(ordinal, size),
-                )
-        finally:
-            self.closed = True
-
-
-def _ordinals(selection: VideoProvenance) -> list[int]:
-    bounds = grid_bounds(selection.ranges, fps=selection.extraction_fps) or (
-        (0, round(selection.metadata.duration_seconds * selection.extraction_fps)),
-    )
-    return [ordinal for start, end in bounds for ordinal in range(start, end)]
 
 
 class Fixture:
@@ -278,3 +203,83 @@ def test_cancelling_aborts_the_session_and_releases_the_decoder(fixture: Fixture
     assert fixture.state(result.import_id) is VideoImportState.ABORTED
     assert fixture.staged(result.import_id) == 0
     assert (fixture.batches(), fixture.assets()) == (0, 0)
+
+
+def test_a_start_and_end_window_selects_one_range_of_the_clip(fixture: Fixture) -> None:
+    decoder = FakeDecoder()
+    result = fixture.service(decoder).ingest(
+        fixture.project.id, fixture.clip, extraction_fps=2.0, start_seconds=1.0, end_seconds=3.0
+    )
+
+    assert decoder.requests[0].selection.ranges == (TimeRange(start_seconds=1.0, end_seconds=3.0),)
+    assert result.frame_count == 4
+
+
+def test_a_start_alone_runs_to_the_end_of_the_clip(fixture: Fixture) -> None:
+    result = fixture.service(FakeDecoder()).ingest(
+        fixture.project.id, fixture.clip, extraction_fps=2.0, start_seconds=4.0
+    )
+
+    assert result.frame_count == 4
+
+
+@pytest.mark.parametrize(
+    ("start", "end"),
+    [(6.0, None), (3.0, 2.0), (0.5, 1.0)],
+    ids=["start-past-the-end", "end-before-start", "narrower-than-one-interval"],
+)
+def test_an_unusable_window_is_refused_before_anything_is_written(
+    fixture: Fixture, start: float | None, end: float | None
+) -> None:
+    decoder = FakeDecoder()
+    service = fixture.service(decoder)
+
+    with pytest.raises(ValueError):
+        service.check(fixture.clip, start_seconds=start, end_seconds=end)
+    with pytest.raises(ValueError):
+        service.ingest(fixture.project.id, fixture.clip, start_seconds=start, end_seconds=end)
+
+    assert decoder.requests == []
+    assert fixture.sessions() == []
+
+
+def test_a_window_and_ranges_together_are_refused(fixture: Fixture) -> None:
+    with pytest.raises(ValueError, match="cannot be combined"):
+        fixture.service(FakeDecoder()).ingest(
+            fixture.project.id,
+            fixture.clip,
+            ranges=[TimeRange(start_seconds=0.0, end_seconds=1.0)],
+            start_seconds=2.0,
+        )
+
+    assert fixture.sessions() == []
+
+
+def test_check_refuses_what_ingest_would_without_writing(fixture: Fixture) -> None:
+    with pytest.raises(VideoDecoderUnavailable):
+        fixture.service(FakeDecoder(unavailable=True)).check(fixture.clip)
+    with pytest.raises(VideoNotDecodable):
+        fixture.service(FakeDecoder(undecodable=True)).check(fixture.clip)
+
+    assert fixture.service(FakeDecoder()).check(fixture.clip) == METADATA
+    assert (fixture.sessions(), fixture.sources()) == ([], 0)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "http://example.com/a.mp4",
+        "https://x/y",
+        "pipe:0",
+        "concat:a|b",
+        "file:/etc/passwd",
+        "rtsp:x",
+    ],
+)
+def test_a_url_or_protocol_spelling_is_not_a_path(text: str) -> None:
+    assert names_a_protocol(text)
+
+
+@pytest.mark.parametrize("text", ["clip.mp4", "./pipe:0", "/abs/clip.mp4", "dir/a:b.mp4", ""])
+def test_a_path_is_not_a_protocol(text: str) -> None:
+    assert not names_a_protocol(text)
