@@ -185,10 +185,13 @@ job and a `Location` header naming it - the same launch-and-poll contract an exp
 At a terminal there is no queue to hand the work to, so the command **blocks** and reports each
 phase on stderr. Interrupting it is safe.
 
-**Where they land.** Inside the workspace, under `models/`, beside `blobs/`. A workspace you copy
-to another machine takes its model with it, which is what keeps "does this workspace run?" a
-question about the workspace rather than about the machine. One cache for the whole workspace, so
-two connections pinned to the same model and revision share the files instead of holding two copies.
+**Where they land.** In the standard Hugging Face Hub cache of the user running the server or the
+CLI, resolved by the installed `huggingface_hub`: `HF_HUB_CACHE` if set, otherwise `$HF_HOME/hub`,
+otherwise `$XDG_CACHE_HOME/huggingface/hub`, otherwise `~/.cache/huggingface/hub`. Nothing is
+written inside a workspace. Every workspace, every connection and every other application using
+the same cache share one copy of a pinned revision, so a second workspace pinned to weights already
+cached sets up without transferring them again. A workspace records which model and revision a
+connection pins, not the weights: on another machine, set the connection up again there.
 
 **What is fetched.** The model id and the **pinned revision** the connection carries, from the
 original source. Never a branch name, and never a substitute: a pin that does not resolve is an
@@ -235,7 +238,7 @@ reaches the Hugging Face Hub, with no mirror. With no network, or with `HF_HUB_O
 server's environment, it fails as `LOCAL_INFERENCE_UNAVAILABLE` (HTTP 500) with the library's reason
 in the message, and the connection stays `not_set_up`. VisionSet does not read `HF_HUB_OFFLINE`
 itself and has no dedicated offline error. Detecting, suggesting and pre-labelling load from the
-workspace cache only, as described below. Neither this failure nor the offline variable is covered by
+Hub cache only, as described below. Neither this failure nor the offline variable is covered by
 a test of its own; the failure path is the one the fake hub exercises.
 
 **Some models have to be asked for first.** A publisher can put its weights behind an access gate,
@@ -254,9 +257,8 @@ the remedy rather than an HTTP status. Reading a model's **size** needs no token
 that is what lets the connection form tell you what a download costs before you decide whether to
 go and ask for it.
 
-The gate is on fetching, never on running. Once the files are in a workspace's `models/`, the model
-loads and answers clicks with no token present at all - which is what makes a workspace you copy to
-another machine still work there.
+The gate is on fetching, never on running. Once the files are in the Hub cache, the model loads
+and answers clicks with no token present at all.
 
 **Asking again checks rather than repeats.** `download_weights` stays available once a connection
 is `ready`, where the same call re-checks that the snapshot is still complete and fetches only what
@@ -266,11 +268,32 @@ connection is refused with `INFERENCE_CONNECTION_NOT_DOWNLOADABLE` in any state,
 reason: its model runs elsewhere, so it has no weights of its own.
 
 **A ready connection whose cache has gone empty says so.** SAM and Grounding DINO load from the
-workspace cache only (`local_files_only`), so a pruned, unreadable or never-copied cache cannot
+Hub cache only (`local_files_only`), so a pruned, unreadable or missing cache cannot
 trigger a network fetch. The load fails as `INFERENCE_CONNECTION_NOT_SET_UP`, naming the connection and
 its `download_weights` action, instead of the library's own "check your internet connection" text, which
 points at the wrong remedy. Run the download again; once the files are back the same connection loads
 without further changes (`tests/inference/test_offline_weights_cache.py`).
+
+### Populating the cache, and the old per-workspace cache
+
+The cache is the library's own, so anything that fills it for the same repository and commit
+counts. Pre-fetching on a machine with network access is the ordinary `huggingface_hub` command
+run as the same user, with the same cache variables, at the connection's pinned revision:
+
+```bash
+hf download facebook/sam2.1-hiera-tiny --revision de431c4043854a71d8101e17995dfe596bf101a5
+```
+
+**Download weights** then finds the files already there and fetches nothing it already has.
+
+Earlier pre-release builds kept weights in each workspace under `models/`. VisionSet no longer
+reads, migrates or deletes that directory. It holds nothing a workspace needs - backups already
+leave it out - so once the connections that used it are set up again, you can remove it yourself.
+Remove only that directory, never the workspace's other contents:
+
+```bash
+rm -rf /path/to/workspace/models
+```
 
 ## Two checks, and what each one proves
 
@@ -280,7 +303,7 @@ claims the other's answer.
 | | What it proves | How it works | What it costs |
 | --- | --- | --- | --- |
 | **Check for missing files** (`download_weights` at `ready`) | Nothing is **missing** | Consults the download index and fetches anything absent | Seconds; it opens no file |
-| **Check files are undamaged** (`check_integrity`) | Nothing is **damaged** | Reads every file in full and compares its digest against the one the hub published, as recorded in the workspace at download | Minutes for a large model; it reads every byte |
+| **Check files are undamaged** (`check_integrity`) | Nothing is **damaged** | Reads every file in full and compares its digest against the one the hub published, as recorded at download | Minutes for a large model; it reads every byte |
 
 The first cannot see the second's failure, and that is a property of the cache rather than an
 oversight: a file already there under this revision is *returned without being read*, so a copy that
@@ -304,7 +327,9 @@ somebody runs next hand back the same damaged file and call the connection ready
 gone, **Download weights** is a real transfer, which is why it is the remedy the sheet then offers.
 
 **The expected digests are local.** A completed download records the per-file digests the hub
-publishes for that commit under `<workspace>/models/.digests/`, once, and a check compares against
+publishes for that commit in a `visionset-meta/` directory beside the Hub cache (outside every
+workspace and every `models--*` folder), keyed by the cache, the repository and the commit, once,
+and a check compares against
 that record without the network. The record is a courtesy written after the files are in place: if
 the hub's listing cannot be read at that moment, the download still ends ready and only a warning
 is logged. A snapshot with no usable record - downloaded before records existed, left without one

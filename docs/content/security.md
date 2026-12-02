@@ -173,8 +173,8 @@ of an environment variable, read at request time and never stored
 - **Controls.** A curated model names a whole 40-character commit hash (`COMMIT_PATTERN`,
   `src/visionset/kernel/domain/inference.py`); a typed connection's revision is passed to the hub
   as given. The hub client checks each file's size as it arrives. A completed download then
-  records the per-file digests the hub publishes for that commit under `models/.digests/` in the
-  workspace, once, and never replaces an existing record (`src/visionset/inference/digests.py`).
+  records the per-file digests the hub publishes for that commit in `visionset-meta/` beside the
+  Hugging Face Hub cache (never in a workspace), once, and never replaces an existing record (`src/visionset/inference/digests.py`).
   An integrity check re-reads every file against that record without the network
   (`src/visionset/inference/integrity.py`). A snapshot with no usable record (downloaded before
   records existed, pinned to a revision that is not a whole commit hash, or whose record does not

@@ -85,6 +85,7 @@ SKIPPED_TOOLS = {
     "gh": "GitHub CLI",
     "gemini": "third-party agent client the release verification installs into",
     "mlflow": "third-party server the tracking page configures",
+    "hf": "Hugging Face Hub CLI that fills the cache local inference reads",
     "python": "interpreter; a script argument is checked for existence",
     "python3": "interpreter; a script argument is checked for existence",
     "bash": "interpreter; a script argument is checked for existence",
