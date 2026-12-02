@@ -90,11 +90,11 @@ Open the local [browser app](http://127.0.0.1:8000/app). The server signs in the
 serves automatically. See [the browser session](auth.md#the-browser-session).
 
 Open **Projects → road-signs**, select the batch, and open a job. Choose **vehicle** or **sign**
-from **Labels**, then drag a box around the object. Repeat for each object in the image.
+from **Classes**, then drag a box around the object. Repeat for each object in the image.
 
 | Action | Control |
 | --- | --- |
-| Select a class | **Labels**, or the number keys |
+| Select a class | **Classes**, or the number keys |
 | Move or resize a box | Drag the box or one of its handles |
 | Delete the selected box | <kbd>Delete</kbd> |
 | Undo or redo | <kbd>Ctrl/⌘ Z</kbd> or <kbd>Ctrl/⌘ ⇧ Z</kbd> |
