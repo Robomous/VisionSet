@@ -277,6 +277,7 @@ def test_split_is_stored_on_the_release(root: Path, tmp_path: Path) -> None:
         "test": 0.25,
         "seed": 0,
         "group_by": None,
+        "block_size": None,
     }
 
 
@@ -323,6 +324,42 @@ def test_an_unknown_group_by_exits_two(root: Path, tmp_path: Path) -> None:
         "scene",
     )
     assert result.exit_code == 2, result.output
+
+
+def test_a_sequence_split_needs_a_block_size(root: Path, tmp_path: Path) -> None:
+    name = promoted_project(root, tmp_path)
+    publish = ("release", "publish", "--tag", "v1.0", "-p", name, "--split", "0.7,0.15,0.15")
+    result = run(root, *publish, "--group-by", "sequence")
+    assert result.exit_code == 2, result.output
+    assert "needsablocksize" in re.sub(r"\x1b\[[0-9;]*m|[^a-z]", "", result.output)
+
+
+def test_a_block_size_without_a_split_exits_two(root: Path, tmp_path: Path) -> None:
+    name = promoted_project(root, tmp_path)
+    result = run(root, "release", "publish", "--tag", "v1.0", "-p", name, "--block-size", "5")
+    assert result.exit_code == 2, result.output
+
+
+def test_a_sequence_split_over_stills_is_refused_with_its_code(root: Path, tmp_path: Path) -> None:
+    name = promoted_project(root, tmp_path)
+    result = run(
+        root,
+        "release",
+        "publish",
+        "--tag",
+        "v1.0",
+        "-p",
+        name,
+        "--split",
+        "0.7,0.15,0.15",
+        "--group-by",
+        "sequence",
+        "--block-size",
+        "5",
+        "--json",
+    )
+    assert result.exit_code != 0
+    assert "SEQUENCE_SPLIT_REFUSED" in result.output
 
 
 def test_seed_reaches_the_recipe(root: Path, tmp_path: Path) -> None:

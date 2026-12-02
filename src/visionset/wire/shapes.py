@@ -577,6 +577,7 @@ class SplitRecipe(TypedDict):
     test: float
     seed: int
     group_by: str | None
+    block_size: int | None
 
 
 @closed

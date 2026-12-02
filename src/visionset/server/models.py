@@ -3223,6 +3223,10 @@ class SplitRecipeBody(BaseModel):
     `group_by: "group_label"` keeps every asset sharing an import's group label —
     a nuScenes scene — in one fold. The fractions then count groups, not assets,
     so fold sizes are approximate; an asset with no label is cut on its own.
+    `group_by: "sequence"` cuts every video import and imported sequence into
+    contiguous blocks of `block_size` positions and keeps each block in one
+    fold, so neighbouring frames meet across folds only at a block boundary;
+    `block_size` is required with it and refused without it.
     Omitted or `null`, the split is per asset. Either way, assets holding
     identical bytes always share a fold, and join their groups if they have any.
     """
@@ -3234,6 +3238,7 @@ class SplitRecipeBody(BaseModel):
     test: float
     seed: int = 0
     group_by: SplitGrouping | None = None
+    block_size: int | None = None
 
     @model_validator(mode="after")
     def _the_domain_accepts_it(self) -> Self:
@@ -3247,6 +3252,7 @@ class SplitRecipeBody(BaseModel):
             test=self.test,
             seed=self.seed,
             group_by=self.group_by,
+            block_size=self.block_size,
         )
 
 
@@ -3303,6 +3309,7 @@ class ReleaseOut(BaseModel):
                 test=release.split.test,
                 seed=release.split.seed,
                 group_by=release.split.group_by,
+                block_size=release.split.block_size,
             ),
             unreviewed_asset_count=release.unreviewed_asset_count,
             created_at=release.created_at,
@@ -3631,6 +3638,7 @@ class SplitReportOut(BaseModel):
                 test=report.recipe.test,
                 seed=report.recipe.seed,
                 group_by=report.recipe.group_by,
+                block_size=report.recipe.block_size,
             ),
             assets=report.assets,
             train=SplitFoldReportOut.of(report.train),

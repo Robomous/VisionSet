@@ -8608,9 +8608,14 @@ export interface components {
          *
          *     ``group_label`` is the label an importer wrote on each asset — a nuScenes
          *     scene's name — so every keyframe of one scene lands in one fold.
+         *
+         *     ``sequence`` cuts every ordered source — a video import, an imported image or
+         *     scan sequence — into contiguous blocks of ``SplitRecipe.block_size``
+         *     positions, and keeps each block in one fold, so neighbouring frames meet
+         *     across folds only at a block boundary.
          * @enum {string}
          */
-        SplitGrouping: "group_label";
+        SplitGrouping: "group_label" | "sequence";
         /**
          * SplitRecipeBody
          * @description Train/val/test fractions and the seed that makes the cut reproducible.
@@ -8618,10 +8623,16 @@ export interface components {
          *     `group_by: "group_label"` keeps every asset sharing an import's group label —
          *     a nuScenes scene — in one fold. The fractions then count groups, not assets,
          *     so fold sizes are approximate; an asset with no label is cut on its own.
+         *     `group_by: "sequence"` cuts every video import and imported sequence into
+         *     contiguous blocks of `block_size` positions and keeps each block in one
+         *     fold, so neighbouring frames meet across folds only at a block boundary;
+         *     `block_size` is required with it and refused without it.
          *     Omitted or `null`, the split is per asset. Either way, assets holding
          *     identical bytes always share a fold, and join their groups if they have any.
          */
         SplitRecipeBody: {
+            /** Block Size */
+            block_size?: number | null;
             group_by?: components["schemas"]["SplitGrouping"] | null;
             /**
              * Seed

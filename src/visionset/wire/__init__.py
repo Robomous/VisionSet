@@ -942,6 +942,7 @@ def split_recipe(value: SplitRecipe) -> shapes.SplitRecipe:
         "test": value.test,
         "seed": value.seed,
         "group_by": None if value.group_by is None else value.group_by.value,
+        "block_size": value.block_size,
     }
 
 

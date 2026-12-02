@@ -9172,17 +9172,29 @@
         "type": "object"
       },
       "SplitGrouping": {
-        "description": "What a split recipe may keep together in one fold.\n\n``group_label`` is the label an importer wrote on each asset \u2014 a nuScenes\nscene's name \u2014 so every keyframe of one scene lands in one fold.",
+        "description": "What a split recipe may keep together in one fold.\n\n``group_label`` is the label an importer wrote on each asset \u2014 a nuScenes\nscene's name \u2014 so every keyframe of one scene lands in one fold.\n\n``sequence`` cuts every ordered source \u2014 a video import, an imported image or\nscan sequence \u2014 into contiguous blocks of ``SplitRecipe.block_size``\npositions, and keeps each block in one fold, so neighbouring frames meet\nacross folds only at a block boundary.",
         "enum": [
-          "group_label"
+          "group_label",
+          "sequence"
         ],
         "title": "SplitGrouping",
         "type": "string"
       },
       "SplitRecipeBody": {
         "additionalProperties": false,
-        "description": "Train/val/test fractions and the seed that makes the cut reproducible.\n\n`group_by: \"group_label\"` keeps every asset sharing an import's group label \u2014\na nuScenes scene \u2014 in one fold. The fractions then count groups, not assets,\nso fold sizes are approximate; an asset with no label is cut on its own.\nOmitted or `null`, the split is per asset. Either way, assets holding\nidentical bytes always share a fold, and join their groups if they have any.",
+        "description": "Train/val/test fractions and the seed that makes the cut reproducible.\n\n`group_by: \"group_label\"` keeps every asset sharing an import's group label \u2014\na nuScenes scene \u2014 in one fold. The fractions then count groups, not assets,\nso fold sizes are approximate; an asset with no label is cut on its own.\n`group_by: \"sequence\"` cuts every video import and imported sequence into\ncontiguous blocks of `block_size` positions and keeps each block in one\nfold, so neighbouring frames meet across folds only at a block boundary;\n`block_size` is required with it and refused without it.\nOmitted or `null`, the split is per asset. Either way, assets holding\nidentical bytes always share a fold, and join their groups if they have any.",
         "properties": {
+          "block_size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Block Size"
+          },
           "group_by": {
             "anyOf": [
               {

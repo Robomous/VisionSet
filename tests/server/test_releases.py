@@ -105,7 +105,22 @@ def test_publishing_freezes_the_trunk_and_answers_201(client: TestClient, datase
 def test_a_split_recipe_comes_back_on_the_release(client: TestClient, dataset: str) -> None:
     body = client.post(f"/datasets/{dataset}/releases", json={"tag": "v1", "split": RECIPE}).json()
 
-    assert body["split"] == {**RECIPE, "group_by": None}
+    assert body["split"] == {**RECIPE, "group_by": None, "block_size": None}
+
+
+def test_a_sequence_recipe_needs_a_block_size_and_stills_are_refused(
+    client: TestClient, dataset: str
+) -> None:
+    sequenced = {**RECIPE, "group_by": "sequence"}
+    missing = client.post(f"/datasets/{dataset}/releases", json={"tag": "v1", "split": sequenced})
+    assert missing.status_code == 422
+
+    refused = client.post(
+        f"/datasets/{dataset}/releases",
+        json={"tag": "v1", "split": {**sequenced, "block_size": 5}},
+    )
+    assert refused.status_code == 409
+    assert refused.json()["code"] == "SEQUENCE_SPLIT_REFUSED"
 
 
 def test_a_grouped_recipe_comes_back_and_cuts_unlabelled_assets_per_asset(
@@ -115,7 +130,7 @@ def test_a_grouped_recipe_comes_back_and_cuts_unlabelled_assets_per_asset(
     plain = client.post(f"/datasets/{dataset}/releases", json={"tag": "v1", "split": RECIPE})
     body = client.post(f"/datasets/{dataset}/releases", json={"tag": "v2", "split": grouped})
 
-    assert body.json()["split"] == grouped
+    assert body.json()["split"] == {**grouped, "block_size": None}
     assert body.json()["manifest_hash"] != plain.json()["manifest_hash"]
     folds = [
         client.get(f"/releases/{release.json()['id']}/assignment").json()
@@ -437,7 +452,7 @@ def test_the_split_report_counts_every_fold_and_class(client: TestClient, datase
 
     assert response.status_code == 200
     body = response.json()
-    assert body["recipe"] == {**RECIPE, "group_by": None}
+    assert body["recipe"] == {**RECIPE, "group_by": None, "block_size": None}
     assert body["assets"] == 3
     for name in ("train", "val", "test"):
         assert body[name]["assets"] == len(folds[name])
