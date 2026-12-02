@@ -139,16 +139,18 @@ The person it works for stays in control of every step.
 These are the only GitHub CLI calls a report needs, all run on the person's own machine, with
 each value passed as one argument and never assembled into a shell string. The agent plugin's
 `report` skill runs them through a helper that also redacts the draft and refuses text that
-changed after approval. The VisionSet server and its MCP tools never call GitHub.
+changed after it was prepared for approval. The VisionSet server and its MCP tools never call
+GitHub.
 
 1. **Availability**: `gh auth status --hostname github.com`. A non-zero exit, or no `gh` at all,
    means the draft and the [new-issue link](https://github.com/Robomous/VisionSet/issues/new/choose)
    go to the person instead. Never pass `--show-token`, and never run `gh auth login` or
    `gh auth refresh`.
-2. **Duplicate search**, read-only: `gh issue list --repo Robomous/VisionSet --state all
+2. **Duplicate search**, read-only: `gh issue list --repo github.com/Robomous/VisionSet --state all
    --search "<generic words>"`.
 3. **Submission**, only after approval: write the approved body to a file and run
-   `gh issue create --repo Robomous/VisionSet --title "<approved title>" --body-file <file>`.
-   It prints the new issue's address on success; give that address and nothing else. On a
-   failure, nothing was created: hand over the draft and the link rather than retrying in a
-   loop.
+   `gh issue create --repo github.com/Robomous/VisionSet --title="<approved title>" --body-file <file>`.
+   It prints the new issue's address on success; give that address and nothing else. A
+   non-zero exit means nothing was created: hand over the draft and the link rather than
+   retrying in a loop. A timeout, or an answer with no address, means an issue may exist:
+   search again before anything else.

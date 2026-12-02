@@ -49,19 +49,21 @@ pause. When they decline, do not offer again for the same problem.
    environment, the impact, and the evidence. Keep hypotheses apart and labeled, and say what
    is uncertain. Leave out datasets, media, private names, paths, addresses, credentials,
    whole logs and stack traces, and anything about the person's project beyond the problem.
-4. Run `python3 -I reporting/issue.py prepare --title "<title>" --body-file <draft>`. It
+4. Run `python3 -I reporting/issue.py prepare --title="<title>" --body-file <draft>`. It
    replaces paths, addresses, secrets and private links it recognises, rewrites the draft file,
    and prints the `title`, the `redacted` kinds and an `approval` digest. Read the result again
    yourself: the helper cannot recognise every private detail.
 5. Show the person the complete title and body, the public destination, the Robomous/VisionSet
    issue tracker, and that anyone can read it. Ask them to approve that exact text, or to change
    it. After any change, prepare again and show the new text.
-6. Only after they approve, run `python3 -I reporting/issue.py submit --title "<title>"
-   --body-file <draft> --approval <digest>` with the title and digest that prepare printed. It
-   refuses text that changed after prepare, text that still holds private material, and a draft
-   that credits an agent.
-7. Report the issue's address only when submit answered `created` with a `url`. Otherwise tell
-   the person it was not created.
+6. Only after they approve, run `python3 -I reporting/issue.py submit --title="<title>"
+   --body-file <draft> --approval <digest>` with the title and digest that prepare printed, and
+   do not touch the draft in between. It refuses text that changed after prepare, text that
+   still holds private material, and a draft that credits an agent.
+7. Report the issue's address only when submit answered `created` with a `url`. When it answers
+   that creation failed, nothing was created: offer the draft and the form instead. When it
+   answers that the outcome is unknown, search again before anything else, so the same report
+   is never filed twice.
 
 ## When the GitHub CLI cannot be used
 

@@ -2,15 +2,16 @@
 
 python3 -I <plugin root>/reporting/issue.py status
 python3 -I <plugin root>/reporting/issue.py search --terms "<generic words>"
-python3 -I <plugin root>/reporting/issue.py prepare --title "<title>" --body-file <draft>
-python3 -I <plugin root>/reporting/issue.py submit --title "<title>" --body-file <draft> \
+python3 -I <plugin root>/reporting/issue.py prepare --title="<title>" --body-file <draft>
+python3 -I <plugin root>/reporting/issue.py submit --title="<title>" --body-file <draft> \
     --approval <digest>
 
 The rules are `policy.md` beside this file. Nothing here installs `gh`, logs in, reads or
-prints a token, or writes anywhere but one new issue in the one repository, and only `submit`
-writes, only with the digest `prepare` printed for exactly that title and body: the digest
-is shown to the person with the draft, so an approval cannot be reused for changed text.
-Every `gh` call is an argument list, never a shell string. Standard library only.
+prints a token, or writes anywhere but one new issue in the one repository on github.com, and
+only `submit` writes, only with the digest `prepare` printed for exactly that title and body,
+so text changed after prepare, the text the person was shown, is refused. The body that was
+checked is the body sent, on stdin. Every `gh` call is an argument list, never a shell string,
+and gh's host and repository overrides are removed from its environment. Standard library only.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -26,6 +28,9 @@ from collections.abc import Sequence
 from pathlib import Path
 
 REPOSITORY = "Robomous/VisionSet"
+GH_REPOSITORY = f"github.com/{REPOSITORY}"
+# Variables that would point gh at another host or repository than the one checked.
+GH_OVERRIDES = ("GH_HOST", "GH_REPO", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN")
 NEW_ISSUE_URL = f"https://github.com/{REPOSITORY}/issues/new/choose"
 SECURITY_URL = f"https://github.com/{REPOSITORY}/security/policy"
 ISSUE_URL = re.compile(rf"^https://github\.com/{re.escape(REPOSITORY)}/issues/\d+$")
@@ -55,27 +60,31 @@ _REDACTIONS: tuple[tuple[str, re.Pattern[str], str], ...] = (
         "secret",
         re.compile(
             r"(?i)\b([\w-]*(?:password|passwd|secret|token|api[_-]?key|access[_-]?key)[\w-]*)"
-            r"(\s*[=:]\s*)(?!<)[^\s,;'\"]+"
+            r"(\s*[=:]\s*)(?!<)[^\s,;'\"]{8,}"
         ),
         r"\1\2<secret>",
     ),
     (
         "url",
         re.compile(
-            r"\b(?:https?|ftp|s3|gs|file)://(?!github\.com/Robomous/VisionSet\b)"
-            r"(?!pypi\.org/project/visionset\b)[^\s)>\]'\"]+"
+            r"\b(?:https?|ftp|s3|gs|file)://(?!github\.com/Robomous/VisionSet(?![\w.-]))"
+            r"(?!pypi\.org/project/visionset(?![\w.-]))[^\s)>\]'\"]+"
         ),
         "<url>",
     ),
     ("email", re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"), "<email>"),
     (
         "address",
-        re.compile(r"\b(?!127\.0\.0\.1\b)(?!0\.0\.0\.0\b)(?:\d{1,3}\.){3}\d{1,3}\b"),
+        re.compile(
+            r"(?<![\w.])(?!127\.0\.0\.1(?![\w.]))(?!0\.0\.0\.0(?![\w.]))"
+            r"(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?!\.?\d|\w)"
+        ),
         "<ip>",
     ),
     ("path", re.compile(r"(?i)\b[A-Z]:\\[^\s'\"<>|]+"), "<path>"),
     ("path", re.compile(r"(?<![\w.<>/])~/[^\s'\"<>|)]+"), "<path>"),
-    ("path", re.compile(r"(?<![\w.<>/:])/(?:[\w.@+-]+/)+[\w.@+-]*"), "<path>"),
+    # VisionSet's own REST routes are evidence, not private paths.
+    ("path", re.compile(r"(?<![\w.<>/])/(?!api/)(?:[\w.@+-]+/)+[\w.@+-]*"), "<path>"),
 )
 
 # A report never credits an agent; see the authorship section of the policy.
@@ -111,10 +120,15 @@ def _emit(document: dict[str, object]) -> None:
     print(json.dumps(document, indent=2, ensure_ascii=False))
 
 
-def _gh(arguments: Sequence[str]) -> subprocess.CompletedProcess[str]:
+class GhTimeout(ReportError):
+    pass
+
+
+def _gh(arguments: Sequence[str], stdin: str = "") -> subprocess.CompletedProcess[str]:
     executable = shutil.which("gh")
     if executable is None:
         raise ReportError("gh is not installed", 3)
+    env = {key: value for key, value in os.environ.items() if key not in GH_OVERRIDES}
     try:
         return subprocess.run(
             [executable, *arguments],
@@ -122,9 +136,12 @@ def _gh(arguments: Sequence[str]) -> subprocess.CompletedProcess[str]:
             text=True,
             timeout=GH_TIMEOUT,
             check=False,
-            stdin=subprocess.DEVNULL,
+            input=stdin,
+            env=env,
         )
-    except (OSError, subprocess.TimeoutExpired) as error:
+    except subprocess.TimeoutExpired as error:
+        raise GhTimeout("gh did not answer in time", 5) from error
+    except OSError as error:
         raise ReportError(f"gh could not run: {type(error).__name__}", 3) from error
 
 
@@ -134,6 +151,8 @@ def gh_status() -> str:
         return "missing"
     try:
         result = _gh(["auth", "status", "--hostname", "github.com"])
+    except GhTimeout:
+        return "unauthenticated"
     except ReportError:
         return "missing"
     return "ready" if result.returncode == 0 else "unauthenticated"
@@ -144,6 +163,15 @@ def _fallback(status: str) -> dict[str, object]:
         "gh": status,
         "form": NEW_ISSUE_URL,
         "security": SECURITY_URL,
+    }
+
+
+def _unknown() -> dict[str, object]:
+    return {
+        "created": "unknown",
+        "next": "gh gave no issue address, so one may or may not exist; search the issues "
+        "before trying again",
+        "form": NEW_ISSUE_URL,
     }
 
 
@@ -174,7 +202,7 @@ def _refuse_unsafe(title: str, body: str) -> None:
             + ", ".join(kinds)
             + "); run prepare and show the person the redacted draft"
         )
-    if _ATTRIBUTION.search(body):
+    if _ATTRIBUTION.search(f"{title}\n{body}"):
         raise ReportError("the draft credits an agent; a report carries no agent attribution")
 
 
@@ -199,7 +227,7 @@ def command_search(args: argparse.Namespace) -> int:
             "issue",
             "list",
             "--repo",
-            REPOSITORY,
+            GH_REPOSITORY,
             "--state",
             "all",
             "--limit",
@@ -224,7 +252,7 @@ def command_prepare(args: argparse.Namespace) -> int:
     raw_title = _check_title(args.title)
     title, title_kinds = redact(raw_title)
     body, body_kinds = redact(_read_body(args.body_file))
-    if _ATTRIBUTION.search(body):
+    if _ATTRIBUTION.search(f"{title}\n{body}"):
         raise ReportError("the draft credits an agent; remove that line")
     if body_kinds:
         args.body_file.write_text(body, encoding="utf-8")
@@ -255,22 +283,29 @@ def command_submit(args: argparse.Namespace) -> int:
     if status != "ready":
         _emit(_fallback(status))
         return 3
-    result = _gh(
-        [
-            "issue",
-            "create",
-            "--repo",
-            REPOSITORY,
-            "--title",
-            title,
-            "--body-file",
-            str(args.body_file),
-        ]
-    )
-    url = (result.stdout or "").strip().splitlines()[-1:] or [""]
-    if result.returncode != 0 or not ISSUE_URL.match(url[0]):
+    try:
+        result = _gh(
+            [
+                "issue",
+                "create",
+                "--repo",
+                GH_REPOSITORY,
+                f"--title={title}",
+                "--body-file",
+                "-",
+            ],
+            stdin=body,
+        )
+    except GhTimeout:
+        _emit(_unknown())
+        return 5
+    if result.returncode != 0:
         _emit({"created": False, **_fallback(status)})
         return 4
+    url = (result.stdout or "").strip().splitlines()[-1:] or [""]
+    if not ISSUE_URL.match(url[0]):
+        _emit(_unknown())
+        return 5
     _emit({"created": True, "url": url[0]})
     return 0
 

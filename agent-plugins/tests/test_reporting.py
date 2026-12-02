@@ -6,6 +6,8 @@ calls happened. No test reaches GitHub.
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import subprocess
@@ -15,8 +17,10 @@ import textwrap
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 import _support
+import issue
 from issue import NEW_ISSUE_URL, REPOSITORY, SECURITY_URL, approval_digest, redact
 
 HELPER = _support.REPORTING / "issue.py"
@@ -24,20 +28,25 @@ CREATED = f"https://github.com/{REPOSITORY}/issues/4242"
 
 STUB = """\
 #!{python}
-import json, os, sys
-with open(os.environ["STUB_GH_LOG"], "a", encoding="utf-8") as log:
-    log.write(json.dumps(sys.argv[1:]) + "\\n")
+import json, os, sys, time
 command = sys.argv[1:3]
+stdin = sys.stdin.read() if command == ["issue", "create"] else ""
+record = {{"argv": sys.argv[1:], "stdin": stdin, "host": os.environ.get("GH_HOST")}}
+with open(os.environ["STUB_GH_LOG"], "a", encoding="utf-8") as log:
+    log.write(json.dumps(record) + "\\n")
 if command == ["auth", "status"]:
     sys.exit(0 if os.environ.get("STUB_GH_AUTH", "ok") == "ok" else 1)
 if command == ["issue", "list"]:
     print(os.environ.get("STUB_GH_LIST", "[]"))
     sys.exit(0)
 if command == ["issue", "create"]:
-    if os.environ.get("STUB_GH_CREATE", "ok") != "ok":
+    behaviour = os.environ.get("STUB_GH_CREATE", "ok")
+    if behaviour == "fail":
         print("GraphQL: Could not resolve to a Repository", file=sys.stderr)
         sys.exit(1)
-    print("{created}")
+    if behaviour == "slow":
+        time.sleep(30)
+    print("Creating issue..." if behaviour == "garbled" else "{created}")
     sys.exit(0)
 sys.exit(2)
 """
@@ -87,9 +96,12 @@ class StubGh:
             **{f"STUB_GH_{key.upper()}": value for key, value in behaviour.items()},
         }
 
-    def calls(self) -> list[list[str]]:
+    def records(self) -> list[dict[str, Any]]:
         lines = self.log.read_text(encoding="utf-8").splitlines()
         return [json.loads(line) for line in lines]
+
+    def calls(self) -> list[list[str]]:
+        return [record["argv"] for record in self.records()]
 
     def writes(self) -> list[list[str]]:
         return [call for call in self.calls() if call[:2] == ["issue", "create"]]
@@ -164,20 +176,106 @@ class HelperTest(unittest.TestCase):
                 "issue",
                 "create",
                 "--repo",
-                REPOSITORY,
-                "--title",
-                "export_release fails on a jpg",
+                f"github.com/{REPOSITORY}",
+                "--title=export_release fails on a jpg",
                 "--body-file",
-                str(self.draft),
+                "-",
             ],
         )
 
-    def test_a_decline_leaves_github_unchanged(self) -> None:
+    def test_prepare_search_and_status_never_write(self) -> None:
         gh = StubGh(self.scratch, list="[]")
         self.prepare(gh)
         self.run_helper(gh, "search", "--terms", "export_release jpg")
         self.run_helper(gh, "status")
         self.assertEqual(gh.writes(), [])
+
+    def test_submit_without_the_approval_writes_nothing(self) -> None:
+        gh = StubGh(self.scratch)
+        document = self.prepare(gh)
+        code, _, _ = self.run_helper(
+            gh, "submit", "--title", document["title"], "--body-file", str(self.draft)
+        )
+        self.assertEqual(code, 2)
+        code, _, _ = self.submit(gh, dict(document, approval="0" * 16))
+        self.assertEqual(code, 2)
+        self.assertEqual(gh.calls(), [])
+
+    def test_the_body_gh_receives_is_the_body_that_was_approved(self) -> None:
+        gh = StubGh(self.scratch)
+        self.submit(gh, self.prepare(gh))
+        approved = self.draft.read_text(encoding="utf-8")
+        sent = [r["stdin"] for r in gh.records() if r["argv"][:2] == ["issue", "create"]]
+        self.assertEqual(sent, [approved])
+
+    def test_gh_is_pinned_to_github_com_whatever_the_environment_says(self) -> None:
+        gh = StubGh(self.scratch)
+        gh.env.update(GH_HOST="ghe.example.invalid", GH_REPO="someone/else")
+        code, _, stderr = self.submit(gh, self.prepare(gh))
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual({record["host"] for record in gh.records()}, {None})
+
+    def test_an_answer_without_an_address_is_unknown_not_a_failure(self) -> None:
+        gh = StubGh(self.scratch, create="garbled")
+        code, answer, _ = self.submit(gh, self.prepare(gh))
+        self.assertEqual(code, 5)
+        self.assertEqual(answer["created"], "unknown")
+        self.assertNotIn("url", answer)
+
+    def test_a_timeout_is_unknown_too(self) -> None:
+        gh = StubGh(self.scratch, create="slow")
+        document = self.prepare(gh)
+        environment = {key: value for key, value in os.environ.items() if key != "PATH"}
+        environment.update(gh.env)
+        out = io.StringIO()
+        with (
+            mock.patch.dict(os.environ, environment, clear=True),
+            mock.patch.object(issue, "GH_TIMEOUT", 2),
+            contextlib.redirect_stdout(out),
+        ):
+            code = issue.main(
+                [
+                    "submit",
+                    f"--title={document['title']}",
+                    "--body-file",
+                    str(self.draft),
+                    "--approval",
+                    document["approval"],
+                ]
+            )
+        self.assertEqual(code, 5)
+        self.assertEqual(json.loads(out.getvalue())["created"], "unknown")
+
+    def test_agent_attribution_in_the_title_is_refused(self) -> None:
+        gh = StubGh(self.scratch)
+        code, _, stderr = self.run_helper(
+            gh, "prepare", "--title", "Generated with Claude", "--body-file", str(self.draft)
+        )
+        self.assertEqual(code, 2)
+        self.assertIn("credits an agent", stderr)
+
+    def test_a_title_may_start_with_a_dash(self) -> None:
+        gh = StubGh(self.scratch)
+        code, _, stderr = self.submit(gh, self.prepare(gh, "-v prints nothing"))
+        self.assertEqual(code, 0, stderr)
+        self.assertIn("--title=-v prints nothing", gh.writes()[0])
+
+    def test_evidence_that_only_looks_private_is_kept(self) -> None:
+        for kept in (
+            "POST /api/projects/3/batches returned 500",
+            "visionset 0.1.0 on Python 3.12.7",
+            "token: the run failed",
+            "address 999.1.1.1 is not an address",
+        ):
+            self.assertEqual(redact(kept), (kept, []), kept)
+
+    def test_look_alike_links_and_scp_paths_are_redacted(self) -> None:
+        text, kinds = redact(
+            "https://github.com/Robomous/VisionSet-private/x and me@box.local:/srv/data/x.jpg"
+        )
+        self.assertNotIn("VisionSet-private", text)
+        self.assertNotIn("/srv/data", text)
+        self.assertIn("url", kinds)
 
     def test_text_changed_after_approval_is_refused(self) -> None:
         gh = StubGh(self.scratch)
@@ -215,7 +313,7 @@ class HelperTest(unittest.TestCase):
         self.assertEqual(document, {"query": "export jpg", "issues": found})
         search = gh.calls()[-1]
         self.assertEqual(search[:2], ["issue", "list"])
-        self.assertEqual(search[search.index("--repo") + 1], REPOSITORY)
+        self.assertEqual(search[search.index("--repo") + 1], f"github.com/{REPOSITORY}")
         self.assertEqual(search[search.index("--search") + 1], "export jpg")
         self.assertEqual(gh.writes(), [])
 
@@ -259,8 +357,7 @@ class HelperTest(unittest.TestCase):
         title = "export fails $(touch pwned); `touch pwned2` | tee"
         code, _, stderr = self.submit(gh, self.prepare(gh, title))
         self.assertEqual(code, 0, stderr)
-        create = gh.writes()[0]
-        self.assertEqual(create[create.index("--title") + 1], title)
+        self.assertIn(f"--title={title}", gh.writes()[0])
         self.assertFalse((self.scratch / "pwned").exists())
         self.assertFalse((self.scratch / "pwned2").exists())
 
@@ -276,7 +373,6 @@ class HelperTest(unittest.TestCase):
         flat = " ".join(" ".join(call) for call in gh.calls())
         for forbidden in ("--show-token", "token", "login", "refresh", "--scopes", "api"):
             self.assertNotIn(forbidden, flat.split())
-        self.assertEqual(os.environ.get("STUB_GH_LOG"), None)
 
 
 if __name__ == "__main__":
