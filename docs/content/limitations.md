@@ -112,7 +112,7 @@ evidence ids and no `target` report.
 
 ## Platforms
 
-CI runs on Linux and drives Chromium. macOS, Windows, Firefox and Safari are unverified. Python
+CI runs on Linux and drives Chromium. macOS, Windows, Linux arm64, Firefox and Safari are unverified for the base product: no installation was observed, and this is not a support claim. The agent plugin launcher is a separate, known limitation on Windows: it refuses to run there. Python
 3.11 to 3.14 are in the package classifiers, and 3.15 is built and installed by the wheel job
 only. See [platforms and runtimes](support-matrix.md#platforms-and-runtimes).
 
