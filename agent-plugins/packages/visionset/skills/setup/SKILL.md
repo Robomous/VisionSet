@@ -20,6 +20,12 @@ person's to apply.
 
 ## Steps
 
+0. When a tool answers `NOT_A_WORKSPACE`, the server is running and there is no workspace at
+   the directory the message names; nothing is wrong with the plugin. If that directory is the
+   right place and is empty, call `init_workspace()`: the other tools work on the next call, with
+   no restart. If it holds files, or is the wrong place, ask the person to run `visionset init
+   <new directory>` and to set `VISIONSET_WORKSPACE` to it in the client's environment, then
+   restart the client.
 1. When the tools answer, `get_workspace_settings()` says which version is serving, and
    `list_projects()` shows what the opened workspace holds. If those are the projects the person
    expects, the plugin is working.
@@ -68,6 +74,8 @@ the two agree; the Codex declaration passes it on. A user install made with the 
 prints needs no build at all.
 
 ## Which workspace opens
+
+When none exists at the place below, the server still starts, and step 0 creates one.
 
 `VISIONSET_WORKSPACE` wins when it is set, even when it is stale. Otherwise the server opens
 the nearest workspace at or above the project directory Claude Code starts it in. Codex names

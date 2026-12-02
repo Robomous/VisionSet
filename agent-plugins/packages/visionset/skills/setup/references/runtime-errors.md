@@ -14,6 +14,11 @@ The message is the authority; this table only says where to look.
 | `GENERATIONS_EXHAUSTED`, `CLEANUP_FAILED` | Old runtimes in the data directory that the person removes by hand, as the message says |
 | `VALIDATION_FAILED`, `INCOMPATIBLE_RESULT` | A build that installed but does not run, or installed another version; the log the message names |
 
+None of these codes is a missing workspace. A start with no workspace is not an error: the
+server runs, its tools answer `NOT_A_WORKSPACE`, and `init_workspace` creates one. A client
+that shows only "recent failure cached" for a server never reached a failing launcher or a
+runtime that would not start; run `python3 -I runtime/launch.py --prepare` to see which.
+
 The launcher's exit status says which stage stopped it; the plugin's README lists each one:
 https://github.com/Robomous/VisionSet/blob/main/agent-plugins/README.md#the-launcher
 
