@@ -67,13 +67,17 @@ from visionset.inference.detections import (
 from visionset.inference.digests import Digest, PublishedDigest
 from visionset.inference.families import capabilities_of, family_of, produces_of
 from visionset.inference.http_provider import HTTP_PROVIDER_ID, HttpProvider, ask_endpoint
+from visionset.inference.hub_cache import hub_cache_dir
 from visionset.inference.integrity import (
     READ_CHUNK,
+    IntegrityOutcome,
     IntegrityReport,
+    Verification,
     check_integrity,
     digest_of,
     published_digests,
-    purge,
+    repair_snapshot,
+    verify_snapshot,
 )
 from visionset.inference.masks import (
     MINIMUM_FRAGMENT_SHARE,
@@ -144,15 +148,14 @@ from visionset.inference.transformers_provider import (
 )
 from visionset.inference.weights import (
     DEFAULT_SIZE_CAPACITY,
-    MODELS_DIRNAME,
     DownloadSizes,
     HuggingFaceWeights,
-    cache_root,
     download,
     download_size,
     fetch_weights,
     known_sizes,
     measure,
+    weights_cache_of,
     with_families,
 )
 
@@ -183,7 +186,6 @@ __all__ = [
     "DEFAULT_SIZE_CAPACITY",
     "EXTRA",
     "INSTALL_COMMAND",
-    "MODELS_DIRNAME",
     "MODULES",
     "BoundedCache",
     "DownloadSizes",
@@ -196,7 +198,6 @@ __all__ = [
     "PreLabeledJob",
     "ProviderPool",
     "ask_endpoint",
-    "cache_root",
     "capabilities_of",
     "check_integrity",
     "detectable_classes",
@@ -214,9 +215,12 @@ __all__ = [
     "download_size",
     "family_of",
     "fetch_weights",
+    "hub_cache_dir",
     "produces_of",
     "Digest",
+    "IntegrityOutcome",
     "IntegrityReport",
+    "Verification",
     "PublishedDigest",
     "READ_CHUNK",
     "known_sizes",
@@ -225,7 +229,8 @@ __all__ = [
     "not_set_up_message",
     "open_jobs_of",
     "published_digests",
-    "purge",
+    "repair_snapshot",
+    "verify_snapshot",
     "MINIMUM_FRAGMENT_SHARE",
     "MINIMUM_TOLERANCE",
     "Piece",
@@ -255,5 +260,6 @@ __all__ = [
     "suggest",
     "suppressed",
     "unsupported_prompt_message",
+    "weights_cache_of",
     "with_families",
 ]

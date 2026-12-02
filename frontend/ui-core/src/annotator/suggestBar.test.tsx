@@ -119,6 +119,7 @@ function connection(
     produces: setup === "ready" ? ["bbox", "polygon"] : [],
     download: null,
     integrity_check: null,
+    weights_cache: null,
     created_at: "2026-08-08T00:00:00Z",
     updated_at: "2026-08-08T00:00:00Z",
     ...overrides,
@@ -173,6 +174,23 @@ describe("which connection a click goes through", () => {
     const answer = usableConnection([aDetector(), sam]);
     expect(answer.connection).toBe(sam);
     expect(answer.candidates).toEqual([sam]);
+  });
+
+  it("never picks a ready connection whose weights left the shared cache", () => {
+    // Set up once, then evicted: `setup_state` still says ready, the cache does not.
+    const evicted = connection("ready", {
+      weights_cache: {
+        status: "missing",
+        files_expected: 3,
+        files_missing: 3,
+        files_damaged: 0,
+        bytes_cached: 0,
+        bytes_total: 1_000,
+      },
+    });
+    expect(usableConnection([evicted]).blocker).toBe("not-ready");
+    const usable = connection("ready", { id: "c2" });
+    expect(usableConnection([evicted, usable]).connection).toBe(usable);
   });
 
   it("says the weights are missing before it says the model is the wrong kind", () => {

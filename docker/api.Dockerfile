@@ -35,12 +35,16 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 # Run as the developer, not root, or the bind mounts fill with root-owned files. Last,
 # because nothing in this image is written at run time. `-o` allows a duplicate id, since
 # a host uid may collide with one the base ships. /opt/venv stays root-owned on purpose.
+# The Hugging Face cache directory exists here, owned by that uid, because an empty named
+# volume mounted on it takes the image's ownership; one Docker created would be root's.
+# It stays empty in the image: weights are fetched at run time, never baked in.
 ARG VISIONSET_UID=1000
 ARG VISIONSET_GID=1000
 RUN groupadd -o -g "${VISIONSET_GID}" visionset \
     && useradd -o -u "${VISIONSET_UID}" -g "${VISIONSET_GID}" \
          -m -d /home/visionset -s /bin/sh visionset \
-    && chown -R "${VISIONSET_UID}:${VISIONSET_GID}" /workspace
+    && mkdir -p /home/visionset/.cache/huggingface \
+    && chown -R "${VISIONSET_UID}:${VISIONSET_GID}" /workspace /home/visionset/.cache
 
 ENV HOME=/home/visionset
 

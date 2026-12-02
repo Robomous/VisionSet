@@ -332,7 +332,7 @@ directory, not the workspace's disk. The sequence is drawn in
 
 The backup itself is an ordinary one (see
 [workspaces.md](workspaces.md#backup-verify-and-restore)): a snapshot of `visionset.db`, `blobs/`
-and `exports/`, and a manifest, with `uploads/`, `models/`, `.ui-session`, writer temporaries and
+and `exports/`, and a manifest, with `uploads/`, a pre-release `models/` directory, `.ui-session`, writer temporaries and
 `backups/` itself left out. Blobs and published exports are hard-linked rather than copied where
 the file system allows, falling back to a copy across devices, because neither is ever rewritten in
 place and copying them before every upgrade would make an upgrade cost the size of the dataset. The

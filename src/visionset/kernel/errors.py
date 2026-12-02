@@ -1542,21 +1542,39 @@ class InferenceConnectionNotDownloadable(VisionSetError):
 
 
 class WeightsDamaged(VisionSetError):
-    """A cached snapshot's files do not match what the hub published.
+    """Cached files of a snapshot do not match what the hub published.
 
-    The verdict of an integrity check, and the only error in this module that is
-    raised **after** the state it describes has already been written: by the
-    time it surfaces the damaged blobs are gone and the connection is back to
-    ``not_set_up``. That is the point of it rather than a wrinkle — a caller
-    reading this sentence is being told what was found *and* what was done
-    about it, and the remedy it names is an action the connection now declares.
+    The verdict of an integrity check, or the refusal of a download or a load over a
+    snapshot such a verdict stands against. Nothing in the shared cache is removed:
+    the check records the verdict beside the cache and stands the connection down,
+    and the remedy is ``download_weights`` with ``repair``, which re-fetches exactly
+    the damaged files through the Hub library and verifies them again.
 
-    Not a sibling of ``LocalInferenceUnavailable``, which the same check raises
-    when it could not reach the hub: that one is an absence of evidence and
-    changes nothing, while this is evidence.
+    Not a sibling of ``WeightsUnverifiable``, which is an absence of evidence and
+    changes nothing; this is evidence. The message names the files.
+    """
 
-    The message names the files, because a count tells somebody looking at a
-    disk nothing about which disk.
+
+class WeightsIncomplete(VisionSetError):
+    """A cached snapshot is missing files the revision names, and nothing present is damaged.
+
+    An integrity verdict distinct from ``WeightsDamaged`` because the remedy is
+    lighter: a plain ``download_weights`` fetches what is absent, and no repair is
+    needed. The connection is stood down; nothing is removed. Also the refusal of a
+    set-up that cannot reach the hub over a snapshot the shared cache holds only
+    part of, or none of; that leaves the connection as it was.
+    """
+
+
+class WeightsUnverifiable(VisionSetError):
+    """There is no evidence to check a cached snapshot against.
+
+    No usable digest record was kept at download, and the hub's listing could not be
+    read or did not digest every file. Not a verdict about the files: nothing is
+    changed and nothing is removed. The remedy is to check again where the hub can be
+    reached, or to download the weights again so their digests are recorded. Also the
+    refusal of a set-up that cannot reach the hub over cached files nothing on this
+    machine lists, so their completeness cannot be shown.
     """
 
 

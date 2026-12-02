@@ -166,6 +166,7 @@ from visionset.kernel.domain import (
     VertexVisibility,
     VideoProvenance,
     WeightDownload,
+    WeightsCache,
     WorkspaceSettings,
     WorkspaceVerification,
     asset_actions,
@@ -1725,10 +1726,23 @@ def integrity_check(value: IntegrityCheck) -> shapes.IntegrityCheck:
     }
 
 
+def weights_cache(value: WeightsCache) -> shapes.WeightsCache:
+    """What the shared Hugging Face cache holds of one pinned snapshot, read offline."""
+    return {
+        "status": value.status.value,
+        "files_expected": value.files_expected,
+        "files_missing": value.files_missing,
+        "files_damaged": value.files_damaged,
+        "bytes_cached": value.bytes_cached,
+        "bytes_total": value.bytes_total,
+    }
+
+
 def connection(
     value: InferenceConnection,
     download: WeightDownload | None = None,
     check: IntegrityCheck | None = None,
+    cache: WeightsCache | None = None,
 ) -> shapes.Connection:
     """One configured place a model can be asked to predict.
 
@@ -1769,6 +1783,9 @@ def connection(
         "produces": sorted(shape.value for shape in produces_of(value.model_family)),
         "download": None if download is None else weight_download(download),
         "integrity_check": None if check is None else integrity_check(check),
+        # Read from the shared cache by the caller, like the two runs: null where
+        # it did not look, which is also what an ``http`` connection publishes.
+        "weights_cache": None if cache is None else weights_cache(cache),
         "created_at": _moment(value.created_at),
         "updated_at": _moment(value.updated_at),
     }
@@ -1786,6 +1803,8 @@ def download_size(value: DownloadSize) -> shapes.DownloadSize:
         "model_revision": value.model_revision,
         "total_bytes": value.total_bytes,
         "file_count": value.file_count,
+        "cached_bytes": value.cached_bytes,
+        "needed_bytes": value.needed_bytes,
     }
 
 

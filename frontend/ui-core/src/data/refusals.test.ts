@@ -152,3 +152,15 @@ describe("describeTargetDrops — assets left out whole", () => {
     expect(describeTargetDrops(tags, [])).toBe("Image folders accepts tags only.");
   });
 });
+
+describe("refusalProse — the shared weights cache", () => {
+  it.each([
+    ["WEIGHTS_DAMAGED", /Repair re-fetches exactly those files/],
+    ["WEIGHTS_INCOMPLETE", /Set it up again/],
+    ["WEIGHTS_UNVERIFIABLE", /Nothing was changed/],
+  ])("words %s with the on-screen remedy rather than the CLI's", (code, expected) => {
+    const prose = refusalProse(new ApiError({ code, message: "run its download_weights action" }));
+    expect(prose).toMatch(expected);
+    expect(prose).not.toMatch(/download_weights/);
+  });
+});

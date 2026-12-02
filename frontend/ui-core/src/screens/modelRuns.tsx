@@ -12,6 +12,7 @@ import type { JSX } from "react";
 import { Badge } from "@robomous/ui-core";
 import {
   isLive,
+  isUsable,
   useCheckIntegrity,
   useDownloadWeights,
   type Connection,
@@ -20,7 +21,7 @@ import {
 } from "../data/inferenceQueries";
 import { jobFailureProse, refusalProse } from "../data/refusals";
 import { ProgressBar } from "../patterns/ProgressBar";
-import { STATE_LABELS, bytes } from "./modelCopy";
+import { STALE_LABEL, STATE_LABELS, bytes } from "./modelCopy";
 
 /**
  * Semantic token **and** text, never colour alone: the word is what a screen
@@ -28,6 +29,13 @@ import { STATE_LABELS, bytes } from "./modelCopy";
  * apart reads.
  */
 export function StateBadge({ connection }: { readonly connection: Connection }): JSX.Element {
+  // Set up once, but its weights are no longer usable from the shared cache.
+  if (connection.setup_state === "ready" && !isUsable(connection))
+    return (
+      <Badge variant="warning" data-testid="connection-status" data-state="stale">
+        {STALE_LABEL}
+      </Badge>
+    );
   return (
     <Badge variant={connection.setup_state === "ready" ? "success" : "warning"} data-testid="connection-status" data-state={connection.setup_state}>
       {STATE_LABELS[connection.setup_state]}
@@ -54,6 +62,8 @@ export function StateBadge({ connection }: { readonly connection: Connection }):
  */
 export function useDownloadRun(connection: Connection): {
   readonly start: () => void;
+  /** The explicit repair: re-fetch exactly the files an integrity check found damaged. */
+  readonly repair: () => void;
   readonly running: boolean;
   readonly live: WeightDownload | null;
   readonly failure: string | null;
@@ -63,6 +73,7 @@ export function useDownloadRun(connection: Connection): {
   const live = isLive(download);
   return {
     start: () => mutation.mutate(connection.id),
+    repair: () => mutation.mutate({ connectionId: connection.id, repair: true }),
     // `isPending` covers the gap between the click and the re-read that brings
     // the queued job back, which is the one moment the wire has not caught up.
     running: mutation.isPending || live,
@@ -168,6 +179,14 @@ export function RunProgress({
   );
 }
 
+function downloadSentence({ state, bytes_done: done, bytes_total: total }: WeightDownload, percent: number | null): string {
+  if (state === "queued") return "Queued for a worker";
+  if (total === null) return `${bytes(done)} so far · size unknown`;
+  if (total === 0) return "Already in the shared cache · nothing to transfer";
+  if (done >= total) return "Checking what arrived…";
+  return `${bytes(done)} of ${bytes(total)} · ${percent}%`;
+}
+
 /**
  * What a transfer is doing, in bytes.
  *
@@ -188,9 +207,8 @@ export function DownloadProgress({ download, ready }: { readonly download: Weigh
   // read", which is a sentence about a failure in front of a total that was read
   // and is zero. A bar still needs a positive total to divide by, hence the
   // second name rather than one loosened test.
-  const known = total !== null;
-  const measurable = known && total > 0;
-  const settling = known && done >= total;
+  const measurable = total !== null && total > 0;
+  const settling = measurable && done >= total;
   const percent =
     measurable && state !== "queued" ? Math.min(100, Math.round((done / total) * 100)) : null;
   return (
@@ -203,13 +221,7 @@ export function DownloadProgress({ download, ready }: { readonly download: Weigh
       phase={settling ? "settling" : state}
       percent={percent}
     >
-      {state === "queued"
-        ? "Queued for a worker"
-        : settling
-          ? "Checking what arrived…"
-          : measurable
-            ? `${bytes(done)} of ${bytes(total)} · ${percent}%`
-            : `${bytes(done)} so far · size unknown`}
+      {downloadSentence(download, percent)}
     </RunProgress>
   );
 }

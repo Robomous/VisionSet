@@ -1,4 +1,4 @@
-# usage: from visionset.inference import check_integrity
+# usage: from visionset.inference import check_integrity, repair_snapshot
 """Re-reading a cached snapshot to find out whether it is still what arrived.
 
 **The gap this closes.** ``download_weights`` at ``ready`` establishes that a
@@ -29,47 +29,34 @@ storage keeps**, and that differs by how the file is stored:
   bytes alone, and nothing on disk equals it.
 
 Hashing a config with plain SHA-256 and comparing it against a git OID would
-therefore fail on a perfectly intact file, every time, for as long as the check
-existed — a check that cries damage over healthy weights is worse than no check,
-because the remedy it names deletes them. :func:`published_digests` reads which
-kind the hub gave for each file and :func:`digest_of` computes that kind; the
-selection is per file and never per repository, because the two kinds appear
-side by side inside one revision.
+therefore fail on a perfectly intact file, every time. :func:`published_digests`
+reads which kind the hub gave for each file and :func:`digest_of` computes that
+kind; the selection is per file and never per repository, because the two kinds
+appear side by side inside one revision. A file the hub gives neither for is
+**refused**, not passed.
 
-Verified against the locked ``huggingface_hub`` (1.26.0) and against the hub
-itself: every file of a real revision carries one of the two, so nothing is
-skipped. A file the hub gives neither for is **refused**, not passed —
-:func:`published_digests` raises rather than quietly checking nine files out of
-ten and reporting success.
+## A check is read-only over the shared cache
 
-## Purge before the state write, and only that order works
+The cache belongs to the runtime user and is shared with every workspace and with
+other applications, so a check never deletes, moves or rewrites anything in it.
+Its verdict is one of three, and each is distinct:
 
-A cache hit is returned unread. So a connection sent back to ``not_set_up`` with
-the damaged bytes still on disk would be "repaired" by the download action
-handing back the very same file, and arrive at ``ready`` carrying the damage —
-the remedy would launder the fault. Purging first is what makes
-``download_weights`` a genuine remedy: the blob is gone, so the next download is
-a real transfer.
+- **intact** — every file matched. A standing damage verdict is cleared.
+- **damaged** — at least one present file did not match. The files are recorded in
+  VisionSet's metadata beside the cache (``snapshot_guard``), any loaded copy is
+  dropped, and the connection is stood down. The remedy is ``download_weights``
+  with ``repair``: :func:`repair_snapshot` re-fetches exactly those files through
+  ``huggingface_hub`` and verifies them again.
+- **incomplete** — files are missing and nothing present is damaged. The connection
+  is stood down and a plain download fetches what is absent.
 
-**The two writes cannot be made atomic, and the ordering picks which way the
-crash window falls.** One is a filesystem unlink and the other is a SQLite
-commit; nothing brackets them. What matters is which side is safe to fail on:
+**Why the damage verdict has to be recorded.** A cache hit is returned unread, so a
+plain download over damaged bytes would hand them straight back and call the
+connection ready. The record is what that download consults; with it standing, the
+download re-reads the recorded files and refuses unless they now match.
 
-- Purge, then write — a crash between them leaves ``ready`` with a **missing**
-  file. That is an incomplete snapshot, which is exactly the condition
-  ``download_weights`` already exists to repair, and the next run of either
-  action fixes it for real.
-- Write, then purge — a crash between them leaves ``not_set_up`` with the
-  **corrupt** file still cached, and the download somebody then runs restores it
-  to ``ready``. Silent, and unrecoverable by any control this product offers.
-
-The first is the one this module does. Never-half-ready is untouched either way:
-``setup_state`` has two values, this writes one of them, and there is no moment
-at which a reader finds a third.
-
-**A crash before the verdict changes nothing at all.** Every read above happens
-before the first unlink, so a run that dies while hashing leaves the connection
-``ready`` and the cache exactly as it found it.
+**The record comes before the state write**, and that is the order that fails safe:
+a crash between them leaves a ``ready`` row over a snapshot every load refuses.
 
 ## Where the expected digests come from
 
@@ -79,21 +66,18 @@ A snapshot with no usable record falls back to the hub's live listing.
 
 ## What is not a verdict
 
-On the fallback, a metadata fetch needs the network, and a network that is not there is not
-evidence about the files. So a failed lookup raises before anything is read, and
-raises the same way a missing extra does: no purge, no state change, and a
-sentence naming what happened and what to do. Answering "damaged" because a
-laptop was on a train would destroy a healthy cache; answering "intact" would be
-a guarantee made out of nothing.
+Without a record, a check needs the hub, and a hub that cannot be reached is not
+evidence about the files. That raises ``WeightsUnverifiable`` before anything is
+read: no record, no state change, and a sentence naming what happened.
 """
 
 from __future__ import annotations
 
 import hashlib
 import logging
-import os
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from dataclasses import dataclass
+from enum import StrEnum
 from pathlib import Path
 from typing import Any, Final
 from uuid import UUID
@@ -106,9 +90,21 @@ from visionset.inference.digests import (
     record_path,
     recorded_digests,
 )
-from visionset.inference.weights import cache_root
+from visionset.inference.hub_cache import digest_records_dir, hub_cache_dir
+from visionset.inference.providers import resident
+from visionset.inference.snapshot_guard import (
+    clear_damage,
+    record_damage,
+    recorded_damage,
+    snapshot_lock,
+)
 from visionset.kernel.domain import InferenceConnection
-from visionset.kernel.errors import LocalInferenceUnavailable, WeightsDamaged
+from visionset.kernel.errors import (
+    LocalInferenceUnavailable,
+    WeightsDamaged,
+    WeightsIncomplete,
+    WeightsUnverifiable,
+)
 from visionset.kernel.services import InferenceConnectionService, WorkspaceService
 
 _logger: Final = logging.getLogger(__name__)
@@ -122,14 +118,41 @@ function of the model rather than of the disk.
 """
 
 
+class IntegrityOutcome(StrEnum):
+    """What one pass over a snapshot found."""
+
+    INTACT = "intact"
+    DAMAGED = "damaged"
+    INCOMPLETE = "incomplete"
+
+
+@dataclass(frozen=True, slots=True)
+class Verification:
+    """A read-only pass over one snapshot: what was read, and what did not match."""
+
+    commit: str
+    files_checked: int
+    bytes_read: int
+    damaged: tuple[PublishedDigest, ...]
+    """Present files whose digest differs, or that would not read."""
+    missing: tuple[PublishedDigest, ...]
+    """Files the revision names that the cache does not hold."""
+
+    @property
+    def outcome(self) -> IntegrityOutcome:
+        if self.damaged:
+            return IntegrityOutcome.DAMAGED
+        if self.missing:
+            return IntegrityOutcome.INCOMPLETE
+        return IntegrityOutcome.INTACT
+
+
 @dataclass(frozen=True, slots=True)
 class IntegrityReport:
-    """What one pass over a snapshot read, and what it found.
+    """What a check or a repair read, for a snapshot that ended intact.
 
-    Returned only when the snapshot is **intact**: a pass that found damage
-    raises :class:`~visionset.kernel.errors.WeightsDamaged` after purging, so
-    there is no report a caller could mistake for a clean bill of health while
-    it carries a list of broken files.
+    A pass that found damage raises instead, so there is no report a caller could
+    mistake for a clean bill of health while it carries a list of broken files.
     """
 
     files_checked: int
@@ -138,16 +161,11 @@ class IntegrityReport:
     bytes_read: int
     """How many bytes that came to — the honest measure of what this cost."""
 
-    def counts(self) -> dict[str, int]:
-        """The report as the two surfaces publish it, spelled once.
+    files_repaired: int = 0
+    """How many files a repair re-fetched. Always 0 for a check."""
 
-        Not a ``visionset.wire`` projection, because that module pairs with a
-        server model and no route publishes this shape: the route publishes a
-        *job*, and this is what a finished one carries in its result. So the
-        agreement worth holding is between the job's result and the command's
-        ``--json``, and the way to hold it is for both to call this rather than
-        each writing the keys out.
-        """
+    def counts(self) -> dict[str, int]:
+        """The report as the job result and the command's ``--json`` publish it."""
         return {"files_checked": self.files_checked, "bytes_read": self.bytes_read}
 
 
@@ -158,104 +176,208 @@ def check_integrity(
     on_progress: Callable[[str], None] | None = None,
     on_file: Callable[[int, int], None] | None = None,
 ) -> IntegrityReport:
-    """Re-read this connection's snapshot; purge and stand it down if damaged.
+    """Re-read this connection's snapshot, and stand it down if it is not intact.
 
-    The whole operation in the order that makes the failure safe, and the one
-    body every surface shares — ``fetch_weights``' rule, one action over: the
-    background job runs it, the CLI runs it inline, and the browser reaches it
-    through the job. Two implementations of "what checking means" is how a
-    terminal and an API come to disagree about whether a model is usable.
-
-    ``on_progress`` reports phases and ``on_file`` reports counts, and the split
-    is because this job has both to give where the download has only the first.
-    A download's bytes belong to a library that owns the transfer; a check owns
-    its own loop and knows exactly how many files it has left, so inventing a
-    number is not necessary here and reporting one is not dishonest.
+    The one body every surface shares: the background job runs it, the CLI and
+    the MCP tool run it inline. It removes nothing from the shared cache; see the
+    module docstring for the three verdicts.
 
     Raises:
         InferenceConnectionNotFound: no such connection in this workspace.
         InferenceConnectionNotCheckable: it has no weights of its own, or they
             are not here yet.
-        LocalInferenceUnavailable: the optional runtime is not installed, or
-            there is no local record and the hub's metadata could not be read —
-            neither of which is evidence about the files, so neither purges or
-            changes any state.
-        WeightsDamaged: at least one file did not match. The connection is
-            ``not_set_up`` and the offending blobs are gone by the time this is
-            raised; the message names the files.
+        LocalInferenceUnavailable: the optional runtime is not installed.
+        WeightsUnverifiable: no usable record and the hub's digests could not be
+            read. Nothing changed.
+        WeightsDamaged: a present file did not match. The verdict is recorded and
+            the connection is ``not_set_up``; nothing was removed.
+        WeightsIncomplete: files are missing and none present is damaged. The
+            connection is ``not_set_up``.
     """
     connections = InferenceConnectionService(workspace)
     connection = connections.require_checkable(connection_id)
     say = on_progress or (lambda _: None)
-    cache = cache_root(workspace.root)
+    model_id, revision = connection.model_id, connection.model_revision
 
-    record = recorded_digests(cache, connection.model_id, connection.model_revision)
+    with snapshot_lock(model_id, revision, on_wait=say):
+        found = verify_snapshot(model_id, revision, on_progress=say, on_file=on_file)
+        if found.outcome is IntegrityOutcome.INTACT:
+            say("every file matched its published digest")
+            if clear_damage(model_id, revision) is not None:
+                resident().evict(model_id, revision)
+            return IntegrityReport(files_checked=found.files_checked, bytes_read=found.bytes_read)
+        if found.damaged:
+            record_damage(model_id, revision, found.damaged)
+
+    resident().evict(model_id, revision)
+    connections.record_weights_missing(connection.id)
+    if found.damaged:
+        raise WeightsDamaged(_why_damaged(connection, found))
+    raise WeightsIncomplete(_why_incomplete(connection, found))
+
+
+def verify_snapshot(
+    model_id: str,
+    revision: str,
+    *,
+    on_progress: Callable[[str], None] | None = None,
+    on_file: Callable[[int, int], None] | None = None,
+) -> Verification:
+    """Read every file of that snapshot against its published digest. Change nothing.
+
+    The caller holds the snapshot lock.
+
+    Raises:
+        LocalInferenceUnavailable: the optional runtime is not installed.
+        WeightsUnverifiable: no usable record and the hub's digests could not be read.
+    """
+    say = on_progress or (lambda _: None)
+    records = digest_records_dir()
+    record = recorded_digests(records, model_id, revision)
     published: tuple[PublishedDigest, ...]
     if record is not None:
         say("reading the digests recorded when the weights were downloaded")
         published, commit = record.files, record.commit
     else:
-        stored = record_path(cache, connection.model_id, connection.model_revision)
+        stored = record_path(records, model_id, revision)
         why = (
             "the recorded digests could not be used"
             if stored is not None and stored.exists()
-            else f"no digests were recorded for {connection.model_id} at download"
+            else f"no digests were recorded for {model_id} at download"
         )
         say(f"{why}; reading what the hub publishes")
-        published = published_digests(connection.model_id, connection.model_revision)
-        commit = resolved_commit(connection.model_id, connection.model_revision)
+        info = _repository(model_id, revision)
+        published = _listed(info, model_id, revision)
+        commit = getattr(info, "sha", None) or revision
 
     say(f"re-reading {len(published)} files")
-    damaged: list[tuple[str, Path | None]] = []
+    return read_files(model_id, commit, published, on_file=on_file)
+
+
+def read_files(
+    model_id: str,
+    commit: str,
+    expected: tuple[PublishedDigest, ...],
+    *,
+    on_file: Callable[[int, int], None] | None = None,
+) -> Verification:
+    """Hash exactly those files of that commit's snapshot against those digests."""
+    damaged: list[PublishedDigest] = []
+    missing: list[PublishedDigest] = []
     bytes_read = 0
-    for done, expected in enumerate(published, start=1):
-        found = cached_file(connection, expected.path, commit=commit, into=cache)
+    for done, one in enumerate(expected, start=1):
+        found = cached_file(model_id, one.path, commit=commit)
         if found is None:
-            # A file the revision names and the disk does not hold. Damage
-            # rather than a separate outcome: the snapshot cannot load either
-            # way, and the remedy is the same download.
-            damaged.append((expected.path, None))
+            missing.append(one)
         else:
             try:
-                actual, read = digest_of(found, expected.digest)
+                actual, read = digest_of(found, one.digest)
             except OSError as exc:
-                # A file that will not read *is* the failure this looks for —
-                # the classic shape of a dying disk — so it is damage and not an
-                # error escaping the check. Losing the reason would make the
-                # verdict unexplainable, so it is logged where it happened.
+                # A file that will not read is the failure this looks for — the
+                # classic shape of a dying disk — so it is damage, not an error.
                 _logger.warning("could not read %s: %s", found, exc)
-                damaged.append((expected.path, found))
+                damaged.append(one)
             else:
                 bytes_read += read
-                if actual != expected.value:
-                    damaged.append((expected.path, found))
+                if actual != one.value:
+                    damaged.append(one)
         if on_file is not None:
-            on_file(done, len(published))
+            on_file(done, len(expected))
+    return Verification(
+        commit=commit,
+        files_checked=len(expected),
+        bytes_read=bytes_read,
+        damaged=tuple(damaged),
+        missing=tuple(missing),
+    )
 
-    if not damaged:
-        say("every file matched its published digest")
-        return IntegrityReport(files_checked=len(published), bytes_read=bytes_read)
 
-    # Purge first, then stand the connection down. The module docstring is why
-    # this order is the only one available: a cache hit is returned unread, so
-    # the remedy would otherwise re-serve the damage.
-    say(f"purging {len(damaged)} damaged files")
-    purge(path for _, path in damaged if path is not None)
-    connections.record_weights_missing(connection.id)
-    raise WeightsDamaged(_why_damaged(connection, [name for name, _ in damaged]))
+def repair_snapshot(
+    connection: InferenceConnection,
+    *,
+    on_progress: Callable[[str], None] | None = None,
+    on_file: Callable[[int, int], None] | None = None,
+) -> IntegrityReport:
+    """Verify this connection's snapshot and re-fetch exactly the files that fail.
+
+    The explicit, consented repair behind ``download_weights`` with ``repair``. The
+    re-fetch goes through ``huggingface_hub.hf_hub_download(force_download=True)``
+    for each damaged or missing file of this repository at this commit and nothing
+    else: the library downloads to a temporary file under its own lock and moves it
+    over the blob, so no blob is deleted by hand and no other repository, revision
+    or valid file is touched. The re-fetched files are read again before the damage
+    verdict is cleared.
+
+    The caller holds the snapshot lock. Reaches the network for each re-fetch and,
+    without a digest record, for the hub's listing.
+
+    Raises:
+        LocalInferenceUnavailable: the runtime is absent, or a re-fetch failed.
+        WeightsUnverifiable: there is no evidence to verify against.
+        WeightsDamaged: a re-fetched file still does not match. The verdict is
+            recorded.
+    """
+    say = on_progress or (lambda _: None)
+    model_id, revision = connection.model_id, connection.model_revision
+    found = verify_snapshot(model_id, revision, on_progress=say, on_file=on_file)
+    broken = found.damaged + found.missing
+    if not broken:
+        say("every file matched its published digest; nothing to repair")
+        if clear_damage(model_id, revision) is not None:
+            resident().evict(model_id, revision)
+        return IntegrityReport(files_checked=found.files_checked, bytes_read=found.bytes_read)
+
+    say(f"re-fetching {len(broken)} files that did not match")
+    hub = imported("huggingface_hub")
+    for one in broken:
+        _refetch(hub, model_id, one.path, commit=found.commit)
+    say(f"re-reading the {len(broken)} re-fetched files")
+    again = read_files(model_id, found.commit, broken)
+    resident().evict(model_id, revision)
+    still = again.damaged + again.missing
+    if still:
+        record_damage(model_id, revision, still)
+        raise WeightsDamaged(
+            f"{len(still)} files of {model_id} at {revision} still do not match what the hub "
+            f"published after they were fetched again ({_named(still)}). The verdict stands "
+            "and the weights will not load; check the disk and the network, then repair again"
+        )
+    clear_damage(model_id, revision, always=True)
+    say("every re-fetched file matched its published digest")
+    return IntegrityReport(
+        files_checked=found.files_checked,
+        bytes_read=found.bytes_read + again.bytes_read,
+        files_repaired=len(broken),
+    )
+
+
+def recheck_standing_damage(model_id: str, revision: str) -> tuple[PublishedDigest, ...]:
+    """Re-read the files a standing damage verdict names. Say which still fail.
+
+    What a plain download asks after the library hands back a cache hit: those
+    files are read again against the digests the verdict recorded, and the verdict
+    is cleared only when every one now matches — repaired by another process or
+    another application. The caller holds the snapshot lock.
+    """
+    standing = recorded_damage(model_id, revision)
+    if not standing:
+        return ()
+    commit = _commit_for(model_id, revision)
+    again = read_files(model_id, commit, standing)
+    still = again.damaged + again.missing
+    if still:
+        return still
+    clear_damage(model_id, revision)
+    resident().evict(model_id, revision)
+    return ()
 
 
 def resolved_commit(model_id: str, model_revision: str) -> str:
     """The commit that revision points at, which is how the cache is addressed.
 
-    A connection is required to carry a real revision, so this is nearly always
-    the value it already holds — but the cache is keyed by commit and never by
-    the name somebody typed, so resolving is what lets a check work for a pin
-    that happens to be spelled as a tag.
-
     Raises:
-        LocalInferenceUnavailable: the runtime is absent or the hub could not be
-            read.
+        LocalInferenceUnavailable: the runtime is absent.
+        WeightsUnverifiable: the hub could not be read.
     """
     return _repository(model_id, model_revision).sha or model_revision
 
@@ -264,30 +386,23 @@ def published_digests(model_id: str, model_revision: str) -> tuple[PublishedDige
     """What the hub says every file of that revision should hash to.
 
     Every file, and **a file it will not digest is refused rather than
-    skipped**. ``measure`` takes the same line about sizes and for a sharper
-    reason here: silently passing over a file would report "intact" about a
-    snapshot nobody checked, which is a guarantee made out of a gap.
+    skipped**: silently passing over a file would report "intact" about a
+    snapshot nobody checked.
 
     Raises:
-        LocalInferenceUnavailable: the runtime is absent, the revision could not
-            be read, or the listing did not digest every file.
+        LocalInferenceUnavailable: the runtime is absent.
+        WeightsUnverifiable: the revision could not be read, or the listing did
+            not digest every file.
     """
-    return listed_digests(_repository(model_id, model_revision), model_id, model_revision)
+    return _listed(_repository(model_id, model_revision), model_id, model_revision)
 
 
 def digest_of(path: Path, digest: Digest) -> tuple[str, int]:
     """That file's digest of that kind, and how many bytes it took to read it.
 
     Streamed in :data:`READ_CHUNK` pieces, so the cost is the disk's and not the
-    machine's memory. The byte count comes back because it is the only honest
-    measure of what a check cost, and because computing it a second way — from
-    the listing's sizes — would report what the hub *said* rather than what this
-    read.
-
-    The git-object-id case hashes a header first: ``b"blob <len>\\0"``, where the
-    length is the file's size in bytes. That is what makes the value comparable
-    to ``blob_id``, and doing it any other way produces a digest that will never
-    match an intact file.
+    machine's memory. The git-object-id case hashes ``b"blob <len>\\0"`` first,
+    which is what makes the value comparable to ``blob_id``.
     """
     size = path.stat().st_size
     running = hashlib.sha256() if digest is Digest.SHA256 else hashlib.sha1()
@@ -301,105 +416,98 @@ def digest_of(path: Path, digest: Digest) -> tuple[str, int]:
     return running.hexdigest(), read
 
 
-def cached_file(
-    connection: InferenceConnection, filename: str, *, commit: str, into: Path
-) -> Path | None:
+def cached_file(model_id: str, filename: str, *, commit: str) -> Path | None:
     """Where that file of the pinned snapshot is on disk, or ``None`` if it is not.
 
     Asked of ``huggingface_hub`` rather than by assembling the path here: the
-    cache layout is that library's, and a hand-built path is a mirror that goes
-    wrong on the release that reorganises it.
-
-    ``None`` is a real answer and the caller treats it as damage. A file the
-    revision names and the disk does not have is a snapshot that cannot load,
-    whatever the row says — and the remedy is the same download either way.
+    cache layout is that library's.
     """
     hub = imported("huggingface_hub")
     found = hub.try_to_load_from_cache(
-        repo_id=connection.model_id,
+        repo_id=model_id,
         filename=filename,
-        cache_dir=str(into),
+        cache_dir=str(hub_cache_dir()),
         revision=commit,
     )
-    # The library answers with a sentinel object for "known to be absent" and
-    # ``None`` for "never looked for"; neither is a path, and both mean the same
-    # thing here.
+    # A sentinel object means "known to be absent" and ``None`` "never looked
+    # for"; neither is a path.
     return Path(found) if isinstance(found, str) else None
 
 
-def purge(paths: Iterable[Path]) -> tuple[Path, ...]:
-    """Remove those cached files and the blobs behind them. Say what went.
+def _commit_for(model_id: str, revision: str) -> str:
+    record = recorded_digests(digest_records_dir(), model_id, revision)
+    return record.commit if record is not None else revision
 
-    **Both halves, or the purge does not purge.** A snapshot entry is a symlink
-    into a content-addressed ``blobs/`` directory, so deleting the link alone
-    leaves the damaged bytes exactly where a re-download would find them — and
-    the whole point of purging is that the next download is a real transfer.
 
-    Idempotent, and it has to be: a re-queued orphan arrives at a cache a
-    previous attempt already emptied, and a purge that raised on an absent file
-    would turn a completed remedy into a failing job.
+def _refetch(hub: Any, model_id: str, filename: str, *, commit: str) -> None:
+    try:
+        hub.hf_hub_download(
+            repo_id=model_id,
+            filename=filename,
+            revision=commit,
+            cache_dir=str(hub_cache_dir()),
+            force_download=True,
+        )
+    except Exception as exc:  # noqa: BLE001 — the library spells each failure in its own class
+        raise LocalInferenceUnavailable(
+            f"could not re-fetch {filename} of {model_id} at {commit}: {exc}. The damage "
+            "verdict stands and the weights will not load until a repair succeeds"
+        ) from exc
 
-    Tolerant of a cache that holds real files rather than symlinks. The library
-    falls back to copying where a filesystem has no symlinks, and there the
-    entry *is* the blob — so resolving and unlinking the same path twice is the
-    ordinary case rather than an error.
-    """
-    gone: list[Path] = []
-    for path in paths:
-        blob = Path(os.path.realpath(path))
-        for target in (path, blob):
-            try:
-                target.unlink()
-            except FileNotFoundError:
-                continue
-            gone.append(target)
-    _logger.info("purged %d cached files", len(gone))
-    return tuple(gone)
+
+def _listed(info: Any, model_id: str, revision: str) -> tuple[PublishedDigest, ...]:
+    try:
+        return listed_digests(info, model_id, revision)
+    except LocalInferenceUnavailable as exc:
+        raise WeightsUnverifiable(f"{exc}. Nothing was changed and nothing was removed") from exc
 
 
 def _repository(model_id: str, model_revision: str) -> Any:
     """The hub's record of that revision, with per-file metadata attached.
 
-    ``Any`` because the shape belongs to an optional dependency imported inside
-    the function: there is no type here to name without making the extra a
-    condition of type-checking the product. Every attribute read off it is read
-    through ``getattr`` with a default, one call site over, for the same reason.
-
-    One network call, and the only one this module makes. Its failure is
-    deliberately **not** a verdict: see the module docstring.
+    One network call, and its failure is deliberately **not** a verdict: see the
+    module docstring.
 
     Raises:
-        LocalInferenceUnavailable: the runtime is absent, or the hub could not
-            be read.
+        LocalInferenceUnavailable: the runtime is absent.
+        WeightsUnverifiable: the hub could not be read.
     """
     hub = imported("huggingface_hub")
     _logger.debug("reading the digests of %s at %s", model_id, model_revision)
     try:
         return hub.model_info(model_id, revision=model_revision, files_metadata=True)
     except Exception as exc:  # noqa: BLE001 — ``download``'s reason, one call over
-        raise LocalInferenceUnavailable(
-            f"could not read what the hub publishes for {model_id} at {model_revision}: "
-            f"{exc}. Nothing was changed and nothing was removed — a check needs the "
-            "published digests to compare against, so this is not an answer about the "
-            "files on this machine"
+        raise WeightsUnverifiable(
+            f"could not read what the hub publishes for {model_id} at {model_revision}, and "
+            f"no digests were recorded when the weights were downloaded: {exc}. Nothing was "
+            "changed and nothing was removed — this is not an answer about the files on this "
+            "machine. Check again where the hub can be reached"
         ) from exc
 
 
-def _why_damaged(connection: InferenceConnection, files: list[str]) -> str:
-    """The failure, in a sentence that names the files and the remedy.
+def _named(files: tuple[PublishedDigest, ...]) -> str:
+    """Names rather than a count, capped because a failing disk can damage every file."""
+    names = sorted(one.path for one in files)
+    shown = ", ".join(names[:3])
+    return shown if len(names) <= 3 else f"{shown}, and {len(names) - 3} more"
 
-    Names them rather than counting them, up to a point: "3 files are damaged"
-    tells somebody looking at a disk nothing about which disk, while a filename
-    is something they can go and look at. The list is capped because a snapshot
-    on a failing disk can have every file in it wrong, and a job error is read
-    in a table cell.
-    """
-    shown = ", ".join(sorted(files)[:3])
-    rest = "" if len(files) <= 3 else f", and {len(files) - 3} more"
+
+def _why_damaged(connection: InferenceConnection, found: Verification) -> str:
+    files = found.damaged + found.missing
     plural = "file does" if len(files) == 1 else "files do"
     return (
         f"{len(files)} {plural} not match what the hub published for "
-        f"{connection.model_id} at {connection.model_revision} ({shown}{rest}). "
-        f"The damaged copies have been removed and {connection.name!r} is back to "
-        "not set up; download the weights again to fetch clean ones"
+        f"{connection.model_id} at {connection.model_revision} ({_named(files)}). "
+        f"Nothing was removed from the shared cache; {connection.name!r} is back to not set "
+        "up. Run its download_weights action with repair to re-fetch exactly those files"
+    )
+
+
+def _why_incomplete(connection: InferenceConnection, found: Verification) -> str:
+    plural = "file is" if len(found.missing) == 1 else "files are"
+    return (
+        f"{len(found.missing)} {plural} missing from the cached snapshot of "
+        f"{connection.model_id} at {connection.model_revision} ({_named(found.missing)}); "
+        f"nothing present is damaged. {connection.name!r} is back to not set up; run its "
+        "download_weights action to fetch what is missing"
     )

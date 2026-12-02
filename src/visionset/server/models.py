@@ -227,6 +227,8 @@ from visionset.kernel.domain import (
     VideoMetadata,
     VideoProvenance,
     WeightDownload,
+    WeightsAvailability,
+    WeightsCache,
     WorkspaceSettings,
     WorkspaceSummary,
     WorkspaceTotals,
@@ -4618,13 +4620,13 @@ class WeightDownloadOut(BaseModel):
 
     job_id: UUID
     state: BackgroundJobState
-    #: Bytes that have arrived. Monotonic, and never above `bytes_total`.
+    #: Bytes this run has transferred. Monotonic, and never above `bytes_total`.
     bytes_done: int
-    #: Every byte the revision comes to, or `null` where the size could not be
-    #: read. Null is a real answer and not a failure: the size is read from the
-    #: publishing hub's file listing, which can fail while the transfer itself
-    #: runs perfectly — so it means *render this bar as indeterminate*, never
-    #: *something is wrong*.
+    #: The bytes this run has to transfer, `0` on a cache hit, or `null` where
+    #: the size could not be read. Null is a real answer and not a failure: the
+    #: size is read from the publishing hub's file listing, which can fail while
+    #: the transfer itself runs perfectly — so it means *render this bar as
+    #: indeterminate*, never *something is wrong*.
     bytes_total: int | None
     #: Why it failed, in the handler's own sentence. `null` unless `state` is
     #: `failed`.
@@ -4663,7 +4665,7 @@ class IntegrityCheckOut(BaseModel):
     what it actually counts. Neither borrows the other's name.
 
     **The verdict is not here.** A pass leaves `setup_state` at `ready`; a failure
-    has already purged the damaged files and stood the connection down by the time
+    has already recorded its verdict and stood the connection down by the time
     `state` says `failed`. So what a reader acts on is the connection's own state
     and the actions it now declares, and what this adds is the sentence saying
     why.
@@ -4678,8 +4680,8 @@ class IntegrityCheckOut(BaseModel):
     #: the moment between the job being claimed and the first digest arriving.
     files_total: int | None
     #: Why it failed, in the handler's own sentence. `null` unless `state` is
-    #: `failed`. A check that could not reach the hub fails here and changes
-    #: nothing: no verdict, no purge, no state change.
+    #: `failed`. A check never removes anything from the shared cache; one with no
+    #: digests to compare against fails here and changes nothing at all.
     error: str | None
     #: The stable code of `error`, or `null` where the failure was not a
     #: declared error. Branch on this, never on the sentence.
@@ -4694,6 +4696,28 @@ class IntegrityCheckOut(BaseModel):
             files_total=check.files_total,
             error=check.error,
             error_code=check.error_code,
+        )
+
+
+class WeightsCacheOut(BaseModel):
+    """What the shared Hugging Face cache holds of one pinned snapshot, read offline."""
+
+    status: WeightsAvailability
+    files_expected: int | None
+    files_missing: int
+    files_damaged: int
+    bytes_cached: int
+    bytes_total: int | None
+
+    @classmethod
+    def of(cls, cache: WeightsCache) -> Self:
+        return cls(
+            status=cache.status,
+            files_expected=cache.files_expected,
+            files_missing=cache.files_missing,
+            files_damaged=cache.files_damaged,
+            bytes_cached=cache.bytes_cached,
+            bytes_total=cache.bytes_total,
         )
 
 
@@ -4786,6 +4810,9 @@ class ConnectionOut(BaseModel):
     #: a run outlives the request that started it, so a client that remembered a
     #: job id would lose it to the first navigation.
     integrity_check: IntegrityCheckOut | None
+    #: Whether the weights are usable from the shared cache now; a `ready` row
+    #: that is not `available` is set up again. Null where nobody here can look.
+    weights_cache: WeightsCacheOut | None
     created_at: datetime
     updated_at: datetime
 
@@ -4796,6 +4823,7 @@ class ConnectionOut(BaseModel):
         *,
         download: WeightDownload | None = None,
         integrity_check: IntegrityCheck | None = None,
+        weights_cache: WeightsCache | None = None,
     ) -> Self:
         return cls(
             id=connection.id,
@@ -4819,6 +4847,7 @@ class ConnectionOut(BaseModel):
             integrity_check=(
                 None if integrity_check is None else IntegrityCheckOut.of(integrity_check)
             ),
+            weights_cache=None if weights_cache is None else WeightsCacheOut.of(weights_cache),
             created_at=connection.created_at,
             updated_at=connection.updated_at,
         )
@@ -4927,6 +4956,10 @@ class DownloadSizeOut(BaseModel):
     #: question about a locale and a screen width, and neither is the server's.
     total_bytes: int
     file_count: int
+    #: Already in the shared cache.
+    cached_bytes: int
+    #: What a download would transfer.
+    needed_bytes: int
 
     @classmethod
     def of(cls, size: DownloadSize) -> Self:
@@ -4935,6 +4968,8 @@ class DownloadSizeOut(BaseModel):
             model_revision=size.model_revision,
             total_bytes=size.total_bytes,
             file_count=size.file_count,
+            cached_bytes=size.cached_bytes,
+            needed_bytes=size.needed_bytes,
         )
 
 

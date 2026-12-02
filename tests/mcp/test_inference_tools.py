@@ -30,7 +30,7 @@ from tests.mcp._flow import (
 
 from visionset.inference import weights as weights_module
 from visionset.inference.integrity import IntegrityReport
-from visionset.kernel.domain import DownloadSize
+from visionset.kernel.domain import DownloadSize, WeightsAvailability, WeightsCache
 from visionset.kernel.errors import WeightsDamaged
 from visionset.kernel.services import (
     WORKSPACE_ENV_VAR,
@@ -79,7 +79,7 @@ def fetched(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[str]:
     """
     seen: list[str] = []
 
-    def _download(connection: Any, *, into: Path, on_bytes: Any = None) -> Path:
+    def _download(connection: Any, *, on_bytes: Any = None) -> Path:
         seen.append(f"{connection.model_id}@{connection.model_revision}")
         return tmp_path / "snapshot"
 
@@ -247,6 +247,23 @@ def test_download_fetches_and_answers_the_ready_connection(root: Path, fetched: 
     assert fetched == ["some/model@abc123"]
 
 
+def test_a_download_repairs_only_when_asked(
+    root: Path, fetched: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[bool] = []
+    real = mcp_inference.fetch_weights
+
+    def _fetch(*args: Any, repair: bool = False, **kwargs: Any) -> Any:
+        asked.append(repair)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(mcp_inference, "fetch_weights", _fetch)
+    payload(call("create_inference_connection", **LOCAL))
+    payload(call("download_connection_weights", connection="local-gd"))
+    payload(call("download_connection_weights", connection="local-gd", repair=True))
+    assert asked == [False, True]
+
+
 def test_a_download_reports_its_bytes_against_the_published_total(
     root: Path, fetched: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -267,7 +284,7 @@ def test_bytes_sampled_on_a_thread_of_the_download_s_own_reach_the_client(
 ) -> None:
     """The real sampler is a plain thread, not one anyio handed the tool."""
 
-    def _download(connection: Any, *, into: Path, on_bytes: Any = None) -> Path:
+    def _download(connection: Any, *, on_bytes: Any = None) -> Path:
         def sample() -> None:
             for done in (1_000_000_000, 2_000_000_000, 3_000_000_000):
                 on_bytes(done)
@@ -350,6 +367,8 @@ def test_the_size_tool_reads_a_listing_and_downloads_nothing(
         "model_revision": "abc123",
         "total_bytes": 1_024,
         "file_count": 2,
+        "cached_bytes": 0,
+        "needed_bytes": 1_024,
     }
 
 
@@ -561,3 +580,36 @@ def test_test_inference_connection_refuses_a_row_that_predates_the_policy(
     refusal = error(call("test_inference_connection", connection="remote"))
     assert refusal["code"] == "INFERENCE_ENDPOINT_UNAVAILABLE"
     assert "link-local" in refusal["message"]
+
+
+DAMAGED_CACHE = WeightsCache(
+    status=WeightsAvailability.DAMAGED,
+    files_expected=3,
+    files_damaged=1,
+    bytes_cached=2_048,
+    bytes_total=2_048,
+)
+DAMAGED_WIRE = {
+    "status": "damaged",
+    "files_expected": 3,
+    "files_missing": 0,
+    "files_damaged": 1,
+    "bytes_cached": 2_048,
+    "bytes_total": 2_048,
+}
+
+
+def _cache_reads_damaged(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        weights_module.HuggingFaceWeights, "inventory", lambda _self, _connection: DAMAGED_CACHE
+    )
+
+
+def test_the_tools_publish_what_the_shared_cache_holds(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _cache_reads_damaged(monkeypatch)
+    created = payload(call("create_inference_connection", **LOCAL))
+    assert created["weights_cache"] == DAMAGED_WIRE
+    (row,) = payload(call("list_inference_connections"))["items"]
+    assert row["weights_cache"] == DAMAGED_WIRE

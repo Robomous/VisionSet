@@ -120,14 +120,27 @@ docker compose -f docker/compose.yaml -f docker/compose.cpu-inference.yaml up --
 
 The first needs the NVIDIA Container Toolkit on the host; the second needs nothing beyond Docker.
 No speed difference between them is measured here. Each file's header says the rest, including
-what its host needs. Both share the stack's `workspace-data/`, so switching between them - or back
-to the plain file - keeps projects, connections and downloaded weights; only the api image changes,
-and `--build` is not optional on any of those switches. That stack is for development and changes
-nothing about the wheel above.
+what its host needs. Both share the stack's `workspace-data/` and its `hf-cache` volume, so switching
+between them - or back to the plain file - keeps projects, connections and downloaded weights; only
+the api image changes, and `--build` is not optional on any of those switches. That stack is for
+development and changes nothing about the wheel above.
 
-Every service in that stack runs as the account that started it rather than as root, so the
-weights either image downloads land in `workspace-data/` owned by you, the same as everything else
-the stack writes. Device access is unaffected by that on an ordinary single-GPU host, because the
+Weights downloaded in the stack land in the api's standard Hugging Face cache, `HF_HOME` at
+`/home/visionset/.cache/huggingface`, which is the `hf-cache` volume rather than `workspace-data/`.
+`hub/` and VisionSet's `visionset-meta/` share that one volume, the background-job workers the api
+starts inherit it, and it outlives `down`, restarts and rebuilds; `down -v` deletes it, and the
+weights are fetched again at the next set-up. To use a host directory instead - your own Hugging
+Face cache, say, so the stack and a native install share one copy - name it before `up`:
+
+```bash
+printf 'VISIONSET_HF_CACHE=%s\n' "$HOME/.cache/huggingface" >> docker/.env
+```
+
+That directory must be writable by the stack's `VISIONSET_UID`; the api warns at start when it is
+not. Neither the images nor the workspace ever contain weights or a token.
+
+Every service in that stack runs as the account that started it rather than as root, so what it
+writes is owned by you. Device access is unaffected by that on an ordinary single-GPU host, because the
 container toolkit exposes the NVIDIA devices to any user in the container. Where a host restricts
 them further - MIG, or a distribution that tightens `/dev/nvidia-caps` - `nvidia-smi` inside the
 container is what says so, and a `group_add:` for the owning group on the `api` service in
@@ -165,6 +178,14 @@ refused rather than estimated.
 its weights as both a checkpoint and safetensors, so about 6.9 GB arrives to install a model of
 about 3.4 GB. The number shown is the one that describes your disk.
 
+**What is already here is not a download.** The answer also says how much of that revision the
+shared Hugging Face cache on this machine already holds (`cached_bytes`, read from the disk on
+every call) and what a download would actually transfer (`needed_bytes`, the total less the cached
+bytes). A revision another workspace or application already fetched answers `needed_bytes: 0`, and
+the browser then says setting it up downloads nothing rather than showing the model's full size.
+Where the library's own cached listing of that commit (`trees/<commit>.json`, written by every
+snapshot download) sizes every file, the size is read from it with no network at all.
+
 It needs the `local-inference` extra, because the size is read with the same client that would do
 the fetching. Without it you get `LOCAL_INFERENCE_UNAVAILABLE` and the install command.
 
@@ -185,10 +206,13 @@ job and a `Location` header naming it - the same launch-and-poll contract an exp
 At a terminal there is no queue to hand the work to, so the command **blocks** and reports each
 phase on stderr. Interrupting it is safe.
 
-**Where they land.** Inside the workspace, under `models/`, beside `blobs/`. A workspace you copy
-to another machine takes its model with it, which is what keeps "does this workspace run?" a
-question about the workspace rather than about the machine. One cache for the whole workspace, so
-two connections pinned to the same model and revision share the files instead of holding two copies.
+**Where they land.** In the standard Hugging Face Hub cache of the user running the server or the
+CLI, resolved by the installed `huggingface_hub`: `HF_HUB_CACHE` if set, otherwise `$HF_HOME/hub`,
+otherwise `$XDG_CACHE_HOME/huggingface/hub`, otherwise `~/.cache/huggingface/hub`. Nothing is
+written inside a workspace. Every workspace, every connection and every other application using
+the same cache share one copy of a pinned revision, so a second workspace pinned to weights already
+cached sets up without transferring them again. A workspace records which model and revision a
+connection pins, not the weights: on another machine, set the connection up again there.
 
 **What is fetched.** The model id and the **pinned revision** the connection carries, from the
 original source. Never a branch name, and never a substitute: a pin that does not resolve is an
@@ -220,9 +244,9 @@ error on the job. There is no half-ready state to recover from because there is 
 one could be written. Ask again: the next attempt resumes or restarts the transfer, and each file that
 arrives is checked against the size the hub published for it before it is put in place. A transfer
 that died leaves only an `.incomplete` blob and no digest record, so nothing reads it as a model;
-a snapshot cut short after the fact is removed by **Check files are undamaged** and repaired by the
-next download. Whichever the library does with the partial file, the retry ends in a snapshot that
-passes the integrity check. Both paths are tested against a fake hub (`tests/inference/test_interrupted_weights_download.py`);
+a snapshot cut short after the fact is reported by **Check files are undamaged** and repaired by an
+explicit download with repair (see [Repairing damaged files](#repairing-damaged-files)). Whichever the
+library does with the partial file, the retry ends in a snapshot that passes the integrity check. Both paths are tested against a fake hub (`tests/inference/test_interrupted_weights_download.py`);
 no test interrupts a transfer from the real hub.
 
 **Cancelling a download.** Cancellation is observed once, before the first byte is fetched: a job
@@ -230,13 +254,24 @@ cancelled while still queued fetches nothing and leaves the connection `not_set_
 transfer has started it is a single library call this process cannot subdivide, so a cancel request is not
 observed during the transfer (`tests/jobs/test_weights_job.py`). A known limitation.
 
-**Downloading needs the network; nothing else does.** **Download weights** is the only step that
-reaches the Hugging Face Hub, with no mirror. With no network, or with `HF_HUB_OFFLINE=1` set in the
-server's environment, it fails as `LOCAL_INFERENCE_UNAVAILABLE` (HTTP 500) with the library's reason
-in the message, and the connection stays `not_set_up`. VisionSet does not read `HF_HUB_OFFLINE`
-itself and has no dedicated offline error. Detecting, suggesting and pre-labelling load from the
-workspace cache only, as described below. Neither this failure nor the offline variable is covered by
-a test of its own; the failure path is the one the fake hub exercises.
+**Fetching needs the network; setting up from a complete cache does not.** **Download weights**
+is the only step that reaches the Hugging Face Hub, with no mirror, and it reaches it only for what
+the shared cache lacks. A snapshot the cache already holds completely sets a connection up with no
+transfer, and with `HF_HUB_OFFLINE=1` in the server's environment as well, provided the evidence on
+this disk shows it is complete: the library's cached listing of that commit, or the digests
+VisionSet recorded when it was downloaded. The job's progress then reads *nothing to transfer*.
+
+Offline, or when the hub cannot be reached, a set-up the local evidence cannot complete is refused
+before anything runs and the connection stays as it was:
+
+| What the cache holds | Code | What to do |
+| --- | --- | --- |
+| Part of the snapshot, or none of it | `WEIGHTS_INCOMPLETE` (409), naming the missing files | Run the download where the hub can be reached, or fill the cache with `hf download <model> --revision <commit>` |
+| Files that nothing on this machine lists | `WEIGHTS_UNVERIFIABLE` (409) | The same: a download with the hub reachable writes the listing |
+
+A connection is never recorded ready over a snapshot that evidence shows partial, online or off.
+Detecting, suggesting and pre-labelling load from the Hub cache only, as described below
+(`tests/inference/test_availability.py`).
 
 **Some models have to be asked for first.** A publisher can put its weights behind an access gate,
 where the files are served only to accounts that have been granted them. `facebook/sam3` is one:
@@ -254,23 +289,77 @@ the remedy rather than an HTTP status. Reading a model's **size** needs no token
 that is what lets the connection form tell you what a download costs before you decide whether to
 go and ask for it.
 
-The gate is on fetching, never on running. Once the files are in a workspace's `models/`, the model
-loads and answers clicks with no token present at all - which is what makes a workspace you copy to
-another machine still work there.
+The gate is on fetching, never on running. Once the files are in the Hub cache, the model loads
+and answers clicks with no token present at all.
 
 **Asking again checks rather than repeats.** `download_weights` stays available once a connection
 is `ready`, where the same call re-checks that the snapshot is still complete and fetches only what
-is missing - the browser labels it **Check for missing files** and puts it in the row's overflow
-menu. That is worth doing on a machine where a disk filled or a cache was pruned. An `http`
-connection is refused with `INFERENCE_CONNECTION_NOT_DOWNLOADABLE` in any state, for the other
-reason: its model runs elsewhere, so it has no weights of its own.
+is missing - the browser labels it **Check for missing files** in the model's sheet. That is worth
+doing on a machine where a disk filled or a cache was pruned. An `http` connection is refused with
+`INFERENCE_CONNECTION_NOT_DOWNLOADABLE` in any state, for the other reason: its model runs
+elsewhere, so it has no weights of its own.
 
-**A ready connection whose cache has gone empty says so.** SAM and Grounding DINO load from the
-workspace cache only (`local_files_only`), so a pruned, unreadable or never-copied cache cannot
-trigger a network fetch. The load fails as `INFERENCE_CONNECTION_NOT_SET_UP`, naming the connection and
-its `download_weights` action, instead of the library's own "check your internet connection" text, which
-points at the wrong remedy. Run the download again; once the files are back the same connection loads
-without further changes (`tests/inference/test_offline_weights_cache.py`).
+### Is it usable now: the shared cache status
+
+`setup_state` records that a workspace set a connection up. Whether its weights are usable *now*
+is a different question, because the cache belongs to the user and other workspaces and
+applications fill, prune and damage it. Every read of a local connection - REST, `visionset
+inference show|list --json`, the MCP tools and the browser - therefore carries `weights_cache`,
+read from the cache on this machine without a network and never stored:
+
+| `status` | Means | Remedy |
+| --- | --- | --- |
+| `available` | Every file the revision lists is present and no damage verdict stands | None; a connection not yet set up sets up from it with no transfer |
+| `unverified` | Files are present, but nothing on this machine lists every file of the revision | Set up where the hub can be reached |
+| `incomplete` | Some listed files are missing (`files_missing` of `files_expected`) | Set up again: fetches only what is missing |
+| `missing` | Nothing of this revision is in the cache | Set up again |
+| `damaged` | An integrity check found files that do not match (`files_damaged`) | Download with repair |
+
+It also says how many bytes of the revision are present (`bytes_cached`) and, where the local
+listing states it, the revision's size (`bytes_total`). It is `null` for an `http` connection, and
+where the server cannot look: no local runtime, or a driver whose weights source does not report
+its cache. In the CLI table the `SETUP` column names it beside the state, such as
+`ready (cache: missing)`.
+
+**A ready connection whose cache was evicted, emptied or changed says so, and recovers through
+explicit set-up.** Its `setup_state` stays `ready` - a connection is not edited behind its owner's
+back, and its model id and revision never change - while `weights_cache` says what is wrong. The
+browser shows **Needs setup** instead of **Ready**, does not offer it to the suggest tool or Detect
+all, and puts **Set up again** (or **Repair damaged files**) in its sheet. Nothing is downloaded until
+somebody presses it. A load attempted anyway cannot trigger a network fetch either: SAM and
+Grounding DINO load from the Hub cache only (`local_files_only`), so it fails as
+`INFERENCE_CONNECTION_NOT_SET_UP`, naming the connection and its `download_weights` action, instead
+of the library's own "check your internet connection" text
+(`tests/inference/test_offline_weights_cache.py`). Annotation provenance is untouched throughout:
+labels already carry the model id and revision they were made with.
+
+### Populating the cache, and the old per-workspace cache
+
+The cache is the library's own, so anything that fills it for the same repository and commit
+counts. Pre-fetching on a machine with network access is the ordinary `huggingface_hub` command
+run as the same user, with the same cache variables, at the connection's pinned revision:
+
+```bash
+hf download facebook/sam2.1-hiera-tiny --revision de431c4043854a71d8101e17995dfe596bf101a5
+```
+
+**Download weights** then finds the files already there and fetches nothing it already has. With
+`HF_HUB_OFFLINE=1` it sets the connection up from those files alone, provided the snapshot is
+complete and listed (see the table above). Any number of workspaces on the machine then set up
+connections pinned to that revision from the same copy.
+
+Earlier pre-release builds kept weights in each workspace under `models/`. VisionSet no longer
+reads, migrates or deletes that directory. It holds nothing a workspace needs - backups already
+leave it out - so once the connections that used it are set up again, you can remove it yourself.
+Remove only that directory, never the workspace's other contents:
+
+```bash
+rm -rf /path/to/workspace/models
+```
+
+That directory is the only one to remove. The shared Hugging Face cache is yours and other
+workspaces and applications read it; VisionSet never prunes it, and it needs no cleanup for
+VisionSet's sake.
 
 ## Two checks, and what each one proves
 
@@ -280,7 +369,7 @@ claims the other's answer.
 | | What it proves | How it works | What it costs |
 | --- | --- | --- | --- |
 | **Check for missing files** (`download_weights` at `ready`) | Nothing is **missing** | Consults the download index and fetches anything absent | Seconds; it opens no file |
-| **Check files are undamaged** (`check_integrity`) | Nothing is **damaged** | Reads every file in full and compares its digest against the one the hub published, as recorded in the workspace at download | Minutes for a large model; it reads every byte |
+| **Check files are undamaged** (`check_integrity`) | Nothing is **damaged** | Reads every file in full and compares its digest against the one the hub published, as recorded at download | Minutes for a large model; it reads every byte |
 
 The first cannot see the second's failure, and that is a property of the cache rather than an
 oversight: a file already there under this revision is *returned without being read*, so a copy that
@@ -297,14 +386,71 @@ background job whose `processed` and `total` count files. Legal only for a **loc
 is already `ready`: an `http` connection has no files here and one whose weights never arrived has
 none to read, and both are `INFERENCE_CONNECTION_NOT_CHECKABLE`.
 
-**A failed check has already acted.** Damage means the offending files are removed and the
-connection is put back to `not_set_up` before the job says so, in that order. The order is the whole
-point: a cache hit is returned unread, so leaving the bad bytes in place would let the download
-somebody runs next hand back the same damaged file and call the connection ready again. With them
-gone, **Download weights** is a real transfer, which is why it is the remedy the sheet then offers.
+**A check is read-only.** The cache is the user's and is shared with other workspaces and other
+applications, so a check never deletes, moves or rewrites anything in it. It ends in one of four
+distinct answers:
+
+| Outcome | Code | What changes | Remedy |
+| --- | --- | --- | --- |
+| Intact | - (the job succeeds) | Nothing; a standing damage verdict for that snapshot is cleared | - |
+| Damaged: a present file does not match, or will not read | `WEIGHTS_DAMAGED` | The verdict is recorded beside the cache, the connection goes back to `not_set_up`, and no workspace loads that snapshot while the verdict stands | Download with repair |
+| Incomplete: files are missing, nothing present is damaged | `WEIGHTS_INCOMPLETE` | The connection goes back to `not_set_up` | A plain **Download weights** |
+| Unverifiable: no digests were recorded and the hub cannot be read | `WEIGHTS_UNVERIFIABLE` | Nothing | Check again where the hub can be reached, or download again so the digests are recorded |
+
+**Why damage is recorded rather than left to the next download.** A cache hit is returned unread,
+so a plain download over the damaged bytes would hand them straight back and call the connection
+ready. While a damage verdict stands, a plain download re-reads the recorded files after the
+transfer and refuses with `WEIGHTS_DAMAGED` unless they now match - so a snapshot repaired elsewhere,
+by another workspace or another application, is accepted and the verdict cleared. The verdict is
+written before the connection is stood down, so a crash between the two leaves a `ready` row over a
+snapshot every load already refuses.
+
+**Every workspace sees the verdict.** It lives in `visionset-meta/` beside the cache, keyed by the
+cache, the repository and the pinned revision, so a `ready` connection in another workspace pinned
+to the same snapshot is refused with `WEIGHTS_DAMAGED` when it next loads, rather than served from
+damaged files. A process that already holds the model loaded drops it: the one that ran the check at
+once, any other on its next request.
+
+### Repairing damaged files
+
+Repair is a separate, explicit request, because it is the only operation that replaces files already
+in the shared cache:
+
+```bash
+visionset inference download local-detector --repair
+```
+
+Over HTTP it is `POST /inference/connections/{id}/download?repair=true`; the MCP tool
+`download_connection_weights` takes `repair: true`. It is off by default everywhere. A repair:
+
+1. fetches anything missing, as a plain download does;
+2. reads every file against its published digest - the recorded one, or the hub's listing when none
+   was recorded;
+3. re-fetches exactly the files that fail, for that repository and revision only, through
+   `huggingface_hub.hf_hub_download(..., force_download=True)`. The library writes each one to a
+   temporary file under its own lock and moves it over the cached blob; nothing is deleted by hand,
+   and no other repository, revision or valid file is touched;
+4. reads the re-fetched files again, and only then clears the verdict and records the connection
+   ready.
+
+It costs a check plus the re-fetched bytes, and it needs the network. If a re-fetched file still does
+not match, the job fails with `WEIGHTS_DAMAGED`, the verdict stands and the connection stays
+`not_set_up`. With no digests to verify against it fails with `WEIGHTS_UNVERIFIABLE` and fetches
+nothing. A repair request never joins a plain download already queued, which would not repair. Once
+it succeeds the connection loads again; nothing else needs to be set.
+
+A cache that copies files instead of linking them (a file system without symlinks) can keep a stale
+copy in the snapshot after the blob is replaced. The post-repair read catches that and the repair
+fails rather than reporting success.
+
+Deleting a connection, a project or a whole workspace never removes shared weights or the
+`visionset-meta/` records (`tests/inference/test_snapshot_guard.py`). Removing cached models is
+done with the Hugging Face tools, for example `hf cache delete`.
 
 **The expected digests are local.** A completed download records the per-file digests the hub
-publishes for that commit under `<workspace>/models/.digests/`, once, and a check compares against
+publishes for that commit in a `visionset-meta/` directory beside the Hub cache (outside every
+workspace and every `models--*` folder), keyed by the cache, the repository and the commit, once,
+and a check compares against
 that record without the network. The record is a courtesy written after the files are in place: if
 the hub's listing cannot be read at that moment, the download still ends ready and only a warning
 is logged. A snapshot with no usable record - downloaded before records existed, left without one
@@ -313,9 +459,9 @@ checked against the hub's live listing instead; **Download weights** on a ready 
 the missing record.
 
 The two states stay the only two throughout. A check that falls back to the hub and cannot reach
-it - no network, a repository that moved - changes nothing and removes nothing: there are no
-published digests to compare against, and that is an absence of evidence rather than a verdict in
-either direction.
+it - no network, a repository that moved - fails with `WEIGHTS_UNVERIFIABLE` and changes nothing:
+there are no published digests to compare against, and that is an absence of evidence rather than a
+verdict in either direction. A check with a usable record needs no network at all.
 
 ## Asking twice while one is running
 
@@ -345,8 +491,17 @@ It would also strand a connection behind actions it refuses whenever a worker di
 the failure `sweep_orphans` exists to clear up rather than one to design around.
 
 At a terminal, and through an MCP tool, each call blocks until it is done, so one shell or one
-agent serialises itself. Two of them, or either beside the server, do not coordinate: nothing here
-makes a download and a check over one cache impossible, only unlikely to be asked for by accident.
+agent serialises itself.
+
+**Over one snapshot, VisionSet's own operations serialise.** A download, a check and a repair take
+a file lock in `visionset-meta/`, keyed by the cache, the repository and the pinned revision, from
+any process - the server, a worker, a terminal, an agent, another workspace. The second one waits,
+and says so in its progress, rather than reading files the first is replacing. Different snapshots
+never wait for each other, and `huggingface_hub` still takes its own per-file locks for every
+transfer. Other applications sharing the cache take only the library's locks: VisionSet does not
+control them, and a check that races one of their downloads can report damage that was a write in
+flight. Checking again settles it. On a file system that cannot lock, the operation runs unlocked and
+logs a warning. Windows uses `msvcrt` byte-range locks and is untested.
 
 ## Which model a connection names is fixed once it is set up
 
@@ -1323,9 +1478,13 @@ ability. What a press says - a run, a failure and its remedy, the endpoint's ans
 a strip between the bar and the page.
 
 A local connection that is not set up says in its **Weights** row what fetching them would cost -
-*1.9 GB across 10 files* - the same size read the form shows before a confirm, asked only while
-there is something to fetch, and offers **Download weights**, which launches the background job
-described above. The run shows in the sheet and in the row at once, and the sheet says it runs on
+*1.9 GB to download across 10 files*, less whatever the shared cache already holds - the same size
+read the form shows before a confirm, asked only while there is something to fetch, and offers
+**Download weights**, which launches the background job described above. Where the cache already
+holds the whole snapshot the row says so and the button is **Set up from the shared cache**, which
+transfers nothing; where an integrity check found damage it is **Repair damaged files**, which sends
+the download with `repair=true`; a ready connection whose cache is no longer `available` reads
+**Needs setup** and offers **Set up again**. See [the shared cache status](#is-it-usable-now-the-shared-cache-status). The run shows in the sheet and in the row at once, and the sheet says it runs on
 the server, so closing the sheet or leaving the page does not stop it; the state turns **Ready**
 when the job finishes, without a reload. A connection that is already ready offers two checks
 instead - **Check for missing files**, which is the same request re-run, and **Check files are
@@ -1340,9 +1499,11 @@ endpoint**, and its answer is said in the strip - fresh every time, never stored
 A failed download leaves the connection at **Not set up**, because weights arrive or they do not,
 and the sheet says what happened in the job's own words with what to do about it; the button
 becomes **Retry download**, the same action. A failed *integrity* check leaves it at **Not set
-up** for a different reason - the damaged files were removed and the connection stood down before
-the job said so - and the remedy is the same download, which now has to fetch them again for
-real. **Edit** and **Delete** sit at the start of the bar, apart from the actions that set a
+up** for a different reason - the connection was stood down before the job said so, and nothing
+was removed from the shared cache. Missing files are fetched by the same download; damaged files
+need a [repair](#repairing-damaged-files), which the page does not offer yet - the download it
+shows refuses with the damage verdict until one has run from the terminal, an MCP tool or the
+HTTP API. **Edit** and **Delete** sit at the start of the bar, apart from the actions that set a
 model up.
 
 Editing does not offer to change the kind, because the kind is not editable. Saving an edit that
@@ -1400,7 +1561,9 @@ workspace, compared without regard to case, so `local` and `Local` cannot name t
 | `INFERENCE_CONNECTION_NOT_DOWNLOADABLE` | 409 | Already set up, a kind with no weights of its own, or a recorded driver that declares none - it answers from somewhere this machine keeps no files for |
 | `INFERENCE_CONNECTION_NOT_CHECKABLE` | 409 | A kind with no weights of its own, or weights that are not here yet - run `download` |
 | `INFERENCE_CONNECTION_NOT_TESTABLE` | 409 | A local connection has no endpoint to ask |
-| `WEIGHTS_DAMAGED` | 409 | An integrity check found files that do not match; they were removed and the connection stood down |
+| `WEIGHTS_DAMAGED` | 409 | Cached files do not match what the hub published. Nothing was removed; the verdict is recorded and the connection stood down. The remedy is a download with repair |
+| `WEIGHTS_INCOMPLETE` | 409 | An integrity check found files missing and none damaged; the connection is stood down and a plain download fetches them. Also a set-up without the hub over a snapshot the cache holds only part of, or none of; nothing changed |
+| `WEIGHTS_UNVERIFIABLE` | 409 | No digests were recorded and the hub could not be read; nothing changed. Also a set-up without the hub over cached files nothing on this machine lists |
 | `INFERENCE_CONNECTION_NOT_SET_UP` | 409 | Asked to predict before it was set up - a local one before `download`, an `http` one before `test-endpoint` - or a local one whose cached files are missing or unreadable, which names `download_weights` |
 | `INFERENCE_CONNECTION_INVALID` | 422 | The parameters do not describe a usable connection of that kind - including an endpoint host or credential variable the [host policy](#which-hosts-an-endpoint-may-be) refuses, or a malformed operator policy variable |
 | `INVALID_NAME` | 422 | The name is blank once stripped |

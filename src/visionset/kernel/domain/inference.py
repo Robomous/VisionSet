@@ -661,6 +661,61 @@ class DownloadSize(BaseModel):
     #: encode a lookup's policy, not because anything answers with it.
     total_bytes: int = Field(ge=0)
     file_count: int = Field(ge=0)
+    #: How much of ``total_bytes`` the shared cache on this machine already holds
+    #: for this revision, read from the cache when the size was asked for. Zero
+    #: where nothing is held, or where this installation cannot look.
+    cached_bytes: int = Field(default=0, ge=0)
+
+    @model_validator(mode="after")
+    def _cached_is_part_of_the_total(self) -> DownloadSize:
+        if self.cached_bytes > self.total_bytes:
+            raise ValueError(
+                f"{self.cached_bytes} cached bytes cannot exceed a total of {self.total_bytes}"
+            )
+        return self
+
+    @property
+    def needed_bytes(self) -> int:
+        """What a download would actually transfer: the total less what is held."""
+        return self.total_bytes - self.cached_bytes
+
+
+# Read from the cache each time it is asked, never stored: the cache belongs to the
+# runtime user and other workspaces and applications change it. Distinct from
+# `ConnectionSetupState`, which records that a workspace set the connection up; a
+# `ready` connection whose snapshot is no longer `available` is set up again with
+# `download_weights`. A comment rather than the docstring: FastAPI publishes the
+# docstring into `openapi.json`, whose size is gated.
+class WeightsAvailability(StrEnum):
+    """Whether a pinned snapshot is usable from the shared cache now."""
+
+    #: Every file the revision lists is in the cache and no damage verdict stands.
+    AVAILABLE = "available"
+    #: Files are present, but nothing on this machine lists the revision's files,
+    #: so completeness cannot be established without the hub.
+    UNVERIFIED = "unverified"
+    #: Some listed files are missing.
+    INCOMPLETE = "incomplete"
+    #: Nothing of this revision is in the cache.
+    MISSING = "missing"
+    #: An integrity check found files that do not match what was published.
+    DAMAGED = "damaged"
+
+
+class WeightsCache(BaseModel):
+    """What the shared cache holds of one pinned snapshot, read without a network."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    status: WeightsAvailability
+    #: How many files the revision lists, or ``None`` where no local evidence lists them.
+    files_expected: int | None = Field(default=None, ge=0)
+    files_missing: int = Field(default=0, ge=0)
+    files_damaged: int = Field(default=0, ge=0)
+    #: Bytes of this revision's files present in the cache.
+    bytes_cached: int = Field(default=0, ge=0)
+    #: The revision's size where local evidence states it, else ``None``.
+    bytes_total: int | None = Field(default=None, ge=0)
 
 
 COMMIT_PATTERN: Final = re.compile(r"^[0-9a-f]{40}$")
@@ -913,7 +968,9 @@ class WeightDownload(ConnectionJob):
     #: and a bar that moves backwards reads as a bug in the product rather than as
     #: a property of the network.
     bytes_done: int = Field(default=0, ge=0)
-    #: The whole revision, or ``None`` where the size could not be read.
+    #: What this run has to transfer — the revision less what the shared cache
+    #: already held when it started, so ``0`` on a complete cache hit — or
+    #: ``None`` where the size could not be read.
     #:
     #: Null is a real answer rather than a failure: sizing reaches the hub
     #: independently of the transfer, so a lookup that fails leaves a download
@@ -944,7 +1001,7 @@ class IntegrityCheck(ConnectionJob):
     unit it actually counts, which is why neither borrows the other's name.
 
     **What a finished check means is on the connection, not here.** A pass leaves
-    the row ``ready`` and a failure has already purged the damaged blobs and stood
+    the row ``ready`` and a failure has already recorded its verdict and stood
     the connection down by the time this says ``failed`` — so the verdict a reader
     acts on is ``setup_state`` plus the action it now declares, and what this adds
     is the sentence saying why. That ordering is

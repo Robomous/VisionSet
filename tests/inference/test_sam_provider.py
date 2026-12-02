@@ -15,7 +15,6 @@ highest-scoring mask intact, and encode an image once.
 
 from __future__ import annotations
 
-from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
@@ -78,7 +77,6 @@ def built(
         family=family,
         device="cpu",
         precision=None,
-        cache_dir=Path("/nowhere"),
         connection_name="local",
     )
     monkeypatch.setattr(provider, "_ready", lambda: (processor, model, "cpu", False))
@@ -383,7 +381,6 @@ def a_provider(family: str) -> LocalSamProvider:
         family=family,
         device="cpu",
         precision=None,
-        cache_dir=Path("/nowhere"),
         connection_name="local",
     )
 
@@ -582,7 +579,6 @@ def test_a_load_that_runs_out_of_memory_is_refused_with_a_remedy(
         family="sam2",
         device="cpu",
         precision=None,
-        cache_dir=Path("/nowhere"),
         connection_name="local",
     )
     with pytest.raises(InferenceOutOfMemory) as raised:
@@ -610,7 +606,6 @@ def test_moving_a_loaded_model_onto_a_full_device_is_refused_with_a_remedy(
         family="sam2",
         device="cpu",
         precision=None,
-        cache_dir=Path("/nowhere"),
         connection_name="local",
     )
     with pytest.raises(InferenceOutOfMemory) as raised:

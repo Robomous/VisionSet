@@ -30,7 +30,7 @@
  * brings its own frame.
  */
 
-import { formatCount, isLive, PageStatusOutlet, ProgressReadout, useConnections, type Connection } from "@visionset/ui-core";
+import { formatCount, isLive, isUsable, PageStatusOutlet, ProgressReadout, useConnections, type Connection } from "@visionset/ui-core";
 import { Link, useLocation } from "react-router";
 import type { JSX } from "react";
 
@@ -40,7 +40,7 @@ export function StatusBar(): JSX.Element {
   const { access } = useOssSession();
   const connections = useConnections();
   const items = connections.data?.items ?? [];
-  const ready = items.filter((c) => c.setup_state === "ready").length;
+  const ready = items.filter(isUsable).length;
   const downloading = items.filter((c) => isLive(c.download));
   // Models shows these itself, row by row; see the note above.
   const onModels = useLocation().pathname.startsWith("/models");

@@ -190,7 +190,7 @@ TOOLS: Final[tuple[tuple[Callable[..., Any], ToolAnnotations], ...]] = (
     (inference.model_download_size, READS),
     (inference.create_inference_connection, WRITES),
     (inference.download_connection_weights, WRITES),
-    # WRITES, not READS: a check that finds damage purges the bad copies and
+    # WRITES, not READS: a check that finds damage records the verdict and
     # stands the connection back to not_set_up.
     (inference.check_connection_integrity, WRITES),
     (inference.test_inference_connection, WRITES),

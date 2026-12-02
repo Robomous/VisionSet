@@ -406,7 +406,7 @@ beside the states it narrows rather than spelled out here — the discipline
 There is still no ``CONNECTION_MOVES`` and no transition table beside this, and
 that survives ``check_integrity`` adding the second edge. There are now two —
 ``not_set_up -> ready`` when a download finishes, and ``ready -> not_set_up``
-when a check finds damage and purges it — and **neither is a move somebody
+when a check finds damage or missing files — and **neither is a move somebody
 performs**. Each is what an operation over the *cache* leaves behind, written in
 the same transaction, the way an annotation appearing moves an asset to
 ``annotated`` without anybody clicking it: nobody asks for "make this connection

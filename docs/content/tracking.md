@@ -368,7 +368,7 @@ registered with MLflow.
 | Parameter | `model_revision` | With `model_id`, when the revision is a 40-character commit. |
 | Parameter | `model_provider` | When the run succeeded and the connection records which installed driver serves it. |
 | Parameter | `model_family` | When the run succeeded and the downloaded configuration declared the kind of model. |
-| Metric | `bytes_done`, `bytes_total` | When the attempt returns and reported progress. Bytes of the revision on disk at the end, and its published size when it could be read. These replace `processed_count`, `total_count` and `failures_count` for this job type. |
+| Metric | `bytes_done`, `bytes_total` | When the attempt returns and reported progress. Bytes this run transferred, and the bytes it had to transfer - the revision's size less what the shared Hugging Face cache already held - when the size could be read; both are `0` for a set-up the cache already satisfied. These replace `processed_count`, `total_count` and `failures_count` for this job type. |
 
 #### Release lineage
 

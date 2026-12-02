@@ -173,16 +173,30 @@ of an environment variable, read at request time and never stored
 - **Controls.** A curated model names a whole 40-character commit hash (`COMMIT_PATTERN`,
   `src/visionset/kernel/domain/inference.py`); a typed connection's revision is passed to the hub
   as given. The hub client checks each file's size as it arrives. A completed download then
-  records the per-file digests the hub publishes for that commit under `models/.digests/` in the
-  workspace, once, and never replaces an existing record (`src/visionset/inference/digests.py`).
+  records the per-file digests the hub publishes for that commit in `visionset-meta/` beside the
+  Hugging Face Hub cache (never in a workspace), once, and never replaces an existing record (`src/visionset/inference/digests.py`).
   An integrity check re-reads every file against that record without the network
   (`src/visionset/inference/integrity.py`). A snapshot with no usable record (downloaded before
   records existed, pinned to a revision that is not a whole commit hash, or whose record does not
   parse or names a path outside the repository) is checked against the hub's live listing
   instead; downloading the weights again writes the missing record.
+- **Shared cache.** The cache is shared with other workspaces and applications, so an integrity
+  check is read-only: it records a damage verdict in `visionset-meta/` and never deletes a file
+  (`src/visionset/inference/snapshot_guard.py`). While the verdict stands no workspace loads that
+  snapshot. Replacing files takes an explicit repair (`download --repair`, `?repair=true`), which
+  re-fetches only the damaged files of that repository and revision through
+  `huggingface_hub`'s `force_download` and verifies them again. VisionSet operations on one
+  snapshot serialise on a file lock in `visionset-meta/`; other applications using the cache are
+  not coordinated with. Deleting a connection, project or workspace never removes weights.
+- **Where weights and tokens are not.** Weights are never written inside a workspace, so a
+  workspace backup or copy holds the connections' pinned references and no weights. The wheel, the
+  development images and release artifacts carry no weights and no token; `HF_TOKEN` is read from
+  the environment at run time, and the Docker stack keeps the cache on its own volume
+  ([decision](architecture/decisions/weights-belong-to-the-user-not-the-workspace.md)).
 - **Residual.** The record is taken from the hub at download time, so it detects corruption,
   truncation and a hub that changes afterwards, not a hub that served bad files with matching
-  digests when they were downloaded. A local writer can edit the record along with the weights.
+  digests when they were downloaded. A local writer can edit the record, or the damage verdict,
+  along with the weights.
 
 ### Remote MLflow (optional)
 

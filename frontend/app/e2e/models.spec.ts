@@ -179,6 +179,7 @@ function connection(
   download: Download | null,
   check: Check | null = null,
   capabilities: Wire["ConnectionOut"]["capabilities"] = setup === "ready" ? ["point_suggest"] : [],
+  cache: Wire["ConnectionOut"]["weights_cache"] = null,
 ): Wire["ConnectionOut"] {
   return {
     id: CONNECTION,
@@ -204,6 +205,7 @@ function connection(
       download === null ? null : { job_id: JOB, error: null, error_code: null, ...download },
     integrity_check:
       check === null ? null : { job_id: CHECK_JOB, error: null, error_code: null, ...check },
+    weights_cache: cache,
     created_at: "2026-08-08T00:00:00Z",
     updated_at: "2026-08-08T00:00:00Z",
   };
@@ -257,6 +259,8 @@ async function serveApi(page: Page, next: () => Wire["ConnectionOut"]): Promise<
         model_revision: "b73207",
         total_bytes: 1.6 * GIGABYTE,
         file_count: 3,
+        cached_bytes: 0,
+        needed_bytes: 1.6 * GIGABYTE,
       } satisfies Wire["DownloadSizeOut"],
     }),
   );
@@ -502,6 +506,8 @@ test("a model list taller than the window scrolls instead of running off it", as
         model_revision: "r",
         total_bytes: 1_200_000_000,
         file_count: 3,
+        cached_bytes: 0,
+        needed_bytes: 1_200_000_000,
       } satisfies Wire["DownloadSizeOut"],
     }),
   );
@@ -582,6 +588,8 @@ test("a model the installation offers is chosen and becomes a connection", async
         model_revision: "r",
         total_bytes: 1_200_000_000,
         file_count: 3,
+        cached_bytes: 0,
+        needed_bytes: 1_200_000_000,
       } satisfies Wire["DownloadSizeOut"],
     }),
   );
@@ -604,4 +612,98 @@ test("a model the installation offers is chosen and becomes a connection", async
     // be sending it back because the catalog said so a moment ago.
     provider_id: "acme",
   });
+});
+
+/** What the shared cache holds of the connection's snapshot, in the state a scenario wants. */
+function cacheOf(
+  status: NonNullable<Wire["ConnectionOut"]["weights_cache"]>["status"],
+  overrides: Partial<NonNullable<Wire["ConnectionOut"]["weights_cache"]>> = {},
+): NonNullable<Wire["ConnectionOut"]["weights_cache"]> {
+  return {
+    status,
+    files_expected: 3,
+    files_missing: 0,
+    files_damaged: 0,
+    bytes_cached: 1.6 * GIGABYTE,
+    bytes_total: 1.6 * GIGABYTE,
+    ...overrides,
+  };
+}
+
+const QUEUED_DOWNLOAD = {
+  id: JOB,
+  type: "inference.download_weights",
+  state: "queued",
+  attempt: 0,
+  cancel_requested: false,
+  created_at: "2026-08-08T00:00:00Z",
+  started_at: null,
+  finished_at: null,
+  error: null,
+  error_code: null,
+  failures: [],
+  processed: 0,
+  total: null,
+  result: {},
+} satisfies Wire["BackgroundJobOut"];
+
+test("a ready model whose weights left the shared cache is set up again, and a cache hit transfers nothing", async ({
+  page,
+}) => {
+  // Set up once, then evicted from the user's Hugging Face cache by something
+  // outside this workspace. The stored state still says ready; the cache does not.
+  let current = connection("ready", null, null, ["point_suggest"], cacheOf("missing", { files_missing: 3, bytes_cached: 0 }));
+  await serveApi(page, () => current);
+  const posted: string[] = [];
+  await page.route(`**/api/inference/connections/${CONNECTION}/download*`, (route) => {
+    posted.push(route.request().url());
+    // The files are back by the time the run starts, so it transfers nothing.
+    current = connection(
+      "ready",
+      { state: "running", bytes_done: 0, bytes_total: 0 },
+      null,
+      ["point_suggest"],
+      cacheOf("available"),
+    );
+    return route.fulfill({ status: 202, json: QUEUED_DOWNLOAD });
+  });
+  await openModels(page);
+
+  const row = page.getByTestId("connection-sam2-local");
+  await expect(row.getByTestId("connection-status")).toHaveText("Needs setup");
+  await expect(row.getByTestId("connection-failed-note")).toHaveText("Not in the shared cache");
+
+  await page.getByTestId("open-sam2-local").click();
+  const sheet = page.getByTestId("model-detail");
+  await expect(sheet.getByTestId("cache-stale")).toContainText("same model and revision");
+  await expect(sheet.getByTestId("download-weights")).toHaveAttribute("aria-label", "Set up again");
+  await sheet.getByTestId("download-weights").click();
+
+  await expect(page.getByTestId("download-progress-prose").first()).toHaveText(
+    "Already in the shared cache · nothing to transfer",
+  );
+  await expect(page.getByTestId("download-progress-bar")).toHaveCount(0);
+  expect(posted).toHaveLength(1);
+  expect(new URL(posted[0]).searchParams.has("repair")).toBe(false);
+});
+
+test("damage in the shared cache is repaired by an explicit repair, never a plain download", async ({ page }) => {
+  await serveApi(page, () =>
+    connection("not_set_up", null, null, [], cacheOf("damaged", { files_damaged: 1 })),
+  );
+  const posted: string[] = [];
+  await page.route(`**/api/inference/connections/${CONNECTION}/download*`, (route) => {
+    posted.push(route.request().url());
+    return route.fulfill({ status: 202, json: QUEUED_DOWNLOAD });
+  });
+  await openModels(page);
+
+  await expect(page.getByTestId("connection-sam2-local").getByTestId("connection-failed-note")).toHaveText("Needs repair");
+  await page.getByTestId("open-sam2-local").click();
+  const sheet = page.getByTestId("model-detail");
+  await expect(sheet.getByTestId("connection-cache")).toHaveAttribute("data-cache", "damaged");
+  await expect(sheet.getByTestId("download-weights")).toHaveCount(0);
+  await sheet.getByTestId("action-repair-weights").click();
+  await expect.poll(() => posted.length).toBe(1);
+  expect(new URL(posted[0]).searchParams.get("repair")).toBe("true");
 });

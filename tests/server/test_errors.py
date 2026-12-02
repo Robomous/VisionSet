@@ -114,6 +114,8 @@ EXPECTED: dict[str, tuple[int, str]] = {
     "InferenceConnectionModelFixed": (409, "INFERENCE_CONNECTION_MODEL_FIXED"),
     "InferenceEndpointUnavailable": (502, "INFERENCE_ENDPOINT_UNAVAILABLE"),
     "WeightsDamaged": (409, "WEIGHTS_DAMAGED"),
+    "WeightsIncomplete": (409, "WEIGHTS_INCOMPLETE"),
+    "WeightsUnverifiable": (409, "WEIGHTS_UNVERIFIABLE"),
     "InferenceConnectionNotSetUp": (409, "INFERENCE_CONNECTION_NOT_SET_UP"),
     "ThumbnailNotCached": (404, "THUMBNAIL_NOT_CACHED"),
     # 409 — well-formed request, the resource's state refuses it

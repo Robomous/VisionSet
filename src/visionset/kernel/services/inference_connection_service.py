@@ -583,24 +583,19 @@ class InferenceConnectionService:
         )
 
     def record_weights_missing(self, connection_id: UUID) -> InferenceConnection:
-        """Mark the weights gone. Called **after** they are, never before.
+        """Mark the weights unusable. Called **after** the verdict is recorded.
 
-        The other edge, and the mirror of ``record_weights_ready`` in every
-        respect that matters. An integrity check that found damage purges the
-        bad blobs and then calls this, in that order: a cache hit is returned
-        unread, so a connection sent back to ``not_set_up`` while the corrupt
-        bytes were still on disk would be repaired by a download that re-served
-        them and arrive back at ``ready`` carrying the same damage. Purging
-        first is what makes ``download_weights`` the genuine remedy.
+        The other edge, and the mirror of ``record_weights_ready``. An integrity
+        check that found damage records the verdict beside the shared cache and
+        then calls this, in that order: a crash between the two leaves a
+        ``ready`` row over a snapshot every load already refuses, which is the
+        safe side to fail on. Nothing in the shared cache is removed — it belongs
+        to the user and to other workspaces — so the remedy is
+        ``download_weights`` with ``repair``, which re-fetches exactly the damaged
+        files. A failed repair calls this too.
 
-        **Never-half-ready is preserved, and it is the same ordering argument.**
-        There are two states and this writes one of them; there is no moment at
-        which a reader finds a third. What a crash between the purge and this
-        write leaves is a ``ready`` connection missing a file — which is an
-        *incomplete* snapshot, exactly the condition ``download_weights``
-        already exists to repair, and it is the safe side of the window to fail
-        on. See ``visionset.inference.integrity`` for why the other ordering is
-        not available.
+        **Never-half-ready is preserved.** There are two states and this writes
+        one of them; there is no moment at which a reader finds a third.
 
         **Idempotent**, for ``record_weights_ready``'s reason one state over: the
         check job is registered idempotent, so a retry can arrive at a
@@ -608,8 +603,7 @@ class InferenceConnectionService:
 
         Deliberately narrow, and it takes no reason. What the row records is
         that the weights are not usable; *why* is the job's error, where a
-        sentence naming the damaged files can be read and where it does not
-        outlive the remedy.
+        sentence naming the damaged files can be read.
 
         Raises:
             InferenceConnectionNotFound: no such connection in this workspace.

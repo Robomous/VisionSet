@@ -173,7 +173,7 @@ def a_snapshot(cache_dir: Path, declaring: object) -> None:
 
 
 def test_an_unreadable_config_answers_empty_rather_than_raising(
-    connections: InferenceConnectionService, tmp_path: Path
+    connections: InferenceConnectionService, hub_cache: Path
 ) -> None:
     """Reading the config and deciding what to do about it stay separate.
 
@@ -182,11 +182,11 @@ def test_an_unreadable_config_answers_empty_rather_than_raising(
     here, so there is no config to read at all.
     """
     require_local_inference()
-    assert family_of(a_local(connections), cache_dir=tmp_path) == ""
+    assert family_of(a_local(connections)) == ""
 
 
 def test_a_config_that_is_not_json_answers_empty_too(
-    connections: InferenceConnectionService, tmp_path: Path
+    connections: InferenceConnectionService, hub_cache: Path
 ) -> None:
     """Damaged files are the other half of "it cannot say", and must not raise.
 
@@ -194,16 +194,16 @@ def test_a_config_that_is_not_json_answers_empty_too(
     the path a truncated download leaves behind.
     """
     require_local_inference()
-    snapshot = tmp_path / "models--some--segmenter" / "snapshots" / "deadbeef"
+    snapshot = hub_cache / "models--some--segmenter" / "snapshots" / "deadbeef"
     snapshot.mkdir(parents=True)
     (snapshot / "config.json").write_text("{not json", encoding="utf-8")
-    (tmp_path / "models--some--segmenter" / "refs").mkdir(parents=True)
-    (tmp_path / "models--some--segmenter" / "refs" / "abc123").write_text("deadbeef")
-    assert family_of(a_local(connections), cache_dir=tmp_path) == ""
+    (hub_cache / "models--some--segmenter" / "refs").mkdir(parents=True)
+    (hub_cache / "models--some--segmenter" / "refs" / "abc123").write_text("deadbeef")
+    assert family_of(a_local(connections)) == ""
 
 
 def test_the_family_comes_from_the_config_and_never_from_the_model_id(
-    connections: InferenceConnectionService, tmp_path: Path
+    connections: InferenceConnectionService, hub_cache: Path
 ) -> None:
     """A model id is something somebody typed; a config is what the publisher wrote.
 
@@ -212,12 +212,12 @@ def test_the_family_comes_from_the_config_and_never_from_the_model_id(
     truth, confidently, and pick the adapter that cannot run it.
     """
     require_local_inference()
-    a_snapshot(tmp_path, {"model_type": "grounding-dino"})
-    assert family_of(a_local(connections), cache_dir=tmp_path) == "grounding-dino"
+    a_snapshot(hub_cache, {"model_type": "grounding-dino"})
+    assert family_of(a_local(connections)) == "grounding-dino"
 
 
 def test_a_family_no_library_here_registers_is_still_read(
-    connections: InferenceConnectionService, tmp_path: Path
+    connections: InferenceConnectionService, hub_cache: Path
 ) -> None:
     """The declaration is read, not resolved — which is what makes discovery open.
 
@@ -229,12 +229,12 @@ def test_a_family_no_library_here_registers_is_still_read(
     front of the reader declares exactly what they have.
     """
     require_local_inference()
-    a_snapshot(tmp_path, {"model_type": "acme_seg"})
-    assert family_of(a_local(connections), cache_dir=tmp_path) == "acme_seg"
+    a_snapshot(hub_cache, {"model_type": "acme_seg"})
+    assert family_of(a_local(connections)) == "acme_seg"
 
 
 def test_a_build_without_the_runtime_cannot_look_and_says_so(
-    connections: InferenceConnectionService, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    connections: InferenceConnectionService, hub_cache: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Not folded into the empty string, and the difference is what a caller records.
 
@@ -247,14 +247,14 @@ def test_a_build_without_the_runtime_cannot_look_and_says_so(
     """
     from visionset.kernel.errors import LocalInferenceUnavailable
 
-    a_snapshot(tmp_path, {"model_type": "grounding-dino"})
+    a_snapshot(hub_cache, {"model_type": "grounding-dino"})
 
     def _absent(_: str) -> Any:
         raise LocalInferenceUnavailable("no runtime here")
 
     monkeypatch.setattr(families_module, "imported", _absent)
     with pytest.raises(LocalInferenceUnavailable):
-        family_of(a_local(connections), cache_dir=tmp_path)
+        family_of(a_local(connections))
 
 
 # --- what a family lets a connection be asked for -----------------------------

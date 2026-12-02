@@ -87,7 +87,7 @@ def _local_setup_is_faked(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     monkeypatch.setattr(inference_routes, "require_local_inference", lambda: None)
     monkeypatch.setattr(prelabel_routes, "require_local_inference", lambda: None)
-    monkeypatch.setattr(weights_module, "download", lambda connection, *, into, on_bytes=None: into)
+    monkeypatch.setattr(weights_module, "download", lambda connection, *, on_bytes=None: None)
     monkeypatch.setattr(
         weights_module,
         "download_size",
@@ -351,9 +351,7 @@ def test_asking_twice_joins_the_run_already_in_flight(
         manual.bind(client.app.state.workspace_handle)
         monkeypatch.setattr(inference_routes, "require_local_inference", lambda: None)
         monkeypatch.setattr(prelabel_routes, "require_local_inference", lambda: None)
-        monkeypatch.setattr(
-            weights_module, "download", lambda connection, *, into, on_bytes=None: into
-        )
+        monkeypatch.setattr(weights_module, "download", lambda connection, *, on_bytes=None: None)
         monkeypatch.setattr(
             weights_module,
             "download_size",

@@ -65,8 +65,8 @@ implies - `point_suggest` a
 | Method | What it is |
 | --- | --- |
 | `price(model_id, model_revision) -> DownloadSize` | What fetching that snapshot would cost, before anybody fetches it. Downloads nothing |
-| `family_of(connection, *, cache_dir) -> str` | The family the downloaded snapshot declares, or `""` if it cannot say. Read from disk, never from a network |
-| `fetch(connection, *, into, on_bytes=None) -> Path` | Put the weights in that cache and say where they landed |
+| `family_of(connection) -> str` | The family the downloaded snapshot declares, or `""` if it cannot say. Read from the source's own local cache, never from a network |
+| `fetch(connection, *, on_bytes=None) -> Path \| None` | Put the weights in the source's own cache and say where they landed; `None` for a source that keeps nothing on this disk. The source owns where its weights live, never a workspace: the shipped Hugging Face source uses the user's Hub cache |
 
 Three methods on a second protocol rather than three more on the first, because a hosted driver
 has nothing to fetch, price or read a family from, and three methods whose only implementation is

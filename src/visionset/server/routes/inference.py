@@ -23,9 +23,10 @@ kernel call underneath is a blocking SQLite call, and a coroutine would run it o
 the event loop.
 """
 
+from typing import Annotated
 from uuid import UUID
 
-from fastapi import Response, status
+from fastapi import Query, Response, status
 
 from visionset.inference import (
     STUB_MODEL_ID,
@@ -33,12 +34,14 @@ from visionset.inference import (
     detect,
     download_size,
     suggest,
+    weights_cache_of,
     with_families,
 )
 from visionset.inference import require as require_local_inference
 from visionset.jobs.integrity import JOB_TYPE as integrity_job_type
 from visionset.jobs.integrity import payload_for as integrity_payload_for
 from visionset.jobs.weights import JOB_TYPE as download_job_type
+from visionset.jobs.weights import is_repair
 from visionset.jobs.weights import payload_for as download_payload_for
 from visionset.kernel.domain import BackgroundJobSpec, PointPrompt
 from visionset.kernel.services import InferenceConnectionService
@@ -97,6 +100,7 @@ def list_inference_connections(workspace: WorkspaceDep) -> ConnectionPage:
             one,
             download=jobs.downloads.get(one.id),
             integrity_check=jobs.checks.get(one.id),
+            weights_cache=weights_cache_of(one),
         )
         for one in connections
     ]
@@ -106,20 +110,19 @@ def list_inference_connections(workspace: WorkspaceDep) -> ConnectionPage:
 @router.post("", status_code=status.HTTP_201_CREATED, responses=documented(409))
 def create_inference_connection(workspace: WorkspaceDep, body: ConnectionCreate) -> ConnectionOut:
     """Configure a connection. Nothing is downloaded and nothing is contacted."""
-    return ConnectionOut.of(
-        InferenceConnectionService(workspace).create(
-            body.name,
-            connection_type=body.connection_type,
-            model_id=body.model_id,
-            model_revision=body.model_revision,
-            device=body.device,
-            precision=body.precision,
-            endpoint_url=body.endpoint_url,
-            provider_id=body.provider_id,
-            credential_env=body.credential_env,
-            origin=body.origin,
-        )
+    created = InferenceConnectionService(workspace).create(
+        body.name,
+        connection_type=body.connection_type,
+        model_id=body.model_id,
+        model_revision=body.model_revision,
+        device=body.device,
+        precision=body.precision,
+        endpoint_url=body.endpoint_url,
+        provider_id=body.provider_id,
+        credential_env=body.credential_env,
+        origin=body.origin,
     )
+    return ConnectionOut.of(created, weights_cache=weights_cache_of(created))
 
 
 @router.get("/{connection_id}", responses=documented(404))
@@ -138,6 +141,7 @@ def get_inference_connection(workspace: WorkspaceDep, connection_id: UUID) -> Co
         resolved,
         download=jobs.downloads.get(resolved.id),
         integrity_check=jobs.checks.get(resolved.id),
+        weights_cache=weights_cache_of(resolved),
     )
 
 
@@ -166,6 +170,7 @@ def update_inference_connection(
         edited,
         download=jobs.downloads.get(edited.id),
         integrity_check=jobs.checks.get(edited.id),
+        weights_cache=weights_cache_of(edited),
     )
 
 
@@ -179,6 +184,15 @@ def download_connection_weights(
     runner: RunnerDep,
     response: Response,
     connection_id: UUID,
+    repair: Annotated[
+        bool,
+        Query(
+            description=(
+                "Re-fetch the files an integrity check finds damaged. Off by default: "
+                "only an explicit `true` replaces files already in the shared cache."
+            )
+        ),
+    ] = False,
 ) -> BackgroundJobOut:
     """Fetch this connection's weights, and answer at once with the job to poll.
 
@@ -186,37 +200,42 @@ def download_connection_weights(
     downloads a model at all. It runs because somebody asked: nothing fetches
     weights at install time, at startup, or on the way to anything else.
 
-    **202, not 200.** Weights for a detector of this class are gigabytes, so this
-    follows the launch-and-poll contract the export route uses: poll `GET
-    /background-jobs/{id}` — the `Location` header names it — until `state` is
-    `succeeded`, then re-read the connection to see `setup_state` as `ready`.
+    **202, not 200.** Poll `GET /background-jobs/{id}` (the `Location` header)
+    until `state` is `succeeded`, then re-read the connection.
 
-    **Everything a caller can be told now is told now.** A connection that is
-    already set up, or one whose model runs elsewhere, is 409
-    `INFERENCE_CONNECTION_NOT_DOWNLOADABLE` on this request — the same answer
-    `allowed_actions` gave, from the same table. A deployment without the local
-    runtime installed is refused here too, with the exact install command in the
-    message. Neither refusal creates a job, so a caller holding a job id holds
-    one that will run.
+    A connection whose model runs elsewhere is 409
+    `INFERENCE_CONNECTION_NOT_DOWNLOADABLE`, the answer `allowed_actions` gave; a
+    deployment without the local runtime is refused with the install command.
+    Neither refusal creates a job.
 
-    The action is declared on a connection whose *state* permits it even where
-    the runtime is missing, deliberately: whether this machine has the extra is
-    not a fact about the connection, and hiding the control would leave the
-    install command with nowhere to be shown.
+    Re-running is safe, and a snapshot already complete in the shared Hugging
+    Face cache sets the connection up with no transfer (offline too); the job's
+    `total` is what it has to transfer, `0` on a cache hit. A set-up that cannot
+    reach the hub over a partial snapshot fails with `WEIGHTS_INCOMPLETE` or
+    `WEIGHTS_UNVERIFIABLE`, leaving the connection as it was.
 
-    Re-running is safe. The job verifies a cache it already filled rather than
-    re-fetching it, and a run that fails leaves the connection exactly as it was
-    — there is no half-set-up state to recover from.
+    **Damage is never handed back as ready.** Weights live in the user's shared
+    Hugging Face cache, and the library returns a cached file unread. Where an
+    integrity check recorded damaged files for this snapshot, the job reads them
+    again and fails with `WEIGHTS_DAMAGED`, standing the connection down, unless
+    they now match.
 
-    **Asking twice joins the download already running rather than starting a
-    second one.** A request that arrives while this connection has a download
-    queued or running is answered with *that* run's id, so a double-click, a
-    second tab and a retried request all watch one transfer instead of paying
-    for the same gigabytes twice. Every answer is still 202 with a `Location`,
-    and a client polls what it is given either way.
+    **`repair=true` is the remedy, and it is explicit.** The job then reads every
+    file against its published digest, re-fetches exactly the ones that fail for
+    this repository and revision through the Hub library, and reads those again
+    before recording the connection ready. Nothing else in the shared cache is
+    touched. It reads the whole snapshot, so it costs a check plus the re-fetch.
+
+    **Asking twice joins the download already running** and answers with that
+    run's id, except that a repair never joins a plain download. Every answer is
+    202 with a `Location`.
     """
     service = InferenceConnectionService(workspace)
     connection = service.require_downloadable(connection_id)
+    # Declared even where the runtime is missing: whether this machine has the
+    # extra is not a fact about the connection, and hiding the control would
+    # leave the install command with nowhere to be shown.
+    #
     # Before the job exists, for the reason the export route gives: a refusal a
     # request can make is a refusal the request makes. Discovering a missing
     # install inside a worker would put an install command on a failed row
@@ -231,10 +250,12 @@ def download_connection_weights(
     if connection.model_id != STUB_MODEL_ID:
         require_local_inference()
     running = service.live_job(connection_id, job_type=download_job_type)
+    if running is not None and repair and not is_repair(running.payload):
+        running = None
     job = running or workspace.job_queue.enqueue(
         BackgroundJobSpec(
             type=download_job_type,
-            payload=download_payload_for(connection_id),
+            payload=download_payload_for(connection_id, repair=repair),
             idempotent=True,
         )
     )
@@ -280,31 +301,28 @@ def check_connection_integrity(
     `allowed_actions` gave, from the same table. A deployment without the local
     runtime is refused here too, with the install command.
 
-    **A failed check has already acted.** Damage means the offending files are
-    purged and the connection is back to `not_set_up` by the time the job row
-    says so — purged first, because a cache hit is returned unread and a
-    download over damaged bytes would otherwise hand them straight back. So the
-    remedy is the `download_weights` the connection now declares, and it is a
-    real transfer. A check that could not reach the hub changes nothing and
-    purges nothing: no digests to compare against is an absence of evidence, not
-    a verdict.
+    **A check is read-only over the shared cache.** The weights live in the
+    user's Hugging Face cache, shared with other workspaces and applications, so
+    nothing is removed. A failed check has three distinct codes:
+    `WEIGHTS_DAMAGED` — present files do not match; the verdict is recorded beside
+    the cache, no workspace loads the snapshot while it stands, the connection is
+    back to `not_set_up`, and the remedy is `download_weights` with
+    `repair=true`; `WEIGHTS_INCOMPLETE` — files are missing and none is damaged;
+    the connection is back to `not_set_up` and a plain `download_weights` fetches
+    them; `WEIGHTS_UNVERIFIABLE` — no digests were recorded and the hub could not
+    be read; nothing changed, because an absence of evidence is not a verdict.
 
-    **Asking twice joins the check already running rather than starting a second
-    one**, the download route's rule and its reason: a request arriving while
-    this connection has a check queued or running is answered with that run's id,
-    so nobody pays to read a multi-gigabyte snapshot twice to reach the verdict
-    already being reached.
+    **Asking twice joins the check already running** and answers with that
+    run's id.
 
-    **A download running against the same connection does not refuse this**, and
-    that is deliberate rather than an omission. What a connection declares stays
-    a function of its setup state and its kind, so no run of either kind changes
-    what it will accept — see `connection_actions`. The refusal such a rule would
-    need could only see *jobs*, and this is the only one of the three surfaces
-    that makes one: the CLI and the MCP tools run the same two operations inline,
-    with no row to see. So it would bind one caller in three while claiming an
-    exclusivity none could rely on, and a worker dying mid-job would strand the
-    connection behind it.
+    A download running against the same connection does not refuse this; the
+    two serialise on the snapshot's lock instead.
     """
+    # Deliberately no refusal while a download runs: what a connection declares
+    # stays a function of its setup state and kind (`connection_actions`), and a
+    # refusal that could only see jobs would bind one caller in three — the CLI
+    # and MCP run inline with no row — and strand the connection behind a worker
+    # that died mid-job.
     service = InferenceConnectionService(workspace)
     service.require_checkable(connection_id)
     # Before the job exists, for the download route's reason: a refusal a
@@ -353,6 +371,7 @@ def test_connection_endpoint(workspace: WorkspaceDep, connection_id: UUID) -> Co
         answered,
         download=jobs.downloads.get(answered.id),
         integrity_check=jobs.checks.get(answered.id),
+        weights_cache=weights_cache_of(answered),
     )
 
 

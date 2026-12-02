@@ -91,11 +91,11 @@ visionset token revoke NAME [--yes]
 visionset inference create NAME --type local|http --model ID --revision REV
                                [--device cpu|mps|cuda|cuda:N] [--precision fp16|fp32]
                                [--endpoint URL] [--provider DRIVER_ID] [--credential-env NAME]
-visionset inference list
+visionset inference list                                 # SETUP names a cache that is not available
 visionset inference show|update|delete NAME_OR_ID          # update: the model only while not set up
-visionset inference size MODEL_ID --revision REV         # no --workspace: it opens none
+visionset inference size MODEL_ID --revision REV         # no --workspace; says what is already cached
 visionset inference providers                            # no --workspace: it opens none
-visionset inference download NAME_OR_ID
+visionset inference download NAME_OR_ID [--repair]          # --repair: re-fetch damaged files only
 visionset inference check-integrity NAME_OR_ID
 visionset inference test-endpoint NAME_OR_ID             # http only: what it answers
 visionset settings                                       # no --workspace: version, tracking, executor
@@ -769,6 +769,8 @@ opens no workspace — it asks about a published model rather than a configured 
 `check-integrity` re-reads a `ready` connection's weights in full and compares each digest
 against the published one recorded at download, which is the question `download` cannot answer: a file already in the
 cache is returned unread, so a truncated or rotted copy passes the completeness check for ever.
+It removes nothing from the shared cache; damaged files are replaced only by
+`download --repair` ([Repairing damaged files](inference.md#repairing-damaged-files)).
 
 `test-endpoint` asks an `http` connection's endpoint what it answers — one request to the URL the
 connection names — and records the declared capability on the row. It prints the capability;

@@ -5,7 +5,6 @@ a person can act on, and heals when the weights come back."""
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
-from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
@@ -72,7 +71,6 @@ def _sam() -> LocalSamProvider:
         family="sam2",
         device="cpu",
         precision=None,
-        cache_dir=Path("/nowhere"),
         connection_name="offline-sam",
     )
 
@@ -83,7 +81,6 @@ def _dino() -> LocalTransformersProvider:
         "abc123",
         device="cpu",
         precision=None,
-        cache_dir=Path("/nowhere"),
         connection_name="offline-dino",
     )
 

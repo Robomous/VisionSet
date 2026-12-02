@@ -34,6 +34,13 @@ provider is what makes keeping the embedding worth anything.
 id, the device or the precision builds a new provider rather than silently
 serving the old weights under new settings. Deleting a connection needs no
 special handling: nothing will ask for that key again, and the bound evicts it.
+
+**And on the snapshot's integrity verdict** (``snapshot_guard``), because the
+weights live in a cache shared with other workspaces and processes. A check that
+finds damage, or a repair that replaces files, rewrites that record from whichever
+process ran it; the next request here then misses, re-resolves, and is refused
+while damage stands or loads the repaired bytes. The process that wrote the
+verdict also drops its loaded copies at once (:meth:`ProviderPool.evict`).
 """
 
 from __future__ import annotations
@@ -47,8 +54,12 @@ from visionset.inference.cache import DEFAULT_PROVIDER_CAPACITY, BoundedCache, K
 from visionset.inference.families import family_of
 from visionset.inference.http_provider import HTTP_PROVIDER_ID
 from visionset.inference.registry import families_served, recorded, registered, serving
+from visionset.inference.snapshot_guard import (
+    recorded_damage,
+    standing_damage_message,
+    verdict_stamp,
+)
 from visionset.inference.stub_provider import STUB_FAMILY, STUB_MODEL_ID
-from visionset.inference.weights import cache_root
 from visionset.kernel.domain import (
     ConnectionSetupState,
     ConnectionType,
@@ -58,10 +69,12 @@ from visionset.kernel.domain import (
 from visionset.kernel.errors import (
     InferenceConnectionNotRunnable,
     InferenceConnectionNotSetUp,
+    LocalInferenceUnavailable,
+    WeightsDamaged,
 )
 from visionset.kernel.ports import Provider, Runner
 
-_Key = tuple[str, str]
+_Key = tuple[str, str, str, str, tuple[int, int] | None]
 
 __all__ = [
     "ProviderPool",
@@ -118,7 +131,13 @@ class ProviderPool:
         one process. The lock is per connection, so two connections still build
         in parallel, and a refusal still caches nothing.
         """
-        key = (str(connection.id), connection.updated_at.isoformat())
+        key = (
+            str(connection.id),
+            connection.updated_at.isoformat(),
+            connection.model_id,
+            connection.model_revision,
+            _verdict_of(connection),
+        )
         held = self._held.get(key)
         if held is not None:
             return held
@@ -146,12 +165,22 @@ class ProviderPool:
                 provider was recorded, which ``resolve`` tolerates but no driver
                 declares a family for.
             LocalInferenceUnavailable: the optional runtime is not installed.
+            WeightsDamaged: an integrity verdict stands against the cached snapshot.
         """
         driver, family = resolve(connection, workspace_root=workspace_root)
         declared = driver.families.get(family)
         if declared is None:
             raise InferenceConnectionNotRunnable(_wrong_family_for(connection, driver, family))
         return declared
+
+    def evict(self, model_id: str, model_revision: str) -> int:
+        """Drop every loaded provider over that snapshot. Say how many went.
+
+        What an integrity verdict or a repair calls in the process that made it,
+        so the gigabytes a damaged or replaced snapshot was loaded from are not
+        kept until the bound happens to push them out.
+        """
+        return self._held.discard_where(lambda key: key[2:4] == (model_id, model_revision))
 
     def clear(self) -> None:
         """Drop everything held. What a test does between cases."""
@@ -172,6 +201,18 @@ def resident() -> ProviderPool:
     reached from is greppable.
     """
     return _RESIDENT
+
+
+def _verdict_of(connection: InferenceConnection) -> tuple[int, int] | None:
+    if (
+        connection.connection_type is not ConnectionType.LOCAL
+        or connection.model_id == STUB_MODEL_ID
+    ):
+        return None
+    try:
+        return verdict_stamp(connection.model_id, connection.model_revision)
+    except LocalInferenceUnavailable:
+        return None
 
 
 def not_set_up_message(connection: InferenceConnection) -> str:
@@ -206,6 +247,7 @@ def resolve(connection: InferenceConnection, *, workspace_root: Path) -> tuple[P
         InferenceConnectionNotRunnable: the recorded driver is not installed,
             or does not serve what the model (or the endpoint) declares.
         LocalInferenceUnavailable: the optional runtime is not installed.
+        WeightsDamaged: an integrity verdict stands against the cached snapshot.
     """
     match connection.connection_type:
         case ConnectionType.LOCAL:
@@ -230,6 +272,7 @@ def provider_for(connection: InferenceConnection, *, workspace_root: Path) -> Ru
             installed, or does not serve what the model (or the endpoint)
             declares.
         LocalInferenceUnavailable: the optional runtime is not installed.
+        WeightsDamaged: an integrity verdict stands against the cached snapshot.
     """
     driver, family = resolve(connection, workspace_root=workspace_root)
     return driver.build(connection, family=family, workspace_root=workspace_root)
@@ -263,7 +306,14 @@ def _local(connection: InferenceConnection, *, workspace_root: Path) -> tuple[Pr
         family = STUB_FAMILY
     else:
         require()
-        family = family_of(connection, cache_dir=cache_root(workspace_root))
+        damaged = recorded_damage(connection.model_id, connection.model_revision)
+        if damaged:
+            raise WeightsDamaged(
+                standing_damage_message(
+                    connection.name, connection.model_id, connection.model_revision, damaged
+                )
+            )
+        family = family_of(connection)
     driver = driver_for(connection, family=family, drivers=drivers)
     return driver, family
 

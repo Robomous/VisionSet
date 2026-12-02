@@ -112,7 +112,6 @@ def test_building_a_provider_loads_no_weights(tmp_path: Path) -> None:
         "abc123",
         device="cpu",
         precision=None,
-        cache_dir=tmp_path,
     )
     assert built.model_ref == "some/model@abc123"
 
@@ -129,7 +128,6 @@ def test_the_model_ref_pairs_the_id_with_the_revision(tmp_path: Path) -> None:
         "deadbeef",
         device="cpu",
         precision=None,
-        cache_dir=tmp_path,
     )
     assert built.model_ref == "IDEA-Research/grounding-dino-base@deadbeef"
 
@@ -144,9 +142,7 @@ def test_a_detector_refuses_a_pointing_prompt(tmp_path: Path) -> None:
     asked a different one, and guessing which box the click meant would invent an
     answer nobody could check.
     """
-    built = LocalTransformersProvider(
-        "some/model", "abc123", device="cpu", precision=None, cache_dir=tmp_path
-    )
+    built = LocalTransformersProvider("some/model", "abc123", device="cpu", precision=None)
     request = PredictionRequest(
         targets=(
             PredictionTarget(asset_id=uuid4(), content=b"not a real image", media_type="image/png"),
@@ -318,10 +314,8 @@ class _Processor:
         return Inputs(input_ids="ids", pixel_values="pixels")
 
 
-def detector(cache_dir: Path) -> LocalTransformersProvider:
-    return LocalTransformersProvider(
-        "some/model", "abc123", device="cpu", precision=None, cache_dir=cache_dir
-    )
+def detector() -> LocalTransformersProvider:
+    return LocalTransformersProvider("some/model", "abc123", device="cpu", precision=None)
 
 
 def a_request() -> PredictionRequest:
@@ -349,7 +343,7 @@ def test_a_load_that_runs_out_of_memory_is_refused_with_a_remedy(
         lambda name: StubTorch() if name == "torch" else transformers,
     )
     with pytest.raises(InferenceOutOfMemory) as raised:
-        list(detector(tmp_path).predict(a_request()))
+        list(detector().predict(a_request()))
     said = str(raised.value)
     assert "some/model@abc123" in said
     assert "smaller model" in said
@@ -373,7 +367,7 @@ def test_moving_a_loaded_model_onto_a_full_device_is_refused_with_a_remedy(
         lambda name: StubTorch() if name == "torch" else transformers,
     )
     with pytest.raises(InferenceOutOfMemory) as raised:
-        list(detector(tmp_path).predict(a_request()))
+        list(detector().predict(a_request()))
     said = str(raised.value)
     assert "some/model@abc123" in said
     assert "smaller model" in said
@@ -382,7 +376,7 @@ def test_moving_a_loaded_model_onto_a_full_device_is_refused_with_a_remedy(
 def test_a_forward_that_runs_out_of_memory_is_refused_with_a_remedy(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    built = detector(tmp_path)
+    built = detector()
     monkeypatch.setattr(built, "_ready", lambda: (_Processor(), _StarvedModel(), "cpu", False))
     monkeypatch.setattr(transformers_provider, "imported", lambda _: StubTorch())
     with pytest.raises(InferenceOutOfMemory) as raised:
@@ -394,7 +388,7 @@ def test_a_forward_that_fails_for_another_reason_is_still_a_defect(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Anything that is not an allocation failure keeps its traceback and its incident id."""
-    built = detector(tmp_path)
+    built = detector()
     monkeypatch.setattr(built, "_ready", lambda: (_Processor(), _BrokenModel(), "cpu", False))
     monkeypatch.setattr(transformers_provider, "imported", lambda _: StubTorch())
     with pytest.raises(RuntimeError, match="scalar type"):

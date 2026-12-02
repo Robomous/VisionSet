@@ -72,3 +72,4 @@ browser runs. They were written together, and they are easiest to read in this o
 | Page | The rule |
 | --- | --- |
 | [A workspace backup is a verified directory](a-workspace-backup-is-a-verified-directory.md) | A backup is a plain directory with a manifest of every file's SHA-256, written only into a fresh directory and verified before a restore; `open` takes one before it migrates, and refuses to migrate without it. |
+| [Weights belong to the user, not the workspace](weights-belong-to-the-user-not-the-workspace.md) | Model weights live in the runtime user's standard Hugging Face cache, with `visionset-meta/` beside it; a workspace records pinned references only, never weights or links, and a moved workspace sets its connections up again. |

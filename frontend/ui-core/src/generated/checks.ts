@@ -225,8 +225,14 @@ export const checkPrecision: Check<Schemas["Precision"]> =
 export const checkWeightDownloadOut: Check<Schemas["WeightDownloadOut"]> =
   /*#__PURE__*/ object({ "bytes_done": [true, isInteger], "bytes_total": [true, either([isInteger, isNull] as const)], "error": [true, either([isString, isNull] as const)], "error_code": [true, either([isString, isNull] as const)], "job_id": [true, isString], "state": [true, checkBackgroundJobState] } as const);
 
+export const checkWeightsAvailability: Check<Schemas["WeightsAvailability"]> =
+  /*#__PURE__*/ oneOf(["available", "unverified", "incomplete", "missing", "damaged"] as const);
+
+export const checkWeightsCacheOut: Check<Schemas["WeightsCacheOut"]> =
+  /*#__PURE__*/ object({ "bytes_cached": [true, isInteger], "bytes_total": [true, either([isInteger, isNull] as const)], "files_damaged": [true, isInteger], "files_expected": [true, either([isInteger, isNull] as const)], "files_missing": [true, isInteger], "status": [true, checkWeightsAvailability] } as const);
+
 export const checkConnectionOut: Check<Schemas["ConnectionOut"]> =
-  /*#__PURE__*/ object({ "allowed_actions": [true, arrayOf(checkConnectionAction)], "capabilities": [true, arrayOf(checkModelCapability)], "connection_type": [true, checkConnectionType], "created_at": [true, isString], "credential_env": [true, either([isString, isNull] as const)], "device": [true, either([isString, isNull] as const)], "download": [true, either([checkWeightDownloadOut, isNull] as const)], "endpoint_url": [true, either([isString, isNull] as const)], "id": [true, isString], "integrity_check": [true, either([checkIntegrityCheckOut, isNull] as const)], "model_id": [true, isString], "model_revision": [true, isString], "name": [true, isString], "origin": [true, checkModelOrigin], "precision": [true, either([checkPrecision, isNull] as const)], "produces": [true, arrayOf(checkGeometryType)], "provider_id": [true, either([isString, isNull] as const)], "setup_state": [true, checkConnectionSetupState], "updated_at": [true, isString] } as const);
+  /*#__PURE__*/ object({ "allowed_actions": [true, arrayOf(checkConnectionAction)], "capabilities": [true, arrayOf(checkModelCapability)], "connection_type": [true, checkConnectionType], "created_at": [true, isString], "credential_env": [true, either([isString, isNull] as const)], "device": [true, either([isString, isNull] as const)], "download": [true, either([checkWeightDownloadOut, isNull] as const)], "endpoint_url": [true, either([isString, isNull] as const)], "id": [true, isString], "integrity_check": [true, either([checkIntegrityCheckOut, isNull] as const)], "model_id": [true, isString], "model_revision": [true, isString], "name": [true, isString], "origin": [true, checkModelOrigin], "precision": [true, either([checkPrecision, isNull] as const)], "produces": [true, arrayOf(checkGeometryType)], "provider_id": [true, either([isString, isNull] as const)], "setup_state": [true, checkConnectionSetupState], "updated_at": [true, isString], "weights_cache": [true, either([checkWeightsCacheOut, isNull] as const)] } as const);
 
 export const checkConnectionPage: Check<Schemas["ConnectionPage"]> =
   /*#__PURE__*/ object({ "items": [true, arrayOf(checkConnectionOut)], "total": [true, isInteger] } as const);
@@ -292,7 +298,7 @@ export const checkDetectionOut: Check<Schemas["DetectionOut"]> =
   /*#__PURE__*/ object({ "candidates": [true, arrayOf(checkDetectedCandidate)], "discarded": [true, checkDetectionDiscardsOut], "limit": [true, isInteger], "model_ref": [true, isString], "phrase": [true, isString] } as const);
 
 export const checkDownloadSizeOut: Check<Schemas["DownloadSizeOut"]> =
-  /*#__PURE__*/ object({ "file_count": [true, isInteger], "model_id": [true, isString], "model_revision": [true, isString], "total_bytes": [true, isInteger] } as const);
+  /*#__PURE__*/ object({ "cached_bytes": [true, isInteger], "file_count": [true, isInteger], "model_id": [true, isString], "model_revision": [true, isString], "needed_bytes": [true, isInteger], "total_bytes": [true, isInteger] } as const);
 
 export const checkClassExportStatus: Check<Schemas["ClassExportStatus"]> =
   /*#__PURE__*/ oneOf(["supported", "degraded", "dropped"] as const);

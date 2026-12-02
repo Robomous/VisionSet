@@ -20,6 +20,12 @@ if [ ! -w "$DATA" ]; then
   exit 1
 fi
 
+if [ -n "${HF_HOME:-}" ] && [ ! -w "$HF_HOME" ]; then
+  echo "compose: the model cache $HF_HOME is not writable by uid $(id -u):$(id -g)." >&2
+  echo "compose: VISIONSET_HF_CACHE names a host directory owned by somebody else; hand" >&2
+  echo "compose: it back with chown, as above. Fetching weights would fail until then." >&2
+fi
+
 # Guard on the database file rather than `init || true`, which would swallow a real
 # refusal (corrupt workspace, unwritable mount) until it resurfaces as a 500.
 if [ ! -f "$WORKSPACE/visionset.db" ]; then

@@ -16,7 +16,7 @@ tables the surfaces use, so it cannot drift from what they answer.
 The framework's own codes - `VALIDATION_ERROR`, `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `UNAUTHORIZED`
 and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md](api.md).
 
-140 codes, alphabetical.
+142 codes, alphabetical.
 
 | Code | Status | Meaning | Remedy | Retry with |
 | --- | --- | --- | --- | --- |
@@ -151,7 +151,9 @@ and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md
 | `VIDEO_IMPORT_NOT_FOUND` | 404 | No video-import session with that id lives in this workspace. |  |  |
 | `VIDEO_IMPORT_NOT_OPEN` | 409 | The session has already been committed or aborted, and is final either way. |  |  |
 | `VIDEO_IMPORT_TOO_LARGE` | 422 | The declaration would stage more than one import may hold — in frames or in pixels. |  |  |
-| `WEIGHTS_DAMAGED` | 409 | A cached snapshot's files do not match what the hub published. |  |  |
+| `WEIGHTS_DAMAGED` | 409 | Cached files of a snapshot do not match what the hub published. |  |  |
+| `WEIGHTS_INCOMPLETE` | 409 | A cached snapshot is missing files the revision names, and nothing present is damaged. |  |  |
+| `WEIGHTS_UNVERIFIABLE` | 409 | There is no evidence to check a cached snapshot against. |  |  |
 | `WORKSPACE_ALREADY_EXISTS` | 409 | ``init`` was pointed at a directory that is already a workspace. |  |  |
 | `WORKSPACE_BUSY` | 503 | Another connection holds the workspace and the wait ran out. |  |  |
 | `WORKSPACE_CORRUPT` | 500 | The workspace layout is present but unusable, whatever the cause. |  |  |

@@ -98,6 +98,10 @@ evidence ids and no `target` report.
 
 - **A declared family is not a verified model.** See [inference](inference.md#what-a-connection-can-be-asked-for).
   CI runs the adapters without downloading weights.
+- **Weights do not travel with a workspace.** They live in the user's Hugging Face cache; a backup,
+  restore or copy carries each connection's pinned model and revision, and the connection is set up
+  again on the machine it lands on - offline only where that machine's cache already holds the
+  complete snapshot. See [fetching weights](inference.md#fetching-weights).
 - **Local inference runs in CI only on CPU, with stand-in models and no real forward pass.**
   `cuda` and `mps` are unverified: device choice and CPU fallback are tested against a stub, and a
   device the machine lacks falls back to the CPU with a log warning rather than an error.

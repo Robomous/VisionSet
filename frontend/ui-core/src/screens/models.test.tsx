@@ -154,6 +154,21 @@ function on(method: string, pattern: RegExp, answer: Answer): void {
   );
 }
 
+function cacheOf(
+  status: NonNullable<Connection["weights_cache"]>["status"],
+  overrides: Partial<NonNullable<Connection["weights_cache"]>> = {},
+): NonNullable<Connection["weights_cache"]> {
+  return {
+    status,
+    files_expected: 3,
+    files_missing: 0,
+    files_damaged: 0,
+    bytes_cached: 1_200_000_000,
+    bytes_total: 1_200_000_000,
+    ...overrides,
+  };
+}
+
 function connection(overrides: Partial<Connection> = {}): Connection {
   return {
     id: "11111111-1111-4111-8111-111111111111",
@@ -178,6 +193,7 @@ function connection(overrides: Partial<Connection> = {}): Connection {
     // has ever asked this connection to fetch or to re-read anything.
     download: null,
     integrity_check: null,
+    weights_cache: null,
     created_at: "2026-08-08T00:00:00Z",
     updated_at: "2026-08-08T00:00:00Z",
     ...overrides,
@@ -357,6 +373,8 @@ function sizeIs(totalBytes: number, fileCount = 3): void {
       model_revision: SAM_BASE_PLUS_COMMIT,
       total_bytes: totalBytes,
       file_count: fileCount,
+      cached_bytes: 0,
+      needed_bytes: totalBytes,
     },
   });
 }
@@ -959,13 +977,13 @@ it("asks for the download size when a sheet opens, and only below Ready", async 
   const fresh = await openSheet("fresh");
   // The cost is the Weights row's value, said before pressing.
   const known = await within(fresh).findByTestId("connection-size-known");
-  expect(known.textContent).toBe("1.2 GB across 3 files");
+  expect(known.textContent).toBe("1.2 GB to download across 3 files");
   expect(within(fresh).getByTestId("connection-size").contains(known)).toBe(true);
   const download = button(fresh, "download-weights");
   expect(within(fresh).getByRole("button", { name: "Download weights" })).toBe(download);
   // And the button's own tooltip repeats it with the promise that nothing is fetched until asked.
   act(() => download.focus());
-  expect((await screen.findByRole("tooltip")).textContent).toContain("1.2 GB. Nothing is fetched until you ask.");
+  expect((await screen.findByRole("tooltip")).textContent).toContain("1.2 GB to download. Nothing is fetched until you ask.");
   // Back to the sheet, so the tooltip is put away and Escape closes the sheet rather than it.
   act(() => fresh.focus());
   await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
@@ -1473,18 +1491,18 @@ it("draws no bar when the published size could not be read", async () => {
   expect(screen.queryByTestId("download-progress-bar")).toBeNull();
 });
 
-it("a download of nothing is settling, not a size that could not be read", async () => {
-  // The built-in stand-in has no weights, so its total is a **measured** zero.
-  // `total > 0` used to answer both "is it known" and "can it be divided by",
-  // which put a sentence about a failed lookup in front of a lookup that
-  // succeeded. Nought of nought is every byte, so the honest phase is the one a
-  // finished transfer is in.
+it("a download of nothing says nothing is transferred, not a size that could not be read", async () => {
+  // A total is what the run transfers, so a measured zero is a complete cache
+  // hit (or the built-in stand-in, which has no weights). `total > 0` used to
+  // answer both "is it known" and "can it be divided by", which put a sentence
+  // about a failed lookup in front of a lookup that succeeded; and a full bar
+  // would claim a transfer that never happened.
   listing([connection({ download: downloadOf("running", 0, 0) })]);
   renderModels();
 
   const shown = await screen.findByTestId("download-progress-prose");
-  expect(shown.textContent).toContain("Checking what arrived");
-  expect(shown.textContent).not.toContain("size unknown");
+  expect(shown.textContent).toBe("Already in the shared cache · nothing to transfer");
+  expect(screen.queryByTestId("download-progress-bar")).toBeNull();
 });
 
 it("never re-reads a list nothing is moving in", async () => {
@@ -2509,7 +2527,7 @@ it("names the two checks by what each one proves", async () => {
   act(() => (screen.getByTestId("action-verify-weights") as HTMLElement).focus());
   expect((await screen.findByRole("tooltip")).textContent).toContain("Re-reads the file list and fetches anything absent.");
   act(() => (screen.getByTestId("action-check-integrity") as HTMLElement).focus());
-  await waitFor(() => expect(screen.getByRole("tooltip").textContent).toContain("Reads every byte and removes a damaged copy."));
+  await waitFor(() => expect(screen.getByRole("tooltip").textContent).toContain("Reads every byte against its published digest. Removes nothing."));
 });
 
 it("sends the integrity check to its own route, not to the download", async () => {
@@ -2573,8 +2591,9 @@ it("lands the row at Not set up when a check finds damage, and says what was don
         "failed",
         9,
         9,
-        "1 file does not match (model.safetensors). The damaged copies have been removed",
+        "1 file does not match (model.safetensors). Nothing was removed from the shared cache",
       ),
+      weights_cache: cacheOf("damaged", { files_damaged: 1 }),
     }),
   ]);
 
@@ -2582,18 +2601,99 @@ it("lands the row at Not set up when a check finds damage, and says what was don
 
   const row = await screen.findByTestId("connection-sam2-local");
   expect(within(row).getByTestId("connection-status").textContent).toContain("Not set up");
-  expect(within(row).getByTestId("connection-failed-note").textContent).toBe("Check failed");
+  expect(within(row).getByTestId("connection-failed-note").textContent).toBe("Needs repair");
 
   const sheet = await openSheet("sam2-local");
   const shown = within(sheet).getByTestId("integrity-error");
   expect(shown.textContent).toContain("model.safetensors");
   // What was done, and what to do — the remedy is the action the sheet now has.
-  expect(shown.textContent).toContain("removed");
-  expect(shown.textContent).toContain(
-    "Download the weights again: with the bad files gone, it is a real transfer rather than a cache hit.",
-  );
+  expect(shown.textContent).toContain("Nothing was removed from the shared cache");
+  expect(shown.textContent).toContain("Repair re-fetches only the damaged files");
   expect(within(sheet).getByTestId("connection-status").textContent).toContain("Not set up");
-  expect(withheld(button(sheet, "download-weights"))).toBe(false);
+  expect(within(sheet).getByTestId("connection-cache").dataset.cache).toBe("damaged");
+  // The remedy for damage is the explicit repair, never a plain download that
+  // would hand the same bytes back.
+  expect(withheld(button(sheet, "action-repair-weights"))).toBe(false);
+  expect(within(sheet).queryByTestId("download-weights")).toBeNull();
+});
+
+it("repairs only when asked, by sending repair=true on the download", async () => {
+  listing([
+    connection({
+      setup_state: "not_set_up",
+      allowed_actions: ["download_weights", "update", "update_model", "delete"],
+      weights_cache: cacheOf("damaged", { files_damaged: 2 }),
+    }),
+  ]);
+  on("POST", /\/download$/, { status: 202, body: job("queued") });
+  renderModels();
+  const sheet = await openSheet("sam2-local");
+  await userEvent.click(button(sheet, "action-repair-weights"));
+  await waitFor(() => expect(sent.some((one) => one.method === "POST" && one.url.includes("/download"))).toBe(true));
+  const posted = sent.find((one) => one.method === "POST" && one.url.includes("/download"));
+  expect(new URL(posted!.url).searchParams.get("repair")).toBe("true");
+});
+
+it("a plain download never asks for a repair", async () => {
+  listing([connection({ setup_state: "not_set_up", allowed_actions: ["download_weights", "update", "update_model", "delete"] })]);
+  on("POST", /\/download$/, { status: 202, body: job("queued") });
+  sizeIs(1_200_000_000);
+  renderModels();
+  const sheet = await openSheet("sam2-local");
+  await userEvent.click(button(sheet, "download-weights"));
+  await waitFor(() => expect(sent.some((one) => one.method === "POST" && one.url.includes("/download"))).toBe(true));
+  const posted = sent.find((one) => one.method === "POST" && one.url.includes("/download"));
+  expect(new URL(posted!.url).searchParams.has("repair")).toBe(false);
+});
+
+it("a ready connection whose cache was evicted reads as needing setup, with the one press that recovers it", async () => {
+  listing([
+    connection({
+      setup_state: "ready",
+      allowed_actions: READY_BOTH,
+      weights_cache: cacheOf("missing", { files_missing: 3, bytes_cached: 0 }),
+    }),
+  ]);
+  sizeIs(1_200_000_000);
+  renderModels();
+
+  const row = await screen.findByTestId("connection-sam2-local");
+  const status = within(row).getByTestId("connection-status");
+  expect(status.textContent).toBe("Needs setup");
+  expect(status.dataset.state).toBe("stale");
+  expect(within(row).getByTestId("connection-failed-note").textContent).toBe("Not in the shared cache");
+  expect(screen.getByTestId("models-ready").textContent).toBe("0 ready");
+
+  const sheet = await openSheet("sam2-local");
+  expect(within(sheet).getByTestId("cache-stale").textContent).toContain("Set it up again: same model and revision");
+  const recover = button(sheet, "download-weights");
+  expect(nameOf(recover)).toBe("Set up again");
+  expect(within(sheet).queryByTestId("action-verify-weights")).toBeNull();
+});
+
+it("offers a connection whose snapshot is already cached as a set-up that downloads nothing", async () => {
+  listing([
+    connection({
+      setup_state: "not_set_up",
+      allowed_actions: ["download_weights", "update", "update_model", "delete"],
+      weights_cache: cacheOf("available"),
+    }),
+  ]);
+  on("GET", /^\/inference\/download-size$/, {
+    status: 200,
+    body: {
+      model_id: SAM_BASE_PLUS,
+      model_revision: SAM_BASE_PLUS_COMMIT,
+      total_bytes: 1_200_000_000,
+      file_count: 3,
+      cached_bytes: 1_200_000_000,
+      needed_bytes: 0,
+    },
+  });
+  renderModels();
+  const sheet = await openSheet("sam2-local");
+  expect(nameOf(button(sheet, "download-weights"))).toBe("Set up from the shared cache");
+  expect(within(sheet).getByTestId("connection-cache").textContent).toContain("nothing is downloaded");
 });
 
 it("keeps a running check from reading as a running download", async () => {

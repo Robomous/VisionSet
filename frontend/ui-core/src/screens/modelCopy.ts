@@ -25,6 +25,7 @@ import type {
   ConnectionSetupState,
   ConnectionType,
   ModelOrigin,
+  WeightsAvailability,
 } from "../data/inferenceQueries";
 import type { KnownMembers } from "../generated/api.js";
 
@@ -90,6 +91,21 @@ export function kindLabel(kind: string): string {
 export const STATE_LABELS: Record<ConnectionSetupState, string> = {
   ready: "Ready",
   not_set_up: "Not set up",
+};
+
+/**
+ * The word a `ready` connection wears when its weights are no longer usable from
+ * the shared cache: set up once, and needing it again.
+ */
+export const STALE_LABEL = "Needs setup";
+
+/** What the shared Hugging Face cache holds of a connection's pinned snapshot. */
+export const CACHE_LABELS: Record<WeightsAvailability, string> = {
+  available: "In the shared cache",
+  unverified: "In the shared cache, not confirmed complete",
+  incomplete: "Partly in the shared cache",
+  missing: "Not in the shared cache",
+  damaged: "Damaged in the shared cache",
 };
 
 // --- what a filter offers ------------------------------------------------------------

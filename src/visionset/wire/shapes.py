@@ -1203,6 +1203,16 @@ class IntegrityCheck(TypedDict):
 
 
 @closed
+class WeightsCache(TypedDict):
+    status: str
+    files_expected: int | None
+    files_missing: int
+    files_damaged: int
+    bytes_cached: int
+    bytes_total: int | None
+
+
+@closed
 class Connection(TypedDict):
     id: str
     name: str
@@ -1221,6 +1231,7 @@ class Connection(TypedDict):
     produces: list[str]
     download: WeightDownload | None
     integrity_check: IntegrityCheck | None
+    weights_cache: WeightsCache | None
     created_at: str
     updated_at: str
 
@@ -1231,6 +1242,8 @@ class DownloadSize(TypedDict):
     model_revision: str
     total_bytes: int | None
     file_count: int
+    cached_bytes: int
+    needed_bytes: int
 
 
 @closed

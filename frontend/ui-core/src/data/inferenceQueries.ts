@@ -153,6 +153,29 @@ export type Precision = components["schemas"]["Precision"];
 export type DownloadSizeOut = components["schemas"]["DownloadSizeOut"];
 export type WeightDownload = components["schemas"]["WeightDownloadOut"];
 export type IntegrityCheck = components["schemas"]["IntegrityCheckOut"];
+export type WeightsCache = components["schemas"]["WeightsCacheOut"];
+export type WeightsAvailability = components["schemas"]["WeightsAvailability"];
+
+/**
+ * Whether this connection's weights are usable from the shared cache now.
+ *
+ * `setup_state` records that a workspace set the connection up; `weights_cache`
+ * is what the cache on the server holds of it at this read. A `ready` row whose
+ * cache was evicted or damaged is not usable until it is set up again. `null`
+ * means the server could not look (an HTTP connection, or no local runtime), and
+ * the setup state stands alone.
+ */
+export function isUsable(connection: Connection): boolean {
+  if (connection.setup_state !== "ready") return false;
+  const cache = connection.weights_cache ?? null;
+  return cache === null || cache.status === "available";
+}
+
+/** A download request: plain, or the explicit repair of files a check found damaged. */
+export interface DownloadRequest {
+  readonly connectionId: string;
+  readonly repair?: boolean;
+}
 
 /**
  * Whether a run has not finished yet.
@@ -332,13 +355,16 @@ export function useDownloadWeights() {
   const client = useApiClient();
   const queries = useQueryClient();
   return useMutation({
-    mutationFn: async (connectionId: string) =>
-      unwrap(
+    mutationFn: async (request: string | DownloadRequest) => {
+      const { connectionId, repair = false } =
+        typeof request === "string" ? { connectionId: request } : request;
+      return unwrap(
         await client.POST("/inference/connections/{connection_id}/download", {
-          params: { path: { connection_id: connectionId } },
+          params: { path: { connection_id: connectionId }, query: repair ? { repair: true } : {} },
         }),
         checkDownloadConnectionWeights,
-      ),
+      );
+    },
     onSuccess: () => queries.invalidateQueries({ queryKey: inferenceKeys.connections() }),
   });
 }
@@ -667,7 +693,7 @@ export function usableConnection(
   if (connections === undefined) return { connection: null, candidates: [], blocker: "checking" };
   if (connections.length === 0)
     return { connection: null, candidates: [], blocker: "no-connections" };
-  const ready = connections.filter((row) => row.setup_state === "ready");
+  const ready = connections.filter(isUsable);
   if (ready.length === 0) return { connection: null, candidates: [], blocker: "not-ready" };
   const candidates = ready.filter((row) => row.capabilities.includes(capability));
   if (candidates.length === 0) return { connection: null, candidates: [], blocker: "not-capable" };

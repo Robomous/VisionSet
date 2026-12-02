@@ -92,7 +92,6 @@ def gated(monkeypatch: pytest.MonkeyPatch, parties: int) -> tuple[LocalSamProvid
         family="sam2",
         device="cpu",
         precision=None,
-        cache_dir=Path("/nowhere"),
         connection_name="local",
     )
     monkeypatch.setattr(provider, "_ready", lambda: (processor, model, "cpu", False))

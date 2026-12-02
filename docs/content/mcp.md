@@ -287,7 +287,7 @@ annotation write already did. There is no `get_track`; every write answers the w
 | `list_providers` | The installed inference drivers and the checkpoints each offers by name, to pick a `provider_id` and a pinned model from. |
 | `model_download_size` | What fetching a model would cost, before anything fetches it. |
 | `create_inference_connection` | Configure one. Downloads nothing, contacts nothing. |
-| `download_connection_weights` | Fetch a local connection's weights. Synchronous, sending progress notifications in bytes. |
+| `download_connection_weights` | Fetch a local connection's weights; `repair: true` re-fetches damaged files only. Synchronous, sending progress notifications in bytes. |
 | `check_connection_integrity` | Re-read every byte against the hub's digests. Synchronous. |
 | `test_inference_connection` | Ask an http connection's endpoint what it answers, and record it. Synchronous. |
 | `update_inference_connection` | Edit one. The type cannot change, and neither can the model once the connection is set up. |
@@ -489,7 +489,8 @@ job of every batch it selects, so the wait is that many jobs' worth of minutes. 
 `progressToken`, `pre_label_batch`, `pre_label_project` and `pre_label_job` send a
 `notifications/progress` as assets are considered - one rising count across every job of the run,
 with the total once it is exact - and `download_connection_weights` sends one in bytes, with the
-total when the hub publishes it; at most about one a second, and always the last. A client that
+total when it can be read - the bytes this call transfers, so a set-up the shared cache already
+satisfies reports `0` of `0` rather than the model's size; at most about one a second, and always the last. A client that
 resets its request timeout on progress (the TypeScript SDK's `resetTimeoutOnProgress`, for one)
 keeps waiting for as long as the run advances. A client that sends no token, or ignores progress,
 gets the same answer and no notifications, and must still raise its request timeout for the whole

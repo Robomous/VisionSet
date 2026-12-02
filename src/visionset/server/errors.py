@@ -177,6 +177,8 @@ from visionset.kernel import (
     VideoImportTooLarge,
     VisionSetError,
     WeightsDamaged,
+    WeightsIncomplete,
+    WeightsUnverifiable,
     WorkspaceAlreadyExists,
     WorkspaceBusy,
     WorkspaceCorrupt,
@@ -454,11 +456,15 @@ _HTTP: Final[dict[type[VisionSetError], _Http]] = {
     # an http connection — is nothing NOT_CHECKABLE's reader would guess.
     InferenceConnectionNotTestable: _Http(409),
     InferenceConnectionModelFixed: _Http(409),
-    # Raised by the integrity job rather than by a request, and it has a rule
-    # because every declared error does — the table is total by test. 409 is the
-    # honest status if a synchronous surface ever raises it: the resource is in a
-    # state that refuses the request, and the state has already been corrected.
+    # Raised by the integrity and download jobs and by a load over a snapshot a
+    # damage verdict stands against. 409: the shared cache's state refuses the
+    # request, and `download_weights` with `repair` is the change that lifts it.
     WeightsDamaged: _Http(409),
+    # Missing files and nothing damaged: a plain `download_weights` is the remedy.
+    WeightsIncomplete: _Http(409),
+    # No digest evidence to compare against. Not a verdict and not a server fault:
+    # nothing changed, and checking where the hub is reachable answers it.
+    WeightsUnverifiable: _Http(409),
     # Change-the-state-and-resubmit in its purest form: the state is
     # `setup_state`, the change is `download_weights`, and the identical request
     # then succeeds. Distinct from INFERENCE_CONNECTION_NOT_RUNNABLE below, which

@@ -12,19 +12,22 @@ connect to its database and blob store.
   blobs/            FilesystemBlobStore root, sharded <hh>/<hh>/<hash>
   uploads/          written only by the REST server — see below
   exports/          likewise
-  models/           the model cache, written only when somebody fetches weights
   backups/          the backups `open` takes before a migration - never deleted
 ```
 
 Nothing the kernel writes is outside the first four entries and `backups/`, which `open` fills
 before it migrates a workspace (see [Backup, verify and restore](#backup-verify-and-restore)).
-The other three all belong to somebody else. `uploads/` and `exports/` belong to the [REST API](api.md), for the same
-underlying reason: HTTP has bytes where the kernel has paths. `models/` belongs to
-`visionset.inference`, which the kernel may not import at all — see
-[inference.md](inference.md) — and it appears only after somebody has run
-`visionset inference download`, because this product fetches a model when it is asked to and
-at no other time. One cache for the whole workspace, so two connections pinned to the same
-model and revision share the files.
+The other two belong to somebody else: `uploads/` and `exports/` belong to the [REST API](api.md), for the same
+underlying reason: HTTP has bytes where the kernel has paths.
+
+Model weights are not in a workspace at all. They live in the standard Hugging Face cache of the
+user running VisionSet, shared by every workspace on the machine, and a workspace records only
+which model and pinned revision each connection uses - see
+[fetching weights](inference.md#fetching-weights) and the decision
+[weights belong to the user, not the workspace](architecture/decisions/weights-belong-to-the-user-not-the-workspace.md).
+A workspace from an earlier pre-release build may still hold a `models/` directory; nothing reads
+it any more, and [removing it](inference.md#populating-the-cache-and-the-old-per-workspace-cache)
+is your explicit step.
 
 `uploads/` is where multipart uploads are staged, named by a digest of the part set, so that
 `SourceService` - which registers a source by *path* - has a path to be given. A part larger than
@@ -494,7 +497,8 @@ beside a closed workspace for the length of the copy and removes them when it cl
 workspace is not opened and not migrated, so a workspace this build would migrate can be backed
 up as it is. Every blob copied is checked against the digest it is named for, and a damaged one
 refuses the backup, naming it. Left out, because none of it is workspace content: `uploads/`
-(staging, reproducible from the upload), `models/` (weights the cache fetches again),
+(staging, reproducible from the upload), a pre-release `models/` directory (obsolete weights;
+current weights are in the user's Hugging Face cache and are never in a backup),
 `.ui-session`, `backups/`, and the temporaries a killed writer leaves (`blobs/.put-*` and the
 export job's `exports/<release>/.tmp-*`). The one exception is a retired export directory,
 `.tmp-<format>-<token>.old`, when no `<format>/` sits beside it: a kill between an export's two

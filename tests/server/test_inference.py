@@ -22,7 +22,13 @@ from visionset.inference import weights as weights_module
 from visionset.inference.integrity import IntegrityReport
 from visionset.inference.registry import registered, served
 from visionset.jobs import integrity as job_module
-from visionset.kernel.domain import BackgroundJobState, DownloadSize, ServedFamily
+from visionset.kernel.domain import (
+    BackgroundJobState,
+    DownloadSize,
+    ServedFamily,
+    WeightsAvailability,
+    WeightsCache,
+)
 from visionset.kernel.errors import LocalInferenceUnavailable, WeightsDamaged
 from visionset.kernel.services import InferenceConnectionService
 from visionset.server.routes import inference as inference_routes
@@ -74,7 +80,7 @@ def fetched(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[str]:
     """
     seen: list[str] = []
 
-    def _download(connection: Any, *, into: Path, on_bytes: Any = None) -> Path:
+    def _download(connection: Any, *, on_bytes: Any = None) -> Path:
         seen.append(f"{connection.model_id}@{connection.model_revision}")
         if on_bytes is not None:
             on_bytes(FETCHED_BYTES // 4)
@@ -523,6 +529,44 @@ def test_downloading_answers_202_and_points_at_its_job(
         )
 
 
+def test_a_repair_is_explicit_and_reaches_the_handler(
+    tmp_path: Path, runtime_present: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Off unless asked: a plain request never replaces shared files."""
+    from visionset.jobs import weights as weights_job
+
+    asked: list[bool] = []
+
+    def _fetch(workspace: Any, connection_id: Any, *, repair: bool = False, **_: Any) -> Any:
+        asked.append(repair)
+        return InferenceConnectionService(workspace).record_weights_ready(connection_id)
+
+    monkeypatch.setattr(weights_job, "fetch_weights", _fetch)
+    with api_client(tmp_path / "ws", dispatcher=InlineDispatcher()) as client:
+        made = created(client, LOCAL)
+        assert client.post(f"/inference/connections/{made['id']}/download").status_code == 202
+        repaired = client.post(f"/inference/connections/{made['id']}/download?repair=true")
+        assert repaired.status_code == 202, repaired.text
+    assert asked == [False, True]
+
+
+def test_a_repair_never_joins_a_plain_download_already_queued(
+    tmp_path: Path, runtime_present: None
+) -> None:
+    """Joining would answer a repair with a run that does not repair."""
+    with api_client(tmp_path / "ws", dispatcher=ManualDispatcher()) as client:
+        made = created(client, LOCAL)
+        url = f"/inference/connections/{made['id']}/download"
+        plain = client.post(url).json()
+        repair = client.post(f"{url}?repair=true").json()
+        again = client.post(f"{url}?repair=true").json()
+        plain_again = client.post(url).json()
+
+    assert repair["id"] != plain["id"]
+    assert again["id"] == repair["id"]
+    assert plain_again["id"] in (plain["id"], repair["id"])
+
+
 def test_a_finished_download_leaves_the_connection_ready(
     tmp_path: Path, runtime_present: None, fetched: list[str]
 ) -> None:
@@ -644,7 +688,7 @@ def test_a_failed_download_leaves_the_connection_not_set_up(
     statement, so a run that dies before it has written nothing at all.
     """
 
-    def _explode(connection: Any, *, into: Path, on_bytes: Any = None) -> Path:
+    def _explode(connection: Any, *, on_bytes: Any = None) -> Path:
         raise OSError("the disk filled")
 
     monkeypatch.setattr(weights_module, "download", _explode)
@@ -679,7 +723,7 @@ def test_running_the_download_twice_is_a_verified_no_op(
     monkeypatch.setattr(
         weights_module,
         "download",
-        lambda connection, *, into, on_bytes=None: (calls.append(connection.model_id), into)[1],
+        lambda connection, *, on_bytes=None: calls.append(connection.model_id),
     )
     with api_client(tmp_path / "ws", dispatcher=InlineDispatcher()) as client:
         made = created(client, LOCAL)
@@ -910,6 +954,8 @@ def test_the_download_size_is_answered_from_the_listing(
         "model_revision": "main",
         "total_bytes": 300_001_024,
         "file_count": 2,
+        "cached_bytes": 0,
+        "needed_bytes": 300_001_024,
     }
     assert listing == [("facebook/sam2-hiera-base-plus", "main")]
 
@@ -1187,7 +1233,7 @@ def test_a_settled_download_stays_on_the_row_with_its_reason(
     thing that had just failed, for no stated reason.
     """
 
-    def _explode(connection: Any, *, into: Path, on_bytes: Any = None) -> Path:
+    def _explode(connection: Any, *, on_bytes: Any = None) -> Path:
         raise OSError("the disk filled")
 
     monkeypatch.setattr(weights_module, "download", _explode)
@@ -1735,3 +1781,51 @@ def test_testing_a_row_that_predates_the_policy_is_a_502_and_contacts_nothing(
     assert response.status_code == 502, response.text
     assert response.json()["code"] == "INFERENCE_ENDPOINT_UNAVAILABLE"
     assert "link-local" in response.json()["message"]
+
+
+DAMAGED_CACHE = WeightsCache(
+    status=WeightsAvailability.DAMAGED,
+    files_expected=3,
+    files_damaged=1,
+    bytes_cached=2_048,
+    bytes_total=2_048,
+)
+DAMAGED_WIRE = {
+    "status": "damaged",
+    "files_expected": 3,
+    "files_missing": 0,
+    "files_damaged": 1,
+    "bytes_cached": 2_048,
+    "bytes_total": 2_048,
+}
+
+
+def _cache_reads_damaged(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        weights_module.HuggingFaceWeights, "inventory", lambda _self, _connection: DAMAGED_CACHE
+    )
+
+
+def test_every_read_publishes_what_the_shared_cache_holds_and_http_publishes_null(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _cache_reads_damaged(monkeypatch)
+    created = client.post("/inference/connections", json=LOCAL).json()
+    client.post("/inference/connections", json=HTTP)
+    assert created["weights_cache"] == DAMAGED_WIRE
+    assert client.get(f"/inference/connections/{created['id']}").json()["weights_cache"] == (
+        DAMAGED_WIRE
+    )
+    rows = {row["name"]: row for row in client.get("/inference/connections").json()["items"]}
+    assert rows["local-gd"]["weights_cache"] == DAMAGED_WIRE
+    assert rows["remote"]["weights_cache"] is None
+
+
+def test_a_cache_nobody_here_can_read_is_null_rather_than_a_guess(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def _cannot(_self: object, _connection: object) -> WeightsCache:
+        raise LocalInferenceUnavailable("no runtime")
+
+    monkeypatch.setattr(weights_module.HuggingFaceWeights, "inventory", _cannot)
+    assert client.post("/inference/connections", json=LOCAL).json()["weights_cache"] is None

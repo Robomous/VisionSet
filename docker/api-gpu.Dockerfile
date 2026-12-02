@@ -54,7 +54,8 @@ ARG VISIONSET_GID=1000
 RUN groupadd -o -g "${VISIONSET_GID}" visionset \
     && useradd -o -u "${VISIONSET_UID}" -g "${VISIONSET_GID}" \
          -m -d /home/visionset -s /bin/sh visionset \
-    && chown -R "${VISIONSET_UID}:${VISIONSET_GID}" /workspace
+    && mkdir -p /home/visionset/.cache/huggingface \
+    && chown -R "${VISIONSET_UID}:${VISIONSET_GID}" /workspace /home/visionset/.cache
 
 ENV HOME=/home/visionset
 

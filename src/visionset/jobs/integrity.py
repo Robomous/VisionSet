@@ -9,7 +9,7 @@ the launch-and-poll contract the download, export and ingest routes already use.
 
 **The work is one call, for the download handler's reason.**
 ``visionset.inference.check_integrity`` is the whole sequence — gate, read,
-purge, stand down — and it is the sequence the CLI runs too. Two implementations
+record the verdict, stand down — and it is the sequence the CLI runs too. Two implementations
 of "what checking means" is how a terminal and an API come to disagree about
 whether a model is usable, and the disagreement would only show up on the day
 somebody used both.
@@ -23,16 +23,14 @@ to be — and which unit it is, is named where the job type is known and nowhere
 else.
 
 **Failure is a verdict, and the verdict is already written when it arrives.** A
-run that finds damage purges the bad blobs and records the connection
-``not_set_up`` *before* raising, so the failed row a reader finds describes a
-state the workspace is already in. That is the opposite of the download handler,
-where failure means nothing was written — and it is the difference between an
-operation that fetches and one that judges.
+run that finds damage records it beside the shared cache and records the
+connection ``not_set_up`` *before* raising, so the failed row a reader finds
+describes a state the workspace is already in. It removes nothing: the cache is
+the user's and is shared with other workspaces and applications.
 
 **Idempotent, and the word is earned.** Checking twice reads the same files and
-reaches the same verdict; a second run after a purge finds the files missing,
-purges nothing, and records a connection that is already ``not_set_up``. So
-``sweep_orphans`` can point at this safely.
+reaches the same verdict, and rewriting a verdict or a state that is already
+written changes nothing. So ``sweep_orphans`` can point at this safely.
 """
 
 from __future__ import annotations
