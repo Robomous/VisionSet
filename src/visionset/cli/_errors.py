@@ -85,15 +85,10 @@ _HINTS: Final[dict[type[BaseException], str]] = {
     # line here is the surface adding its own remedy, which is what a surface is
     # for.
     NotAWorkspace: f"Point at one with --workspace, or set {WORKSPACE_ENV_VAR}.",
-    # The kernel's sentence says "re-run with allow_lossy", which is the *service*
-    # parameter — a person at a terminal types `--allow-lossy`, and no amount of
-    # reading the message tells them so. It also names the one command that
-    # answers the question the refusal raises and the message cannot: the refusal
-    # carries the report, and nothing on stderr prints it.
-    LossyExportNotConsented: (
-        "Re-run with --allow-lossy to accept the loss, or with --check to see "
-        "exactly what it costs, class by class."
-    ),
+    # `_terminal_wording` rewrites the kernel's "allow_lossy" in the sentence; this
+    # names the one command that answers the question the refusal raises and the
+    # message cannot: the refusal carries the report, and nothing on stderr prints it.
+    LossyExportNotConsented: ("Run with --check to see exactly what it costs, class by class."),
     ReleaseHasUnreviewedWork: (
         "Finish the open batch (`visionset batch finish`) and promote it, or leave it "
         "untouched, then publish again. To snapshot the unreviewed work as it stands, "
@@ -180,6 +175,24 @@ def validation_summary(exc: ValidationError, *, prefix: str = "") -> str:
     return f"{shown} (and {extra} more)" if extra > 0 else shown
 
 
+_TERMINAL_WORDING: Final[tuple[tuple[type[BaseException], str, str], ...]] = (
+    (LossyExportNotConsented, "re-run with allow_lossy", "re-run with --allow-lossy"),
+)
+
+
+def _terminal_wording(exc: VisionSetError) -> str:
+    """The kernel's sentence with service parameter names spelled as CLI flags.
+
+    Only the line printed for a person; the ``--json`` document keeps the
+    kernel's message, which is the one REST and MCP carry.
+    """
+    message = str(exc)
+    for cls, service, flag in _TERMINAL_WORDING:
+        if isinstance(exc, cls):
+            message = message.replace(service, flag)
+    return message
+
+
 def _hint_for(exc: VisionSetError) -> str | None:
     for cls in type(exc).__mro__:
         hint = _HINTS.get(cls)
@@ -204,7 +217,7 @@ def domain_errors() -> Iterator[None]:
     try:
         yield
     except VisionSetError as exc:
-        _report(error_code(exc), str(exc), error_detail(exc))
+        _report(error_code(exc), str(exc), error_detail(exc), shown=_terminal_wording(exc))
         hint = _hint_for(exc)
         if hint is not None:
             typer.echo(hint, err=True)
@@ -227,7 +240,13 @@ def unexpected_failure(exc: Exception) -> typer.Exit:
     return typer.Exit(code=EXIT_DOMAIN_ERROR)
 
 
-def _report(code: str | None, message: str, detail: dict[str, Any] | None) -> None:
+def _report(
+    code: str | None,
+    message: str,
+    detail: dict[str, Any] | None,
+    *,
+    shown: str | None = None,
+) -> None:
     if json_requested():
         document({"error": {"code": code, "message": message, "detail": detail}})
-    typer.secho(f"Error: {message}", err=True, fg=typer.colors.RED)
+    typer.secho(f"Error: {shown or message}", err=True, fg=typer.colors.RED)
