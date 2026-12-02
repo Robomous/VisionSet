@@ -582,7 +582,7 @@ the private route in [`SECURITY.md`](SECURITY.md), never into a public issue.
 
 A pull request opens with [`.github/pull_request_template.md`](.github/pull_request_template.md):
 scope, related issues (`Closes #N` only when it completes the issue), verification,
-documentation and contract changes, and what remains.
+documentation and contract changes, the [release note](#release-notes), and what remains.
 
 ## Merging
 

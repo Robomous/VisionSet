@@ -75,7 +75,8 @@ When redacting would destroy the evidence, describe it in words instead.
 ## Pull requests
 
 A pull request follows the template it opens with: its scope, the issues it relates to, how it
-was verified, and the documentation, generated artifacts and contracts it changes. Write
+was verified, the documentation, generated artifacts and contracts it changes, and its
+[release-note fragment](../../CONTRIBUTING.md#release-notes) when users would notice. Write
 `Closes #N` only when the pull request completes issue `N`; otherwise refer to it as `Refs #N`.
 A closing keyword acts wherever it appears, even inside a sentence that denies it.
 

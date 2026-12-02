@@ -61,7 +61,7 @@ test("blank issues are off and security reports have a private route", () => {
 
 test("the pull-request template carries the sections the policy lists", () => {
   const template = read(".github/pull_request_template.md");
-  for (const heading of ["Scope", "Related issues", "Verification", "Documentation and contracts", "Remaining limitations"]) {
+  for (const heading of ["Scope", "Related issues", "Verification", "Documentation and contracts", "Release note", "Remaining limitations"]) {
     assert.match(template, new RegExp(`^## ${heading}$`, "m"));
   }
   assert.ok(template.includes(POLICY_URL));

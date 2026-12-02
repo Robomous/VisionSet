@@ -19,6 +19,10 @@ This description is public. Leave out private paths, data, credentials and agent
 
 <!-- The docs pages, generated artifacts (openapi.json, the typed client, tool catalogs) and contracts this changes, or "none". -->
 
+## Release note
+
+<!-- The `changelog.d/` fragment this adds, or why a user would not notice the change. Never edit CHANGELOG.md. -->
+
 ## Remaining limitations
 
 <!-- What is not done or not verified, or "none". -->
