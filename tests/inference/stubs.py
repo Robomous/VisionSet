@@ -217,9 +217,18 @@ class StubTorch:
     fail on the stub rather than on the code.
     """
 
-    def __init__(self, *, cuda: bool = False, mps: bool = False, mps_usable: bool = True) -> None:
+    def __init__(
+        self,
+        *,
+        cuda: bool = False,
+        mps: bool = False,
+        mps_usable: bool = True,
+        cuda_devices: int = 1,
+    ) -> None:
         self.nn = SimpleNamespace(functional=Functional())
-        self.cuda = SimpleNamespace(is_available=lambda: cuda)
+        self.cuda = SimpleNamespace(
+            is_available=lambda: cuda, device_count=lambda: cuda_devices if cuda else 0
+        )
         self.backends = SimpleNamespace(mps=SimpleNamespace(is_available=lambda: mps))
         self._mps_usable = mps_usable
 

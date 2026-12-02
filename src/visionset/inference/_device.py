@@ -107,7 +107,10 @@ def _present(torch: Any, device: str) -> bool:
     run-time question answered at the moment of the call.
     """
     if device.startswith(CUDA):
-        return bool(torch.cuda.is_available())
+        if not torch.cuda.is_available():
+            return False
+        _, _, ordinal = device.partition(":")
+        return not ordinal or int(ordinal) < int(torch.cuda.device_count())
     if device == MPS:
         return bool(torch.backends.mps.is_available()) and _mps_serves(torch)
     return True
