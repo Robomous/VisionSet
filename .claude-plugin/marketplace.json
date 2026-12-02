@@ -1,7 +1,7 @@
 {
   "name": "visionset",
   "owner": {
-    "name": "Robomous Inc."
+    "name": "Robomous"
   },
   "metadata": {
     "description": "Create, curate and version computer-vision datasets through the local VisionSet MCP server."
