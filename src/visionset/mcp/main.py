@@ -66,6 +66,7 @@ from visionset.mcp import (
     settings,
     sources,
     tracks,
+    workspaces,
 )
 from visionset.mcp._errors import guarded
 from visionset.mcp._guide import INSTRUCTIONS, WORKFLOW, WORKFLOW_URI
@@ -83,6 +84,9 @@ DESTROYS: Final = ToolAnnotations(read_only_hint=False, destructive_hint=True)
 """Removes something that cannot be recovered. Carries ``confirm``."""
 
 TOOLS: Final[tuple[tuple[Callable[..., Any], ToolAnnotations], ...]] = (
+    # First: the one tool that works when there is no workspace, and so the first an agent
+    # in a fresh directory needs. Adds a workspace where there is none; changes nothing else.
+    (workspaces.init_workspace, WRITES),
     # Registration is in cycle order — make a project, give it a schema, put
     # images in it, work through them, promote, publish, export — because that is
     # the order an agent meets them in, and a listing that reads as the workflow

@@ -11,10 +11,11 @@ error envelope, and the three gate words.
 
 ## Always offered
 
-91 tools, in the order an agent meets them: make a project, give it a schema, put images in it, work through them, promote, publish, export.
+92 tools, in the order an agent meets them: make a project, give it a schema, put images in it, work through them, promote, publish, export.
 
 | Tool | Takes | What it does |
 | --- | --- | --- |
+| `init_workspace` | `name`? | Create the VisionSet workspace this server is pointed at, when it has none. |
 | `create_project` | `name`, `description`? | Create a project, together with the empty dataset that is its trunk. |
 | `list_projects` | — | List every project in this workspace, in creation order. |
 | `get_project` | `project` | Read a project, its dataset id, and how far its annotation work has got. |

@@ -137,8 +137,9 @@ _HINTS: Final[dict[type[BaseException], str]] = {
     # fix.
     NotAWorkspace: (
         f"This MCP server is not pointed at a VisionSet workspace (the directory in the "
-        f"message is the one it tried). Whoever runs it must set {WORKSPACE_ENV_VAR} in its "
-        f"environment to an existing workspace, or start it with "
+        f"message is the one it tried). Call `init_workspace` to create one there when that "
+        f"directory is the right place and is empty. Otherwise whoever runs the server must set "
+        f"{WORKSPACE_ENV_VAR} in its environment to an existing workspace, or start it with "
         f"`visionset mcp --workspace <path>`; `visionset init` creates one."
     ),
     ThumbnailNotCached: (

@@ -1266,6 +1266,12 @@ class ExecutorStatus(TypedDict):
 
 
 @closed
+class InitializedWorkspace(TypedDict):
+    path: str
+    name: str
+
+
+@closed
 class WorkspaceSettings(TypedDict):
     version: str
     tracking: TrackingStatus

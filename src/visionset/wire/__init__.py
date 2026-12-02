@@ -1077,6 +1077,11 @@ def workspace_verification(value: WorkspaceVerification) -> shapes.WorkspaceVeri
     }
 
 
+def initialized_workspace(path: str, name: str) -> shapes.InitializedWorkspace:
+    """The workspace one `init_workspace` call made. **Surface-defined**: no route creates one."""
+    return {"path": path, "name": name}
+
+
 def restore_summary(value: RestoreSummary) -> shapes.RestoreSummary:
     """What one restore wrote. **Surface-defined**: no route restores."""
     return {
