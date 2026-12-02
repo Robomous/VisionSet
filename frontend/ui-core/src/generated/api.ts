@@ -880,7 +880,9 @@ export interface paths {
          *     `V1.0` are two releases, and reusing one is 409 `RELEASE_TAG_TAKEN`; a blank
          *     tag is 422 `INVALID_NAME`. A dataset
          *     with no assets is 409 `EMPTY_RELEASE`; zero *annotations* is fine, since
-         *     unlabeled images are legitimate training data. A project with no schema is 404
+         *     unlabeled images are legitimate training data. A split with `group_by: "sequence"`
+         *     is 409 `SEQUENCE_SPLIT_REFUSED` when no asset sits in a sequence or its blocks
+         *     leave a requested fold empty. A project with no schema is 404
          *     `SCHEMA_NOT_FOUND`, because there is no version to pin, and an unknown dataset
          *     is 404 `DATASET_NOT_FOUND`.
          *

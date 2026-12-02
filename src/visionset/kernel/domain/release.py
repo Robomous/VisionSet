@@ -39,7 +39,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from enum import StrEnum
 from typing import BinaryIO, Literal, NamedTuple
@@ -1457,7 +1457,7 @@ def _sequence_warnings(
     assets: Sequence[ManifestAsset],
     sources: Sequence[ManifestSource],
     units: Sequence[_SplitUnit],
-    chosen: dict[str, Sequence[_SplitUnit]],
+    chosen: Mapping[str, Sequence[_SplitUnit]],
     diagnostics: SplitDiagnostics,
 ) -> list[SplitWarning]:
     warnings: list[SplitWarning] = []
