@@ -287,7 +287,7 @@ annotation write already did. There is no `get_track`; every write answers the w
 | `list_providers` | The installed inference drivers and the checkpoints each offers by name, to pick a `provider_id` and a pinned model from. |
 | `model_download_size` | What fetching a model would cost, before anything fetches it. |
 | `create_inference_connection` | Configure one. Downloads nothing, contacts nothing. |
-| `download_connection_weights` | Fetch a local connection's weights. Synchronous, sending progress notifications in bytes. |
+| `download_connection_weights` | Fetch a local connection's weights; `repair: true` re-fetches damaged files only. Synchronous, sending progress notifications in bytes. |
 | `check_connection_integrity` | Re-read every byte against the hub's digests. Synchronous. |
 | `test_inference_connection` | Ask an http connection's endpoint what it answers, and record it. Synchronous. |
 | `update_inference_connection` | Edit one. The type cannot change, and neither can the model once the connection is set up. |

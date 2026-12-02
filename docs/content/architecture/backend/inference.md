@@ -119,6 +119,52 @@ filesystem in common; one naming a tensor says there is an array library in
 common. Neither survives a network, and the port has to be implementable across
 one.
 
+## Shared weights: checks, repair and coordination
+
+Weights live in the runtime user's Hugging Face cache (`hub_cache.py`), shared with
+every workspace and with other applications. VisionSet writes nothing inside it
+except through `huggingface_hub` itself, and keeps its own records in
+`visionset-meta/<cache key>/` beside it: the published digests (`digests.py`), a
+lock per snapshot and the damage verdict (`snapshot_guard.py`), each keyed by the
+effective cache, the repository and the pinned revision.
+
+```mermaid
+flowchart LR
+    Check["check_integrity\nread-only"]
+    Verdict[("visionset-meta\ndamage verdict")]
+    Plain["download_weights"]
+    Repair["download_weights\nrepair=true"]
+    Hub["hf_hub_download\nforce_download, damaged files only"]
+    Load["provider resolution\nany workspace"]
+
+    Check -->|damaged| Verdict
+    Check -->|intact| Verdict
+    Plain -->|re-reads recorded files| Verdict
+    Repair --> Hub
+    Hub -->|re-read, then clear| Verdict
+    Verdict -->|refuses while damage stands| Load
+```
+
+- **A check is read-only.** `integrity.verify_snapshot` reads and reports; it is
+  `check_integrity` that records a damage verdict, drops loaded copies and stands
+  the connection down. Damaged, incomplete and unverifiable are distinct errors.
+- **Repair is explicit** and sits on `fetch_weights(repair=True)`, the body every
+  surface's download already shares, so it needed no new action, gate or job type:
+  `integrity.repair_snapshot` re-fetches exactly the failing files of that
+  repository and revision through the library's `force_download` and verifies them
+  before the verdict is cleared.
+- **Coordination.** `fetch_weights` and `check_integrity` hold the snapshot's lock
+  (`flock`, or `msvcrt` on Windows) for their whole read or write, so VisionSet
+  processes serialise per snapshot; the library's own locks cover each transfer.
+  Other applications on the cache are not coordinated with, and the docs say so.
+- **Residency follows the verdict.** `ProviderPool` keys a loaded provider on the
+  verdict record's identity as well as the connection's, so a verdict or repair
+  written by any process makes the next request re-resolve; the process that wrote
+  it also calls `ProviderPool.evict`. Resolution refuses with `WeightsDamaged`
+  while damage stands.
+- **No lifecycle reaches it.** Deleting a connection, a project or a workspace
+  touches workspace metadata only.
+
 ## Adding a family, and the candidates worth adding
 
 A model whose family and output contract already match an installed driver can

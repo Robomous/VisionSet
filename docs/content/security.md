@@ -180,9 +180,18 @@ of an environment variable, read at request time and never stored
   records existed, pinned to a revision that is not a whole commit hash, or whose record does not
   parse or names a path outside the repository) is checked against the hub's live listing
   instead; downloading the weights again writes the missing record.
+- **Shared cache.** The cache is shared with other workspaces and applications, so an integrity
+  check is read-only: it records a damage verdict in `visionset-meta/` and never deletes a file
+  (`src/visionset/inference/snapshot_guard.py`). While the verdict stands no workspace loads that
+  snapshot. Replacing files takes an explicit repair (`download --repair`, `?repair=true`), which
+  re-fetches only the damaged files of that repository and revision through
+  `huggingface_hub`'s `force_download` and verifies them again. VisionSet operations on one
+  snapshot serialise on a file lock in `visionset-meta/`; other applications using the cache are
+  not coordinated with. Deleting a connection, project or workspace never removes weights.
 - **Residual.** The record is taken from the hub at download time, so it detects corruption,
   truncation and a hub that changes afterwards, not a hub that served bad files with matching
-  digests when they were downloaded. A local writer can edit the record along with the weights.
+  digests when they were downloaded. A local writer can edit the record, or the damage verdict,
+  along with the weights.
 
 ### Remote MLflow (optional)
 
