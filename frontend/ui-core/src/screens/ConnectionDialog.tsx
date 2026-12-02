@@ -1378,11 +1378,25 @@ function DownloadSize({ modelId, revision }: { readonly modelId: string; readonl
     return <span data-testid="size-unavailable"> {refusalProse(size.error)}</span>;
   }
   const files = size.data.file_count;
+  if (size.data.total_bytes > 0 && size.data.needed_bytes === 0)
+    return (
+      <span data-testid="size-known" data-cached="all">
+        {" "}
+        The weights (<span className="text-foreground tabular-nums">{bytes(size.data.total_bytes)}</span>) are already in the shared
+        Hugging Face cache — setting it up downloads nothing.
+      </span>
+    );
   return (
     <span data-testid="size-known">
       {" "}
       The weights are <span className="text-foreground tabular-nums">{bytes(size.data.total_bytes)}</span> across{" "}
-      {files.toLocaleString()} {files === 1 ? "file" : "files"}, fetched when you ask.
+      {files.toLocaleString()} {files === 1 ? "file" : "files"}
+      {size.data.cached_bytes > 0 ? (
+        <>
+          , <span className="text-foreground tabular-nums">{bytes(size.data.needed_bytes)}</span> of them still to download
+        </>
+      ) : null}
+      , fetched when you ask.
     </span>
   );
 }

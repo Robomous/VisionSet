@@ -221,6 +221,14 @@ export const REFUSAL_PROSE: Record<string, string> = {
   INFERENCE_CONNECTION_NOT_SET_UP:
     "This connection is not set up yet — download its weights, or test its endpoint, first.",
   INFERENCE_CONNECTION_NOT_TESTABLE: "Only an HTTP connection has an endpoint to test.",
+  // The server's sentences name the files and the CLI spelling of the remedy;
+  // on screen the remedy is a button beside the sentence.
+  WEIGHTS_DAMAGED:
+    "Some of this model's files in the shared Hugging Face cache do not match what was published. Nothing was removed — Repair re-fetches exactly those files.",
+  WEIGHTS_INCOMPLETE:
+    "Some of this model's files are missing from the shared Hugging Face cache. Set it up again where the model's source is reachable to fetch only what is missing.",
+  WEIGHTS_UNVERIFIABLE:
+    "These files could not be confirmed: nothing on the server lists every file of this revision, and the model's source could not be reached. Nothing was changed — try again where the source is reachable.",
 
   // Infrastructure the user can act on.
   WORKSPACE_BUSY: "The workspace is busy — try again in a moment.",

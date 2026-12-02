@@ -398,6 +398,7 @@ export {
   useDeleteConnection,
   useDownloadSize,
   useDownloadWeights,
+  isUsable,
   useSuggestRegion,
   useUpdateConnection,
   type Connection,

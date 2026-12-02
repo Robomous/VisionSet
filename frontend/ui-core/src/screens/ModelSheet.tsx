@@ -23,9 +23,10 @@
  *
  * ## Nothing here decides what is legal
  *
- * Which buttons exist is `allowed_actions` and nothing else; `setup_state` only
- * picks the reading of a declared download (Download weights below `Ready`,
- * Check for missing files at it), and a live run only withholds what a second
+ * Which buttons exist is `allowed_actions` and nothing else; `setup_state` and
+ * `weights_cache` only pick the reading of a declared download (Download
+ * weights, Set up from the shared cache, Set up again, Repair damaged files,
+ * Check for missing files at a usable `Ready`), and a live run only withholds what a second
  * press would collide with — still focusable, its tooltip saying why
  * (`IconAction`, `ui-capabilities`). The rules behind each are in
  * `ModelsScreen.tsx`'s header.
@@ -44,6 +45,7 @@ import {
   GitCommitHorizontal,
   Globe,
   HardDrive,
+  HardDriveDownload,
   KeyRound,
   Link2,
   Pencil,
@@ -52,12 +54,13 @@ import {
   ShieldCheck,
   Sparkles,
   Trash2,
+  Wrench,
   type LucideIcon,
 } from "lucide-react";
 import { useState, type JSX, type KeyboardEvent, type ReactNode } from "react";
 
 import { Badge, Button, Spinner, cn } from "@robomous/ui-core";
-import { useDownloadSize, useTestEndpoint, type Connection } from "../data/inferenceQueries";
+import { isUsable, useDownloadSize, useTestEndpoint, type Connection, type DownloadSizeOut } from "../data/inferenceQueries";
 import { PANEL_WIDTH_PREF_PREFIX } from "../data/prefs";
 import { refusalProse } from "../data/refusals";
 import { formatCount } from "../lib/format";
@@ -65,7 +68,7 @@ import { IconAction } from "../patterns/IconAction";
 import { CopyHash } from "./images/ImageParts";
 import { SideSheet } from "../patterns/SideSheet";
 import { StateChip, type State } from "../patterns/StateChip";
-import { abilityLabels, bytes, isLocal, kindLabel, originLabel, sentence, STATE_LABELS } from "./modelCopy";
+import { abilityLabels, bytes, CACHE_LABELS, isLocal, kindLabel, originLabel, sentence, STALE_LABEL, STATE_LABELS } from "./modelCopy";
 import { DownloadProgress, IntegrityProgress, RunProgress, useDownloadRun, useIntegrityRun } from "./modelRuns";
 import { OriginLogo } from "./OriginLogo";
 
@@ -169,7 +172,7 @@ function ModelDetail({
         <BarActions connection={connection} runs={runs} onEdit={onEdit} onDelete={onDelete} />
       </header>
 
-      <Strip runs={runs} ready={ready} />
+      <Strip runs={runs} ready={ready} connection={connection} />
 
       <div className="vs-scroll-fade-y min-h-0 flex-1 overflow-y-auto px-6 pt-7 pb-10">
         <h2 className="text-[28px] leading-[1.15] font-semibold tracking-tight text-balance break-words">{connection.name}</h2>
@@ -249,11 +252,19 @@ function Walk({ position, onStep, onClose }: { readonly position: ModelSheetProp
  * wrote it.
  */
 function WeightsRow({ connection }: { readonly connection: Connection }): JSX.Element {
-  const ready = connection.setup_state === "ready";
-  const downloadable = connection.allowed_actions.includes("download_weights") && !ready;
-  const size = useDownloadSize(connection.model_id, connection.model_revision, downloadable);
+  const usable = isUsable(connection);
+  const cache = connection.weights_cache ?? null;
+  const downloadable = connection.allowed_actions.includes("download_weights") && !usable;
+  const size = useDownloadSize(connection.model_id, connection.model_revision, downloadable && cache?.status !== "damaged");
   let value: ReactNode;
-  if (ready) value = <span>On this machine</span>;
+  if (usable) value = <span>{cache === null ? "On this machine" : CACHE_LABELS.available}</span>;
+  else if (cache !== null && cache.status !== "missing")
+    value = (
+      <span className="text-xs leading-5 text-pretty" data-testid="connection-cache" data-cache={cache.status}>
+        {CACHE_LABELS[cache.status]}
+        <span className="text-muted-foreground"> · {cacheDetail(cache, size.data)}</span>
+      </span>
+    );
   else if (!downloadable) value = <span className="text-muted-foreground">Not here yet</span>;
   else if (size.isPending)
     value = (
@@ -270,15 +281,28 @@ function WeightsRow({ connection }: { readonly connection: Connection }): JSX.El
   else
     value = (
       <span data-testid="connection-size-known">
-        {bytes(size.data.total_bytes)}
-        <span className="text-muted-foreground"> across {formatCount(size.data.file_count)} files</span>
+        {bytes(size.data.needed_bytes)}
+        <span className="text-muted-foreground"> to download across {formatCount(size.data.file_count)} files</span>
       </span>
     );
+  const wraps = (downloadable && size.isError) || (!usable && cache !== null && cache.status !== "missing");
   return (
-    <Property icon={HardDrive} label="Weights" align={downloadable && size.isError ? "start" : "center"} testId="connection-size">
+    <Property icon={HardDrive} label="Weights" align={wraps ? "start" : "center"} testId="connection-size">
       {value}
     </Property>
   );
+}
+
+/** What the cache holds beyond its status: what is damaged, missing or to fetch. */
+function cacheDetail(cache: NonNullable<Connection["weights_cache"]>, size: DownloadSizeOut | undefined): string {
+  if (cache.status === "available")
+    return "set up reads it from there; nothing is downloaded";
+  if (cache.status === "damaged")
+    return `${formatCount(cache.files_damaged)} ${cache.files_damaged === 1 ? "file does" : "files do"} not match what was published; Repair re-fetches only those`;
+  if (cache.status === "unverified")
+    return "nothing on the server lists every file of this revision; set up where the model's source is reachable";
+  const missing = `${formatCount(cache.files_missing)} of ${formatCount(cache.files_expected ?? cache.files_missing)} files missing`;
+  return size === undefined ? missing : `${missing} · ${bytes(size.needed_bytes)} to download`;
 }
 
 /** Every ability as a quiet label, wrapping — or why none is known yet. */
@@ -303,8 +327,12 @@ function Abilities({ connection }: { readonly connection: Connection }): JSX.Ele
   );
 }
 
-/** `setup_state` as the product's state chip reads it: the two values the wire has. */
+/**
+ * `setup_state` as the product's state chip reads it, with the one reading the
+ * shared cache adds: set up once, but its weights are no longer usable there.
+ */
 function stateOf(connection: Connection): State {
+  if (connection.setup_state === "ready" && !isUsable(connection)) return { tone: "waiting", glyph: "todo", label: STALE_LABEL };
   return connection.setup_state === "ready"
     ? { tone: "done", label: STATE_LABELS.ready }
     : { tone: "waiting", glyph: "todo", label: STATE_LABELS[connection.setup_state] };
@@ -372,12 +400,23 @@ function FileActions({ connection, runs }: { readonly connection: Connection; re
           label={integrity.running ? "Reading every file…" : "Check files are undamaged"}
           busy={integrity.running}
           reason={weights.running ? WAIT : null}
-          hint="Reads every byte and removes a damaged copy."
+          hint="Reads every byte against its published digest. Removes nothing."
           data-testid="action-check-integrity"
           onClick={integrity.start}
         />
       )}
-      {can.has("download_weights") && (connection.setup_state === "ready" ? (
+      {can.has("download_weights") && connection.weights_cache?.status === "damaged" ? (
+        <IconAction
+          icon={Wrench}
+          label={weights.running ? "Repairing…" : "Repair damaged files"}
+          busy={weights.running}
+          reason={integrity.running ? WAIT : null}
+          hint="Re-fetches only the files that failed their check. Nothing else in the shared cache is touched."
+          variant={weights.running || integrity.running ? "ghost" : "default"}
+          data-testid="action-repair-weights"
+          onClick={weights.repair}
+        />
+      ) : can.has("download_weights") && (isUsable(connection) ? (
         <IconAction
           icon={FileSearch}
           label={weights.running ? "Checking…" : "Check for missing files"}
@@ -400,15 +439,26 @@ function DownloadAction({ connection, runs }: { readonly connection: Connection;
   // The size read the Weights row made, shared by its key — no second request.
   const size = useDownloadSize(connection.model_id, connection.model_revision, true);
   const failed = weights.failure !== null || integrity.failure !== null;
-  const cost = size.data === undefined ? "" : `${bytes(size.data.total_bytes)}. `;
-  const label = weights.running ? "Downloading…" : failed ? "Retry download" : "Download weights";
+  const cached = connection.weights_cache?.status === "available" || size.data?.needed_bytes === 0;
+  const again = connection.setup_state === "ready";
+  const cost = size.data === undefined ? "" : `${bytes(size.data.needed_bytes)} to download. `;
+  const label = weights.running
+    ? cached ? "Setting up…" : "Downloading…"
+    : failed ? "Retry download" : cached ? "Set up from the shared cache" : again ? "Set up again" : "Download weights";
+  const hint = failed
+    ? "Resumes from what arrived."
+    : cached
+      ? "Already in the shared Hugging Face cache — nothing is downloaded."
+      : again
+        ? `Same model and revision. ${cost}Fetches only what the shared cache is missing.`
+        : `${cost}Nothing is fetched until you ask.`;
   return (
     <IconAction
-      icon={failed ? RotateCw : Download}
+      icon={failed ? RotateCw : cached ? HardDriveDownload : Download}
       label={label}
       busy={weights.running}
       reason={integrity.running ? WAIT : null}
-      hint={failed ? "Resumes from what arrived." : `${cost}Nothing is fetched until you ask.`}
+      hint={hint}
       variant={weights.running || integrity.running ? "ghost" : "default"}
       data-testid="download-weights"
       onClick={weights.start}
@@ -462,10 +512,32 @@ function failureLines({ weights, integrity }: Runs, ready: boolean): Line[] {
   if (integrity.failure !== null) {
     const remedy = ready
       ? "Nothing was removed and the connection is still Ready — a check that cannot reach the model's source is not an answer about the files here."
-      : "The damaged copies have been removed and the connection is back to Not set up. Download the weights again: with the bad files gone, it is a real transfer rather than a cache hit.";
+      : "Nothing was removed from the shared cache, and the connection is back to Not set up. Repair re-fetches only the damaged files; if files were only missing, set it up again.";
     lines.push({ key: "integrity-error", body: <Said tone="destructive" testId="integrity-error" lead={sentence(integrity.failure)}>{remedy}</Said> });
   }
   return lines;
+}
+
+/**
+ * A connection set up once whose weights are no longer usable from the shared
+ * cache — evicted, partly gone, damaged — and the one press that recovers it.
+ * Nothing is fetched on its own, and the model and revision never change.
+ */
+function staleLine(connection: Connection, { weights }: Runs): Line | null {
+  const cache = connection.weights_cache ?? null;
+  if (connection.setup_state !== "ready" || cache === null || cache.status === "available" || weights.running) return null;
+  const remedy =
+    cache.status === "damaged"
+      ? "Repair re-fetches exactly the damaged files and touches nothing else."
+      : "Set it up again: same model and revision, fetching only what the shared cache is missing. Nothing is downloaded until you ask.";
+  return {
+    key: "stale",
+    body: (
+      <Said tone="destructive" testId="cache-stale" lead={`${CACHE_LABELS[cache.status]}.`}>
+        {remedy}
+      </Said>
+    ),
+  };
 }
 
 /** The endpoint's answer: a fresh one every time — reachability is never stored on the connection. */
@@ -496,8 +568,8 @@ function probeLine({ probe }: Runs): Line | null {
  * at once. The sheet's content is keyed by the model, so "already there" is
  * what the first render held.
  */
-function Strip({ runs, ready }: { readonly runs: Runs; readonly ready: boolean }): JSX.Element {
-  const lines = [runLine(runs, ready), ...failureLines(runs, ready), probeLine(runs)].filter((line): line is Line => line !== null);
+function Strip({ runs, ready, connection }: { readonly runs: Runs; readonly ready: boolean; readonly connection: Connection }): JSX.Element {
+  const lines = [runLine(runs, ready), staleLine(connection, runs), ...failureLines(runs, ready), probeLine(runs)].filter((line): line is Line => line !== null);
   const [opened] = useState(() => new Set(lines.map((line) => line.key)));
   return (
     <div role="status" className={cn("shrink-0", lines.length > 0 && "flex flex-col gap-2.5 border-b border-border/70 px-6 py-3")} data-testid="model-strip">

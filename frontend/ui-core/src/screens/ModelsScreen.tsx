@@ -101,8 +101,8 @@
  * and is the one action whose answer is the connection itself.
  *
  * A failed integrity check is the one refusal on this screen that has already
- * acted: the damaged files are purged and the connection is back to `Not set up`
- * before the job row says so. The settle-invalidation is what makes the row
+ * acted: the verdict is recorded beside the shared cache (nothing is removed)
+ * and the connection is back to `Not set up` before the job row says so. The settle-invalidation is what makes the row
  * agree, and the prose describes a state the workspace is already in.
  *
  * ## A run is watched, not owned
@@ -138,7 +138,7 @@ import { Box, ChevronRight, CircleDashed, Cpu, Package, Plus, Sparkles, type Luc
 import { useRef, useState, type JSX } from "react";
 
 import { Async } from "../data/Async";
-import { isLive, useConnections, useDeleteConnection, type Connection } from "../data/inferenceQueries";
+import { isLive, isUsable, useConnections, useDeleteConnection, type Connection } from "../data/inferenceQueries";
 import { refusalProse } from "../data/refusals";
 import { cn, Badge, Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle, FieldError } from "@robomous/ui-core";
 import { EmptyState } from "../patterns/AsyncStates";
@@ -160,7 +160,7 @@ import {
   type Dimension,
   type ModelFilters,
 } from "./modelFilters";
-import { abilityLabels, sourceLine } from "./modelCopy";
+import { abilityLabels, CACHE_LABELS, sourceLine } from "./modelCopy";
 import { OriginLogo } from "./OriginLogo";
 import { ConnectionDialog } from "./ConnectionDialog";
 import { ModelSheet } from "./ModelSheet";
@@ -405,7 +405,7 @@ const DIMENSION_ICON: Readonly<Record<Dimension, LucideIcon>> = {
  * to say (`TableFooter`): said once.
  */
 function ModelsStatus({ shown }: { readonly shown: readonly Connection[] }): JSX.Element {
-  const ready = shown.filter((connection) => connection.setup_state === "ready").length;
+  const ready = shown.filter(isUsable).length;
   const waiting = shown.length - ready;
   return (
     <PageStatus>
@@ -426,6 +426,9 @@ function ModelsStatus({ shown }: { readonly shown: readonly Connection[] }): JSX
  * missing-files check, so both kinds read as a check.
  */
 function failureNote(connection: Connection): string | null {
+  const cache = connection.weights_cache ?? null;
+  if (cache?.status === "damaged") return "Needs repair";
+  if (connection.setup_state === "ready" && !isUsable(connection) && cache !== null) return CACHE_LABELS[cache.status];
   if (connection.download?.state === "failed") return connection.setup_state === "ready" ? "Check failed" : "Download failed";
   if (connection.integrity_check?.state === "failed") return "Check failed";
   return null;
