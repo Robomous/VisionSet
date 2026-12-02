@@ -523,8 +523,9 @@ answer is 202 with a background job of type `video.ingest` and `Location: /backg
 poll it until `succeeded`, and `result` holds the six fields. `processed` and `total` count frames.
 A blank batch name, a cut over the import limits or too many open imports fails the job with the
 matching `error_code`. The uploaded clip is staged under the workspace's `uploads/.video-<id>/` and
-deleted however the request or job ends; a job cancelled before it ran leaves it to the startup
-sweep, which removes it after 24 hours idle. Only the frames are kept.
+deleted however the request or job ends. One whose job never ran - cancelled while queued, or
+failed after a crash - is removed at the next video-ingest upload or server start, once no queued
+or running job names it and it has been idle for ten minutes. Only the frames are kept.
 
 ### Authorization
 
@@ -548,7 +549,9 @@ checked before decoding. Frames are streamed in chunks of 16. Decoding is bounde
   `Cancelled: ...`. A second Ctrl-C interrupts at once; the import is still aborted.
 - **MCP:** cancelling the call from the client does the same, and a `progressToken` receives frame
   progress. The adapter's time bound covers clients that cannot cancel.
-- **REST:** `POST /background-jobs/{id}/cancel` stops at the next frame and aborts the import.
+- **REST:** `POST /background-jobs/{id}/cancel` stops at the next frame and aborts the import. A
+  cancel that arrives after the last frame, while the import commits, can find the batch already
+  made: the job reads `cancelled`, but its `result` has `cancelled: false` and the `batch_id`.
 
 ### Determinism
 
