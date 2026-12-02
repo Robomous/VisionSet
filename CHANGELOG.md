@@ -9,42 +9,17 @@ Six internal milestones (M1–M6) got here. The first five ended in a **git tag 
 `v0.0.1-alpha.1` … `v0.0.1-alpha.5`, with `VERSION` sitting at `0.0.1.dev0` throughout, because
 nothing was being distributed. This is the first version that is.
 
+Changes not yet released are fragments in [changelog.d/](changelog.d/README.md), written into this
+file only when a release is prepared; `node scripts/changelog.mjs preview` shows the next section.
 Releases 0.0.1b5 and earlier are in [CHANGELOG-0.0.1b5-and-earlier.md](CHANGELOG-0.0.1b5-and-earlier.md).
 
 ## [Unreleased]
-
-### Fixed
-
-- **An install without the browser app says so.** A `pip install git+...` or source install carries no compiled app, and `/` and `/app/` answered a bare `NOT_FOUND`. The server now logs one warning at startup, and those paths answer 404 with a short page for a browser, or the error body for another client, naming the release wheel or `bash scripts/build_dist.sh` and pointing at `/docs`. `install.md` states that a git install has no UI (#1454)
-- **`visionset server` on a busy port exits 1 with one sentence.** It now binds the address itself before starting uvicorn, so a taken port reads `port N on HOST is already in use; pass --port` and an unbindable address names the reason. Before, uvicorn's own exit on a failed bind crashed CPython 3.14.4 with SIGSEGV (exit 139), with or without the `local-inference` extra (#1453)
-
-## [0.1.0] — 2026-12-02
 
 The first release that is not a beta. A breaking change may still land in any 0.x release; it is
 announced here. Platform support is as stated in the
 [support matrix](docs/content/support-matrix.md): Linux is the verified reference platform, and
 macOS, Windows and arm64 are not verified. `@visionset/browser-inference` stays private and ships
 only inside the app bundle.
-
-### Added
-
-- **The Dataset section shows the quality report.** The working copy's and each release's rail carry a folded *Quality* panel whose band gives the answer (*2 blocking*, *No problems found*); open, it lists each finding's message, remedy, count and guard, linking to where the remedy is made. A release's report re-reads every blob, so it waits for *Check*. It grants no consent and changes no data (#1314)
-- **`openlane-2d` exports upstream OpenLane's layout and keeps lane tracks.** A lane's `uv` is `[[u...], [v...]]`, `attribute` its left-to-right position (`1` to `4`, else `0`), road edges the curbside categories `20` and `21`, and a class named after an upstream category writes it back. Every image sequence holding a lane is written as `segment-<source-id>/`, frames named by timestamp, each tracked lane with its integer `track_id`; an untracked lane carries `null`. A sequence with no recorded timing is written as single frames, its tracks lost. The importer still reads earlier exports' `[u, v]` points; `13` and `14` read as `road_edge` only there (#365)
-- **Real inference evidence, on demand.** `scripts/verify_real_inference.py` runs the released checkpoints from an installed wheel: SlimSAM, SAM 2.1 and SAM 3 answer a click on a non-square fixture and its transpose, Grounding DINO detects and pre-labels a two-image batch, and each result is accepted, reviewed and released with its `model_ref` checked in the manifest. It refuses `HF_HUB_OFFLINE`, writes one JSON record per model, and is not run in CI. `inference.md` records the results on CPU and two CUDA GPUs (`cuda` and `cuda:1`), Grounding DINO on one CC0 photograph and its transpose, and the EfficientSAM-Ti browser specs against the admitted graphs. (#1317)
-
-### Changed
-
-- **`coco-panoptic` checks every picture before writing the first file.** An overlapping or empty segment, or a mask not the size of its picture, anywhere in the release now refuses the export before any output is written (#365)
-- **A recipe over `coco-panoptic` is judged over its masks and polygons as panoptic segments.** Through `judged_as`, `hflip`, `vflip`, `rot90` and `brightness_contrast` are allowed and any other step, a resize included, is refused with 409 `AUGMENTATION_INCOMPATIBLE`. Preview, pre-flight (as `refusal`) and export agree, refusing before consent. A flip moving a polygon's edge-tied pixel onto a mask fails the export job (#365)
-- **An export writing none of a release's labels is refused, whatever the consent.** When the format, the target, a tracked-only or single-tag rule or an unreadable modality drops every label, `export` and `require_export_consent` refuse with 409 `EXPORT_SOURCE_UNREADABLE` before writing, whatever `allow_lossy`, and before any recipe refusal; `assess_recipe` and `check_export` (as `refusal`) answer alike, naming what to carry instead. A target not carrying a shape its format would reduce reports it dropped. A scans-only release through an image format and a tags-only one through `coco` are refused; a release with no label is not. Consent is asked only for an actual loss: `ultralytics`, `yolo-obb` and `coco-panoptic` name what they drop in `loses`, `uncarried` lists what the release holds of it, a class tree counts untagged pictures (#365)
-- **Export targets list only the tasks an export for them serves, and the OBB trainers get their own targets.** `yolov8`, `yolo11`, `yolo12` and `yolo26` drop `obb`, and `yolo26` `semantic` and `depth`, which the `ultralytics` dialect does not write. `yolo-obb` adds `yolov8-obb`, `yolo11-obb`, `yolo12-obb` and `yolo26-obb`; nothing is renamed. A registry test holds each target's tasks to its geometries (#365)
-- **`kitti` names its placeholder calibration.** `P2` is `[I | 0]`, so a field-of-view crop must be off; see `releases.md` (#365)
-
-### Fixed
-
-- **The CLI lists import-only formats and spells the lossy flag.** `visionset format list` now has a `DIRECTION` column and includes importers, so `nuscenes` (import-only) appears as it does in `format matrix`; `--json` still lists exporters. A lossy-export refusal on the terminal says `--allow-lossy` rather than the service's `allow_lossy`; `--json`, REST and MCP keep the kernel's message
-- **A `cuda:N` past the last GPU falls back to the CPU.** Device resolution asked only whether CUDA was present, so `cuda:2` on a two-GPU machine was kept and failed when the model was moved to it. It now counts the GPUs and falls back with the same warning as an absent device, which an on-demand run on a two-GPU machine confirmed (#1317).
-- **Dismissing the Delete batch confirmation returns the focus to the button that opened it.** Escape or Cancel left the focus on the page, so a keyboard user lost their place in the batch panel. The dialog is opened from a plain button rather than a dialog trigger, so it now remembers what was focused when it opened and returns there (#1400)
 
 ## [0.0.1b6] — 2026-12-01
 
