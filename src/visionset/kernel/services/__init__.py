@@ -38,6 +38,7 @@ from visionset.kernel.services.summary_service import SummaryService
 from visionset.kernel.services.token_service import TokenService
 from visionset.kernel.services.track_service import TrackService
 from visionset.kernel.services.video_import_service import VideoImportService
+from visionset.kernel.services.video_ingest_service import VideoIngestResult, VideoIngestService
 from visionset.kernel.services.workspace_service import (
     WORKSPACE_ENV_VAR,
     WorkspaceService,
@@ -72,6 +73,8 @@ __all__ = [
     "TokenService",
     "TrackService",
     "VideoImportService",
+    "VideoIngestResult",
+    "VideoIngestService",
     "WorkspaceService",
     "export_environment",
     "replay_report",
