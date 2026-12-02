@@ -3,15 +3,22 @@
 
 The inverse of :class:`OpenLane2dExporter`: it reads ``labels/**/*.json``, one
 document per image, each naming its picture in ``file_path`` relative to the
-source and listing ``lane_lines`` whose ``uv`` is a list of ``[u, v]`` points.
-Nothing here touches a workspace; it returns an ``ImportedDataset``.
+source and listing ``lane_lines``. Nothing here touches a workspace; it returns
+an ``ImportedDataset``.
+
+A lane's ``uv`` is upstream OpenLane's ``[[u...], [v...]]``, the layout the
+exporter writes, or the ``[[u, v], ...]`` points earlier VisionSet exports wrote.
+Only a two-point lane reads the same both ways, and it is read as points when its
+``track_id`` is the old exporter's ``"lane_<n>"`` at its own position ``n``, and
+as upstream otherwise.
 
 A lane's ``category`` becomes its class, under OpenLane's own category names,
-because it is the one label the format has and the domain holds it whole. The
-exporter's road edges, ``13`` and ``14``, both read back as ``road_edge``, which
-is the class name the exporter resolves to those numbers, so a re-export writes
-them again. ``visibility`` maps ``1`` to visible and ``0`` to occluded; the
-format has no "unknown", so an import never produces unlabeled.
+because it is the one label the format has and the domain holds it whole. The old
+exporter's road edges, ``13`` and ``14``, read back as ``road_edge`` on a lane
+carrying its ``"lane_<n>"`` marker; upstream has no ``13`` or ``14``, so on any
+other lane they are ``category-13`` and ``category-14``. ``visibility`` maps ``1``
+to visible and ``0`` to occluded; the format has no "unknown", so an import never
+produces unlabeled.
 
 A directory named ``segment-*`` whose documents are all named by a number is a
 sequence: its frames are ordered by that number, OpenLane's frame timestamp in
@@ -22,19 +29,17 @@ is a loss rather than a merge: the two spellings are not assumed to be one lane.
 A lane's ``attribute``, OpenLane's left-to-right position, is carried as the
 ``position_role`` lane attribute: ``1`` (left-left) is ``adjacent_left``, ``2``
 (left) ``ego_left``, ``3`` (right) ``ego_right`` and ``4`` (right-right)
-``adjacent_right``. A class carrying one defines ``position_role`` as
-:func:`._core.declare_lane_attributes` does. The exporter writes the lane's
-category there instead, beside its ``lane_<n>`` track id, so an ``attribute``
-equal to the category on a lane whose track id is ``lane_<n>`` at its own
-position ``n`` is that echo and is neither carried nor reported; on any other
-lane it is read like any other value.
+``adjacent_right``; ``0`` is no position. A class carrying one defines
+``position_role`` as :func:`._core.declare_lane_attributes` does. The old exporter
+wrote the lane's category there instead, so an ``attribute`` equal to the category
+on a lane carrying the ``"lane_<n>"`` marker is that echo and is neither carried
+nor reported.
 
 What the domain cannot hold is counted into ``losses`` by kind: 3D points, a
 camera calibration, a track id outside a sequence, any other ``attribute``, and
-a visibility array that is not one ``0`` or ``1`` per point. The exporter's ``lane_<n>`` track
-id is its echo of the lane's order, not an identity, and is neither carried nor
-reported. Upstream OpenLane's column-major
-``uv`` (``[[u...], [v...]]``) is a different layout and is refused, not guessed.
+a visibility array that is not one ``0`` or ``1`` per point. The old exporter's
+``lane_<n>`` track id is its echo of the lane's order, not an identity, and is
+neither carried nor reported.
 """
 
 from __future__ import annotations
@@ -71,18 +76,17 @@ SEGMENT_PREFIX: Final = "segment-"
 
 #: Seconds per unit of a frame's name: OpenLane names a frame by Waymo's
 #: microsecond timestamp with two digits appended.
-_SECONDS_PER_TICK: Final = 1e-8
+SECONDS_PER_TICK: Final = 1e-8
 
 _SPELLED_TWICE: Final = (
     "its track id is a name spelling an integer track id of the same segment; "
     "the label is kept untracked"
 )
 
-#: OpenLane's category integers and their names, plus the exporter's road edges.
+#: OpenLane's category integers and their names, as upstream documents them.
 #:
-#: ``0`` is spelled ``unkown`` upstream; the class is ``unknown``. ``13`` and ``14``
-#: are not upstream categories: the exporter writes them for ``road_edge`` (v1's
-#: rule), and they read back as that class.
+#: ``0`` is spelled ``unkown`` upstream; the class is ``unknown``. There is no
+#: ``13`` to ``19``.
 CATEGORY_NAMES: Final[Mapping[int, str]] = {
     0: "unknown",
     1: "white-dash",
@@ -97,11 +101,16 @@ CATEGORY_NAMES: Final[Mapping[int, str]] = {
     10: "double-yellow-solid",
     11: "yellow-ldash-rsolid",
     12: "yellow-lsolid-rdash",
-    13: "road_edge",
-    14: "road_edge",
     20: "left-curbside",
     21: "right-curbside",
 }
+
+#: The road edges earlier VisionSet exports wrote, read only on a lane carrying
+#: that exporter's ``"lane_<n>"`` marker.
+LEGACY_CATEGORY_NAMES: Final[Mapping[int, str]] = {13: "road_edge", 14: "road_edge"}
+
+#: What a class named ``category-<n>`` was imported from.
+UNNAMED_CATEGORY_PREFIX: Final = "category-"
 
 #: OpenLane's left-to-right ``attribute`` as the ``position_role`` it names.
 POSITIONS: Final[Mapping[int, str]] = {
@@ -191,7 +200,7 @@ class OpenLane2dImporter:
                         frames=tuple(
                             ImportedFrame(
                                 path=frames[document],
-                                timestamp=(tick - ordered[0][0]) * _SECONDS_PER_TICK,
+                                timestamp=(tick - ordered[0][0]) * SECONDS_PER_TICK,
                             )
                             for tick, document in ordered
                         ),
@@ -290,23 +299,12 @@ def _lanes(document: Mapping[str, Any], name: str) -> list[Mapping[str, Any]]:
     lanes = document.get("lane_lines", [])
     if not isinstance(lanes, list) or not all(isinstance(lane, dict) for lane in lanes):
         raise ImportSourceUnreadable(f"{name}: 'lane_lines' is not a list of objects")
-    for lane in lanes:
-        if _column_major(lane.get("uv")):
-            raise ImportSourceUnreadable(
-                f"{name}: a lane's uv is column-major ([[u...], [v...]]), upstream OpenLane's "
-                "layout; this importer reads the [[u, v], ...] points the openlane-2d "
-                "exporter writes"
-            )
     return lanes
 
 
-def _column_major(uv: object) -> bool:
-    return (
-        isinstance(uv, list)
-        and len(uv) == 2
-        and all(isinstance(row, list) for row in uv)
-        and len(uv[0]) == len(uv[1]) != 2
-    )
+def _legacy(lane: Mapping[str, Any], position: int) -> bool:
+    """Whether the lane carries the ``"lane_<n>"`` marker earlier VisionSet exports wrote."""
+    return lane.get("track_id") == f"lane_{position}"
 
 
 def _camera(document: Mapping[str, Any], losses: _Losses) -> None:
@@ -328,12 +326,17 @@ def _label(
     if not _is_integer(category):
         losses[(ImportLossKind.LABEL, name, "its category is not an integer")] += 1
         return None
-    class_name = CATEGORY_NAMES.get(category, f"category-{category}")
+    legacy = _legacy(lane, position)
+    class_name = CATEGORY_NAMES.get(category) or (
+        LEGACY_CATEGORY_NAMES.get(category) if legacy else None
+    )
+    if class_name is None:
+        class_name = f"{UNNAMED_CATEGORY_PREFIX}{category}"
 
-    points = _points(lane.get("uv"))
+    points = _points(lane.get("uv"), legacy=legacy)
     if points is None:
         losses[
-            (ImportLossKind.LABEL, class_name, "its uv is not a list of two or more [u, v] points")
+            (ImportLossKind.LABEL, class_name, "its uv does not hold two or more [u, v] points")
         ] += 1
         return None
     if len(set(points)) == 1:
@@ -355,18 +358,15 @@ def _label(
         ] += 1
     track = _track(lane.get("track_id"), position, class_name, losses, sequenced=sequenced)
     attribute = lane.get("attribute")
-    echo = (
-        _is_integer(attribute)
-        and attribute == category
-        and lane.get("track_id") == f"lane_{position}"
-    )
+    echo = _is_integer(attribute) and attribute == category and legacy
+    unpositioned = _is_integer(attribute) and attribute == 0
     role = (
         POSITIONS.get(attribute)
         if isinstance(attribute, int) and not isinstance(attribute, bool) and not echo
         else None
     )
-    if attribute is not None and not echo and role is None:
-        reason = "a lane attribute other than 1 to 4 is not imported"
+    if attribute is not None and not echo and not unpositioned and role is None:
+        reason = "a lane attribute other than 0 to 4 is not imported"
         losses[(ImportLossKind.ATTRIBUTE, class_name, reason)] += 1
 
     categories.setdefault(class_name, category)
@@ -399,15 +399,19 @@ def _track(
     return None
 
 
-def _points(uv: object) -> list[tuple[float, float]] | None:
-    if not isinstance(uv, list) or len(uv) < 2:
+def _points(uv: object, *, legacy: bool) -> list[tuple[float, float]] | None:
+    """The lane's points from upstream's ``[[u...], [v...]]`` or the old ``[[u, v], ...]``."""
+    if not isinstance(uv, list) or not all(isinstance(row, list) for row in uv):
         return None
-    points = []
-    for point in uv:
-        if not isinstance(point, list) or len(point) != 2 or not all(map(_is_number, point)):
+    if len(uv) == 2 and len(uv[0]) == len(uv[1]) and not (legacy and len(uv[0]) == 2):
+        pairs = list(zip(uv[0], uv[1], strict=True))
+    else:
+        if not all(len(point) == 2 for point in uv):
             return None
-        points.append((float(point[0]), float(point[1])))
-    return points
+        pairs = [(point[0], point[1]) for point in uv]
+    if len(pairs) < 2 or not all(_is_number(u) and _is_number(v) for u, v in pairs):
+        return None
+    return [(float(u), float(v)) for u, v in pairs]
 
 
 def _visibility(value: object, count: int) -> tuple[tuple[VertexVisibility, ...] | None, bool]:
@@ -439,4 +443,13 @@ def _is_number(value: object) -> bool:
         ) from None
 
 
-__all__ = ["CATEGORY_NAMES", "LABELS_DIRNAME", "POSITIONS", "SEGMENT_PREFIX", "OpenLane2dImporter"]
+__all__ = [
+    "CATEGORY_NAMES",
+    "LABELS_DIRNAME",
+    "LEGACY_CATEGORY_NAMES",
+    "POSITIONS",
+    "SECONDS_PER_TICK",
+    "SEGMENT_PREFIX",
+    "UNNAMED_CATEGORY_PREFIX",
+    "OpenLane2dImporter",
+]

@@ -797,6 +797,7 @@ class ExportCompatibility(TypedDict):
     compatible: bool
     format_is_lossy: bool
     consent_required: bool
+    refusal: str | None
     excluded_annotations: int
     excluded_assets: int
     degraded_annotations: int
@@ -804,6 +805,8 @@ class ExportCompatibility(TypedDict):
     classes: list[ClassCompatibility]
     dropped_modalities: list[ModalityCompatibility]
     untagged_assets: int
+    uncarried: list[str]
+    format_notes: list[str]
 
 
 @closed

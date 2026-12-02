@@ -339,7 +339,7 @@
           {"kind": "round_trip", "test": "tests/formats/test_kitti_export.py::test_non_round_boxes_come_back_within_the_stated_bound", "gate": "python"},
           {"kind": "round_trip", "test": "tests/formats/test_kitti_samples.py::test_the_split_survives_a_kitti_export_and_reimport", "gate": "opt-in"}
         ],
-        "notes": "Real KITTI frames are exercised only when VISIONSET_POINTCLOUD_SAMPLES is set locally; CI uses synthetic splits."
+        "notes": "Real KITTI frames are exercised only when VISIONSET_POINTCLOUD_SAMPLES is set locally; CI uses synthetic splits. A release holds no camera calibration for a scan, so every calib file is a placeholder: P0-P3 are [I | 0], R0_rect the identity and Tr_velo_to_cam the nominal axis swap. Boxes and points agree with it, but it describes no real camera, so a camera field-of-view crop of the points (OpenPCDet's FOV_POINTS_ONLY) keeps only those forward, right of and below the lidar and must be disabled."
       },
       "import": {
         "geometries": ["cuboid_3d"],
@@ -471,10 +471,10 @@
           {"kind": "fixture", "test": "tests/formats/test_lanes.py::test_openlane_writes_the_document_s_five_keys", "gate": "python"},
           {"kind": "fixture", "test": "tests/formats/test_lanes.py::test_an_openlane_lane_line_carries_its_five_fields", "gate": "python"},
           {"kind": "round_trip", "test": "tests/formats/test_openlane_import.py::test_an_openlane_export_with_occluded_vertices_imports_back_without_loss", "gate": "python"},
-          {"kind": "independent_reader", "test": "tests/formats/test_lane_readers.py::test_an_openlane_document_carries_its_keys_categories_and_visibility", "gate": "python", "reader": "test-local reader of the OpenLane 2D lane_lines document", "external": false},
-          {"kind": "independent_reader", "test": "tests/formats/test_lane_readers.py::test_an_openlane_uv_is_point_major_where_upstream_is_column_major", "gate": "python", "reader": "test-local reader of the OpenLane uv layout", "external": false}
+          {"kind": "round_trip", "test": "tests/formats/test_openlane_tracks.py::test_an_exported_segment_keeps_its_tracks_through_a_reimport", "gate": "python"},
+          {"kind": "independent_reader", "test": "tests/formats/test_lane_readers.py::test_an_openlane_document_reads_as_upstream_s_evaluation_reads_it", "gate": "python", "reader": "test-local reader parsing lane_lines as upstream's lane2d evaluate.cpp does", "external": false}
         ],
-        "notes": "No check against the OpenLane toolkit: fixture, round trip and test-local readers only. The exporter writes uv as [u, v] points where upstream OpenLane writes [[u...], [v...]]."
+        "notes": "Upstream's layout: uv as [[u...], [v...]], upstream category and position attribute integers, an integer track_id per segment. No check against the OpenLane toolkit: fixture, round trips and a test-local reader only. No xyz, and a null calibration and track_id where VisionSet holds none."
       },
       "import": {
         "geometries": ["polyline"],
@@ -482,6 +482,7 @@
         "evidence": [
           {"kind": "fixture", "test": "tests/formats/test_openlane_import.py::test_zero_is_occluded_and_one_is_visible", "gate": "python"},
           {"kind": "fixture", "test": "tests/formats/test_openlane_tracks.py::test_track_ids_land_as_tracks_over_a_new_image_sequence", "gate": "python"},
+          {"kind": "fixture", "test": "tests/formats/test_openlane_import.py::test_upstream_column_major_uv_reads_as_the_same_points", "gate": "python"},
           {"kind": "round_trip", "test": "tests/formats/test_openlane_import.py::test_an_openlane_export_with_occluded_vertices_imports_back_without_loss", "gate": "python"}
         ]
       }

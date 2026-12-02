@@ -465,6 +465,23 @@ def test_too_few_units_is_its_own_split_issue_with_its_own_remedy(tmp_path: Path
     fixture.close()
 
 
+def test_an_export_writing_no_label_names_its_refusal_not_a_consent(tmp_path: Path) -> None:
+    fixture = Fixture(tmp_path, images=2)
+    job = fixture.working()
+    first, second = fixture.assets
+    fixture.annotations.add(job.id, [_valid(first, "lane"), _valid(second, "sign")])
+    fixture.close_out(job)
+    release = fixture.releases.publish(fixture.dataset_id, "v1")
+    exporter = ClassificationDirExporter()
+    assert fixture.releases.check_export(release.id, exporter).refusal is not None
+
+    report = _quality(fixture).assess_release(release.id, exporter=exporter)
+
+    found = _issue(report, "EXPORT_CLASS_DROPPED")
+    assert (found.guard, found.consent) == ("EXPORT_SOURCE_UNREADABLE", None)
+    fixture.close()
+
+
 def test_target_scope_maps_the_export_rows_without_recomputing_them(tmp_path: Path) -> None:
     fixture = Fixture(tmp_path, images=2)
     job = fixture.working()

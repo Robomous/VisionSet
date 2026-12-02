@@ -65,6 +65,10 @@ from visionset.kernel.domain import (
     Manifest,
     ManifestAnnotation,
     ManifestAsset,
+    ManifestObservation,
+    ManifestOccurrence,
+    ManifestSource,
+    ManifestTrack,
     PolygonGeometry,
     PolylineGeometry,
     Release,
@@ -592,9 +596,36 @@ def test_an_openlane_lane_line_carries_its_five_fields(tmp_path: Path) -> None:
     )
     (line,) = _openlane(dest)["lane_lines"]
     assert set(line) == {"category", "visibility", "uv", "attribute", "track_id"}
-    assert line["uv"] == [[1.0, 2.0], [3.0, 40.0]]
-    assert line["track_id"] == "lane_0"
-    assert line["attribute"] == line["category"]
+    assert line["uv"] == [[1.0, 3.0], [2.0, 40.0]]
+    assert line["track_id"] is None
+    assert line["attribute"] == 0
+
+
+@pytest.mark.parametrize(
+    ("position", "attribute"),
+    [("adjacent_left", 1), ("ego_left", 2), ("ego_right", 3), ("adjacent_right", 4)],
+)
+def test_openlane_writes_the_position_role_as_its_attribute(
+    tmp_path: Path, position: str, attribute: int
+) -> None:
+    dest = _export(
+        OpenLane2dExporter(), _asset(_lane([(1.0, 1.0), (2.0, 40.0)], position=position)), tmp_path
+    )
+    (line,) = _openlane(dest)["lane_lines"]
+    assert line["attribute"] == attribute
+
+
+@pytest.mark.parametrize(
+    ("label_class", "category"),
+    [("yellow-lsolid-rdash", 12), ("right-curbside", 21), ("unknown", 0), ("category-17", 17)],
+)
+def test_openlane_writes_a_class_named_after_a_category_as_that_category(
+    tmp_path: Path, label_class: str, category: int
+) -> None:
+    lane = _lane([(1.0, 1.0), (2.0, 40.0)], label_class=label_class, style="dashed", color="white")
+    dest = _export(OpenLane2dExporter(), _asset(lane), tmp_path)
+    (line,) = _openlane(dest)["lane_lines"]
+    assert line["category"] == category
 
 
 @pytest.mark.parametrize(
@@ -619,7 +650,7 @@ def test_openlane_maps_style_and_colour_to_its_category_integer(
     assert line["category"] == category
 
 
-def test_openlane_numbers_the_first_road_edge_thirteen_and_the_second_fourteen(
+def test_openlane_writes_the_first_road_edge_left_curbside_and_the_second_right(
     tmp_path: Path,
 ) -> None:
     dest = _export(
@@ -630,7 +661,7 @@ def test_openlane_numbers_the_first_road_edge_thirteen_and_the_second_fourteen(
         ),
         tmp_path,
     )
-    assert [line["category"] for line in _openlane(dest)["lane_lines"]] == [13, 14]
+    assert [line["category"] for line in _openlane(dest)["lane_lines"]] == [20, 21]
 
 
 def test_openlane_gives_a_crosswalk_category_zero(tmp_path: Path) -> None:
@@ -678,7 +709,7 @@ def test_openlane_writes_the_recorded_visibility_onto_its_binary_flag(
     )
     (line,) = _openlane(dest)["lane_lines"]
     assert line["visibility"] == [1, 0, 1, 0]
-    assert len(line["visibility"]) == len(line["uv"])
+    assert len(line["visibility"]) == len(line["uv"][0])
 
 
 @pytest.mark.parametrize(
@@ -713,6 +744,72 @@ def test_openlane_writes_an_empty_lane_lines_list_when_there_are_no_lanes(
 ) -> None:
     dest = _export(OpenLane2dExporter(), _asset(_other(ClassificationGeometry())), tmp_path)
     assert _openlane(dest)["lane_lines"] == []
+
+
+def _sequenced(
+    asset: ManifestAsset, timestamps: tuple[float | None, ...], tracked: ManifestAnnotation
+) -> Manifest:
+    """``asset`` held at every position of one image sequence, ``tracked`` observed at 0 by id 7."""
+    source_id = uuid4()
+    occurrences = tuple(
+        ManifestOccurrence(position=position, timestamp=timestamp, asset_id=asset.asset_id)
+        for position, timestamp in enumerate(timestamps)
+    )
+    track = ManifestTrack(
+        id=uuid4(),
+        source_id=source_id,
+        label_class=tracked.label_class,
+        external_id="7",
+        observations=(
+            ManifestObservation(
+                position=0,
+                timestamp=timestamps[0],
+                asset_id=asset.asset_id,
+                annotation_id=tracked.id,
+            ),
+        ),
+    )
+    return _manifest(asset).model_copy(
+        update={
+            "tracks": (track,),
+            "sources": (ManifestSource(source_id=source_id, occurrences=occurrences),),
+        }
+    )
+
+
+def _openlane_written(manifest: Manifest, dest: Path) -> dict[str, list[object]]:
+    OpenLane2dExporter().export(_release(), manifest, dest, content=_content, assignment=None)
+    return {
+        path.relative_to(dest / LABELS_DIRNAME).as_posix(): [
+            line["track_id"] for line in json.loads(path.read_text(encoding="utf-8"))["lane_lines"]
+        ]
+        for path in sorted((dest / LABELS_DIRNAME).rglob("*.json"))
+    }
+
+
+def test_an_asset_at_two_positions_writes_its_untracked_lane_once(tmp_path: Path) -> None:
+    tracked = _lane([(1.0, 1.0), (2.0, 40.0)])
+    untracked = _lane([(30.0, 1.0), (31.0, 40.0)])
+    asset = _asset(tracked, untracked)
+    manifest = _sequenced(asset, (0.0, 0.5), tracked)
+    (source,) = manifest.sources
+
+    written = _openlane_written(manifest, tmp_path)
+
+    segment = f"train/segment-{source.source_id}"
+    assert written == {f"{segment}/0.json": [7, None], f"{segment}/50000000.json": []}
+
+
+@pytest.mark.parametrize("timestamps", [(0.0, None), (0.0, 0.0)], ids=["untimed", "one-time"])
+def test_a_sequence_its_timing_cannot_name_is_written_as_single_frames_untracked(
+    tmp_path: Path, timestamps: tuple[float | None, ...]
+) -> None:
+    tracked = _lane([(1.0, 1.0), (2.0, 40.0)])
+    asset = _asset(tracked)
+
+    written = _openlane_written(_sequenced(asset, timestamps, tracked), tmp_path)
+
+    assert written == {f"train/{asset.content_hash}.json": [None]}
 
 
 # --- every format, one property each ------------------------------------------

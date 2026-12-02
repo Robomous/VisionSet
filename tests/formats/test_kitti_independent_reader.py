@@ -69,7 +69,11 @@ def _pcd(rows: Sequence[Sequence[float]]) -> bytes:
     return header.encode() + b"".join(struct.pack("<ffff", *row) for row in rows)
 
 
-def _asset(frame: ScanFrame, annotations: Sequence[ManifestAnnotation]) -> ManifestAsset:
+def _asset(
+    frame: ScanFrame,
+    annotations: Sequence[ManifestAnnotation],
+    points: Sequence[Sequence[float]] = POINTS,
+) -> ManifestAsset:
     return ManifestAsset(
         asset_id=UUID(int=1),
         content_hash=f"{1:064x}",
@@ -78,8 +82,8 @@ def _asset(frame: ScanFrame, annotations: Sequence[ManifestAnnotation]) -> Manif
         modality="point_cloud",
         point_cloud=PointCloudMetadata(
             format=PointCloudFormat.PCD,
-            point_count=len(POINTS),
-            bounds=PointCloudBounds(minimum=(-1.0, -5.0, 0.0), maximum=(11.0, 3.0, 4.0)),
+            point_count=len(points),
+            bounds=PointCloudBounds(minimum=(-20.0, -20.0, -5.0), maximum=(20.0, 20.0, 5.0)),
             fields=("x", "y", "z", "intensity"),
         ),
         frame=frame,
@@ -100,10 +104,13 @@ def _cuboid(
 
 
 def _export(
-    tmp_path: Path, frame: ScanFrame, annotations: Sequence[ManifestAnnotation]
+    tmp_path: Path,
+    frame: ScanFrame,
+    annotations: Sequence[ManifestAnnotation],
+    points: Sequence[Sequence[float]] = POINTS,
 ) -> tuple[Path, str]:
-    blob = _pcd(POINTS)
-    asset = _asset(frame, annotations)
+    blob = _pcd(points)
+    asset = _asset(frame, annotations, points)
     manifest = Manifest(
         schema_version=1,
         classes=(LabelClass(name="Car", geometries=(GeometryType.CUBOID_3D,)),),
@@ -306,3 +313,78 @@ def test_the_calibration_maps_a_lidar_point_to_the_box_the_label_holds(tmp_path:
     bottom = (camera[0], camera[1] + height / 2, camera[2])
     _near(label.location, bottom, METRES)
     _near(label.location, location, METRES)
+
+
+def _rect(calib: dict[str, list[float]], point: Sequence[float]) -> list[float]:
+    velo = calib["Tr_velo_to_cam"]
+    reference = [
+        sum(velo[i * 4 + j] * point[j] for j in range(3)) + velo[i * 4 + 3] for i in range(3)
+    ]
+    r0 = calib["R0_rect"]
+    return [sum(r0[i * 3 + j] * reference[j] for j in range(3)) for i in range(3)]
+
+
+def _inside(label: Label, rect: Sequence[float], margin: float) -> bool:
+    # The devkit's corners: R_y(ry) @ (x in +-l/2, y in [-h, 0], z in +-w/2) + location.
+    height, width, length = label.dimensions
+    dx, dy, dz = (rect[i] - label.location[i] for i in range(3))
+    c, s = math.cos(label.rotation_y), math.sin(label.rotation_y)
+    along, across = c * dx - s * dz, s * dx + c * dz
+    return (
+        abs(along) <= length / 2 + margin
+        and abs(across) <= width / 2 + margin
+        and -height - margin <= dy <= margin
+    )
+
+
+def test_the_written_points_fall_in_the_written_boxes_through_the_written_calibration(
+    tmp_path: Path,
+) -> None:
+    centre, size, yaw = (12.0, -3.0, 0.8), (4.0, 2.0, 1.6), 0.4
+    c, s = math.cos(yaw), math.sin(yaw)
+
+    def placed(u: float, v: float, w: float) -> tuple[float, float, float, float]:
+        local = (u * size[0], v * size[1], w * size[2])
+        return (
+            centre[0] + c * local[0] - s * local[1],
+            centre[1] + s * local[0] + c * local[1],
+            centre[2] + local[2],
+            0.5,
+        )
+
+    corners = [(u, v, w) for u in (-0.45, 0.45) for v in (-0.45, 0.45) for w in (-0.45, 0.45)]
+    inside = [placed(*one) for one in [*corners, (0.0, 0.0, 0.0)]]
+    outside = [placed(0.6, 0.0, 0.0), placed(0.0, -0.6, 0.0), placed(0.0, 0.0, 0.6)]
+    box = Cuboid3DGeometry(center=centre, size=size, yaw=yaw)
+
+    split, stem = _export(tmp_path, ScanFrame.LIDAR_FLU, [_cuboid(box)], [*inside, *outside])
+
+    calib = _calibration(split, stem)
+    (label,) = _labels(split, stem)
+    written = _velodyne(split, stem)
+    assert len(written) == len(inside) + len(outside)
+    for point in written[: len(inside)]:
+        assert _inside(label, _rect(calib, point), METRES)
+    for point in written[len(inside) :]:
+        assert not _inside(label, _rect(calib, point), 0.05)
+
+
+def test_the_placeholder_projection_keeps_only_the_forward_right_lower_octant(
+    tmp_path: Path,
+) -> None:
+    # What a FOV crop computes from the written calib: P2 @ R0_rect @ Tr_velo_to_cam, then
+    # u = p0 / p2 >= 0, v = p1 / p2 >= 0 and depth p2 >= 0. With P2 = [I | 0] that is
+    # x_cam >= 0 (lidar right), y_cam >= 0 (lidar below) and z_cam >= 0 (lidar forward).
+    octants = [(x, y, z, 0.0) for x in (5.0, -5.0) for y in (2.0, -2.0) for z in (1.0, -1.0)]
+    split, stem = _export(tmp_path, ScanFrame.LIDAR_FLU, [], octants)
+    calib = _calibration(split, stem)
+    p2 = calib["P2"]
+
+    kept = []
+    for point in _velodyne(split, stem):
+        rect = _rect(calib, point)
+        image = [sum(p2[i * 4 + j] * rect[j] for j in range(3)) + p2[i * 4 + 3] for i in range(3)]
+        if image[2] > 0 and image[0] / image[2] >= 0 and image[1] / image[2] >= 0:
+            kept.append(point[:3])
+
+    assert kept == [(5.0, -2.0, -1.0)]

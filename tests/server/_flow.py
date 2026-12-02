@@ -115,13 +115,15 @@ def a_box(asset_id: str, **overrides: Any) -> dict[str, Any]:
 
 
 def annotated_batch(
-    client: TestClient, runner: InlineDispatcher, tmp_path: Path, *, images: int = 3
+    client: TestClient, runner: InlineDispatcher, tmp_path: Path, *, images: int = 3, lanes: int = 0
 ) -> tuple[str, str]:
     """A completed batch whose assets all carry a label, ready to be promoted.
 
     Where `open_job` stops at "an annotator could start", this goes all the way
     to "there is finished work to curate" — which is where every dataset and
     release test begins.
+
+    ``lanes`` of the assets also carry a ``lane`` polygon.
 
     Returns ``(project_id, batch_id)``.
     """
@@ -131,9 +133,19 @@ def annotated_batch(
     client.post(f"/batches/{batch_id}/start")
     job_id: str = client.get(f"/batches/{batch_id}/jobs").json()["items"][0]["id"]
     client.post(f"/jobs/{job_id}/start")
+    assets = asset_ids(client, batch_id)
     client.post(
         f"/jobs/{job_id}/annotations",
-        json=[a_box(asset_id) for asset_id in asset_ids(client, batch_id)],
+        json=[a_box(asset_id) for asset_id in assets]
+        + [
+            {
+                "asset_id": asset_id,
+                "label_class": "lane",
+                "geometry": {"type": "polygon", "points": [[0, 0], [4, 0], [4, 4]]},
+                "provenance": "human",
+            }
+            for asset_id in assets[:lanes]
+        ],
     )
     client.post(f"/jobs/{job_id}/complete")
     client.post(f"/batches/{batch_id}/complete")
@@ -147,9 +159,9 @@ def dataset_of(client: TestClient, project_id: str) -> str:
 
 
 def promoted_dataset(
-    client: TestClient, runner: InlineDispatcher, tmp_path: Path, *, images: int = 3
+    client: TestClient, runner: InlineDispatcher, tmp_path: Path, *, images: int = 3, lanes: int = 0
 ) -> str:
     """A dataset with a completed batch's labeled assets already in it."""
-    project_id, batch_id = annotated_batch(client, runner, tmp_path, images=images)
+    project_id, batch_id = annotated_batch(client, runner, tmp_path, images=images, lanes=lanes)
     client.post(f"/batches/{batch_id}/promote")
     return dataset_of(client, project_id)

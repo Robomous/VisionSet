@@ -7,10 +7,12 @@ two pose writers put on disk is ``test_coco_keypoints.py``'s and ``test_yolo_pos
 
 from __future__ import annotations
 
+from collections import Counter
 from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from tests.fixtures.exporting import export_or_refused
 from tests.formats.test_report_agreement import COUNTERS
 from tests.formats.test_ultralytics import CLASSES, Fixture, _box
 
@@ -57,6 +59,21 @@ def _face() -> Annotation:
         geometry=KEYPOINTS,
         provenance="human",
     )
+
+
+#: Formats writing neither the box nor the shape under test: refused whatever the consent.
+WRITING_NO_LABEL = frozenset(
+    {
+        "classification",
+        "classification-dir",
+        "coco-panoptic",
+        "cvat-video",
+        "dota",
+        "mot",
+        "segmentation-png",
+        "yolo-obb",
+    }
+)
 
 
 @pytest.fixture
@@ -113,10 +130,9 @@ def test_every_writing_exporter_drops_the_keypoints_and_says_so(
 ) -> None:
     release_id = labelled.publish()
     dest = tmp_path / f"out-{format_name}"
-    report = labelled.releases.export(
-        release_id, exporters()[format_name], dest, allow_lossy=True
-    ).compatibility
-    written = COUNTERS[format_name](dest)
+    report = export_or_refused(labelled.releases, release_id, exporters()[format_name], dest)
+    written = COUNTERS[format_name](dest) if dest.exists() else Counter()
+    assert dest.exists() is (format_name not in WRITING_NO_LABEL)
     labelled.close()
 
     (face,) = [one for one in report.classes if one.label_class == "face"]

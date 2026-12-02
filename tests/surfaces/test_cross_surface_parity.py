@@ -17,15 +17,19 @@ from contextlib import ExitStack
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Final
+from uuid import uuid4
 
 import pytest
 import typer.main
+from tests.formats.test_obb_export import ROTATED, SHIP
+from tests.formats.test_ultralytics import Fixture
 from tests.mcp._flow import tool_names
 from tests.server._jobs import InlineDispatcher
 from tests.surfaces import _world as world_
 from tests.surfaces._surfaces import Cli, Mcp, Outcome, Rest, Sdk, Surface, rest_client
 
 from visionset.cli.main import app
+from visionset.kernel.domain import Annotation
 from visionset.server.main import create_app
 
 ALL: Final = ("sdk", "rest", "cli", "mcp")
@@ -516,3 +520,58 @@ def test_a_known_gap_has_a_reason_and_the_docs_state_the_limit(gap: tuple[str, s
     assert entry.limit in (DOCS / entry.doc).read_text(encoding="utf-8"), (
         f"{entry.doc} no longer states the limit for {gap}: {entry.limit!r}"
     )
+
+
+def _checked_everywhere(
+    world: world_.World, format_name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> dict[str, Outcome]:
+    outcomes: dict[str, Outcome] = {}
+    for name in ALL:
+        scratch = tmp_path / name
+        scratch.mkdir()
+        with ExitStack() as stack:
+            outcomes[name] = _surface(name, world, scratch, stack, monkeypatch).export_check(
+                format_name
+            )
+    return outcomes
+
+
+def test_a_lossy_format_asks_on_every_surface_for_the_attributes_it_drops(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    world = world_.build(tmp_path / "ws", "released")
+    outcomes = _checked_everywhere(world, "ultralytics", tmp_path, monkeypatch)
+
+    for outcome in outcomes.values():
+        report = outcome["ok"]["report"]
+        assert report["compatible"] and report["consent_required"]
+        assert report["uncarried"] == ["attributes"]
+
+
+def test_a_lossy_format_asks_nothing_on_any_surface_of_a_release_it_carries_whole(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fixture = Fixture(tmp_path, classes=(SHIP,))
+    fixture.label(
+        {
+            0: [
+                Annotation(
+                    asset_id=uuid4(),
+                    label_class="ship",
+                    schema_version=1,
+                    geometry=ROTATED,
+                    provenance="human",
+                )
+            ]
+        }
+    )
+    release_id = fixture.publish(world_.TAG)
+    fixture.close()
+    world = world_.World(tmp_path / "ws", release_id=release_id)
+
+    outcomes = _checked_everywhere(world, "yolo-obb", tmp_path, monkeypatch)
+
+    for outcome in outcomes.values():
+        report = outcome["ok"]["report"]
+        assert report["compatible"] and not report["consent_required"]
+        assert report["format_is_lossy"] and report["uncarried"] == []

@@ -16,6 +16,15 @@ Releases 0.0.1b5 and earlier are in [CHANGELOG-0.0.1b5-and-earlier.md](CHANGELOG
 ### Added
 
 - **The Dataset section shows the quality report.** The working copy's and each release's rail carry a folded *Quality* panel whose band gives the answer (*2 blocking*, *No problems found*); open, it lists each finding's message, remedy, count and guard, linking to where the remedy is made. A release's report re-reads every blob, so it waits for *Check*. It grants no consent and changes no data (#1314)
+- **`openlane-2d` exports upstream OpenLane's layout and keeps lane tracks.** A lane's `uv` is `[[u...], [v...]]`, `attribute` its left-to-right position (`1` to `4`, else `0`), road edges the curbside categories `20` and `21`, and a class named after an upstream category writes it back. Every image sequence holding a lane is written as `segment-<source-id>/`, frames named by timestamp, each tracked lane with its integer `track_id`; an untracked lane carries `null`. A sequence with no recorded timing is written as single frames, its tracks lost. The importer still reads earlier exports' `[u, v]` points; `13` and `14` read as `road_edge` only there (#365)
+
+### Changed
+
+- **`coco-panoptic` checks every picture before writing the first file.** An overlapping or empty segment, or a mask not the size of its picture, anywhere in the release now refuses the export before any output is written (#365)
+- **A recipe over `coco-panoptic` is judged over its masks and polygons as panoptic segments.** Through `judged_as`, `hflip`, `vflip`, `rot90` and `brightness_contrast` are allowed and any other step, a resize included, is refused with 409 `AUGMENTATION_INCOMPATIBLE`. Preview, pre-flight (as `refusal`) and export agree, refusing before consent. A flip moving a polygon's edge-tied pixel onto a mask fails the export job (#365)
+- **An export writing none of a release's labels is refused, whatever the consent.** When the format, the target, a tracked-only or single-tag rule or an unreadable modality drops every label, `export` and `require_export_consent` refuse with 409 `EXPORT_SOURCE_UNREADABLE` before writing, whatever `allow_lossy`, and before any recipe refusal; `assess_recipe` and `check_export` (as `refusal`) answer alike, naming what to carry instead. A target not carrying a shape its format would reduce reports it dropped. A scans-only release through an image format and a tags-only one through `coco` are refused; a release with no label is not. Consent is asked only for an actual loss: `ultralytics`, `yolo-obb` and `coco-panoptic` name what they drop in `loses`, `uncarried` lists what the release holds of it, a class tree counts untagged pictures (#365)
+- **Export targets list only the tasks an export for them serves, and the OBB trainers get their own targets.** `yolov8`, `yolo11`, `yolo12` and `yolo26` drop `obb`, and `yolo26` `semantic` and `depth`, which the `ultralytics` dialect does not write. `yolo-obb` adds `yolov8-obb`, `yolo11-obb`, `yolo12-obb` and `yolo26-obb`; nothing is renamed. A registry test holds each target's tasks to its geometries (#365)
+- **`kitti` names its placeholder calibration.** `P2` is `[I | 0]`, so a field-of-view crop must be off; see `releases.md` (#365)
 
 ### Fixed
 
@@ -131,13 +140,13 @@ Releases 0.0.1b5 and earlier are in [CHANGELOG-0.0.1b5-and-earlier.md](CHANGELOG
   over random data, fresh-workspace re-ingest, repeated publishes and an earlier manifest staying byte-identical.
   Part of #1315.
 - **Large-scan memory and latency are measured, not assumed.** `scripts/bench_point_clouds.py` generates binary PCD scans of 1M, 5M and the 10,000,000-point cap plus two over-limit headers, and times ingest, probe, thumbnail and viewer samples at the minimum, default and maximum budgets, with each repeat's peak RSS from its own process. At the cap a cold default sample took 1.3 s and peaked at 429 MiB, above the 250 MB the cap's note describes for the decoded coordinates; over-limit headers are refused in about a tenth of a millisecond before any decode. The numbers, host and what they do not cover are in `docs/content/performance.md#large-scans`; `tests/scripts/test_bench_point_clouds.py` guards the harness. Part of #1316.
-- **The `kitti` export is now read back by a reader written from the KITTI devkit's published conventions.**
+- **The `kitti` export is read back by a reader built from the KITTI devkit's conventions.**
   `tests/formats/test_kitti_independent_reader.py` parses the exported `velodyne`, `label_2` and `calib` files with
   `struct` alone, imports nothing from `visionset.formats.kitti`, and holds hand-computed camera-frame `location`,
-  `h w l` and `rotation_y` for a yaw of 0, pi/2, a negative yaw and a wrapping yaw, the points, and the declared
-  placeholders (identity projections, zero 2D box, truncation 0, occlusion 3). Two kernel tests pin that a sampling
+  `h w l` and `rotation_y` for four yaws, the points, and the declared
+  placeholders, which the export report's `format_notes` names for `kitti`. Kernel tests pin that a sampling
   budget never changes a stored cuboid or the scan's point count, and that PCD ascii, binary and `binary_compressed`
-  and PLY ascii and both byte orders yield the same finite points with coordinates passed through unscaled (metres is the documented assumption), with the export refusing PLY and
+  and PLY ascii and both byte orders yield the same finite points, unscaled, with the export refusing PLY and
   `binary_compressed` by asset. The support matrix cites them; the point-cloud cuboid status stays Conditional. Part of #1316.
 - **A quality report says what is wrong with a dataset, a release or a release for one export target.** `QualityService.assess_dataset` and `assess_release` return a versioned, deterministic report of issues with a code, a `blocking`, `warning` or `info` severity, a remedy, a count and capped evidence ids, each naming the hard guard that enforces it or marked report-only. It reads the publish guards, `verify`, the export compatibility rows and the split report instead of re-implementing them, never flags a reviewed-empty negative sample, and never changes data. Available as `GET /datasets/{id}/quality`, `GET /releases/{id}/quality`, `visionset dataset quality`, `visionset release quality` and the MCP tool `get_quality_report`; there is no browser view yet. Part of #1314.
 - **Every code snippet in the README and the documentation pages is now checked against the code.**

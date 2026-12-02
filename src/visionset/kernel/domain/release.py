@@ -1462,6 +1462,52 @@ class ClassCompatibility(BaseModel):
         return self.status is not ClassExportStatus.DROPPED
 
 
+class ExportFacet(StrEnum):
+    """What a release can hold beside its geometries, which a lossy format may not write.
+
+    An exporter's ``loses`` names the facets its ``lossy`` declaration covers,
+    and consent is asked only for those the written labels actually hold.
+    A field added to the manifest that a format could drop is a facet here too,
+    or a format declaring ``loses`` would export it away without asking.
+    """
+
+    ATTRIBUTES = "attributes"
+    CONFIDENCE = "confidence"
+    #: A label drawn by a model or imported, or naming a model; ``human`` alone is the default.
+    PROVENANCE = "provenance"
+    TRACKS = "tracks"
+    SEQUENCES = "sequences"
+    GROUPS = "groups"
+    CALIBRATION = "calibration"
+    KEYPOINT_NAMES = "keypoint_names"
+
+
+def held_facets(manifest: Manifest, written: frozenset[UUID]) -> frozenset[ExportFacet]:
+    """The facets ``manifest``'s assets, and the labels of theirs in ``written``, hold."""
+    held: set[ExportFacet] = set()
+    named = {one.name for one in manifest.classes if one.keypoints is not None}
+    for asset in manifest.assets:
+        for one in (label for label in asset.annotations if label.id in written):
+            if one.attributes:
+                held.add(ExportFacet.ATTRIBUTES)
+            if one.confidence is not None:
+                held.add(ExportFacet.CONFIDENCE)
+            if one.provenance != "human" or one.model_ref is not None:
+                held.add(ExportFacet.PROVENANCE)
+            if one.geometry.type == GeometryType.KEYPOINTS and one.label_class in named:
+                held.add(ExportFacet.KEYPOINT_NAMES)
+        if asset.group_label is not None:
+            held.add(ExportFacet.GROUPS)
+        if asset.calibration is not None or asset.frame is not None:
+            held.add(ExportFacet.CALIBRATION)
+    if any(one.annotation_id in written for track in manifest.tracks for one in track.observations):
+        held.add(ExportFacet.TRACKS)
+    assets = {asset.asset_id for asset in manifest.assets}
+    if any(one.asset_id in assets for source in manifest.sources for one in source.occurrences):
+        held.add(ExportFacet.SEQUENCES)
+    return frozenset(held)
+
+
 class ModalityCompatibility(BaseModel):
     """The assets of one modality a format cannot write, and the labels they take with them.
 
@@ -1494,9 +1540,10 @@ class ExportCompatibility(BaseModel):
     release**: a bbox-only format meeting a bbox-only release excludes nothing,
     and the report says so with numbers.
 
-    Both are consulted, and consent is required if *either* says so: a lossy
-    format always asks, and a format that declares itself lossless still cannot
-    silently drop a geometry it never claimed to write.
+    Both are consulted: a format that declares itself lossless still cannot
+    silently drop a geometry it never claimed to write, and a lossy format asks
+    when the written labels hold a facet its ``loses`` names (``uncarried``),
+    or always when it names none.
 
     ``classes`` sorts by name. Canonical ordering belongs to the artifact rather
     than to whoever built it, which is the rule ``Manifest`` already follows and
@@ -1538,10 +1585,15 @@ class ExportCompatibility(BaseModel):
     #: alone can tell "this release is clean" from "this format loses nothing".
     format_is_lossy: bool
     #: ``export_release`` refuses this export unless ``allow_lossy`` is passed:
-    #: the format declares itself lossy, or this release is not ``compatible``.
+    #: this release is not ``compatible``, ``uncarried`` is not empty, or the
+    #: format declares itself lossy without saying what it loses.
     #: The one rule behind both ``check`` and the gate, so they cannot disagree;
     #: ``compatible`` stays the release verdict and never absorbs the declaration.
     consent_required: bool
+    #: The sentence ``export_release`` refuses with whatever the consent, or
+    #: ``None``. Set when the export would write none of the labels the release
+    #: holds; ``consent_required`` is then false, as no ``allow_lossy`` accepts it.
+    refusal: str | None = None
     #: Annotations that will be **absent** from the output.
     #:
     #: Dropped only. Counting degraded annotations here too would make it the
@@ -1560,10 +1612,15 @@ class ExportCompatibility(BaseModel):
     #: are counted here and in ``excluded_annotations``, and not in ``classes``,
     #: which judge only what reaches the format.
     dropped_modalities: tuple[ModalityCompatibility, ...] = ()
-    #: Assets a single-tag format leaves out whole because they carry no tag it
-    #: writes. Counted here for being absent; one also carrying a dropped label
+    #: Assets a single-tag format, or a class tree, leaves out whole because
+    #: they carry no tag it writes. Counted here for being absent; one also carrying a dropped label
     #: is counted in ``excluded_assets`` and ``classes`` for that label as usual.
     untagged_assets: int = Field(default=0, ge=0)
+    #: What the written labels hold that the format's ``loses`` says it does not write.
+    uncarried: tuple[ExportFacet, ...] = ()
+    #: What the format writes in place of something no release holds, such as a
+    #: placeholder calibration, in the exporter's own words. It asks for nothing.
+    format_notes: tuple[str, ...] = ()
 
     @model_validator(mode="before")
     @classmethod

@@ -264,13 +264,15 @@ def test_a_polygon_is_written_as_its_bounding_box(tmp_path: Path) -> None:
 
 
 def test_a_classification_tag_produces_no_object_at_all(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path, images=1)
-    fixture.label({0: [_tag()]})
+    fixture = Fixture(tmp_path, images=2)
+    fixture.label({0: [_tag()], 1: [_box(x=1, y=1, width=4, height=4)]})
     out = _export(fixture, fixture.publish(), tmp_path / "out")
     fixture.close()
 
-    (document,) = _documents(out)
-    assert document.findall("object") == []
+    names = [
+        one.findtext("name") for document in _documents(out) for one in document.iter("object")
+    ]
+    assert names == ["sign"]
 
 
 def test_an_image_with_nothing_on_it_still_gets_its_document(tmp_path: Path) -> None:

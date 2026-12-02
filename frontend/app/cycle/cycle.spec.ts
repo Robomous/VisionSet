@@ -1550,8 +1550,8 @@ test("the whole cycle, from opening the app to a downloaded export", async ({ pa
     // The retired alias is a format the route still accepts, never a target.
     await expect(page.getByRole("option", { name: /^yolo$/ })).toHaveCount(0);
 
-    await page.getByRole("option", { name: /YOLO11/ }).click();
-    await expect(page.getByTestId("lossy-hint")).toHaveAccessibleName(/YOLO11/);
+    await page.getByRole("option", { name: /^YOLO11(?![\w-])/ }).click();
+    await expect(page.getByTestId("lossy-hint")).toHaveAccessibleName(/YOLO11(?![\w-])/);
 
     // The release holds a `centerline` polyline and a tag beside its boxes;
     // YOLO11 writes a tag only when nothing else is exported, so both are
@@ -1605,7 +1605,7 @@ test("the whole cycle, from opening the app to a downloaded export", async ({ pa
     // typed. Asserted rather than typed over, since the hints are the
     // catalog's answer and a wrong one would be worth failing on.
     await modal.getByTestId("recipe-target").click();
-    await page.getByRole("option", { name: /YOLO11/ }).click();
+    await page.getByRole("option", { name: /^YOLO11(?![\w-])/ }).click();
     await modal.getByTestId("recipe-name").fill(RECIPE);
     // Not yet exported, so nothing says it was.
     await expect(modal.getByTestId("recipe-used-by")).toHaveCount(0);
@@ -1645,7 +1645,7 @@ test("the whole cycle, from opening the app to a downloaded export", async ({ pa
      * trainer will find it.
      */
     // Still on YOLO11, and the recipe just written is chosen.
-    await expect(page.getByTestId("export-target")).toContainText("YOLO11");
+    await expect(page.getByTestId("export-target")).toHaveText(/^YOLO11(?![\w-])/);
     await expect(page.getByTestId("export-recipe")).toHaveText(RECIPE);
 
     await page.getByTestId("export-submit").click();
@@ -2027,6 +2027,6 @@ async function expectOpenLaneArchive(download: Download): Promise<void> {
       }[],
   );
   expect(lines).toHaveLength(1);
-  expect(lines[0].uv).toHaveLength(3);
+  expect(lines[0].uv.map((axis) => axis.length)).toEqual([3, 3]);
   expect(lines[0].visibility).toEqual([1, 0, 1]);
 }

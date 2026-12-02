@@ -20,9 +20,13 @@ void, where no segment is. ``segments_info`` gives each segment its
 boxes, tags and every other geometry are dropped, and attributes, confidence
 and provenance have nowhere to go, so the format is lossy.
 
-Refused by asset: two segments claiming one pixel, since a panoptic map gives
-each pixel one owner; a mask or polygon covering no pixel; a mask not the size
-of its picture.
+Refused by asset, over the whole manifest before anything is written: two
+segments claiming one pixel, since a panoptic map gives each pixel one owner; a
+mask or polygon covering no pixel; a mask not the size of its picture.
+
+A recipe's steps are judged over every geometry written as a segment - masks
+and polygons alike - as over panoptic segments (``judged_as``): only the
+operations that keep each pixel's owner are allowed.
 """
 
 from __future__ import annotations
@@ -45,7 +49,9 @@ from visionset.formats.coco_panoptic.reader import (
     read_segment_map,
 )
 from visionset.kernel.domain import (
+    ExportFacet,
     GeometryType,
+    LabelKind,
     Manifest,
     ManifestAnnotation,
     ManifestAsset,
@@ -60,6 +66,7 @@ from visionset.kernel.domain import (
     rasterize_polygon,
 )
 from visionset.kernel.domain.geometry import mask_runs
+from visionset.kernel.domain.preprocessing_transform import VARIANT_MARKER
 from visionset.kernel.domain.rle import check_mask_size
 from visionset.kernel.errors import ExportSourceUnreadable
 from visionset.kernel.ports import ContentReader
@@ -85,6 +92,8 @@ class CocoPanopticExporter:
 
     lossy = True
 
+    loses = frozenset(ExportFacet)
+
     supported_geometries = frozenset({GeometryType.MASK})
 
     #: Rasterized at pixel centres: what is finer than a pixel is lost.
@@ -93,6 +102,8 @@ class CocoPanopticExporter:
     supported_modalities = frozenset({"image"})
 
     targets = self_target(FORMAT_NAME, _WRITTEN)
+
+    judged_as = dict.fromkeys(_WRITTEN, LabelKind.PANOPTIC)
 
     def export(
         self,
@@ -110,6 +121,8 @@ class CocoPanopticExporter:
             {"id": category_id, "name": name, "supercategory": name, "isthing": ISTHING}
             for name, category_id in ids.items()
         ]
+        for asset in manifest.assets:
+            _segment_map(asset, ids, declared)
         folds = folds_of(manifest, assignment)
         present = set(folds.values())
         documents: dict[str, dict[str, Any]] = {
@@ -181,6 +194,20 @@ def _write_segments(
     from PIL import Image
 
     width, height = dimensions_of(asset)
+    owner, segments = _segment_map(asset, ids, declared)
+    row_major = array("I")
+    for y in range(height):
+        row_major.extend(owner[y::height])
+    target.parent.mkdir(parents=True, exist_ok=True)
+    Image.frombytes("RGB", (width, height), rgb_of(row_major)).save(target, format="PNG")
+    return segments
+
+
+def _segment_map(
+    asset: ManifestAsset, ids: dict[str, int], declared: set[str]
+) -> tuple[array[int], list[dict[str, Any]]]:
+    """One picture's segment id per pixel, column-major, and its ``segments_info``; or refuse."""
+    width, height = dimensions_of(asset)
     try:
         total = check_mask_size(height, width)
     except MaskEncodingError as exc:
@@ -205,11 +232,17 @@ def _write_segments(
         bits = int.from_bytes(mask_bitmap(mask), "big")
         if bits & occupied:
             other = next(one for held, one in drawn if held & bits)
+            remedy = (
+                "on this augmented copy, a polygon edge through pixel centres rasterizes to "
+                "its other side after the flip or turn; drop that step, or redraw the polygon "
+                "as a mask"
+                if VARIANT_MARKER in asset.content_hash
+                else "remove the overlap, or export to coco, which keeps overlapping masks"
+            )
             raise ExportSourceUnreadable(
                 f"asset {asset.asset_id}: annotations {other.id} ({other.label_class!r}) and "
                 f"{annotation.id} ({annotation.label_class!r}) claim the same pixels, and a "
-                "panoptic segment map gives each pixel one segment; remove the overlap, or "
-                "export to coco, which keeps overlapping masks"
+                f"panoptic segment map gives each pixel one segment; {remedy}"
             )
         occupied |= bits
         drawn.append((bits, annotation))
@@ -235,12 +268,7 @@ def _write_segments(
                 "iscrowd": 0,
             }
         )
-    row_major = array("I")
-    for y in range(height):
-        row_major.extend(owner[y::height])
-    target.parent.mkdir(parents=True, exist_ok=True)
-    Image.frombytes("RGB", (width, height), rgb_of(row_major)).save(target, format="PNG")
-    return segments
+    return owner, segments
 
 
 def rgb_of(ids: Sequence[int]) -> bytes:

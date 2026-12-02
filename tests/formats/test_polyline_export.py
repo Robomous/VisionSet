@@ -12,12 +12,13 @@ from pathlib import Path
 from uuid import UUID
 
 import pytest
+from tests.fixtures.exporting import export_or_refused
 from tests.formats.test_report_agreement import COUNTERS, LANE_CLASSES, LANE_COUNTERS, _polyline
 from tests.formats.test_ultralytics import Fixture
 
 from visionset.formats.registry import exporters
 from visionset.kernel.domain import ClassExportStatus, GeometryType
-from visionset.kernel.errors import LossyExportNotConsented
+from visionset.kernel.errors import ExportSourceUnreadable, LossyExportNotConsented
 
 SHIPPED = sorted(
     name
@@ -54,6 +55,8 @@ def released(tmp_path: Path) -> tuple[Fixture, UUID]:
 
 
 def _written(format_name: str, dest: Path) -> int:
+    if not dest.exists():
+        return 0
     if format_name in LANE_COUNTERS:
         return LANE_COUNTERS[format_name](dest)
     if format_name in SCAN_ONLY:
@@ -79,12 +82,12 @@ def test_each_exporter_writes_reduces_or_drops_polylines_as_pinned(
 ) -> None:
     fixture, release_id = released
     dest = tmp_path / "out"
-    report = fixture.releases.export(
-        release_id, exporters()[format_name], dest, allow_lossy=True
-    ).compatibility
+    report = export_or_refused(fixture.releases, release_id, exporters()[format_name], dest)
     written = _written(format_name, dest)
     fixture.close()
 
+    # The release holds polylines only, so a format writing none is refused.
+    assert dest.exists() is (format_name in WRITING)
     (lane,) = [one for one in report.classes if one.label_class == "centerline"]
     assert lane.status is WRITING.get(format_name, ClassExportStatus.DROPPED)
     assert lane.annotations == (0 if format_name in SCAN_ONLY else 2)
@@ -100,10 +103,12 @@ def test_each_exporter_writes_reduces_or_drops_polylines_as_pinned(
 def test_every_exporter_needs_lossy_consent_for_a_polyline_release(
     tmp_path: Path, released: tuple[Fixture, UUID], format_name: str
 ) -> None:
+    """A format writing a polyline asks for consent; one writing none refuses even with it."""
     fixture, release_id = released
     dest = tmp_path / "out"
 
-    with pytest.raises(LossyExportNotConsented):
+    refusal = LossyExportNotConsented if format_name in WRITING else ExportSourceUnreadable
+    with pytest.raises(refusal):
         fixture.releases.export(release_id, exporters()[format_name], dest)
     fixture.close()
 

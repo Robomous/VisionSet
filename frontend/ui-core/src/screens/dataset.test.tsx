@@ -59,7 +59,7 @@ const TARGETS = [
     label: "YOLO11",
     family: "ultralytics-yolo",
     format: "ultralytics",
-    tasks: ["detect", "segment", "classify", "pose", "obb"],
+    tasks: ["detect", "segment", "classify", "pose"],
     geometries: ["bbox", "polygon", "classification_tag"],
     hints: HINTS,
   },
@@ -881,7 +881,7 @@ describe("export, and the third gate word", () => {
     // reader (the tasks a model accepts, or, for a format with no task vocabulary,
     // the geometries it carries) and shown in a card beside the highlighted one.
     expect(screen.getByRole("option", { name: /YOLO11/ }).textContent).toContain(
-      "detect · segment · classify · pose · obb",
+      "detect · segment · classify · pose",
     );
     expect(screen.getByRole("option", { name: /dummy/ }).textContent).toContain("box · polygon");
     expect(screen.queryByTestId("target-card-yolo11")).toBeNull();
@@ -898,7 +898,7 @@ describe("export, and the third gate word", () => {
     await userEvent.hover(await screen.findByRole("option", { name: /YOLO11/ }));
 
     const card = await screen.findByTestId("target-card-yolo11", undefined, { timeout: 3000 });
-    expect(card.textContent).toContain("detect · segment · classify · pose · obb");
+    expect(card.textContent).toContain("detect · segment · classify · pose");
     expect(card.textContent).toContain("Writes ultralytics.");
   });
 
@@ -1071,6 +1071,55 @@ describe("export, and the third gate word", () => {
     expect(consent.textContent).toContain("2 point clouds would be left out, with their 9 annotations.");
     expect(consent.textContent).toContain("12 assets carry no tag and would be left out.");
     expect(consent.textContent).not.toContain("server wording");
+    expect(within(consent).queryByTestId("lossy-classes")).toBeNull();
+  });
+
+  it("asks about label details, not shapes, when every shape is carried", async () => {
+    baseline();
+    handlers.push((request) =>
+      request.method === "POST" && request.url.includes("/export")
+        ? {
+            status: 409,
+            body: {
+              code: "LOSSY_EXPORT_NOT_CONSENTED",
+              message: "server wording",
+              detail: {
+                compatibility: {
+                  release_id: RELEASE,
+                  format: "ultralytics",
+                  target: "yolov10",
+                  compatible: true,
+                  format_is_lossy: true,
+                  consent_required: true,
+                  excluded_annotations: 0,
+                  excluded_assets: 0,
+                  degraded_annotations: 0,
+                  degraded_assets: 0,
+                  dropped_modalities: [],
+                  untagged_assets: 0,
+                  uncarried: ["attributes", "keypoint_names"],
+                  classes: [
+                    { label_class: "car", geometry: "bbox", status: "supported", annotations: 40, assets: 9, reason: null },
+                  ],
+                },
+              },
+            },
+          }
+        : undefined,
+    );
+
+    renderWithData(<DatasetScreen projectId={PROJECT} />);
+    await openReleaseExport();
+    await userEvent.click(screen.getByTestId("export-target"));
+    await userEvent.click(await screen.findByRole("option", { name: /YOLOv10/ }));
+    await userEvent.click(screen.getByTestId("export-submit"));
+
+    const consent = await screen.findByTestId("lossy-consent");
+    expect(consent.textContent).toContain("Some label details cannot be exported");
+    expect(consent.textContent).not.toContain("Some shapes cannot be exported");
+    expect(within(consent).getByTestId("lossy-details").textContent).toBe(
+      "YOLOv10 does not write the attributes and keypoint names these labels hold.",
+    );
     expect(within(consent).queryByTestId("lossy-classes")).toBeNull();
   });
 

@@ -291,8 +291,10 @@ is that `visionset` is on `PATH`, which `uv run` arranges.
 written as the thing that criterion describes. It runs `visionset init`, `project create`,
 `schema apply`, `ingest`, `batch approve/start/complete/promote`, a `job` loop, `release
 publish/verify`, `format list` and `export`, then `recipe create`, an `export --check` preflight and a second `export --target
-yolo11 --recipe yolo-640 --allow-lossy`, and then asserts - on the release's `--json`, and on the
-recipe export's report and its three `-aug1` train variants.
+yolo11 --recipe yolo-640`, and then asserts - on the release's `--json`, and on the
+recipe export's report and its three `-aug1` train variants. The release holds no labels, so the
+preflight finds nothing to drop and exits 0, and the export needs no `--allow-lossy`; the HTTP
+example is the one that meets the consent question.
 
 ## Three things it is built to demonstrate
 

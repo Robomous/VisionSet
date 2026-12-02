@@ -15,7 +15,10 @@ because a KITTI ``.bin`` is in the lidar's forward-left-up axes.
 
 There is no image, so ``P0`` to ``P3`` are ``[I | 0]`` and ``Tr_imu_to_velo``
 the identity: placeholders a reader indexing the calibration by line finds
-where it expects them. In ``label_2``, the 2D box is zeros, truncation is 0,
+where it expects them. A release holds no camera calibration for a scan to
+carry instead, so a camera field-of-view crop through these placeholders keeps
+only the points forward, right of and below the lidar; the format matrix's
+note and ``releases.md`` say so. In ``label_2``, the 2D box is zeros, truncation is 0,
 occlusion 3 (unknown) and alpha is derived from the location and
 ``rotation_y``. A confidence is written as the 16th column, a score.
 
@@ -89,6 +92,12 @@ class KittiExporter:
     degraded_geometries: frozenset[GeometryType] = frozenset()
 
     supported_modalities = frozenset({"point_cloud"})
+
+    export_notes = (
+        "kitti writes placeholder calibration: P0-P3 are [I | 0], so a camera "
+        "field-of-view crop of the points (OpenPCDet's FOV_POINTS_ONLY) keeps only "
+        "those forward, right of and below the lidar and must be turned off.",
+    )
 
     targets = self_target(format_name, supported_geometries)
 

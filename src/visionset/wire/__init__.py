@@ -1244,6 +1244,7 @@ def export_compatibility(value: ExportCompatibility) -> shapes.ExportCompatibili
         "compatible": value.compatible,
         "format_is_lossy": value.format_is_lossy,
         "consent_required": value.consent_required,
+        "refusal": value.refusal,
         "excluded_annotations": value.excluded_annotations,
         "excluded_assets": value.excluded_assets,
         "degraded_annotations": value.degraded_annotations,
@@ -1259,6 +1260,8 @@ def export_compatibility(value: ExportCompatibility) -> shapes.ExportCompatibili
             for one in value.dropped_modalities
         ],
         "untagged_assets": value.untagged_assets,
+        "uncarried": [one.value for one in value.uncarried],
+        "format_notes": list(value.format_notes),
     }
 
 

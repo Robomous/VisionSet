@@ -15,10 +15,12 @@ from __future__ import annotations
 import json
 from collections.abc import Iterator
 from pathlib import Path
+from unittest.mock import patch
 from uuid import UUID
 
 import pytest
 from tests.cli._flow import (
+    SCHEMA_DOCUMENT,
     jobs_of,
     ok,
     payload,
@@ -38,8 +40,10 @@ from visionset.formats.matrix import format_matrix
 from visionset.kernel.domain import (
     Annotation,
     BboxGeometry,
+    ClassificationGeometry,
     GeometryType,
     Manifest,
+    PolygonGeometry,
     Release,
 )
 from visionset.kernel.ports import ContentReader
@@ -278,17 +282,18 @@ def test_a_lossy_format_exits_one_until_the_flag(root: Path, tmp_path: Path, los
 
 
 class BoxesOnlyExporter:
-    """Lossless by its own declaration, and unable to write the geometry in play.
+    """Lossless by its own declaration, and unable to write a box.
 
     The pair the compatibility report exists for. `lossy` is false, so the refusal
     below is about what the release holds and not about anything the format said
-    about itself.
+    about itself. It writes a polygon, so a release holding one beside its boxes
+    asks for consent, and one of boxes alone writes nothing and is refused.
     """
 
     format_name = "boxes-only"
     lossy = False
 
-    supported_geometries = frozenset({GeometryType.CLASSIFICATION_TAG})
+    supported_geometries = frozenset({GeometryType.POLYGON})
     degraded_geometries: frozenset[GeometryType] = frozenset()
     supported_modalities = frozenset({"image"})
     targets = self_target(format_name, supported_geometries)
@@ -315,7 +320,16 @@ def boxes_only(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     yield
 
 
-def _labeled_release(root: Path, tmp_path: Path, tag: str = "v1.0") -> tuple[str, Path]:
+#: A polygon class, applied beside ``sign`` for a release a polygon format writes part of.
+LANE = {"name": "lane", "geometries": ["polygon"], "color": "#00ff00"}
+
+#: A tag class, applied beside ``sign`` for a release a tag format writes part of.
+WEATHER = {"name": "weather", "geometries": ["classification_tag"], "color": "#0000ff"}
+
+
+def _labeled_release(
+    root: Path, tmp_path: Path, tag: str = "v1.0", *, lane: bool = False, tagged: bool = False
+) -> tuple[str, Path]:
     """A release that actually holds labels, which the CLI alone cannot produce.
 
     ``visionset job mark --progress annotated`` records that somebody labeled an
@@ -325,27 +339,45 @@ def _labeled_release(root: Path, tmp_path: Path, tag: str = "v1.0") -> tuple[str
     however narrow. Writing one box through the kernel is what gives the
     compatibility refusal something to exclude.
     """
-    name, batch = started_batch(root, tmp_path)
+    classes = [
+        *SCHEMA_DOCUMENT["classes"],
+        *([LANE] if lane else []),
+        *([WEATHER] if tagged else []),
+    ]
+    with patch.dict(SCHEMA_DOCUMENT, {"classes": classes}):
+        name, batch = started_batch(root, tmp_path)
     workspace = WorkspaceService.open(root)
     try:
         jobs = JobService(workspace)
         annotations = AnnotationService(workspace)
+        extra = not (lane or tagged)
         for identifier in jobs_of(root, batch):
             job_id = UUID(identifier)
             jobs.start(job_id)
             for asset in jobs.next_pending(job_id, 100):
-                annotations.add(
-                    job_id,
-                    [
+                labels = [
+                    Annotation(
+                        asset_id=asset.id,
+                        label_class="sign",
+                        schema_version=1,
+                        geometry=BboxGeometry(x=1.0, y=2.0, width=8.0, height=6.0),
+                        provenance="human",
+                    )
+                ]
+                if not extra:
+                    extra = True
+                    labels.append(
                         Annotation(
                             asset_id=asset.id,
-                            label_class="sign",
+                            label_class="lane" if lane else "weather",
                             schema_version=1,
-                            geometry=BboxGeometry(x=1.0, y=2.0, width=8.0, height=6.0),
+                            geometry=PolygonGeometry(points=[(0.0, 0.0), (8.0, 0.0), (8.0, 8.0)])
+                            if lane
+                            else ClassificationGeometry(),
                             provenance="human",
                         )
-                    ],
-                )
+                    )
+                annotations.add(job_id, labels)
             jobs.complete(job_id)
     finally:
         workspace.close()
@@ -358,7 +390,7 @@ def _labeled_release(root: Path, tmp_path: Path, tag: str = "v1.0") -> tuple[str
 def test_a_lossless_format_that_would_drop_a_class_is_refused_too(
     root: Path, tmp_path: Path, boxes_only: None
 ) -> None:
-    name, out = _labeled_release(root, tmp_path)
+    name, out = _labeled_release(root, tmp_path, lane=True)
 
     refused = run(
         root,
@@ -381,7 +413,7 @@ def test_the_excluded_classes_are_named_on_stderr_so_stdout_stays_the_path(
     root: Path, tmp_path: Path, boxes_only: None
 ) -> None:
     """`visionset export ... | xargs` still gets exactly the directory."""
-    name, out = _labeled_release(root, tmp_path)
+    name, out = _labeled_release(root, tmp_path, lane=True)
 
     result = run(
         root,
@@ -404,10 +436,42 @@ def test_the_excluded_classes_are_named_on_stderr_so_stdout_stays_the_path(
     assert (out / EXPORT_REPORT_FILENAME).is_file()
 
 
+def test_an_export_writing_none_of_the_labels_is_refused_even_with_allow_lossy(
+    root: Path, tmp_path: Path
+) -> None:
+    """A release of boxes holds no tag, so ``classification-dir`` would write none of it."""
+    name, out = _labeled_release(root, tmp_path)
+
+    result = run(
+        root,
+        "export",
+        "-p",
+        name,
+        "--release",
+        "v1.0",
+        "--format",
+        "classification-dir",
+        "--out",
+        str(out),
+        "--allow-lossy",
+    )
+
+    assert result.exit_code == 1, result.output
+    assert "would write none of the 6 label(s)" in result.stderr
+    assert not out.exists()
+
+    check = run(
+        root, "export", "-p", name, "--release", "v1.0", "--format", "classification-dir", "--check"
+    )
+    assert check.exit_code == 1, check.output
+    assert "would write none of the 6 label(s)" in check.stderr
+    assert "--allow-lossy" not in check.stderr
+
+
 def test_the_untagged_assets_a_single_tag_format_left_out_are_counted_on_stderr(
     root: Path, tmp_path: Path
 ) -> None:
-    name, out = _labeled_release(root, tmp_path)
+    name, out = _labeled_release(root, tmp_path, tagged=True)
 
     result = run(
         root,
@@ -425,7 +489,7 @@ def test_the_untagged_assets_a_single_tag_format_left_out_are_counted_on_stderr(
 
     assert result.exit_code == 0, result.output
     assert result.stdout.strip() == str(out)
-    assert "Left out by classification-dir: 6 asset(s)" in result.stderr
+    assert "Left out by classification-dir: 5 asset(s)" in result.stderr
 
 
 # --- export --check ----------------------------------------------------------
@@ -536,7 +600,8 @@ def test_check_json_is_the_report_the_other_two_surfaces_publish(
     # spelling a twentieth one of its own.
     assert document["format"] == "boxes-only"
     assert document["compatible"] is False
-    assert document["consent_required"] is True
+    assert document["consent_required"] is False
+    assert "would write none of the 6 label(s)" in document["refusal"]
     assert document["excluded_annotations"] == 6
     # "gone" and "coarser" stay apart, because they are different decisions.
     assert document["degraded_annotations"] == 0
@@ -556,7 +621,8 @@ def test_check_prints_the_table_on_stdout_and_the_prose_on_stderr(
 
     assert "would drop" in result.stderr
     assert "would drop" not in result.stdout
-    assert "--allow-lossy" in result.stderr
+    assert "would write none of the 6 label(s)" in result.stderr
+    assert "--allow-lossy" not in result.stderr
 
 
 def test_check_counts_the_untagged_assets_a_single_tag_format_would_leave_out(
@@ -589,7 +655,7 @@ def test_the_refusal_names_the_flag_a_person_types(
     toward one surface is what ``_HINTS`` exists to avoid. The remedy is added
     under it, by the surface that knows what a person can type.
     """
-    name, out = _labeled_release(root, tmp_path)
+    name, out = _labeled_release(root, tmp_path, lane=True)
 
     result = run(
         root,
@@ -772,7 +838,7 @@ def test_target_list_json_is_the_catalog_the_other_surfaces_publish() -> None:
         "label": "YOLO11",
         "family": "ultralytics-yolo",
         "format": "ultralytics",
-        "tasks": ["classify", "detect", "obb", "pose", "segment"],
+        "tasks": ["classify", "detect", "pose", "segment"],
         "geometries": ["bbox", "classification_tag", "keypoints", "polygon"],
         "hints": {
             "recommended_size": [640, 640],

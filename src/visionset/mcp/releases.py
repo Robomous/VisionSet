@@ -255,8 +255,12 @@ def check_export(
     counted by `excluded_annotations`) or `degraded` (written reduced, e.g. a polygon
     as its bounding box, counted by `degraded_annotations`). `compatible` is the release
     verdict: true means nothing in this release is dropped or reduced. `consent_required`
-    is what `export_release` needs `allow_lossy` for: true when `compatible` is false
-    or the format declares itself lossy (`format_is_lossy`), even over a clean table.
+    is what `export_release` needs `allow_lossy` for: true when `compatible` is false,
+    when `uncarried` names what the labels hold that a lossy format does not write, or
+    when a lossy format does not say what it loses. `refusal` is set, and
+    `consent_required` false, when the export would write none of the release's labels
+    or `recipe` has a step the target's task cannot serve: `export_release` refuses that
+    whatever `allow_lossy` says.
     `recipe` also checks what the export would refuse for that pre-processing recipe,
     and counts the labels a `fill` or `center_crop` resize would cut down or away.
 
@@ -461,9 +465,10 @@ def export_release(
     Every image is checked against its content hash first; a missing or altered one
     refuses with `EXPORT_SOURCE_UNREADABLE` (`verify_release` says which). A format
     that cannot carry everything the release holds refuses until `allow_lossy=true`;
-    call `check_export` for the numbers. `recipe` applies a pre-processing recipe
-    (`list_preprocessing_recipes`) and writes augmented variants for the train fold;
-    an export that writes scans (`kitti`) refuses any recipe with
+    call `check_export` for the numbers. One that would write none of the release's labels
+    refuses with `EXPORT_SOURCE_UNREADABLE` whatever `allow_lossy` says. `recipe` applies a
+    pre-processing recipe (`list_preprocessing_recipes`) and writes augmented variants for the
+    train fold; an export that writes scans (`kitti`) refuses any recipe with
     `EXPORT_SOURCE_UNREADABLE`, and one that would write more files or an estimated size
     than the export budget allows refuses with `EXPORT_BUDGET_EXCEEDED`. A report is written
     to `dest` as `visionset-export-report.json`.

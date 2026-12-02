@@ -36,6 +36,7 @@ from visionset.kernel.domain import (
     PolygonGeometry,
     SplitRecipe,
     TargetFamily,
+    Task,
     obb_corners,
 )
 from visionset.kernel.ports import Exporter, Importer
@@ -152,15 +153,21 @@ def test_the_exporter_and_importer_are_discovered_under_one_name() -> None:
     assert isinstance(importers()["yolo-obb"], YoloObbImporter)
 
 
-def test_it_writes_rotated_boxes_only_and_is_its_own_target() -> None:
+def test_it_writes_rotated_boxes_only_for_itself_and_the_obb_trainers() -> None:
     assert YoloObbExporter.supported_geometries == {GeometryType.OBB}
     assert YoloObbExporter.degraded_geometries == frozenset()
-    (target,) = YoloObbExporter.targets
-    assert (target.name, target.family, target.supported_geometries) == (
-        "yolo-obb",
+    targets = {target.name: target for target in YoloObbExporter.targets}
+    assert (targets["yolo-obb"].family, targets["yolo-obb"].tasks) == (
         TargetFamily.OTHER,
-        {GeometryType.OBB},
+        frozenset(),
     )
+    for name in ("yolov8-obb", "yolo11-obb", "yolo12-obb", "yolo26-obb"):
+        assert (targets[name].family, targets[name].tasks) == (
+            TargetFamily.ULTRALYTICS_YOLO,
+            {Task.OBB},
+        )
+        assert targets[name].hints.recommended_size == (640, 640)
+    assert all(one.supported_geometries == {GeometryType.OBB} for one in targets.values())
 
 
 # --- export ---------------------------------------------------------------------

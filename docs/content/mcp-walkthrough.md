@@ -219,7 +219,7 @@ result's `preprocessing` carries the spec as it ran, its hash, and a mapping fro
 written to the source it came from. Augmentation is written for the train fold only, which is what
 the split in step 7 is for - one of the two released assets lands there, so one
 `images/train/<hash>-aug1.png` is written beside its source with `labels/train/<hash>-aug1.txt`.
-`allow_lossy` because the format `yolo11` resolves to declares itself lossy; `check_export` with
+`allow_lossy` because the release holds what `yolo11` does not write; `check_export` with
 the same `recipe` answers the consent question without writing anything.
 
 ### 8 - And it ends on a refusal

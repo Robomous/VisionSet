@@ -195,11 +195,19 @@ TARGETS: tuple[Task | None, ...] = (
 )
 
 GATED = {LabelKind.TEXT, LabelKind.PANOPTIC}
+PANOPTIC_AS_MASK = {
+    AugmentOp.HFLIP,
+    AugmentOp.VFLIP,
+    AugmentOp.ROT90,
+    AugmentOp.BRIGHTNESS_CONTRAST,
+}
 
 
 def _expected(
     kind: LabelKind, op: AugmentOp, task: Task | None
 ) -> tuple[tuple[ReasonCode, ...], Verdict]:
+    if kind is LabelKind.PANOPTIC and op in PANOPTIC_AS_MASK:
+        return _expected(LabelKind.MASK, op, task)
     reasons = _without_a_target(kind, op)
     if task is not None and kind not in GATED and task in REFUSED_TASKS[op]:
         reasons = (*reasons, T)
@@ -446,10 +454,9 @@ def test_preflight_and_export_refuse_a_pose_target_with_the_same_offenders(
     resolution = fixture.releases.recipe_compatibility(
         release_id, plugin, HFLIP, target=pose, drivers=drivers
     )
-    with pytest.raises(AugmentationIncompatible) as checked:
-        fixture.releases.check_export(
-            release_id, plugin, target=pose, recipe=HFLIP, drivers=drivers
-        )
+    checked = fixture.releases.check_export(
+        release_id, plugin, target=pose, recipe=HFLIP, drivers=drivers
+    )
     with pytest.raises(AugmentationIncompatible) as consented:
         fixture.releases.require_export_consent(
             release_id, plugin, allow_lossy=True, target=pose, recipe=HFLIP, drivers=drivers
@@ -460,11 +467,12 @@ def test_preflight_and_export_refuse_a_pose_target_with_the_same_offenders(
         )
 
     assert _offenders(resolution.refusals()) == {("hflip", "face", "keypoints")}
-    for caught in (checked, consented, exported):
+    assert checked.refusal == str(consented.value) and not checked.consent_required
+    for caught in (consented, exported):
         assert caught.value.offenders == resolution.refusals()
-        assert str(caught.value) == str(checked.value)
+        assert str(caught.value) == checked.refusal
     assert not dest.exists()
-    detail = error_detail(checked.value)
+    detail = error_detail(consented.value)
     assert detail is not None
     assert [one["reasons"] for one in detail["offenders"]] == [["task_unsupported"]]
     fixture.close()
@@ -608,9 +616,18 @@ def test_a_missing_driver_keeps_its_refusal_beside_a_task_refusal(tmp_path: Path
             drivers=resize_only,
         )
     with pytest.raises(AugmentationIncompatible) as caught:
-        fixture.releases.check_export(
-            release_id, plugin, target=pose, recipe=HFLIP, drivers=drivers_of(MarkingDriver())
+        fixture.releases.export(
+            release_id,
+            plugin,
+            tmp_path / "out",
+            target=pose,
+            recipe=HFLIP,
+            drivers=drivers_of(MarkingDriver()),
         )
+    checked = fixture.releases.check_export(
+        release_id, plugin, target=pose, recipe=HFLIP, drivers=drivers_of(MarkingDriver())
+    )
+    assert checked.refusal == str(caught.value) and not checked.consent_required
     assert ReasonCode.DRIVER_UNAVAILABLE not in {
         reason
         for one in caught.value.offenders  # type: ignore[attr-defined]

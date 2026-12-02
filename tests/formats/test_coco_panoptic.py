@@ -3,7 +3,11 @@
 from __future__ import annotations
 
 import json
+import random
 from collections import Counter
+from collections.abc import Callable, Sequence
+from fractions import Fraction
+from functools import partial
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
@@ -21,22 +25,36 @@ from visionset.formats.coco_panoptic import (
     rgb_of,
 )
 from visionset.formats.registry import exporters, importers
-from visionset.kernel import ImportSourceUnreadable
+from visionset.kernel import AugmentationIncompatible, ImportSourceUnreadable
 from visionset.kernel.domain import (
     Annotation,
     AssetProgress,
+    AugmentOp,
+    AugmentStep,
     GeometryType,
     ImportConsent,
     ImportLossKind,
     LabelClass,
     MaskGeometry,
     PolygonGeometry,
+    RecipeRefusal,
+    RecipeSpec,
+    ResizeStep,
+    ResizeStrategy,
+    SplitRecipe,
+    Verdict,
     mask_area,
     mask_enclosing_box,
+    mask_flipped_vertically,
+    mask_from_rows,
+    mask_mirrored,
+    mask_rotated_once,
+    mask_rows,
     rasterize_polygon,
     rasterize_rings,
     split_class_map,
 )
+from visionset.kernel.error_codes import error_code
 from visionset.kernel.errors import ExportSourceUnreadable
 from visionset.kernel.ports import Exporter, Importer
 from visionset.kernel.services import (
@@ -48,8 +66,12 @@ from visionset.kernel.services import (
     ReleaseService,
     WorkspaceService,
 )
+from visionset.preprocessing import registry as preprocessing_registry
 
 WIDTH, HEIGHT = 8, 6
+
+#: Every asset in the train fold, the one fold variants are drawn for.
+ALL_TRAIN = SplitRecipe(train=1.0, val=0.0, test=0.0)
 
 #: Row-major segment ids: sky (7) and road (1) are stuff, road holding a hole that car 300
 #: fills; car 70000 is a second car, its id in the blue channel; person 5 is a crowd; 0 is void.
@@ -346,6 +368,8 @@ ISLAND = rasterize_rings(
     [[(10.0, 10.0), (18.0, 10.0), (18.0, 18.0), (10.0, 18.0)]], height=H, width=W
 )
 TRIANGLE = PolygonGeometry(points=[(30.0, 2.0), (44.0, 2.0), (30.0, 20.0)])
+# No pixel centre lies on its edges, so the raster of its flip is the flip of its raster.
+WEDGE = PolygonGeometry(points=[(30.0, 2.0), (45.0, 2.0), (30.0, 20.0)])
 
 
 def _annotation(name: str, geometry: Any) -> Annotation:
@@ -510,6 +534,382 @@ def test_two_overlapping_segments_refuse_the_export_naming_both(tmp_path: Path) 
     message = str(refusal.value)
     assert str(manifest.assets[0].asset_id) in message
     assert str(road) in message and str(car) in message
+
+
+def test_an_overlap_on_any_picture_refuses_before_the_writer_writes_anything(
+    tmp_path: Path,
+) -> None:
+    fixture = Fixture(tmp_path / "origin", images=2, classes=(ROAD, CAR))
+    fixture.label(
+        {
+            0: [_annotation("road", HOLED)],
+            1: [_annotation("road", HOLED), _annotation("car", HOLED)],
+        }
+    )
+    release_id = fixture.publish()
+    release = fixture.releases.get(release_id)
+    manifest = fixture.releases.manifest(release_id)
+    clean_first = sorted(manifest.assets, key=lambda asset: len(asset.annotations))
+    dest = tmp_path / "out"
+    dest.mkdir()
+
+    with pytest.raises(ExportSourceUnreadable, match="claim the same pixels"):
+        CocoPanopticExporter().export(
+            release,
+            manifest.model_copy(update={"assets": tuple(clean_first)}),
+            dest,
+            content=fixture.workspace.blob_store.get,
+            assignment=None,
+        )
+    fixture.close()
+
+    assert list(dest.iterdir()) == []
+
+
+LABELLED = {
+    "masks": lambda: [_annotation("road", HOLED), _annotation("car", ISLAND)],
+    "polygons": lambda: [_annotation("car", WEDGE)],
+    "mixed": lambda: [_annotation("road", HOLED), _annotation("car", WEDGE)],
+}
+CATEGORIES_OF = {"masks": [1, 2], "polygons": [2], "mixed": [1, 2]}
+
+
+def _flipped_recipe(op: AugmentOp) -> RecipeSpec:
+    return RecipeSpec(target=None, steps=(AugmentStep(op=op),), variants_per_asset=1)
+
+
+Grid = tuple[tuple[Any, ...], ...]
+
+
+def _grid(values: Sequence[Any], width: int) -> Grid:
+    return tuple(tuple(values[y : y + width]) for y in range(0, len(values), width))
+
+
+def _hflip(grid: Grid) -> Grid:
+    return tuple(row[::-1] for row in grid)
+
+
+def _vflip(grid: Grid) -> Grid:
+    return grid[::-1]
+
+
+def _quarter_turn(grid: Grid) -> Grid:
+    """One counter-clockwise quarter turn, as ``rot90`` turns with ``y`` down."""
+    return tuple(zip(*grid, strict=True))[::-1]
+
+
+def _turns(grid: Grid) -> list[Grid]:
+    turned = [_quarter_turn(grid)]
+    while len(turned) < 3:
+        turned.append(_quarter_turn(turned[-1]))
+    return turned
+
+
+def _flat(grid: Grid) -> list[Any]:
+    return [value for row in grid for value in row]
+
+
+def _same_segments(
+    expected: Grid, expected_categories: dict[int, int], ids: Grid, categories: dict[int, int]
+) -> bool:
+    """Whether ``ids`` holds ``expected``'s segments pixel for pixel, each under its category.
+
+    Segment ids number one picture's segments, so a variant may number them differently.
+    """
+    if len(expected) != len(ids) or len(expected[0]) != len(ids[0]):
+        return False
+    pairs = set(zip(_flat(expected), _flat(ids), strict=True))
+    one_to_one = len(pairs) == len({one for one, _ in pairs}) == len({other for _, other in pairs})
+    return one_to_one and all(
+        expected_categories.get(one) == categories.get(other) for one, other in pairs
+    )
+
+
+def _maps(dest: Path) -> dict[str, tuple[Grid, Grid, dict[int, int]]]:
+    """Each written picture's pixels, segment-id map and segment categories, by picture name."""
+    document = json.loads((dest / "annotations" / "panoptic_train.json").read_text("utf-8"))
+    names = {image["id"]: image["file_name"] for image in document["images"]}
+    maps = {}
+    for annotation in document["annotations"]:
+        png = dest / "annotations" / "panoptic_train" / annotation["file_name"]
+        width, _, values = read_segment_map(png, png.name)
+        segments = annotation["segments_info"]
+        assert set(values) - {0} == {one["id"] for one in segments}
+        for segment in segments:
+            assert segment["area"] == values.count(segment["id"])
+        with Image.open(dest / "images" / "train" / names[annotation["image_id"]]) as opened:
+            rgb = opened.convert("RGB")
+            assert rgb.size == (width, len(values) // width)
+            data = rgb.tobytes()
+            picture = _grid([data[i : i + 3] for i in range(0, len(data), 3)], width)
+        maps[annotation["file_name"]] = (
+            picture,
+            _grid(values, width),
+            {one["id"]: one["category_id"] for one in segments},
+        )
+    return maps
+
+
+@pytest.mark.parametrize("labelled", LABELLED)
+@pytest.mark.parametrize(
+    ("op", "moved"),
+    [
+        (AugmentOp.HFLIP, lambda grid: [_hflip(grid)]),
+        (AugmentOp.VFLIP, lambda grid: [_vflip(grid)]),
+        (AugmentOp.ROT90, _turns),
+        (AugmentOp.BRIGHTNESS_CONTRAST, lambda grid: [grid]),
+    ],
+)
+def test_an_allowed_step_writes_each_variant_s_segments_moved_with_its_picture(
+    tmp_path: Path, op: AugmentOp, moved: Callable[[Grid], list[Grid]], labelled: str
+) -> None:
+    """Each segment keeps its id and category and lands where the picture's pixels land."""
+    fixture = Fixture(tmp_path / "origin", images=1, classes=(ROAD, CAR))
+    fixture.label({0: LABELLED[labelled]()})
+    release_id = fixture.publish(split=ALL_TRAIN)
+    dest = tmp_path / "out"
+    fixture.releases.export(
+        release_id,
+        CocoPanopticExporter(),
+        dest,
+        allow_lossy=True,
+        recipe=_flipped_recipe(op),
+        drivers=preprocessing_registry.drivers(),
+    )
+    fixture.close()
+
+    maps = _maps(dest)
+    (base,) = [name for name in maps if "-aug" not in name]
+    (variant,) = [name for name in maps if "-aug" in name]
+    base_picture, base_ids, base_categories = maps[base]
+    picture, ids, categories = maps[variant]
+
+    (turn,) = [
+        index
+        for index, candidate in enumerate(moved(base_ids))
+        if _same_segments(candidate, base_categories, ids, categories)
+    ]
+    assert (
+        sorted(base_categories.values()) == sorted(categories.values()) == CATEGORIES_OF[labelled]
+    )
+    if op is AugmentOp.BRIGHTNESS_CONTRAST:
+        assert picture != base_picture
+        assert len(picture) == len(base_picture) and len(picture[0]) == len(base_picture[0])
+    else:
+        assert moved(base_picture)[turn] == picture
+
+
+@pytest.mark.parametrize(("width", "height"), [(1, 1), (4, 4), (5, 3), (3, 8), (7, 6)])
+def test_a_flip_or_turn_moves_every_mask_pixel_exactly_where_the_picture_s_pixel_goes(
+    width: int, height: int
+) -> None:
+    rng = random.Random(width * 100 + height)
+    rows = [[rng.randint(0, 1) for _ in range(width)] for _ in range(height)]
+    mask = mask_from_rows(rows)
+    picture = Image.frombytes("L", (width, height), bytes(255 * v for row in rows for v in row))
+
+    for move, transpose in [
+        (mask_mirrored, Image.Transpose.FLIP_LEFT_RIGHT),
+        (mask_flipped_vertically, Image.Transpose.FLIP_TOP_BOTTOM),
+        (mask_rotated_once, Image.Transpose.ROTATE_90),
+    ]:
+        moved, turned = move(mask), picture.transpose(transpose)
+        assert moved.size == (turned.height, turned.width)
+        assert b"".join(mask_rows(moved)) == bytes(v // 255 for v in turned.tobytes())
+
+
+# Shares TRIANGLE's slanted edge, which runs through the pixel centres (40.5, 6.5) and (33.5, 15.5).
+COMPLEMENT = PolygonGeometry(points=[(44.0, 2.0), (44.0, 20.0), (30.0, 20.0)])
+
+Points = list[tuple[float, float]]
+_STEPS: dict[
+    str, tuple[Callable[[Points, int, int], Points], Callable[[MaskGeometry], MaskGeometry]]
+] = {
+    "h": (lambda points, w, h: [(w - x, y) for x, y in points], mask_mirrored),
+    "v": (lambda points, w, h: [(x, h - y) for x, y in points], mask_flipped_vertically),
+    "r": (lambda points, w, h: [(y, w - x) for x, y in points], mask_rotated_once),
+}
+
+
+def _moved(polygon: PolygonGeometry, steps: str) -> tuple[PolygonGeometry, MaskGeometry]:
+    """The polygon moved by ``steps``, and its original raster moved pixel for pixel alike."""
+    points, mask, (w, h) = (
+        list(polygon.points),
+        rasterize_polygon(polygon, height=H, width=W),
+        (W, H),
+    )
+    for step in steps:
+        move_points, move_mask = _STEPS[step]
+        points, mask = move_points(points, w, h), move_mask(mask)
+        w, h = (h, w) if step == "r" else (w, h)
+    return PolygonGeometry(points=points), mask
+
+
+def _centre_on_boundary(polygon: PolygonGeometry, x: int, y: int) -> bool:
+    px, py = Fraction(2 * x + 1, 2), Fraction(2 * y + 1, 2)
+    ring = [(Fraction(a), Fraction(b)) for a, b in polygon.points]
+    for (x0, y0), (x1, y1) in zip(ring, [*ring[1:], *ring[:1]], strict=True):
+        cross = (x1 - x0) * (py - y0) - (y1 - y0) * (px - x0)
+        if cross == 0 and min(x0, x1) <= px <= max(x0, x1) and min(y0, y1) <= py <= max(y0, y1):
+            return True
+    return False
+
+
+def _lit(mask: MaskGeometry) -> set[tuple[int, int]]:
+    return {(x, y) for y, row in enumerate(mask_rows(mask)) for x, value in enumerate(row) if value}
+
+
+@pytest.mark.parametrize("steps", ["h", "v", "r", "rr", "rrr"])
+def test_a_moved_polygon_s_raster_differs_only_where_a_pixel_centre_sits_on_its_edge(
+    steps: str,
+) -> None:
+    """A centre on a left or top edge is lit, so a flip can move that tie to the other side.
+
+    The difference stays on the boundary, never empties a segment, and two polygons sharing
+    that edge still claim each tied pixel once between them.
+    """
+    drawn = {}
+    for polygon in (TRIANGLE, COMPLEMENT):
+        moved, expected = _moved(polygon, steps)
+        height, width = expected.size
+        raster = rasterize_polygon(moved, height=height, width=width)
+        assert raster.size == expected.size and mask_area(raster) > 0
+        changed = _lit(raster) ^ _lit(expected)
+        assert all(_centre_on_boundary(moved, x, y) for x, y in changed)
+        assert abs(mask_area(raster) - mask_area(expected)) <= len(changed)
+        drawn[polygon is TRIANGLE] = (raster, changed)
+
+    assert not _lit(drawn[True][0]) & _lit(drawn[False][0])
+    if steps in {"h", "rr"}:
+        assert drawn[True][1] and drawn[False][1]
+
+
+def test_a_flip_that_ties_a_polygon_onto_a_mask_s_pixels_refuses_before_writing(
+    tmp_path: Path,
+) -> None:
+    fixture = Fixture(tmp_path / "origin", images=1, classes=(ROAD, CAR))
+    fixture.label(
+        {
+            0: [
+                _annotation("road", rasterize_polygon(COMPLEMENT, height=H, width=W)),
+                _annotation("car", TRIANGLE),
+            ]
+        }
+    )
+    release_id = fixture.publish(split=ALL_TRAIN)
+    export = partial(
+        fixture.releases.export,
+        release_id,
+        CocoPanopticExporter(),
+        allow_lossy=True,
+        drivers=preprocessing_registry.drivers(),
+    )
+    export(tmp_path / "vflipped", recipe=_flipped_recipe(AugmentOp.VFLIP))
+    dest = tmp_path / "hflipped"
+
+    with pytest.raises(ExportSourceUnreadable, match="claim the same pixels") as refusal:
+        export(dest, recipe=_flipped_recipe(AugmentOp.HFLIP))
+    # The tie is found by rasterizing every segment of every copy, which only the
+    # export does: the pre-flight cannot see it.
+    preflight = fixture.releases.check_export(
+        release_id,
+        CocoPanopticExporter(),
+        recipe=_flipped_recipe(AugmentOp.HFLIP),
+        drivers=preprocessing_registry.drivers(),
+    )
+    fixture.close()
+
+    assert preflight.refusal is None
+    assert "drop that step, or redraw the polygon as a mask" in str(refusal.value)
+    assert "augmented" in str(refusal.value)
+    assert not dest.exists() or list(dest.iterdir()) == []
+
+
+def _refusal(attempt: Callable[[], object]) -> RecipeRefusal | None:
+    try:
+        attempt()
+    except AugmentationIncompatible as refused:
+        return RecipeRefusal(code=error_code(refused) or "", message=str(refused))
+    return None
+
+
+RESIZED = RecipeSpec(
+    target=None, steps=(ResizeStep(strategy=ResizeStrategy.LETTERBOX, width=64, height=64),)
+)
+
+
+@pytest.mark.parametrize("labelled", LABELLED)
+def test_preview_preflight_and_export_agree_on_what_a_panoptic_recipe_may_do(
+    tmp_path: Path, labelled: str
+) -> None:
+    """A step the panoptic row refuses is refused alike by all three, before a file is written.
+
+    A polygon is written as a rasterized segment, so it is judged as one, as a mask is.
+    """
+    fixture = Fixture(tmp_path / "origin", images=1, classes=(ROAD, CAR))
+    fixture.label({0: LABELLED[labelled]()})
+    release_id = fixture.publish(split=ALL_TRAIN)
+    exporter, drivers = CocoPanopticExporter(), preprocessing_registry.drivers()
+    verdicts = {}
+    for name, recipe in (
+        ("hflip", _flipped_recipe(AugmentOp.HFLIP)),
+        ("rotate", _flipped_recipe(AugmentOp.ROTATE)),
+        ("resize", RESIZED),
+    ):
+        preview = fixture.releases.assess_recipe(release_id, exporter, recipe, drivers=drivers)
+        assert preview.resolution == fixture.releases.recipe_compatibility(
+            release_id, exporter, recipe, drivers=drivers
+        )
+        dest = tmp_path / name
+        dest.mkdir()
+        preflight = fixture.releases.check_export(
+            release_id, exporter, recipe=recipe, drivers=drivers
+        )
+        unconsented = (
+            _refusal(
+                partial(
+                    fixture.releases.export,
+                    release_id,
+                    exporter,
+                    dest / "out",
+                    recipe=recipe,
+                    drivers=drivers,
+                )
+            )
+            if preview.refused
+            else None
+        )
+        export = _refusal(
+            partial(
+                fixture.releases.export,
+                release_id,
+                exporter,
+                dest / "out",
+                allow_lossy=True,
+                recipe=recipe,
+                drivers=drivers,
+            )
+        )
+        assert export == preview.refusal
+        if export is not None:
+            assert unconsented == export
+            assert preflight.refusal == export.message
+            assert not preflight.consent_required
+        else:
+            assert preflight.refusal is None
+            assert preflight.consent_required is (labelled != "masks")
+        verdicts[name] = (
+            {one.verdict for one in preview.resolution.entries},
+            preview.refused,
+            sorted(path.name for path in dest.iterdir()),
+        )
+    fixture.close()
+
+    assert verdicts == {
+        "hflip": ({Verdict.SUPPORTED}, False, ["out"]),
+        "rotate": ({Verdict.REFUSED}, True, []),
+        "resize": ({Verdict.REFUSED}, True, []),
+    }
 
 
 def test_the_report_degrades_polygons_and_drops_boxes(tmp_path: Path) -> None:

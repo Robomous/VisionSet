@@ -17,26 +17,40 @@ from visionset.kernel.domain import GeometryType
 from visionset.kernel.ports import ContentReader, Exporter
 from visionset.kernel.services import EXPORT_REPORT_FILENAME
 
+#: A polygon class, for the release a polygon-only probe writes part of.
+LANE: dict[str, Any] = {"name": "lane", "geometries": ["polygon"]}
 
-def promoted(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *, count: int = 2) -> str:
-    """A project whose dataset holds `count` annotated assets. Returns the project."""
-    named, batch_id, job_id = open_batch(monkeypatch, tmp_path, count=count)
-    for asset in payload(call("next_pending_assets", job_id=job_id, count=count))["items"]:
-        payload(
-            call(
-                "add_annotations",
-                job_id=job_id,
-                annotations=[
-                    {
-                        "asset_id": asset["id"],
-                        "label_class": "sign",
-                        "geometry": BBOX,
-                        "provenance": "model",
-                        "model_ref": "probe@1",
-                    }
-                ],
+
+def promoted(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *, count: int = 2, lane: bool = False
+) -> str:
+    """A project whose dataset holds `count` annotated assets. Returns the project.
+
+    With ``lane``, the first asset also carries a ``lane`` polygon.
+    """
+    classes = [*SCHEMA_CLASSES, LANE] if lane else None
+    named, batch_id, job_id = open_batch(monkeypatch, tmp_path, count=count, classes=classes)
+    items = payload(call("next_pending_assets", job_id=job_id, count=count))["items"]
+    for index, asset in enumerate(items):
+        annotations: list[dict[str, Any]] = [
+            {
+                "asset_id": asset["id"],
+                "label_class": "sign",
+                "geometry": BBOX,
+                "provenance": "model",
+                "model_ref": "probe@1",
+            }
+        ]
+        if lane and index == 0:
+            annotations.append(
+                {
+                    "asset_id": asset["id"],
+                    "label_class": "lane",
+                    "geometry": {"type": "polygon", "points": [[0, 0], [8, 0], [8, 8]]},
+                    "provenance": "human",
+                }
             )
-        )
+        payload(call("add_annotations", job_id=job_id, annotations=annotations))
     payload(call("complete_job", job_id=job_id))
     payload(call("complete_batch", batch_id=batch_id))
     payload(call("promote_batch", batch_id=batch_id))
@@ -481,7 +495,7 @@ def test_the_installed_exporters_declare_what_they_can_carry() -> None:
                 "geometries": ["obb"],
                 "degraded_geometries": [],
                 "modalities": ["image"],
-                "targets": ["yolo-obb"],
+                "targets": ["yolo-obb", "yolo11-obb", "yolo12-obb", "yolo26-obb", "yolov8-obb"],
             },
             {
                 # Detection only, so a polygon is reduced to its box.
@@ -642,7 +656,7 @@ def test_the_catalog_is_the_one_the_other_surfaces_publish() -> None:
         "label": "YOLO11",
         "family": "ultralytics-yolo",
         "format": "ultralytics",
-        "tasks": ["classify", "detect", "obb", "pose", "segment"],
+        "tasks": ["classify", "detect", "pose", "segment"],
         "geometries": ["bbox", "classification_tag", "keypoints", "polygon"],
         "hints": {
             "recommended_size": [640, 640],
@@ -826,10 +840,11 @@ def test_a_lossy_format_refuses_until_its_own_flag_is_passed(
 
 
 class PolygonsOnlyExporter:
-    """Lossless by its own declaration, and unable to write the one geometry in play.
+    """Lossless by its own declaration, and unable to write a box.
 
     The pair the compatibility report exists for: `lossy` is false, so a refusal against this one is
-    entirely about what the release holds.
+    entirely about what the release holds. A release of boxes alone writes nothing through it and is
+    refused whatever the consent; one with a polygon beside them asks for consent.
     """
 
     format_name = "polygons-probe"
@@ -857,6 +872,34 @@ def _only(monkeypatch: pytest.MonkeyPatch, plugin: Exporter) -> None:
     monkeypatch.setattr(registry, "exporters", lambda: {plugin.format_name: plugin})
 
 
+def test_an_export_writing_none_of_the_labels_is_refused_with_or_without_consent(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    named = promoted(monkeypatch, tmp_path, count=1)
+    payload(call("publish_release", project=named, tag="v1.0"))
+    _only(monkeypatch, PolygonsOnlyExporter())
+    dest = tmp_path / "polygons-out"
+
+    for allow_lossy in (False, True):
+        refusal = error(
+            call(
+                "export_release",
+                project=named,
+                tag="v1.0",
+                format="polygons-probe",
+                dest=str(dest),
+                allow_lossy=allow_lossy,
+            )
+        )
+        assert refusal["code"] == "EXPORT_SOURCE_UNREADABLE"
+        assert "would write none of the 1 label(s)" in refusal["message"]
+        assert refusal.get("retry_with") is None
+    assert not dest.exists()
+    report = payload(call("check_export", project=named, tag="v1.0", format="polygons-probe"))
+    assert report["refusal"] == refusal["message"]
+    assert report["consent_required"] is False
+
+
 def test_check_export_reports_what_a_format_would_drop(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -871,7 +914,8 @@ def test_check_export_reports_what_a_format_would_drop(
     assert report["compatible"] is False
     assert report["format"] == "polygons-probe"
     assert report["format_is_lossy"] is False
-    assert report["consent_required"] is True
+    assert report["consent_required"] is False
+    assert "would write none of the 1 label(s)" in report["refusal"]
     assert report["excluded_annotations"] == 1
     (sign,) = [one for one in report["classes"] if one["status"] != "supported"]
     # Dropped, not degraded: this probe declares no `degraded_geometries`, so a
@@ -897,7 +941,7 @@ def test_a_lossless_format_that_would_drop_a_class_still_asks_for_consent(
 ) -> None:
     """The refusal carries the report and names `check_export`, which answers the same."""
     plugin = PolygonsOnlyExporter()
-    named = promoted(monkeypatch, tmp_path, count=1)
+    named = promoted(monkeypatch, tmp_path, count=1, lane=True)
     payload(call("publish_release", project=named, tag="v1.0"))
     _only(monkeypatch, plugin)
     dest = tmp_path / "polygons-out"
@@ -924,7 +968,7 @@ def test_an_export_carries_the_report_it_was_consented_to(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     plugin = PolygonsOnlyExporter()
-    named = promoted(monkeypatch, tmp_path, count=1)
+    named = promoted(monkeypatch, tmp_path, count=1, lane=True)
     payload(call("publish_release", project=named, tag="v1.0"))
     _only(monkeypatch, plugin)
     dest = tmp_path / "polygons-out"

@@ -40,12 +40,17 @@ evidence ids and no `target` report.
   them; `kitti` reports one dropped.
 - **Panoptic segmentation is rated conditional.** Every category is a thing, there is no
   `iscrowd`, and no panoptic reader has been run against the output.
-- **A recipe over `coco-panoptic` is untested.** The pre-processing compatibility code has a gated
-  `panoptic` label kind that every operation refuses, while `coco-panoptic` ships and its labels
-  are judged as masks. The resolver can judge an export's masks as panoptic segments
-  (`judged_as`), refusing every step before anything is written, but no format declares that yet,
-  and no test combines a recipe with `coco-panoptic`.
-- **Depth is not implemented.** The `depth` task appears in a target's vocabulary only.
+- **A recipe over `coco-panoptic` may only flip, quarter-turn and change brightness and
+  contrast.** Its masks and polygons are judged as the panoptic segments it writes them as, a
+  gated label kind that every other operation refuses, a resize included, before anything is
+  written. A crop, an arbitrary turn or
+  a move would have to say which segment owns each resampled pixel, and none is judged to. A mask
+  moves pixel for pixel. A polygon is rasterized after the move, and a pixel centre exactly on its
+  edge is lit only where that edge is the polygon's left or top side, so a flip can move the tie
+  to the other side: only such pixels differ, no segment empties, and two polygons sharing the
+  edge still split it. A mask holding that pixel then overlaps, and the export refuses.
+- **Depth is not implemented.** The `depth` task is a word of the target vocabulary that no
+  shipped target lists.
 - **`coarse_dropout` judges boxes, rotated boxes and keypoints only.** A polygon, a mask, a lane, a
   tag or a 3D label is refused rather than kept over a hole, and a kept box carries no mark of which
   part is hidden. No colour-defined class is detected: the colour ops are declared `recolors` and
@@ -75,8 +80,9 @@ evidence ids and no `target` report.
 - **Import-only is not round trip.** `nuscenes` is import-only. `kitti` is written and read, but
   evidence against real KITTI and nuScenes data is opt-in and does not run in CI, so full
   fidelity to either dataset is not claimed. See [import](import.md#formats).
-- **Lane formats.** The `tusimple` writer resamples lanes onto fixed rows, and the `openlane-2d`
-  writer's `uv` layout differs from upstream OpenLane's. No lane dataset's own tool (TuSimple, CULane,
+- **Lane formats.** The `tusimple` writer resamples lanes onto fixed rows. The `openlane-2d` writer
+  follows upstream OpenLane's layout but writes no `xyz` and a `null` camera calibration, and an
+  image sequence with no recorded timing is written as single frames, so its lane tracks are lost. No lane dataset's own tool (TuSimple, CULane,
   CurveLanes, BDD100K, OpenLane) has read an export.
 - **Video tracking carries 2D boxes in `mot`.** Mask tracking (MOTS) is not supported, and no
   CLEAR-MOT or IDF1 figure is claimed for an export.

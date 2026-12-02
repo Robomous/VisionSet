@@ -1134,7 +1134,9 @@ class ExportSourceUnreadable(VisionSetError):
     export that writes scans, the remedy is to export without the recipe; for
     a scan the format cannot decode, or a release the format has no layout for
     (a pose export holding boxes too, or two keypoint counts), another format
-    or target. A release is immutable, so the
+    or target. An export that would write none of the release's labels is
+    refused here too, whatever the consent, and its remedy is a target or
+    format that carries what the release holds. A release is immutable, so the
     export cannot route around the asset — and it must not: a training set that
     is quietly one image short is worse than one that refused to be written, and
     that exact silence is what a previous generation of this tool shipped, an

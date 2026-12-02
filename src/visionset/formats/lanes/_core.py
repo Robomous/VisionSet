@@ -210,8 +210,8 @@ def order_left_to_right(lanes: Sequence[Lane]) -> list[Lane]:
 
     The bottom of the frame is the near field, where lanes are furthest apart and
     their left-to-right order is unambiguous; at the horizon they converge and any
-    ordering there is noise. Every format that numbers its lanes — CULane's slots,
-    BDD100K's ``lane_0``, OpenLane's ``track_id`` — numbers them in this order, so
+    ordering there is noise. Every format that orders its lanes — CULane's slots,
+    BDD100K's ``lane_0``, OpenLane's ``lane_lines`` — orders them this way, so
     two formats exported from one release agree about which lane is which.
 
     A ``Lane`` always has at least two points, because ``PolylineGeometry`` refuses

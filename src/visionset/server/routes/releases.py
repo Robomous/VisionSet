@@ -407,8 +407,8 @@ def check_export(
     `AUGMENTATION_REQUIRES_SPLIT`, a step that cannot move a geometry the
     export would carry is 409 `PREPROCESSING_STEP_UNSUPPORTED_GEOMETRY`, a step
     the target's task or the registry cannot vouch for over a label the export
-    would carry is 409 `AUGMENTATION_INCOMPATIBLE` with every offending step,
-    class and geometry in `detail.offenders`, and a step needing a source size
+    would carry is answered with `refusal` (below; `POST .../recipe-assessment`
+    lists every offending step, class and geometry), and a step needing a source size
     the manifest never recorded, or any recipe on an export that writes scans,
     is 409 `EXPORT_SOURCE_UNREADABLE`, and a recipe export over the export budget
     (files or estimated size) is 409 `EXPORT_BUDGET_EXCEEDED`. An unknown recipe is 404
@@ -434,7 +434,14 @@ def check_export(
     blanket statement about everything a capability list cannot see, while this
     is about the labels *this* release actually holds. `consent_required` is the
     one answer to "will export refuse without `allow_lossy=true`": it is true
-    when either says so.
+    when the release is not `compatible`, when `uncarried` names what its
+    labels hold that a lossy format does not write (attributes, confidence,
+    provenance, tracks, ...), or when a lossy format does not say what it loses.
+    `refusal` is set, and `consent_required` false, when the export would write
+    none of the release's labels, or the recipe has a step the target's task
+    cannot serve: export refuses those with the same sentence, 409
+    `EXPORT_SOURCE_UNREADABLE` or `AUGMENTATION_INCOMPATIBLE`, whatever the
+    consent.
 
     A GET because it writes nothing and answers the same thing every time — a
     release is immutable, so this response is as stable as the release is.
@@ -576,7 +583,9 @@ def export_release(
     404 `EXPORT_TARGET_NOT_FOUND` or 404 `EXPORT_FORMAT_NOT_FOUND` on this
     request. A format that cannot carry everything the release holds is 409
     `LOSSY_EXPORT_NOT_CONSENTED` on this request too, and retrying is the
-    identical call plus `allow_lossy=true`. An unknown release is 404
+    identical call plus `allow_lossy=true`. One that would write none of the
+    release's labels is 409 `EXPORT_SOURCE_UNREADABLE` whatever `allow_lossy`
+    says, naming what a target or format must carry instead. An unknown release is 404
     `RELEASE_NOT_FOUND`. None of these creates a job, so a caller holding a
     job id holds one that will run. A target two installed formats both
     declare is 500 `EXPORT_TARGET_CONFLICT`, a mis-set export budget variable is

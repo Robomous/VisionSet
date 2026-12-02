@@ -742,10 +742,18 @@ def test_a_label_deleted_in_a_correction_leaves_the_next_release_and_not_the_ear
         for one in asset["annotations"]
     ]
     assert held == [kept["id"]]
-    export_after = _archive(
-        exported(client, second["id"], format=format_name, allow_lossy=True).content
-    )
-    assert COUNTERS[format_name](_unpacked(export_after, tmp_path / "v2"))[label_class] == 0
+    if format_name == "yolo-obb":
+        # The rotated box was the one label it writes, so nothing would be written.
+        refused = client.post(
+            f"/releases/{second['id']}/export",
+            params={"format": format_name, "allow_lossy": "true"},
+        )
+        assert refused.json()["code"] == "EXPORT_SOURCE_UNREADABLE", refused.text
+    else:
+        export_after = _archive(
+            exported(client, second["id"], format=format_name, allow_lossy=True).content
+        )
+        assert COUNTERS[format_name](_unpacked(export_after, tmp_path / "v2"))[label_class] == 0
     assert client.get(f"/releases/{first['id']}/manifest").content == manifest_before
     assert client.get(f"/releases/{first['id']}/verify").json()["ok"] is True
     again = _archive(exported(client, first["id"], format=format_name, allow_lossy=True).content)

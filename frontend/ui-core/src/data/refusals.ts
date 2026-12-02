@@ -434,6 +434,19 @@ export function lostAssets(detail: Record<string, unknown> | null): LostAssets {
   };
 }
 
+/** What a `LOSSY_EXPORT_NOT_CONSENTED` report says the labels hold and the format does not write. */
+export function lostDetails(detail: Record<string, unknown> | null): readonly string[] {
+  const compatibility = detail?.["compatibility"];
+  if (typeof compatibility !== "object" || compatibility === null) return [];
+  const uncarried = (compatibility as Record<string, unknown>)["uncarried"];
+  return Array.isArray(uncarried) ? uncarried.filter((one): one is string => typeof one === "string") : [];
+}
+
+/** `"YOLO11 does not write the attributes and confidence these labels hold."` */
+export function describeLostDetails(label: string, details: readonly string[]): string {
+  return `${label} does not write the ${listed(details.map((one) => one.replaceAll("_", " ")))} these labels hold.`;
+}
+
 function isModalityCompatibility(value: unknown): value is ModalityCompatibility {
   if (typeof value !== "object" || value === null) return false;
   const candidate = value as Record<string, unknown>;

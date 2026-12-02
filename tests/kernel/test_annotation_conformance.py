@@ -27,6 +27,7 @@ from tests.fixtures.annotation_conformance import (
     moved,
     shape,
 )
+from tests.fixtures.exporting import export_or_refused
 from tests.fixtures.media import write_image
 from tests.formats.test_report_agreement import COUNTERS, LANE_COUNTERS
 
@@ -885,8 +886,9 @@ def test_a_label_deleted_in_a_correction_leaves_the_next_release_and_not_the_ear
     held = [one for asset in releases.manifest(second.id).assets for one in asset.annotations]
     assert [one.id for one in held] == [kept.id]
     after = tmp_path / "after"
-    releases.export(second.id, plugin, after, allow_lossy=True)
-    assert COUNTERS[format_name](after)[label_class] == 0
+    export_or_refused(releases, second.id, plugin, after)
+    assert after.exists() is (format_name != "yolo-obb")
+    assert (COUNTERS[format_name](after) if after.exists() else {}).get(label_class, 0) == 0
 
     assert reopened.blob_store.get(first.manifest_hash).read() == bytes_before
     assert canonical_bytes(releases.manifest(first.id)) == bytes_before
@@ -906,6 +908,8 @@ def test_a_label_deleted_in_a_correction_leaves_the_next_release_and_not_the_ear
 _TRACK_ONLY = frozenset({"cvat-video", "mot"})
 #: Formats that write scans only, so an image asset reaches none of them.
 _SCAN_ONLY = frozenset({"kitti"})
+#: Formats that would write none of the mixed asset's labels, refused whatever the consent.
+_WRITING_NONE = frozenset({"cvat-video", "kitti", "mot"})
 #: Formats that refuse the mixed release outright, before writing, and the documented reason.
 _REFUSING = {
     "tusimple": "not sorted by ascending Y",
@@ -939,6 +943,8 @@ def _documented_status(format_name: str, label_class: str) -> ClassExportStatus:
 
 
 def _written(format_name: str, dest: Path) -> dict[str, int]:
+    if not dest.exists():
+        return {}
     if format_name in LANE_COUNTERS:
         return {"centerline": LANE_COUNTERS[format_name](dest)}
     if format_name in _SCAN_ONLY:
@@ -959,7 +965,8 @@ def test_a_mixed_asset_is_refused_by_every_exporter_without_lossy_consent(
     release_id = _released_mixed(fixture)
     dest = tmp_path / "out"
 
-    with pytest.raises(LossyExportNotConsented):
+    refusal = ExportSourceUnreadable if format_name in _WRITING_NONE else LossyExportNotConsented
+    with pytest.raises(refusal):
         fixture.releases.export(release_id, exporters()[format_name], dest)
 
     assert not dest.exists()
@@ -974,12 +981,11 @@ def test_a_mixed_asset_exports_what_each_format_declares_and_drops_the_rest(
     release_id = _released_mixed(fixture)
     dest = tmp_path / "out"
 
-    report = fixture.releases.export(
-        release_id, exporters()[format_name], dest, allow_lossy=True
-    ).compatibility
+    report = export_or_refused(fixture.releases, release_id, exporters()[format_name], dest)
     written = _written(format_name, dest)
     fixture.close()
 
+    assert dest.exists() is (format_name not in _WRITING_NONE)
     statuses = {one.label_class: one.status for one in report.classes}
     assert statuses == {name: _documented_status(format_name, name) for name in SHAPES}
     expected = 0 if format_name in _SCAN_ONLY else 1

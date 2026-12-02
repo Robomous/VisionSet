@@ -11,6 +11,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from tests.fixtures.exporting import export_or_refused
 from tests.inference.test_model_label_release_path import MODEL_REF, propose, world
 from tests.kernel.test_annotation_conformance import Fixture
 
@@ -26,7 +27,23 @@ FIRST_PARTY = {
 }
 KEEPS_MODEL_REF = {"coco"}
 KEEPS_SOURCE_ONLY = {"cvat-images"}
-NO_BOX_OUTPUT = {"classification-dir", "cvat-video", "kitti", "mot"}
+#: Writes no box of the release, so writes none of its labels and is refused.
+NO_BOX_OUTPUT = {
+    "bdd100k-lane",
+    "classification",
+    "classification-dir",
+    "coco-panoptic",
+    "culane",
+    "curvelanes",
+    "cvat-video",
+    "dota",
+    "kitti",
+    "mot",
+    "openlane-2d",
+    "segmentation-png",
+    "tusimple",
+    "yolo-obb",
+}
 DROPS = set(FIRST_PARTY) - KEEPS_MODEL_REF - KEEPS_SOURCE_ONLY - NO_BOX_OUTPUT
 REPORT = "visionset-export-report.json"
 
@@ -40,7 +57,7 @@ def export_model_labels(world: Fixture, name: str, out: Path) -> list[Path]:
     world.jobs.mark(job.id, skipped, AssetProgress.SKIPPED)
     world.close_out(job)
     release = world.releases.publish(world.dataset_id, "v1")
-    world.releases.export(release.id, FIRST_PARTY[name], out, allow_lossy=True)
+    export_or_refused(world.releases, release.id, FIRST_PARTY[name], out)
     return [path for path in out.rglob("*") if path.is_file()]
 
 
@@ -81,8 +98,8 @@ def test_exporters_without_a_provenance_field_write_labels_that_do_not_name_the_
 
 
 @pytest.mark.parametrize("name", sorted(NO_BOX_OUTPUT))
-def test_exporters_with_no_box_output_write_only_the_report(
+def test_exporters_with_no_box_output_are_refused_and_write_nothing(
     world: Fixture, tmp_path: Path, name: str
 ) -> None:
-    files = export_model_labels(world, name, tmp_path / "out")
-    assert {path.name for path in files} == {REPORT}
+    assert export_model_labels(world, name, tmp_path / "out") == []
+    assert not (tmp_path / "out").exists()

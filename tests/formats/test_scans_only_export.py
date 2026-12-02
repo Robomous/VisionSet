@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from pathlib import Path
+from typing import BinaryIO
 
 import pytest
+from tests.fixtures.exporting import export_or_refused
 from tests.fixtures.nuscenes_source import build
 from tests.formats.test_kitti_samples import Published, publish
 from tests.formats.test_nuscenes_tracks import _scene
@@ -17,7 +19,7 @@ from visionset.formats.ultralytics import UltralyticsExporter
 from visionset.formats.yolo_obb import YoloObbExporter
 from visionset.formats.yolov5_yaml import Yolov5YamlExporter
 from visionset.kernel.ports import Exporter, supported_modalities_of
-from visionset.kernel.services import EXPORT_REPORT_FILENAME, WorkspaceService
+from visionset.kernel.services import WorkspaceService
 
 
 @pytest.fixture
@@ -32,29 +34,42 @@ def scans_only(tmp_path: Path) -> Iterator[Published]:
     [DarknetExporter(), UltralyticsExporter(), YoloObbExporter(), Yolov5YamlExporter()],
     ids=lambda exporter: exporter.format_name,
 )
-def test_a_yolo_dialect_writes_nothing_and_reports_the_scans_dropped(
+def test_a_yolo_dialect_handed_no_asset_writes_nothing(
     scans_only: Published, tmp_path: Path, exporter: Exporter
 ) -> None:
+    """The plugin a scans-only release hands no asset writes no file and does not crash (#1232)."""
+    releases = scans_only.releases
+    release = releases.get(scans_only.release_id)
+    manifest = releases.manifest(scans_only.release_id)
     dest = tmp_path / "out"
+    dest.mkdir()
 
-    result = scans_only.releases.export(scans_only.release_id, exporter, dest, allow_lossy=True)
+    exporter.export(
+        release,
+        manifest.model_copy(update={"assets": ()}),
+        dest,
+        content=_no_content,
+        assignment=None,
+    )
 
-    (dropped,) = result.compatibility.dropped_modalities
-    assert (dropped.modality, dropped.assets, dropped.annotations) == ("point_cloud", 2, 3)
-    assert result.file_count == 0
-    assert [path.name for path in dest.iterdir()] == [EXPORT_REPORT_FILENAME]
+    assert list(dest.iterdir()) == []
 
 
 @pytest.mark.parametrize("format_name", sorted(exporters()))
-def test_every_installed_exporter_exports_a_scans_only_release(
+def test_every_installed_exporter_writes_a_scans_only_release_or_refuses_it(
     scans_only: Published, tmp_path: Path, format_name: str
 ) -> None:
+    """A format that cannot open a scan would write none of the release's labels: refused."""
     exporter = exporters()[format_name]
+    dest = tmp_path / "out"
 
-    result = scans_only.releases.export(
-        scans_only.release_id, exporter, tmp_path / "out", allow_lossy=True
-    )
+    report = export_or_refused(scans_only.releases, scans_only.release_id, exporter, dest)
 
-    dropped = [row.modality for row in result.compatibility.dropped_modalities]
-    expected = [] if "point_cloud" in supported_modalities_of(exporter) else ["point_cloud"]
-    assert dropped == expected
+    opens_scans = "point_cloud" in supported_modalities_of(exporter)
+    dropped = [(row.modality, row.assets, row.annotations) for row in report.dropped_modalities]
+    assert dropped == ([] if opens_scans else [("point_cloud", 2, 3)])
+    assert dest.exists() is opens_scans
+
+
+def _no_content(content_hash: str) -> BinaryIO:
+    raise AssertionError(f"read {content_hash} for a manifest holding no asset")

@@ -519,17 +519,18 @@ def test_a_static_sequence_keeps_every_track_through_a_round_trip(world: World) 
     assert world.sequences(again) == {str(source_id): before["still"]}
 
 
-def test_a_release_with_no_track_writes_nothing_and_drops_every_box(world: World) -> None:
+def test_a_release_with_no_track_is_refused_and_writes_nothing(world: World) -> None:
     src = _sequence(world.root / "src", "walk", ["1,-1,1,1,4,4,1,1,-1"])
     project_id, run = world.run("mot", src, ImportLossKind.ATTRIBUTE)
     dest = world.root / "out"
-    result = world.releases.export(
-        world.release(project_id, run), MotExporter(), dest, allow_lossy=True
-    )
+    release_id = world.release(project_id, run)
+    with pytest.raises(ExportSourceUnreadable, match="would write none of the 1 label"):
+        world.releases.export(release_id, MotExporter(), dest, allow_lossy=True)
 
-    assert result.compatibility.excluded_annotations == 1
-    assert not result.compatibility.compatible
-    assert [path.name for path in dest.iterdir()] == ["visionset-export-report.json"]
+    report = world.releases.check_export(release_id, MotExporter())
+    assert report.excluded_annotations == 1
+    assert not report.compatible
+    assert not dest.exists()
 
 
 # --- the writer against a hand-built manifest ---------------------------------

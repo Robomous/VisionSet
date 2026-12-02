@@ -14,9 +14,9 @@ published ``LaneEval`` formula, kept here so the export is scored the way the
 benchmark scores it. Nothing here imports a VisionSet importer or an exporter
 helper; the release is built and exported through the real services.
 
-``test_an_openlane_uv_is_point_major_where_upstream_is_column_major`` records a
-divergence the importer already documents: upstream OpenLane writes ``uv`` as
-``[[u...], [v...]]`` and this exporter writes ``[[u, v], ...]``.
+``_read_openlane_evaluation`` parses a document the way upstream OpenLane's 2D
+evaluation (``eval/LANE_evaluation/lane2d/src/evaluate.cpp``) does: point ``i``
+of a lane is ``(uv[0][i], uv[1][i])`` and its class is ``category``.
 """
 
 from __future__ import annotations
@@ -368,24 +368,31 @@ def test_bdd100k_labels_are_open_poly2d_with_a_category_per_lane(
 
 # --- OpenLane 2D ----------------------------------------------------------------
 
-#: The lane categories OpenLane documents that these fixtures reach.
+#: The upstream lane categories these fixtures reach.
 OPENLANE_CATEGORY = {
     ("dashed", "yellow"): 7,
     ("continuous", "white"): 2,
     ("double_continuous", "white"): 4,
 }
-OPENLANE_LEFT_CURB = 13
+OPENLANE_LEFT_CURB = 20
+OPENLANE_POSITION = {"adjacent_left": 1, "ego_left": 2, "ego_right": 3, "adjacent_right": 4}
 
 
 def _openlane_documents(dest: Path, content_hash: str) -> dict[str, Any]:
     return json.loads(_one(dest / "labels", "{}.json", content_hash).read_text(encoding="utf-8"))
 
 
-def _column_major(uv: list[list[float]]) -> bool:
-    return len(uv) == 2 and len(uv[0]) == len(uv[1]) and len(uv[0]) != 2
+def _read_openlane_evaluation(document: dict[str, Any]) -> list[tuple[int, int, Points]]:
+    """Each lane as upstream's evaluation reads it: category, attribute, points."""
+    lanes = []
+    for lane in document["lane_lines"]:
+        uv = lane["uv"]
+        points = [(float(uv[0][i]), float(uv[1][i])) for i in range(len(uv[0]))]
+        lanes.append((int(lane["category"]), int(lane["attribute"]), points))
+    return lanes
 
 
-def test_an_openlane_document_carries_its_keys_categories_and_visibility(
+def test_an_openlane_document_reads_as_upstream_s_evaluation_reads_it(
     tmp_path: Path, exported: tuple[Fixture, Any, list[Expected]]
 ) -> None:
     fixture, release_id, expected = exported
@@ -394,35 +401,20 @@ def test_an_openlane_document_carries_its_keys_categories_and_visibility(
         document = _openlane_documents(dest, asset.content_hash)
         assert {"file_path", "lane_lines", "intrinsic", "extrinsic"} <= set(document)
         assert (dest / document["file_path"]).is_file()
-        lines = document["lane_lines"]
-        assert len(lines) == len(asset.lanes)
-        read = []
-        for line, truth in zip(lines, asset.lanes, strict=True):
-            points = [tuple(point) for point in line["uv"]]
-            read.append(points)
+        lanes = _read_openlane_evaluation(document)
+        assert len(lanes) == len(asset.lanes)
+        for line, (category, attribute, points), truth in zip(
+            document["lane_lines"], lanes, asset.lanes, strict=True
+        ):
+            assert len(line["uv"]) == 2
             assert len(line["visibility"]) == len(points)
-            assert set(line["visibility"]) <= {0, 1}
+            assert set(line["visibility"]) <= {0.0, 1.0}
             assert _close(points, truth["points"], tolerance=1e-3)
-            wanted = (
+            assert category == (
                 OPENLANE_LEFT_CURB
                 if truth["position"] == "road_edge"
                 else OPENLANE_CATEGORY[(truth["style"], truth["color"])]
             )
-            assert line["category"] == wanted
-        assert _bottom_x_is_ascending(read)
-
-
-def test_an_openlane_uv_is_point_major_where_upstream_is_column_major(
-    tmp_path: Path, exported: tuple[Fixture, Any, list[Expected]]
-) -> None:
-    fixture, release_id, expected = exported
-    dest = _export(fixture, release_id, OpenLane2dExporter(), tmp_path / "openlane")
-    three_point = [
-        line["uv"]
-        for asset in expected
-        for line in _openlane_documents(dest, asset.content_hash)["lane_lines"]
-        if len(line["uv"]) == 3
-    ]
-    assert three_point
-    assert not any(_column_major(uv) for uv in three_point)
-    assert all(len(point) == 2 for uv in three_point for point in uv)
+            assert attribute == OPENLANE_POSITION.get(truth["position"], 0)
+            assert line["track_id"] is None
+        assert _bottom_x_is_ascending([points for _, _, points in lanes])

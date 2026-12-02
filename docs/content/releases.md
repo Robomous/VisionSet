@@ -525,7 +525,7 @@ not of a particular release: a bbox-only format loses a polygon whether or not t
 happens to hold one, and asking per release would mean re-answering on every export and getting
 a different answer as the data drifted.
 
-Exporting in a lossy format raises `LossyExportNotConsented` unless the caller passes
+An export that would lose something raises `LossyExportNotConsented` unless the caller passes
 `allow_lossy=True`. That is a third word beside `confirm=` and `allow_destructive=`, and the
 three are never one `except`: `confirm=` guards destroying data, `allow_destructive=` guards
 narrowing a contract, and this guards emitting an incomplete *copy* of something that stays
@@ -655,9 +655,9 @@ writes images: it is still discovered, and a release's scans are reported droppe
 than breaking the export. `kitti` is the one installed format that writes a point cloud, and it
 writes nothing else, so it reports a release's images dropped by count and every other format
 reports its scans dropped.
-A release holding nothing a format can carry still exports, as the report and no error: the
-`ultralytics`, `yolo-obb`, `yolov5-yaml` and `darknet` dialects then write no descriptor, because
-no fold exists for its `train` key to name.
+A release whose every label sits on assets a format cannot open is refused, as below; one holding
+no label at all still exports, and handed no asset the `ultralytics`, `yolo-obb`, `yolov5-yaml` and
+`darknet` dialects write no descriptor, because no fold exists for its `train` key to name.
 
 **A tracked-only format drops what no track observes.** A format may declare `tracked_only`, as
 [`mot`](#the-motchallenge-format) and [`cvat-video`](#the-cvat-xml-formats) do, because a MOT row or a
@@ -675,26 +675,57 @@ counted in `excluded_assets` too only when it also carries a label the format dr
 `untagged_assets` makes the report incompatible and is named in the refusal, so either loss asks
 for consent.
 
-### Consent is required if *either* says so
+### Consent is required only for a loss this release would suffer
 
-`export` refuses with `LossyExportNotConsented` when the format declares itself lossy **or** when
-the report says this release would lose something. The first half is what #30 shipped and has not
-moved; the second is the case a capability list makes visible - a format declaring itself
-lossless still cannot silently drop a geometry it never claimed to write.
+`export` refuses with `LossyExportNotConsented` when the report says this release would lose
+something: a label dropped or reduced, an asset left out, or a facet its written labels hold that
+the format's `lossy` declaration covers. A format says what that declaration covers in
+`loses`, a set of `ExportFacet`s - attributes, confidence, provenance (anything but `human`, or a
+`model_ref`), tracks, sequences, groups, calibration and keypoint names - and the report lists the
+ones this release holds in `uncarried`. `ultralytics`, `yolo-obb` and `coco-panoptic` declare all
+of them, so a pure rotated-box release of human labels exports to `yolo11-obb` without asking.
+A lossy format that names nothing it loses asks every time, since its loss cannot be checked; a
+format declaring itself lossless still cannot silently drop a geometry it never claimed to write.
 
-The report states that rule as a field. `consent_required` is `format_is_lossy or not compatible`,
-computed once where the report is built, and `export` gates on the field and on nothing else, so
-`check_export` and the refusal cannot disagree. `compatible` keeps its meaning, the verdict on
-*this release*: a format that declares itself lossy over a release it carries whole reports
-`compatible: true, format_is_lossy: true, consent_required: true`. A caller asking "will
+The report states that rule as a field. `consent_required` is `not compatible`, or `uncarried`
+non-empty, or a lossy format without `loses`, computed once where the report is built, and
+`export` gates on the field and on nothing else, so `check_export` and the refusal cannot
+disagree. `compatible` keeps its meaning, the verdict on *this release*: a lossy format over a
+release it carries whole but whose labels hold attributes reports `compatible: true,
+consent_required: true` and names `attributes` in `uncarried`. A caller asking "will
 `export_release` go through without `allow_lossy`?" reads `consent_required`, never `compatible`.
 `tests/kernel/test_export_consent_parity.py` holds the two to one answer for every registered
 format. The field is additive on the wire, and a report file written before it existed reads with the field
 derived by that same rule; a client that ignores it behaves as before.
 
+`format_notes` lists what every export of the format writes in place of something no release
+holds, in the exporter's own words; it asks for no consent. `kitti` names its placeholder
+calibration there, so `export --check` and `check_export` say it before the files are written.
+
 The refusal carries the report, so a caller can say what it is consenting to without asking
 twice: `LossyExportNotConsented.compatibility` in Python, and `detail.compatibility` on the API's
 409, in the MCP error envelope and in the CLI's `--json` refusal.
+
+### An export of no labels is refused whatever the consent
+
+Consent accepts a loss. An export that would drop **every** label the release holds - every row
+of the report `dropped`, whether by the format, the target, a tracked-only or single-tag rule or
+modality - is not a lossy copy of the release but a set of pictures that read as negatives, so
+`export` and `require_export_consent` refuse it with `409 EXPORT_SOURCE_UNREADABLE` before anything
+is written, with or without `allow_lossy`, and before any recipe refusal, and `assess_recipe`
+and `check_export` answer with that refusal. A recipe the export refuses is refused before consent
+is asked too; `check_export` raises it, except a step the target's task cannot serve
+(`AUGMENTATION_INCOMPATIBLE`), which it answers as `refusal` on the report. The
+message counts the labels and names the geometries (or the modality) a target or format must carry
+instead, and the export-target catalog lists which do: `yolo-obb`, `dota` and the `*-obb` targets
+for rotated boxes, `segmentation-png` for masks. `check_export` still answers with the report, every row
+`dropped`, its `refusal` carrying the export's sentence and `consent_required` false, since no consent
+settles it. A target drops a shape it does not carry even where its format would write it reduced -
+`yolov4` or the `voc` target over a polygon, which the `darknet` or `voc` format writes as its box -
+because the plugin is never handed it. A release with no label at all, every asset a reviewed
+negative, is not refused, and an export writing any label asks for consent for the rest exactly
+as before. The rule is applied in
+the release service, so the SDK, REST, the CLI and MCP refuse alike.
 
 ### Every export writes its own report
 
@@ -787,26 +818,34 @@ The catalog this build ships, generated from the declarations by
 | `tusimple` | tusimple | `other` | `tusimple` | — | polyline | — | — |
 | `voc` | voc | `other` | `voc` | — | bbox | — | — |
 | `yolo-obb` | yolo-obb | `other` | `yolo-obb` | — | obb | — | — |
-| `yolo11` | YOLO11 | `ultralytics-yolo` | `ultralytics` | classify, detect, obb, pose, segment | bbox, classification_tag, keypoints, polygon | 640×640 | letterbox |
-| `yolo12` | YOLO12 | `ultralytics-yolo` | `ultralytics` | classify, detect, obb, pose, segment | bbox, classification_tag, keypoints, polygon | 640×640 | letterbox |
-| `yolo26` | YOLO26 | `ultralytics-yolo` | `ultralytics` | classify, depth, detect, obb, pose, segment, semantic | bbox, classification_tag, keypoints, polygon | 640×640 | letterbox |
+| `yolo11` | YOLO11 | `ultralytics-yolo` | `ultralytics` | classify, detect, pose, segment | bbox, classification_tag, keypoints, polygon | 640×640 | letterbox |
+| `yolo11-obb` | YOLO11-OBB | `ultralytics-yolo` | `yolo-obb` | obb | obb | 640×640 | letterbox |
+| `yolo12` | YOLO12 | `ultralytics-yolo` | `ultralytics` | classify, detect, pose, segment | bbox, classification_tag, keypoints, polygon | 640×640 | letterbox |
+| `yolo12-obb` | YOLO12-OBB | `ultralytics-yolo` | `yolo-obb` | obb | obb | 640×640 | letterbox |
+| `yolo26` | YOLO26 | `ultralytics-yolo` | `ultralytics` | classify, detect, pose, segment | bbox, classification_tag, keypoints, polygon | 640×640 | letterbox |
+| `yolo26-obb` | YOLO26-OBB | `ultralytics-yolo` | `yolo-obb` | obb | obb | 640×640 | letterbox |
 | `yolov10` | YOLOv10 | `ultralytics-yolo` | `ultralytics` | detect | bbox | 640×640 | letterbox |
 | `yolov3` | YOLOv3 | `ultralytics-yolo` | `ultralytics` | detect | bbox | 640×640 | letterbox |
 | `yolov4` | YOLOv4 | `community-yolo` | `darknet` | detect | bbox | 416×416 | stretch |
 | `yolov5` | YOLOv5 | `ultralytics-yolo` | `ultralytics` | classify, detect, segment | bbox, classification_tag, polygon | 640×640 | letterbox |
 | `yolov6` | YOLOv6 | `ultralytics-yolo` | `ultralytics` | detect | bbox | 640×640 | letterbox |
 | `yolov7` | YOLOv7 | `community-yolo` | `yolov5-yaml` | detect | bbox | 640×640 | letterbox |
-| `yolov8` | YOLOv8 | `ultralytics-yolo` | `ultralytics` | classify, detect, obb, pose, segment | bbox, classification_tag, keypoints, polygon | 640×640 | letterbox |
+| `yolov8` | YOLOv8 | `ultralytics-yolo` | `ultralytics` | classify, detect, pose, segment | bbox, classification_tag, keypoints, polygon | 640×640 | letterbox |
+| `yolov8-obb` | YOLOv8-OBB | `ultralytics-yolo` | `yolo-obb` | obb | obb | 640×640 | letterbox |
 | `yolov9` | YOLOv9 | `ultralytics-yolo` | `ultralytics` | detect, segment | bbox, polygon | 640×640 | letterbox |
 <!-- export-targets:end -->
 
-`tasks` is the trainer's whole vocabulary, pose and depth included; `geometries` is what an export
-addressed to the target carries, which is never wider than the format writes and narrower where
-the trainer has no task for a shape. A trainer task with no geometry behind it on that target is
-absence rather than a drop, and is never a row of the compatibility report: `semantic` and `depth`
-have no geometry on any target, and `obb` is a task of the Ultralytics targets that list no `obb`
-geometry, because VisionSet writes rotated boxes through [`yolo-obb`](#the-rotated-box-formats) and
-`dota`. `mask` has no trainer task but is exportable: `segmentation-png` writes it, so semantic masks leave through that format. Keypoints, and so `pose`, are written by the targets that list `keypoints`.
+`tasks` is the trainer's vocabulary cut to what an export for the target serves: every task it
+lists is fed by a geometry it carries, and a test holds that for every installed target. So a
+trainer's task no format writes for is not listed: `semantic` and `depth` appear on no target, and
+the `obb` task of the YOLOv8, 11, 12 and 26 trainers is served by their own targets, `yolov8-obb`,
+`yolo11-obb`, `yolo12-obb` and `yolo26-obb`, which [`yolo-obb`](#the-rotated-box-formats) writes,
+rather than by `yolov8`, `yolo11`, `yolo12` and `yolo26`, which the `ultralytics` dialect writes
+without an angle. `geometries` is what an export addressed to the target carries, which is never
+wider than the format writes and narrower where the trainer has no task for a shape. `mask` has no
+trainer task but is exportable: `segmentation-png` writes it as class-index PNGs, the route
+semantic masks leave by; no YOLO semantic target is declared. Keypoints, and so `pose`, are written
+by the targets that list `keypoints`.
 
 **A target narrows its format.** `check_export`, `require_export_consent` and `export` each take
 an optional `target`, and a geometry the format writes whole but the target's trainer has no task
@@ -914,7 +953,9 @@ empty, so a rotated box is dropped: the oriented-box layout ultralytics reads is
 [`yolo-obb`](#yolo-obb), a format of its own. A tag beside a located label has no layout to land in and is not written, so the format
 also declares `solitary_geometries = {classification_tag}`: whenever a box or polygon reaches the
 output, the report lists every tag row as **dropped** and counts it in `excluded_annotations`,
-which is what the label files hold. `lossy = True`, so consent is always asked. An asset with nothing on it gets an **empty** label file rather than
+which is what the label files hold. A tags-only export is a class tree, and an asset with no tag
+is not written: the report counts it in `untagged_assets`. `lossy = True` with `loses` naming every
+facet, so consent is asked only when the release holds one. An asset with nothing on it gets an **empty** label file rather than
 none: ultralytics reads a missing file as "nobody looked" and an empty one as "somebody looked and
 there is nothing here", and a detector needs the second.
 
@@ -1008,8 +1049,10 @@ write its enclosing axis-aligned box and report it degraded. Here the rotated bo
 `supported_geometries` is `{obb}` and `degraded_geometries` is empty - and every other geometry is
 **dropped and reported dropped**. Nothing is converted on the way out: a four-point polygon that
 happens to be a rectangle is a polygon, and is dropped like any other. Both declare `lossy = True`
-and one target each, named after the format, in family `other`; neither changes the `ultralytics`
-targets.
+and a target named after the format, in family `other`. `yolo-obb` also declares the Ultralytics
+OBB trainers, `yolov8-obb`, `yolo11-obb`, `yolo12-obb` and `yolo26-obb`, each with the `obb` task
+and the `ultralytics` targets' 640x640 letterbox hints; the `ultralytics` targets keep their names
+and list no `obb` task.
 
 A box is written as the four corners `obb_corners` gives, in order round the rectangle, and read
 back through `obb_from_corners`, which takes any start corner in either direction and returns the
@@ -1202,7 +1245,8 @@ holds. A box, a tag and every other geometry are dropped. A panoptic map gives e
 segment and, unlike a class map, keeps segments of one class apart, so nothing is merged: an asset
 where two masks or polygons claim one pixel **refuses the export**, naming the asset and both
 annotations, and so does one that covers no pixel - a panoptic segment holds at least one - and a
-mask not the size of its picture. Resolve the overlap, or export to `coco`, which keeps
+mask not the size of its picture. Every picture is checked before the first file is written, so a
+refusal leaves the writer's output empty. Resolve the overlap, or export to `coco`, which keeps
 overlapping masks. Attributes, confidence and provenance have nowhere to go, so `lossy` is true.
 
 What has been checked is in the
@@ -1486,6 +1530,23 @@ per-vertex field and drop it, which their `lossy = True` already covers. `openla
 the one lane format with an importer, which reads `0` back as occluded and `1` as visible; see
 [import](import.md#formats).
 
+`openlane-2d` writes upstream OpenLane's layout, the one its 2D evaluation reads: `uv` as
+`[[u...], [v...]]`, `category` an upstream category integer, `attribute` the lane's left-to-right
+position (`1` to `4` from `position_role`, else `0`) and a float `visibility` per point. A class
+named after an upstream category (`white-dash`, `left-curbside`, `category-<n>`, ...) writes that
+category, so an imported lane keeps it; any other lane takes its category from style and colour,
+and road edges take the curbside categories `20` and `21` in left-to-right order. Every image
+sequence the release holds a lane in is written as `labels/<fold>/segment-<source-id>/`, each frame
+named by its timestamp in OpenLane's 10 ns units, with the matching pictures under `images/`; a
+split that cuts a sequence writes its part of it under each fold. A lane a track observes carries that track's integer `track_id`: its imported id when that is a
+non-negative integer, otherwise the next free one in its segment. A lane no track observes carries
+`null`, because an identity is never invented; an untracked lane is written once, at the first
+position holding its asset, so a frame whose bytes repeat another's does not repeat its labels.
+OpenLane names a segment's frames by their timestamp, so a sequence with a frame of unknown timing,
+or two frames of one timestamp, is written as single frames instead, every `track_id` `null`, and
+its tracks do not survive the export. Every other image is `labels/<fold>/<hash>.json`. No `xyz` is written, and `intrinsic`
+and `extrinsic` are `null` because VisionSet records no calibration.
+
 The lane vocabulary is a convention on attribute names - `style`, `color`, `position_role`, each
 a `select` - defined in `visionset/formats/lanes/_core.py` and not in the kernel, because the
 domain does not know what a road is and the same geometry labels railway tracks. A missing
@@ -1534,6 +1595,17 @@ original rig's camera frame, and projecting them into the original images would 
 A written angle stays within `[-pi, pi]` after rounding: `pi` itself is written `3.141592`.
 There is no image, so `P0` to `P3` are `[I | 0]`, `Tr_imu_to_velo` is the identity, the 2D box is
 zeros, truncation is `0` and occlusion is `3`, KITTI's unknown.
+
+**The calibration is a placeholder, and a field-of-view crop must be turned off.** A KITTI or
+nuScenes import does not keep the source's camera calibration, so no release has one to carry,
+and the [format matrix](architecture/backend/formats.md) notes the placeholder on the `kitti`
+export row. The boxes and points agree with the written `R0_rect` and `Tr_velo_to_cam`, but
+`P2 = [I | 0]` is no camera: a loader that keeps only the points projecting into the image, with
+`u >= 0`, `v >= 0` and positive depth through `P2`, keeps only those forward of, right of and below
+the lidar, and drops the rest of every scan. Turn that crop off; in OpenPCDet's KITTI dataset
+config it is `FOV_POINTS_ONLY: False`. The export is also not a drop-in KITTI tree: frames are
+named by content hash in per-fold folders with no `ImageSets/*.txt` and no `image_2`, so an
+OpenPCDet-style loader needs an adapter, and a nuScenes-sourced export has the same layout.
 
 **A `.bin` is in the lidar's forward-left-up axes.** A scan in `lidar_flu` is written as stored;
 one in `lidar_rfu` or `camera_rdf` is turned into `lidar_flu`, points and boxes alike, by the axis
@@ -1750,11 +1822,12 @@ deprecation line on stderr naming the current name.
 formats are [the YOLO dialects](#the-yolo-dialects), [COCO](#the-coco-format) and
 [VOC](#the-pascal-voc-format) below.
 
-When an export does leave something behind, the names go to **stderr** with the rest of the prose,
-so `visionset export … | xargs` still receives exactly the directory:
+When an export does leave something behind or write it reduced, the names go to **stderr** with
+the rest of the prose, so `visionset export … | xargs` still receives exactly the directory. A
+dropped class is listed on a `Not carried by` line, a reduced one on its own line:
 
 ```
-Not carried by boxes-only: lane (1204). See visionset-export-report.json.
+Written in a reduced form by yolov5-yaml: lane (2). See visionset-export-report.json.
 ```
 
 `--json` carries the whole report under `compatibility`, for the caller that never opens the
@@ -1766,18 +1839,35 @@ only way to find out what an export would cost was to attempt one and read a ref
 the classes nor the counts:
 
 ```bash
-$ visionset export --check -p road-signs --release v1.0 -f boxes-only
-CLASS  GEOMETRY  STATUS   ANNOTATIONS  ASSETS  REASON
-sign   bbox      dropped  6            6       boxes-only cannot write bbox
-boxes-only would drop 6 annotation(s) across 6 asset(s), and write 0 annotation(s) across 0
-asset(s) in a reduced form.
+$ visionset export --check -p road-signs --release v1.0 -f yolov5-yaml
+CLASS  GEOMETRY  STATUS     ANNOTATIONS  ASSETS  REASON
+lane   polygon   degraded   2            2       yolov5-yaml writes a polygon as its bounding box; the shape is lost
+sign   bbox      supported  4            4
+yolov5-yaml would drop 0 annotation(s) across 0 asset(s), and write 2 annotation(s) across 2 asset(s) in a reduced form.
 Re-run without --check and with --allow-lossy to export anyway.
 ```
 
 Exit **1**, on `release verify`'s precedent, and on `consent_required`, the field `export` gates on - see
-[Consent is required if *either* says so](#consent-is-required-if-either-says-so): a lossy format
-exits 1 here even when the table is clean, because otherwise `--check && export` would promise
-something the export then refuses.
+[Consent is required only for a loss this release would suffer](#consent-is-required-only-for-a-loss-this-release-would-suffer):
+a lossy format that names nothing it loses exits 1 here even when the table is clean, because otherwise `--check && export` would promise
+something the export then refuses. A format that carries the release whole exits 0 with
+`coco carries everything this release holds.`, and one that would write none of its labels exits 1
+with [the refusal](#an-export-of-no-labels-is-refused-whatever-the-consent) in place of the
+`--allow-lossy` line, since no consent settles it:
+
+```bash
+$ visionset export --check -p road-signs --release v1.0 -f dota
+CLASS  GEOMETRY  STATUS   ANNOTATIONS  ASSETS  REASON
+lane   polygon   dropped  2            2       dota cannot place a polygon and drops it
+sign   bbox      dropped  4            4       dota cannot place a bbox and drops it
+dota would drop 6 annotation(s) across 4 asset(s), and write 0 annotation(s) across 0 asset(s) in a reduced form.
+format 'dota' would write none of the 6 label(s) release 'v1.0' holds, and no consent accepts an export of no labels; export to a target or format that carries bbox, polygon, as the export target catalog lists.
+```
+
+A loss no row can show is named on its own line: over the same release of imported labels, the
+`yolo11` target's table is all `supported`, and `--check` still exits 1 with
+`ultralytics does not write the provenance this release holds.`, the `uncarried` facet. A format's
+`format_notes` print above the summary, and a refused export prints neither.
 
 The refusal from a real `export` now also names the flag a person types. The kernel's sentence says
 `allow_lossy`, which is the service parameter; `cli/_errors.py`'s `_HINTS` adds `--allow-lossy` and
@@ -1910,7 +2000,7 @@ carries the identical body under `detail.compatibility`.
 | `ExportTargetNotFound` | No installed format declares a target under that name. Raised by `resolve_target` on the port, over the exporters the surface passed in; the message names the installed targets. |
 | `ExportTargetConflict` | Two installed formats declare one target name. A defect of the installation rather than of the request - 500 over HTTP - and the remedy is removing one of the distributions, or exporting by format name. |
 | `InvalidExportTarget` | An installed format declares a target promising a geometry the format never writes. Refused at the registry scan, so a defective plugin fails every listing rather than one export. |
-| `LossyExportNotConsented` | The chosen format cannot carry everything the release holds, and the caller has not passed `allow_lossy`. Raised when the format declares itself lossy **or** when this release's own report is not clean, and it carries that report. Retryable with the flag, which is why a client must branch on the code and never on the 409. |
+| `LossyExportNotConsented` | The chosen format cannot carry everything the release holds, and the caller has not passed `allow_lossy`. Raised when this release's own report is not clean, names a facet in `uncarried`, or comes from a lossy format that does not say what it loses, and it carries that report. Retryable with the flag, which is why a client must branch on the code and never on the 409. |
 | `PreprocessingRecipeNotFound` | The release's project has no recipe under the name the export was given. Resolved through the project the release's dataset hangs off. |
 | `AugmentationRequiresSplit` | The recipe asks for augmented variants and the release was published without a split recipe, so there is no train fold to augment. Raised at pre-flight and again at export. |
 | `PreprocessingStepUnsupportedGeometry` | A recipe step cannot transform a geometry the export would carry - `rot90` or `rotate` over a polyline, a `fill` or `center_crop` resize over a polyline, a rotated box or keypoints, a resize, flip or turn over a 3D label, `coarse_dropout` over anything but a box, a rotated box or keypoints, `shear` or `random_resized_crop` over a rotated box, or `random_crop`, `random_resized_crop` or `object_safe_crop` over a classification tag. A refusal, never a consent: a label that cannot follow its image is not something to consent to. Carries the step, the geometry and the first asset. |

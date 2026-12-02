@@ -62,13 +62,15 @@ Pre-processing verdicts come from the
 | Depth | None | None | None | None | Refused by every operation | None | None |
 
 **Panoptic and pre-processing.** The pre-processing compatibility code has a `panoptic` label
-kind, and it is gated: every operation refuses it with `unknown_combination`. That row is a
-placeholder in the published table, because no geometry carries a panoptic label. A recipe over a
-`coco-panoptic` export is judged over the export's `mask` labels instead, so flips, 90-degree
-turns and brightness are accepted, and `rotate`, the moves, zoom, shear, crops and a resize are
-conditional. The resolver can judge those masks as panoptic segments instead (`judged_as`), which
-refuses every step before anything is written; no format declares that yet. No test
-combines a recipe with `coco-panoptic`, so that path is `unverified` end to end. This is a documented limitation, not a behavior this matrix changes.
+kind, and it is gated: no geometry carries a panoptic label, and every operation refuses it with
+`unknown_combination` except `hflip`, `vflip`, `rot90` and `brightness_contrast`, which keep
+each pixel's owner and are judged as over a mask. `coco-panoptic` declares that it writes masks and
+polygons as panoptic segments (`judged_as`), so a recipe over it is judged by that row: those four steps are
+allowed, and every other step - `rotate`, the moves, zoom, shear, crops, the colour and camera
+ops and a resize - refuses the export with `AUGMENTATION_INCOMPATIBLE` before anything is
+written. The recipe preview, pre-flight and the export give the same verdict. Tests export each of
+the four allowed steps over masks, polygons and both through `coco-panoptic` and read the variant's segments back, each moved
+with its picture under its category.
 
 **QA and validation.** The column names what is checked when a label is written or exported. It
 is the kernel's validation of each geometry plus the export compatibility report. No dedicated
@@ -81,27 +83,28 @@ dataset-review or label-quality tooling is claimed for any task.
 
 ### Evidence and status
 
-**Trainer vocabulary against actual export.** A training target lists the tasks its trainer
-knows (`Task` in `kernel/domain/export_target.py`: `detect`, `segment`, `classify`, `pose`, `obb`,
-`semantic`, `depth`). That is a vocabulary, not a capability: an export carries only the
-geometries its format writes, and a task with no geometry behind it is absence rather than a drop.
+**Trainer vocabulary against actual export.** The task vocabulary (`Task` in
+`kernel/domain/export_target.py`: `detect`, `segment`, `classify`, `pose`, `obb`, `semantic`,
+`depth`) names what trainers know. A training target lists only the tasks an export for it serves,
+each fed by a geometry it carries, so a trainer's task no format writes for is not offered as an
+export option; a test holds every installed target to that.
 
 | Task | Required baseline | Trainer vocabulary against actual export | Independent reader | Status | Validation owner | Limitation |
 | --- | --- | --- | --- | --- | --- | --- |
 | Classification, single and multi-label | yes | `classify` on the YOLO targets, carried by `ultralytics` as a class tree | `ultralytics` (the library loads the class tree; it trains one epoch on the `classification-dir` tree) | Stable | `tests/formats/test_classification.py`, `tests/formats/test_classification_dir.py`, `frontend/app/e2e/tags.spec.ts` | Single-label is the `classification-dir` dialect, not a domain rule: it keeps the first tag by name and reports the rest dropped |
 | Bounding-box detection | yes | `detect` on every YOLO target and the Darknet targets, carried as boxes | `coco` (`pycocotools`), `ultralytics` (loads the export and trains one epoch on it) | Stable | `tests/formats/test_coco.py`, `tests/formats/test_ultralytics_roundtrip.py`, `tests/formats/test_ultralytics_train_smoke.py`, `frontend/app/e2e/bbox.spec.ts` | None recorded |
-| Oriented boxes | yes | `obb` is a trainer task on the YOLOv8, 11, 12 and 26 targets, but those targets carry no `obb` geometry: boxes reach an OBB trainer through the `yolo-obb` and `dota` formats | `ultralytics` (trains one epoch on `yolo-obb` output and its DOTA converter reads the `dota` export) | Conditional | `tests/formats/test_dota.py`, `tests/formats/test_obb_export.py`, `tests/formats/test_ultralytics_train_smoke.py`, `frontend/app/e2e/obb.spec.ts` | `dota` has fixtures and round trips only; `yolo-obb` is also trained for one epoch by `ultralytics`, a smoke and not a quality claim. `voc`, `darknet` and `yolov5-yaml` accept it only as a degraded box |
+| Oriented boxes | yes | `obb` on the `yolov8-obb`, `yolo11-obb`, `yolo12-obb` and `yolo26-obb` targets, written by the `yolo-obb` format; `dota` is a target of its own format, with no trainer task | `ultralytics` (trains one epoch on `yolo-obb` output and its DOTA converter reads the `dota` export) | Conditional | `tests/formats/test_dota.py`, `tests/formats/test_yolo_obb.py`, `tests/formats/test_obb_export.py`, `tests/formats/test_ultralytics_roundtrip.py`, `tests/formats/test_ultralytics_train_smoke.py`, `frontend/app/e2e/obb.spec.ts` | `ultralytics`' DOTA converter knows only DOTA's own category names, and the DOTA devkit has not read the `dota` export; `yolo-obb` is trained for one epoch by `ultralytics`, a smoke and not a quality claim. `voc`, `darknet` and `yolov5-yaml` accept it only as a degraded box |
 | Instance segmentation | yes | `segment` on the YOLO targets that have it, carried as polygons | `coco` (`pycocotools`), `ultralytics` (trains one epoch on the segment export) | Stable | `tests/formats/test_coco.py`, `tests/formats/test_ultralytics.py`, `tests/formats/test_ultralytics_train_smoke.py`, `frontend/app/e2e/polygon.spec.ts` | The browser draws polygons. A stored mask is kept but cannot be drawn or edited there |
-| Semantic segmentation | yes | `semantic` is a trainer task on the `yolo26` target only, which carries no `mask` geometry. The kernel maps `mask` to the segment and semantic tasks, and `segmentation-png` writes it | `segmentation-png` (a test-local PNG decoder over VisionSet's own descriptor, no third-party consumer) | Conditional | `tests/formats/test_segmentation_png.py`, `tests/server/test_mask_routes.py` | Masks are written through REST, MCP or an importer; the browser draws none |
+| Semantic segmentation | yes | No YOLO target: no YOLO dialect writes masks, so no target lists `semantic`. The kernel maps `mask` to the segment and semantic tasks, and `segmentation-png` writes it as class-index PNGs | `segmentation-png` (a test-local PNG decoder over VisionSet's own descriptor, no third-party consumer) | Conditional | `tests/formats/test_segmentation_png.py`, `tests/server/test_mask_routes.py` | Masks are written through REST, MCP or an importer; the browser draws none |
 | Panoptic segmentation | no | No trainer task | none | Conditional | `tests/formats/test_coco_panoptic.py` | No thing or stuff distinction (every category is a thing), no `iscrowd`, and no reader such as `panopticapi` has been run against the output |
 | Keypoints and pose | yes | `pose` on the YOLOv8, 11, 12 and 26 targets, carried as keypoints | `coco` (`pycocotools` and `COCOeval`), `ultralytics` (the library reads the pose rows and trains one epoch on them) | Stable | `tests/formats/test_coco_keypoints.py`, `tests/formats/test_yolo_pose.py`, `tests/formats/test_ultralytics_train_smoke.py`, `tests/kernel/test_keypoints.py` | Keypoints arrive through REST, MCP or an importer; the browser only draws them |
-| 2D lanes | yes | No trainer task: a lane feeds nothing | `tusimple`, `culane`, `curvelanes`, `bdd100k-lane`, `openlane-2d` (each a test-local reader of the published layout; none is a lane tool) | Conditional | `tests/formats/test_lanes.py`, `tests/formats/test_lane_readers.py`, `tests/formats/test_openlane_import.py`, `frontend/app/e2e/polyline.spec.ts` | One importer for five exporters. The `tusimple` writer resamples lanes onto fixed rows. The `openlane-2d` writer puts `uv` as `[u, v]` points where upstream OpenLane uses `[[u...], [v...]]`, and no BDD100K or OpenLane tool has read any lane export |
+| 2D lanes | yes | No trainer task: a lane feeds nothing | `tusimple`, `culane`, `curvelanes`, `bdd100k-lane`, `openlane-2d` (each a test-local reader of the published layout; none is a lane tool) | Conditional | `tests/formats/test_lanes.py`, `tests/formats/test_lane_readers.py`, `tests/formats/test_openlane_import.py`, `frontend/app/e2e/polyline.spec.ts` | One importer for five exporters. The `tusimple` writer resamples lanes onto fixed rows. The `openlane-2d` writer follows upstream OpenLane's layout, checked by a test-local reader that parses it as upstream's 2D evaluation does, and no BDD100K or OpenLane tool has read any lane export |
 | 3D lanes | no | No trainer task | none | Conditional | `tests/kernel/test_polyline_3d.py`, `frontend/app/e2e/pointCloud.spec.ts` | A generic 3D path, not a lane task: no lane-specific 3D format or category model exists, and `kitti` reports the path dropped |
 | Video tracking | yes | No trainer task | `mot` (`motmetrics` loads and scores the export; a test-local reader of the MOTChallenge layout), `cvat-video` (test-local reader of CVAT for video 1.1) | Stable | `tests/formats/test_mot.py`, `tests/formats/test_mot_motmetrics.py`, `tests/kernel/test_track_service.py`, `tests/formats/test_openlane_tracks.py`, `frontend/app/e2e/tracks.spec.ts` | `mot` carries boxes only. `openlane-2d` writes lane tracks as each segment's integer `track_id` and reads them back, checked by a round trip only. Mask tracking (MOTS) is not supported: the decision record says it waits on raster masks |
 | Point-cloud 3D cuboids | yes | No trainer task | `kitti` on import (a test-local projection from the devkit's conventions) and on export (a test-local parser of the written files); neither is the devkit's own code | Conditional | `tests/formats/test_kitti_import.py`, `tests/formats/test_kitti_independent_reader.py`, `tests/kernel/test_point_cloud_budget_invariance.py`, `tests/kernel/test_point_cloud_parser_matrix.py`, `tests/formats/test_nuscenes_import.py`, `frontend/app/e2e/pointCloud.spec.ts` | `test_kitti_independent_reader.py` parses the exported `velodyne`, `label_2` and `calib` files by hand with `struct` and no `kitti` code, and holds hand-computed camera-frame `location`, `h w l` and `rotation_y` for yaw 0, pi/2, a negative yaw and a wrapping yaw (1 micrometre, 1 microradian), and the placeholder calibration, zero 2D box, truncation 0 and occlusion 3. It is written from the published conventions, not the official devkit's code or a third-party loader, so a misreading shared with its author is not caught. A sampling budget never changes a stored cuboid or the scan's point count, and the reader's encodings (PCD ascii, binary and `binary_compressed`; PLY ascii and both byte orders) yield the same finite points with coordinates passed through unscaled (metres is the documented assumption, not something tested). Evidence against real KITTI and nuScenes data is opt-in and does not run in CI. `nuscenes` is import-only. Full nuScenes fidelity is not claimed |
 | Point-cloud 3D polylines | no | No trainer task | none | Conditional | `tests/kernel/test_polyline_3d.py`, `frontend/app/e2e/pointCloud.spec.ts` | No format reads or writes it |
 | Calibrated image 3D cuboids | no | No trainer task | none | Conditional | `tests/kernel/test_cuboid_3d.py`, `tests/server/test_cuboid_3d_routes.py`, `frontend/app/e2e/overlay3d.spec.ts` | Written through REST, MCP or the SDK. Neither the browser nor any format creates them |
-| Depth | no | `depth` is listed on the `yolo26` target only; no geometry carries a depth map | none | Unsupported | none | Nothing implements it |
+| Depth | no | No target lists `depth`; no geometry carries a depth map | none | Unsupported | none | Nothing implements it |
 
 ### Minimum complete workflow for each Stable task
 
@@ -137,8 +140,8 @@ devkit has not read an export. The five 2D lane exporters are read by test-local
 readers written from each format's published layout, checking lane count, left-to-right order,
 coordinates and category ids against the lanes the release was built from. For `tusimple` the test
 also scores the export with a re-implementation of the benchmark's accuracy formula. These readers
-are not third-party tools and do not use the datasets' own code. The `openlane-2d` reader shows the
-exporter's `uv` layout is transposed against upstream OpenLane's.
+are not third-party tools and do not use the datasets' own code. The `openlane-2d` reader parses a
+document as upstream OpenLane's 2D evaluation does, `uv` as `[[u...], [v...]]`.
 
 [Every task, end to end](examples.md#every-task-end-to-end) walks each required task, Conditional
 ones included, from generated media through review, curation, a grouped split and a preflight to an
@@ -222,7 +225,7 @@ a new tool changes the gap, and the status moves only by a later decision.
 | --- | --- | --- |
 | Oriented boxes as Conditional for 0.1.0 | Ratified | At ratification no independent reader of `dota` output existed; `ultralytics`' DOTA converter now reads it (#1322), but not the DOTA devkit. `yolo-obb` is trained for one epoch by `ultralytics`, which is a smoke and not evidence of quality |
 | Semantic segmentation as Conditional for 0.1.0 | Ratified | The only independent reader is a test-local PNG decoder over VisionSet's own layout; no mask tool in the browser |
-| 2D lanes as Conditional for 0.1.0 | Ratified | Each lane format has a test-local reader and none a third-party tool; the `openlane-2d` `uv` layout differs from upstream; one importer for five exporters |
+| 2D lanes as Conditional for 0.1.0 | Ratified | Each lane format has a test-local reader and none a third-party tool; one importer for five exporters. The `openlane-2d` `uv` layout gap named at ratification is closed (#365) |
 | Point-cloud 3D cuboids as Conditional for 0.1.0 | Ratified | The independent reader of the `kitti` export is test-authored from the published conventions, not the official devkit's code or a third-party loader; real-data evidence is opt-in and does not run in CI |
 
 ### Approved future work

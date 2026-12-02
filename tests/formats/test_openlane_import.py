@@ -169,10 +169,26 @@ def test_a_malformed_lane_is_a_label_loss(
     assert dataset.images[0].labels == ()
 
 
-def test_upstream_column_major_uv_is_refused_not_guessed(tmp_path: Path) -> None:
-    lane = _lane(uv=[[1, 5, 9], [20, 12, 4]])
-    with pytest.raises(ImportSourceUnreadable, match="column-major"):
-        OpenLane2dImporter().read(_write(tmp_path, [lane]))
+def test_upstream_column_major_uv_reads_as_the_same_points(tmp_path: Path) -> None:
+    lanes = [_lane(uv=[[1, 5, 9], [20, 12, 4]], track_id=None, attribute=0)]
+    (image,) = OpenLane2dImporter().read(_write(tmp_path, lanes)).images
+
+    assert image.labels[0].geometry == PolylineGeometry(
+        points=[(1, 20), (5, 12), (9, 4)], visibility=(VISIBLE, OCCLUDED, VISIBLE)
+    )
+
+
+@pytest.mark.parametrize(
+    ("track_id", "points"),
+    [("lane_0", [(1, 2), (3, 40)]), (None, [(1, 3), (2, 40)]), (4, [(1, 3), (2, 40)])],
+)
+def test_a_two_point_uv_is_read_as_points_only_under_the_old_exporter_s_marker(
+    tmp_path: Path, track_id: object, points: list[tuple[float, float]]
+) -> None:
+    lane = _lane(uv=[[1, 2], [3, 40]], visibility=[1, 1], track_id=track_id)
+    (image,) = OpenLane2dImporter().read(_write(tmp_path, [lane])).images
+
+    assert image.labels[0].geometry.points == points  # type: ignore[union-attr]
 
 
 @pytest.mark.parametrize(
@@ -234,7 +250,7 @@ def test_two_label_files_naming_one_image_are_refused(tmp_path: Path) -> None:
 # --- the round trip -----------------------------------------------------------
 
 LANE_CLASSES = (
-    LabelClass(name="road_edge", geometries=(GeometryType.POLYLINE,)),
+    LabelClass(name="left-curbside", geometries=(GeometryType.POLYLINE,)),
     LabelClass(
         name="white-dash", geometries=(GeometryType.POLYLINE,), attributes=declare_lane_attributes()
     ),
@@ -276,7 +292,7 @@ def test_an_openlane_export_with_occluded_vertices_imports_back_without_loss(
         {
             0: [
                 _polyline(
-                    "road_edge",
+                    "left-curbside",
                     [(2.0, 40.0), (10.5, 20.25), (20.0, 4.0)],
                     (VISIBLE, OCCLUDED, VISIBLE),
                 ),
@@ -288,7 +304,7 @@ def test_an_openlane_export_with_occluded_vertices_imports_back_without_loss(
                     color="white",
                 ),
             ],
-            1: [_polyline("road_edge", [(60.0, 47.0), (50.0, 1.0)], (VISIBLE, VISIBLE))],
+            1: [_polyline("left-curbside", [(60.0, 47.0), (50.0, 1.0)], (VISIBLE, VISIBLE))],
         }
     )
     exported = tmp_path / "exported"
@@ -306,7 +322,7 @@ def test_an_openlane_export_with_occluded_vertices_imports_back_without_loss(
     assert run_.losses == ()
     assert _content(workspace, project_.id) == original
     (schema,) = SchemaService(workspace).list_versions(project_.id)
-    assert [c.name for c in schema.classes] == ["white-dash", "road_edge"]
+    assert [c.name for c in schema.classes] == ["white-dash", "left-curbside"]
     workspace.close()
 
 
@@ -379,7 +395,7 @@ def test_a_symlinked_labels_directory_is_refused(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     ("category", "attribute"),
-    [(1, 0), (1, True), (1, 2.0), (0, False), (2, 5)],
+    [(1, True), (1, 2.0), (0, False), (2, 5)],
 )
 def test_a_lane_attribute_other_than_the_exporter_s_echo_is_an_attribute_loss(
     tmp_path: Path, category: int, attribute: Any
@@ -431,6 +447,6 @@ def test_an_attribute_equal_to_the_category_without_the_exporter_s_marker_is_rea
     dataset = OpenLane2dImporter().read(
         _write(tmp_path, [_lane(category=13, attribute=13, track_id=track_id)])
     )
-    assert ("road_edge", "a lane attribute other than 1 to 4 is not imported") in {
+    assert ("category-13", "a lane attribute other than 0 to 4 is not imported") in {
         (loss.subject, loss.reason) for loss in dataset.losses
     }

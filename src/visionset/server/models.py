@@ -3510,6 +3510,8 @@ class ExportCompatibilityOut(BaseModel):
     format_is_lossy: bool
     # What export_release needs allow_lossy for; `compatible` is only the release verdict.
     consent_required: bool
+    # Set when the export would write none of the labels: refused whatever the consent.
+    refusal: str | None = None
     # Dropped only; degraded annotations are counted separately below.
     excluded_annotations: int
     excluded_assets: int
@@ -3519,8 +3521,14 @@ class ExportCompatibilityOut(BaseModel):
     # Assets absent whole because the format cannot open their modality; their
     # labels are in `excluded_annotations` too, and in no row of `classes`.
     dropped_modalities: list[ModalityCompatibilityOut]
-    # Assets a single-tag format leaves out whole because they carry no tag.
+    # Assets a single-tag format or a class tree leaves out whole because they carry no tag.
     untagged_assets: int
+    # What the written labels hold that the lossy format does not write: an open
+    # vocabulary (attributes, confidence, provenance, tracks, ...).
+    uncarried: list[str] = Field(default_factory=list)
+    # What every export of the format writes in place of something no release
+    # holds, such as kitti's placeholder calibration. Asks for no consent.
+    format_notes: list[str] = Field(default_factory=list)
 
     @classmethod
     def of(cls, compatibility: ExportCompatibility) -> Self:
@@ -3531,6 +3539,7 @@ class ExportCompatibilityOut(BaseModel):
             compatible=compatibility.compatible,
             format_is_lossy=compatibility.format_is_lossy,
             consent_required=compatibility.consent_required,
+            refusal=compatibility.refusal,
             excluded_annotations=compatibility.excluded_annotations,
             excluded_assets=compatibility.excluded_assets,
             degraded_annotations=compatibility.degraded_annotations,
@@ -3540,6 +3549,8 @@ class ExportCompatibilityOut(BaseModel):
                 ModalityCompatibilityOut.of(one) for one in compatibility.dropped_modalities
             ],
             untagged_assets=compatibility.untagged_assets,
+            uncarried=[one.value for one in compatibility.uncarried],
+            format_notes=list(compatibility.format_notes),
         )
 
 
