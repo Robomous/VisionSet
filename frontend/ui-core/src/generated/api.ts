@@ -3534,7 +3534,10 @@ export interface paths {
          *     `state` is `succeeded`; `result` then holds `import_id`, `source_id`,
          *     `batch_id`, `frame_count`, `materializer` and `cancelled`. `processed` and
          *     `total` count frames. `POST /background-jobs/{id}/cancel` stops the decode
-         *     at the next frame, aborts the import, and nothing reaches the project.
+         *     at the next frame, aborts the import, and nothing reaches the project. A
+         *     cancel that arrives after the last frame, while the import commits, can find
+         *     the batch already made: the job then reads `cancelled` while `result` names
+         *     the `batch_id` with `cancelled` false, and the batch is the one to discard.
          *
          *     Refused before a job exists: an unknown project is 404 `PROJECT_NOT_FOUND`,
          *     a file that is not a clip the decoder reads is 422 `VIDEO_NOT_DECODABLE`, a window

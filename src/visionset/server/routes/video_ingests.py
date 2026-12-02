@@ -18,8 +18,9 @@ session limits are checked when the job opens the session, and a refusal there
 fails the job with the same code.
 
 **The staged clip never outlives its job.** Every refusal here removes it; the
-job removes it however it ends; a job cancelled before it ran leaves it to the
-startup sweep. The frames are what is kept, as blobs.
+job removes it however it ends; one whose job never ran its handler — cancelled
+while queued, or failed by the orphan sweep — is removed by ``sweep_unused_clips``
+at the next upload or server start. The frames are what is kept, as blobs.
 
 Handlers are ``def``, not ``async def``, for the reason ``projects.py`` gives.
 """
@@ -42,7 +43,7 @@ from visionset.kernel.services import ProjectService, VideoIngestService
 from visionset.server.dependencies import RunnerDep, WorkspaceDep, protected_router
 from visionset.server.errors import documented
 from visionset.server.models import WIRE_TEXT_MAX_LENGTH, BackgroundJobOut
-from visionset.server.uploads import CappedUploadRoute, stage_clip
+from visionset.server.uploads import CappedUploadRoute, stage_clip, sweep_unused_clips
 from visionset.video import default_decoder
 
 project_router = protected_router(
@@ -60,13 +61,15 @@ def start_video_ingest(
     project_id: UUID,
     file: Annotated[UploadFile, File(description="The clip, as one multipart part.")],
     fps: Annotated[
-        float, Form(gt=0, description="Frames drawn per second of clip.")
+        float, Form(gt=0, allow_inf_nan=False, description="Frames drawn per second of clip.")
     ] = DEFAULT_EXTRACTION_FPS,
     start_seconds: Annotated[
-        float | None, Form(ge=0, description="Ingest from this many seconds into the clip.")
+        float | None,
+        Form(ge=0, allow_inf_nan=False, description="Ingest from this many seconds into the clip."),
     ] = None,
     end_seconds: Annotated[
-        float | None, Form(gt=0, description="Stop at this many seconds into the clip.")
+        float | None,
+        Form(gt=0, allow_inf_nan=False, description="Stop at this many seconds into the clip."),
     ] = None,
     scale: Annotated[
         int,
@@ -104,7 +107,10 @@ def start_video_ingest(
     `state` is `succeeded`; `result` then holds `import_id`, `source_id`,
     `batch_id`, `frame_count`, `materializer` and `cancelled`. `processed` and
     `total` count frames. `POST /background-jobs/{id}/cancel` stops the decode
-    at the next frame, aborts the import, and nothing reaches the project.
+    at the next frame, aborts the import, and nothing reaches the project. A
+    cancel that arrives after the last frame, while the import commits, can find
+    the batch already made: the job then reads `cancelled` while `result` names
+    the `batch_id` with `cancelled` false, and the batch is the one to discard.
 
     Refused before a job exists: an unknown project is 404 `PROJECT_NOT_FOUND`,
     a file that is not a clip the decoder reads is 422 `VIDEO_NOT_DECODABLE`, a window
@@ -115,6 +121,8 @@ def start_video_ingest(
     is deleted however the request or the job ends.
     """
     ProjectService(workspace).get(project_id)
+    _require_window(start_seconds, end_seconds)
+    sweep_unused_clips(workspace)
     clip = stage_clip(workspace.root, file)
     try:
         job = _launch(
@@ -157,11 +165,9 @@ def _launch(
             scale_percent=scale,
         )
     except ValidationError as exc:
-        raise RequestValidationError(exc.errors()) from exc
+        raise _invalid(str(exc.errors()[0]["msg"]).removeprefix("Value error, ")) from exc
     except ValueError as exc:
-        raise RequestValidationError(
-            [{"type": "value_error", "loc": ("body",), "msg": str(exc), "input": None}]
-        ) from exc
+        raise _invalid(str(exc)) from exc
     return workspace.job_queue.enqueue(
         BackgroundJobSpec(
             type=video_ingest_job_type,
@@ -178,4 +184,25 @@ def _launch(
             ),
             idempotent=video_ingest_handler.idempotent,
         )
+    )
+
+
+def _require_window(start_seconds: float | None, end_seconds: float | None) -> None:
+    if start_seconds is not None and end_seconds is not None and end_seconds <= start_seconds:
+        raise RequestValidationError(
+            [
+                {
+                    "type": "value_error",
+                    "loc": ("body", "end_seconds"),
+                    "msg": "end_seconds must be after start_seconds",
+                    "input": end_seconds,
+                }
+            ]
+        )
+
+
+def _invalid(message: str) -> RequestValidationError:
+    """A kernel refusal of the cut, as a 422 that names no kernel field."""
+    return RequestValidationError(
+        [{"type": "value_error", "loc": ("body",), "msg": message, "input": None}]
     )

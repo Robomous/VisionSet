@@ -4,9 +4,10 @@
 **The clip is the route's upload, and this handler owns its deletion.** The route
 stages the part under ``uploads/.video-<hex>/`` and hands over its path relative
 to the workspace; whatever happens here — a batch, a refusal, a cancellation —
-the directory is removed before the handler returns. A job cancelled before it
-ever ran leaves the directory to ``sweep_uploads``, whose pattern includes this
-prefix.
+the directory is removed before the handler returns. A job that never ran its
+handler (cancelled while queued, or failed by the orphan sweep after a crash)
+leaves the directory to ``uploads.sweep_clips``, which removes every one that no
+queued or running job names, at startup and before each new upload.
 
 **Cancellable at every frame.** ``reporter.is_cancelled`` is the ``should_stop``
 the decoder port was shaped after: the decode stops at the next frame, the
@@ -22,7 +23,8 @@ from __future__ import annotations
 
 import re
 import shutil
-from pathlib import Path
+from collections.abc import Iterable
+from pathlib import Path, PurePosixPath
 from typing import Final, cast
 from uuid import UUID
 
@@ -31,7 +33,7 @@ from pydantic import JsonValue
 from visionset import wire
 from visionset.jobs.context import workspace_for
 from visionset.jobs.registry import HandlerRef, register
-from visionset.kernel.domain import VideoImport
+from visionset.kernel.domain import BackgroundJob, VideoImport
 from visionset.kernel.errors import VideoNotDecodable
 from visionset.kernel.ports import ProgressReporter
 from visionset.kernel.services import VideoIngestService
@@ -41,7 +43,7 @@ JOB_TYPE = "video.ingest"
 STAGING_PREFIX: Final = ".video-"
 """The private directory an uploaded clip is staged in, under the workspace's ``uploads/``."""
 
-_STAGED: Final = re.compile(r"uploads/\.video-[0-9a-f]{32}/[^/]+")
+_STAGED: Final = re.compile(r"uploads/\.video-[0-9a-f]{32}/(?!\.\.?$)[^/]+")
 
 HANDLER = register(HandlerRef(type=JOB_TYPE, func=f"{__name__}:run", idempotent=False))
 
@@ -77,6 +79,15 @@ def staged_clip(workspace_root: Path, relative: str) -> Path:
     if not _STAGED.fullmatch(relative):
         raise VideoNotDecodable("not a clip staged by a video-ingest upload", name="upload")
     return workspace_root / relative
+
+
+def staging_in_use(jobs: Iterable[BackgroundJob]) -> frozenset[str]:
+    """The staging directory names that queued or running video-ingest jobs still need."""
+    return frozenset(
+        PurePosixPath(str(job.payload.get("clip", ""))).parent.name
+        for job in jobs
+        if job.type == JOB_TYPE
+    )
 
 
 def discard(clip: Path) -> None:
