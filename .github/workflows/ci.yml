@@ -150,18 +150,19 @@ jobs:
           fi
 
       # docs/content/reporting.md#authorship: no agent co-author or credit trailer and no
-      # generated-with line in the pull request's own commits or its description as opened
-      # or last pushed. Older history is not judged. The description travels through the
-      # environment, never through the script text.
+      # generated-with line in the pull request's own commits (base..head, so commits a merge
+      # of main brought in are not re-judged) or its description as opened or last pushed.
+      # Only commit objects are fetched, no trees or blobs. The description travels through
+      # the environment, never through the script text.
       - name: No agent attribution in the pull request
         if: github.event_name == 'pull_request'
         env:
           PR_BODY: ${{ github.event.pull_request.body }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          COMMITS: ${{ github.event.pull_request.commits }}
         run: |
-          git fetch --no-tags --quiet --depth="$((COMMITS + 1))" origin "$HEAD_SHA"
-          node scripts/check_attribution.mjs --body-env PR_BODY -- --max-count="$COMMITS" "$HEAD_SHA"
+          git fetch --no-tags --quiet --filter=tree:0 --depth=2147483647 origin "$BASE_SHA" "$HEAD_SHA"
+          node scripts/check_attribution.mjs --body-env PR_BODY -- "$BASE_SHA..$HEAD_SHA"
 
   python:
     runs-on: ubuntu-latest

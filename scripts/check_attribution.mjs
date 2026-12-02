@@ -12,14 +12,21 @@ import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 
 // An identity in a co-author or sign-off trailer: precise, because a human may share a
-// first name with a product. Each alternative is a model, a product or a bot account.
-const AGENT_NAME =
-  /^(?:claude(?:[\s:/(-]+(?:code|opus|sonnet|haiku|fable|ai|instant|\d))|chatgpt|gpt-?\d|o\d-|openai|codex|(?:github\s+)?copilot|gemini|aider|cursor(?:\s*agent)?$|devin(?:-ai|\s+ai)|amazon\s+q\b|windsurf|codeium|tabnine|google-labs-jules|jules\s+\(google)/i;
+// first name with a product. A model or bot account always counts; a product name counts
+// alone or before a product word, so "Gemini Ramirez" passes and "Gemini Code Assist" does not.
+const MODELS =
+  /^(?:claude(?:[\s:/(-]+(?:code|opus|sonnet|haiku|fable|ai|instant|\d)|\[bot\]$)|chatgpt|gpt-?\d|o\d-|openai\b|devin(?:-ai|\s+ai)|amazon\s+q\b|google-labs-jules|jules\s+\(google)/i;
+const PRODUCTS = /^(?:(?:github\s+)?copilot|codex|gemini|aider|cursor|windsurf|codeium|tabnine)(.*)$/i;
+const PRODUCT_TAIL =
+  /^(?:\s*\[bot\]|-[\w-]*(?:\[bot\])?|\s*\(.*|\s+(?:code|cli|agent|assist|autofix|pro|flash|\d)\b.*)?$/i;
 const AGENT_EMAIL =
-  /(?:noreply@anthropic\.com|@openai\.com|cursoragent@cursor\.com|noreply@aider\.chat|\+copilot@users\.noreply\.github\.com|copilot-swe-agent|devin-ai-integration|google-labs-jules|gemini-code-assist|@codeium\.com|@windsurf\.com)/i;
-// Any mention of an agent, for keys and phrases that only ever credit a tool.
-const AGENT_MENTION =
-  /\b(?:claude|anthropic|chatgpt|gpt-?\d[\w.]*|openai|codex|copilot|gemini|aider|cursor|devin|windsurf|codeium|tabnine|jules|ai|llm|large language model|coding agent|ai agent)\b/i;
+  /(?:noreply@anthropic\.com|claude\[bot\]|@openai\.com|cursoragent@cursor\.com|noreply@aider\.chat|\+copilot@users\.noreply\.github\.com|copilot-swe-agent|devin-ai-integration|google-labs-jules|gemini-code-assist|@codeium\.com|@windsurf\.com)/i;
+// An agent named right after a "generated with" verb, or in a key that only credits a tool.
+const AGENT_WORD =
+  /\b(?:claude|anthropic|chatgpt|gpt-?\d[\w.]*|openai|codex|copilot|gemini|aider|devin|windsurf|codeium|tabnine|jules|llm|large language model|coding agent|ai agent)\b/i;
+// "cursor" and "ai" are ordinary words in lower case; the product and the acronym are not.
+const AGENT_PROPER = /\b(?:Cursor|AI)\b/;
+const mentionsAgent = (text) => AGENT_WORD.test(text) || AGENT_PROPER.test(text);
 
 const CREDIT_KEYS = new Set([
   "co-authored-by",
@@ -31,12 +38,21 @@ const CREDIT_KEYS = new Set([
 const TOOL_CREDIT_KEYS = new Set(["assisted-by", "generated-by", "generated-with", "created-by", "made-with"]);
 const AGENT_KEY = /^(?:claude|codex|copilot|cursor|gemini|aider|devin|openai|chatgpt|anthropic)[-_][\w-]*$/i;
 const GENERATED_LINE =
-  /^(?:generated|created|written|authored|co-authored|produced|assisted)\s+(?:with|by|using|via|in)\b(.*)$/i;
+  /^(?:generated|created|written|authored|co-authored|produced|assisted|made)\s+(?:with|by|using|via|in)\b\s*(.*)$/i;
+
+function isAgentName(name) {
+  if (MODELS.test(name)) return true;
+  const product = PRODUCTS.exec(name);
+  return product !== null && PRODUCT_TAIL.test(product[1]);
+}
 
 function isAgentIdentity(value) {
-  const email = /<([^>]*)>/.exec(value)?.[1] ?? "";
+  const email = /<([^>]*)>/.exec(value)?.[1];
   const name = value.replace(/<[^>]*>/, "").trim();
-  return AGENT_NAME.test(name) || AGENT_EMAIL.test(email) || AGENT_EMAIL.test(value);
+  if (AGENT_EMAIL.test(value)) return true;
+  // "Claude <claude@example.com>" is a person; "Claude" with no address is the product.
+  if (/^claude$/i.test(name)) return email === undefined;
+  return isAgentName(name);
 }
 
 /** The reason a line is prohibited attribution, or null. */
@@ -47,27 +63,44 @@ export function classify(rawLine) {
     const [, key, value] = trailer;
     const lowered = key.toLowerCase();
     if (CREDIT_KEYS.has(lowered) && isAgentIdentity(value)) return `${key} trailer names an agent`;
-    if (TOOL_CREDIT_KEYS.has(lowered) && (AGENT_MENTION.test(value) || isAgentIdentity(value)))
+    if (TOOL_CREDIT_KEYS.has(lowered) && (mentionsAgent(value) || isAgentIdentity(value)))
       return `${key} trailer credits an agent`;
     if (AGENT_KEY.test(key) && !/\s/.test(value.trim())) return `${key} is an agent trailer`;
   }
-  // A footer may open with an emoji, a quote marker, list marker or emphasis.
-  const stripped = line.replace(/[*_~`]/g, "").replace(/^[^A-Za-z]+/u, "");
+  // A footer may open with an emoji, a quote marker, list marker or emphasis. Only the two
+  // words after the verb are read, so a later mention in an ordinary sentence passes.
+  const stripped = line.replace(/[*_~`[\]]/g, "").replace(/^[^A-Za-z]+/u, "");
   const generated = GENERATED_LINE.exec(stripped);
-  if (generated && AGENT_MENTION.test(generated[1])) return "credits an agent with generating it";
+  if (generated) {
+    const lead = generated[1].split(/\s+/).slice(0, 2).join(" ");
+    if (mentionsAgent(lead)) return "credits an agent with generating it";
+  }
   return null;
 }
 
-/** Every prohibited line in `text`; fenced code blocks are quoted material and skipped. */
-export function findAttribution(text) {
-  const findings = [];
-  let fenced = false;
-  (text ?? "").split(/\r?\n/).forEach((line, index) => {
-    if (/^\s*(?:```|~~~)/.test(line)) {
-      fenced = !fenced;
-      return;
+/** Line indexes inside a closed fenced block, which is quoted material; an unclosed fence hides nothing. */
+function fencedLines(lines) {
+  const fenced = new Set();
+  let open = null;
+  lines.forEach((line, index) => {
+    const marker = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
+    if (open === null) {
+      if (marker) open = { marker, start: index };
+    } else if (marker && marker[0] === open.marker[0] && marker.length >= open.marker.length) {
+      for (let i = open.start; i <= index; i++) fenced.add(i);
+      open = null;
     }
-    if (fenced) return;
+  });
+  return fenced;
+}
+
+/** Every prohibited line in `text`. */
+export function findAttribution(text) {
+  const lines = (text ?? "").split(/\r?\n/);
+  const fenced = fencedLines(lines);
+  const findings = [];
+  lines.forEach((line, index) => {
+    if (fenced.has(index)) return;
     const reason = classify(line);
     if (reason) findings.push({ line: index + 1, text: line.trim(), reason });
   });

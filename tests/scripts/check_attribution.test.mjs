@@ -34,6 +34,10 @@ const PROHIBITED = [
   "> Created with ChatGPT",
   "- Written with AI",
   "Generated using Gemini CLI",
+  "Co-authored-by: Claude",
+  "Co-authored-by: claude[bot] <209825114+claude[bot]@users.noreply.github.com>",
+  "Co-authored-by: Gemini Code Assist <gemini@example.invalid>",
+  "Made with Cursor",
 ];
 
 const ALLOWED = [
@@ -50,6 +54,12 @@ const ALLOWED = [
   "The archive is generated with build_archive.py.",
   "Codex-specific: the launcher reads VISIONSET_WORKSPACE from the environment.",
   "Refs #1459: an agent may offer to prepare a report.",
+  "Signed-off-by: Gemini Ramirez <g@example.com>",
+  "Co-authored-by: Cursor Smith <cursor.smith@example.com>",
+  "Generated with pnpm; see the cursor pagination change.",
+  "Written with care in the codex module.",
+  "Created by running the AI export script.",
+  "Made with love.",
   "The check rejects a `Co-authored-by` trailer naming an agent.",
 ];
 
@@ -79,6 +89,13 @@ test("a finding names its line, and quoted code blocks are skipped", () => {
   const findings = findAttribution(body);
   assert.equal(findings.length, 1);
   assert.equal(findings[0].line, 8);
+});
+
+test("an unclosed fence hides nothing, and a fence closes only on its own marker", () => {
+  const trailer = "Co-authored-by: Claude <noreply@anthropic.com>";
+  assert.equal(findAttribution(["```", trailer].join("\n")).length, 1);
+  assert.equal(findAttribution(["```", "~~~", trailer, "```"].join("\n")).length, 0);
+  assert.equal(findAttribution(["~~~", "```", "~~~", trailer].join("\n")).length, 1);
 });
 
 test("the description is read from the named environment variable", () => {
@@ -111,9 +128,11 @@ test("commits are chosen with git log arguments and each one is checked", () => 
         },
       });
     git("init", "-q", "-b", "main");
+    let serial = 0;
     const commit = (message) => {
-      writeFileSync(path.join(repo, "file"), message);
-      git("add", "file");
+      const file = `file-${serial++}`;
+      writeFileSync(path.join(repo, file), message);
+      git("add", file);
       git("commit", "-q", "-m", message);
     };
     commit("feat: base\n\nCo-authored-by: Claude <noreply@anthropic.com>");
@@ -128,6 +147,20 @@ test("commits are chosen with git log arguments and each one is checked", () => 
       }
     };
     assert.equal(run("base..HEAD").status, 0, "an older commit outside the range is not re-judged");
+    // A branch that merged main: base..head is exactly the branch's own commits, however many
+    // main commits the merge brought in, which a count of recent commits would get wrong.
+    git("checkout", "-q", "-b", "feature");
+    commit("feat: on the branch\n\nCo-authored-by: Claude <noreply@anthropic.com>");
+    git("checkout", "-q", "main");
+    commit("chore: main moves");
+    commit("chore: main moves again");
+    git("tag", "main-tip");
+    git("checkout", "-q", "feature");
+    git("merge", "-q", "--no-edit", "main");
+    commit("fix: after the merge");
+    assert.match(run("main-tip..feature").stderr, /line 3: Co-authored-by trailer names an agent/);
+    assert.equal(run("--max-count=2", "feature").status, 0, "a commit count misses the branch's own commit");
+    git("checkout", "-q", "main");
     commit("feat: two\n\n\u{1F916} Generated with Claude Code");
     const failed = run("--max-count=2", "HEAD");
     assert.equal(failed.status, 1);
