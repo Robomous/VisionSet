@@ -3220,15 +3220,11 @@ class DatasetChangePage(Page[DatasetChangeOut]):
 class SplitRecipeBody(BaseModel):
     """Train/val/test fractions and the seed that makes the cut reproducible.
 
-    `group_by: "group_label"` keeps every asset sharing an import's group label —
-    a nuScenes scene — in one fold. The fractions then count groups, not assets,
-    so fold sizes are approximate; an asset with no label is cut on its own.
-    `group_by: "sequence"` cuts every video import and imported sequence into
-    contiguous blocks of `block_size` positions and keeps each block in one
-    fold, so neighbouring frames meet across folds only at a block boundary;
-    `block_size` is required with it and refused without it.
-    Omitted or `null`, the split is per asset. Either way, assets holding
-    identical bytes always share a fold, and join their groups if they have any.
+    `group_by: "group_label"` keeps an import's group label (a nuScenes scene) in
+    one fold; `group_by: "sequence"`, which needs `block_size`, keeps each block of
+    that many consecutive positions of a clip or imported sequence in one fold.
+    Fractions then count groups or blocks. Omitted, the split is per asset.
+    Identical bytes always share a fold.
     """
 
     model_config = ConfigDict(extra="forbid")

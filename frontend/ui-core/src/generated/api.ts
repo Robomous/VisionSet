@@ -880,9 +880,8 @@ export interface paths {
          *     `V1.0` are two releases, and reusing one is 409 `RELEASE_TAG_TAKEN`; a blank
          *     tag is 422 `INVALID_NAME`. A dataset
          *     with no assets is 409 `EMPTY_RELEASE`; zero *annotations* is fine, since
-         *     unlabeled images are legitimate training data. A split with `group_by: "sequence"`
-         *     is 409 `SEQUENCE_SPLIT_REFUSED` when no asset sits in a sequence or its blocks
-         *     leave a requested fold empty. A project with no schema is 404
+         *     unlabeled images are legitimate training data. A sequence split that cannot
+         *     fill its folds is 409 `SEQUENCE_SPLIT_REFUSED`. A project with no schema is 404
          *     `SCHEMA_NOT_FOUND`, because there is no version to pin, and an unknown dataset
          *     is 404 `DATASET_NOT_FOUND`.
          *
@@ -3833,17 +3832,13 @@ export interface paths {
          *     `annotations` per class name and the `requested` and `actual` fraction of
          *     assets. `actual` differs from `requested` whenever units are unequal in size.
          *
-         *     `warnings` are stable `code`s with a message, and never refuse anything:
-         *     `too_few_units` and an `empty_fold`, a grouped recipe with `no_group_labels`
-         *     or `partial_group_labels`, `labels_bridged` or `duplicates_merged` by
-         *     identical bytes, a `class_missing_from_fold`, and under a sequence split
-         *     `no_sequences`, `unsequenced_assets`, `blocks_bridged` or
-         *     `sequence_boundaries`. The vocabulary is open, so
-         *     a client must tolerate a code it does not know.
+         *     `warnings` are stable `code`s with a message and never refuse anything; the
+         *     codes are listed in the releases guide. The vocabulary is open, so a client
+         *     must tolerate a code it does not know.
          *
          *     Computed from the frozen manifest, over the same units as `assignment`.
-         *     Near-duplicates, and correlated assets nobody declared a group for, cannot be
-         *     detected and are not reported.
+         *     Near-duplicates, and correlated assets nobody declared a group for, are not
+         *     detected.
          *
          *     A release published without a recipe is 404 `NO_SPLIT_RECIPE`; an unknown
          *     release is 404 `RELEASE_NOT_FOUND`.
@@ -8608,15 +8603,7 @@ export interface components {
         };
         /**
          * SplitGrouping
-         * @description What a split recipe may keep together in one fold.
-         *
-         *     ``group_label`` is the label an importer wrote on each asset — a nuScenes
-         *     scene's name — so every keyframe of one scene lands in one fold.
-         *
-         *     ``sequence`` cuts every ordered source — a video import, an imported image or
-         *     scan sequence — into contiguous blocks of ``SplitRecipe.block_size``
-         *     positions, and keeps each block in one fold, so neighbouring frames meet
-         *     across folds only at a block boundary.
+         * @description What a split keeps in one fold: an import's group label, or a block of a sequence.
          * @enum {string}
          */
         SplitGrouping: "group_label" | "sequence";
@@ -8624,15 +8611,11 @@ export interface components {
          * SplitRecipeBody
          * @description Train/val/test fractions and the seed that makes the cut reproducible.
          *
-         *     `group_by: "group_label"` keeps every asset sharing an import's group label —
-         *     a nuScenes scene — in one fold. The fractions then count groups, not assets,
-         *     so fold sizes are approximate; an asset with no label is cut on its own.
-         *     `group_by: "sequence"` cuts every video import and imported sequence into
-         *     contiguous blocks of `block_size` positions and keeps each block in one
-         *     fold, so neighbouring frames meet across folds only at a block boundary;
-         *     `block_size` is required with it and refused without it.
-         *     Omitted or `null`, the split is per asset. Either way, assets holding
-         *     identical bytes always share a fold, and join their groups if they have any.
+         *     `group_by: "group_label"` keeps an import's group label (a nuScenes scene) in
+         *     one fold; `group_by: "sequence"`, which needs `block_size`, keeps each block of
+         *     that many consecutive positions of a clip or imported sequence in one fold.
+         *     Fractions then count groups or blocks. Omitted, the split is per asset.
+         *     Identical bytes always share a fold.
          */
         SplitRecipeBody: {
             /** Block Size */

@@ -858,16 +858,7 @@ def sha256_hex_of_stream(stream: BinaryIO) -> str:
 
 
 class SplitGrouping(StrEnum):
-    """What a split recipe may keep together in one fold.
-
-    ``group_label`` is the label an importer wrote on each asset — a nuScenes
-    scene's name — so every keyframe of one scene lands in one fold.
-
-    ``sequence`` cuts every ordered source — a video import, an imported image or
-    scan sequence — into contiguous blocks of ``SplitRecipe.block_size``
-    positions, and keeps each block in one fold, so neighbouring frames meet
-    across folds only at a block boundary.
-    """
+    """What a split keeps in one fold: an import's group label, or a block of a sequence."""
 
     GROUP_LABEL = "group_label"
     SEQUENCE = "sequence"
