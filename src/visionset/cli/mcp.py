@@ -18,11 +18,14 @@ child takes no arguments, so the resolved workspace reaches it as
 including the upward walk — and then **states** the answer, so the child's own
 ``resolve_workspace_root`` stops at branch 2 and the two cannot disagree.
 
-**The workspace is opened and closed before the child exists.** Not a check but a
-real ``open``: it runs the migration, so ``NotAWorkspace``, ``WorkspaceCorrupt``
-and ``WorkspaceFormatTooNew`` land at a terminal as one sentence and exit 1 rather
-than inside the agent's first tool call, where the answer is a JSON envelope
-nobody is watching. Closing again matters for the same reason it does in ``server``:
+**A workspace that exists is opened and closed before the child exists.** Not a
+check but a real ``open``: it runs the migration, so ``WorkspaceCorrupt``,
+``WorkspaceFormatTooNew`` and a path that is a file or a backup land at a terminal
+as one sentence and exit 1 rather than inside the agent's first tool call, where
+the answer is a JSON envelope nobody is watching. **A place with no workspace yet
+is not refused**: a client reports a server that exits as failed, drops its stderr
+and remembers the failure, so the server starts and its tools answer
+``NOT_A_WORKSPACE`` with the remedy, or create one with ``init_workspace``. Closing again matters for the same reason it does in ``server``:
 an uncheckpointed SQLite leaves ``visionset.db-wal`` behind, and the child is
 about to open the file for itself.
 
@@ -46,7 +49,7 @@ import typer
 
 from visionset import __version__
 from visionset.cli._workspace import WorkspaceOption, opened_workspace
-from visionset.kernel.services import WORKSPACE_ENV_VAR
+from visionset.kernel.services import WORKSPACE_ENV_VAR, WorkspaceService, resolve_workspace_root
 
 SERVER_MODULE: Final = "visionset.mcp.main"
 """What the child interpreter is told to run. See the module docstring for why."""
@@ -94,8 +97,11 @@ def mcp(
     a gate; leaving the tool out of the listing is the only version of that gate
     a model cannot clear by itself.
     """
-    with opened_workspace(workspace) as service:
-        root = service.root
+    root = resolve_workspace_root(workspace)
+    absent = WorkspaceService.is_absent(root)
+    if not absent:
+        with opened_workspace(workspace) as service:
+            root = service.root
     os.environ[WORKSPACE_ENV_VAR] = str(root)
     # Stated rather than inherited, in both directions: a `1` left in the parent
     # environment must not quietly re-arm a server started without the flag.
@@ -103,6 +109,11 @@ def mcp(
 
     typer.secho(f"VisionSet {__version__} — MCP server on stdio", err=True, bold=True)
     typer.echo(f"  workspace  {root}", err=True)
+    if absent:
+        typer.echo(
+            "  no workspace there yet: the `init_workspace` tool or `visionset init` creates one",
+            err=True,
+        )
     typer.echo(
         f"  destructive tools  {'offered' if allow_destructive else 'not offered'}",
         err=True,
