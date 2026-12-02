@@ -107,7 +107,7 @@ def _ensure_bindable(host: str, port: int) -> None:
     try:
         with socket.socket(family, socket.SOCK_STREAM) as probe:
             probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            probe.bind((host.removeprefix("[").removesuffix("]"), port))
+            probe.bind((host, port))
     except OSError as exc:
         if exc.errno == errno.EADDRINUSE:
             reason = f"port {port} on {host or 'every interface'} is already in use; pass --port"

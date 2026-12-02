@@ -101,3 +101,14 @@ def test_the_installed_command_exits_one_on_a_busy_port(workspace_root: Path, bu
     )
     assert completed.returncode == 1, completed.stderr
     assert "already in use; pass --port" in completed.stderr
+
+
+def test_a_host_uvicorn_cannot_resolve_is_refused_before_uvicorn_is_started(
+    workspace_root: Path, uvicorn_calls: list[object]
+) -> None:
+    result = runner.invoke(
+        app, ["server", "--host", "[::1]", "--port", "8765", "--workspace", str(workspace_root)]
+    )
+    assert result.exit_code == 1
+    assert uvicorn_calls == []
+    assert "cannot bind [::1] port 8765" in result.stderr
