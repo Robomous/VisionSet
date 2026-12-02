@@ -23,7 +23,7 @@ from bundle import (
     CODEX_MARKETPLACE,
     CODEX_MCP,
     GEMINI_MANIFEST,
-    GENERATED,
+    MANIFESTS,
     PLUGIN_ROOT,
     REPO,
     RUNTIME_BUNDLE,
@@ -157,7 +157,7 @@ def symlinks(root: Path) -> list[str]:
 
 def validate(root: Path = PLUGIN_ROOT, schemas: Path = SCHEMAS) -> list[str]:
     errors = [f"symlink in the plugin root: {path}" for path in symlinks(root)]
-    for relative in GENERATED:
+    for relative in MANIFESTS:
         target = root / relative
         if not target.is_file():
             errors.append(f"{relative}: missing")

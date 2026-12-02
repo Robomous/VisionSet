@@ -4,6 +4,7 @@ import gzip
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -33,9 +34,12 @@ from bundle import (
     GENERATED,
     MARKETPLACES,
     PLUGIN_ROOT,
+    REPORTING_POLICY,
+    REPORTING_POLICY_SOURCE,
     BundleError,
     load_metadata,
     plugin_version,
+    project_policy,
     read_version,
     render,
     render_marketplaces,
@@ -60,6 +64,7 @@ EXPECTED = (
     "agent-plugins/packages/visionset/.mcp.json",
     "agent-plugins/packages/visionset/codex.mcp.json",
     "agent-plugins/packages/visionset/gemini-extension.json",
+    "agent-plugins/packages/visionset/reporting/policy.md",
     "agent-plugins/packages/visionset/runtime/bundle.json",
     "agent-plugins/packages/visionset/runtime/discover.py",
     "agent-plugins/packages/visionset/runtime/bootstrap.py",
@@ -152,6 +157,36 @@ class TreeTest(unittest.TestCase):
             self.assertEqual(result.returncode, 1)
             self.assertIn(CODEX_MANIFEST, result.stderr)
             self.assertEqual((copy / CODEX_MANIFEST).read_text(encoding="utf-8"), "{}\n")
+
+    def test_the_reporting_policy_is_the_documentation_page_with_absolute_links(self) -> None:
+        source = (_support.REPO / REPORTING_POLICY_SOURCE).read_text(encoding="utf-8")
+        projected = current()[REPORTING_POLICY]
+        self.assertIn(REPORTING_POLICY_SOURCE, projected.splitlines()[0])
+        relink = re.compile(r"\]\([^)]*\)")
+        body = projected.split("\n", 2)[2]
+        self.assertEqual(relink.sub("]()", body), relink.sub("]()", source))
+        for target in re.findall(r"\]\(([^)\s]+)\)", projected):
+            self.assertTrue(target.startswith(("https://", "#")), target)
+
+    def test_an_edit_to_the_policy_source_is_drift_until_rendered(self) -> None:
+        repository = load_metadata().repository
+        edited = project_policy("# Policy\n\nA rule.\n", REPORTING_POLICY_SOURCE, repository)
+        files = dict(current(), **{REPORTING_POLICY: edited})
+        self.assertEqual(stale(PLUGIN_ROOT, files), [REPORTING_POLICY])
+
+    def test_a_policy_link_resolves_against_its_source_and_stays_in_the_repository(self) -> None:
+        base = "https://github.com/o/r"
+        text = (
+            "[a](../../SECURITY.md) [b](install.md#check-it) [c](#authorship) [d](https://x.test/)"
+        )
+        self.assertIn(
+            "[a](https://github.com/o/r/blob/main/SECURITY.md) "
+            "[b](https://github.com/o/r/blob/main/docs/content/install.md#check-it) "
+            "[c](#authorship) [d](https://x.test/)",
+            project_policy(text, "docs/content/reporting.md", base),
+        )
+        with self.assertRaises(BundleError):
+            project_policy("[x](../../../outside.md)", "docs/content/reporting.md", base)
 
     def test_no_generated_declaration_allows_destructive_tools(self) -> None:
         for relative, text in current().items():

@@ -4,9 +4,10 @@ python3 agent-plugins/tools/build_archive.py --out-dir <dir>
 
 Gemini installs an extension from a GitHub release asset, and the manifest must sit at the
 archive root, which a repository clone cannot offer. The archive holds the manifest, the
-launcher runtime and the skills, with sorted entries, a zero mtime and no owner, so the same
-tree always yields the same bytes. Gemini picks an asset by a `<platform>.` name prefix when a
-release carries more than one asset, so the one archive is written once per supported platform.
+reporting policy, the launcher runtime and the skills, with sorted entries, a zero mtime and no
+owner, so the same tree always yields the same bytes. Gemini picks an asset by a `<platform>.`
+name prefix when a release carries more than one asset, so the one archive is written once per
+supported platform.
 """
 
 from __future__ import annotations
@@ -33,7 +34,7 @@ from bundle import (
 )
 
 PLATFORMS = ("linux", "darwin")
-INCLUDED = (GEMINI_MANIFEST, "runtime", "skills")
+INCLUDED = (GEMINI_MANIFEST, "reporting", "runtime", "skills")
 REQUIRED = (GEMINI_MANIFEST, RUNTIME_BUNDLE, "runtime/launch.py", "runtime/launcher.py")
 
 

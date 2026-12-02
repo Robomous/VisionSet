@@ -32,6 +32,7 @@ Python distribution.
 | `packages/visionset/runtime/discover.py` | Finds a compatible installed `visionset`: the `VISIONSET_PLUGIN_EXECUTABLE` override, then user, project and plugin-cached installs |
 | `packages/visionset/runtime/bootstrap.py` | Builds the plugin-owned runtime when discovery finds nothing: a private virtual environment under the plugin's data directory, populated by its own pip with the pinned `visionset` |
 | `packages/visionset/skills/` | End-user skills, shared by every client; see "The skills" below |
+| `packages/visionset/reporting/policy.md` | The [reporting policy](../docs/content/reporting.md), **generated**: the page with its relative links made absolute, so it reads the same from a client's cache. Edit the page and render again |
 | `schemas/` | Hand-written schemas for the files the generator emits, each citing its source |
 | `tools/` | `render_manifests.py` (generator), `build_archive.py` (the reproducible Gemini release archive), `validate_manifests.py` (schema and containment check), `validate_skills.py` (the skills' rules) |
 | `tests/` | Contract tests; they run on a bare interpreter and never import `visionset` |
@@ -95,7 +96,7 @@ while a model choosing the tool, and any provider-authenticated path, were not v
 
 Gemini needs `gemini-extension.json` at the extension root, and the root of this repository is
 not that, so it installs from a release asset instead: `visionset-gemini-extension-<version>.tar.gz`
-holds the manifest, `runtime/` and `skills/`, attached to the GitHub Release by the same tag-bound
+holds the manifest, `reporting/`, `runtime/` and `skills/`, attached to the GitHub Release by the same tag-bound
 release as the wheel. 0.0.1b6 is the first release to carry it. Gemini picks an asset by a `<platform>.` prefix when a release has several,
 so the archive is attached as `linux.visionset-gemini-extension-<version>.tar.gz` and
 `darwin.visionset-gemini-extension-<version>.tar.gz`, identical bytes. There is none for Windows.
@@ -159,7 +160,7 @@ The version is never written here. It is the repository `VERSION`, mapped to sem
 way the frontend packages map it (`0.0.1b5` is `0.0.1-beta.5`).
 
 ```bash
-python3 agent-plugins/tools/render_manifests.py          # after editing metadata.json or VERSION
+python3 agent-plugins/tools/render_manifests.py          # after editing metadata.json, VERSION or docs/content/reporting.md
 python3 agent-plugins/tools/render_manifests.py --check  # exit 1 when a generated file is stale
 python3 agent-plugins/tools/validate_manifests.py
 python3 agent-plugins/tools/validate_skills.py
