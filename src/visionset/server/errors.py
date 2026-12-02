@@ -172,10 +172,13 @@ from visionset.kernel import (
     UnsupportedMedia,
     UnsupportedPrompt,
     UploadTooLarge,
+    VideoDecodeFailed,
+    VideoDecoderUnavailable,
     VideoImportIncomplete,
     VideoImportNotFound,
     VideoImportNotOpen,
     VideoImportTooLarge,
+    VideoNotDecodable,
     VisionSetError,
     WeightsDamaged,
     WeightsIncomplete,
@@ -537,6 +540,8 @@ _HTTP: Final[dict[type[VisionSetError], _Http]] = {
     # one of them: that is UploadTooLarge, 413.
     UnsupportedMedia: _Http(422),
     CorruptMedia: _Http(422),
+    VideoNotDecodable: _Http(422),
+    VideoDecodeFailed: _Http(422),
     # A detector asked by pointing, or a segmenter asked in words. The payload is
     # what is wrong — `DuplicateClassificationTag`'s reading — because nothing
     # about the connection needs to change and no wait helps: the remedy is a
@@ -615,6 +620,9 @@ _HTTP: Final[dict[type[VisionSetError], _Http]] = {
     # exact `pip install`, which *is* the remedy — nobody can reconstruct it
     # from "unavailable".
     LocalInferenceUnavailable: _Http(500, expose_message=True),
+    # The system video decoder is missing, on the same licence: the message names
+    # what to install and the variable that points at it.
+    VideoDecoderUnavailable: _Http(500, expose_message=True),
     # Tracking enabled on an installation that cannot carry it out. Exposed on
     # LOCAL_INFERENCE_UNAVAILABLE's licence: the message names the variable to set
     # or the extra to install, and it never carries the configured URI.

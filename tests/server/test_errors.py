@@ -190,6 +190,8 @@ EXPECTED: dict[str, tuple[int, str]] = {
     "ModelNotFound": (422, "MODEL_NOT_FOUND"),
     "UnsupportedMedia": (422, "UNSUPPORTED_MEDIA"),
     "CorruptMedia": (422, "CORRUPT_MEDIA"),
+    "VideoNotDecodable": (422, "VIDEO_NOT_DECODABLE"),
+    "VideoDecodeFailed": (422, "VIDEO_DECODE_FAILED"),
     "UnsupportedPrompt": (422, "UNSUPPORTED_PROMPT"),
     "GeometryNotProduced": (422, "GEOMETRY_NOT_PRODUCED"),
     "PromptPointOutOfBounds": (422, "PROMPT_POINT_OUT_OF_BOUNDS"),
@@ -207,6 +209,7 @@ EXPECTED: dict[str, tuple[int, str]] = {
     "EntityAlreadyExists": (500, "ENTITY_ALREADY_EXISTS"),
     "ConstraintViolated": (500, "CONSTRAINT_VIOLATED"),
     "LocalInferenceUnavailable": (500, "LOCAL_INFERENCE_UNAVAILABLE"),
+    "VideoDecoderUnavailable": (500, "VIDEO_DECODER_UNAVAILABLE"),
     "TrackingUnavailable": (500, "TRACKING_UNAVAILABLE"),
     "InferenceOutOfMemory": (500, "INFERENCE_OUT_OF_MEMORY"),
     "InferenceConnectionNotRunnable": (500, "INFERENCE_CONNECTION_NOT_RUNNABLE"),
@@ -314,6 +317,9 @@ def test_message_exposure_is_opt_in_and_only_for_5xx() -> None:
         # INFERENCE_CONNECTION_NOT_RUNNABLE's shape for pre-processing: a step
         # kind no installed driver applies, listing the drivers that are.
         "PreprocessingDriverNotFound",
+        # The system video decoder is missing: the message names what to
+        # install and the variable that points at a copy outside PATH.
+        "VideoDecoderUnavailable",
     }
     assert all(rule.status >= 500 for rule in ERROR_RULES.values() if rule.expose_message)
 

@@ -46,6 +46,13 @@ from visionset.kernel.ports.preprocessing import (
 )
 from visionset.kernel.ports.progress_reporter import ProgressReporter
 from visionset.kernel.ports.provider import Provider, Runner, WeightsSource
+from visionset.kernel.ports.video_decoder import (
+    DecodedFrame,
+    DecoderIdentity,
+    FrameRequest,
+    ShouldStop,
+    VideoDecoder,
+)
 
 __all__ = [
     "DEFAULT_THUMBNAIL_MAX_EDGE",
@@ -78,6 +85,11 @@ __all__ = [
     "Repository",
     "Runner",
     "UnitOfWork",
+    "DecodedFrame",
+    "DecoderIdentity",
+    "FrameRequest",
+    "ShouldStop",
+    "VideoDecoder",
     "WeightsSource",
     "resolve_target",
     "supported_modalities_of",

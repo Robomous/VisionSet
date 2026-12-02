@@ -1430,6 +1430,24 @@ class CorruptMedia(MediaError):
     """
 
 
+class VideoNotDecodable(UnsupportedMedia):
+    """The file handed to a server-side video ingest is not a clip the decoder can read.
+
+    Not a regular file, a container the decoder refuses, no video stream, or a
+    stream with no usable size or duration. Raised by the probe, before any
+    import session exists, so nothing was written.
+    """
+
+
+class VideoDecodeFailed(CorruptMedia):
+    """The decoder accepted the clip and then failed while drawing its frames.
+
+    It exited with an error, ran past its time bound, produced a frame over the
+    import's byte ceiling, or ended with grid points still missing. The import
+    session it was filling is aborted, so no frame reaches the project.
+    """
+
+
 class TokenNotFound(VisionSetError):
     """No API token with that id or name lives in this workspace.
 
@@ -1683,6 +1701,17 @@ class LocalInferenceUnavailable(VisionSetError):
     machine cannot carry it out. Hiding the control instead would be the bare
     disabled control design principle 9 forbids, and would leave the install
     command with nowhere to be shown.
+    """
+
+
+class VideoDecoderUnavailable(VisionSetError):
+    """A server-side video ingest needs a system video decoder, and none is usable here.
+
+    The ``LocalInferenceUnavailable`` reading: a fact about the installation,
+    not about the clip, and not transient. The decoder is never bundled, so the
+    message is the remedy: what is missing, how to install it, and the variable
+    that points VisionSet at a copy outside ``PATH``. Raised before an import
+    session is opened, so a refusal writes nothing.
     """
 
 
