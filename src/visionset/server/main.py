@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from importlib import resources
 from pathlib import Path
 from typing import Final
 
-from fastapi import APIRouter, FastAPI, HTTPException, Request, Response, status
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi import APIRouter, FastAPI, Request, Response, status
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.routing import APIRoute
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -45,8 +46,32 @@ _STATIC_DIRNAME: Final = "_static"
 
 INDEX_FILENAME: Final = "index.html"
 
-BUNDLE_COMMAND: Final = "pnpm bundle:static"
-"""What builds the bundle, named in the 404 that says nobody ever ran it."""
+BUNDLE_COMMAND: Final = "bash scripts/build_dist.sh"
+"""What builds a wheel with the bundle in it, named wherever its absence is reported."""
+
+NO_BUNDLE_MESSAGE: Final = (
+    "The browser app is not bundled in this install, so there is no UI to serve. "
+    "Install the release wheel (`pip install visionset`), or build one from a source checkout "
+    f"with `{BUNDLE_COMMAND}`. The API is available; its reference is at /docs."
+)
+"""Said at startup and by every page request a bundle would have answered (#1454).
+
+A ``pip install git+...`` or an editable checkout carries ``_static/`` with only its
+placeholders, and nothing else in that install says the app is missing.
+"""
+
+_NO_BUNDLE_PAGE: Final = (
+    "<!doctype html><html lang=en><meta charset=utf-8>"
+    "<title>VisionSet: no browser app in this install</title>"
+    "<h1>No browser app in this install</h1>"
+    "<p>This VisionSet server was installed without the compiled browser app, "
+    "for example from a source checkout or with <code>pip install git+...</code>.</p>"
+    "<p>Install the release wheel (<code>pip install visionset</code>), or build one from a "
+    f"source checkout with <code>{BUNDLE_COMMAND}</code>.</p>"
+    '<p>The API is running. Its reference is at <a href="/docs">/docs</a>.</p></html>'
+)
+
+_logger = logging.getLogger(__name__)
 
 
 def static_root() -> Path:
@@ -141,6 +166,8 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     the workspace, so closing it first would pull the store out from under a
     worker mid-write.
     """
+    if not (app.state.ui_root / INDEX_FILENAME).is_file():
+        _logger.warning(NO_BUNDLE_MESSAGE)
     dispatcher: DispatcherHandle = app.state.job_runner
     dispatcher.start()
     yield
@@ -208,10 +235,19 @@ def _install_ui(app: FastAPI, root: Path) -> None:
     # the fallback answers 500 `AttributeError: 'function' object has no attribute
     # 'is_file'`. Three tests found it; the name is the fix.
     index_file = root / INDEX_FILENAME
+    app.state.ui_root = root
 
     app.mount(UI_PREFIX, StaticFiles(directory=root, html=True), name="ui")
 
     async def spa_or_error(request: Request, exc: Exception) -> Response:
+        if (
+            isinstance(exc, StarletteHTTPException)
+            and exc.status_code == status.HTTP_404_NOT_FOUND
+            and request.method in ("GET", "HEAD")
+            and request.url.path.startswith(f"{UI_PREFIX}/")
+            and not index_file.is_file()
+        ):
+            return await _no_bundle(request)
         if (
             isinstance(exc, StarletteHTTPException)
             and exc.status_code == status.HTTP_404_NOT_FOUND
@@ -237,7 +273,7 @@ def _install_ui(app: FastAPI, root: Path) -> None:
     app.add_exception_handler(StarletteHTTPException, spa_or_error)
 
     @app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
-    async def index() -> RedirectResponse:
+    async def index(request: Request) -> Response:
         """Send a browser that typed the bare host to the bundle.
 
         A redirect rather than a second copy of ``index.html`` served here, so the
@@ -245,19 +281,20 @@ def _install_ui(app: FastAPI, root: Path) -> None:
         without leaving a stale twin behind. ``GET`` and ``HEAD`` only — ``POST /``
         stays a 405 like every other wrong method.
 
-        The 404 is the one thing a bare redirect could not do. In a source
-        checkout nobody has run ``pnpm bundle:static`` in, ``/app/`` answers an
-        anonymous "Not Found"; here the remedy *is* the message.
+        With no bundle there is nothing to redirect to, so ``/`` answers what
+        ``/app/`` would: a 404 that says why and what to install.
         """
-        if not (root / INDEX_FILENAME).is_file():
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=(
-                    f"No UI bundle in this installation. Run `{BUNDLE_COMMAND}` in a source "
-                    "checkout, or install the published wheel, which ships one."
-                ),
-            )
+        if not index_file.is_file():
+            return await _no_bundle(request)
         return RedirectResponse(f"{UI_PREFIX}/")
+
+
+async def _no_bundle(request: Request) -> Response:
+    """A 404 explaining the missing app: a page for a browser, the error body for anything else."""
+    if "text/html" in request.headers.get("accept", ""):
+        return HTMLResponse(_NO_BUNDLE_PAGE, status_code=status.HTTP_404_NOT_FOUND)
+    missing = StarletteHTTPException(status.HTTP_404_NOT_FOUND, detail=NO_BUNDLE_MESSAGE)
+    return await http_exception_handler(request, missing)
 
 
 def create_app() -> FastAPI:

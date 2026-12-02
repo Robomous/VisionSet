@@ -341,6 +341,13 @@ the migration, so a workspace behind the current format is brought forward at a 
 print one sentence and exit 1, rather than inside the first HTTP request as a 500 with an incident
 id. That is also what makes "missing workspace produces a clear error, not a stack trace" true.
 
+**The port is checked before uvicorn starts.** A port that is taken, or an address this machine
+cannot bind, is one sentence and exit 1 - `Error: port 8000 on 127.0.0.1 is already in use; pass
+--port.` - printed before the banner. Leaving the failed bind to uvicorn ended the process with
+SIGSEGV (exit 139) on CPython 3.14.4, whatever extras were installed. The check releases the port
+before uvicorn binds it, so a process that takes the port in between still reaches uvicorn's own
+error.
+
 **Ctrl+C is clean.** uvicorn owns the signal, and the application's lifespan stops the ingest worker
 before closing the workspace - a run still in flight holds the store, so the order matters.
 
@@ -350,10 +357,12 @@ a dataset tool runs.
 ### The bundle, and when there is none
 
 The compiled app ships inside the wheel as package data (`src/visionset/_static/`), so `pip install
-visionset` needs no second download. In a source checkout it is a build artifact: run
-`pnpm -r build && pnpm bundle:static`. Until somebody does, `/` answers a 404 that names that
-command - a missing bundle is an ordinary state of a checkout, not a fault - while the API and
-`/health` work normally.
+visionset` needs no second download. A source checkout, or `pip install git+...`, has no app: the
+bundle is a build artifact, made by `bash scripts/build_dist.sh` (or `pnpm -r build && pnpm
+bundle:static` in a checkout you run in place). Without it the server still starts and logs one
+line saying the app is not bundled; `/` and `/app/` answer a 404 page that says the same and points
+at `/docs`, and the API and `/health` work normally. See
+[api.md](api.md#where-the-ui-lives).
 
 Why `/app` rather than `/`: the API already owns the root, so an app served from `/` could never
 claim `/projects/abc` as one of its own client routes. See

@@ -31,6 +31,7 @@ from tests.server._probe import PROBE_PATH, StubAuthProvider, stubbed_app
 from visionset.server.main import (
     BUNDLE_COMMAND,
     INDEX_FILENAME,
+    NO_BUNDLE_MESSAGE,
     UI_PREFIX,
     create_app,
     static_root,
@@ -284,6 +285,55 @@ def test_a_checkout_with_no_bundle_does_not_pretend_to_have_one(
     """
     client = _served(monkeypatch, tmp_path)
     assert client.get("/app/projects/abc", headers=HTML).status_code == 404
+
+
+# --- an install with no bundle says so (#1454) ---------------------------------
+
+
+@pytest.mark.parametrize("path", ["/", f"{UI_PREFIX}/", f"{UI_PREFIX}/projects/abc"])
+def test_a_browser_is_told_the_app_is_not_in_this_install(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, path: str
+) -> None:
+    client = _served(monkeypatch, tmp_path)
+    response = client.get(path, headers=HTML, follow_redirects=False)
+    assert response.status_code == 404
+    assert response.headers["content-type"].startswith("text/html")
+    assert "No browser app in this install" in response.text
+    assert BUNDLE_COMMAND in response.text
+    assert 'href="/docs"' in response.text
+
+
+@pytest.mark.parametrize("path", ["/", f"{UI_PREFIX}/"])
+def test_an_api_client_gets_the_same_explanation_in_the_one_error_body(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, path: str
+) -> None:
+    client = _served(monkeypatch, tmp_path)
+    response = client.get(path, follow_redirects=False)
+    assert response.status_code == 404
+    assert response.json() == {"code": "NOT_FOUND", "message": NO_BUNDLE_MESSAGE, "detail": None}
+
+
+def test_the_api_reference_the_explanation_points_at_is_served(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    client = _served(monkeypatch, tmp_path)
+    assert client.get("/docs").status_code == 200
+
+
+def test_startup_warns_when_there_is_no_bundle(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level("WARNING", logger="visionset.server.main"), _served(monkeypatch, tmp_path):
+        pass
+    assert NO_BUNDLE_MESSAGE in caplog.messages
+
+
+def test_startup_is_quiet_about_a_bundle_that_is_there(
+    bundled: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level("WARNING", logger="visionset.server.main"), bundled:
+        pass
+    assert NO_BUNDLE_MESSAGE not in caplog.messages
 
 
 def test_the_fallback_did_not_reach_the_contract() -> None:

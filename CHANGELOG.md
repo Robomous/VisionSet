@@ -13,6 +13,11 @@ Releases 0.0.1b5 and earlier are in [CHANGELOG-0.0.1b5-and-earlier.md](CHANGELOG
 
 ## [Unreleased]
 
+### Fixed
+
+- **An install without the browser app says so.** A `pip install git+...` or source install carries no compiled app, and `/` and `/app/` answered a bare `NOT_FOUND`. The server now logs one warning at startup, and those paths answer 404 with a short page for a browser, or the error body for another client, naming the release wheel or `bash scripts/build_dist.sh` and pointing at `/docs`. `install.md` states that a git install has no UI (#1454)
+- **`visionset server` on a busy port exits 1 with one sentence.** It now binds the address itself before starting uvicorn, so a taken port reads `port N on HOST is already in use; pass --port` and an unbindable address names the reason. Before, uvicorn's own exit on a failed bind crashed CPython 3.14.4 with SIGSEGV (exit 139), with or without the `local-inference` extra (#1453)
+
 ## [0.1.0] — 2026-12-02
 
 The first release that is not a beta. A breaking change may still land in any 0.x release; it is
