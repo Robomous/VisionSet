@@ -101,3 +101,17 @@ def test_both_annotation_writes_say_an_update_clears_an_unsent_visibility() -> N
     assert "resend it" in described["update_annotations"]
     assert "stored visibility is cleared" in geometry
     assert "`0` unlabeled" in geometry
+
+
+def test_mcp_only_clients_get_the_reporting_policy_and_no_way_to_publish() -> None:
+    reporting = next(t for t in TOPICS if t.uri == "visionset://reporting")
+    assert reporting.text.startswith("<!-- Generated from docs/content/reporting.md")
+    assert "explicit approval" in reporting.text
+    assert "visionset://reporting" in INSTRUCTIONS
+
+    async def go() -> list[str]:
+        listed = await build_server(allow_destructive=True).list_tools()
+        return [f"{tool.name} {tool.description}".lower() for tool in listed]
+
+    for tool in anyio.run(go):
+        assert "github" not in tool and "issue create" not in tool, tool
