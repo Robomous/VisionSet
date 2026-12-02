@@ -64,6 +64,7 @@ SHIPPED = {
     "complete_job",
     "next_pending_assets",
     "set_asset_progress",
+    "confirm_pre_labeled",
     "list_asset_annotations",
     "add_annotations",
     "update_annotations",

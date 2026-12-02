@@ -369,6 +369,7 @@ def test_the_batch_vantage_point_carries_the_arrival_too() -> None:
         batch_state=BatchState.DRAFT,
         summary=AnnotationSummary(count=0),
         observed=(),
+        bulk_confirmed=False,
     )
 
     assert published.ingested_at == arrived

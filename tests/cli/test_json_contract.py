@@ -121,6 +121,7 @@ from visionset.kernel.domain import (
     PlanKey,
     PlanMismatch,
     PolylineGeometry,
+    PreLabelConfirmation,
     PreLabelRun,
     ReplayOutcome,
     ReplayResult,
@@ -338,6 +339,7 @@ PAIRS: list[tuple[str, Mapping[str, Any], type[BaseModel]]] = [
             batch_state=BATCH.state,
             summary=AnnotationSummary(count=2, min_model_confidence=0.4),
             observed=(),
+            bulk_confirmed=True,
         ),
         models.BatchAssetOut,
     ),
@@ -351,6 +353,7 @@ PAIRS: list[tuple[str, Mapping[str, Any], type[BaseModel]]] = [
             batch_state=BATCH.state,
             summary=AnnotationSummary(count=1, min_model_confidence=0.4),
             observed=(ObservedLabel(annotation_id=uuid4(), track_id=uuid4(), label_class="car"),),
+            bulk_confirmed=False,
         ),
         models.BatchAssetOut,
     ),
@@ -368,6 +371,20 @@ PAIRS: list[tuple[str, Mapping[str, Any], type[BaseModel]]] = [
         "asset_progress",
         wire.asset_progress(ASSET.id, AssetProgress.SKIPPED),
         models.AssetProgressOut,
+    ),
+    (
+        "pre_label_confirmation",
+        wire.pre_label_confirmation(
+            PreLabelConfirmation(
+                job_id=JOB.id,
+                min_confidence=0.5,
+                confirmed=(ASSET.id,),
+                below_threshold=2,
+                unscored=1,
+                not_model_labeled=3,
+            )
+        ),
+        models.PreLabelConfirmationOut,
     ),
     ("annotation", wire.annotation(ANNOTATION), models.AnnotationOut),
     ("geometry_bbox", wire.geometry(BBOX), models.BboxBody),
@@ -508,6 +525,7 @@ def test_a_batch_asset_projects_its_withheld_actions_as_the_wire_model_does(
         "batch_state": BATCH.state,
         "summary": AnnotationSummary(count=1, min_model_confidence=0.4),
         "observed": (ObservedLabel(annotation_id=uuid4(), track_id=uuid4(), label_class="car"),),
+        "bulk_confirmed": False,
     }
     projected = wire.batch_asset(ASSET, **arguments)
     assert projected == models.BatchAssetOut.in_batch(ASSET, **arguments).model_dump(mode="json")
@@ -811,6 +829,7 @@ SHAPES: dict[str, Any] = {
     "batch": shapes.Batch,
     "job": shapes.Job,
     "asset_progress": shapes.AssetProgress,
+    "pre_label_confirmation": shapes.PreLabelConfirmation,
     "annotation": shapes.Annotation,
     "geometry_bbox": shapes.Geometry,
     "geometry_polygon": shapes.Geometry,

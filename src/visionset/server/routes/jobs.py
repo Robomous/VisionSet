@@ -33,6 +33,8 @@ from visionset.server.models import (
     BackgroundJobOut,
     JobAssign,
     JobOut,
+    PreLabelConfirmationOut,
+    PreLabelConfirmationSet,
     PreLabelRequest,
     ProgressCounts,
 )
@@ -295,3 +297,21 @@ def set_asset_progress(
     """
     JobService(workspace).mark(job_id, asset_id, body.progress)
     return AssetProgressOut(asset_id=asset_id, progress=body.progress)
+
+
+@router.post("/{job_id}/confirm-pre-labeled", responses=documented(404, 409))
+def confirm_pre_labeled(
+    workspace: WorkspaceDep, job_id: UUID, body: PreLabelConfirmationSet | None = None
+) -> PreLabelConfirmationOut:
+    """Keep a model's labels on every `pre_labeled` frame of this job, unseen, in one transaction.
+
+    Each moves to `annotated` by the `confirm` edge, never `accepted`: this is not a review. Labels
+    keep `provenance: "model"`, and each frame this call moves reads `bulk_confirmed: true` until
+    its next move.
+    `min_confidence` passes over frames with a lower or missing model score, and a frame with no
+    label or a label a model did not write is always passed over. The body may be omitted. 409
+    `BATCH_NOT_IN_ANNOTATION`, `JOB_FINISHED`, or `STALE_WRITE` (nothing confirmed).
+    """
+    threshold = None if body is None else body.min_confidence
+    found = JobService(workspace).confirm_pre_labeled(job_id, min_confidence=threshold)
+    return PreLabelConfirmationOut.of(found)

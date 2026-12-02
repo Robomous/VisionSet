@@ -1,7 +1,8 @@
-"""``visionset job`` — the seven commands that make the lifecycle drivable."""
+"""``visionset job`` — the eight commands that make the lifecycle drivable."""
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from uuid import uuid4
 
@@ -179,6 +180,16 @@ def test_pre_labeled_is_not_a_progress_choice(root: Path, tmp_path: Path) -> Non
     assert "pre_labeled" not in run(root, "job", "mark", "--help").output
 
 
+def test_mark_help_names_the_legal_moves_from_each_state() -> None:
+    # #1455: `accepted` was offered with nothing saying it is reachable only from
+    # `review_pending`, so a bulk accept of pre-labeled assets failed on every one.
+    shown = runner.invoke(app, ["job", "mark", "--help"]).stdout
+    text = " ".join(re.sub("[│╭╮╰╯─]", " ", shown).split())
+    assert "pre_labeled -> annotated, skipped, unannotated" in text
+    assert "review_pending -> accepted, annotated" in text
+    assert "confirm-pre-labeled" in text
+
+
 def test_marking_an_asset_that_is_not_in_the_job_exits_one(root: Path, tmp_path: Path) -> None:
     _, batch = started_batch(root, tmp_path)
     job = jobs_of(root, batch)[0]
@@ -268,3 +279,53 @@ def test_job_pre_label_refuses_a_completed_job(
 
 def test_job_help_lists_pre_label() -> None:
     assert "pre-label" in runner.invoke(app, ["job", "--help"]).stdout
+
+
+# --- confirm-pre-labeled -----------------------------------------------------
+
+
+def test_confirm_pre_labeled_settles_a_pre_labeled_batch_in_one_call(
+    root: Path, tmp_path: Path, predicting: _FakePredictor
+) -> None:
+    """#1455: a pre-labeled batch could only finish after one `job mark` per asset."""
+    _, batch = started_batch(root, tmp_path)
+    job = jobs_of(root, batch)[0]
+    ok(root, "job", "pre-label", job, _connection(root))
+    assert run(root, "batch", "finish", batch).exit_code == 1
+
+    result = run(root, "job", "confirm-pre-labeled", job)
+
+    assert result.exit_code == 0, result.output
+    assert result.stdout == "6\n"
+    assert "Confirmed 6 pre-labeled asset(s) unseen." in result.stderr
+    assert payload(root, "job", "progress", job)["annotated"] == 6
+    listed = payload(root, "batch", "assets", batch)["items"]
+    assert {(a["progress"], a["bulk_confirmed"]) for a in listed} == {("annotated", True)}
+    ok(root, "batch", "finish", batch)
+
+
+def test_confirm_pre_labeled_json_names_what_a_threshold_left(
+    root: Path, tmp_path: Path, predicting: _FakePredictor
+) -> None:
+    _, batch = started_batch(root, tmp_path)
+    job = jobs_of(root, batch)[0]
+    ok(root, "job", "pre-label", job, _connection(root))
+
+    outcome = payload(root, "job", "confirm-pre-labeled", job, "--min-confidence", "0.95")
+
+    assert outcome == {
+        "job_id": job,
+        "min_confidence": 0.95,
+        "confirmed": [],
+        "below_threshold": 6,
+        "unscored": 0,
+        "not_model_labeled": 0,
+    }
+    assert payload(root, "job", "progress", job)["pre_labeled"] == 6
+
+
+def test_confirm_pre_labeled_bounds_the_threshold(root: Path, tmp_path: Path) -> None:
+    _, batch = started_batch(root, tmp_path)
+    job = jobs_of(root, batch)[0]
+    result = run(root, "job", "confirm-pre-labeled", job, "--min-confidence", "1.5")
+    assert result.exit_code == 2, result.output

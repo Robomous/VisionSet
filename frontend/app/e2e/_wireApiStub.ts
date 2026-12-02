@@ -62,6 +62,7 @@ function asset(
     allowed_actions: assetActions(progress, { batchState, jobState }),
     annotation_count: 0,
     min_confidence: null,
+    bulk_confirmed: false,
     withheld_actions: assetWithheld(progress, { batchState, jobState }),
     observed,
   };

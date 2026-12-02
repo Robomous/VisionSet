@@ -171,7 +171,16 @@ def _connection(root: Path) -> str:
 def test_list_leads_with_the_id_and_names_the_state(root: Path, tmp_path: Path) -> None:
     name, batch = ingested_batch(root, tmp_path)
     rows = ok(root, "batch", "list", "-p", name).splitlines()
-    assert rows[0].split() == ["ID", "NAME", "STATE", "SCHEMA", "ASSETS", "ANNOTATED", "SETTLED"]
+    assert rows[0].split() == [
+        "ID",
+        "NAME",
+        "STATE",
+        "SCHEMA",
+        "ASSETS",
+        "PRE_LABELED",
+        "ANNOTATED",
+        "SETTLED",
+    ]
     assert rows[1].split()[:5] == [batch, "stills", "draft", "-", "6"]
 
 
@@ -181,9 +190,9 @@ def test_assets_lists_each_asset_with_its_job_and_progress(root: Path, tmp_path:
 
     rows = ok(root, "batch", "assets", batch).splitlines()
 
-    assert rows[0].split() == ["ID", "PROGRESS", "JOB", "ANNOTATIONS"]
+    assert rows[0].split() == ["ID", "PROGRESS", "JOB", "ANNOTATIONS", "BULK_CONFIRMED"]
     assert len(rows) == 7
-    assert all(row.split()[1:] == ["unannotated", job, "0"] for row in rows[1:])
+    assert all(row.split()[1:] == ["unannotated", job, "0", "-"] for row in rows[1:])
 
 
 def test_assets_progress_filter_finds_what_job_mark_needs(root: Path, tmp_path: Path) -> None:
@@ -1051,3 +1060,18 @@ def test_project_pre_label_help_lists_the_geometry_option() -> None:
 
 def test_project_help_lists_pre_label() -> None:
     assert "pre-label" in runner.invoke(app, ["project", "--help"]).stdout
+
+
+def test_list_and_assets_show_how_many_assets_a_model_labeled(
+    root: Path, tmp_path: Path, predicting: _FakePredictor
+) -> None:
+    """#1455: with every asset pre-labeled, ANNOTATED and SETTLED both read 0."""
+    name, batch = started_batch(root, tmp_path)
+    ok(root, "batch", "pre-label", batch, _connection(root))
+
+    row = ok(root, "batch", "list", "-p", name).splitlines()[1].split()
+    assets = run(root, "batch", "assets", batch)
+
+    assert row[-3:] == ["6", "0", "0"]
+    assert assets.exit_code == 0, assets.output
+    assert "6 asset(s): 6 pre_labeled." in assets.stderr

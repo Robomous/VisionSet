@@ -176,6 +176,7 @@ function answer(path: string): unknown {
       }),
       annotation_count: 0,
       min_confidence: null,
+      bulk_confirmed: false,
       withheld_actions: [],
       observed: [],
     }));

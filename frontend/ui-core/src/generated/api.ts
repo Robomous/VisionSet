@@ -1919,6 +1919,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/jobs/{job_id}/confirm-pre-labeled": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm Pre Labeled
+         * @description Keep a model's labels on every `pre_labeled` frame of this job, unseen, in one transaction.
+         *
+         *     Each moves to `annotated` by the `confirm` edge, never `accepted`: this is not a review. Labels
+         *     keep `provenance: "model"`, and each frame this call moves reads `bulk_confirmed: true` until
+         *     its next move.
+         *     `min_confidence` passes over frames with a lower or missing model score, and a frame with no
+         *     label or a label a model did not write is always passed over. The body may be omitted. 409
+         *     `BATCH_NOT_IN_ANNOTATION`, `JOB_FINISHED`, or `STALE_WRITE` (nothing confirmed).
+         */
+        post: operations["confirm_pre_labeled"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/jobs/{job_id}/next": {
         parameters: {
             query?: never;
@@ -4900,6 +4927,8 @@ export interface components {
             allowed_actions: components["schemas"]["AssetAction"][];
             /** Annotation Count */
             annotation_count: number;
+            /** Bulk Confirmed */
+            bulk_confirmed: boolean;
             /** Content Hash */
             content_hash: string;
             format: components["schemas"]["ImageFormat"] | null;
@@ -7059,6 +7088,42 @@ export interface components {
             type: "polyline";
             /** Visibility */
             visibility?: components["schemas"]["VertexVisibility"][];
+        };
+        /**
+         * PreLabelConfirmationOut
+         * @description What one bulk confirmation of a job's pre-labeled frames did.
+         *
+         *     `confirmed` are the frames moved `pre_labeled` -> `annotated`, the `confirm`
+         *     edge, in job order; their labels keep `provenance: "model"`. `below_threshold`
+         *     and `unscored` count the `pre_labeled` frames a `min_confidence` passed over:
+         *     a model score under it, or a model label with no score at all.
+         *     `not_model_labeled` counts those passed over whatever the threshold: no label,
+         *     or one a model did not write.
+         */
+        PreLabelConfirmationOut: {
+            /** Below Threshold */
+            below_threshold: number;
+            /** Confirmed */
+            confirmed: string[];
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+            /** Min Confidence */
+            min_confidence: number | null;
+            /** Not Model Labeled */
+            not_model_labeled: number;
+            /** Unscored */
+            unscored: number;
+        };
+        /**
+         * PreLabelConfirmationSet
+         * @description Which pre-labeled frames to confirm: all of them, or those a threshold vouches for.
+         */
+        PreLabelConfirmationSet: {
+            /** Min Confidence */
+            min_confidence?: number | null;
         };
         /**
          * PreLabelExclusionOut
@@ -13258,6 +13323,86 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JobOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The resource's state refuses this request */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    confirm_pre_labeled: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PreLabelConfirmationSet"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreLabelConfirmationOut"];
                 };
             };
             /** @description Missing or invalid bearer token */

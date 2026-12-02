@@ -166,7 +166,7 @@ export const checkWithheldActionsOut: Check<Schemas["WithheldActionsOut"]> =
   /*#__PURE__*/ object({ "actions": [true, arrayOf(checkAssetAction)], "code": [true, isString] } as const);
 
 export const checkBatchAssetOut: Check<Schemas["BatchAssetOut"]> =
-  /*#__PURE__*/ object({ "allowed_actions": [true, arrayOf(checkAssetAction)], "annotation_count": [true, isInteger], "content_hash": [true, isString], "format": [true, either([checkImageFormat, isNull] as const)], "frame_index": [true, either([isInteger, isNull] as const)], "frame_timestamp": [true, either([isNumber, isNull] as const)], "group_label": [true, either([isString, isNull] as const)], "height": [true, either([isInteger, isNull] as const)], "id": [true, isString], "ingested_at": [true, either([isString, isNull] as const)], "job_id": [true, either([isString, isNull] as const)], "min_confidence": [true, either([isNumber, isNull] as const)], "modality": [true, oneOf(["image", "point_cloud"] as const)], "observed": [true, arrayOf(checkObservedLabelOut)], "point_cloud": [true, either([checkPointCloudMetadataOut, isNull] as const)], "progress": [true, either([checkAssetProgress, isNull] as const)], "project_id": [true, isString], "source_id": [true, either([isString, isNull] as const)], "thumbnail_hash": [true, either([isString, isNull] as const)], "width": [true, either([isInteger, isNull] as const)], "withheld_actions": [true, arrayOf(checkWithheldActionsOut)] } as const);
+  /*#__PURE__*/ object({ "allowed_actions": [true, arrayOf(checkAssetAction)], "annotation_count": [true, isInteger], "bulk_confirmed": [true, isBoolean], "content_hash": [true, isString], "format": [true, either([checkImageFormat, isNull] as const)], "frame_index": [true, either([isInteger, isNull] as const)], "frame_timestamp": [true, either([isNumber, isNull] as const)], "group_label": [true, either([isString, isNull] as const)], "height": [true, either([isInteger, isNull] as const)], "id": [true, isString], "ingested_at": [true, either([isString, isNull] as const)], "job_id": [true, either([isString, isNull] as const)], "min_confidence": [true, either([isNumber, isNull] as const)], "modality": [true, oneOf(["image", "point_cloud"] as const)], "observed": [true, arrayOf(checkObservedLabelOut)], "point_cloud": [true, either([checkPointCloudMetadataOut, isNull] as const)], "progress": [true, either([checkAssetProgress, isNull] as const)], "project_id": [true, isString], "source_id": [true, either([isString, isNull] as const)], "thumbnail_hash": [true, either([isString, isNull] as const)], "width": [true, either([isInteger, isNull] as const)], "withheld_actions": [true, arrayOf(checkWithheldActionsOut)] } as const);
 
 export const checkBatchAssetPage: Check<Schemas["BatchAssetPage"]> =
   /*#__PURE__*/ object({ "items": [true, arrayOf(checkBatchAssetOut)], "total": [true, isInteger] } as const);
@@ -404,6 +404,9 @@ export const checkJobOut: Check<Schemas["JobOut"]> =
 
 export const checkJobPage: Check<Schemas["JobPage"]> =
   /*#__PURE__*/ object({ "items": [true, arrayOf(checkJobOut)], "total": [true, isInteger] } as const);
+
+export const checkPreLabelConfirmationOut: Check<Schemas["PreLabelConfirmationOut"]> =
+  /*#__PURE__*/ object({ "below_threshold": [true, isInteger], "confirmed": [true, arrayOf(isString)], "job_id": [true, isString], "min_confidence": [true, either([isNumber, isNull] as const)], "not_model_labeled": [true, isInteger], "unscored": [true, isInteger] } as const);
 
 export const checkPreLabelFanOutItemOut: Check<Schemas["PreLabelFanOutItemOut"]> =
   /*#__PURE__*/ object({ "annotation_job_id": [true, isString], "batch_id": [true, isString], "batch_name": [true, isString], "job": [true, checkBackgroundJobOut], "joined": [true, isBoolean] } as const);
@@ -700,6 +703,7 @@ export const checkCommitVideoImport = checkBatchOut;
 export const checkCompareSchemaVersions = checkSchemaDiffOut;
 export const checkCompleteBatch = checkBatchOut;
 export const checkCompleteJob = checkJobOut;
+export const checkConfirmPreLabeled = checkPreLabelConfirmationOut;
 export const checkCreateBatch = checkBatchOut;
 export const checkCreateCorrectionBatch = checkBatchOut;
 export const checkCreateInferenceConnection = checkConnectionOut;

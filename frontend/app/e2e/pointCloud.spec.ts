@@ -107,6 +107,7 @@ function scanAsset(lifecycle: Lifecycle, id = "asset-1"): Wire["BatchAssetOut"] 
     allowed_actions: assetActions("unannotated", { batchState: lifecycle.batch, jobState: lifecycle.job }),
     annotation_count: 1,
     min_confidence: null,
+    bulk_confirmed: false,
     withheld_actions: [],
     observed: [],
   };

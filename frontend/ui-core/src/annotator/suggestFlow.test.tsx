@@ -175,6 +175,7 @@ function assetRow(id: string, hash: string): Record<string, unknown> {
     allowed_actions: annotatable ? assetActions("unannotated", { batchState: "in_annotation" }) : [],
     annotation_count: 0,
     min_confidence: null,
+    bulk_confirmed: false,
     withheld_actions: [],
     observed: [],
   };

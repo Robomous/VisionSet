@@ -156,6 +156,7 @@ TOOLS: Final[tuple[tuple[Callable[..., Any], ToolAnnotations], ...]] = (
     # job write gate is the guard.
     (tracks.delete_track, WRITES),
     (jobs.set_asset_progress, WRITES),
+    (jobs.confirm_pre_labeled, WRITES),
     (jobs.complete_job, WRITES),
     (batches.complete_batch, WRITES),
     (batches.finish_batch, WRITES),

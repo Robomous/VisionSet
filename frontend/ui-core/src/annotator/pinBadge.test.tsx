@@ -119,6 +119,7 @@ function answer(path: string, search: string): unknown {
           allowed_actions: assetActions("unannotated", { batchState: "in_annotation" }),
           annotation_count: 0,
           min_confidence: null,
+          bulk_confirmed: false,
           withheld_actions: [],
           observed: [],
         },

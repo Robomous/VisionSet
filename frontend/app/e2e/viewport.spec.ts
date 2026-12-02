@@ -66,6 +66,7 @@ const ASSET = {
   allowed_actions: assetActions("unannotated"),
   annotation_count: 0,
   min_confidence: null,
+  bulk_confirmed: false,
   withheld_actions: [],
   observed: [],
 } satisfies Wire["BatchAssetOut"];

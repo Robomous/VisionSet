@@ -302,6 +302,7 @@ class BatchAsset(Asset):
     observed: list[ObservedLabel]
     annotation_count: int
     min_confidence: float | None
+    bulk_confirmed: bool
 
 
 @closed
@@ -311,6 +312,16 @@ class ThumbnailBackfill(TypedDict):
     filled: list[str]
     missing: list[str]
     unreadable: list[IngestFailure]
+
+
+@closed
+class PreLabelConfirmation(TypedDict):
+    job_id: str
+    min_confidence: float | None
+    confirmed: list[str]
+    below_threshold: int
+    unscored: int
+    not_model_labeled: int
 
 
 @closed
