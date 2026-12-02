@@ -18,5 +18,6 @@ That is why `frontend/app/vite.config.ts` sets `base: "/app/"` **for builds only
 here reference `/assets/...` rather than `/app/assets/...`, they were built before that landed:
 rerun `pnpm -r build && pnpm bundle:static`.
 
-Until somebody does, `GET /` answers a 404 that names the command. A missing bundle is an
-ordinary state of a source checkout, not a fault.
+Until somebody does, the server logs one warning at startup and `/` and `/app/` answer a 404
+saying the app is not bundled. A missing bundle is an ordinary state of a source checkout, not a
+fault.

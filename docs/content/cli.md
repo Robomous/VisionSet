@@ -357,10 +357,12 @@ a dataset tool runs.
 ### The bundle, and when there is none
 
 The compiled app ships inside the wheel as package data (`src/visionset/_static/`), so `pip install
-visionset` needs no second download. In a source checkout it is a build artifact: run
-`pnpm -r build && pnpm bundle:static`. Until somebody does, `/` answers a 404 that names that
-command - a missing bundle is an ordinary state of a checkout, not a fault - while the API and
-`/health` work normally.
+visionset` needs no second download. A source checkout, or `pip install git+...`, has no app: the
+bundle is a build artifact, made by `bash scripts/build_dist.sh` (or `pnpm -r build && pnpm
+bundle:static` in a checkout you run in place). Without it the server still starts and logs one
+line saying the app is not bundled; `/` and `/app/` answer a 404 page that says the same and points
+at `/docs`, and the API and `/health` work normally. See
+[api.md](api.md#where-the-ui-lives).
 
 Why `/app` rather than `/`: the API already owns the root, so an app served from `/` could never
 claim `/projects/abc` as one of its own client routes. See

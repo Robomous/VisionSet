@@ -31,7 +31,10 @@ uv tool install --reinstall dist/visionset-*.whl
 ```
 
 The [build script](../../scripts/build_dist.sh) compiles and bundles the browser app before building
-the Python wheel. See the [distribution build guide](../../CONTRIBUTING.md#building-the-distribution).
+the Python wheel. A plain `pip install git+https://github.com/Robomous/VisionSet`, or an install
+straight from the checkout without the build script, has **no browser app**: the SDK, CLI, REST API
+and MCP server work, but `/app/` answers a page saying the app is not bundled, and `visionset server`
+logs the same at startup. See the [distribution build guide](../../CONTRIBUTING.md#building-the-distribution).
 
 ## Check it
 

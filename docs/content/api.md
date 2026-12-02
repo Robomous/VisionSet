@@ -587,8 +587,12 @@ not FastAPI's subclass - the router raises the Starlette class for an unknown pa
 raises it for a missing file, so keying on the subclass makes the fallback dead code for exactly the
 two things that produce the 404 it exists for.
 
-In a source checkout the bundle is absent until `pnpm bundle:static` runs, and `/` then answers a
-404 naming that command. The API is unaffected.
+An install without the bundle - a source checkout nobody built it in, or `pip install git+...` -
+says so instead of answering an anonymous 404. The server logs one warning at startup, and `/`,
+`/app/` and every path under it answer **404** with the reason and the remedy (install the release
+wheel, or build one with `bash scripts/build_dist.sh`): a short HTML page for a browser, the usual
+`NOT_FOUND` error body with that sentence as its `message` for any other client. The API and `/docs`
+are unaffected.
 
 ## The error body
 
