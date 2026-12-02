@@ -54,13 +54,21 @@ the held positions would make the folds of every later block depend on which fra
 out. A defaulted block size, or an empty validation fold published with a warning, would produce
 a split that looks leakage-safe and is not.
 
-## What this does not settle
+## Where the positions come from
+
+Settled with this decision: **video stays browser-only.** CLI and MCP `ingest` never decode a
+clip, and no server-side decoder is added for them - the rule `test_no_server_video_decoder.py`
+holds stands. A clip's frame positions therefore come from a browser import (or another client
+of the video-import session), and the supported path to an honest split over a clip is a browser
+import followed by `--group-by sequence --block-size N`. Frames extracted outside VisionSet and
+ingested as stills carry no position and are not a sequence; the remedy there is one capture group
+per stretch of the clip and `--group-by group_label`.
+
+## Known limits
 
 Neighbouring pairs at block boundaries still cross folds; the report counts them rather than
-dropping frames to open a gap. Frames extracted from a clip outside VisionSet and ingested as stills
-carry no position and are not a sequence; the remedy there is a capture group per stretch of the
-clip. A clip's source is a per-project id, so a re-import into a fresh workspace is a new sequence
-and can be cut differently.
+dropping frames to open a gap. A clip's source is a per-project id, so a re-import into a fresh
+workspace is a new sequence and can be cut differently.
 
 See [Releases](../../releases.md#keeping-a-sequences-neighbours-apart) for the behaviour and the
 report.

@@ -40,8 +40,11 @@ folder of stills needs a schema before its batch can be approved.
 3. `ingest(project, path)` with the folder's absolute path. A folder of point-cloud scans also
    takes `frame`. Report `created`, `deduplicated` and every entry of `failures`. A video in
    the folder is not read: it comes back in `failures` as `unsupported`, and a path that names
-   a clip instead of a folder is refused. Clips are imported in the browser, and re-encoding
-   the file is not a way round it.
+   a clip instead of a folder is refused. `ingest` never decodes video, by design: clips are
+   imported in the browser, which keeps each frame's position, and re-encoding the file is not
+   a way round it. For honest folds over a clip, the release skill's `group_by: "sequence"`
+   split applies after a browser import; frames extracted outside VisionSet need one
+   `group_label` per stretch of the clip instead.
 4. `get_batch(batch_id)` with the `batch_id` the ingest returned. A null `batch_id` means nothing new was
    read. The batch is a draft; the annotate skill approves and works it.
 

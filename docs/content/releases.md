@@ -462,11 +462,15 @@ recipe only, and is written as version 15; a release under any other recipe keep
 had. `split_report` counts blocks in `groups`, assets in no sequence in `unlabelled_assets`, and
 blocks joined by identical bytes in `bridged_labels`.
 
+**The supported path for a video.** CLI and MCP `ingest` never decode video, by design - a clip
+is decoded only in the browser, and that decision is settled. Import the clip in the browser, which
+keeps each frame's position, then publish with `--group-by sequence --block-size N`.
+
 **What this leaves.** The pairs at block boundaries are still neighbours in two folds;
 `sequence_boundaries` counts them. Frames extracted from a clip outside VisionSet and ingested as
 stills carry no position, so they are not a sequence: ingest each stretch of the clip under its own
-[capture group](sources.md#declaring-a-capture-group) and split with `group_by: "group_label"`
-instead. The rule and what it rules out are recorded in
+[capture group](sources.md#declaring-a-capture-group) (`visionset ingest DIR --group-label
+stretch-1`, one call per stretch) and split with `--group-by group_label` instead. The rule and what it rules out are recorded in
 [A sequence split cuts contiguous blocks](architecture/decisions/a-sequence-split-cuts-contiguous-blocks.md).
 
 ### What the cut came to
