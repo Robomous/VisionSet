@@ -285,6 +285,8 @@ def _call_cancelled() -> bool:
         anyio.from_thread.check_cancelled()
     except anyio.NoEventLoopError:
         return False
+    except (KeyboardInterrupt, SystemExit):
+        raise
     except BaseException:  # noqa: BLE001 - the backend's cancellation exception
         return True
     return False

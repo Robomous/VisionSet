@@ -351,15 +351,19 @@ def test_a_missing_ffmpeg_is_the_kernels_refusal(
     assert _imports(root) == []
 
 
-@pytest.mark.parametrize("spelling", ["http://example.com/drive.mp4", "pipe:0", "concat:a|b"])
-def test_a_url_or_protocol_is_refused_before_anything_runs(
-    root: Path, monkeypatch: pytest.MonkeyPatch, spelling: str
+@pytest.mark.parametrize("spelling", ["pipe:0", "concat:a.mp4|b.mp4", "file:drive.mp4"])
+def test_a_protocol_spelling_is_refused_even_where_such_a_file_exists(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, spelling: str
 ) -> None:
+    """A file literally named ``pipe:0`` in the working directory is still not read."""
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / spelling).write_bytes(b"never read")
     decoder = _with_decoder(monkeypatch, FakeDecoder())
 
     result = run(root, "ingest", spelling, "-p", "road-signs")
 
     assert result.exit_code == 2, result.output
+    assert "is a URL or protocol, not a file" in usage_error(result)
     assert decoder.requests == []
     assert _imports(root) == []
 
