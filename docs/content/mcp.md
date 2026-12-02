@@ -422,6 +422,15 @@ characters - `visionset://pre-labeling` (`get_pre_label_plan`, `pre_label_batch`
 polyline's per-vertex `visibility`, which an update clears unless it is resent). Each description
 ends with a `Details:` pointer to the one it relies on, and a test asserts every `visionset://` URI a
 description mentions is served.
+
+**Reporting a problem.** `visionset://reporting` is the [reporting policy](reporting.md), and the
+instructions point at it: when an agent meets a reproducible VisionSet defect or a material
+workflow gap, it may offer the person a voluntary issue, drafted and sanitized, submitted with the
+person's own GitHub CLI only after they approve the exact text, or handed over with the issue-form
+link. The server only serves the text; it has no tool that reaches GitHub. With the agent plugin,
+the `report` skill does the same through a helper that redacts the draft and refuses changed text,
+as [a report is published by the person](architecture/decisions/a-report-is-published-by-the-person.md)
+describes.
 `serverInfo.version` is the installed version and every tool has a `title`. A refusal that has a
 next step says so in `hint`: `JOB_NOT_COMPLETE`, `BATCH_NOT_COMPLETE`, `EMPTY_RELEASE`,
 `SCHEMA_NOT_FOUND` and `MODEL_NOT_FOUND`. A kernel sentence that names a REST action names this

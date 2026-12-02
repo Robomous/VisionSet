@@ -66,6 +66,7 @@ browser runs. They were written together, and they are easiest to read in this o
 | --- | --- |
 | [An agent plugin wraps the installed CLI](an-agent-plugin-wraps-the-installed-cli.md) | A plugin is a generated adapter around one bundle that finds or provisions a compatible `visionset` and runs `visionset mcp`; it adds no logic, never mutates an environment it did not create, and claims a client only with evidence. |
 | [The MCP server starts without a workspace](the-mcp-server-starts-without-a-workspace.md) | `visionset mcp` starts when no workspace exists yet, because a client caches an exit as a failure and hides its stderr; every tool answers `NOT_A_WORKSPACE` and `init_workspace` creates one where the server resolved, with no path argument. |
+| [A report is published by the person](a-report-is-published-by-the-person.md) | An agent may draft an issue, but only the person's own `gh` publishes it, only with the exact text they approved; the server and the distribution never reach GitHub. |
 
 ## Workspaces on disk
 
