@@ -101,6 +101,7 @@ from visionset.kernel.domain import (
     Manifest,
     ManifestAnnotation,
     ManifestAsset,
+    ManifestClipFrame,
     ManifestObservation,
     ManifestOccurrence,
     ManifestSource,
@@ -121,6 +122,7 @@ from visionset.kernel.domain import (
     SemanticEffect,
     SourceKind,
     SplitAssignment,
+    SplitGrouping,
     SplitRecipe,
     SplitReport,
     StepSkipReason,
@@ -151,6 +153,7 @@ from visionset.kernel.domain import (
     require_scan_frame,
     resolve_augmentation,
     sample_plan,
+    sequence_split_refusal,
     sha256_hex,
     sha256_hex_of_stream,
     single_tag,
@@ -183,6 +186,7 @@ from visionset.kernel.errors import (
     ReleaseHasUnreviewedWork,
     ReleaseNotFound,
     ReleaseTagTaken,
+    SequenceSplitRefused,
     WorkspaceCorrupt,
 )
 from visionset.kernel.ports import (
@@ -299,6 +303,9 @@ class ReleaseService:
                 batch does.
             UnserializableManifest: an annotation carries a NaN or infinite
                 coordinate, which canonical JSON cannot express.
+            SequenceSplitRefused: ``split`` groups by sequence and no asset sits
+                in a sequence, or the blocks leave a fold with a positive
+                fraction empty.
             CalibrationMissing: an asset carrying a 3D label has no calibration,
                 neither its own nor its source's.
             CalibrationResolutionMismatch: an asset carrying a 3D label has a
@@ -322,7 +329,11 @@ class ReleaseService:
                         f"into it before publishing a release of it"
                     )
 
-                manifest_assets = frozen_assets(uow, assets)
+                manifest_assets = frozen_assets(
+                    uow,
+                    assets,
+                    clip_frames=split is not None and split.group_by is SplitGrouping.SEQUENCE,
+                )
                 blockers = _release_schema_blockers(active, manifest_assets)
                 if blockers:
                     raise ReleaseContentWouldViolateSchema(
@@ -333,6 +344,10 @@ class ReleaseService:
 
                 manifest_tracks = _manifest_tracks(uow, manifest_assets)
                 manifest_sources = _manifest_sources(uow, dataset.project_id, manifest_assets)
+                if split is not None:
+                    refusal = sequence_split_refusal(split, manifest_assets, manifest_sources)
+                    if refusal is not None:
+                        raise SequenceSplitRefused(refusal)
                 manifest = Manifest(
                     manifest_version=manifest_version_for(
                         manifest_assets,
@@ -526,7 +541,7 @@ class ReleaseService:
         """
         release = self.get(release_id)
         manifest = self._read_manifest(release)
-        return assign_split(_recipe_of(release, manifest), manifest.assets)
+        return assign_split(_recipe_of(release, manifest), manifest.assets, manifest.sources)
 
     def split_report(self, release_id: UUID) -> SplitReport:
         """Say what this release's recipe cut: assets, units and class counts per fold.
@@ -542,7 +557,7 @@ class ReleaseService:
         """
         release = self.get(release_id)
         manifest = self._read_manifest(release)
-        return split_report(_recipe_of(release, manifest), manifest.assets)
+        return split_report(_recipe_of(release, manifest), manifest.assets, manifest.sources)
 
     # --- handing the snapshot to a format plugin ---------------------------
 
@@ -1219,7 +1234,9 @@ def _require_intact_blobs(blobs: BlobStore, manifest: Manifest) -> None:
             )
 
 
-def frozen_assets(uow: UnitOfWork, assets: list[Asset]) -> tuple[ManifestAsset, ...]:
+def frozen_assets(
+    uow: UnitOfWork, assets: list[Asset], *, clip_frames: bool = False
+) -> tuple[ManifestAsset, ...]:
     """The frozen inventory: every asset in the trunk, with its labels copied in.
 
     One read per asset for its annotations, because the port has no cross-table
@@ -1245,11 +1262,16 @@ def frozen_assets(uow: UnitOfWork, assets: list[Asset]) -> tuple[ManifestAsset, 
     recipe is cut from the document alone and the document stays a function of
     content.
 
+    ``clip_frames`` lists each asset's video positions, which only a recipe
+    grouping by sequence reads; every other release keeps the bytes and the
+    version it had before they existed.
+
     Raises:
         CalibrationMissing: an image with a 3D label has no calibration, or a
             scan has no source declaring its frame.
         CalibrationResolutionMismatch: its calibration was measured at another size.
     """
+    positions = _clip_frames(uow, {asset.project_id for asset in assets}) if clip_frames else {}
     built = []
     for asset in assets:
         annotations = uow.annotations.list(asset.id)
@@ -1277,9 +1299,28 @@ def frozen_assets(uow: UnitOfWork, assets: list[Asset]) -> tuple[ManifestAsset, 
                 point_cloud=asset.point_cloud,
                 frame=frame,
                 group_label=asset.group_label,
+                clip_frames=positions.get(asset.id, ()),
             )
         )
     return tuple(built)
+
+
+def _clip_frames(
+    uow: UnitOfWork, project_ids: set[UUID]
+) -> dict[UUID, tuple[ManifestClipFrame, ...]]:
+    """Every video position each asset of these projects was drawn at, keyed by asset id."""
+    found: dict[UUID, list[ManifestClipFrame]] = {}
+    for project_id in project_ids:
+        for source in uow.sources.list(project_id):
+            if source.kind is not SourceKind.VIDEO:
+                continue
+            for one in uow.frame_occurrences.list(source.id):
+                found.setdefault(one.asset_id, []).append(
+                    ManifestClipFrame(
+                        source_id=source.id, position=one.position, timestamp=one.timestamp
+                    )
+                )
+    return {asset_id: tuple(frames) for asset_id, frames in found.items()}
 
 
 def _manifest_tracks(
@@ -1607,7 +1648,7 @@ def _recipe_of(release: Release, manifest: Manifest) -> SplitRecipe:
 def _split_of(release: Release, manifest: Manifest) -> SplitAssignment | None:
     """The release's split over its whole frozen manifest, the cut ``assignment`` answers."""
     try:
-        return assign_split(_recipe_of(release, manifest), manifest.assets)
+        return assign_split(_recipe_of(release, manifest), manifest.assets, manifest.sources)
     except NoSplitRecipe:
         return None
 
