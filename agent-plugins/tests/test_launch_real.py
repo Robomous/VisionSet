@@ -558,6 +558,7 @@ def patched(**names: str) -> list[str]:
     return [sys.executable, "-I", "-c", code]
 
 
+@unittest.skipIf(not Path("/proc/self/environ").exists(), "needs Linux /proc")
 class StopDuringBootstrapTest(TaggedTestCase):
     """A start whose pip hangs on an index that never answers."""
 

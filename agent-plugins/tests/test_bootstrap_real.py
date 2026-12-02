@@ -354,6 +354,7 @@ class RealProcessTest(unittest.TestCase):
             self.assertNotIn(token, str(raised.exception))
             self.assertNotIn(token, log)
 
+    @unittest.skipIf(not Path("/proc/self/cmdline").exists(), "needs Linux /proc")
     def test_interrupted_setups_leave_nothing_behind(self) -> None:
         self.go.touch()
         for _ in range(5):
@@ -512,6 +513,7 @@ class RealSafetyTest(unittest.TestCase):
             self.assertNotIn(token, str(raised.exception))
             self.assertNotIn(token, log)
 
+    @unittest.skipIf(sys.platform == "darwin", "macOS accepts this shebang length")
     def test_a_runtime_on_a_long_path_without_spaces_is_reused(self) -> None:
         self.ws.env[DATA_ENV] = str(self.ws.root / ("long" * 34))
         first, _ = self.ws.bootstrap()
