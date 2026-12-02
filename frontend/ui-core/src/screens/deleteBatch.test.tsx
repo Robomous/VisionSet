@@ -324,12 +324,14 @@ describe("what pressing Delete does", () => {
   it("closes with no write when Cancel is pressed", async () => {
     renderWithData(<DeleteBatchButton batch={batch("draft")} projectId={PROJECT} />);
 
-    await openMenu();
+    const button = await openMenu();
     await userEvent.click(screen.getByText("Cancel"));
 
     await waitFor(() => expect(screen.queryByTestId("delete-batch-dialog")).toBeNull());
     // The open dialog reads the project's sources for its wording; nothing else goes out.
     expect(sent.filter((one) => one.method !== "GET")).toEqual([]);
+    // No `DialogTrigger` to return to, so the dialog has to say where focus goes back.
+    await waitFor(() => expect(document.activeElement).toBe(button));
   });
 });
 

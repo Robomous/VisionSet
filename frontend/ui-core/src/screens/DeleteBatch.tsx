@@ -36,12 +36,13 @@
  */
 
 import { Trash2 } from "lucide-react";
-import { useState, type JSX } from "react";
+import { useRef, useState, type JSX } from "react";
 
 import { BATCH_ACTION, declares, withheldBecause } from "../data/capabilities";
 import { refusalProse } from "../data/refusals";
 import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle, FieldError } from "@robomous/ui-core";
 import { IconAction } from "../patterns/IconAction";
+import { focusQuietly } from "../patterns/iconFocus";
 import { batchNoun } from "../lib/assetNoun";
 import { useDeleteBatch, type Batch } from "./queries";
 
@@ -113,10 +114,26 @@ function DeleteBatchDialog({
   const moved = batch === null ? 0 : batch.progress.total - batch.progress.unannotated;
   const modalities = batch?.modalities ?? [];
   const remaining = batch?.asset_count ?? 0;
+  // Opened from a plain button rather than a `DialogTrigger`, so Radix has no
+  // trigger to return to, and the focus would fall to the page on closing.
+  const opener = useRef<HTMLElement | null>(null);
 
   return (
     <Dialog open={batch !== null} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent data-testid="delete-batch-dialog">
+      <DialogContent
+        data-testid="delete-batch-dialog"
+        onOpenAutoFocus={() => {
+          opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        }}
+        // Back where it was opened from, without opening that button's tooltip.
+        onCloseAutoFocus={(event) => {
+          const back = opener.current;
+          opener.current = null;
+          if (back === null || !back.isConnected) return;
+          event.preventDefault();
+          focusQuietly(back);
+        }}
+      >
         <DialogTitle>Delete {batch?.name}?</DialogTitle>
         <DialogDescription>
           This removes the batch, its jobs, and how far each {batchNoun(modalities, 1)} had got

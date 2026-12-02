@@ -856,12 +856,24 @@ test("a completed batch is corrected from its panel, and the panel moves to the 
 test("a batch is deleted from its panel's top bar, and the panel closes with it", async ({ page }) => {
   const sent: Request[] = [];
   const panel = await openPanel(page, sent, { state: "draft" });
+  const trigger = panel.getByTestId(`delete-batch-${NAME}`);
+  const dialog = page.getByTestId("delete-batch-dialog");
 
-  await panel.getByTestId(`delete-batch-${NAME}`).click();
+  // Dismissed either way, the dialog hands the keyboard back to the button that opened it.
+  await trigger.click();
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  await trigger.click();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+
+  await trigger.click();
 
   // The gate is a gate: nothing is sent until the question is answered, and the
   // question states the consequence rather than asking for a nod.
-  const dialog = page.getByTestId("delete-batch-dialog");
   await expect(dialog).toContainText("The annotations stay.");
   expect(writes(sent)).toEqual([]);
   await dialog.getByTestId("delete-batch-submit").click();
