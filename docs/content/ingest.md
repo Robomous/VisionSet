@@ -8,14 +8,14 @@ still images or point-cloud scans. To bring in media with existing labels, use
 hash, and records metadata from the decoder. A run can create a draft [batch](batches.md)
 or add assets to an existing draft.
 
-To bring in a video, use **Add images** in the browser. The browser decodes the clip locally
-and sends frames through a [video import session](#a-video-import-is-a-session-not-a-run).
-REST clients can use the same session API by decoding the clip themselves. The
-[surface guide](surfaces.md) lists the available entry points.
+A video comes in one of two ways, and both end in the same
+[video import session](#a-video-import-is-a-session-not-a-run). In the browser, use **Add images**:
+the browser decodes the clip locally and needs no other program. On every surface, a
+[server-side video ingest](#server-side-video-ingest) decodes the clip with the FFmpeg installed
+on the machine that runs VisionSet. The [surface guide](surfaces.md) lists the entry points.
 
-**CLI and MCP `ingest` never decode video, by design**: nothing VisionSet ships decodes a clip on
-the server, and that decision is settled (#1456). To train on a clip with honest folds, import it
-in the browser - each frame keeps its source, position and timestamp - then publish with
+To train on a clip with honest folds, ingest it either way - each frame keeps its source,
+position and timestamp - then publish with
 `visionset release publish --split 0.7,0.15,0.15 --group-by sequence --block-size N`, which keeps
 each block of N neighbouring frames in one fold (see
 [releases.md](releases.md#keeping-a-sequences-neighbours-apart)). Frames extracted outside
@@ -41,7 +41,9 @@ It reads an origin *this process can open* - a directory of stills, and nothing 
 source is a receipt for frames a client already materialized, and pointed at one this service has
 nothing to read; there is no `SourceKind` branch here at all, and no `register_video` beside
 `register_images` for it to dispatch between - see [sources.md](sources.md) for why that second
-registration method is gone rather than merely unused.
+registration method is gone rather than merely unused. A server-side clip is read by
+`VideoIngestService`, a client of the video-import session; see
+[Server-side video ingest](#server-side-video-ingest).
 
 ## Identity is content; origin is provenance
 
@@ -278,16 +280,17 @@ long as it is interesting.
 There used to be a third failure - `partial`, for a clip whose tail ran out mid-extraction, kept
 alongside `frames_produced` and `frames_expected_estimate` - and it is gone along with the
 server-side decoder that produced it. `IngestFailureKind` has two members now, both a total loss
-for the one file they name, because there is no longer a decode running long enough to stop
-*partway* inside this service. The failure mode the old section was written for has a different
-shape now, and it is not this table's: see the next section.
+for the one file they name, because no decode runs inside this service. A clip that stops
+*partway* is a video-import session that is aborted, not a failure of this table: see the next
+section.
 
 ## A video import that stops halfway leaves a session, not a partial batch
 
 The `#452` problem this page used to describe - what to report when a clip is only half-decoded -
 does not reach `IngestService` any more, because nothing here decodes a clip. It surfaces instead
 as an incomplete `VideoImportService` session: a client that closes its tab, a browser that
-crashes mid-materialization, a decode that a `VideoRefusal` stopped early. None of it puts an
+crashes mid-materialization, a decode that a `VideoRefusal` stopped early. (A server-side ingest
+aborts its own session on any failure, so it never leaves one.) None of it puts an
 asset anywhere. `commit` refuses with `VIDEO_IMPORT_INCOMPLETE` until every expected ordinal has
 arrived, so the honest state of an interrupted import is a session sitting at `open`, holding
 however many frames it managed and exactly zero assets - not eight images in a batch and one
@@ -382,20 +385,13 @@ name, and stored on the job beside `batch_name`, so a resumed run writes the sam
 BATCH=$(visionset ingest ./incoming --project road-signs --batch-name day-one)
 ```
 
-`visionset ingest` takes a directory, and only a directory. Pointed at anything else - a video
-file very much included - it refuses rather than guessing:
+`visionset ingest` takes a directory of stills, or of point-cloud scans with `--point-clouds`, or
+one regular video file, which it decodes with FFmpeg; see
+[Server-side video ingest](#server-side-video-ingest). Pointed at anything else - a missing path,
+a URL, a FIFO - it refuses rather than guessing. A video found *inside* a directory is not
+decoded there; it is reported as `unsupported`, and the reason says to ingest the clip by itself.
 
-```
-$ visionset ingest drive.mp4 --project road-signs
-Error: drive.mp4 is not a directory. ingest takes a directory of still images, or of
-point-cloud scans with --point-clouds. A video is imported in the browser: run `visionset server`, open the project's Ingest screen and choose
-the clip there — it is decoded on your machine and uploaded as frames. Nothing in this process
-decodes video.
-```
-
-That refusal is a usage error (exit 2), fires before anything is registered, and names where a
-clip is actually imported rather than leaving somebody to search for it - falling back to "treat
-it as a folder" would put a decoder's refusal where the product's own answer belongs.
+Those refusals are usage errors (exit 2) and fire before anything is registered.
 
 `--point-clouds FRAME` reads the directory as point-cloud scans instead, registering it with
 `register_point_clouds` and declaring the frame - `lidar_flu`, `camera_rdf` or `lidar_rfu`:
@@ -448,9 +444,10 @@ at all. That split is the same one this service already makes; HTTP just changes
 it.
 
 Registration over HTTP is **upload-only**, and the bytes are staged content-addressed - see
-[sources.md](sources.md). There is no video route here at all - `POST
+[sources.md](sources.md). There is no video route here - `POST
 /projects/{id}/sources/video` is gone, and a `VIDEO` source is opened by an entirely different
-router, `video-imports` - see the next section and [api.md](api.md).
+router, `video-imports`, or by `POST /projects/{id}/video-ingests` for a clip the server decodes
+- see [Server-side video ingest](#server-side-video-ingest), the next section and [api.md](api.md).
 
 `batch_id` on the launch body is how a second source joins the first one's batch, and it waited
 for batches to have endpoints. The objection was never the feature: it was that a refusal must
@@ -466,6 +463,105 @@ for them. See [batches.md](batches.md).
   and a queue would be a third arrangement neither of them would notice.
 - **No cross-attempt history.** The report and the counters describe the current attempt. A
   resumed run overwrites them, and a log of every attempt would be its own table.
+
+## Server-side video ingest
+
+A clip can be decoded on the machine that runs VisionSet, from the CLI, MCP, REST or the SDK. The
+decoder is the system's own FFmpeg, run as a separate program; the rule and its reasons are in
+[a server decoder is an optional system program](architecture/decisions/a-server-decoder-is-an-optional-system-program.md).
+
+**Browser or server.** The browser import above stays a complete, supported workflow and needs no
+FFmpeg: the clip never leaves the person's machine. Use the server ingest when no browser is in
+the loop (a script, an agent, a headless machine) or when the clip already sits on the server.
+
+**FFmpeg 6.1 or newer is required, and optional.** VisionSet never bundles or installs it. It is
+found on `PATH`, or at the paths in `VISIONSET_FFMPEG` and `VISIONSET_FFPROBE`. When it is missing
+or too old the ingest is refused with `VIDEO_DECODER_UNAVAILABLE` (HTTP 500) before anything is
+written, and the message names what is missing, how to install it and the two variables. A file FFmpeg
+cannot read as a clip is `VIDEO_NOT_DECODABLE` (422). A decode that fails partway, or runs past
+its time bound, is `VIDEO_DECODE_FAILED` (422) and the import is aborted.
+
+**The same session as the browser.** Every surface starts a [video-import
+session](#a-video-import-is-a-session-not-a-run), appends the frames and commits, under the same
+limits and the same grid: frame `k` is the last frame presented at or before `k / fps` seconds
+after the first frame. Any failure or cancellation aborts the session, so nothing reaches the
+project. The decoder's build string is recorded as the source's `materializer`, for example
+`ffmpeg/<version>;select=fps-up;scale=bicubic;qscale=2;threads=1;pix=yuvj420p;bitexact`.
+
+### Options
+
+The meaning is the same everywhere; the spelling is not.
+
+| | CLI | MCP `ingest` | REST | SDK |
+| --- | --- | --- | --- | --- |
+| Clip | a regular file path | one video file path | `file` part of a multipart upload | a path |
+| Frames per second (default 1.0) | `--fps` | `fps` | `fps` | `extraction_fps` |
+| Window start, seconds | `--start-seconds` | `start_seconds` | `start_seconds` | `start_seconds` |
+| Window end, seconds (default: the clip's end) | `--end-seconds` | `end_seconds` | `end_seconds` | `end_seconds` |
+| Scale, percent 1-100 (default 100) | `--scale` | `scale` | `scale` | `scale_percent` |
+| Batch name and group label | `--batch-name`, `--group-label` | `batch_name`, `group_label` | `batch_name`, `group_label` | `batch_name`, `group_label` |
+
+`--start` on the CLI is the older flag that approves and starts the batch, which is why the window
+is `--start-seconds` and `--end-seconds`. Every surface answers with `import_id`, `source_id`,
+`batch_id`, `frame_count`, `materializer` and `cancelled`.
+
+```bash
+visionset ingest ./drive.mp4 -p road-signs --fps 2 --start-seconds 10 --end-seconds 70 --scale 50
+```
+
+The CLI prints the frame count, the batch and the decoder build on stderr and the batch id alone on
+stdout. The SDK call is
+`VideoIngestService(workspace, decoder).ingest(project_id, path, extraction_fps=..., ...)` with
+`decoder = visionset.video.default_decoder()`; `check(path, ...)` runs the pre-checks without
+writing anything.
+
+REST is `POST /projects/{project_id}/video-ingests`, upload only: there is no server path and no URL
+parameter. Refusals made before a job exists are 404 `PROJECT_NOT_FOUND`, 500
+`VIDEO_DECODER_UNAVAILABLE`, 422 `VIDEO_NOT_DECODABLE`, 422 `VALIDATION_ERROR` (a bad window, rate
+or scale) and 413 `UPLOAD_TOO_LARGE` (a part over 4 GiB or a body over 16 GiB). Otherwise the
+answer is 202 with a background job of type `video.ingest` and `Location: /background-jobs/{id}`;
+poll it until `succeeded`, and `result` holds the six fields. `processed` and `total` count frames.
+A blank batch name, a cut over the import limits or too many open imports fails the job with the
+matching `error_code`. The uploaded clip is staged under the workspace's `uploads/.video-<id>/` and
+deleted however the request or job ends; a job cancelled before it ran leaves it to the startup
+sweep, which removes it after 24 hours idle. Only the frames are kept.
+
+### Authorization
+
+- **CLI:** the path the person typed. A URL or protocol spelling (`http:`, `pipe:`, `concat:`,
+  `file:`) or a FIFO or device is a usage error (exit 2).
+- **MCP:** an explicit path argument that resolves, symlinks included, to a readable regular file.
+  URLs, protocol spellings, FIFOs and devices are refused with `VALIDATION_ERROR` before anything
+  runs; a directory is the folder ingest, as before.
+- **REST:** upload only, so a token holder cannot make the server read an arbitrary file.
+
+### Limits
+
+The session's own limits (frames per import, pixels per frame, open imports per project) are
+checked before decoding. Frames are streamed in chunks of 16. Decoding is bounded to 2 minutes plus
+10 seconds per second of clip decoded; past that FFmpeg is killed and the ingest fails with
+`VIDEO_DECODE_FAILED`.
+
+### Cancelling
+
+- **CLI:** Ctrl-C stops the decode at the next frame, aborts the import and exits 1 with
+  `Cancelled: ...`. A second Ctrl-C interrupts at once; the import is still aborted.
+- **MCP:** cancelling the call from the client does the same, and a `progressToken` receives frame
+  progress. The adapter's time bound covers clients that cannot cancel.
+- **REST:** `POST /background-jobs/{id}/cancel` stops at the next frame and aborts the import.
+
+### Determinism
+
+The same decoder identity (build and fixed settings) and the same options give the same frames and
+hashes. Bytes are **not** promised identical across FFmpeg builds or versions, nor against the
+browser's decoder; the `materializer` in the provenance says which one produced them.
+
+### If FFmpeg is missing
+
+Install it from the operating system's package manager (`sudo apt install ffmpeg`,
+`brew install ffmpeg`, `winget install ffmpeg`) and check that `ffmpeg -version` reports 6.1 or
+newer. For a copy outside `PATH`, set `VISIONSET_FFMPEG` and `VISIONSET_FFPROBE` to the full paths
+of the two programs. Or import the clip in the browser, which needs none of this.
 
 ## A video import is a session, not a run
 

@@ -5,8 +5,11 @@ local workspace, or MCP to connect a local agent. Each surface uses the same SDK
 the same workspace rules.
 
 The browser extracts frames from video and uploads them through the REST video-import session.
-A REST client can drive that session with its own decoded frames. CLI and MCP ingest read local
-directories of still images or point-cloud scans. See [Ingest](ingest.md).
+A REST client can drive that session with its own decoded frames. Every surface can also ingest a
+clip with the system FFmpeg: the CLI and MCP `ingest` take a video file path, and REST takes an
+upload at `POST /projects/{project_id}/video-ingests`. Without FFmpeg 6.1 or newer those are
+refused, and the browser import still works. Directory ingest reads still images or point-cloud
+scans. See [Ingest](ingest.md#server-side-video-ingest).
 
 ## What each surface can do
 
@@ -60,7 +63,7 @@ Use the following routes when an operation is available through a different surf
 
 | Gap | Why it is a limit | What to do instead |
 | --- | --- | --- |
-| **No video import from the CLI or MCP.** No fps, clip range or downscale option exists on either. | Nothing in the server process decodes video; a clip is demuxed and decoded in the browser, so its provenance (`frame_index`, `frame_timestamp`) is recorded by the one place that has the clip. | Import the clip in the browser. A script can drive the REST video-import session, but it must cut the frames itself. Frames extracted elsewhere and ingested as stills carry no video provenance. |
+| **A server-side video ingest needs FFmpeg 6.1 or newer on the machine that runs VisionSet.** Without it the CLI, MCP and REST refuse a clip with `VIDEO_DECODER_UNAVAILABLE`. | VisionSet never bundles or installs a decoder; FFmpeg is an optional system program ([decision](architecture/decisions/a-server-decoder-is-an-optional-system-program.md)). Frames are identical only for the same decoder build and options, so the provenance records it as the `materializer`. | Install FFmpeg, or import the clip in the browser, which decodes locally and needs none. Frames extracted elsewhere and ingested as stills carry no video provenance. |
 | **No media upload over MCP.** `ingest` reads a directory on the machine the server runs on, top level only. | A stdio tool call carries JSON, not a file; media is a bulk transfer that REST (`multipart` upload, then an ingest job) already does. | Put the media on the server's machine, or upload over REST or the browser. |
 | **No dataset import over REST or in the browser.** `import` and `import_dataset` read a directory on the machine VisionSet runs on. | REST has no route that takes a server-side path, because it would hand every token holder an arbitrary-directory read, and there is no upload variant yet. | Run `visionset import` or the MCP tools on that machine. See [import.md](import.md). |
 | **The browser's quality report is a summary.** The Dataset section shows the `draft` and `release` reports' counts and findings, but no `target` report and no evidence ids. | An asset has no address of its own in the app to link to, and what one model's format loses is already the Export panel's preflight. | Read the evidence or a `target` report over REST, the CLI or MCP. See [quality.md](quality.md). |

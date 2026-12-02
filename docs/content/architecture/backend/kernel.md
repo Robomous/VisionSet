@@ -28,10 +28,11 @@ flowchart LR
 `ImageProcessor`, a `PointCloudProcessor`, an `EventBus`, a `JobQueue`, an
 `AuthProvider`, a `ProgressReporter`, an `Exporter`, an `Importer` (with its optional
 `OpensPictures`), a
-`ModelProvider`, a `PreprocessingDriver`. There is no `VideoProcessor` port: video
-decoding happens in the browser
-([`frontend/media`](../frontend/media.md)) and the kernel never sees a video file,
-only the image assets a browser-side materializer already produced. `adapters` holds
+`ModelProvider`, a `PreprocessingDriver`. There is no `VideoProcessor` port: the kernel never sees a video's bytes, only the image assets a
+materializer already produced - the browser's ([`frontend/media`](../frontend/media.md)) or, behind the
+`VideoDecoder` port, the optional system FFmpeg run by the
+[`video`](README.md#the-packages) package
+([decision](../decisions/a-server-decoder-is-an-optional-system-program.md)). `adapters` holds
 the implementations this distribution ships for the storage, queue, event, progress, auth, image and
 point-cloud ports - `StdlibPointCloudProcessor` reads PCD and PLY scans with the standard library
 and draws their thumbnail with Pillow; an `Exporter` or a

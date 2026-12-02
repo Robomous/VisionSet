@@ -22,6 +22,7 @@ flowchart TB
         Formats["formats\nimporter and exporter plugins"]
         Preprocessing["preprocessing\npixel drivers"]
         Tracking["tracking\nexperiment tracking"]
+        Video["video\nFFmpeg decoder"]
     end
 
     Kernel["kernel\ndomain · ports · services · adapters"]
@@ -43,6 +44,9 @@ flowchart TB
     Cli --> Preprocessing
     Mcp --> Preprocessing
     Jobs --> Preprocessing
+    Server --> Video
+    Cli --> Video
+    Mcp --> Video
     Server --> Tracking
     Jobs --> Tracking
     Jobs --> Wire
@@ -57,6 +61,7 @@ flowchart TB
     Formats --> Kernel
     Preprocessing --> Kernel
     Tracking --> Kernel
+    Video --> Kernel
 ```
 
 The arrows show current package dependencies. The import contracts below

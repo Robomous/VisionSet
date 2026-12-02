@@ -69,6 +69,7 @@ POST   /projects/{project_id}/video-imports               declare a clip, open a
 GET    /video-imports/{import_id}                         poll
 POST   /video-imports/{import_id}/frames                  multipart, bounded chunk
 POST   /video-imports/{import_id}/commit                  every expected frame staged
+POST   /projects/{project_id}/video-ingests               upload a clip; 202, background job video.ingest
 DELETE /video-imports/{import_id}                         throw the session away, 204
 GET    /projects/{project_id}/assets/{asset_id}
 GET    /projects/{project_id}/assets/{asset_id}/content   bytes
@@ -457,8 +458,12 @@ one fatal cause, `failures` for the per-item report - because by then there is n
 to answer.
 
 **Uploads are multipart, and the only non-JSON request shape.** Registering an image source
-means sending the bytes: one `files` part per image. A clip is never one of them - the server has
-no decoder, so no route takes a video file; `POST /video-imports/{id}/frames` takes the JPEG frames
+means sending the bytes: one `files` part per image. A clip is never one of them: a source upload
+takes no video. A clip the server should decode goes to `POST /projects/{project_id}/video-ingests`
+as a `file` part beside `fps`, `start_seconds`, `end_seconds`, `scale`, `batch_name` and
+`group_label` fields, and answers 202 with a `video.ingest` background job (see
+[ingest.md](ingest.md#server-side-video-ingest)); a part over 4 GiB or a body over 16 GiB is 413
+`UPLOAD_TOO_LARGE`. `POST /video-imports/{id}/frames` takes the JPEG frames
 a browser already cut the clip into, one `files` part each beside a `descriptors` form field
 naming, in the same order, the grid ordinal and timestamps of every part. That route takes at most
 32 parts per request, and the multipart parser itself refuses the 33rd - a 422 `VALIDATION_ERROR`

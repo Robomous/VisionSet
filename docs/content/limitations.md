@@ -24,7 +24,7 @@ here that restates one carries the same status. Nothing on this page is a promis
 ## Surfaces
 
 The browser, REST, the CLI and MCP differ on purpose where a step is meaningless on one of them:
-there is no video import on the CLI or MCP, no dataset import over REST or in the browser, and
+a server-side video ingest needs FFmpeg 6.1 or newer installed, no dataset import over REST or in the browser, and
 the CLI cannot create or edit annotations. The list, with the reason and the route around each, is in
 [surfaces](surfaces.md#intended-limits). The browser's quality report lists findings but no
 evidence ids and no `target` report.

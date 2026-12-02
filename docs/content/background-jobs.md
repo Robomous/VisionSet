@@ -28,6 +28,7 @@ handling for one GIL.
 | --- | --- | --- |
 | `ingest.resume` | `visionset/jobs/ingest.py` | `POST /sources/{id}/ingest-jobs`, `POST /ingest-jobs/{id}/resume` |
 | `export.release` | `visionset/jobs/export.py` | `POST /releases/{id}/export` |
+| `video.ingest` | `visionset/jobs/video_ingest.py` | `POST /projects/{id}/video-ingests` |
 | `inference.download_weights` | `visionset/jobs/weights.py` | `POST /inference/connections/{id}/download` |
 | `inference.check_integrity` | `visionset/jobs/integrity.py` | `POST /inference/connections/{id}/check-integrity` |
 | `assets.backfill_thumbnails` | `visionset/jobs/thumbnails.py` | `POST /projects/{id}/thumbnail-backfill-jobs` |

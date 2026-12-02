@@ -1,6 +1,6 @@
 ---
 name: ingest
-description: Use when someone wants to bring images into VisionSet - start a new dataset project, define the classes to label, add a folder of photos or point-cloud scans, or import an existing labeled dataset such as COCO, YOLO, Pascal VOC or CVAT from a folder on this machine.
+description: Use when someone wants to bring images or a video clip into VisionSet - start a new dataset project, define the classes to label, add a folder of photos, point-cloud scans or one video file, or import an existing labeled dataset such as COCO, YOLO, Pascal VOC or CVAT from a folder on this machine.
 ---
 
 # Bring images into a project
@@ -39,11 +39,16 @@ folder of stills needs a schema before its batch can be approved.
    accepts what the preview showed.
 3. `ingest(project, path)` with the folder's absolute path. A folder of point-cloud scans also
    takes `frame`. Report `created`, `deduplicated` and every entry of `failures`. A video in
-   the folder is not read: it comes back in `failures` as `unsupported`, and a path that names
-   a clip instead of a folder is refused. `ingest` never decodes video, by design: clips are
-   imported in the browser, which keeps each frame's position, and re-encoding the file is not
-   a way round it. For honest folds over a clip, the release skill's `group_by: "sequence"`
-   split applies after a browser import; frames extracted outside VisionSet need one
+   the folder is not read: it comes back in `failures` as `unsupported`, and the clip is
+   ingested by itself instead.
+   For a video, call `ingest(project, path)` with the absolute path of the one video file, and
+   optionally `fps`, `start_seconds`, `end_seconds` and `scale` (percent). It
+   needs FFmpeg installed on the machine that runs the MCP server. Never extract frames
+   yourself or re-encode the file, because the server keeps each frame's position. Report
+   `frame_count`, `batch_id` and `materializer`. A refusal with `VIDEO_DECODER_UNAVAILABLE`
+   means FFmpeg is missing: tell the person, who can install it or use the browser's Ingest
+   screen, which needs none. For honest folds over a clip, the release skill's
+   `group_by: "sequence"` split applies; frames extracted outside VisionSet need one
    `group_label` per stretch of the clip instead.
 4. `get_batch(batch_id)` with the `batch_id` the ingest returned. A null `batch_id` means nothing new was
    read. The batch is a draft; the annotate skill approves and works it.

@@ -1815,7 +1815,7 @@ switch**: images, `.pcd`/`.ply` scans, and a clip. Scans are routed by extension
 mixing them with anything else is refused in words; a single file the browser calls video is a
 clip, *where the host has a media runtime*; everything else is images, including a directory that
 happens to hold a clip. With no media runtime (`useMediaRuntime()` is `null`) the dialog never
-mentions video, and there is no server-side decoder to offer instead. The two directory kinds
+mentions video; the dialog does not offer the server-side ingest, which is a CLI, MCP and REST path. The two directory kinds
 share their run (`useIngestRun`); the clip shares no lifecycle with them, because the things
 behind them do not - a directory is one `IngestJob`, a clip is a `VideoImportService` session
 with an arbitrary stretch of time in the middle (`useClipImport`). See

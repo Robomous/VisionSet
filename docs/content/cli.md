@@ -447,23 +447,33 @@ convention they are written in, `lidar_flu`, `camera_rdf` or `lidar_rfu` (see
 
 Every entry of the directory that did not become an asset is reported on stderr, and in
 `failures` under `--json`, with a `kind`: `unsupported` (not an image, a video included - its
-reason points at the browser import), `corrupt` (an image whose bytes will not decode),
+reason says to ingest the clip by itself), `corrupt` (an image whose bytes will not decode),
 `unreadable` (the operating system would not open it) or `skipped` (a subdirectory, a broken
 link or another entry that is not a regular file). The run carries on past each one.
 `deduplicated` counts a repeat of a file already read in the same run as well as content the
 project held before.
 
-It takes a directory and only a directory. Pointed at anything else - a video file included - it
-is a usage error (exit 2) naming where video actually goes:
+A directory behaves as above. A **regular video file** is decoded with the system FFmpeg 6.1 or
+newer instead, through the same video-import session the browser uses:
 
-> ingest takes a directory of still images, or of point-cloud scans with --point-clouds. A video
-> is imported in the browser: run `visionset server`, open the project's Ingest screen and choose the clip there — it is decoded on your
-> machine and uploaded as frames. Nothing in this process decodes video.
+```bash
+visionset ingest ./drive.mp4 -p road-signs --fps 2 --start-seconds 10 --end-seconds 70 --scale 50
+```
 
-There is no `--fps`, `--range` or `--scale` here any more, and no video path for the CLI to
-dispatch to - see [ingest.md](ingest.md#at-a-terminal). The run is **synchronous**, and there is
-no `--resume`: polling needs a second process, which is what `visionset server` and
-`GET /ingest-jobs/{id}` are for.
+`--fps` (frames per second, default 1.0), `--start-seconds`, `--end-seconds` (the window; the end
+defaults to the clip's end) and `--scale` (percent, 1-100, default 100) apply to a clip only, beside
+`--batch-name`, `--group-label`, `--start` and `--json`. `--start` is the flag that approves and
+starts the batch, which is why the window is spelled out. Stderr carries the frame count, the batch
+and the decoder build; stdout carries the batch id alone. `--json` prints `import_id`, `source_id`,
+`batch_id`, `frame_count`, `materializer` and `cancelled`. Ctrl-C stops at the next frame, aborts
+the import and exits 1 with `Cancelled: ...`; a second Ctrl-C interrupts at once. A URL or protocol
+spelling (`http:`, `pipe:`, `concat:`, `file:`) or a FIFO or device is a usage error (exit 2). With no
+FFmpeg the ingest is refused with `VIDEO_DECODER_UNAVAILABLE` and the message says how to install
+it. A video inside a directory is still not decoded. See
+[Server-side video ingest](ingest.md#server-side-video-ingest).
+
+The run is **synchronous**, and there is no `--resume`: polling needs a second process, which is
+what `visionset server` and `GET /ingest-jobs/{id}` are for.
 
 ### `visionset import`
 

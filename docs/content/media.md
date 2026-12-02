@@ -404,16 +404,17 @@ coordinates alone. The limits above are refusals; an over-limit header is refuse
 millisecond before any point is read. Those timings are measurements on one machine, and
 [performance.md](performance.md#not-tested) lists the sizes and shapes nobody has measured.
 
-## Video moved to the browser
+## Video: the browser, and an optional system decoder
 
 This page used to describe a second port here, `VideoProcessor`, backed by an adapter that shelled
-out to ffmpeg: given a path, it probed a clip's metadata and streamed extracted PNG frames back,
-pinned encoder arguments and all, so that identical input produced identical output on one
-installed ffmpeg build. None of that runs in this process any more. The kernel declares no
-video-decoding port at all, ffmpeg is not a dependency of anything this distribution ships, and a
-video's bytes never reach this server - a client demuxes and decodes the clip on the machine it
-already sits on, and posts the JPEG frames it produced through the session `VideoImportService`
-manages. See [ingest.md](ingest.md) for that session and [sources.md](sources.md) for what a video
+out to ffmpeg and streamed extracted PNG frames back. That port is gone. A client can still demux
+and decode a clip on the machine it sits on and post the JPEG frames it produced through the
+session `VideoImportService` manages. A server-side ingest is the second door: the kernel's
+`VideoDecoder` port, implemented only by an adapter that runs the system's FFmpeg 6.1 or newer as a
+subprocess, found on `PATH` or through `VISIONSET_FFMPEG` and `VISIONSET_FFPROBE`, never bundled or
+installed by VisionSet. It feeds the same session, and its decoder build is recorded as the
+`materializer`; see [Server-side video ingest](ingest.md#server-side-video-ingest) and
+[the decision](architecture/decisions/a-server-decoder-is-an-optional-system-program.md). See [ingest.md](ingest.md) for that session and [sources.md](sources.md) for what a video
 source records about the client that produced its frames.
 
 The reasons a dedicated video port existed are still true of the code that replaced it - a
