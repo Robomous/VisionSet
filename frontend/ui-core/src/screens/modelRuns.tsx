@@ -179,6 +179,14 @@ export function RunProgress({
   );
 }
 
+function downloadSentence({ state, bytes_done: done, bytes_total: total }: WeightDownload, percent: number | null): string {
+  if (state === "queued") return "Queued for a worker";
+  if (total === null) return `${bytes(done)} so far · size unknown`;
+  if (total === 0) return "Already in the shared cache · nothing to transfer";
+  if (done >= total) return "Checking what arrived…";
+  return `${bytes(done)} of ${bytes(total)} · ${percent}%`;
+}
+
 /**
  * What a transfer is doing, in bytes.
  *
@@ -199,10 +207,7 @@ export function DownloadProgress({ download, ready }: { readonly download: Weigh
   // read", which is a sentence about a failure in front of a total that was read
   // and is zero. A bar still needs a positive total to divide by, hence the
   // second name rather than one loosened test.
-  const known = total !== null;
-  const measurable = known && total > 0;
-  // A total of zero is a complete cache hit: nothing to transfer, so no bar.
-  const nothing = known && total === 0;
+  const measurable = total !== null && total > 0;
   const settling = measurable && done >= total;
   const percent =
     measurable && state !== "queued" ? Math.min(100, Math.round((done / total) * 100)) : null;
@@ -216,15 +221,7 @@ export function DownloadProgress({ download, ready }: { readonly download: Weigh
       phase={settling ? "settling" : state}
       percent={percent}
     >
-      {state === "queued"
-        ? "Queued for a worker"
-        : nothing
-          ? "Already in the shared cache · nothing to transfer"
-          : settling
-          ? "Checking what arrived…"
-          : measurable
-            ? `${bytes(done)} of ${bytes(total)} · ${percent}%`
-            : `${bytes(done)} so far · size unknown`}
+      {downloadSentence(download, percent)}
     </RunProgress>
   );
 }

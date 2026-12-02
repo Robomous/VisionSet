@@ -256,40 +256,44 @@ function WeightsRow({ connection }: { readonly connection: Connection }): JSX.El
   const cache = connection.weights_cache ?? null;
   const downloadable = connection.allowed_actions.includes("download_weights") && !usable;
   const size = useDownloadSize(connection.model_id, connection.model_revision, downloadable && cache?.status !== "damaged");
-  let value: ReactNode;
-  if (usable) value = <span>{cache === null ? "On this machine" : CACHE_LABELS.available}</span>;
-  else if (cache !== null && cache.status !== "missing")
-    value = (
-      <span className="text-xs leading-5 text-pretty" data-testid="connection-cache" data-cache={cache.status}>
-        {CACHE_LABELS[cache.status]}
-        <span className="text-muted-foreground"> · {cacheDetail(cache, size.data)}</span>
-      </span>
-    );
-  else if (!downloadable) value = <span className="text-muted-foreground">Not here yet</span>;
-  else if (size.isPending)
-    value = (
+  const cacheKnown = !usable && cache !== null && cache.status !== "missing";
+  const wraps = (downloadable && size.isError) || cacheKnown;
+  return (
+    <Property icon={HardDrive} label="Weights" align={wraps ? "start" : "center"} testId="connection-size">
+      {usable ? (
+        <span>{cache === null ? "On this machine" : CACHE_LABELS.available}</span>
+      ) : cacheKnown ? (
+        <span className="text-xs leading-5 text-pretty" data-testid="connection-cache" data-cache={cache.status}>
+          {CACHE_LABELS[cache.status]}
+          <span className="text-muted-foreground"> · {cacheDetail(cache, size.data)}</span>
+        </span>
+      ) : downloadable ? (
+        <DownloadSizeValue size={size} />
+      ) : (
+        <span className="text-muted-foreground">Not here yet</span>
+      )}
+    </Property>
+  );
+}
+
+function DownloadSizeValue({ size }: { readonly size: ReturnType<typeof useDownloadSize> }): JSX.Element {
+  if (size.isPending)
+    return (
       <span className="text-muted-foreground" data-testid="connection-size-checking">
         Reading the download size…
       </span>
     );
-  else if (size.isError)
-    value = (
+  if (size.isError)
+    return (
       <span className="text-xs leading-5 text-pretty text-muted-foreground" data-testid="connection-size-unavailable">
         {refusalProse(size.error)}
       </span>
     );
-  else
-    value = (
-      <span data-testid="connection-size-known">
-        {bytes(size.data.needed_bytes)}
-        <span className="text-muted-foreground"> to download across {formatCount(size.data.file_count)} files</span>
-      </span>
-    );
-  const wraps = (downloadable && size.isError) || (!usable && cache !== null && cache.status !== "missing");
   return (
-    <Property icon={HardDrive} label="Weights" align={wraps ? "start" : "center"} testId="connection-size">
-      {value}
-    </Property>
+    <span data-testid="connection-size-known">
+      {bytes(size.data.needed_bytes)}
+      <span className="text-muted-foreground"> to download across {formatCount(size.data.file_count)} files</span>
+    </span>
   );
 }
 
@@ -405,31 +409,38 @@ function FileActions({ connection, runs }: { readonly connection: Connection; re
           onClick={integrity.start}
         />
       )}
-      {can.has("download_weights") && connection.weights_cache?.status === "damaged" ? (
-        <IconAction
-          icon={Wrench}
-          label={weights.running ? "Repairing…" : "Repair damaged files"}
-          busy={weights.running}
-          reason={integrity.running ? WAIT : null}
-          hint="Re-fetches only the files that failed their check. Nothing else in the shared cache is touched."
-          variant={weights.running || integrity.running ? "ghost" : "default"}
-          data-testid="action-repair-weights"
-          onClick={weights.repair}
-        />
-      ) : can.has("download_weights") && (isUsable(connection) ? (
-        <IconAction
-          icon={FileSearch}
-          label={weights.running ? "Checking…" : "Check for missing files"}
-          busy={weights.running}
-          reason={integrity.running ? WAIT : null}
-          hint="Re-reads the file list and fetches anything absent."
-          data-testid="action-verify-weights"
-          onClick={weights.start}
-        />
-      ) : (
-        <DownloadAction connection={connection} runs={runs} />
-      ))}
+      {can.has("download_weights") && <WeightsAction connection={connection} runs={runs} />}
     </>
+  );
+}
+
+function WeightsAction({ connection, runs }: { readonly connection: Connection; readonly runs: Runs }): JSX.Element {
+  const { weights, integrity } = runs;
+  const variant = weights.running || integrity.running ? "ghost" : "default";
+  if (connection.weights_cache?.status === "damaged")
+    return (
+      <IconAction
+        icon={Wrench}
+        label={weights.running ? "Repairing…" : "Repair damaged files"}
+        busy={weights.running}
+        reason={integrity.running ? WAIT : null}
+        hint="Re-fetches only the files that failed their check. Nothing else in the shared cache is touched."
+        variant={variant}
+        data-testid="action-repair-weights"
+        onClick={weights.repair}
+      />
+    );
+  if (!isUsable(connection)) return <DownloadAction connection={connection} runs={runs} />;
+  return (
+    <IconAction
+      icon={FileSearch}
+      label={weights.running ? "Checking…" : "Check for missing files"}
+      busy={weights.running}
+      reason={integrity.running ? WAIT : null}
+      hint="Re-reads the file list and fetches anything absent."
+      data-testid="action-verify-weights"
+      onClick={weights.start}
+    />
   );
 }
 
@@ -440,21 +451,11 @@ function DownloadAction({ connection, runs }: { readonly connection: Connection;
   const size = useDownloadSize(connection.model_id, connection.model_revision, true);
   const failed = weights.failure !== null || integrity.failure !== null;
   const cached = connection.weights_cache?.status === "available" || size.data?.needed_bytes === 0;
-  const again = connection.setup_state === "ready";
   const cost = size.data === undefined ? "" : `${bytes(size.data.needed_bytes)} to download. `;
-  const label = weights.running
-    ? cached ? "Setting up…" : "Downloading…"
-    : failed ? "Retry download" : cached ? "Set up from the shared cache" : again ? "Set up again" : "Download weights";
-  const hint = failed
-    ? "Resumes from what arrived."
-    : cached
-      ? "Already in the shared Hugging Face cache — nothing is downloaded."
-      : again
-        ? `Same model and revision. ${cost}Fetches only what the shared cache is missing.`
-        : `${cost}Nothing is fetched until you ask.`;
+  const { icon, label, hint } = downloadCopy({ failed, cached, again: connection.setup_state === "ready", running: weights.running, cost });
   return (
     <IconAction
-      icon={failed ? RotateCw : cached ? HardDriveDownload : Download}
+      icon={icon}
       label={label}
       busy={weights.running}
       reason={integrity.running ? WAIT : null}
@@ -464,6 +465,33 @@ function DownloadAction({ connection, runs }: { readonly connection: Connection;
       onClick={weights.start}
     />
   );
+}
+
+interface DownloadCopyInput {
+  readonly failed: boolean;
+  readonly cached: boolean;
+  readonly again: boolean;
+  readonly running: boolean;
+  readonly cost: string;
+}
+
+function downloadLabel({ failed, cached, again, running }: DownloadCopyInput): string {
+  if (running) return cached ? "Setting up…" : "Downloading…";
+  if (failed) return "Retry download";
+  if (cached) return "Set up from the shared cache";
+  return again ? "Set up again" : "Download weights";
+}
+
+function downloadHint({ failed, cached, again, cost }: DownloadCopyInput): string {
+  if (failed) return "Resumes from what arrived.";
+  if (cached) return "Already in the shared Hugging Face cache — nothing is downloaded.";
+  if (again) return `Same model and revision. ${cost}Fetches only what the shared cache is missing.`;
+  return `${cost}Nothing is fetched until you ask.`;
+}
+
+function downloadCopy(input: DownloadCopyInput): { readonly icon: typeof Download; readonly label: string; readonly hint: string } {
+  const icon = input.failed ? RotateCw : input.cached ? HardDriveDownload : Download;
+  return { icon, label: downloadLabel(input), hint: downloadHint(input) };
 }
 
 interface Line {
