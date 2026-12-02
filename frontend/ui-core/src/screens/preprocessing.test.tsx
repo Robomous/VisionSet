@@ -1308,7 +1308,7 @@ describe("writing a new recipe", () => {
 });
 
 describe("what the recipe makes for the release it was opened from", () => {
-  const SPLIT_RELEASE = { ...RELEASE_ROW, split: { train: 0.5, val: 0.25, test: 0.25, seed: 0, group_by: null } };
+  const SPLIT_RELEASE = { ...RELEASE_ROW, split: { train: 0.5, val: 0.25, test: 0.25, seed: 0, group_by: null, block_size: null } };
   const PICTURE = {
     annotations: [],
     asset_id: ASSET_B,
@@ -2140,7 +2140,7 @@ describe("balancing", () => {
 });
 
 describe("the distribution a balance plans", () => {
-  const SPLIT_RELEASE = { ...RELEASE_ROW, split: { train: 0.5, val: 0.25, test: 0.25, seed: 0, group_by: null } };
+  const SPLIT_RELEASE = { ...RELEASE_ROW, split: { train: 0.5, val: 0.25, test: 0.25, seed: 0, group_by: null, block_size: null } };
   const REPORT = {
     policy: "class_target",
     variants: 12,
