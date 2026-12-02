@@ -23,9 +23,10 @@ kernel call underneath is a blocking SQLite call, and a coroutine would run it o
 the event loop.
 """
 
+from typing import Annotated
 from uuid import UUID
 
-from fastapi import Response, status
+from fastapi import Query, Response, status
 
 from visionset.inference import (
     STUB_MODEL_ID,
@@ -39,6 +40,7 @@ from visionset.inference import require as require_local_inference
 from visionset.jobs.integrity import JOB_TYPE as integrity_job_type
 from visionset.jobs.integrity import payload_for as integrity_payload_for
 from visionset.jobs.weights import JOB_TYPE as download_job_type
+from visionset.jobs.weights import is_repair
 from visionset.jobs.weights import payload_for as download_payload_for
 from visionset.kernel.domain import BackgroundJobSpec, PointPrompt
 from visionset.kernel.services import InferenceConnectionService
@@ -179,6 +181,15 @@ def download_connection_weights(
     runner: RunnerDep,
     response: Response,
     connection_id: UUID,
+    repair: Annotated[
+        bool,
+        Query(
+            description=(
+                "Re-fetch the files an integrity check finds damaged. Off by default: "
+                "only an explicit `true` replaces files already in the shared cache."
+            )
+        ),
+    ] = False,
 ) -> BackgroundJobOut:
     """Fetch this connection's weights, and answer at once with the job to poll.
 
@@ -208,12 +219,25 @@ def download_connection_weights(
     re-fetching it, and a run that fails leaves the connection exactly as it was
     — there is no half-set-up state to recover from.
 
+    **Damage is never handed back as ready.** Weights live in the user's shared
+    Hugging Face cache, and the library returns a cached file unread. Where an
+    integrity check recorded damaged files for this snapshot, the job reads them
+    again and fails with `WEIGHTS_DAMAGED`, standing the connection down, unless
+    they now match.
+
+    **`repair=true` is the remedy, and it is explicit.** The job then reads every
+    file against its published digest, re-fetches exactly the ones that fail for
+    this repository and revision through the Hub library, and reads those again
+    before recording the connection ready. Nothing else in the shared cache is
+    touched. It reads the whole snapshot, so it costs a check plus the re-fetch.
+
     **Asking twice joins the download already running rather than starting a
     second one.** A request that arrives while this connection has a download
     queued or running is answered with *that* run's id, so a double-click, a
     second tab and a retried request all watch one transfer instead of paying
-    for the same gigabytes twice. Every answer is still 202 with a `Location`,
-    and a client polls what it is given either way.
+    for the same gigabytes twice — except that a repair never joins a plain
+    download, which would not repair. Every answer is still 202 with a
+    `Location`, and a client polls what it is given either way.
     """
     service = InferenceConnectionService(workspace)
     connection = service.require_downloadable(connection_id)
@@ -231,10 +255,12 @@ def download_connection_weights(
     if connection.model_id != STUB_MODEL_ID:
         require_local_inference()
     running = service.live_job(connection_id, job_type=download_job_type)
+    if running is not None and repair and not is_repair(running.payload):
+        running = None
     job = running or workspace.job_queue.enqueue(
         BackgroundJobSpec(
             type=download_job_type,
-            payload=download_payload_for(connection_id),
+            payload=download_payload_for(connection_id, repair=repair),
             idempotent=True,
         )
     )
@@ -280,14 +306,16 @@ def check_connection_integrity(
     `allowed_actions` gave, from the same table. A deployment without the local
     runtime is refused here too, with the install command.
 
-    **A failed check has already acted.** Damage means the offending files are
-    purged and the connection is back to `not_set_up` by the time the job row
-    says so — purged first, because a cache hit is returned unread and a
-    download over damaged bytes would otherwise hand them straight back. So the
-    remedy is the `download_weights` the connection now declares, and it is a
-    real transfer. A check that could not reach the hub changes nothing and
-    purges nothing: no digests to compare against is an absence of evidence, not
-    a verdict.
+    **A check is read-only over the shared cache.** The weights live in the
+    user's Hugging Face cache, shared with other workspaces and applications, so
+    nothing is removed. A failed check has three distinct codes:
+    `WEIGHTS_DAMAGED` — present files do not match; the verdict is recorded beside
+    the cache, no workspace loads the snapshot while it stands, the connection is
+    back to `not_set_up`, and the remedy is `download_weights` with
+    `repair=true`; `WEIGHTS_INCOMPLETE` — files are missing and none is damaged;
+    the connection is back to `not_set_up` and a plain `download_weights` fetches
+    them; `WEIGHTS_UNVERIFIABLE` — no digests were recorded and the hub could not
+    be read; nothing changed, because an absence of evidence is not a verdict.
 
     **Asking twice joins the check already running rather than starting a second
     one**, the download route's rule and its reason: a request arriving while

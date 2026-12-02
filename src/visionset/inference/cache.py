@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import threading
 from collections import OrderedDict
+from collections.abc import Callable
 from typing import Final, Generic, TypeVar
 
 K = TypeVar("K")
@@ -113,6 +114,14 @@ class BoundedCache(Generic[K, V]):
         """Forget that key if it is held. A no-op if it is not."""
         with self._lock:
             self._held.pop(key, None)
+
+    def discard_where(self, predicate: Callable[[K], bool]) -> int:
+        """Forget every key ``predicate`` accepts. Say how many went."""
+        with self._lock:
+            doomed = [key for key in self._held if predicate(key)]
+            for key in doomed:
+                del self._held[key]
+        return len(doomed)
 
     def clear(self) -> None:
         """Forget everything."""

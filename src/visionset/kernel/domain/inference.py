@@ -944,7 +944,7 @@ class IntegrityCheck(ConnectionJob):
     unit it actually counts, which is why neither borrows the other's name.
 
     **What a finished check means is on the connection, not here.** A pass leaves
-    the row ``ready`` and a failure has already purged the damaged blobs and stood
+    the row ``ready`` and a failure has already recorded its verdict and stood
     the connection down by the time this says ``failed`` — so the verdict a reader
     acts on is ``setup_state`` plus the action it now declares, and what this adds
     is the sentence saying why. That ordering is

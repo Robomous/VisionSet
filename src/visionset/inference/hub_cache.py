@@ -1,4 +1,4 @@
-# usage: from visionset.inference.hub_cache import hub_cache_dir, digest_records_dir
+# usage: from visionset.inference.hub_cache import hub_cache_dir, digest_records_dir, metadata_dir
 """Where local model weights live: the runtime user's Hugging Face Hub cache.
 
 Weights are a recoverable runtime dependency rather than workspace content, so every
@@ -29,8 +29,8 @@ def hub_cache_dir() -> Path:
     return Path(imported("huggingface_hub.constants").HF_HUB_CACHE)
 
 
-def digest_records_dir() -> Path:
-    """Where published-digest records live for the current Hub cache.
+def metadata_dir() -> Path:
+    """VisionSet's own records for the current Hub cache, outside every Hub-managed folder.
 
     Keyed by the cache's absolute path, so two caches that share a parent never
     share records.
@@ -40,4 +40,13 @@ def digest_records_dir() -> Path:
     """
     cache = Path(os.path.abspath(hub_cache_dir()))
     key = hashlib.sha256(os.fsencode(cache)).hexdigest()[:16]
-    return cache.parent / METADATA_DIRNAME / key / "digests"
+    return cache.parent / METADATA_DIRNAME / key
+
+
+def digest_records_dir() -> Path:
+    """Where published-digest records live for the current Hub cache.
+
+    Raises:
+        LocalInferenceUnavailable: ``huggingface_hub`` is not installed.
+    """
+    return metadata_dir() / "digests"

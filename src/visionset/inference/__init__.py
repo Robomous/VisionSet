@@ -70,11 +70,14 @@ from visionset.inference.http_provider import HTTP_PROVIDER_ID, HttpProvider, as
 from visionset.inference.hub_cache import hub_cache_dir
 from visionset.inference.integrity import (
     READ_CHUNK,
+    IntegrityOutcome,
     IntegrityReport,
+    Verification,
     check_integrity,
     digest_of,
     published_digests,
-    purge,
+    repair_snapshot,
+    verify_snapshot,
 )
 from visionset.inference.masks import (
     MINIMUM_FRAGMENT_SHARE,
@@ -214,7 +217,9 @@ __all__ = [
     "hub_cache_dir",
     "produces_of",
     "Digest",
+    "IntegrityOutcome",
     "IntegrityReport",
+    "Verification",
     "PublishedDigest",
     "READ_CHUNK",
     "known_sizes",
@@ -223,7 +228,8 @@ __all__ = [
     "not_set_up_message",
     "open_jobs_of",
     "published_digests",
-    "purge",
+    "repair_snapshot",
+    "verify_snapshot",
     "MINIMUM_FRAGMENT_SHARE",
     "MINIMUM_TOLERANCE",
     "Piece",

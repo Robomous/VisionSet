@@ -31,7 +31,13 @@ again and settles, which is what makes ``sweep_orphans`` safe to point at this.
 statement of ``fetch_weights``, so a run that dies mid-download has written no
 row at all: the job carries the error, the connection is still ``not_set_up``,
 and the remedy is to ask again. There is no half-``ready`` state because there is
-no moment at which one could be written.
+no moment at which one could be written. The one exception is evidence of damage
+(``WeightsDamaged``): the connection is stood down, because the files it names
+must not be called usable.
+
+**A repair is a payload flag, not another job type** (:data:`REPAIR_KEY`). It is
+the same sequence with one more step, so a client watching a connection's
+download sees a repair the same way.
 """
 
 from __future__ import annotations
@@ -64,8 +70,15 @@ than merely unlikely.
 
 HANDLER = register(HandlerRef(type=JOB_TYPE, func=f"{__name__}:run", idempotent=True))
 
+REPAIR_KEY = "repair"
+"""Present and true only on a run somebody asked to repair damaged files.
 
-def payload_for(connection_id: UUID) -> dict[str, JsonValue]:
+Absent on a plain download, so a plain run's payload is exactly the connection
+payload every reader already matches on.
+"""
+
+
+def payload_for(connection_id: UUID, *, repair: bool = False) -> dict[str, JsonValue]:
     """The payload this handler expects, built where the type is known.
 
     A function rather than a dict literal at the call site, so the one place
@@ -79,7 +92,15 @@ def payload_for(connection_id: UUID) -> dict[str, JsonValue]:
     spelling and read under another produces a download that runs perfectly and
     is invisible to everything watching for it.
     """
-    return connection_job_payload(connection_id)
+    payload = connection_job_payload(connection_id)
+    if repair:
+        payload[REPAIR_KEY] = True
+    return payload
+
+
+def is_repair(payload: dict[str, JsonValue]) -> bool:
+    """Whether that payload asks for a repair."""
+    return payload.get(REPAIR_KEY) is True
 
 
 def run(
@@ -122,6 +143,7 @@ def run(
     ready = fetch_weights(
         workspace,
         connection_id,
+        repair=is_repair(payload),
         on_bytes=lambda done, total: reporter.report(processed=done, total=total),
     )
     return outcome_of(ready)

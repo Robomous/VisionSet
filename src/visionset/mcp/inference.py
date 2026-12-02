@@ -250,7 +250,17 @@ def model_download_size(
 
 
 def download_connection_weights(
-    connection: ConnectionRef, ctx: Context[Any, Any] | None = None
+    connection: ConnectionRef,
+    repair: Annotated[
+        StrictBool,
+        Field(
+            description=(
+                "Re-fetch the files an integrity check finds damaged. Only an explicit true "
+                "replaces files already in the shared cache."
+            )
+        ),
+    ] = False,
+    ctx: Context[Any, Any] | None = None,
 ) -> shapes.Connection:
     """Fetch a local connection's weights. This is the only tool that downloads a model.
 
@@ -266,6 +276,11 @@ def download_connection_weights(
     than starting over. On a connection that is already `ready` it re-checks the
     snapshot is complete and fetches only what is missing.
 
+    Weights live in the user's shared Hugging Face cache. If an integrity check
+    found damaged files there, a plain call is refused with `WEIGHTS_DAMAGED`
+    until they match again; `repair: true` re-reads every file, re-fetches
+    exactly the ones that fail, and verifies them, touching nothing else.
+
     Refused when there is nothing to do: an `http` connection has no weights of
     its own. Refused with the install command when the local runtime extra is
     not installed.
@@ -273,9 +288,11 @@ def download_connection_weights(
     with opened_workspace() as workspace, reporting(ctx) as report:
         found = InferenceConnectionService(workspace).resolve(connection)
         with tracked_run(
-            Surface.MCP, weights_job.JOB_TYPE, weights_job.payload_for(found.id)
+            Surface.MCP, weights_job.JOB_TYPE, weights_job.payload_for(found.id, repair=repair)
         ) as run:
-            ready = fetch_weights(workspace, found.id, on_bytes=run.on_bytes(_bytes_to(report)))
+            ready = fetch_weights(
+                workspace, found.id, repair=repair, on_bytes=run.on_bytes(_bytes_to(report))
+            )
             run.downloaded(ready, workspace)
     return wire.connection(ready)
 
@@ -298,10 +315,12 @@ def check_connection_integrity(connection: ConnectionRef) -> IntegrityCounts:
     way to catch a file that is present and wrong. It **blocks**, in proportion
     to the model's size.
 
-    If anything fails to match, the damaged copies are **removed**, the
-    connection goes back to `not_set_up`, and the refusal names the files — so
-    the remedy it points at, `download_connection_weights`, is a real transfer
-    rather than a cache hit handing the same bad bytes back.
+    It **removes nothing** from the shared cache. Damaged files fail with
+    `WEIGHTS_DAMAGED`, record the verdict, and stand the connection down to
+    `not_set_up`; the remedy is `download_connection_weights` with `repair: true`.
+    Missing files fail with `WEIGHTS_INCOMPLETE`; a plain download fetches them.
+    No digests to compare against fails with `WEIGHTS_UNVERIFIABLE` and changes
+    nothing.
 
     Refused when there is nothing to read: an `http` connection has no weights
     of its own, and a local one whose weights never arrived has none yet.

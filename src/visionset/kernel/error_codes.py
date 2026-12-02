@@ -165,6 +165,8 @@ ERROR_CODES: Final[Mapping[type[errors.VisionSetError], str]] = {
     errors.VideoImportNotOpen: "VIDEO_IMPORT_NOT_OPEN",
     errors.VideoImportTooLarge: "VIDEO_IMPORT_TOO_LARGE",
     errors.WeightsDamaged: "WEIGHTS_DAMAGED",
+    errors.WeightsIncomplete: "WEIGHTS_INCOMPLETE",
+    errors.WeightsUnverifiable: "WEIGHTS_UNVERIFIABLE",
     errors.WorkspaceAlreadyExists: "WORKSPACE_ALREADY_EXISTS",
     errors.WorkspaceBusy: "WORKSPACE_BUSY",
     errors.WorkspaceCorrupt: "WORKSPACE_CORRUPT",

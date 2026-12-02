@@ -294,6 +294,16 @@ def inference_providers(json_out: JsonOption = False) -> None:
 @inference_app.command("download")
 def inference_download(
     connection: ConnectionArgument,
+    repair: Annotated[
+        bool,
+        typer.Option(
+            "--repair",
+            help=(
+                "Re-read every file and re-fetch exactly the ones that do not match their "
+                "published digests. Only this replaces files already in the shared cache."
+            ),
+        ),
+    ] = False,
     json_out: JsonOption = False,
     workspace: WorkspaceOption = None,
 ) -> None:
@@ -308,8 +318,13 @@ def inference_download(
     so a run you stop has changed nothing and running it again resumes the cache
     rather than starting over.
 
+    Weights live in your Hugging Face cache, shared with other workspaces and
+    applications. If an integrity check found damaged files there, a plain run
+    refuses until they match again; `--repair` re-fetches exactly those files
+    and verifies them, touching nothing else in the cache.
+
     Refused, with a sentence, when there is nothing to do: an `http` connection
-    has no weights of its own, and one that is already set up has them.
+    has no weights of its own.
     """
     with opened_workspace(workspace) as service:
         connections = InferenceConnectionService(service)
@@ -319,9 +334,17 @@ def inference_download(
         # ``opened_workspace`` is what turns one into a sentence and exit 1
         # rather than a traceback.
         with tracked_run(
-            Surface.CLI, weights_job.JOB_TYPE, weights_job.payload_for(connection_id)
+            Surface.CLI,
+            weights_job.JOB_TYPE,
+            weights_job.payload_for(connection_id, repair=repair),
         ) as run:
-            ready = fetch_weights(service, connection_id, on_progress=note, on_bytes=run.on_bytes())
+            ready = fetch_weights(
+                service,
+                connection_id,
+                repair=repair,
+                on_progress=note,
+                on_bytes=run.on_bytes(),
+            )
             run.downloaded(ready, service)
     if json_out:
         document(wire.connection(ready))
@@ -349,10 +372,12 @@ def inference_check_integrity(
     reading for a large one. ``download``'s reason: there is no worker at a
     terminal to hand the job to.
 
-    If anything fails to match, the damaged copies are **removed** and the
-    connection goes back to not set up, so that ``download`` is a real transfer
-    rather than a cache hit that hands the same bad bytes back. Interrupting is
-    safe: nothing is written or removed until every file has been read.
+    It **removes nothing**: the cache is shared with other workspaces and
+    applications. If a file fails to match, the verdict is recorded beside the
+    cache, the connection goes back to not set up, and ``download --repair``
+    re-fetches exactly the damaged files. If files are only missing, a plain
+    ``download`` fetches them. Interrupting is safe: nothing is written until
+    every file has been read.
 
     Refused when there is nothing to read: an `http` connection has no weights
     of its own, and a local one whose weights never arrived has none yet.

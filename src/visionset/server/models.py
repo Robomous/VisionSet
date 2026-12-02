@@ -4663,7 +4663,7 @@ class IntegrityCheckOut(BaseModel):
     what it actually counts. Neither borrows the other's name.
 
     **The verdict is not here.** A pass leaves `setup_state` at `ready`; a failure
-    has already purged the damaged files and stood the connection down by the time
+    has already recorded its verdict and stood the connection down by the time
     `state` says `failed`. So what a reader acts on is the connection's own state
     and the actions it now declares, and what this adds is the sentence saying
     why.
@@ -4678,8 +4678,8 @@ class IntegrityCheckOut(BaseModel):
     #: the moment between the job being claimed and the first digest arriving.
     files_total: int | None
     #: Why it failed, in the handler's own sentence. `null` unless `state` is
-    #: `failed`. A check that could not reach the hub fails here and changes
-    #: nothing: no verdict, no purge, no state change.
+    #: `failed`. A check never removes anything from the shared cache; one with no
+    #: digests to compare against fails here and changes nothing at all.
     error: str | None
     #: The stable code of `error`, or `null` where the failure was not a
     #: declared error. Branch on this, never on the sentence.

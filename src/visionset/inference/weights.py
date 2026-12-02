@@ -60,7 +60,9 @@ from visionset.inference.cache import BoundedCache
 from visionset.inference.digests import listed_digests, record_digests
 from visionset.inference.families import family_of
 from visionset.inference.hub_cache import digest_records_dir, hub_cache_dir
+from visionset.inference.integrity import recheck_standing_damage, repair_snapshot
 from visionset.inference.registry import recorded, registered, serving
+from visionset.inference.snapshot_guard import snapshot_lock, standing_damage_message
 from visionset.inference.stub_provider import STUB_FAMILY, STUB_MODEL_ID
 from visionset.kernel.domain import (
     ConnectionSetupState,
@@ -74,6 +76,7 @@ from visionset.kernel.errors import (
     LocalInferenceUnavailable,
     ModelNotFound,
     VisionSetError,
+    WeightsDamaged,
 )
 from visionset.kernel.ports import WeightsSource
 from visionset.kernel.services import InferenceConnectionService, WorkspaceService
@@ -171,6 +174,7 @@ def fetch_weights(
     workspace: WorkspaceService,
     connection_id: UUID,
     *,
+    repair: bool = False,
     on_progress: Callable[[str], None] | None = None,
     on_bytes: Callable[[int, int | None], None] | None = None,
 ) -> InferenceConnection:
@@ -204,11 +208,32 @@ def fetch_weights(
     on a metadata call would otherwise cancel a download that could have run.
     ``None`` travels instead, which is what a bar renders as indeterminate.
 
+    **A damage verdict standing against the snapshot is honoured.** The library
+    returns a cache hit unread, so after the transfer the files an integrity
+    check recorded as damaged are read again; unless every one now matches, the
+    run refuses rather than recording damaged weights as ready.
+
+    **``repair`` is the explicit, consented remedy for damage**, and the only path
+    that replaces files already in the shared cache. After the transfer it reads
+    every file against its published digest and re-fetches exactly the ones that
+    fail (``integrity.repair_snapshot``), then reads those again. It reads the
+    whole snapshot, so it costs what a check costs plus the re-fetched bytes.
+
+    The whole sequence runs under the snapshot's VisionSet lock
+    (``snapshot_guard``), so a download, a check and a repair from any workspace
+    or process never overlap on one snapshot.
+
     Raises:
         InferenceConnectionNotFound: no such connection in this workspace.
         InferenceConnectionNotDownloadable: it is a kind with no weights of its
             own.
-        LocalInferenceUnavailable: the optional runtime is not installed.
+        LocalInferenceUnavailable: the optional runtime is not installed, or a
+            transfer failed.
+        ModelNotFound: the hub has no such model at that revision.
+        WeightsDamaged: damage stands against the snapshot and this run was not a
+            repair, or a repair's re-fetched files still do not match. The
+            connection is ``not_set_up``.
+        WeightsUnverifiable: a repair had no digests to verify against.
     """
     connections = InferenceConnectionService(workspace)
     connection = connections.require_downloadable(connection_id)
@@ -232,14 +257,20 @@ def fetch_weights(
     # Immediately, so a row shows "0 of 1.4 GB" from the first poll rather than
     # looking queued for as long as the first sample takes.
     tell(0, total)
-    say(f"fetching {connection.model_id} at {connection.model_revision}")
-    source.fetch(connection, on_bytes=lambda done: tell(_at_most(done, total), total))
-    # The transfer is over, so the honest reading is the whole of it. A sample
-    # cannot say this: the last one landed up to an interval before the end, and
-    # a snapshot sharing one blob between two files sits permanently under its
-    # published total. A bar left at 97% beside a finished job reads as a stall.
-    if total is not None:
-        tell(total, total)
+    with snapshot_lock(connection.model_id, connection.model_revision, on_wait=say):
+        say(f"fetching {connection.model_id} at {connection.model_revision}")
+        source.fetch(connection, on_bytes=lambda done: tell(_at_most(done, total), total))
+        # The transfer is over, so the honest reading is the whole of it. A sample
+        # cannot say this: the last one landed up to an interval before the end, and
+        # a snapshot sharing one blob between two files sits permanently under its
+        # published total. A bar left at 97% beside a finished job reads as a stall.
+        if total is not None:
+            tell(total, total)
+        try:
+            _settle_damage(connection, repair=repair, say=say)
+        except WeightsDamaged:
+            connections.record_weights_missing(connection.id)
+            raise
     # Only knowable now, and knowable without a network only now: the config
     # that says what kind of model this is arrived with the weights. Reading it
     # here is what lets a client be told what this connection can be asked for
@@ -252,6 +283,28 @@ def fetch_weights(
         model_family=family,
         provider_id=_provider_that_served(connection, family),
     )
+
+
+def _settle_damage(
+    connection: InferenceConnection, *, repair: bool, say: Callable[[str], None]
+) -> None:
+    """Repair the snapshot, or refuse while a damage verdict stands against it.
+
+    Raises:
+        WeightsDamaged: see :func:`fetch_weights`.
+        WeightsUnverifiable: a repair had no digests to verify against.
+        LocalInferenceUnavailable: a re-fetch failed.
+    """
+    if repair:
+        repair_snapshot(connection, on_progress=say)
+        return
+    still = recheck_standing_damage(connection.model_id, connection.model_revision)
+    if still:
+        raise WeightsDamaged(
+            standing_damage_message(
+                connection.name, connection.model_id, connection.model_revision, still
+            )
+        )
 
 
 def _size_if_it_can_be_read(connection: InferenceConnection, source: WeightsSource) -> int | None:

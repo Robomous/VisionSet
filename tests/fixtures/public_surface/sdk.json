@@ -399,6 +399,12 @@
     "WeightsDamaged": [
       "VisionSetError"
     ],
+    "WeightsIncomplete": [
+      "VisionSetError"
+    ],
+    "WeightsUnverifiable": [
+      "VisionSetError"
+    ],
     "WorkspaceAlreadyExists": [
       "VisionSetError"
     ],
@@ -583,6 +589,8 @@
     "VideoImportNotOpen": "VIDEO_IMPORT_NOT_OPEN",
     "VideoImportTooLarge": "VIDEO_IMPORT_TOO_LARGE",
     "WeightsDamaged": "WEIGHTS_DAMAGED",
+    "WeightsIncomplete": "WEIGHTS_INCOMPLETE",
+    "WeightsUnverifiable": "WEIGHTS_UNVERIFIABLE",
     "WorkspaceAlreadyExists": "WORKSPACE_ALREADY_EXISTS",
     "WorkspaceBusy": "WORKSPACE_BUSY",
     "WorkspaceCorrupt": "WORKSPACE_CORRUPT",
