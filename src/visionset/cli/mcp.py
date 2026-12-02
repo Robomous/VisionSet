@@ -25,8 +25,9 @@ as one sentence and exit 1 rather than inside the agent's first tool call, where
 the answer is a JSON envelope nobody is watching. **A place with no workspace yet
 is not refused**: a client reports a server that exits as failed, drops its stderr
 and remembers the failure, so the server starts and its tools answer
-``NOT_A_WORKSPACE`` with the remedy, or create one with ``init_workspace``. Closing again matters for the same reason it does in ``server``:
-an uncheckpointed SQLite leaves ``visionset.db-wal`` behind, and the child is
+``NOT_A_WORKSPACE`` with the remedy, or create one with ``init_workspace``.
+
+Closing again matters for the same reason it does in ``server``: an uncheckpointed SQLite leaves ``visionset.db-wal`` behind, and the child is
 about to open the file for itself.
 
 **Nothing is printed on stdout, ever.** Stdout belongs to the JSON-RPC stream, so

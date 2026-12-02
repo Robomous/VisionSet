@@ -230,7 +230,8 @@ class Session:
 
     def call(self, name: str) -> dict[str, Any]:
         answer = self.request(4, "tools/call", {"name": name, "arguments": {}})
-        return answer["result"]
+        result: dict[str, Any] = answer["result"]
+        return result
 
     def projects(self) -> list[str]:
         answer = self.request(3, "tools/call", {"name": "list_projects", "arguments": {}})
