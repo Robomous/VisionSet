@@ -1847,8 +1847,8 @@ Re-run without --check and with --allow-lossy to export anyway.
 ```
 
 Exit **1**, on `release verify`'s precedent, and on `consent_required`, the field `export` gates on - see
-[Consent is required if *either* says so](#consent-is-required-if-either-says-so): a lossy format
-exits 1 here even when the table is clean, because otherwise `--check && export` would promise
+[Consent is required only for a loss this release would suffer](#consent-is-required-only-for-a-loss-this-release-would-suffer):
+a lossy format that names nothing it loses exits 1 here even when the table is clean, because otherwise `--check && export` would promise
 something the export then refuses.
 
 The refusal from a real `export` now also names the flag a person types. The kernel's sentence says
