@@ -29,6 +29,7 @@ def resolve(
     cuda: bool = False,
     mps: bool = False,
     mps_usable: bool = True,
+    cuda_devices: int = 1,
 ) -> tuple[str, bool]:
     """``resolved`` with a stub torch and a name, so a case reads as its question.
 
@@ -37,7 +38,7 @@ def resolve(
     opposite questions never see each other's answer.
     """
     return _device.resolved(
-        StubTorch(cuda=cuda, mps=mps, mps_usable=mps_usable),
+        StubTorch(cuda=cuda, mps=mps, mps_usable=mps_usable, cuda_devices=cuda_devices),
         device=device,
         precision=precision,
         connection_name="detector",
@@ -57,17 +58,22 @@ def test_a_cuda_connection_asking_for_full_precision_keeps_full_precision() -> N
 
 
 def test_a_second_gpu_is_still_a_cuda_device() -> None:
-    assert resolve(device="cuda:1", precision="fp16", cuda=True) == ("cuda:1", True)
+    assert resolve(device="cuda:1", precision="fp16", cuda=True, cuda_devices=2) == (
+        "cuda:1",
+        True,
+    )
 
 
-def test_an_ordinal_past_the_last_gpu_is_not_checked_here() -> None:
-    """The documented gap: resolution asks whether CUDA exists, never how many devices.
-
-    The stub has no device count to consult, so a check added here fails this
-    test; until one is, the ordinal travels on and torch refuses it when the model
-    is moved.
-    """
-    assert resolve(device="cuda:7", precision="fp16", cuda=True) == ("cuda:7", True)
+def test_the_last_gpu_is_kept_and_the_ordinal_past_it_falls_back(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    assert resolve(device="cuda:1", cuda=True, cuda_devices=2) == ("cuda:1", False)
+    with caplog.at_level(logging.WARNING, logger=_device.__name__):
+        assert resolve(device="cuda:2", precision="fp16", cuda=True, cuda_devices=2) == (
+            "cpu",
+            False,
+        )
+    assert "cuda:2" in caplog.text
 
 
 def test_cuda_on_a_machine_with_no_gpu_falls_back_to_the_cpu(

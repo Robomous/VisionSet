@@ -17,6 +17,7 @@ Releases 0.0.1b5 and earlier are in [CHANGELOG-0.0.1b5-and-earlier.md](CHANGELOG
 
 - **The Dataset section shows the quality report.** The working copy's and each release's rail carry a folded *Quality* panel whose band gives the answer (*2 blocking*, *No problems found*); open, it lists each finding's message, remedy, count and guard, linking to where the remedy is made. A release's report re-reads every blob, so it waits for *Check*. It grants no consent and changes no data (#1314)
 - **`openlane-2d` exports upstream OpenLane's layout and keeps lane tracks.** A lane's `uv` is `[[u...], [v...]]`, `attribute` its left-to-right position (`1` to `4`, else `0`), road edges the curbside categories `20` and `21`, and a class named after an upstream category writes it back. Every image sequence holding a lane is written as `segment-<source-id>/`, frames named by timestamp, each tracked lane with its integer `track_id`; an untracked lane carries `null`. A sequence with no recorded timing is written as single frames, its tracks lost. The importer still reads earlier exports' `[u, v]` points; `13` and `14` read as `road_edge` only there (#365)
+- **Real inference evidence, on demand.** `scripts/verify_real_inference.py` runs the released checkpoints from an installed wheel: SlimSAM, SAM 2.1 and SAM 3 answer a click on a non-square fixture and its transpose, Grounding DINO detects and pre-labels a two-image batch, and each result is accepted, reviewed and released with its `model_ref` checked in the manifest. It refuses `HF_HUB_OFFLINE`, writes one JSON record per model, and is not run in CI. `inference.md` records the results on CPU and two CUDA GPUs (`cuda` and `cuda:1`), Grounding DINO on one CC0 photograph and its transpose, and the EfficientSAM-Ti browser specs against the admitted graphs. (#1317)
 
 ### Changed
 
@@ -29,6 +30,7 @@ Releases 0.0.1b5 and earlier are in [CHANGELOG-0.0.1b5-and-earlier.md](CHANGELOG
 ### Fixed
 
 - **The CLI lists import-only formats and spells the lossy flag.** `visionset format list` now has a `DIRECTION` column and includes importers, so `nuscenes` (import-only) appears as it does in `format matrix`; `--json` still lists exporters. A lossy-export refusal on the terminal says `--allow-lossy` rather than the service's `allow_lossy`; `--json`, REST and MCP keep the kernel's message
+- **A `cuda:N` past the last GPU falls back to the CPU.** Device resolution asked only whether CUDA was present, so `cuda:2` on a two-GPU machine was kept and failed when the model was moved to it. It now counts the GPUs and falls back with the same warning as an absent device, which an on-demand run on a two-GPU machine confirmed (#1317).
 - **Dismissing the Delete batch confirmation returns the focus to the button that opened it.** Escape or Cancel left the focus on the page, so a keyboard user lost their place in the batch panel. The dialog is opened from a plain button rather than a dialog trigger, so it now remembers what was focused when it opened and returns there (#1400)
 
 ## [0.0.1b6] — 2026-12-01
