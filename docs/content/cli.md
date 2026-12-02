@@ -461,9 +461,12 @@ visionset ingest ./drive.mp4 -p road-signs --fps 2 --start-seconds 10 --end-seco
 ```
 
 `--fps` (frames per second, default 1.0), `--start-seconds`, `--end-seconds` (the window; the end
-defaults to the clip's end) and `--scale` (percent, 1-100, default 100) apply to a clip only, beside
+defaults to the clip's end), `--range START:END` (repeatable, seconds, half-open, either end open;
+beside `--fps`), `--range START:END@N` or `--count N` (exact sample counts; no `--fps`) and `--scale` (percent, 1-100, default 100) apply to a clip only, beside
 `--batch-name`, `--group-label`, `--start` and `--json`. `--start` is the flag that approves and
-starts the batch, which is why the window is spelled out. Stderr carries the frame count, the batch
+starts the batch, which is why the window is spelled out. `--range` excludes the window, `--count`
+excludes `--range` and `--fps`, and `@N` is on every range or none; the rules are in
+[Several ranges, or exact counts](ingest.md#several-ranges-or-exact-counts). Stderr carries the frame count, the batch
 and the decoder build; stdout carries the batch id alone. `--json` prints `import_id`, `source_id`,
 `batch_id`, `frame_count`, `materializer` and `cancelled`. Ctrl-C stops at the next frame, aborts
 the import and exits 1 with `Cancelled: ...`; a second Ctrl-C interrupts at once. A URL or protocol

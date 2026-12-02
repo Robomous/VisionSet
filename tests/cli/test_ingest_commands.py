@@ -307,6 +307,94 @@ def test_a_clip_window_and_json_document(
     assert decoder.requests[0].selection.ranges[0].start_seconds == 1.0
 
 
+def test_repeated_ranges_cut_the_rate_grid_without_the_gap(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clip = tmp_path / "drive.mp4"
+    clip.write_bytes(b"read by the fake decoder only")
+    decoder = _with_decoder(monkeypatch, FakeDecoder())
+
+    document = payload(
+        root, "ingest", str(clip), "-p", "road-signs", "--fps", "2",
+        "--range", "4:", "--range", ":1", "--range", "0.5:1.5",
+    )  # fmt: skip
+
+    assert document["frame_count"] == 3 + 4
+    selection = decoder.requests[0].selection
+    assert [(r.start_seconds, r.end_seconds) for r in selection.ranges] == [(0, 1.5), (4, 6)]
+    assert selection.sample_counts == ()
+
+
+def test_counted_ranges_draw_exactly_their_counts(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clip = tmp_path / "drive.mp4"
+    clip.write_bytes(b"read by the fake decoder only")
+    decoder = _with_decoder(monkeypatch, FakeDecoder())
+
+    result = run(
+        root, "ingest", str(clip), "-p", "road-signs", "--range", "3:5@5", "--range", "0:2@20"
+    )
+
+    assert result.exit_code == 0, result.output
+    assert _batch_size(root, result.stdout.strip()) == 25
+    assert "into 25 sample(s)" in result.stderr
+    selection = decoder.requests[0].selection
+    assert selection.extraction_fps is None
+    assert selection.sample_counts == (20, 5)
+    assert [(r.start_seconds, r.end_seconds) for r in selection.ranges] == [(0, 2), (3, 5)]
+
+
+def test_a_whole_clip_count(root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    clip = tmp_path / "drive.mp4"
+    clip.write_bytes(b"read by the fake decoder only")
+    decoder = _with_decoder(monkeypatch, FakeDecoder())
+
+    document = payload(root, "ingest", str(clip), "-p", "road-signs", "--count", "9")
+
+    assert document["frame_count"] == 9
+    assert decoder.requests[0].selection.sample_counts == (9,)
+
+
+@pytest.mark.parametrize(
+    ("argv", "message"),
+    [
+        (["--range", "0:2", "--start-seconds", "1"], "cannot be combined with ranges"),
+        (["--count", "4", "--range", "0:2"], "cannot be combined with ranges"),
+        (["--count", "4", "--fps", "2"], "rate cannot be combined with sample counts"),
+        (["--range", "0:2@4", "--fps", "2"], "rate cannot be combined with sample counts"),
+        (["--range", "0:2@4", "--range", "3:4"], "every range needs a sample count or none"),
+        (["--range", "0:2@4", "--end-seconds", "3"], "cannot be combined with sample counts"),
+        (["--range", "0:2@2.5"], "must be a whole number"),
+        (["--range", "0:2@-1"], "must be a whole number"),
+        (["--range", "0:2@0"], "greater than or equal to 1"),
+        (["--range", "two:3"], "must be numbers of seconds"),
+        (["--range", "1-3"], "is not START:END"),
+        (["--range", "3:1"], "must end after it starts"),
+        (["--range", "0:3@3", "--range", "2:4@2"], "overlap"),
+        (["--range", "5:9@3"], "ends past the clip's end"),
+        (["--count", "0"], "--count"),
+    ],
+)
+def test_contradictory_sampling_is_a_usage_error(
+    root: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    argv: list[str],
+    message: str,
+) -> None:
+    clip = tmp_path / "drive.mp4"
+    clip.write_bytes(b"read by the fake decoder only")
+    decoder = _with_decoder(monkeypatch, FakeDecoder())
+
+    result = run(root, "ingest", str(clip), "-p", "road-signs", *argv)
+
+    assert result.exit_code == 2, result.output
+    assert message in usage_error(result)
+    assert decoder.extracted == 0
+    assert _imports(root) == []
+
+
 def test_ctrl_c_cancels_the_clip_and_aborts_the_import(
     root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

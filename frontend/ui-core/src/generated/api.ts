@@ -3525,10 +3525,12 @@ export interface paths {
          *     import (`POST /projects/{project_id}/video-imports`) needs no decoder here.
          *
          *     The frames are drawn on the browser's grid — `fps` per second, only between
-         *     `start_seconds` and `end_seconds` when given, at `scale` percent — through
-         *     the same video-import session, so the source, provenance and batch are the
-         *     ones a browser import makes, with the decoder build as `materializer`. The
-         *     same build and options give the same frames.
+         *     `start_seconds` and `end_seconds` or within `ranges` when given, at `scale`
+         *     percent — or as exact counts instead: `sample_count` over the whole clip, or
+         *     a `count` on every range. Either way they go through the same video-import
+         *     session, so the source, provenance and batch are the ones a browser import
+         *     makes, with the decoder build as `materializer`. The same build and options
+         *     give the same frames.
          *
          *     Poll `GET /background-jobs/{id}` — the `Location` header names it — until
          *     `state` is `succeeded`; `result` then holds `import_id`, `source_id`,
@@ -3540,9 +3542,11 @@ export interface paths {
          *     the `batch_id` with `cancelled` false, and the batch is the one to discard.
          *
          *     Refused before a job exists: an unknown project is 404 `PROJECT_NOT_FOUND`,
-         *     a file that is not a clip the decoder reads is 422 `VIDEO_NOT_DECODABLE`, a window
-         *     holding no frame or ending before it starts is 422 `VALIDATION_ERROR`, and an
-         *     upload over the size caps is 413 `UPLOAD_TOO_LARGE`. A blank `batch_name`,
+         *     a file that is not a clip the decoder reads is 422 `VIDEO_NOT_DECODABLE`; a
+         *     window or ranges holding no frame or ending before they start, overlapping
+         *     counted ranges, and counts combined with `fps`, uncounted ranges or a window
+         *     are 422 `VALIDATION_ERROR`; and an upload over the size caps is 413
+         *     `UPLOAD_TOO_LARGE`. A blank `batch_name`,
          *     a cut over the import limits, or a project holding too many open imports
          *     fails the job with the code a video import would answer. The uploaded clip
          *     is deleted however the request or the job ends.
@@ -5256,15 +5260,24 @@ export interface components {
             file: string;
             /**
              * Fps
-             * @description Frames drawn per second of clip.
-             * @default 1
+             * @description Frames drawn per second of clip; 1 when omitted and no counts are given.
              */
-            fps: number;
+            fps?: number | null;
             /**
              * Group Label
              * @description Declare the clip one capture group, written on every new frame.
              */
             group_label?: string | null;
+            /**
+             * Ranges
+             * @description A JSON array of `{start_seconds, end_seconds, count}` objects, each a half-open stretch of the clip; an omitted bound is the clip's own. Without `count` they are cut on the `fps` grid; with `count` each is exactly that many evenly spaced samples and must not overlap another. Every range has a count, or none does. Excludes `start_seconds` and `end_seconds`.
+             */
+            ranges?: string | null;
+            /**
+             * Sample Count
+             * @description Exactly this many evenly spaced samples over the whole clip, instead of the `fps` grid. Excludes `fps`, `ranges` and the window.
+             */
+            sample_count?: number | null;
             /**
              * Scale
              * @description Store frames at this percent of the clip's size.
@@ -9286,7 +9299,9 @@ export interface components {
          *
          *     `ranges` is the canonical form of the selection the source was registered
          *     with — clamped to the clip, sorted, overlaps merged — and empty means the
-         *     whole clip. Like `extraction_fps`, it is part of the source's identity.
+         *     whole clip. Like `extraction_fps`, it is part of the source's identity. An
+         *     exact-count cut has `sample_counts` instead of a rate, and its ranges are
+         *     stored sorted but never clamped or merged.
          *
          *     `scale_percent` is the percent of the native size extracted frames are
          *     stored at; 100 means unscaled. `width` and `height` stay the clip's own —
@@ -9306,7 +9321,7 @@ export interface components {
             /** Duration Seconds */
             duration_seconds: number;
             /** Extraction Fps */
-            extraction_fps: number;
+            extraction_fps: number | null;
             /** Fps */
             fps: number | null;
             /** Height */
@@ -9317,6 +9332,8 @@ export interface components {
             policy_version: number | null;
             /** Ranges */
             ranges: components["schemas"]["ClipRange"][];
+            /** Sample Counts */
+            sample_counts: number[];
             /** Scale Percent */
             scale_percent: number;
             /** Width */

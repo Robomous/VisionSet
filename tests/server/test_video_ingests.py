@@ -206,6 +206,103 @@ def test_an_unusable_selection_is_a_validation_error(
     assert _staged(root) == []
 
 
+def _sources(client: TestClient, project: str) -> list[dict[str, Any]]:
+    response = client.get(f"/projects/{project}/sources")
+    assert response.status_code == 200, response.text
+    items: list[dict[str, Any]] = response.json()["items"]
+    return items
+
+
+def test_ranges_and_counts_are_decoded_and_published_on_the_source(
+    client: TestClient, project: str, root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _with_decoder(monkeypatch, FakeDecoder())
+
+    grid = _upload(client, project, fps=2, ranges='[{"start_seconds": 4}, {"end_seconds": 1}]')
+    counted = _upload(
+        client,
+        project,
+        ranges='[{"start_seconds": 3, "end_seconds": 5, "count": 5},'
+        ' {"start_seconds": 0, "end_seconds": 2, "count": 20}]',
+    )
+    whole = _upload(client, project, sample_count=9)
+
+    results = [
+        client.get(f"/background-jobs/{r.json()['id']}").json() for r in (grid, counted, whole)
+    ]
+    assert [job["result"]["frame_count"] for job in results] == [6, 25, 9]
+    videos = sorted(
+        (s["video"] for s in _sources(client, project)), key=lambda v: sum(v["sample_counts"])
+    )
+    assert [(v["extraction_fps"], v["sample_counts"]) for v in videos] == [
+        (2, []),
+        (None, [9]),
+        (None, [20, 5]),
+    ]
+    assert videos[2]["ranges"] == [
+        {"start_seconds": 0, "end_seconds": 2},
+        {"start_seconds": 3, "end_seconds": 5},
+    ]
+    assert _staged(root) == []
+
+
+@pytest.mark.parametrize(
+    ("fields", "message"),
+    [
+        ({"ranges": '[{"end_seconds": 2}]', "start_seconds": 1}, "cannot be combined with ranges"),
+        ({"ranges": '[{"end_seconds": 2}]', "sample_count": 3}, "cannot be combined with ranges"),
+        ({"sample_count": 3, "fps": 2}, "rate cannot be combined with sample counts"),
+        ({"sample_count": 3, "end_seconds": 2}, "cannot be combined with sample counts"),
+        (
+            {"ranges": '[{"end_seconds": 2, "count": 3}, {"start_seconds": 3}]'},
+            "every range needs a sample count or none",
+        ),
+        (
+            {"ranges": '[{"end_seconds": 3, "count": 3}, {"start_seconds": 2, "count": 2}]'},
+            "overlap",
+        ),
+        ({"ranges": '[{"start_seconds": 2, "end_seconds": 9, "count": 2}]'}, "past the clip's end"),
+        ({"ranges": '[{"count": 2.5}]'}, "valid integer"),
+        ({"ranges": '[{"count": 0}]'}, "greater than or equal to 1"),
+        ({"ranges": '[{"start_seconds": 3, "end_seconds": 1}]'}, "must end after it starts"),
+        ({"ranges": "0:20"}, "Invalid JSON"),
+        ({"sample_count": 0}, "greater than or equal to 1"),
+        ({"sample_count": 2.5}, "valid integer"),
+    ],
+)
+def test_contradictory_sampling_is_refused_before_a_job_exists(
+    client: TestClient,
+    project: str,
+    root: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fields: dict[str, Any],
+    message: str,
+) -> None:
+    decoder = _with_decoder(monkeypatch, FakeDecoder())
+
+    response = _upload(client, project, **fields)
+
+    assert response.status_code == 422, response.text
+    assert response.json()["code"] == "VALIDATION_ERROR"
+    assert message in response.text
+    assert decoder.extracted == 0
+    assert client.get("/background-jobs").json()["total"] == 0
+    assert _staged(root) == []
+
+
+def test_counts_over_the_import_limit_are_refused_before_a_job_exists(
+    client: TestClient, project: str, root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _with_decoder(monkeypatch, FakeDecoder())
+
+    response = _upload(client, project, sample_count=1_000_000)
+
+    assert response.status_code == 422, response.text
+    assert response.json()["code"] == "VIDEO_IMPORT_TOO_LARGE"
+    assert client.get("/background-jobs").json()["total"] == 0
+    assert _staged(root) == []
+
+
 def test_an_unknown_project_is_refused_and_nothing_is_staged(
     client: TestClient, root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -307,6 +404,8 @@ def test_the_route_takes_no_path_and_no_url() -> None:
         "fps",
         "start_seconds",
         "end_seconds",
+        "ranges",
+        "sample_count",
         "scale",
         "batch_name",
         "group_label",

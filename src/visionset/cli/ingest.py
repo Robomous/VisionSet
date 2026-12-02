@@ -47,6 +47,7 @@ report at the time.
 
 from __future__ import annotations
 
+import re
 import signal
 import threading
 from collections.abc import Callable, Iterator
@@ -74,8 +75,11 @@ from visionset.kernel.domain import (
     DEFAULT_EXTRACTION_FPS,
     BatchState,
     IngestResult,
+    SampleRange,
     ScanFrame,
     VideoIngestResult,
+    VideoSampling,
+    video_sampling,
 )
 from visionset.kernel.ports import names_a_protocol
 from visionset.kernel.services import (
@@ -167,11 +171,32 @@ def ingest(
         ),
     ] = False,
     fps: Annotated[
-        float,
+        float | None,
         typer.Option(
-            "--fps", help="Video only: frames drawn per second of clip.", show_default=True
+            "--fps",
+            help=f"Video only: frames drawn per second of clip [default: {DEFAULT_EXTRACTION_FPS:g}"
+            " unless counts are given].",
         ),
-    ] = DEFAULT_EXTRACTION_FPS,
+    ] = None,
+    sample_ranges: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--range",
+            metavar="START:END[@COUNT]",
+            help="Video only, repeatable: ingest only [START, END) seconds of the clip; an empty"
+            " START or END is the clip's own. With @COUNT, exactly COUNT evenly spaced samples"
+            " instead of the --fps grid; give every range a count, or none.",
+        ),
+    ] = None,
+    count: Annotated[
+        int | None,
+        typer.Option(
+            "--count",
+            min=1,
+            help="Video only: exactly this many evenly spaced samples over the whole clip,"
+            " instead of the --fps grid.",
+        ),
+    ] = None,
     start_seconds: Annotated[
         float | None,
         typer.Option(
@@ -196,8 +221,10 @@ def ingest(
     A video file is decoded on this machine by the system video decoder, found on
     PATH or at VISIONSET_FFMPEG and VISIONSET_FFPROBE; without one the refusal says
     what to install, and the browser import needs none. `--fps` frames
-    per second, optionally only between `--start-seconds` and `--end-seconds`, at
-    `--scale` percent. Its frames go through the same video-import session as a
+    per second, optionally only between `--start-seconds` and `--end-seconds` or
+    within repeated `--range START:END` stretches, at `--scale` percent. Exact
+    counts replace the rate: `--count N` over the whole clip, or
+    `--range START:END@N` on every range. Its frames go through the same video-import session as a
     browser import and land as one batch; the decoder build is recorded as the
     source's provenance. Ctrl-C cancels: the import is aborted and nothing is
     added. A second Ctrl-C interrupts at once, and the import is still aborted.
@@ -231,12 +258,20 @@ def ingest(
     if source.is_file():
         if point_clouds is not None:
             raise typer.BadParameter("--point-clouds reads a directory of scans, not one file.")
+        try:
+            sampling = video_sampling(
+                [_sample_range(text) for text in sample_ranges or ()],
+                extraction_fps=fps,
+                sample_count=count,
+                start_seconds=start_seconds,
+                end_seconds=end_seconds,
+            )
+        except ValueError as exc:
+            raise typer.BadParameter(str(exc)) from exc
         _ingest_clip(
             source.resolve(),
             project,
-            fps=fps,
-            start_seconds=start_seconds,
-            end_seconds=end_seconds,
+            sampling=sampling,
             scale=scale,
             batch_name=batch_name,
             group_label=group_label,
@@ -331,13 +366,42 @@ def _interrupt_cancels() -> Iterator[Callable[[], bool]]:
         signal.signal(signal.SIGINT, previous)
 
 
+_RANGE: Final = re.compile(r"(?P<start>[^:@]*):(?P<end>[^:@]*)(?:@(?P<count>[^:@]*))?")
+
+
+def _sample_range(text: str) -> SampleRange:
+    """One ``--range START:END[@COUNT]``, seconds as decimals and the count a whole number."""
+    match = _RANGE.fullmatch(text.strip())
+    if match is None:
+        raise typer.BadParameter(
+            f"{text!r} is not START:END or START:END@COUNT, in seconds", param_hint="--range"
+        )
+    start, end, count = (part.strip() if part else part for part in match.groups())
+    try:
+        bounds = [None if not value else float(value) for value in (start, end)]
+    except ValueError as exc:
+        raise typer.BadParameter(
+            f"the bounds in {text!r} must be numbers of seconds", param_hint="--range"
+        ) from exc
+    if count is not None and not count.isdecimal():
+        raise typer.BadParameter(
+            f"the count in {text!r} must be a whole number of samples", param_hint="--range"
+        )
+    try:
+        return SampleRange(
+            start_seconds=bounds[0] or 0.0,
+            end_seconds=bounds[1],
+            count=None if count is None else int(count),
+        )
+    except ValidationError as exc:
+        raise typer.BadParameter(validation_summary(exc), param_hint="--range") from exc
+
+
 def _ingest_clip(
     clip: Path,
     project: str,
     *,
-    fps: float,
-    start_seconds: float | None,
-    end_seconds: float | None,
+    sampling: VideoSampling,
     scale: int,
     batch_name: str | None,
     group_label: str | None,
@@ -347,15 +411,18 @@ def _ingest_clip(
 ) -> None:
     with opened_workspace(workspace) as service:
         resolved = ProjectService(service).resolve(project)
-        note(f"Decoding {clip.name} at {fps:g} fps with the system video decoder…")
+        cut = (
+            f"into {sum(r.count or 0 for r in sampling.ranges)} sample(s)"
+            if sampling.counted
+            else f"at {sampling.extraction_fps or DEFAULT_EXTRACTION_FPS:g} fps"
+        )
+        note(f"Decoding {clip.name} {cut} with the system video decoder…")
         with _interrupt_cancels() as should_stop:
             try:
                 result = VideoIngestService(service, default_decoder()).ingest(
                     resolved.id,
                     clip,
-                    extraction_fps=fps,
-                    start_seconds=start_seconds,
-                    end_seconds=end_seconds,
+                    sampling=sampling,
                     scale_percent=scale,
                     batch_name=batch_name,
                     group_label=group_label,

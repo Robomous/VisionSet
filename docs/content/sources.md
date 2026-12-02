@@ -84,6 +84,11 @@ beside the second is how the two come to be confused. `metadata.fps` is `null` f
 variable-frame-rate clip, which has no single rate it was shot at; the extraction rate is never put
 there to fill the gap.
 
+An **exact-count** cut (server ingest only) stores `extraction_fps` as `null` and `sample_counts`, one
+count per range, instead. Its ranges are kept sorted and disjoint but never clamped or merged, and
+its positions are numbered at each range's own spacing with the gaps left in place; see
+[ingest.md](ingest.md#several-ranges-or-exact-counts).
+
 Two more fields ride beside that cut, and they are about the decomposition rather than the clip:
 `policy_version` names which spelling of the sampling rules — the grid, the rotation handling, the
 scale rounding — produced these frames, and `materializer` names what actually decoded them (a

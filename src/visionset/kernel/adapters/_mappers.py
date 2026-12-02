@@ -383,12 +383,18 @@ def _video_to_json(video: VideoProvenance | None) -> dict[str, Any] | None:
     ``policy_version`` is written out even when it equals today's constant,
     because the constant is expected to move and an omitted one would then be
     indistinguishable from the legacy row that never had the key.
+
+    ``sample_counts`` is dropped when empty, so a rate cut's blob is what it was
+    before exact counts existed. An exact-count cut stores ``extraction_fps`` as
+    ``null``, which the origin index reads as ``0``.
     """
     if video is None:
         return None
     dump = video.model_dump(mode="json")
     if not dump["ranges"]:
         del dump["ranges"]
+    if not dump["sample_counts"]:
+        del dump["sample_counts"]
     if dump["scale_percent"] == 100:
         del dump["scale_percent"]
     if dump["materializer"] is None:

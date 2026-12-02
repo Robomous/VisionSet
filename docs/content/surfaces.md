@@ -9,7 +9,8 @@ A REST client can drive that session with its own decoded frames. Every surface 
 clip with the system FFmpeg: the CLI and MCP `ingest` take a video file path, and REST takes an
 upload at `POST /projects/{project_id}/video-ingests`. Without FFmpeg 6.1 or newer those are
 refused, and the browser import still works. Directory ingest reads still images or point-cloud
-scans. See [Ingest](ingest.md#server-side-video-ingest).
+scans. A server ingest can also take several ranges or exact sample counts; the browser's timeline
+offers ranges at one rate and no exact counts. See [Ingest](ingest.md#server-side-video-ingest).
 
 ## What each surface can do
 
@@ -23,7 +24,7 @@ scans. See [Ingest](ingest.md#server-side-video-ingest).
 | Add still images | upload | multipart upload, then an ingest job | `ingest DIR` (a directory on this machine) | `ingest` (same) |
 | Add point-cloud scans | upload, with a frame chosen on the screen | multipart upload with a `frame`, then an ingest job | `ingest DIR --point-clouds FRAME` | `ingest` with `frame` |
 | Import a labeled dataset | - | - | `import FORMAT DIR` (a directory on this machine) | `inspect_import`, `import_dataset` (same) |
-| Import a video clip | yes | the video-import session endpoints, which the browser drives | **no** | **no** |
+| Import a video clip | yes | the video-import session endpoints, which the browser drives, and `POST /projects/{id}/video-ingests` for an upload | `ingest FILE` (needs the system video decoder) | `ingest` with a video path (same) |
 | Build and approve batches | yes | yes | `batch approve` | `create_batch`, `approve_batch` |
 | Work a job: read assets, set progress | yes | yes | `job next`, `job mark` | `next_pending_assets`, `set_asset_progress` |
 | Confirm a job's pre-labeled assets in bulk, unseen | no: **Confirm labels** one frame at a time | `POST /jobs/{id}/confirm-pre-labeled` | `job confirm-pre-labeled` | `confirm_pre_labeled` |

@@ -28,17 +28,24 @@ Handlers are ``def``, not ``async def``, for the reason ``projects.py`` gives.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Final
 from uuid import UUID
 
 from fastapi import File, Form, Response, UploadFile, status
 from fastapi.exceptions import RequestValidationError
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 
 from visionset.jobs.video_ingest import HANDLER as video_ingest_handler
 from visionset.jobs.video_ingest import JOB_TYPE as video_ingest_job_type
 from visionset.jobs.video_ingest import discard, payload_for
-from visionset.kernel.domain import DEFAULT_EXTRACTION_FPS, BackgroundJob, BackgroundJobSpec
+from visionset.kernel.domain import (
+    DEFAULT_EXTRACTION_FPS,
+    BackgroundJob,
+    BackgroundJobSpec,
+    SampleRange,
+    VideoSampling,
+    video_sampling,
+)
 from visionset.kernel.services import ProjectService, VideoIngestService
 from visionset.server.dependencies import RunnerDep, WorkspaceDep, protected_router
 from visionset.server.errors import documented
@@ -61,8 +68,32 @@ def start_video_ingest(
     project_id: UUID,
     file: Annotated[UploadFile, File(description="The clip, as one multipart part.")],
     fps: Annotated[
-        float, Form(gt=0, allow_inf_nan=False, description="Frames drawn per second of clip.")
-    ] = DEFAULT_EXTRACTION_FPS,
+        float | None,
+        Form(
+            gt=0,
+            allow_inf_nan=False,
+            description=f"Frames drawn per second of clip; {DEFAULT_EXTRACTION_FPS:g} when"
+            " omitted and no counts are given.",
+        ),
+    ] = None,
+    ranges: Annotated[
+        str | None,
+        Form(
+            description="A JSON array of `{start_seconds, end_seconds, count}` objects, each"
+            " a half-open stretch of the clip; an omitted bound is the clip's own. Without"
+            " `count` they are cut on the `fps` grid; with `count` each is exactly that many"
+            " evenly spaced samples and must not overlap another. Every range has a count, or"
+            " none does. Excludes `start_seconds` and `end_seconds`.",
+        ),
+    ] = None,
+    sample_count: Annotated[
+        int | None,
+        Form(
+            ge=1,
+            description="Exactly this many evenly spaced samples over the whole clip, instead"
+            " of the `fps` grid. Excludes `fps`, `ranges` and the window.",
+        ),
+    ] = None,
     start_seconds: Annotated[
         float | None,
         Form(ge=0, allow_inf_nan=False, description="Ingest from this many seconds into the clip."),
@@ -98,10 +129,12 @@ def start_video_ingest(
     import (`POST /projects/{project_id}/video-imports`) needs no decoder here.
 
     The frames are drawn on the browser's grid — `fps` per second, only between
-    `start_seconds` and `end_seconds` when given, at `scale` percent — through
-    the same video-import session, so the source, provenance and batch are the
-    ones a browser import makes, with the decoder build as `materializer`. The
-    same build and options give the same frames.
+    `start_seconds` and `end_seconds` or within `ranges` when given, at `scale`
+    percent — or as exact counts instead: `sample_count` over the whole clip, or
+    a `count` on every range. Either way they go through the same video-import
+    session, so the source, provenance and batch are the ones a browser import
+    makes, with the decoder build as `materializer`. The same build and options
+    give the same frames.
 
     Poll `GET /background-jobs/{id}` — the `Location` header names it — until
     `state` is `succeeded`; `result` then holds `import_id`, `source_id`,
@@ -113,15 +146,18 @@ def start_video_ingest(
     the `batch_id` with `cancelled` false, and the batch is the one to discard.
 
     Refused before a job exists: an unknown project is 404 `PROJECT_NOT_FOUND`,
-    a file that is not a clip the decoder reads is 422 `VIDEO_NOT_DECODABLE`, a window
-    holding no frame or ending before it starts is 422 `VALIDATION_ERROR`, and an
-    upload over the size caps is 413 `UPLOAD_TOO_LARGE`. A blank `batch_name`,
+    a file that is not a clip the decoder reads is 422 `VIDEO_NOT_DECODABLE`; a
+    window or ranges holding no frame or ending before they start, overlapping
+    counted ranges, and counts combined with `fps`, uncounted ranges or a window
+    are 422 `VALIDATION_ERROR`; and an upload over the size caps is 413
+    `UPLOAD_TOO_LARGE`. A blank `batch_name`,
     a cut over the import limits, or a project holding too many open imports
     fails the job with the code a video import would answer. The uploaded clip
     is deleted however the request or the job ends.
     """
     ProjectService(workspace).get(project_id)
     _require_window(start_seconds, end_seconds)
+    sampling = _sampling(fps, ranges, sample_count, start_seconds, end_seconds)
     sweep_unused_clips(workspace)
     clip = stage_clip(workspace.root, file)
     try:
@@ -129,9 +165,7 @@ def start_video_ingest(
             workspace,
             project_id,
             clip,
-            fps=fps,
-            start_seconds=start_seconds,
-            end_seconds=end_seconds,
+            sampling=sampling,
             scale=scale,
             batch_name=batch_name,
             group_label=group_label,
@@ -149,9 +183,7 @@ def _launch(
     project_id: UUID,
     clip: Path,
     *,
-    fps: float,
-    start_seconds: float | None,
-    end_seconds: float | None,
+    sampling: VideoSampling,
     scale: int,
     batch_name: str | None,
     group_label: str | None,
@@ -159,9 +191,7 @@ def _launch(
     try:
         VideoIngestService(workspace, default_decoder()).check(
             clip,
-            extraction_fps=fps,
-            start_seconds=start_seconds,
-            end_seconds=end_seconds,
+            sampling=sampling,
             scale_percent=scale,
         )
     except ValidationError as exc:
@@ -175,9 +205,7 @@ def _launch(
                 project_id,
                 clip.relative_to(workspace.root).as_posix(),
                 display_name=clip.name,
-                extraction_fps=fps,
-                start_seconds=start_seconds,
-                end_seconds=end_seconds,
+                sampling=sampling,
                 scale_percent=scale,
                 batch_name=batch_name,
                 group_label=group_label,
@@ -199,6 +227,42 @@ def _require_window(start_seconds: float | None, end_seconds: float | None) -> N
                 }
             ]
         )
+
+
+_SAMPLE_RANGES: Final = TypeAdapter(list[SampleRange])
+
+
+def _sampling(
+    fps: float | None,
+    ranges: str | None,
+    sample_count: int | None,
+    start_seconds: float | None,
+    end_seconds: float | None,
+) -> VideoSampling:
+    try:
+        parsed = _SAMPLE_RANGES.validate_json(ranges) if ranges is not None else []
+    except ValidationError as exc:
+        error = exc.errors()[0]
+        raise RequestValidationError(
+            [
+                {
+                    "type": error["type"],
+                    "loc": ("body", "ranges", *error["loc"]),
+                    "msg": error["msg"],
+                    "input": ranges,
+                }
+            ]
+        ) from exc
+    try:
+        return video_sampling(
+            parsed,
+            extraction_fps=fps,
+            sample_count=sample_count,
+            start_seconds=start_seconds,
+            end_seconds=end_seconds,
+        )
+    except ValueError as exc:
+        raise _invalid(str(exc)) from exc
 
 
 def _invalid(message: str) -> RequestValidationError:

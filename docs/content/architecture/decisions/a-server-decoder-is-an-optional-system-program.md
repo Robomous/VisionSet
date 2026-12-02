@@ -1,7 +1,8 @@
 # A server decoder is an optional system program
 
 Status: **accepted** ([#1456](https://github.com/Robomous/VisionSet/issues/1456),
-[#1469](https://github.com/Robomous/VisionSet/issues/1469)). It replaces the rule that VisionSet
+[#1469](https://github.com/Robomous/VisionSet/issues/1469), amended by
+[#1471](https://github.com/Robomous/VisionSet/issues/1471) on 2026-12-02). It replaces the rule that VisionSet
 decodes video in the browser and nowhere else
 ([#967](https://github.com/Robomous/VisionSet/issues/967)).
 
@@ -62,6 +63,46 @@ after the first frame, drawn as the last frame presented at or before it, compar
 rationals. `source_timestamp` is that frame's real presentation time, read back from the decoder
 rather than computed. The grid and the expected count are the kernel's own functions, so the session
 accepts every frame and counts the import complete only when every grid point arrived.
+
+## Amendment, 2026-12-02: selective sampling
+
+A server ingest can now take several ranges, or exact counts, instead of one window at a rate
+([#1471](https://github.com/Robomous/VisionSet/issues/1471)). The port, the adapter, the security
+model and the resource bounds above are unchanged; one session and one batch still hold the whole
+selection. What is added:
+
+- **Ranges at a rate.** A list of half-open `[start, end)` ranges is canonicalized as the browser's
+  is (clamped to the clip, sorted, overlapping and touching ranges merged) and sampled on the same
+  global `k / extraction_fps` grid, so a point inside two spellings of one range is drawn once.
+- **Exact counts.** A range may instead carry a count `n`, or a whole clip a `sample_count`. Sample
+  `i` of `n` in `[a, b)` is requested at `a + i * (b - a) / n`, in exact rationals, and `b` itself
+  is never requested. Counted ranges are never clamped or merged, must be disjoint and must lie
+  inside the clip, because either change would alter the count asked for. Every range carries a
+  count or none does, and a count source takes no rate.
+- **Requested and actual times are both kept.** The decoder draws the last frame presented at or
+  before each requested time, as on the grid. `requested_timestamp` is the asked-for time and
+  `source_timestamp` the presentation time actually drawn, so a variable-frame-rate clip shows the
+  difference rather than hiding it.
+- **Positions keep their gaps.** An exact-count source numbers samples on a lattice at each range's
+  own spacing, never compacted: a gap between ranges leaves positions unused and position order is
+  time order, which is what sequence grouping and splitting read. For a count source,
+  `block_size` therefore counts positions at that range's spacing, not a fixed span of seconds.
+- **Refused, not invented.** Two requests that resolve to the same decoded frame, or a count the
+  clip cannot supply with distinct frames, fail with `VIDEO_DECODE_FAILED` and abort the session. No
+  frame is repeated or synthesized to reach a count.
+- **Counts are occurrences, not unique assets.** Identical pixels in different frames collapse to
+  one asset with one occurrence per request, as any content-addressed ingest does.
+- **Provenance.** A count source stores `extraction_fps: null` and `sample_counts` beside its
+  ranges. `SAMPLING_POLICY_VERSION` is unchanged: the grid rule did not change, and a count source
+  is told apart by its own field. Determinism is the same promise as above: same decoder identity
+  and same request give the same frames, and nothing across decoders or versions.
+
+Blocks do not remove temporal leakage. A split on blocks keeps each block in one fold, but adjacent
+frames can still fall either side of a block boundary, as `sequence_boundaries` reports; closer
+samples (a high count in a short range) make that worse.
+
+Exact counts are a server-ingest capability only. The browser's timeline still offers ranges at a
+common rate and no counts, and no browser control for exact counts is provided.
 
 ## Security model
 

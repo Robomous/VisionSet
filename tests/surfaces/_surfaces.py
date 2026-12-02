@@ -36,7 +36,17 @@ from tests.surfaces._world import PROJECT, TAG, World, write_folder
 
 from visionset import wire
 from visionset.formats import registry
-from visionset.kernel.domain import Annotation, Geometry, ImportConsent, ImportLossKind, LabelClass
+from visionset.kernel.domain import (
+    Annotation,
+    CountedRange,
+    Geometry,
+    ImportConsent,
+    ImportLossKind,
+    LabelClass,
+    SampleRange,
+    TimeRange,
+    video_sampling,
+)
 from visionset.kernel.error_codes import error_code, error_detail
 from visionset.kernel.services import (
     AnnotationService,
@@ -219,6 +229,7 @@ def _video_fields(world: World, document: dict[str, Any]) -> Outcome:
             "extraction_fps": video.extraction_fps,
             "scale_percent": video.scale_percent,
             "ranges": [(r.start_seconds, r.end_seconds) for r in video.ranges],
+            "sample_counts": list(video.sample_counts),
             "metadata": video.metadata.model_dump(),
             "stored": (video.stored_width, video.stored_height),
         },
@@ -226,6 +237,24 @@ def _video_fields(world: World, document: dict[str, Any]) -> Outcome:
         frames=[(index, stamp) for index, stamp, _ in frames],
         frame_digest=hashlib.sha256("".join(h for *_, h in frames).encode()).hexdigest(),
     )
+
+
+def _sdk_selection(options: dict[str, Any]) -> dict[str, Any]:
+    """The SDK's own spelling of a surface's ``ranges`` and ``sample_count``."""
+    ranges = options.get("ranges", [])
+    fps = options.get("fps")
+    if "sample_count" in options:
+        return {"counts": [CountedRange(count=options["sample_count"])]}
+    if any("count" in r for r in ranges):
+        return {"counts": [CountedRange(**r) for r in ranges]}
+    if any("end_seconds" not in r for r in ranges):
+        return {"sampling": video_sampling([SampleRange(**r) for r in ranges], extraction_fps=fps)}
+    return {"ranges": [TimeRange(**r) for r in ranges], "extraction_fps": fps}
+
+
+def _range_flag(value: dict[str, Any]) -> str:
+    spelled = f"{value.get('start_seconds', '')}:{value.get('end_seconds', '')}"
+    return spelled if "count" not in value else f"{spelled}@{value['count']}"
 
 
 def _consent(kinds: list[str]) -> ImportConsent:
@@ -456,7 +485,7 @@ class Sdk(Surface):
             result = VideoIngestService(ws, default_decoder()).ingest(
                 self.world.project_id,
                 clip,
-                extraction_fps=options.get("fps", 1.0),
+                **_sdk_selection(options),
                 start_seconds=options.get("start_seconds"),
                 end_seconds=options.get("end_seconds"),
                 scale_percent=options.get("scale", 100),
@@ -629,7 +658,10 @@ class Rest(Surface):
                 self.client.post(
                     f"/projects/{self.world.project_id}/video-ingests",
                     files={"file": (clip.name, clip.read_bytes(), "video/mp4")},
-                    data={key: str(value) for key, value in options.items()},
+                    data={
+                        key: json.dumps(value) if key == "ranges" else str(value)
+                        for key, value in options.items()
+                    },
                 ),
                 202,
             )
@@ -729,8 +761,17 @@ class Cli(Surface):
             "end_seconds": "--end-seconds",
             "scale": "--scale",
             "batch_name": "--batch-name",
+            "sample_count": "--count",
         }
-        argv = [arg for key, value in options.items() for arg in (flags[key], str(value))]
+        argv = [
+            arg
+            for key, value in options.items()
+            for arg in (
+                [arg for r in value for arg in ("--range", _range_flag(r))]
+                if key == "ranges"
+                else (flags[key], str(value))
+            )
+        ]
         with _decoder(decoder):
             code, body = self._run("ingest", str(clip), "--project", PROJECT, *argv)
         return self._fold(code, body, lambda document: _video_fields(self.world, document))

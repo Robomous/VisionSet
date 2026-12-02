@@ -7,15 +7,18 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from tests.fixtures.video_decoder import FakeDecoder
 from tests.kernel.test_release_tracks import Releasing
 
 from visionset.kernel import SequenceSplitRefused
 from visionset.kernel.domain import (
     SEQUENCE_SPLIT_MANIFEST_VERSION,
+    CountedRange,
     SplitGrouping,
     SplitRecipe,
     canonical_bytes,
 )
+from visionset.kernel.services import VideoIngestService
 
 BLOCKED = SplitRecipe(
     train=0.6, val=0.2, test=0.2, seed=1, group_by=SplitGrouping.SEQUENCE, block_size=5
@@ -97,3 +100,34 @@ def test_the_split_report_counts_the_boundaries_it_published(world: Releasing) -
     assert "sequence_boundaries" in codes
     assert report.train.groups + report.val.groups + report.test.groups == 6
     assert json.loads(report.model_dump_json())["recipe"]["block_size"] == 5
+
+
+def test_a_counted_clip_splits_on_positions_that_keep_its_gaps_in_time_order(
+    world: Releasing, tmp_path: Path
+) -> None:
+    clip = tmp_path / "drive.mp4"
+    clip.write_bytes(b"not read by the fake")
+    ingested = VideoIngestService(world.workspace, FakeDecoder()).ingest(
+        world.project.id,
+        clip,
+        counts=[
+            CountedRange(start_seconds=0.0, end_seconds=2.0, count=8),
+            CountedRange(start_seconds=4.0, end_seconds=6.0, count=4),
+        ],
+    )
+    assert ingested.batch_id is not None
+    (job,) = world.working(ingested.batch_id)
+    world.settle(job, ingested.batch_id)
+    blocked = BLOCKED.model_copy(update={"block_size": 2})
+
+    release = world.releases.publish(world.dataset_id, "v1", split=blocked)
+    frames = sorted(
+        (frame.position, frame.timestamp)
+        for asset in world.releases.manifest(release.id).assets
+        for frame in asset.clip_frames
+    )
+
+    assert [position for position, _ in frames] == [*range(8), 16, 17, 18, 19]
+    timestamps = [timestamp for _, timestamp in frames]
+    assert timestamps == sorted(timestamps)
+    assert world.releases.split_report(release.id).train.groups > 0

@@ -42,7 +42,14 @@ folder of stills needs a schema before its batch can be approved.
    the folder is not read: it comes back in `failures` as `unsupported`, and the clip is
    ingested by itself instead.
    For a video, call `ingest(project, path)` with the absolute path of the one video file, and
-   optionally `fps`, `start_seconds`, `end_seconds` and `scale` (percent). It
+   optionally `fps`, `start_seconds`, `end_seconds` and `scale` (percent). For several
+   stretches pass `ranges` (a list of `{start_seconds, end_seconds}`, half-open, merged when they
+   overlap) with `fps`; for exact counts pass `ranges` that each carry a `count`, or a
+   whole-clip `sample_count`, with no `fps`. Counted ranges must be disjoint, and
+   `start_seconds`/`end_seconds` cannot be mixed with `ranges`. Counts are frame occurrences, so
+   identical pictures still share one asset; a request the clip cannot supply with distinct frames
+   is refused, never padded. Tell the person that blocks in a sequence split do not remove all
+   temporal leakage. It
    needs FFmpeg installed on the machine that runs the MCP server. Never extract frames
    yourself or re-encode the file, because the server keeps each frame's position. Report
    `frame_count`, `batch_id` and `materializer`. A refusal with `VIDEO_DECODER_UNAVAILABLE`

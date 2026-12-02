@@ -304,6 +304,100 @@ def test_an_empty_window_is_a_validation_refusal(
     assert _imports(tmp_path, named) == []
 
 
+def test_ranges_cut_the_rate_grid_and_counted_ranges_their_counts(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    named = schema(monkeypatch, tmp_path)
+    clip = tmp_path / "drive.mp4"
+    clip.write_bytes(b"read by the fake decoder only")
+    decoder = _with_decoder(monkeypatch, FakeDecoder())
+
+    grid = payload(
+        call(
+            "ingest",
+            project=named,
+            path=str(clip),
+            fps=2,
+            ranges=[{"start_seconds": 4}, {"end_seconds": 1}],
+        )
+    )
+    counted = payload(
+        call(
+            "ingest",
+            project=named,
+            path=str(clip),
+            batch_name="counted",
+            ranges=[
+                {"start_seconds": 3, "end_seconds": 5, "count": 5},
+                {"start_seconds": 0, "end_seconds": 2, "count": 20},
+            ],
+        )
+    )
+    whole = payload(call("ingest", project=named, path=str(clip), sample_count=9))
+
+    assert (grid["frame_count"], counted["frame_count"], whole["frame_count"]) == (6, 25, 9)
+    grid_cut, counted_cut, whole_cut = (request.selection for request in decoder.requests)
+    assert grid_cut.extraction_fps == 2
+    assert counted_cut.extraction_fps is None
+    assert counted_cut.sample_counts == (20, 5)
+    assert whole_cut.sample_counts == (9,)
+
+
+@pytest.mark.parametrize(
+    ("arguments", "message"),
+    [
+        (
+            {"ranges": [{"start_seconds": 0, "end_seconds": 2}], "start_seconds": 1},
+            "cannot be combined with ranges",
+        ),
+        (
+            {"ranges": [{"start_seconds": 0, "end_seconds": 2}], "sample_count": 3},
+            "cannot be combined with ranges",
+        ),
+        ({"sample_count": 3, "fps": 2}, "rate cannot be combined with sample counts"),
+        (
+            {"ranges": [{"end_seconds": 2, "count": 3}, {"start_seconds": 3}]},
+            "every range needs a sample count or none",
+        ),
+        (
+            {"ranges": [{"end_seconds": 3, "count": 3}, {"start_seconds": 2, "count": 2}]},
+            "overlap",
+        ),
+    ],
+)
+def test_contradictory_sampling_is_a_validation_refusal(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, arguments: dict[str, object], message: str
+) -> None:
+    named = schema(monkeypatch, tmp_path)
+    clip = tmp_path / "drive.mp4"
+    clip.write_bytes(b"read by the fake decoder only")
+    decoder = _with_decoder(monkeypatch, FakeDecoder())
+
+    refusal = error(call("ingest", project=named, path=str(clip), **arguments))
+
+    assert refusal["code"] == "VALIDATION_ERROR"
+    assert message in refusal["message"]
+    assert decoder.extracted == 0
+    assert _imports(tmp_path, named) == []
+
+
+@pytest.mark.parametrize("count", [2.5, 0, "3"])
+def test_a_count_that_is_not_a_positive_whole_number_is_refused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, count: object
+) -> None:
+    named = schema(monkeypatch, tmp_path)
+    clip = tmp_path / "drive.mp4"
+    clip.write_bytes(b"read by the fake decoder only")
+    decoder = _with_decoder(monkeypatch, FakeDecoder())
+
+    ranged = call("ingest", project=named, path=str(clip), ranges=[{"count": count}])
+    whole = call("ingest", project=named, path=str(clip), sample_count=count)
+
+    assert ranged.is_error and whole.is_error
+    assert decoder.requests == []
+    assert _imports(tmp_path, named) == []
+
+
 def test_cancelling_the_call_aborts_the_import(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

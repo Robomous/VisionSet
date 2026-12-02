@@ -441,7 +441,9 @@ occurrences the manifest lists in `sources`. With `group_by: "sequence"`:
   frames sit in two folds only where one block ends and the next begins.
 - **Blocks sit on the source's own grid**, not on the positions the release happens to hold, so
   dropping or adding a frame never moves another block's boundary. Positions are extraction-grid
-  ordinals: at 2 fps, `block_size=10` is five seconds of footage.
+  ordinals: at 2 fps, `block_size=10` is five seconds of footage. On an exact-count source a
+  position is a sample at its range's own spacing, with gaps between ranges left unused, so
+  `block_size` counts those samples rather than seconds.
 - Identical bytes join the blocks they appear in, as they join groups - a static shot can put two
   blocks of one clip in one fold. An asset in no sequence is cut on its own.
 - `block_size` is required with `group_by: "sequence"` and refused without it. It has no default,
@@ -467,7 +469,8 @@ installed FFmpeg ([server-side video ingest](ingest.md#server-side-video-ingest)
 publish with `--group-by sequence --block-size N`.
 
 **What this leaves.** The pairs at block boundaries are still neighbours in two folds;
-`sequence_boundaries` counts them. Frames extracted from a clip outside VisionSet and ingested as
+`sequence_boundaries` counts them. Blocks do not eliminate temporal leakage, and densely sampled
+exact counts make neighbours closer. Frames extracted from a clip outside VisionSet and ingested as
 stills carry no position, so they are not a sequence: ingest each stretch of the clip under its own
 [capture group](sources.md#declaring-a-capture-group) (`visionset ingest DIR --group-label
 stretch-1`, one call per stretch) and split with `--group-by group_label` instead. The rule and what it rules out are recorded in

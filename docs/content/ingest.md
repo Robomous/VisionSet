@@ -498,6 +498,9 @@ The meaning is the same everywhere; the spelling is not.
 | Frames per second (default 1.0) | `--fps` | `fps` | `fps` | `extraction_fps` |
 | Window start, seconds | `--start-seconds` | `start_seconds` | `start_seconds` | `start_seconds` |
 | Window end, seconds (default: the clip's end) | `--end-seconds` | `end_seconds` | `end_seconds` | `end_seconds` |
+| Ranges, seconds (several; instead of a window) | `--range START:END`, repeatable | `ranges` | `ranges` | `ranges` |
+| Exact count in a range | `--range START:END@N` | `ranges[].count` | `ranges[].count` | `CountedRange` |
+| Exact count over the whole clip | `--count N` | `sample_count` | `sample_count` | `sample_count` |
 | Scale, percent 1-100 (default 100) | `--scale` | `scale` | `scale` | `scale_percent` |
 | Batch name and group label | `--batch-name`, `--group-label` | `batch_name`, `group_label` | `batch_name`, `group_label` | `batch_name`, `group_label` |
 
@@ -509,15 +512,58 @@ is `--start-seconds` and `--end-seconds`. Every surface answers with `import_id`
 visionset ingest ./drive.mp4 -p road-signs --fps 2 --start-seconds 10 --end-seconds 70 --scale 50
 ```
 
+### Several ranges, or exact counts
+
+Both selections live in one import session and one batch.
+
+**Ranges at a rate.** `--fps 1 --range 0:20 --range 30:40` samples 0-19 s and 30-39 s on the one
+`k / fps` grid, and nothing between. Ranges are in seconds and half-open (the start is sampled, the
+end is not). A missing end (`30:`) runs to the clip's end and a missing start (`:20`) begins at 0.
+They are canonicalized as the browser's are: clamped to the clip, sorted, and overlapping or
+adjacent ranges merged, so a grid point is never drawn twice. A range that is empty, reversed,
+not finite or entirely outside the clip is refused. A window (`--start-seconds`, `--end-seconds`)
+and `--range` cannot be combined. One ingest names at most 1000 ranges, in either mode.
+
+**Exact counts.** `--range 0:20@20 --range 30:40@5` draws 20 samples from `[0, 20)` and 5 from
+`[30, 40)`: 25 frame occurrences. `--count N` does the same over the whole clip. Sample `i` of `n` in
+`[a, b)` is requested at `a + i * (b - a) / n`, computed exactly, and `b` is never requested. The
+rules, each refused with a validation error rather than adjusted:
+
+- every range carries `@N` or none does, and `--fps` is not given with counts;
+- `--count` is not combined with `--range` or `--fps`;
+- counted ranges are disjoint (adjacent is allowed), lie inside the clip, and are not clamped or
+  merged, because that would change the count asked for;
+- a count is a whole number of at least 1, and the totals respect the same frame limits as any
+  session, checked before decoding.
+
+As on the fps grid, the decoder draws the last frame presented at or before each requested time.
+Each frame keeps both times: `requested_timestamp` is the asked-for time and `source_timestamp` the
+presentation time of the frame drawn, which differ on a variable-frame-rate clip. Two requests that
+land on the same frame, or a count the clip cannot supply with distinct frames, fail the ingest with
+`VIDEO_DECODE_FAILED` and abort the session; no frame is repeated to reach a count. Identical
+pixels in different frames are one asset with one occurrence per request, so counts are frame
+occurrences, not unique assets. Positions are never compacted: a gap between ranges leaves
+positions unused, and position order is time order. A count source has `extraction_fps` of `null`
+and `sample_counts` in its provenance; the sampling policy version is unchanged. The same decoder
+identity and request give the same frames; nothing is promised across decoders or versions.
+
+With `group_by: "sequence"`, `block_size` on a count source is a number of positions at that
+range's own spacing, not of seconds. Blocks keep each block in one fold but do not remove temporal
+leakage: adjacent frames can still fall either side of a block boundary. See
+[releases](releases.md#keeping-a-sequences-neighbours-apart).
+
+The browser's timeline offers several ranges at a common rate and no exact counts; exact counts are
+a server-ingest capability and the browser UI for them is not provided.
+
 The CLI prints the frame count, the batch and the decoder build on stderr and the batch id alone on
 stdout. The SDK call is
-`VideoIngestService(workspace, decoder).ingest(project_id, path, extraction_fps=..., ...)` with
+`VideoIngestService(workspace, decoder).ingest(project_id, path, extraction_fps=..., ...)` (ranges and counts through `ranges=` and `counts=`) with
 `decoder = visionset.video.default_decoder()`; `check(path, ...)` runs the pre-checks without
 writing anything.
 
 REST is `POST /projects/{project_id}/video-ingests`, upload only: there is no server path and no URL
 parameter. Refusals made before a job exists are 404 `PROJECT_NOT_FOUND`, 500
-`VIDEO_DECODER_UNAVAILABLE`, 422 `VIDEO_NOT_DECODABLE`, 422 `VALIDATION_ERROR` (a bad window, rate
+`VIDEO_DECODER_UNAVAILABLE`, 422 `VIDEO_NOT_DECODABLE`, 422 `VALIDATION_ERROR` (a bad window, range, count, rate
 or scale) and 413 `UPLOAD_TOO_LARGE` (a part over 4 GiB or a body over 16 GiB). Otherwise the
 answer is 202 with a background job of type `video.ingest` and `Location: /background-jobs/{id}`;
 poll it until `succeeded`, and `result` holds the six fields. `processed` and `total` count frames.

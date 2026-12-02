@@ -45,7 +45,14 @@ from typing_extensions import TypedDict
 from visionset import wire
 from visionset.jobs import ingest as ingest_job
 from visionset.jobs.inline import Surface, tracked_run
-from visionset.kernel.domain import DEFAULT_EXTRACTION_FPS, ScanFrame, VideoImport
+from visionset.kernel.domain import (
+    DEFAULT_EXTRACTION_FPS,
+    SampleRange,
+    ScanFrame,
+    VideoImport,
+    VideoSampling,
+    video_sampling,
+)
 from visionset.kernel.ports import names_a_protocol
 from visionset.kernel.services import (
     IngestService,
@@ -125,9 +132,39 @@ def ingest(
         ),
     ] = None,
     fps: Annotated[
-        float,
-        Field(gt=0, description="Video only: frames drawn per second of clip."),
-    ] = DEFAULT_EXTRACTION_FPS,
+        float | None,
+        Field(
+            gt=0,
+            description=(
+                f"Video only: frames drawn per second of clip; {DEFAULT_EXTRACTION_FPS:g} when "
+                "omitted and no counts are given."
+            ),
+        ),
+    ] = None,
+    ranges: Annotated[
+        list[SampleRange] | None,
+        Field(
+            description=(
+                "Video only: ingest only these half-open [start_seconds, end_seconds) "
+                "stretches; an omitted bound is the clip's own. Without `count` they are cut on "
+                "the `fps` grid and may overlap (merged, never sampled twice); with `count` each "
+                "is exactly that many evenly spaced samples, must not overlap another, and "
+                "excludes `fps`. Give every range a count, or none. Excludes `start_seconds` "
+                "and `end_seconds`."
+            )
+        ),
+    ] = None,
+    sample_count: Annotated[
+        int | None,
+        Field(
+            ge=1,
+            strict=True,
+            description=(
+                "Video only: exactly this many evenly spaced samples over the whole clip, "
+                "instead of the `fps` grid. Excludes `fps`, `ranges` and the window."
+            ),
+        ),
+    ] = None,
     start_seconds: Annotated[
         float | None,
         Field(ge=0, description="Video only: ingest from this many seconds into the clip."),
@@ -154,7 +191,9 @@ def ingest(
     the program and version to install — tell the user, or suggest the browser
     import, which needs none. Do not extract
     frames yourself instead. `fps` frames a second, between `start_seconds` and
-    `end_seconds` when given, at `scale` percent. The answer has `frame_count`,
+    `end_seconds` or within `ranges` when given, at `scale` percent; or exact
+    counts instead of a rate — `sample_count` over the whole clip, or a `count`
+    on every range. The answer has `frame_count`,
     `batch_id` and the decoder build (`materializer`): same build and options,
     same frames. Cancelling the call aborts the import; a `progressToken` follows
     the frames.
@@ -185,12 +224,20 @@ def ingest(
             return refused("`frame` reads a directory of point-cloud scans, not one file")
         if not os.access(source_path, os.R_OK):
             return refused("permission denied: this process cannot read that file")
+        try:
+            sampling = video_sampling(
+                ranges or (),
+                extraction_fps=fps,
+                sample_count=sample_count,
+                start_seconds=start_seconds,
+                end_seconds=end_seconds,
+            )
+        except ValueError as exc:
+            return refused(str(exc))
         return _ingest_clip(
             project,
             source_path,
-            fps=fps,
-            start_seconds=start_seconds,
-            end_seconds=end_seconds,
+            sampling=sampling,
             scale=scale,
             batch_name=batch_name,
             group_label=group_label,
@@ -236,9 +283,7 @@ def _ingest_clip(
     project: ProjectRef,
     clip: Path,
     *,
-    fps: float,
-    start_seconds: float | None,
-    end_seconds: float | None,
+    sampling: VideoSampling,
     scale: int,
     batch_name: str | None,
     group_label: str | None,
@@ -258,9 +303,7 @@ def _ingest_clip(
             result = VideoIngestService(workspace, default_decoder()).ingest(
                 resolved.id,
                 clip,
-                extraction_fps=fps,
-                start_seconds=start_seconds,
-                end_seconds=end_seconds,
+                sampling=sampling,
                 scale_percent=scale,
                 batch_name=batch_name,
                 group_label=group_label,

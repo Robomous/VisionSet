@@ -194,11 +194,12 @@ class VideoProvenance(TypedDict):
     fps: float | None
     duration_seconds: float
     codec: str
-    extraction_fps: float
+    extraction_fps: float | None
     scale_percent: int
     policy_version: int | None
     materializer: str | None
     ranges: list[TimeRange]
+    sample_counts: list[int]
 
 
 @closed

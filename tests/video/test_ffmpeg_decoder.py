@@ -19,9 +19,16 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from visionset.kernel.domain import TimeRange, VideoMetadata, VideoProvenance, canonical_ranges
+from visionset.kernel.domain import (
+    CountedRange,
+    TimeRange,
+    VideoMetadata,
+    VideoProvenance,
+    canonical_ranges,
+)
 from visionset.kernel.errors import VideoDecodeFailed, VideoDecoderUnavailable, VideoNotDecodable
 from visionset.kernel.ports import DecodedFrame, FrameRequest, VideoDecoder
+from visionset.kernel.services.video_import_service import video_cut
 from visionset.video import default_decoder
 from visionset.video import ffmpeg_decoder as adapter
 from visionset.video.ffmpeg_decoder import FfmpegDecoder, clip_path, locate_programs
@@ -60,6 +67,19 @@ def clips(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
         "long": make("long.mp4", "-f", "lavfi", "-i", f"{source}:duration=120", "-c:v", "mpeg4"),
         "audio": make("audio.m4a", "-f", "lavfi", "-i", "sine=duration=1", "-c:a", "aac", "-vn"),
     }
+    made["vfr"] = make(
+        "vfr.mkv",
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc2=size=160x120:rate=30:duration=4",
+        "-vf",
+        "select='lt(n\\,30)+not(mod(n\\,4))'",
+        "-fps_mode",
+        "vfr",
+        "-c:v",
+        "mpeg4",
+    )
     made["rotated"] = make(
         "rotated.mp4", "-display_rotation", "90", "-i", str(made["clip"]), "-c", "copy"
     )
@@ -82,6 +102,44 @@ def _selection(
         ranges=canonical_ranges(ranges, duration_seconds=metadata.duration_seconds),
         scale_percent=scale_percent,
     )
+
+
+def _counted(metadata: VideoMetadata, *counts: CountedRange) -> VideoProvenance:
+    return video_cut(metadata, counts=counts)
+
+
+def _frame_times(clip: Path) -> list[float]:
+    """Every frame's presentation time from the first, read by the probe program directly."""
+    _, prober = _programs()
+    listed = subprocess.run(
+        [
+            prober,
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "frame=pts_time",
+            "-of",
+            "csv=p=0",
+            str(clip),
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.split()
+    times = sorted(float(value) for value in listed)
+    return [time - times[0] for time in times]
+
+
+def _assert_last_at_or_before(
+    frames: list[DecodedFrame], selection: VideoProvenance, clip: Path
+) -> None:
+    presented = _frame_times(clip)
+    for frame in frames:
+        requested = selection.requested_timestamp(frame.ordinal)
+        at_or_before = [time for time in presented if time <= requested + 1e-6]
+        assert frame.source_timestamp == pytest.approx(at_or_before[-1], abs=1e-6)
 
 
 def _extract(
@@ -268,6 +326,124 @@ def test_a_frame_over_the_ceiling_fails_the_extraction(clips: dict[str, Path]) -
     selection = _selection(decoder.probe(clips["clip"]), 1.0)
     with pytest.raises(VideoDecodeFailed, match="ceiling"):
         _extract(decoder, clips["clip"], selection, limit=500)
+
+
+def test_rate_ranges_with_a_gap_draw_only_their_grid_points(clips: dict[str, Path]) -> None:
+    decoder = FfmpegDecoder()
+    selection = _selection(
+        decoder.probe(clips["clip"]),
+        5.0,
+        ranges=(
+            TimeRange(start_seconds=2.0, end_seconds=3.0),
+            TimeRange(start_seconds=0.0, end_seconds=0.6),
+            TimeRange(start_seconds=0.4, end_seconds=1.0),
+        ),
+    )
+    frames = _extract(decoder, clips["clip"], selection)
+
+    assert [frame.ordinal for frame in frames] == [0, 1, 2, 3, 4, 10, 11, 12, 13, 14]
+    _assert_last_at_or_before(frames, selection, clips["clip"])
+
+
+# --- exact counts -----------------------------------------------------------------
+
+
+def test_counts_draw_the_last_frame_at_or_before_each_requested_time(
+    clips: dict[str, Path],
+) -> None:
+    decoder = FfmpegDecoder()
+    selection = _counted(
+        decoder.probe(clips["clip"]),
+        CountedRange(start_seconds=0.0, end_seconds=1.0, count=5),
+        CountedRange(start_seconds=2.02, end_seconds=3.5, count=3),
+    )
+    frames = _extract(decoder, clips["clip"], selection)
+
+    assert len(frames) == 8
+    assert [frame.ordinal for frame in frames] == [
+        ordinal for ordinal, _ in selection.sample_times()
+    ]
+    assert [selection.requested_timestamp(frame.ordinal) for frame in frames][5:] == (
+        pytest.approx([2.02, 2.513333, 3.006667], abs=1e-6)
+    )
+    _assert_last_at_or_before(frames, selection, clips["clip"])
+    assert frames[5].source_timestamp == pytest.approx(2.0)
+
+
+def test_counts_on_a_variable_rate_clip_follow_its_real_timestamps(
+    clips: dict[str, Path],
+) -> None:
+    decoder = FfmpegDecoder()
+    selection = _counted(
+        decoder.probe(clips["vfr"]),
+        CountedRange(start_seconds=0.0, end_seconds=0.5, count=10),
+        CountedRange(start_seconds=1.5, end_seconds=3.5, count=7),
+    )
+    frames = _extract(decoder, clips["vfr"], selection)
+
+    assert len(frames) == 17
+    _assert_last_at_or_before(frames, selection, clips["vfr"])
+    later = [frame.source_timestamp for frame in frames[10:]]
+    assert later == sorted(later) and len(set(later)) == 7
+
+
+def test_a_count_denser_than_the_clip_is_refused_before_any_frame_is_decoded(
+    clips: dict[str, Path],
+) -> None:
+    decoder = RecordingDecoder()
+    selection = _counted(
+        decoder.probe(clips["clip"]),
+        CountedRange(start_seconds=0.0, end_seconds=1.0, count=30),
+    )
+
+    with pytest.raises(VideoDecodeFailed, match="fewer distinct frames"):
+        _extract(decoder, clips["clip"], selection)
+    assert [p for p in decoder.started if "-stats_enc_pre" in p.process.args] == []
+
+
+def test_counts_and_the_grid_draw_the_same_frame_as_the_same_bytes(
+    clips: dict[str, Path],
+) -> None:
+    decoder = FfmpegDecoder()
+    metadata = decoder.probe(clips["clip"])
+    counted = _counted(metadata, CountedRange(count=8))
+
+    def digests(selection: VideoProvenance) -> list[str]:
+        return [
+            hashlib.sha256(frame.content).hexdigest()
+            for frame in _extract(decoder, clips["clip"], selection)
+        ]
+
+    assert digests(counted) == digests(counted)
+    assert digests(counted) == digests(_selection(metadata, 2.0))
+
+
+def test_a_large_count_is_drawn_through_a_graph_file(clips: dict[str, Path], scratch: Path) -> None:
+    decoder = RecordingDecoder()
+    selection = _counted(decoder.probe(clips["long"]), CountedRange(count=1000))
+    frames = _extract(decoder, clips["long"], selection)
+
+    assert len(frames) == 1000
+    [process] = [p for p in decoder.started if "-stats_enc_pre" in p.process.args]
+    assert sum(len(argument) for argument in process.process.args) < 4096
+    assert list(scratch.iterdir()) == []
+
+
+def test_cancelling_a_counted_extraction_kills_and_reaps_the_process(
+    clips: dict[str, Path], scratch: Path
+) -> None:
+    decoder = RecordingDecoder()
+    selection = _counted(decoder.probe(clips["long"]), CountedRange(count=200))
+    seen: list[int] = []
+    for frame in decoder.extract(
+        FrameRequest(clips["long"], selection, 10_000_000), lambda: len(seen) >= 3
+    ):
+        seen.append(frame.ordinal)
+
+    assert seen == [0, 1, 2]
+    [process] = [p for p in decoder.started if "-stats_enc_pre" in p.process.args]
+    assert process.process.returncode is not None
+    assert list(scratch.iterdir()) == []
 
 
 # --- releasing what was started --------------------------------------------------
