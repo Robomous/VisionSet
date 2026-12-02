@@ -28,12 +28,18 @@ from pathlib import Path, PurePosixPath
 from typing import Final, cast
 from uuid import UUID
 
-from pydantic import JsonValue
+from pydantic import JsonValue, TypeAdapter
 
 from visionset import wire
 from visionset.jobs.context import workspace_for
 from visionset.jobs.registry import HandlerRef, register
-from visionset.kernel.domain import BackgroundJob, VideoImport
+from visionset.kernel.domain import (
+    BackgroundJob,
+    SampleRange,
+    VideoImport,
+    VideoSampling,
+    video_sampling,
+)
 from visionset.kernel.errors import VideoNotDecodable
 from visionset.kernel.ports import ProgressReporter
 from visionset.kernel.services import VideoIngestService
@@ -45,6 +51,8 @@ STAGING_PREFIX: Final = ".video-"
 
 _STAGED: Final = re.compile(r"uploads/\.video-[0-9a-f]{32}/(?!\.\.?$)[^/]+")
 
+_SAMPLE_RANGES: Final = TypeAdapter(list[SampleRange])
+
 HANDLER = register(HandlerRef(type=JOB_TYPE, func=f"{__name__}:run", idempotent=False))
 
 
@@ -53,9 +61,7 @@ def payload_for(
     clip: str,
     *,
     display_name: str,
-    extraction_fps: float,
-    start_seconds: float | None,
-    end_seconds: float | None,
+    sampling: VideoSampling,
     scale_percent: int,
     batch_name: str | None,
     group_label: str | None,
@@ -65,9 +71,10 @@ def payload_for(
         "project_id": str(project_id),
         "clip": clip,
         "display_name": display_name,
-        "extraction_fps": extraction_fps,
-        "start_seconds": start_seconds,
-        "end_seconds": end_seconds,
+        "extraction_fps": sampling.extraction_fps,
+        "ranges": [r.model_dump(mode="json") for r in sampling.ranges],
+        "start_seconds": sampling.start_seconds,
+        "end_seconds": sampling.end_seconds,
         "scale_percent": scale_percent,
         "batch_name": batch_name,
         "group_label": group_label,
@@ -117,9 +124,12 @@ def run(
             UUID(str(payload["project_id"])),
             clip,
             display_name=str(payload["display_name"]),
-            extraction_fps=float(str(payload["extraction_fps"])),
-            start_seconds=_seconds(payload["start_seconds"]),
-            end_seconds=_seconds(payload["end_seconds"]),
+            sampling=video_sampling(
+                _SAMPLE_RANGES.validate_python(payload.get("ranges", [])),
+                extraction_fps=_number(payload["extraction_fps"]),
+                start_seconds=_number(payload["start_seconds"]),
+                end_seconds=_number(payload["end_seconds"]),
+            ),
             scale_percent=int(str(payload["scale_percent"])),
             batch_name=_text(payload["batch_name"]),
             group_label=_text(payload["group_label"]),
@@ -131,7 +141,7 @@ def run(
     return cast("dict[str, JsonValue]", wire.video_ingest(result))
 
 
-def _seconds(value: JsonValue) -> float | None:
+def _number(value: JsonValue) -> float | None:
     return None if value is None else float(str(value))
 
 

@@ -1116,7 +1116,9 @@ class VideoProvenanceOut(BaseModel):
 
     `ranges` is the canonical form of the selection the source was registered
     with — clamped to the clip, sorted, overlaps merged — and empty means the
-    whole clip. Like `extraction_fps`, it is part of the source's identity.
+    whole clip. Like `extraction_fps`, it is part of the source's identity. An
+    exact-count cut has `sample_counts` instead of a rate, and its ranges are
+    stored sorted but never clamped or merged.
 
     `scale_percent` is the percent of the native size extracted frames are
     stored at; 100 means unscaled. `width` and `height` stay the clip's own —
@@ -1139,8 +1141,13 @@ class VideoProvenanceOut(BaseModel):
     fps: float | None
     duration_seconds: float
     codec: str
-    extraction_fps: float
+    #: `null` for an exact-count cut, whose `sample_counts` say what was drawn.
+    extraction_fps: float | None
     ranges: tuple[ClipRange, ...]
+    #: One exact sample count per range (one for the whole clip when `ranges`
+    #: is empty), evenly spaced over it; empty for a cut on the `extraction_fps`
+    #: grid.
+    sample_counts: tuple[int, ...]
     scale_percent: int
     #: Which spelling of the sampling rules cut these frames, `null` for a
     #: source that predates the field.
@@ -1162,6 +1169,7 @@ class VideoProvenanceOut(BaseModel):
                 ClipRange(start_seconds=r.start_seconds, end_seconds=r.end_seconds)
                 for r in provenance.ranges
             ),
+            sample_counts=provenance.sample_counts,
             scale_percent=provenance.scale_percent,
             policy_version=provenance.policy_version,
             materializer=provenance.materializer,

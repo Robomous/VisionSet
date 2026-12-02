@@ -126,7 +126,7 @@ the exact tool names, parameters, and descriptions served to clients.
 
 | | |
 | --- | --- |
-| `ingest` | A local directory of stills in, or of point-cloud scans with a `frame`, one batch out - none when nothing new was read and no `batch_name` was given. Synchronous. `~` is expanded. Refuses a video by name - there is no tool that ingests one; see below. |
+| `ingest` | A local directory of stills in, or of point-cloud scans with a `frame`, one batch out - none when nothing new was read and no `batch_name` was given. Synchronous. `~` is expanded. A video file path is decoded by the system video decoder, with optional `ranges` and `sample_count`; see [ingest.md](ingest.md#server-side-video-ingest). |
 | `list_sources` | The folders a project was built from, and the clips a browser import declared for it - read-only, both kinds. |
 | `backfill_thumbnails` | Render previews that are missing. |
 | `inspect_import` | What importing a labeled dataset from a local directory would do and drop. Writes nothing. |
@@ -574,12 +574,7 @@ trip: `get_project_dataset`, `get_dataset`, `list_schema_versions`, `get_source`
 
 **Folded into `ingest`**: `register_image_source`, `start_ingest`. Registering a directory of
 point-cloud scans, `POST /projects/{id}/sources/point-clouds` over REST, is `ingest` with a
-`frame`. `register_video_source` was a
-parity candidate for a kernel capability that no longer exists: registering a clip by path was
-always going to need a probe this process could run, and the server does not decode video at all
-any more, so there is nothing left for a tool by that name to call. A video is imported by a
-browser demuxing and decoding it locally — [ingest.md](ingest.md) — which is not a capability a
-stdio agent has a way to perform, so no tool stands in for it.
+`frame`. `register_video_source` was never a separate tool: a clip is ingested by `ingest` given a video path, which the server decodes with the optional system video decoder ([ingest.md](ingest.md)).
 
 **Dropped, no poll to make**: `get_ingest_job`, `list_ingest_jobs`, `resume_ingest` - see the
 synchronous limit above.

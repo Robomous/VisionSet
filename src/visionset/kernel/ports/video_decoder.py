@@ -8,6 +8,11 @@ contract rather than to a second one. Ordinal ``k`` is the grid point
 is the last one presented at or before that point, and ``source_timestamp`` is that
 frame's own presentation time, measured from the same first frame.
 
+An exact-count selection (``VideoProvenance.counted``) replaces the grid with an
+explicit list: ``VideoProvenance.sample_times`` pairs each position with the exact
+time it requests, and the frame drawn for it follows the same rule. Two requests
+resolving to one frame are refused rather than drawn twice.
+
 Determinism is promised per :class:`DecoderIdentity`, never across them: the same
 identity, file and selection yield the same bytes, and the identity is recorded on
 the source as ``VideoProvenance.materializer``. See the decision
@@ -117,7 +122,7 @@ class VideoDecoder(Protocol):
     def extract(
         self, request: FrameRequest, should_stop: ShouldStop
     ) -> Generator[DecodedFrame, None, None]:
-        """Yield every selected grid point's frame, in ordinal order, lazily.
+        """Yield every selected position's frame, in ordinal order, lazily.
 
         A generator, so the caller can close it: closing it, an exception, or
         ``should_stop`` returning ``True`` releases everything the extraction
@@ -126,6 +131,8 @@ class VideoDecoder(Protocol):
         Raises:
             VideoDecoderUnavailable: the decoder is not usable on this machine.
             VideoNotDecodable: the path is not a clip this decoder reads.
-            VideoDecodeFailed: decoding failed or ended before the grid did.
+            VideoDecodeFailed: decoding failed or ended before the selection did,
+                or an exact count asks for more distinct frames than the clip
+                presents in a range.
         """
         ...

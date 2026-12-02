@@ -375,6 +375,48 @@ SCENARIOS: Final = (
         expected={"frame_count": 4, "batch": {"name": "window", "state": "draft"}},
     ),
     Scenario(
+        "ingest-video-ranges",
+        "project",
+        "ingest_video",
+        {
+            "decoder": "system",
+            "options": {
+                "fps": 2,
+                "ranges": [
+                    {"start_seconds": 2.5},
+                    {"start_seconds": 0, "end_seconds": 1},
+                    {"start_seconds": 2, "end_seconds": 3},
+                ],
+            },
+        },
+        ALL,
+        expected={"frame_count": 6, "cancelled": False},
+    ),
+    Scenario(
+        "ingest-video-counted-ranges",
+        "project",
+        "ingest_video",
+        {
+            "decoder": "system",
+            "options": {
+                "ranges": [
+                    {"start_seconds": 2, "end_seconds": 4, "count": 5},
+                    {"start_seconds": 0, "end_seconds": 1, "count": 3},
+                ],
+            },
+        },
+        ALL,
+        expected={"frame_count": 8, "cancelled": False},
+    ),
+    Scenario(
+        "ingest-video-whole-clip-count",
+        "project",
+        "ingest_video",
+        {"decoder": "system", "options": {"sample_count": 7}},
+        ALL,
+        expected={"frame_count": 7, "cancelled": False},
+    ),
+    Scenario(
         "ingest-video-without-a-decoder",
         "project",
         "ingest_video",

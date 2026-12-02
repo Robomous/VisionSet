@@ -19,14 +19,14 @@ from typing import TYPE_CHECKING, Final
 from uuid import UUID
 
 from visionset.kernel.domain import (
-    DEFAULT_EXTRACTION_FPS,
+    CountedRange,
     IncomingFrame,
     TimeRange,
     VideoImport,
     VideoIngestResult,
     VideoMetadata,
     VideoProvenance,
-    canonical_ranges,
+    VideoSampling,
 )
 from visionset.kernel.errors import WorkspaceCorrupt
 from visionset.kernel.ports import DecodedFrame, FrameRequest, ShouldStop, VideoDecoder
@@ -34,6 +34,7 @@ from visionset.kernel.services.video_import_service import (
     VideoImportService,
     frame_byte_ceiling,
     selection_frames,
+    video_cut,
 )
 
 if TYPE_CHECKING:
@@ -57,10 +58,12 @@ class VideoIngestService:
         path: Path,
         *,
         display_name: str | None = None,
-        extraction_fps: float = DEFAULT_EXTRACTION_FPS,
+        extraction_fps: float | None = None,
         ranges: Sequence[TimeRange] = (),
         start_seconds: float | None = None,
         end_seconds: float | None = None,
+        counts: Sequence[CountedRange] = (),
+        sampling: VideoSampling | None = None,
         scale_percent: int = 100,
         batch_id: UUID | None = None,
         batch_name: str | None = None,
@@ -75,9 +78,21 @@ class VideoIngestService:
         the source when the path's own name is not the one a person chose.
         ``start_seconds`` and ``end_seconds`` select one window of the clip, the
         end defaulting to the clip's own; they are the surfaces' spelling of
-        ``ranges`` and cannot be combined with it. ``should_stop`` is asked
-        between frames, and ``on_progress`` hears the session after each staged
-        chunk.
+        ``ranges`` and cannot be combined with it. ``extraction_fps`` defaults
+        to ``DEFAULT_EXTRACTION_FPS``.
+
+        ``counts`` asks for exact counts instead of a rate: each
+        :class:`CountedRange` is that many samples spread uniformly over its
+        stretch, and the ranges may not overlap. It excludes ``extraction_fps``,
+        ``ranges`` and the window. A sample is the last frame presented at or
+        before its requested time, and a count the clip cannot supply with
+        distinct frames is refused while decoding rather than padded.
+
+        ``sampling`` is the surfaces' spelling of all of the above, built by
+        ``video_sampling``, and replaces them: it cannot be combined with any.
+
+        ``should_stop`` is asked between frames, and ``on_progress`` hears the
+        session after each staged chunk.
 
         Nothing is written before the decoder has identified itself and read the
         clip, so a missing decoder or an unreadable file refuses with no session.
@@ -87,23 +102,25 @@ class VideoIngestService:
             VideoNotDecodable: the path is not a clip the decoder reads.
             VideoDecodeFailed: decoding failed partway; the session was aborted.
             ValueError: the window is empty, starts past the clip's end, or is
-                combined with ``ranges``.
+                combined with ``ranges``; or ``counts`` are combined with a rate,
+                ranges or a window, overlap, or reach outside the clip; or
+                ``sampling`` is combined with any of them.
             plus everything ``VideoImportService.start``, ``append_frames`` and
             ``commit`` raise, after which the session is aborted.
         """
         stop = should_stop or _never
         materializer = self._decoder.identity().materializer
         metadata = self._decoder.probe(path)
-        if start_seconds is not None or end_seconds is not None:
-            if ranges:
-                raise ValueError("a start or end time cannot be combined with ranges")
-            ranges = _window(metadata, start_seconds, end_seconds)
+        extraction_fps, ranges, counts = _selection(
+            metadata, sampling, extraction_fps, ranges, start_seconds, end_seconds, counts
+        )
         session = self._imports.start(
             project_id,
             display_name=display_name or path.name,
             metadata=metadata,
             extraction_fps=extraction_fps,
             ranges=ranges,
+            counts=counts,
             scale_percent=scale_percent,
             batch_id=batch_id,
             batch_name=batch_name,
@@ -138,9 +155,12 @@ class VideoIngestService:
         self,
         path: Path,
         *,
-        extraction_fps: float = DEFAULT_EXTRACTION_FPS,
+        extraction_fps: float | None = None,
+        ranges: Sequence[TimeRange] = (),
         start_seconds: float | None = None,
         end_seconds: float | None = None,
+        counts: Sequence[CountedRange] = (),
+        sampling: VideoSampling | None = None,
         scale_percent: int = 100,
     ) -> VideoMetadata:
         """What ``ingest`` would refuse about the decoder, the file and the cut, writing nothing.
@@ -155,18 +175,20 @@ class VideoIngestService:
             VideoNotDecodable: the path is not a clip the decoder reads.
             VideoImportTooLarge: the cut holds more frames, or larger ones, than
                 one import may stage.
-            ValueError: the rate, scale or window is unusable, or holds no frame.
+            ValueError: the rate, scale, window, ranges or counts are unusable,
+                incompatible, or hold no frame.
         """
         self._decoder.identity()
         metadata = self._decoder.probe(path)
-        ranges: Sequence[TimeRange] = ()
-        if start_seconds is not None or end_seconds is not None:
-            ranges = _window(metadata, start_seconds, end_seconds)
+        extraction_fps, ranges, counts = _selection(
+            metadata, sampling, extraction_fps, ranges, start_seconds, end_seconds, counts
+        )
         selection_frames(
-            VideoProvenance(
-                metadata=metadata,
+            video_cut(
+                metadata,
                 extraction_fps=extraction_fps,
-                ranges=canonical_ranges(ranges, duration_seconds=metadata.duration_seconds),
+                ranges=ranges,
+                counts=counts,
                 scale_percent=scale_percent,
             )
         )
@@ -215,7 +237,7 @@ class VideoIngestService:
             [
                 IncomingFrame(
                     ordinal=frame.ordinal,
-                    requested_timestamp=frame.ordinal / selection.extraction_fps,
+                    requested_timestamp=selection.requested_timestamp(frame.ordinal),
                     source_timestamp=frame.source_timestamp,
                     width=selection.stored_width,
                     height=selection.stored_height,
@@ -236,6 +258,67 @@ class VideoIngestService:
 
 def _never() -> bool:
     return False
+
+
+def _selection(
+    metadata: VideoMetadata,
+    sampling: VideoSampling | None,
+    extraction_fps: float | None,
+    ranges: Sequence[TimeRange],
+    start_seconds: float | None,
+    end_seconds: float | None,
+    counts: Sequence[CountedRange],
+) -> tuple[float | None, Sequence[TimeRange], Sequence[CountedRange]]:
+    if sampling is not None:
+        if (
+            extraction_fps is not None
+            or ranges
+            or counts
+            or (start_seconds, end_seconds)
+            != (
+                None,
+                None,
+            )
+        ):
+            raise ValueError("a sampling cannot be combined with a rate, ranges, counts or window")
+        extraction_fps = sampling.extraction_fps
+        ranges = sampling.time_ranges(duration_seconds=metadata.duration_seconds)
+        counts = sampling.counts()
+        start_seconds, end_seconds = sampling.start_seconds, sampling.end_seconds
+    return (
+        extraction_fps,
+        _ranges(metadata, ranges, start_seconds, end_seconds, counts),
+        counts,
+    )
+
+
+def _ranges(
+    metadata: VideoMetadata,
+    ranges: Sequence[TimeRange],
+    start_seconds: float | None,
+    end_seconds: float | None,
+    counts: Sequence[CountedRange],
+) -> Sequence[TimeRange]:
+    if start_seconds is None and end_seconds is None:
+        for range_ in ranges:
+            _refuse_past_the_end(range_.start_seconds, range_.end_seconds, metadata)
+        return ranges
+    if counts:
+        raise ValueError(
+            "a start or end time cannot be combined with sample counts; give the count a range"
+        )
+    if ranges:
+        raise ValueError("a start or end time cannot be combined with ranges")
+    return _window(metadata, start_seconds, end_seconds)
+
+
+def _refuse_past_the_end(start: float, end: float | None, metadata: VideoMetadata) -> None:
+    if start >= metadata.duration_seconds:
+        shown = "end" if end is None else str(end)
+        raise ValueError(
+            f"the range [{start}, {shown}) starts at or past the clip's end"
+            f" ({metadata.duration_seconds}s); a range entirely outside the clip is refused"
+        )
 
 
 def _window(

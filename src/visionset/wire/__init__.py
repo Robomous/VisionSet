@@ -414,6 +414,7 @@ def video_provenance(value: VideoProvenance) -> shapes.VideoProvenance:
         "ranges": [
             {"start_seconds": r.start_seconds, "end_seconds": r.end_seconds} for r in value.ranges
         ],
+        "sample_counts": list(value.sample_counts),
     }
 
 

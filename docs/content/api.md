@@ -460,8 +460,8 @@ to answer.
 **Uploads are multipart, and the only non-JSON request shape.** Registering an image source
 means sending the bytes: one `files` part per image. A clip is never one of them: a source upload
 takes no video. A clip the server should decode goes to `POST /projects/{project_id}/video-ingests`
-as a `file` part beside `fps`, `start_seconds`, `end_seconds`, `scale`, `batch_name` and
-`group_label` fields, and answers 202 with a `video.ingest` background job (see
+as a `file` part beside `fps`, `start_seconds`, `end_seconds`, `ranges` (a JSON list of
+`{start_seconds, end_seconds, count?}`), `sample_count`, `scale`, `batch_name` and `group_label` fields, and answers 202 with a `video.ingest` background job (see
 [ingest.md](ingest.md#server-side-video-ingest)); a part over 4 GiB or a body over 16 GiB is 413
 `UPLOAD_TOO_LARGE`. `POST /video-imports/{id}/frames` takes the JPEG frames
 a browser already cut the clip into, one `files` part each beside a `descriptors` form field

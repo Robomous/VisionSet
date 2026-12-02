@@ -12,6 +12,14 @@ time is at or before ``k / extraction_fps``, compared in exact rationals. That i
 the browser materializer's rule. The frame's own presentation time is read back
 through ``-stats_enc_pre`` (FFmpeg 6.1+), never inferred.
 
+An exact-count cut applies the same rule to an explicit list of requested times.
+The stream's packet timestamps are read first, each requested time is resolved
+here, in exact rationals, to the last frame presented at or before it, and the
+``select`` filter passes exactly those frame numbers. Every drawn frame's
+presentation time is checked against the one resolved for it. Two requests that
+resolve to one frame are refused before any frame is decoded: the clip holds
+fewer distinct frames there than were asked for.
+
 Determinism: one thread for decoding, filtering and encoding, a fixed scaler, a
 fixed JPEG quantizer and bit-exact output, so a given FFmpeg build draws the
 same bytes for the same file and selection. The build and those settings are
@@ -20,7 +28,9 @@ the :class:`DecoderIdentity` recorded on the source.
 
 from __future__ import annotations
 
+import bisect
 import json
+import math
 import os
 import queue
 import re
@@ -33,12 +43,13 @@ import tempfile
 import threading
 import time
 from collections import deque
-from collections.abc import Generator, Iterator, Mapping
+from collections.abc import Generator, Iterator, Mapping, Sequence
+from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
 from typing import IO, Any, Final
 
-from visionset.kernel.domain import VideoMetadata, VideoProvenance, expected_frames, grid_bounds
+from visionset.kernel.domain import VideoMetadata, VideoProvenance
 from visionset.kernel.errors import VideoDecodeFailed, VideoDecoderUnavailable, VideoNotDecodable
 from visionset.kernel.ports import (
     DecodedFrame,
@@ -54,6 +65,9 @@ PROGRAMS: Final = (FFMPEG, FFPROBE)
 FFMPEG_ENV: Final = "VISIONSET_FFMPEG"
 FFPROBE_ENV: Final = "VISIONSET_FFPROBE"
 MINIMUM_VERSION: Final = (6, 1)
+FILE_OPTION_VERSION: Final = (7, 0)
+"""From here an option's value can be read from a file as ``-/filter:v``; before
+it, only the since-deprecated ``-filter_script:v`` can."""
 
 INSTALL_HINT: Final = (
     "Install FFmpeg 6.1 or newer with `sudo apt install ffmpeg` (Debian, Ubuntu),"
@@ -405,23 +419,21 @@ class _StatsLines:
 class _Plan:
     """The grid ordinals a selection holds, and the filter that draws exactly them."""
 
+    script = False
+
     def __init__(self, selection: VideoProvenance) -> None:
+        assert selection.extraction_fps is not None
         self.rate = _rate(selection.extraction_fps)
-        bounds = grid_bounds(selection.ranges, fps=selection.extraction_fps) or (
-            (
-                0,
-                expected_frames(
-                    (),
-                    duration_seconds=selection.metadata.duration_seconds,
-                    fps=selection.extraction_fps,
-                ),
-            ),
+        self.bounds = tuple(
+            (start, end) for start, end in selection.position_bounds() if end > start
         )
-        self.bounds = tuple((start, end) for start, end in bounds if end > start)
         self.count = sum(end - start for start, end in self.bounds)
         self.last = max(end for _, end in self.bounds) - 1
         self.width = selection.stored_width
         self.height = selection.stored_height
+        self._wanted = self.ordinals()
+        self._expected = next(self._wanted, None)
+        self._origin: Fraction | None = None
 
     def ordinals(self) -> Iterator[int]:
         for start, end in self.bounds:
@@ -444,6 +456,143 @@ class _Plan:
 
     def span_seconds(self) -> float:
         return (self.last + 1) / float(self.rate)
+
+    @property
+    def done(self) -> bool:
+        return self._expected is None
+
+    def match(self, line: str, image: bytes) -> DecodedFrame | None:
+        """The frame this image is, or ``None`` for the origin drawn only to measure from."""
+        ordinal, presented = self._stamp(line)
+        if self._origin is None:
+            if ordinal != 0:
+                raise _Malformed("the first frame drawn is not the clip's first")
+            self._origin = presented
+        if ordinal != self._expected:
+            if ordinal == 0:
+                return None
+            raise _Malformed(f"drew grid point {ordinal} where {self._expected} was due")
+        self._expected = next(self._wanted, None)
+        return DecodedFrame(
+            ordinal=ordinal, source_timestamp=float(presented - self._origin), content=image
+        )
+
+    def _stamp(self, line: str) -> tuple[int, Fraction]:
+        try:
+            _, tb, pts, tbi, ptsi = line.split()
+            output_time = Fraction(int(pts)) * Fraction(tb)
+            presented = Fraction(int(ptsi)) * Fraction(tbi)
+        except (ValueError, ZeroDivisionError) as exc:
+            raise _Malformed(f"the decoder reported an unreadable timestamp: {line!r}") from exc
+        position = output_time * self.rate
+        if position.denominator != 1:
+            raise _Malformed(f"the decoder drew a frame off the grid: {line!r}")
+        return int(position), presented
+
+
+@dataclass(frozen=True)
+class _Sample:
+    ordinal: int
+    frame: int
+    presented: Fraction
+
+
+class _CountPlan:
+    """An exact-count cut's samples resolved to frame numbers, and the filter that draws them.
+
+    ``presented`` is every frame's presentation time in stream time-base units,
+    sorted and measured from the first frame.
+
+    Raises:
+        VideoDecodeFailed: two requested times resolve to the same frame.
+    """
+
+    script = True
+
+    def __init__(
+        self,
+        selection: VideoProvenance,
+        presented: Sequence[int],
+        time_base: Fraction,
+        clip: Path,
+    ) -> None:
+        self.width = selection.stored_width
+        self.height = selection.stored_height
+        samples: list[_Sample] = []
+        requested: list[Fraction] = []
+        for ordinal, at in selection.sample_times():
+            frame = bisect.bisect_right(presented, math.floor(at / time_base)) - 1
+            if samples and frame == samples[-1].frame:
+                raise VideoDecodeFailed(
+                    f"the samples requested at {float(requested[-1])}s and {float(at)}s both"
+                    f" fall on the frame presented at {float(presented[frame] * time_base)}s;"
+                    " the clip holds fewer distinct frames there than the count asks for",
+                    name=clip.name,
+                )
+            samples.append(_Sample(ordinal, frame, presented[frame] * time_base))
+            requested.append(at)
+        self.samples = tuple(samples)
+        self.count = len(samples)
+        self._last_request = requested[-1]
+        self._wanted = iter(self.samples)
+        self._expected = next(self._wanted, None)
+        self._origin: Fraction | None = None
+
+    def graph(self) -> str:
+        # Frame 0 always passes, as on the grid: it is the origin presentation
+        # times are measured from. The membership test is a balanced tree of
+        # comparisons, so each frame costs a logarithm of the sample count.
+        runs: list[list[int]] = []
+        for sample in self.samples:
+            if runs and sample.frame == runs[-1][1] + 1:
+                runs[-1][1] = sample.frame
+            else:
+                runs.append([sample.frame, sample.frame])
+        return ",".join(
+            (
+                "setpts=PTS-STARTPTS",
+                f"select='eq(n,0)+{_membership(runs)}'",
+                f"scale={self.width}:{self.height}:flags={SCALE_FLAGS}",
+                f"format={PIXEL_FORMAT}",
+            )
+        )
+
+    def span_seconds(self) -> float:
+        return float(self._last_request)
+
+    @property
+    def done(self) -> bool:
+        return self._expected is None
+
+    def match(self, line: str, image: bytes) -> DecodedFrame | None:
+        try:
+            _, _, _, tbi, ptsi = line.split()
+            presented = Fraction(int(ptsi)) * Fraction(tbi)
+        except (ValueError, ZeroDivisionError) as exc:
+            raise _Malformed(f"the decoder reported an unreadable timestamp: {line!r}") from exc
+        origin = self._origin
+        if origin is None:
+            self._origin = origin = presented
+        expected = self._expected
+        if expected is not None and presented - origin == expected.presented:
+            self._expected = next(self._wanted, None)
+            return DecodedFrame(
+                ordinal=expected.ordinal,
+                source_timestamp=float(expected.presented),
+                content=image,
+            )
+        if presented == origin:
+            return None
+        due = "no frame" if expected is None else f"the frame at {float(expected.presented)}s"
+        raise _Malformed(f"drew the frame at {float(presented - origin)}s where {due} was due")
+
+
+def _membership(runs: Sequence[Sequence[int]]) -> str:
+    if len(runs) == 1:
+        first, last = runs[0]
+        return f"between(n,{first},{last})"
+    middle = len(runs) // 2
+    return f"if(lt(n,{runs[middle][0]}),{_membership(runs[:middle])},{_membership(runs[middle:])})"
 
 
 class FfmpegDecoder:
@@ -580,6 +729,19 @@ class FfmpegDecoder:
         The browser's ``computeDuration() - getFirstTimestamp()``: read from the
         stream's own packets, so the grid never reaches past its last frame.
         """
+        time_base, first, end, _ = self._packets(ffprobe, clip, stream, keep=False)
+        return float((end - first) * time_base)
+
+    def _presentations(
+        self, ffprobe: str, clip: Path, stream: Mapping[str, Any]
+    ) -> tuple[Fraction, list[int]]:
+        """The stream's time base, and every frame's presentation time from the first, sorted."""
+        time_base, first, _, presented = self._packets(ffprobe, clip, stream, keep=True)
+        return time_base, sorted(pts - first for pts in presented)
+
+    def _packets(
+        self, ffprobe: str, clip: Path, stream: Mapping[str, Any], *, keep: bool
+    ) -> tuple[Fraction, int, int, list[int]]:
         time_base = _ratio(stream.get("time_base"))
         if time_base is None:
             raise VideoNotDecodable("the video stream has no time base", name=clip.name)
@@ -596,6 +758,7 @@ class FfmpegDecoder:
         process = _Process(argv, deadline=time.monotonic() + PROBE_TIMEOUT_SECONDS)
         first: int | None = None
         end: int | None = None
+        presented: list[int] = []
         partial = b""
         try:
             for chunk in process.chunks():
@@ -614,6 +777,8 @@ class FfmpegDecoder:
                         length = 0
                     first = pts if first is None else min(first, pts)
                     end = pts + length if end is None else max(end, pts + length)
+                    if keep:
+                        presented.append(pts)
             status = process.wait()
         except _TimedOut as exc:
             raise VideoNotDecodable("describing this file took too long", name=clip.name) from exc
@@ -621,7 +786,7 @@ class FfmpegDecoder:
             process.close()
         if status != 0 or first is None or end is None or end <= first:
             raise VideoNotDecodable("the video stream holds no timed frames", name=clip.name)
-        return float((end - first) * time_base)
+        return time_base, first, end, presented
 
     def _run_to_end(self, argv: list[str], clip: Path) -> bytes:
         process = _Process(argv, deadline=time.monotonic() + PROBE_TIMEOUT_SECONDS)
@@ -652,7 +817,12 @@ class FfmpegDecoder:
         ffmpeg, ffprobe = self._require()
         clip = clip_path(request.path)
         stream = self._stream(ffprobe, clip)
-        plan = _Plan(request.selection)
+        plan: _Plan | _CountPlan
+        if request.selection.counted:
+            time_base, presented = self._presentations(ffprobe, clip, stream)
+            plan = _CountPlan(request.selection, presented, time_base, clip)
+        else:
+            plan = _Plan(request.selection)
         deadline = (
             time.monotonic() + self._timeout_floor + self._timeout_per_second * plan.span_seconds()
         )
@@ -675,9 +845,15 @@ class FfmpegDecoder:
         ffmpeg: str,
         clip: Path,
         stream: Mapping[str, Any],
-        plan: _Plan,
+        plan: _Plan | _CountPlan,
         stats_path: Path,
     ) -> list[str]:
+        if plan.script:
+            script = stats_path.with_name("graph.txt")
+            script.write_text(plan.graph(), encoding="utf-8")
+            graph = [self._file_option(), _target(script)]
+        else:
+            graph = ["-vf", plan.graph()]
         return [
             ffmpeg,
             "-nostdin",
@@ -699,8 +875,7 @@ class FfmpegDecoder:
             "-an",
             "-sn",
             "-dn",
-            "-vf",
-            plan.graph(),
+            *graph,
             "-fps_mode",
             "passthrough",
             "-threads",
@@ -722,42 +897,35 @@ class FfmpegDecoder:
             "pipe:1",
         ]
 
+    def _file_option(self) -> str:
+        assert self._identity is not None
+        match = _VERSION.match(self._identity.version)
+        if match is not None and (int(match[1]), int(match[2])) < FILE_OPTION_VERSION:
+            return "-filter_script:v"
+        return "-/filter:v"
+
     def _frames(
         self,
         process: _Process,
         stats: _StatsLines,
-        plan: _Plan,
+        plan: _Plan | _CountPlan,
         request: FrameRequest,
         clip: Path,
         should_stop: ShouldStop,
     ) -> Generator[DecodedFrame, None, None]:
         splitter = _JpegSplitter(request.max_frame_bytes)
-        wanted = plan.ordinals()
-        expected = next(wanted, None)
         delivered = 0
-        origin: Fraction | None = None
         try:
             for chunk in process.chunks(should_stop):
                 for image in splitter.feed(chunk):
                     if should_stop():
                         process.stopped = True
                         return
-                    ordinal, presented = self._stamp(stats.next(process), plan)
-                    if origin is None:
-                        if ordinal != 0:
-                            raise _Malformed("the first frame drawn is not the clip's first")
-                        origin = presented
-                    if ordinal != expected:
-                        if ordinal == 0:
-                            continue
-                        raise _Malformed(f"drew grid point {ordinal} where {expected} was due")
-                    yield DecodedFrame(
-                        ordinal=ordinal,
-                        source_timestamp=float(presented - origin),
-                        content=image,
-                    )
+                    frame = plan.match(stats.next(process), image)
+                    if frame is None:
+                        continue
+                    yield frame
                     delivered += 1
-                    expected = next(wanted, None)
             if process.stopped:
                 return
             status = process.wait()
@@ -780,19 +948,7 @@ class FfmpegDecoder:
                 f" {reason or f'exit status {status}'}",
                 name=clip.name,
             )
-        if splitter.pending or expected is not None:
+        if splitter.pending or not plan.done:
             raise VideoDecodeFailed(
                 f"the stream ended after {delivered} of {plan.count} frames", name=clip.name
             )
-
-    def _stamp(self, line: str, plan: _Plan) -> tuple[int, Fraction]:
-        try:
-            _, tb, pts, tbi, ptsi = line.split()
-            output_time = Fraction(int(pts)) * Fraction(tb)
-            presented = Fraction(int(ptsi)) * Fraction(tbi)
-        except (ValueError, ZeroDivisionError) as exc:
-            raise _Malformed(f"the decoder reported an unreadable timestamp: {line!r}") from exc
-        position = output_time * plan.rate
-        if position.denominator != 1:
-            raise _Malformed(f"the decoder drew a frame off the grid: {line!r}")
-        return int(position), presented

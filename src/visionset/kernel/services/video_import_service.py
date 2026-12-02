@@ -33,10 +33,13 @@ from typing import TYPE_CHECKING, BinaryIO, Final
 from uuid import UUID, uuid4
 
 from visionset.kernel.domain import (
+    DEFAULT_EXTRACTION_FPS,
+    MAX_SAMPLE_POSITION,
     SAMPLING_POLICY_VERSION,
     VIDEO_FRAME_FORMAT,
     Asset,
     Batch,
+    CountedRange,
     FrameOccurrence,
     IncomingFrame,
     Project,
@@ -49,8 +52,8 @@ from visionset.kernel.domain import (
     VideoMetadata,
     VideoProvenance,
     canonical_ranges,
+    counted_selection,
     derived_name,
-    expected_frames,
     normalize_name,
 )
 from visionset.kernel.errors import (
@@ -201,7 +204,7 @@ service accepts.
 """
 
 
-def _grid_timestamp_tolerance(grid_timestamp: float, extraction_fps: float) -> float:
+def _grid_timestamp_tolerance(grid_timestamp: float, rate: float) -> float:
     """The absolute window around one grid point, and never a relative one.
 
     Absolute so it cannot grow with the timestamp, ulp-aware so it does not
@@ -211,7 +214,7 @@ def _grid_timestamp_tolerance(grid_timestamp: float, extraction_fps: float) -> f
     """
     return min(
         max(GRID_TIMESTAMP_TOLERANCE, GRID_TIMESTAMP_ULPS * math.ulp(grid_timestamp)),
-        0.5 / extraction_fps,
+        0.5 / rate,
     )
 
 
@@ -224,10 +227,10 @@ def selection_frames(provenance: VideoProvenance) -> int:
     Raises:
         VideoImportTooLarge: frames over ``MAX_FRAME_PIXELS``, or a cut over
             ``MAX_IMPORT_FRAMES`` or past every countable number.
-        ValueError: the selection holds no grid point at all.
+        ValueError: the selection holds no grid point at all, or counted ranges
+            so sparse their positions pass ``MAX_SAMPLE_POSITION``.
     """
     metadata = provenance.metadata
-    fps = provenance.extraction_fps
     if provenance.stored_width * provenance.stored_height > MAX_FRAME_PIXELS:
         # One half of "how much work is this", and the half that bounds a
         # single request rather than the session: the per-part byte ceiling
@@ -239,7 +242,11 @@ def selection_frames(provenance: VideoProvenance) -> int:
             f" hold more"
             f" than {MAX_FRAME_PIXELS} pixels; scale the import down"
         )
-    if not math.isfinite(metadata.duration_seconds * provenance.extraction_fps):
+    if provenance.counted:
+        return _counted_frames(provenance)
+    fps = provenance.extraction_fps
+    assert fps is not None
+    if not math.isfinite(metadata.duration_seconds * fps):
         # The one guard that makes every ``math.ceil`` below incapable of
         # raising ``OverflowError``, and one is enough because of what the
         # two models have already proved. ``VideoMetadata`` forbids inf and
@@ -257,11 +264,7 @@ def selection_frames(provenance: VideoProvenance) -> int:
             f"a clip of {metadata.duration_seconds}s at {fps} fps is past every"
             " number this can be counted in; lower the rate or the declared duration"
         )
-    expected = expected_frames(
-        provenance.ranges,
-        duration_seconds=metadata.duration_seconds,
-        fps=provenance.extraction_fps,
-    )
+    expected = provenance.frame_count
     if expected > MAX_IMPORT_FRAMES:
         # The bound is on the cut that was *selected*. The clip's own grid is
         # not the number: two hours at 30 fps is a grid nobody could send
@@ -282,6 +285,69 @@ def selection_frames(provenance: VideoProvenance) -> int:
             f"the selected ranges hold no frame at {fps} fps; widen them or raise the rate"
         )
     return expected
+
+
+def _counted_frames(provenance: VideoProvenance) -> int:
+    expected = provenance.frame_count
+    if expected > MAX_IMPORT_FRAMES:
+        raise VideoImportTooLarge(
+            f"the counts ask for {expected} frames and one import may hold"
+            f" {MAX_IMPORT_FRAMES}; lower the counts"
+        )
+    _, end = provenance.position_bounds()[-1]
+    if end - 1 > MAX_SAMPLE_POSITION:
+        raise ValueError(
+            "the counted ranges are too far apart for how densely they are sampled;"
+            " split the request into separate imports"
+        )
+    return expected
+
+
+def video_cut(
+    metadata: VideoMetadata,
+    *,
+    extraction_fps: float | None = None,
+    ranges: Sequence[TimeRange] = (),
+    counts: Sequence[CountedRange] = (),
+    scale_percent: int = 100,
+    policy_version: int | None = None,
+    materializer: str | None = None,
+) -> VideoProvenance:
+    """The stored cut for a rate or an exact-count request, the two refused together.
+
+    A rate cut canonicalizes ``ranges`` (rate defaulting to
+    ``DEFAULT_EXTRACTION_FPS``); an exact-count cut is spelled by
+    ``counted_selection`` and takes neither a rate nor ``ranges``.
+
+    Raises:
+        ValueError: counts combined with a rate or ranges, or a cut the
+            provenance refuses.
+    """
+    if counts:
+        if extraction_fps is not None:
+            raise ValueError("an extraction rate cannot be combined with sample counts")
+        if ranges:
+            raise ValueError("ranges cannot be combined with sample counts; give each a count")
+        counted_ranges, sample_counts = counted_selection(
+            counts, duration_seconds=metadata.duration_seconds
+        )
+        return VideoProvenance(
+            metadata=metadata,
+            extraction_fps=None,
+            ranges=counted_ranges,
+            sample_counts=sample_counts,
+            scale_percent=scale_percent,
+            policy_version=policy_version,
+            materializer=materializer,
+        )
+    return VideoProvenance(
+        metadata=metadata,
+        extraction_fps=DEFAULT_EXTRACTION_FPS if extraction_fps is None else extraction_fps,
+        ranges=canonical_ranges(ranges, duration_seconds=metadata.duration_seconds),
+        scale_percent=scale_percent,
+        policy_version=policy_version,
+        materializer=materializer,
+    )
 
 
 def frame_byte_ceiling(selection: VideoProvenance) -> int:
@@ -317,8 +383,9 @@ class VideoImportService:
         *,
         display_name: str,
         metadata: VideoMetadata,
-        extraction_fps: float,
+        extraction_fps: float | None = None,
         ranges: Sequence[TimeRange] = (),
+        counts: Sequence[CountedRange] = (),
         scale_percent: int = 100,
         batch_id: UUID | None = None,
         batch_name: str | None = None,
@@ -394,8 +461,9 @@ class VideoImportService:
             InvalidName: ``display_name``, or a provided ``batch_name`` or
                 ``group_label``, is blank once stripped.
             ValueError: the declared metadata or cut parameters are not usable —
-                a non-positive rate, a scale outside 1-100, or a selection that
-                holds no grid point at all.
+                a non-positive rate, a scale outside 1-100, a selection that
+                holds no grid point at all, or counts that are combined with a
+                rate or ranges, overlap, or reach outside the clip.
         """
         # Built before the bounds are asked anything, because it is what they
         # have to be asked *about*. A ``VideoProvenance`` is a frozen value in
@@ -404,10 +472,11 @@ class VideoImportService:
         # line refuses. What it costs nothing to get is the cut as it will
         # actually be stored — canonical ranges, and the geometry frames land at
         # — rather than the whole clip the arguments happen to describe.
-        provenance = VideoProvenance(
-            metadata=metadata,
+        provenance = video_cut(
+            metadata,
             extraction_fps=extraction_fps,
-            ranges=canonical_ranges(ranges, duration_seconds=metadata.duration_seconds),
+            ranges=ranges,
+            counts=counts,
             scale_percent=scale_percent,
             policy_version=SAMPLING_POLICY_VERSION,
             materializer=materializer,
@@ -847,6 +916,9 @@ class VideoImportService:
         would record a provenance nobody produced. So it is refused. The window
         is :func:`_grid_timestamp_tolerance` wide — absolute, never relative, and
         by construction never wide enough to reach a neighbouring grid point.
+        On an exact-count cut the moment is the position's requested sample time
+        (``VideoProvenance.requested_timestamp``) and the window is capped at half
+        that range's sample spacing.
 
         ``source_timestamp`` is the presentation time of the sample the decoder
         actually drew, and the one thing that can be said about it is that it is
@@ -898,8 +970,10 @@ class VideoImportService:
         # Derived here, from the session's own provenance and the ordinal beside
         # it, and never read off the descriptor. The descriptor's own number is
         # only ever the thing being checked.
-        grid_timestamp = frame.ordinal / selection.extraction_fps
-        tolerance = _grid_timestamp_tolerance(grid_timestamp, selection.extraction_fps)
+        grid_timestamp = selection.requested_timestamp(frame.ordinal)
+        tolerance = _grid_timestamp_tolerance(
+            grid_timestamp, selection.position_rate(frame.ordinal)
+        )
         if not math.isclose(
             frame.requested_timestamp,
             grid_timestamp,

@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from visionset.kernel.domain import VideoMetadata, VideoProvenance, grid_bounds
+from visionset.kernel.domain import VideoMetadata, VideoProvenance
 from visionset.kernel.errors import VideoDecodeFailed, VideoDecoderUnavailable, VideoNotDecodable
 from visionset.kernel.ports import DecodedFrame, DecoderIdentity, FrameRequest, ShouldStop
 from visionset.video.ffmpeg_decoder import locate_programs
@@ -41,12 +41,14 @@ class FakeDecoder:
         fail_after: int | None = None,
         late_by: float = 0.0,
         on_frame: Callable[[int], None] | None = None,
+        same_content: bool = False,
     ) -> None:
         self.unavailable = unavailable
         self.undecodable = undecodable
         self.fail_after = fail_after
         self.late_by = late_by
         self.on_frame = on_frame
+        self.same_content = same_content
         self.extracted = 0
         self.closed = False
         self.requests: list[FrameRequest] = []
@@ -76,21 +78,18 @@ class FakeDecoder:
                 self.extracted += 1
                 if self.on_frame is not None:
                     self.on_frame(self.extracted)
-                grid = ordinal / selection.extraction_fps
+                grid = selection.requested_timestamp(ordinal)
                 yield DecodedFrame(
                     ordinal=ordinal,
                     source_timestamp=max(0.0, grid - 0.013) + self.late_by,
-                    content=jpeg(ordinal, size),
+                    content=jpeg(0 if self.same_content else ordinal, size),
                 )
         finally:
             self.closed = True
 
 
 def ordinals(selection: VideoProvenance) -> list[int]:
-    bounds = grid_bounds(selection.ranges, fps=selection.extraction_fps) or (
-        (0, round(selection.metadata.duration_seconds * selection.extraction_fps)),
-    )
-    return [ordinal for start, end in bounds for ordinal in range(start, end)]
+    return [ordinal for start, end in selection.position_bounds() for ordinal in range(start, end)]
 
 
 REQUIRED_ENV = "VISIONSET_VIDEO_DECODER_REQUIRED"

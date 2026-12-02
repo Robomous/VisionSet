@@ -23,14 +23,27 @@ canonicalization does and does not promise.
 
 from __future__ import annotations
 
+import bisect
+import itertools
 import math
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
+from fractions import Fraction
+from functools import cached_property
 from pathlib import Path, PurePath
+from typing import Annotated, Any, Final, Self
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictInt,
+    field_validator,
+    model_validator,
+)
 
 from visionset.kernel.domain.calibration import Calibration, ScanFrame
 from visionset.kernel.domain.media import VideoMetadata
@@ -191,6 +204,261 @@ def expected_frames(ranges: Iterable[TimeRange], *, duration_seconds: float, fps
     return sum(b - a for a, b in bounds)
 
 
+MAX_SAMPLE_RANGES: Final = 1000
+"""The most ranges one clip ingest may name, refused before any session or decode."""
+
+MAX_SAMPLE_POSITION: Final = 2**53 - 1
+"""The largest position an exact-count selection may number a sample at.
+
+Positions travel as JSON numbers, and every client reads them as doubles."""
+
+
+def exact_seconds(seconds: float) -> Fraction:
+    """A time as the decimal its float prints as, so sample arithmetic is exact and repeatable."""
+    return Fraction(repr(seconds))
+
+
+class CountedRange(BaseModel):
+    """``count`` samples drawn uniformly from ``[start_seconds, end_seconds)``.
+
+    ``end_seconds`` left out means the clip's own end, so a whole clip is
+    ``CountedRange(count=n)``. Sample ``i`` is requested at
+    ``start + i * (end - start) / count``, computed in exact rationals from the
+    decimal each bound prints as; the end itself is never requested.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
+
+    start_seconds: float = Field(default=0.0, ge=0)
+    end_seconds: float | None = None
+    count: StrictInt = Field(ge=1)
+
+    @model_validator(mode="after")
+    def _end_is_after_start(self) -> CountedRange:
+        if self.end_seconds is not None and self.end_seconds <= self.start_seconds:
+            raise ValueError(
+                f"a range must end after it starts, got [{self.start_seconds}, {self.end_seconds})"
+            )
+        return self
+
+
+@dataclass(frozen=True)
+class CountSpan:
+    """One counted range laid out: its first position, sample count, first time and spacing."""
+
+    first_position: int
+    count: int
+    start: Fraction
+    step: Fraction
+
+    def time(self, index: int) -> Fraction:
+        return self.start + index * self.step
+
+
+def counted_selection(
+    counts: Iterable[CountedRange], *, duration_seconds: float
+) -> tuple[tuple[TimeRange, ...], tuple[int, ...]]:
+    """The stored spelling of an exact-count request: its ranges and their counts, in time order.
+
+    Nothing is clamped or merged, because either would change the samples asked
+    for. A range starting at or past the clip's end, ending past it, or overlapping
+    another is refused; adjacent ranges are disjoint and allowed. One range over
+    the whole clip is stored as no range at all, the whole-clip spelling
+    ``canonical_ranges`` uses.
+
+    Raises:
+        ValueError: no range, more than ``MAX_SAMPLE_RANGES``, or a range outside
+            the clip or overlapping another.
+    """
+    resolved = sorted(
+        (
+            counted.start_seconds,
+            duration_seconds if counted.end_seconds is None else counted.end_seconds,
+            counted.count,
+        )
+        for counted in counts
+    )
+    if not resolved:
+        raise ValueError("an exact-count selection needs at least one count")
+    _refuse_too_many(len(resolved))
+    for start, end, _ in resolved:
+        if start >= duration_seconds:
+            raise ValueError(
+                f"the range [{start}, {end}) starts at or past the clip's end ({duration_seconds}s)"
+            )
+        if end > duration_seconds:
+            raise ValueError(
+                f"the range [{start}, {end}) ends past the clip's end ({duration_seconds}s)"
+            )
+    for (start, end, _), (next_start, next_end, _) in itertools.pairwise(resolved):
+        if next_start < end:
+            raise ValueError(
+                f"the counted ranges [{start}, {end}) and [{next_start}, {next_end}) overlap;"
+                " each count needs a range of its own"
+            )
+    if len(resolved) == 1 and resolved[0][:2] == (0.0, duration_seconds):
+        return (), (resolved[0][2],)
+    return (
+        tuple(TimeRange(start_seconds=start, end_seconds=end) for start, end, _ in resolved),
+        tuple(count for _, _, count in resolved),
+    )
+
+
+def _refuse_too_many(ranges: int) -> None:
+    if ranges > MAX_SAMPLE_RANGES:
+        raise ValueError(
+            f"{ranges} ranges is more than the {MAX_SAMPLE_RANGES} one clip ingest may name;"
+            " merge them or split the clip into separate ingests"
+        )
+
+
+def count_spans(
+    ranges: Sequence[TimeRange], counts: Sequence[int], *, duration_seconds: float
+) -> tuple[CountSpan, ...]:
+    """Each counted range's samples, numbered on a lattice that keeps the gaps between ranges.
+
+    A range's positions advance by one per sample. The first range starts at
+    ``ceil(start / step)``, and each later range starts where the one before it
+    would have reached by continuing at its own step: so adjacent ranges number
+    contiguously, a gap leaves positions unused, and position order is time order.
+    """
+    bounds = (
+        [(exact_seconds(r.start_seconds), exact_seconds(r.end_seconds)) for r in ranges]
+        if ranges
+        else [(Fraction(0), exact_seconds(duration_seconds))]
+    )
+    spans: list[CountSpan] = []
+    for (start, end), count in zip(bounds, counts, strict=True):
+        step = (end - start) / count
+        if not spans:
+            first = math.ceil(start / step)
+        else:
+            before = spans[-1]
+            first = before.first_position + math.ceil((start - before.start) / before.step)
+        spans.append(CountSpan(first_position=first, count=count, start=start, step=step))
+    return tuple(spans)
+
+
+class SampleRange(BaseModel):
+    """One stretch of a clip as an ingest request names it, with or without a sample count.
+
+    Without ``count`` the stretch is cut on the extraction-rate grid; with one it
+    is a :class:`CountedRange`. A left-out bound is the clip's own start or end.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
+
+    start_seconds: float = Field(default=0.0, ge=0)
+    end_seconds: float | None = None
+    count: StrictInt | None = Field(default=None, ge=1)
+
+    @model_validator(mode="after")
+    def _end_is_after_start(self) -> SampleRange:
+        if self.end_seconds is not None and self.end_seconds <= self.start_seconds:
+            raise ValueError(
+                f"a range must end after it starts, got [{self.start_seconds}, {self.end_seconds})"
+            )
+        return self
+
+
+@dataclass(frozen=True)
+class VideoSampling:
+    """How a clip ingest is cut — a rate over ranges or a window, or exact counts.
+
+    Built by :func:`video_sampling`, which refuses the combinations every
+    surface refuses alike; the open ends are closed against the clip once its
+    duration is known.
+    """
+
+    extraction_fps: float | None = None
+    ranges: tuple[SampleRange, ...] = ()
+    start_seconds: float | None = None
+    end_seconds: float | None = None
+
+    @property
+    def counted(self) -> bool:
+        return any(r.count is not None for r in self.ranges)
+
+    def time_ranges(self, *, duration_seconds: float) -> tuple[TimeRange, ...]:
+        """The rate-mode ranges with open ends closed at the clip's end; empty in count mode.
+
+        An end past the clip is clamped to it later by :func:`canonical_ranges`.
+
+        Raises:
+            ValueError: a range starts at or past the clip's end.
+        """
+        if self.counted:
+            return ()
+        closed = []
+        for r in self.ranges:
+            if r.start_seconds >= duration_seconds:
+                shown = "end" if r.end_seconds is None else str(r.end_seconds)
+                raise ValueError(
+                    f"the range [{r.start_seconds}, {shown}) starts at or past the clip's end"
+                    f" ({duration_seconds}s); a range entirely outside the clip is refused"
+                )
+            end = duration_seconds if r.end_seconds is None else r.end_seconds
+            closed.append(TimeRange(start_seconds=r.start_seconds, end_seconds=end))
+        return tuple(closed)
+
+    def counts(self) -> tuple[CountedRange, ...]:
+        return tuple(
+            CountedRange(start_seconds=r.start_seconds, end_seconds=r.end_seconds, count=r.count)
+            for r in self.ranges
+            if r.count is not None
+        )
+
+
+def video_sampling(
+    ranges: Sequence[SampleRange] = (),
+    *,
+    extraction_fps: float | None = None,
+    sample_count: int | None = None,
+    start_seconds: float | None = None,
+    end_seconds: float | None = None,
+) -> VideoSampling:
+    """A clip ingest's sampling, refused when its parts contradict each other.
+
+    ``sample_count`` is an exact count over the whole clip. Rate mode is
+    ``extraction_fps`` with uncounted ranges or a start/end window; count mode
+    is ``sample_count`` alone or ranges that each carry a count.
+
+    Raises:
+        ValueError: counted and uncounted ranges mixed; counts combined with a
+            rate or a window; a whole-clip count combined with ranges; ranges
+            combined with a window; or more than ``MAX_SAMPLE_RANGES`` ranges.
+    """
+    _refuse_too_many(len(ranges))
+    window = start_seconds is not None or end_seconds is not None
+    counted = [r.count is not None for r in ranges]
+    if any(counted) and not all(counted):
+        raise ValueError(
+            "every range needs a sample count or none does; mixing counted and"
+            " rate-sampled ranges is ambiguous"
+        )
+    if sample_count is not None:
+        if ranges:
+            raise ValueError(
+                "a whole-clip sample count cannot be combined with ranges; give each range a count"
+            )
+        ranges = (SampleRange(count=sample_count),)
+    if ranges and ranges[0].count is not None:
+        if extraction_fps is not None:
+            raise ValueError("an extraction rate cannot be combined with sample counts")
+        if window:
+            raise ValueError(
+                "a start or end time cannot be combined with sample counts; give the count a range"
+            )
+    elif ranges and window:
+        raise ValueError("a start or end time cannot be combined with ranges")
+    return VideoSampling(
+        extraction_fps=extraction_fps,
+        ranges=tuple(ranges),
+        start_seconds=start_seconds,
+        end_seconds=end_seconds,
+    )
+
+
 def scaled_dimension(native: int, percent: int) -> int:
     """One axis after a percent downscale — integer half-up, floored at one.
 
@@ -234,6 +502,14 @@ class VideoProvenance(BaseModel):
     which is the single thing the field exists to tell apart. Whoever stamps a
     decomposition passes the version; nothing infers one.
 
+    :attr:`sample_counts` switches the cut to **exact-count** sampling, and then
+    :attr:`extraction_fps` is ``None``: one count per range (one for the whole
+    clip when :attr:`ranges` is empty), the ranges stored sorted and disjoint but
+    never merged or clamped — see :func:`counted_selection` and
+    :class:`CountedRange` for the sampling rule, and :func:`count_spans` for how
+    positions are numbered. Empty means the extraction-rate grid, the only cut a
+    source stored before exact counts existed.
+
     Frozen, like every other value in the domain that is a pure function of some
     bytes and a choice.
     """
@@ -241,33 +517,110 @@ class VideoProvenance(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
 
     metadata: VideoMetadata
-    extraction_fps: float = Field(gt=0)
+    extraction_fps: float | None = Field(gt=0)
     ranges: tuple[TimeRange, ...] = ()
+    sample_counts: tuple[Annotated[StrictInt, Field(ge=1)], ...] = ()
     scale_percent: int = Field(default=100, ge=1, le=100)
     policy_version: int | None = Field(default=None, ge=1)
     materializer: str | None = None
 
-    def selects(self, grid_index: int) -> bool:
-        """Whether that extraction-grid index is one this selection holds.
+    @property
+    def counted(self) -> bool:
+        """Whether this cut draws exact counts rather than an extraction-rate grid."""
+        return bool(self.sample_counts)
 
-        The index convention is the one :func:`grid_bounds` defines and the one a
-        client materializes against: ``grid_index / extraction_fps`` seconds into
-        the clip, whatever the selection starts at. It is **not** a position
-        within the selection, so a session cut from 5 s at 1 fps holds 5, 6, 7
-        and not 0, 1, 2 — and bounding it by the frame *count* instead, which is
-        what :func:`expected_frames` answers, refuses every frame of any
-        selection that does not begin at zero.
-        """
-        bounds = grid_bounds(self.ranges, fps=self.extraction_fps) or (
-            # An empty selection is the whole clip, whose grid is [0, its own count).
-            (
-                0,
-                expected_frames(
-                    (), duration_seconds=self.metadata.duration_seconds, fps=self.extraction_fps
-                ),
-            ),
+    @cached_property
+    def _layout(self) -> tuple[tuple[CountSpan, ...], tuple[tuple[int, int], ...], tuple[int, ...]]:
+        # Computed once per value: staging asks for it on every frame.
+        if self.counted:
+            spans = count_spans(
+                self.ranges, self.sample_counts, duration_seconds=self.metadata.duration_seconds
+            )
+            bounds = tuple(
+                (span.first_position, span.first_position + span.count) for span in spans
+            )
+        else:
+            fps = self._grid_rate()
+            spans = ()
+            bounds = grid_bounds(self.ranges, fps=fps) or (
+                (0, expected_frames((), duration_seconds=self.metadata.duration_seconds, fps=fps)),
+            )
+        return spans, bounds, tuple(start for start, _ in bounds)
+
+    def model_copy(self, *, update: Mapping[str, Any] | None = None, deep: bool = False) -> Self:
+        copied = super().model_copy(update=update, deep=deep)
+        copied.__dict__.pop("_layout", None)
+        return copied
+
+    def count_spans(self) -> tuple[CountSpan, ...]:
+        """The counted ranges laid out on their positions; empty for a rate cut."""
+        return self._layout[0]
+
+    def position_bounds(self) -> tuple[tuple[int, int], ...]:
+        """Every position this cut holds, as half-open ``[first, end)`` runs in time order."""
+        return self._layout[1]
+
+    @property
+    def frame_count(self) -> int:
+        """How many frame occurrences the cut holds: the grid points, or the counts' sum."""
+        if self.counted:
+            return sum(self.sample_counts)
+        return expected_frames(
+            self.ranges, duration_seconds=self.metadata.duration_seconds, fps=self._grid_rate()
         )
-        return any(start <= grid_index < end for start, end in bounds)
+
+    def sample_times(self) -> tuple[tuple[int, Fraction], ...]:
+        """Each position of an exact-count cut and the exact time it requests; empty otherwise."""
+        return tuple(
+            (span.first_position + index, span.time(index))
+            for span in self.count_spans()
+            for index in range(span.count)
+        )
+
+    def requested_timestamp(self, position: int) -> float:
+        """The time a position asks for: ``position / extraction_fps`` on a grid, else its sample.
+
+        A frame's position and this cut fully determine it, so it is never
+        stored beside the time of the frame actually drawn.
+        """
+        if not self.counted:
+            return position / self._grid_rate()
+        span = self._span_of(position)
+        return float(span.time(position - span.first_position))
+
+    def position_rate(self, position: int) -> float:
+        """Positions per second around ``position``: the grid rate, or its range's sample rate."""
+        if not self.counted:
+            return self._grid_rate()
+        return float(1 / self._span_of(position).step)
+
+    def selects(self, grid_index: int) -> bool:
+        """Whether that position is one this selection holds.
+
+        On a rate cut the convention is the one :func:`grid_bounds` defines and the
+        one a client materializes against: ``grid_index / extraction_fps``
+        seconds into the clip, whatever the selection starts at. It is **not** a
+        position within the selection, so a session cut from 5 s at 1 fps holds
+        5, 6, 7 and not 0, 1, 2 — and bounding it by the frame *count* instead,
+        which is what :func:`expected_frames` answers, refuses every frame of any
+        selection that does not begin at zero. An exact-count cut numbers its
+        samples by :func:`count_spans`, which keeps the same property.
+        """
+        _, bounds, firsts = self._layout
+        at = bisect.bisect_right(firsts, grid_index) - 1
+        return at >= 0 and grid_index < bounds[at][1]
+
+    def _span_of(self, position: int) -> CountSpan:
+        spans, bounds, firsts = self._layout
+        at = bisect.bisect_right(firsts, position) - 1
+        if at < 0 or position >= bounds[at][1]:
+            raise ValueError(f"position {position} is not a sample this cut holds")
+        return spans[at]
+
+    def _grid_rate(self) -> float:
+        if self.extraction_fps is None:
+            raise ValueError("an exact-count cut has no extraction rate")
+        return self.extraction_fps
 
     @property
     def stored_width(self) -> int:
@@ -279,6 +632,26 @@ class VideoProvenance(BaseModel):
 
     @model_validator(mode="after")
     def _ranges_are_canonical(self) -> VideoProvenance:
+        if self.counted:
+            if self.extraction_fps is not None:
+                raise ValueError("an exact-count cut has no extraction rate")
+            if len(self.sample_counts) != max(1, len(self.ranges)):
+                raise ValueError("an exact-count cut holds one count per range")
+            requested = (
+                [
+                    CountedRange(start_seconds=r.start_seconds, end_seconds=r.end_seconds, count=n)
+                    for r, n in zip(self.ranges, self.sample_counts, strict=True)
+                ]
+                if self.ranges
+                else [CountedRange(count=self.sample_counts[0])]
+            )
+            if (self.ranges, self.sample_counts) != counted_selection(
+                requested, duration_seconds=self.metadata.duration_seconds
+            ):
+                raise ValueError("counted ranges must be stored as counted_selection spells them")
+            return self
+        if self.extraction_fps is None:
+            raise ValueError("a cut needs an extraction rate or sample counts")
         if self.ranges != canonical_ranges(
             self.ranges, duration_seconds=self.metadata.duration_seconds
         ):

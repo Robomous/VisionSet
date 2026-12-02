@@ -613,7 +613,7 @@ export const checkClipRange: Check<Schemas["ClipRange"]> =
   /*#__PURE__*/ object({ "end_seconds": [true, isNumber], "start_seconds": [true, isNumber] } as const);
 
 export const checkVideoProvenanceOut: Check<Schemas["VideoProvenanceOut"]> =
-  /*#__PURE__*/ object({ "codec": [true, isString], "duration_seconds": [true, isNumber], "extraction_fps": [true, isNumber], "fps": [true, either([isNumber, isNull] as const)], "height": [true, isInteger], "materializer": [true, either([isString, isNull] as const)], "policy_version": [true, either([isInteger, isNull] as const)], "ranges": [true, arrayOf(checkClipRange)], "scale_percent": [true, isInteger], "width": [true, isInteger] } as const);
+  /*#__PURE__*/ object({ "codec": [true, isString], "duration_seconds": [true, isNumber], "extraction_fps": [true, either([isNumber, isNull] as const)], "fps": [true, either([isNumber, isNull] as const)], "height": [true, isInteger], "materializer": [true, either([isString, isNull] as const)], "policy_version": [true, either([isInteger, isNull] as const)], "ranges": [true, arrayOf(checkClipRange)], "sample_counts": [true, arrayOf(isInteger)], "scale_percent": [true, isInteger], "width": [true, isInteger] } as const);
 
 export const checkSourceOut: Check<Schemas["SourceOut"]> =
   /*#__PURE__*/ object({ "frame": [true, either([checkScanFrame, isNull] as const)], "id": [true, isString], "kind": [true, checkSourceKind], "name": [true, isString], "project_id": [true, isString], "registered_at": [true, isString], "video": [true, either([checkVideoProvenanceOut, isNull] as const)] } as const);
