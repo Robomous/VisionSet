@@ -247,6 +247,23 @@ def test_download_fetches_and_answers_the_ready_connection(root: Path, fetched: 
     assert fetched == ["some/model@abc123"]
 
 
+def test_a_download_repairs_only_when_asked(
+    root: Path, fetched: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[bool] = []
+    real = mcp_inference.fetch_weights
+
+    def _fetch(*args: Any, repair: bool = False, **kwargs: Any) -> Any:
+        asked.append(repair)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(mcp_inference, "fetch_weights", _fetch)
+    payload(call("create_inference_connection", **LOCAL))
+    payload(call("download_connection_weights", connection="local-gd"))
+    payload(call("download_connection_weights", connection="local-gd", repair=True))
+    assert asked == [False, True]
+
+
 def test_a_download_reports_its_bytes_against_the_published_total(
     root: Path, fetched: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -3,11 +3,10 @@ costs it, and what a check that could not reach the hub is careful not to claim.
 
 The hub is faked and the **cache is real**. That split is deliberate and it is
 where this file earns its keep: the digests have to come from somewhere a test
-can control, but the thing being purged is a content-addressed directory of
-blobs with symlinks pointing into it, and a purge that deleted only the link
-would pass any test that faked the filesystem too. So `_cache` builds the layout
-`huggingface_hub` builds — verified against the locked 1.26.0 and against the
-hub itself — and the purge tests assert against files on disk.
+can control, but the thing being read is a content-addressed directory of
+blobs with symlinks pointing into it, shared with other workspaces and other
+applications, and a check must leave every byte of it alone. So `_cache` builds
+the layout `huggingface_hub` builds and the tests assert against files on disk.
 
 `tests/kernel/test_capabilities.py` owns when the action is *offered*;
 `tests/server/test_inference.py` drives it through the route and the job. This
@@ -19,6 +18,8 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import threading
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -28,15 +29,19 @@ import pytest
 
 from visionset.inference import check_integrity
 from visionset.inference import integrity as integrity_module
+from visionset.inference import providers as providers_module
 from visionset.inference.digests import record_digests, record_path, recorded_digests
 from visionset.inference.hub_cache import digest_records_dir
-from visionset.inference.integrity import Digest, digest_of, published_digests, purge
+from visionset.inference.integrity import Digest, digest_of, published_digests
+from visionset.inference.providers import ProviderPool, provider_for
+from visionset.inference.snapshot_guard import record_damage, recorded_damage, snapshot_lock
 from visionset.kernel.domain import ConnectionSetupState, ConnectionType
 from visionset.kernel.errors import (
     InferenceConnectionNotCheckable,
     InferenceConnectionNotFound,
-    LocalInferenceUnavailable,
     WeightsDamaged,
+    WeightsIncomplete,
+    WeightsUnverifiable,
 )
 from visionset.kernel.services import InferenceConnectionService, WorkspaceService
 
@@ -116,6 +121,7 @@ class FakeSibling:
     """
 
     def __init__(self, name: str, data: bytes, *, lfs: bool) -> None:
+        self.data = data
         self.rfilename = name
         self.size = len(data)
         self.lfs = {"sha256": sha256_of(data), "size": len(data)} if lfs else None
@@ -134,9 +140,8 @@ class FakeHub:
     """Enough of ``huggingface_hub`` for this module, and no more.
 
     ``try_to_load_from_cache`` resolves against the **real** directory the
-    fixture built, rather than answering from a dict, so a purge that left a
-    symlink behind would still be found here — which is exactly the failure the
-    purge tests need to be able to see.
+    fixture built, rather than answering from a dict, so what the tests do to the
+    disk is what the code under test sees.
     """
 
     def __init__(self, files: dict[str, FakeSibling], *, sha: str = COMMIT) -> None:
@@ -144,6 +149,9 @@ class FakeHub:
         self.sha = sha
         self.lookups = 0
         self.fail: Exception | None = None
+        self.refetched: list[tuple[str, str, str]] = []
+        self.serves: dict[str, bytes] = {}
+        """Bytes a re-fetch writes instead of the published ones — a hub serving bad data."""
 
     def model_info(self, model_id: str, *, revision: str, files_metadata: bool = False) -> Any:
         self.lookups += 1
@@ -157,25 +165,33 @@ class FakeHub:
     ) -> str | None:
         candidate = _snapshot(Path(cache_dir), repo_id, revision) / filename
         # ``exists()`` follows the link, which is what makes a dangling entry —
-        # a purged blob with its symlink still in place — read as absent.
+        # a missing blob with its symlink still in place — read as absent.
         return str(candidate) if candidate.exists() else None
 
-    def redownload(self, cache_dir: Path, repo_id: str, filename: str) -> bytes:
-        """What the download would put back, modelling the library's own rule.
+    def hf_hub_download(
+        self, *, repo_id: str, filename: str, revision: str, cache_dir: str, force_download: bool
+    ) -> str:
+        """``force_download`` the way the library does it, modelled for repair.
 
-        **A surviving blob is re-linked, not re-fetched.** Verified against the
-        locked 1.26.0 by removing a snapshot symlink over a corrupt blob and
-        re-running the real ``snapshot_download``: the corrupt bytes came back.
-        That is precisely why a purge has to remove both, and modelling it here
-        is what lets a purge that removed only the link be seen as the failure
-        it is rather than as a pass.
+        Verified against the locked library: the file is written to a temporary
+        path under the blob's lock and moved over ``blobs/<etag>``; nothing else is
+        removed, and the snapshot link is created only if it is missing.
         """
+        assert force_download, "a repair that does not force re-serves the cached copy"
+        self.refetched.append((repo_id, filename, revision))
         published = self.files[filename]
-        folder = cache_dir / f"models--{repo_id.replace('/', '--')}"
-        for blob in (folder / "blobs").iterdir():
-            if blob.name in (published.blob_id, (published.lfs or {}).get("sha256")):
-                return blob.read_bytes()
-        return b"<freshly fetched>"
+        etag = (published.lfs or {}).get("sha256") or published.blob_id
+        folder = Path(cache_dir) / f"models--{repo_id.replace('/', '--')}"
+        blob = folder / "blobs" / str(etag)
+        blob.parent.mkdir(parents=True, exist_ok=True)
+        tmp = blob.with_name(f"{blob.name}.tmp")
+        tmp.write_bytes(self.serves.get(filename, published.data))
+        os.replace(tmp, blob)
+        link = _snapshot(Path(cache_dir), repo_id, revision) / filename
+        if not link.exists() and not link.is_symlink():
+            link.parent.mkdir(parents=True, exist_ok=True)
+            link.symlink_to(blob)
+        return str(link)
 
 
 def _snapshot(cache: Path, repo_id: str, commit: str) -> Path:
@@ -188,8 +204,8 @@ def _cache(root: Path, repo_id: str, files: dict[str, bytes], lfs: set[str]) -> 
 
     Blobs named by the digest that addresses them — sha256 for an LFS file, the
     git object id for anything else — and a snapshot directory of symlinks
-    pointing at them. That naming is not decoration: it is why one purge removes
-    the bytes for every revision that shared them.
+    pointing at them. That naming is not decoration: it is why one re-fetched blob
+    repairs every revision that shares it.
     """
     folder = root / f"models--{repo_id.replace('/', '--')}"
     blobs = folder / "blobs"
@@ -285,7 +301,7 @@ def test_a_file_the_hub_will_not_digest_is_refused_rather_than_skipped(hub: Fake
     naked = FakeSibling("mystery.bin", b"x", lfs=False)
     naked.blob_id = None
     hub.files["mystery.bin"] = naked
-    with pytest.raises(LocalInferenceUnavailable, match="no digest"):
+    with pytest.raises(WeightsUnverifiable, match="no digest"):
         published_digests("acme/sam", COMMIT)
 
 
@@ -315,176 +331,256 @@ def test_every_file_is_reported_as_it_is_read(
     assert seen == [(1, 2), (2, 2)]
 
 
-# --- damage -------------------------------------------------------------------
+# --- damage, read-only ---------------------------------------------------------
 
 
-def test_one_wrong_byte_fails_names_the_file_purges_it_and_stands_the_connection_down(
-    connections: InferenceConnectionService, workspace: WorkspaceService, hub: FakeHub, cached: Path
-) -> None:
-    """The whole failure path, end to end, over a real blob on a real disk."""
-    made = a_ready_local(connections)
-    blob = Path(os.path.realpath(cached / "model.safetensors"))
-    blob.write_bytes(WEIGHTS[:-1] + b"\xff")
-
-    with pytest.raises(WeightsDamaged, match="model.safetensors"):
-        check_integrity(workspace, made.id)
-
-    assert connections.get(made.id).setup_state is ConnectionSetupState.NOT_SET_UP
-    assert not blob.exists(), "the damaged bytes are still on disk"
-    assert (cached / "config.json").exists(), "an intact file was purged along with the damaged one"
+def tree_of(root: Path) -> dict[str, tuple[str, bytes]]:
+    """Every entry under ``root``: symlinks by target, files by content."""
+    found: dict[str, tuple[str, bytes]] = {}
+    for path in sorted(root.rglob("*")):
+        key = str(path.relative_to(root))
+        if path.is_symlink():
+            found[key] = ("link", os.readlink(path).encode())
+        elif path.is_file():
+            found[key] = ("file", path.read_bytes())
+        else:
+            found[key] = ("dir", b"")
+    return found
 
 
-def test_the_purge_removes_the_blob_so_the_next_download_really_re_fetches(
+def test_one_wrong_byte_is_reported_by_name_and_nothing_is_removed(
     connections: InferenceConnectionService,
     workspace: WorkspaceService,
     hub: FakeHub,
     cached: Path,
     hub_cache: Path,
 ) -> None:
-    """The point of purging, asserted as the library would experience it.
-
-    A cache hit is returned unread, so "the file is gone" has to mean gone to
-    the *lookup* and not merely to the symlink. Asking the same question the
-    download asks — is this in the cache? — is what proves the next download is
-    a transfer rather than a hit.
-    """
+    """The failure path over a real blob on a real disk: a verdict, never a deletion."""
     made = a_ready_local(connections)
-    Path(os.path.realpath(cached / "config.json")).write_bytes(b"tampered\n")
-    with pytest.raises(WeightsDamaged):
+    blob = Path(os.path.realpath(cached / "model.safetensors"))
+    blob.write_bytes(WEIGHTS[:-1] + b"\xff")
+    before = tree_of(hub_cache)
+
+    with pytest.raises(WeightsDamaged, match="model.safetensors") as raised:
         check_integrity(workspace, made.id)
 
-    found = hub.try_to_load_from_cache(
-        repo_id="acme/sam",
-        filename="config.json",
-        cache_dir=str(hub_cache),
-        revision=COMMIT,
-    )
-    assert found is None, "the download would still be served the damaged copy"
-    # And the stronger half: the *blob* is gone, so the next download is a
-    # transfer. Removing only the symlink would leave the library re-linking the
-    # damaged bytes and calling the connection ready again — the exact laundering
-    # this whole ordering exists to prevent.
-    assert hub.redownload(hub_cache, "acme/sam", "config.json") != b"tampered\n", (
-        "a re-download would be served the damaged bytes from a surviving blob"
-    )
+    assert "Nothing was removed" in str(raised.value)
+    assert "repair" in str(raised.value)
+    assert tree_of(hub_cache) == before, "a read-only check changed the shared cache"
+    assert connections.get(made.id).setup_state is ConnectionSetupState.NOT_SET_UP
+    assert [one.path for one in recorded_damage("acme/sam", COMMIT)] == ["model.safetensors"]
 
 
-def test_a_file_that_is_simply_gone_is_damage_too(
-    connections: InferenceConnectionService, workspace: WorkspaceService, hub: FakeHub, cached: Path
+def test_an_intact_check_changes_nothing_in_the_shared_cache(
+    connections: InferenceConnectionService,
+    workspace: WorkspaceService,
+    hub: FakeHub,
+    cached: Path,
+    hub_cache: Path,
 ) -> None:
-    """A snapshot that cannot load is a snapshot that cannot load."""
+    made = a_ready_local(connections)
+    before = tree_of(hub_cache)
+    check_integrity(workspace, made.id)
+    assert tree_of(hub_cache) == before
+    assert recorded_damage("acme/sam", COMMIT) == ()
+
+
+def test_a_file_that_is_simply_gone_is_incomplete_rather_than_damaged(
+    connections: InferenceConnectionService,
+    workspace: WorkspaceService,
+    hub: FakeHub,
+    cached: Path,
+    hub_cache: Path,
+) -> None:
+    """A distinct verdict: a plain download is the remedy, so nothing is recorded."""
     made = a_ready_local(connections)
     (cached / "config.json").unlink()
-    with pytest.raises(WeightsDamaged, match="config.json"):
+    before = tree_of(hub_cache)
+
+    with pytest.raises(WeightsIncomplete, match="config.json"):
         check_integrity(workspace, made.id)
+
+    assert tree_of(hub_cache) == before
     assert connections.get(made.id).setup_state is ConnectionSetupState.NOT_SET_UP
+    assert recorded_damage("acme/sam", COMMIT) == ()
 
 
-def test_the_purge_happens_before_the_connection_is_stood_down(
+def test_partial_data_in_a_present_file_is_damage(
+    connections: InferenceConnectionService, workspace: WorkspaceService, hub: FakeHub, cached: Path
+) -> None:
+    """A file cut short is present and wrong, which is damage, not absence."""
+    made = a_ready_local(connections)
+    Path(os.path.realpath(cached / "model.safetensors")).write_bytes(WEIGHTS[: len(WEIGHTS) // 2])
+    with pytest.raises(WeightsDamaged, match="model.safetensors"):
+        check_integrity(workspace, made.id)
+
+
+def test_the_verdict_is_recorded_before_the_connection_is_stood_down(
     connections: InferenceConnectionService,
     workspace: WorkspaceService,
     hub: FakeHub,
     cached: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The ordering the whole check turns on, observed rather than assumed.
-
-    A crash between the two writes has to fall on the side that leaves a
-    *missing* file rather than a cached corrupt one, because the second is what
-    a later download would hand back — laundering the damage into a `ready`
-    connection with no control able to see it. So the state write must find the
-    blob already gone.
-    """
+    """A crash between the two writes must leave a row every load already refuses."""
     made = a_ready_local(connections)
-    blob = Path(os.path.realpath(cached / "model.safetensors"))
-    blob.write_bytes(WEIGHTS[:-1] + b"\xff")
+    Path(os.path.realpath(cached / "model.safetensors")).write_bytes(WEIGHTS[:-1] + b"\xff")
 
-    seen: list[bool] = []
+    seen: list[int] = []
     original = InferenceConnectionService.record_weights_missing
 
     def spy(self: InferenceConnectionService, connection_id: Any) -> Any:
-        seen.append(blob.exists())
+        seen.append(len(recorded_damage("acme/sam", COMMIT)))
         return original(self, connection_id)
 
     monkeypatch.setattr(InferenceConnectionService, "record_weights_missing", spy)
     with pytest.raises(WeightsDamaged):
         check_integrity(workspace, made.id)
-    assert seen == [False], "the connection was stood down while the damage was still cached"
+    assert seen == [1], "the connection was stood down before the verdict was recorded"
 
 
-def test_checking_again_after_damage_is_refused_rather_than_repeated(
+def test_a_passing_check_clears_a_standing_verdict(
     connections: InferenceConnectionService, workspace: WorkspaceService, hub: FakeHub, cached: Path
 ) -> None:
-    """The second run has nothing to check, and the gate is what says so.
+    """Repaired elsewhere — by another workspace or another application."""
+    made = a_ready_local(connections)
+    record_damage("acme/sam", COMMIT, published_digests("acme/sam", COMMIT)[:1])
+    check_integrity(workspace, made.id)
+    assert recorded_damage("acme/sam", COMMIT) == ()
 
-    Not an error the check has to handle: the connection is `not_set_up` after
-    the first verdict, and `check_integrity` is not legal there — which is the
-    same answer `allowed_actions` gives a browser looking at the row.
-    """
+
+def test_checking_again_after_a_verdict_is_refused_rather_than_repeated(
+    connections: InferenceConnectionService, workspace: WorkspaceService, hub: FakeHub, cached: Path
+) -> None:
+    """The connection is `not_set_up` after the first verdict, where checking is not legal."""
     made = a_ready_local(connections)
     (cached / "config.json").unlink()
-    with pytest.raises(WeightsDamaged):
+    with pytest.raises(WeightsIncomplete):
         check_integrity(workspace, made.id)
     with pytest.raises(InferenceConnectionNotCheckable, match="download"):
         check_integrity(workspace, made.id)
 
 
-def test_purging_is_idempotent(cached: Path) -> None:
-    """A re-queued orphan arrives at a cache a previous attempt already emptied."""
-    target = cached / "config.json"
-    blob = Path(os.path.realpath(target))
-    assert purge([target], commit=COMMIT) == (target, blob)
-    assert purge([target], commit=COMMIT) == ()
-
-
-def test_purging_never_follows_a_link_out_of_the_repository(cached: Path, tmp_path: Path) -> None:
-    """The cache is shared with other applications; a link pointing elsewhere is
-    removed as an entry, and whatever it points at is left alone."""
-    elsewhere = tmp_path / "somebody-elses.bin"
-    elsewhere.write_bytes(b"not ours")
-    link = cached / "stray.bin"
-    link.symlink_to(elsewhere)
-
-    assert purge([link], commit=COMMIT) == (link,)
-    assert elsewhere.read_bytes() == b"not ours"
-
-
-def test_purging_leaves_anything_outside_that_commits_snapshot(
-    cached: Path, hub_cache: Path, tmp_path: Path
+def test_a_verdict_drops_the_loaded_copies_of_that_snapshot_only(
+    connections: InferenceConnectionService,
+    workspace: WorkspaceService,
+    hub: FakeHub,
+    cached: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    other = _snapshot(hub_cache, "acme/sam", "0" * 40) / "config.json"
-    other.parent.mkdir(parents=True)
-    other.write_bytes(CONFIG)
-    outside = tmp_path / "workspace-file.json"
-    outside.write_bytes(CONFIG)
+    pool = ProviderPool()
+    monkeypatch.setattr(integrity_module, "resident", lambda: pool)
+    monkeypatch.setattr(providers_module, "provider_for", lambda *_a, **_k: object())
+    made = a_ready_local(connections)
+    other = connections.record_weights_ready(
+        connections.create(
+            "other-model",
+            connection_type=ConnectionType.LOCAL,
+            model_id="acme/other",
+            model_revision=COMMIT,
+            device="cpu",
+            precision="fp32",
+        ).id
+    )
+    pool.get(made, workspace_root=workspace.root)
+    pool.get(other, workspace_root=workspace.root)
+    assert len(pool) == 2
 
-    assert purge([other, outside], commit=COMMIT) == ()
-    assert other.exists()
-    assert outside.exists()
+    Path(os.path.realpath(cached / "model.safetensors")).write_bytes(b"rot")
+    with pytest.raises(WeightsDamaged):
+        check_integrity(workspace, made.id)
+
+    assert len(pool) == 1
+    builds = pool.builds
+    pool.get(other, workspace_root=workspace.root)
+    assert pool.builds == builds, "an unrelated model was dropped"
+
+
+def test_a_verdict_written_anywhere_makes_a_held_provider_rebuild(
+    connections: InferenceConnectionService,
+    workspace: WorkspaceService,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Another process's verdict cannot call ``evict`` here; the key sees it instead."""
+    pool = ProviderPool()
+    monkeypatch.setattr(providers_module, "provider_for", lambda *_a, **_k: object())
+    made = a_ready_local(connections)
+    pool.get(made, workspace_root=workspace.root)
+    pool.get(made, workspace_root=workspace.root)
+    assert pool.builds == 1
+
+    record_damage("acme/sam", COMMIT, ())
+    pool.get(made, workspace_root=workspace.root)
+    assert pool.builds == 2
+
+
+def test_a_standing_verdict_refuses_to_load_in_every_workspace(
+    connections: InferenceConnectionService,
+    workspace: WorkspaceService,
+    hub: FakeHub,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A ready row elsewhere does not get the damaged snapshot served silently."""
+    monkeypatch.setattr(providers_module, "require", lambda: None)
+    made = a_ready_local(connections)
+    record_damage("acme/sam", COMMIT, published_digests("acme/sam", COMMIT)[:1])
+    with pytest.raises(WeightsDamaged, match="repair"):
+        provider_for(made, workspace_root=workspace.root)
+
+
+def test_a_check_waits_for_another_operation_on_the_same_snapshot(
+    connections: InferenceConnectionService,
+    workspace: WorkspaceService,
+    hub: FakeHub,
+    cached: Path,
+) -> None:
+    """A repair or download elsewhere holds the snapshot; the check reads nothing until it ends."""
+    made = a_ready_local(connections)
+    said: list[str] = []
+    files: list[tuple[int, int]] = []
+    done = threading.Event()
+
+    def check() -> None:
+        check_integrity(
+            workspace, made.id, on_progress=said.append, on_file=lambda d, t: files.append((d, t))
+        )
+        done.set()
+
+    with snapshot_lock("acme/sam", COMMIT):
+        thread = threading.Thread(target=check)
+        thread.start()
+        deadline = time.monotonic() + 10
+        while not said and time.monotonic() < deadline:
+            time.sleep(0.01)
+        time.sleep(0.2)
+        assert files == [], "the check read files while another operation held the snapshot"
+        assert any("waiting" in line for line in said)
+    assert done.wait(timeout=30)
+    thread.join(timeout=10)
+    assert files == [(1, 2), (2, 2)]
 
 
 # --- what is not a verdict ----------------------------------------------------
 
 
-def test_a_hub_that_cannot_be_reached_changes_nothing_and_removes_nothing(
-    connections: InferenceConnectionService, workspace: WorkspaceService, hub: FakeHub, cached: Path
+def test_a_hub_that_cannot_be_reached_is_unverifiable_and_changes_nothing(
+    connections: InferenceConnectionService,
+    workspace: WorkspaceService,
+    hub: FakeHub,
+    cached: Path,
+    hub_cache: Path,
 ) -> None:
-    """An absence of evidence, kept apart from evidence of absence.
-
-    Answering "damaged" because a laptop was on a train would destroy a healthy
-    cache; answering "intact" would be a guarantee made out of nothing. So the
-    only correct behaviour is to fail the job and touch neither the row nor the
-    disk.
-    """
+    """An absence of evidence, kept apart from evidence of absence."""
     made = a_ready_local(connections)
     hub.fail = RuntimeError("name resolution failed")
+    before = tree_of(hub_cache)
 
-    with pytest.raises(LocalInferenceUnavailable, match="Nothing was changed"):
+    with pytest.raises(WeightsUnverifiable, match="Nothing was"):
         check_integrity(workspace, made.id)
 
     assert connections.get(made.id).setup_state is ConnectionSetupState.READY
-    assert (cached / "model.safetensors").exists()
-    assert (cached / "config.json").exists()
+    assert tree_of(hub_cache) == before
+    assert recorded_damage("acme/sam", COMMIT) == ()
 
 
 # --- the digests recorded at download -----------------------------------------

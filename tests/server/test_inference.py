@@ -523,6 +523,44 @@ def test_downloading_answers_202_and_points_at_its_job(
         )
 
 
+def test_a_repair_is_explicit_and_reaches_the_handler(
+    tmp_path: Path, runtime_present: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Off unless asked: a plain request never replaces shared files."""
+    from visionset.jobs import weights as weights_job
+
+    asked: list[bool] = []
+
+    def _fetch(workspace: Any, connection_id: Any, *, repair: bool = False, **_: Any) -> Any:
+        asked.append(repair)
+        return InferenceConnectionService(workspace).record_weights_ready(connection_id)
+
+    monkeypatch.setattr(weights_job, "fetch_weights", _fetch)
+    with api_client(tmp_path / "ws", dispatcher=InlineDispatcher()) as client:
+        made = created(client, LOCAL)
+        assert client.post(f"/inference/connections/{made['id']}/download").status_code == 202
+        repaired = client.post(f"/inference/connections/{made['id']}/download?repair=true")
+        assert repaired.status_code == 202, repaired.text
+    assert asked == [False, True]
+
+
+def test_a_repair_never_joins_a_plain_download_already_queued(
+    tmp_path: Path, runtime_present: None
+) -> None:
+    """Joining would answer a repair with a run that does not repair."""
+    with api_client(tmp_path / "ws", dispatcher=ManualDispatcher()) as client:
+        made = created(client, LOCAL)
+        url = f"/inference/connections/{made['id']}/download"
+        plain = client.post(url).json()
+        repair = client.post(f"{url}?repair=true").json()
+        again = client.post(f"{url}?repair=true").json()
+        plain_again = client.post(url).json()
+
+    assert repair["id"] != plain["id"]
+    assert again["id"] == repair["id"]
+    assert plain_again["id"] in (plain["id"], repair["id"])
+
+
 def test_a_finished_download_leaves_the_connection_ready(
     tmp_path: Path, runtime_present: None, fetched: list[str]
 ) -> None:

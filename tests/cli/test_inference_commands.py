@@ -317,6 +317,25 @@ def test_download_fetches_and_marks_the_connection_ready(root: Path, fetched: li
     assert payload(root, "inference", "show", "local-gd")["setup_state"] == "ready"
 
 
+def test_download_repairs_only_when_asked(
+    root: Path, fetched: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from visionset.cli import inference as cli_inference
+
+    asked: list[bool] = []
+    real = cli_inference.fetch_weights
+
+    def _fetch(*args: Any, repair: bool = False, **kwargs: Any) -> Any:
+        asked.append(repair)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(cli_inference, "fetch_weights", _fetch)
+    ok(root, *LOCAL)
+    ok(root, "inference", "download", "local-gd")
+    ok(root, "inference", "download", "local-gd", "--repair")
+    assert asked == [False, True]
+
+
 def test_download_says_what_it_is_doing_on_stderr(root: Path, fetched: list[str]) -> None:
     """`ingest`'s pattern: it blocks, so it narrates rather than going quiet.
 
