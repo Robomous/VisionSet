@@ -118,6 +118,16 @@ jobs:
           path: ${{ runner.temp }}/gemini/
           if-no-files-found: error
 
+      - name: Leave only the distributions in dist/
+        # `build_dist.sh` writes `dist/SHA256SUMS` for the wheel tests, and the publish action
+        # rejects any file there that is not a distribution. It runs on a dry run too, so the
+        # upload set is checked before anything is published.
+        run: |
+          rm -f dist/SHA256SUMS
+          stray="$(find dist -type f ! -name '*.whl' ! -name '*.tar.gz')"
+          if [ -n "$stray" ]; then echo "not a distribution: $stray" >&2; exit 1; fi
+          ls -l dist
+
       # No `with:` — no credentials by design, and the action's default
       # `packages-dir` is `dist/`, which `build_dist.sh` empties before `uv build`
       # so both files there are from this run.
