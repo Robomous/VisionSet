@@ -34,7 +34,11 @@ dataset under a tag. Promotion adds to the dataset; a release can never be chang
    Skipped assets do not enter it.
 3. `dataset_stats(project)` to show what a release would hold: annotations and assets, per class.
 4. `list_releases(project)` for the tags already used. Ask the person for a new tag and a split: the
-   fractions for train, validation and test, and a seed.
+   fractions for train, validation and test, and a seed. When the assets are frames of a clip or
+   an imported sequence, neighbouring frames are near-copies, so offer `group_by: "sequence"` with
+   a `block_size` (consecutive positions per block, each block kept in one fold). A
+   `SEQUENCE_SPLIT_REFUSED` refusal means no asset sits in a sequence or the blocks leave a fold
+   empty; ask for a smaller `block_size` or other fractions.
 5. `publish_release(project, tag, split)` with that tag and split.
 6. `verify_release(project, tag)` with the same tag, and report whether it is intact.
 

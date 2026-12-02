@@ -260,7 +260,7 @@ annotation write already did. There is no `get_track`; every write answers the w
 | | |
 | --- | --- |
 | `dataset_stats` | Class balance in the trunk right now. |
-| `publish_release` | Freeze it under a tag, immutably. `split` takes `group_by: "group_label"` to keep each import group, such as a nuScenes scene, in one fold. Refuses while an open batch holds unreviewed work; `allow_unreviewed` is the human's consent. |
+| `publish_release` | Freeze it under a tag, immutably. `split` takes `group_by: "group_label"` to keep each import group, such as a nuScenes scene, in one fold, or `group_by: "sequence"` with `block_size` to keep each block of a clip or imported sequence in one fold (`SEQUENCE_SPLIT_REFUSED` when no asset sits in a sequence or a fold would be empty). Refuses while an open batch holds unreviewed work; `allow_unreviewed` is the human's consent. |
 | `list_releases` | Everything published, with counts and hashes. |
 | `verify_release` | Re-hash every blob a release names. |
 | `get_split_report` | What a release's split recipe cut: assets, units and annotations per class for each fold, the requested and actual share, and `warnings` (stable `code` and `message`, an open set). No asset ids. A release with no recipe is refused with `NO_SPLIT_RECIPE`. |

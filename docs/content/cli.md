@@ -67,7 +67,7 @@ visionset track merge TRACK_ID ABSORBED_ID --job JOB_ID
 visionset track split TRACK_ID --job JOB_ID --occurrence OCCURRENCE_ID
 visionset track delete TRACK_ID --job JOB_ID [--with-annotations]
 
-visionset release publish --tag T --project P [--split TRAIN,VAL,TEST [--seed N] [--group-by group_label]] [--allow-unreviewed]
+visionset release publish --tag T --project P [--split TRAIN,VAL,TEST [--seed N] [--group-by group_label|sequence [--block-size N]]] [--allow-unreviewed]
 visionset release split-report TAG --project P [--json]
 visionset release quality TAG --project P [--format F | --target T] [--json]   # always exit 0 when produced
 visionset dataset quality --project P [--json]
@@ -600,7 +600,7 @@ no confirmation flag, as there is none for deleting an annotation.
 
 ### `visionset release` and `visionset export`
 
-`release publish --tag T --project P [--split TRAIN,VAL,TEST] [--seed N] [--group-by group_label] [--allow-unreviewed]` → `ReleaseService.publish`. Exit 1 with `RELEASE_HAS_UNREVIEWED_WORK` when an open batch has saved work on a dataset asset; finish and promote the batch, or add `--allow-unreviewed` to snapshot it as it stands (see [datasets.md](datasets.md#what-a-release-sees-of-the-trunk)). Exit 1 with `RELEASE_HAS_DELETED_LABELS`, whatever the flag, when a member that had labels when an open batch began has none now (see [datasets.md](datasets.md#a-member-emptied-under-open-work)). `--seed` and `--group-by` need `--split`; alone either is exit 2. `--group-by group_label` keeps every asset sharing an import's group label - a nuScenes scene - in one fold, and the fractions then count groups (see [releases.md](releases.md#keeping-a-group-in-one-fold)). A dataset whose assets carry no annotations still publishes, and
+`release publish --tag T --project P [--split TRAIN,VAL,TEST] [--seed N] [--group-by group_label|sequence] [--block-size N] [--allow-unreviewed]` → `ReleaseService.publish`. Exit 1 with `RELEASE_HAS_UNREVIEWED_WORK` when an open batch has saved work on a dataset asset; finish and promote the batch, or add `--allow-unreviewed` to snapshot it as it stands (see [datasets.md](datasets.md#what-a-release-sees-of-the-trunk)). Exit 1 with `RELEASE_HAS_DELETED_LABELS`, whatever the flag, when a member that had labels when an open batch began has none now (see [datasets.md](datasets.md#a-member-emptied-under-open-work)). `--seed`, `--group-by` and `--block-size` need `--split`; alone any is exit 2. `--group-by group_label` keeps every asset sharing an import's group label - a nuScenes scene - in one fold, and the fractions then count groups (see [releases.md](releases.md#keeping-a-group-in-one-fold)). `--group-by sequence` needs `--block-size N` (exit 2 without it) and keeps each block of N consecutive positions of a browser-imported clip or an imported sequence in one fold, so neighbouring frames meet across folds only at block boundaries; exit 1 with `SEQUENCE_SPLIT_REFUSED` when no asset sits in a sequence or the blocks leave a requested fold empty (see [releases.md](releases.md#keeping-a-sequences-neighbours-apart)). A dataset whose assets carry no annotations still publishes, and
 the command says so on stderr (`Warning: this release has no annotations`) — a warning, not a refusal.
 When `--allow-unreviewed` lifted the guard, stderr also says how many assets the consent covered,
 and `--json` carries the same count as `unreviewed_asset_count`.
