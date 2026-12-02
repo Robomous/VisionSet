@@ -3827,14 +3827,16 @@ export interface paths {
          *
          *     Each of `train`, `val` and `test` reports its `assets`, its `units` (the
          *     groups and duplicate sets the recipe cut, which the requested fractions
-         *     apply to), its `groups` (distinct group labels, zero without grouping), its
+         *     apply to), its `groups` (distinct group labels or sequence blocks, zero without grouping), its
          *     `annotations` per class name and the `requested` and `actual` fraction of
          *     assets. `actual` differs from `requested` whenever units are unequal in size.
          *
          *     `warnings` are stable `code`s with a message, and never refuse anything:
          *     `too_few_units` and an `empty_fold`, a grouped recipe with `no_group_labels`
          *     or `partial_group_labels`, `labels_bridged` or `duplicates_merged` by
-         *     identical bytes, and a `class_missing_from_fold`. The vocabulary is open, so
+         *     identical bytes, a `class_missing_from_fold`, and under a sequence split
+         *     `no_sequences`, `unsequenced_assets`, `blocks_bridged` or
+         *     `sequence_boundaries`. The vocabulary is open, so
          *     a client must tolerate a code it does not know.
          *
          *     Computed from the frozen manifest, over the same units as `assignment`.

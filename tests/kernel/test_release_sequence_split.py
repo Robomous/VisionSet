@@ -261,3 +261,24 @@ def test_an_asset_lists_one_clip_position_once() -> None:
     twice = ManifestClipFrame(source_id=clip, position=4)
     with pytest.raises(ValidationError, match="at most once"):
         ManifestAsset(asset_id=uuid4(), content_hash="h", uri="u", clip_frames=(twice, twice))
+
+
+def test_an_older_manifest_version_cannot_carry_clip_frames_or_a_sequence_recipe() -> None:
+    _, frames = _clip(3)
+    with pytest.raises(ValidationError, match="need version 15"):
+        Manifest(manifest_version=SPLIT_MANIFEST_VERSION, schema_version=1, assets=tuple(frames))
+    with pytest.raises(ValidationError, match="need version 15"):
+        Manifest(
+            manifest_version=SPLIT_MANIFEST_VERSION,
+            schema_version=1,
+            assets=(_still("a"),),
+            split=_recipe(),
+        )
+
+
+def test_repeated_frames_bridging_every_block_are_refused_for_what_they_are() -> None:
+    clip, frames = _clip(95)
+    for position in range(0, 95, 3):
+        frames[position] = _frame(clip, position, content="static")
+    refusal = sequence_split_refusal(_recipe(block=10), frames)
+    assert refusal is not None and "identical bytes joined" in refusal

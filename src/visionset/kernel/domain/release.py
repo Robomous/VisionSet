@@ -711,6 +711,14 @@ class Manifest(BaseModel):
                 f"a version-{self.manifest_version} manifest records no consent to unreviewed "
                 f"work; a release published with it needs version {CONSENT_MANIFEST_VERSION}"
             )
+        if self.manifest_version < SEQUENCE_SPLIT_MANIFEST_VERSION and (
+            any(asset.clip_frames for asset in self.assets)
+            or (self.split is not None and self.split.group_by is SplitGrouping.SEQUENCE)
+        ):
+            raise ValueError(
+                f"a version-{self.manifest_version} manifest carries no clip frames and no "
+                f"split by sequence; they need version {SEQUENCE_SPLIT_MANIFEST_VERSION}"
+            )
         return self
 
     @property
@@ -1532,6 +1540,13 @@ def sequence_split_refusal(
     }
     sequences = {source_id for positions in placed.values() for source_id, _ in positions}
     units = diagnostics.train.units + diagnostics.val.units + diagnostics.test.units
+    if diagnostics.bridged_labels:
+        return (
+            f"identical bytes joined {diagnostics.bridged_labels} of {len(blocks)} block(s) "
+            f"into shared units, leaving {units} unit(s), so the "
+            f"{', '.join(diagnostics.empty_folds)} fold(s) stay empty; a smaller block_size "
+            f"cannot separate repeated frames, so drop the repeats or the fold's fraction to 0"
+        )
     return (
         f"{len(sequences)} sequence(s) cut into blocks of {size} position(s) give "
         f"{len(blocks)} block(s) and {units} unit(s), which leaves the "

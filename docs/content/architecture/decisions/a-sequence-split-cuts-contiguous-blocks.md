@@ -21,8 +21,8 @@ a unit of its own. Identical bytes join every unit they appear in, as they alway
   folds only where one block ends and the next begins. The split report counts those pairs as
   `sequence_boundaries`.
 - **Blocks are fixed by position, not by what the release holds.** Adding or removing a frame never
-  moves another block's boundary, so the same seed and block size cut a growing dataset the same
-  way where it did not change.
+  moves another block's boundary. Which fold a block lands in can still change when the number of
+  units changes, exactly as a group's can, because the fractions are apportioned over the count.
 - **`block_size` is required and has no default.** The block that keeps neighbours apart depends on
   the extraction rate and on how fast the footage changes; a default would be a guess applied
   silently to every clip.

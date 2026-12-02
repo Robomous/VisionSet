@@ -3238,7 +3238,7 @@ class SplitRecipeBody(BaseModel):
     test: float
     seed: int = 0
     group_by: SplitGrouping | None = None
-    block_size: int | None = None
+    block_size: int | None = Field(default=None, ge=1)
 
     @model_validator(mode="after")
     def _the_domain_accepts_it(self) -> Self:
