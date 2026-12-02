@@ -284,6 +284,35 @@ nothing that discards: rejecting a model's labels means deleting them, and delet
 returns the frame to `unannotated`. A frame in that state is not a reviewed negative; it still
 blocks the job until a person marks it `annotated` (reviewed, nothing to label) or skips it.
 
+### Confirming a job's pre-labeled frames in bulk
+
+`JobService.confirm_pre_labeled(job_id, min_confidence=None)` keeps a model's labels on every
+`pre_labeled` frame of one job, in one transaction. Each frame rides the `confirm` edge
+(`pre_labeled → annotated`), the same move a person makes on one frame; nothing lands `accepted`,
+which is a reviewer taking submitted work, so **this is not a review and records none**. The
+labels are not touched and keep `provenance: "model"`, their `model_ref` and their confidence.
+
+**It skips human review, and says so where the frame is listed.** Every row it moves is stamped
+`bulk_confirmed` in the same guarded write as the move, and `BatchAssetOut.bulk_confirmed` reads
+true until the frame's next move, which clears it. The mark says that this call moved the frame;
+its absence does not prove that somebody looked, since a script looping `job mark` over the same
+frames records nothing of the kind. The confirmation still counts as a
+person's confirmation for the cross-batch rule in
+[batches.md](batches.md#pre-labeling): somebody chose to stand behind those labels. Why the record
+is a per-frame mark rather than a new progress state is in
+[A bulk confirmation is recorded as one](architecture/decisions/a-bulk-confirmation-is-recorded-as-one.md).
+
+`min_confidence` confirms only frames whose every model label scores at or above it. A frame
+carrying a model label with no score is passed over, because no threshold vouches for it. A
+`pre_labeled` frame with no label at all, or with a label a model did not write, is passed over
+whatever the threshold: a person's edit in another open batch can leave one there, and confirming
+it would record a reviewed negative, or a person's label, nobody judged in this job. The
+answer, `PreLabelConfirmation`, names the frames it confirmed and counts the ones a threshold left
+`pre_labeled` (`below_threshold`, `unscored`, `not_model_labeled`). A job with nothing `pre_labeled` confirms nothing and
+is not refused. A completed job is `JobFinished`, a batch not `in_annotation` is
+`BatchNotInAnnotation`, and a frame that moved under the call is `StaleWrite` with nothing
+confirmed.
+
 ## Completing a job does not complete its batch
 
 `BatchService.complete` derives that from its jobs when asked. Cascading upward from here would
@@ -349,6 +378,7 @@ visionset batch assets "$BATCH" --job "$JOB" --progress pre_labeled
 visionset job start "$JOB"
 visionset job next "$JOB" -n 50
 visionset job mark "$JOB" "$ASSET" --progress annotated
+visionset job confirm-pre-labeled "$JOB" --min-confidence 0.5
 visionset job progress "$JOB"
 visionset job pre-label "$JOB" "$CONNECTION"
 visionset job complete "$JOB"
@@ -360,7 +390,10 @@ level down, and the one command here that writes labels rather than recording th
 else did. `next` and `mark` are what make the lifecycle drivable from a script
 at all - a batch cannot be completed until every asset has settled, and nothing else settles one.
 `job next` offers only untouched assets, so the ids of `pre_labeled`, `skipped` or
-`review_pending` ones come from `batch assets --progress`.
+`review_pending` ones come from `batch assets --progress`. `job confirm-pre-labeled` settles every
+`pre_labeled` asset of a job at once, unseen, as
+[above](#confirming-a-jobs-pre-labeled-frames-in-bulk): it prints how many it confirmed, and with
+`--json` the `PreLabelConfirmation` document.
 `JobService.mark`'s own docstring invites the second by name.
 
 **Say the wart out loud: `--progress annotated` records that somebody labeled an asset, and no
@@ -370,8 +403,9 @@ off a batch driven entirely this way carries `annotation_count: 0`, and its mani
 so. These commands exist because the *lifecycle* must be reachable from a terminal, not because this
 is how labelling is meant to happen.
 
-`--progress` is rendered from `AssetProgress` itself, so a wrong value exits 2 listing every legal
-one, and `job progress`'s columns are read off the same enum - a sixth state cannot be silently
+`--progress` offers only the states `mark` can land, read off `MARK_TRANSITIONS`, and its help
+lists the legal moves from each state off the same table, so `accepted` is shown reachable only from
+`review_pending`. A wrong value exits 2 listing every legal one, and `job progress`'s columns are read off the same enum - a sixth state cannot be silently
 missing from the table. `-n` carries `min=1`, because `next_pending` refuses a non-positive count
 with a bare `ValueError`.
 
@@ -389,6 +423,7 @@ POST /jobs/{id}/start                             → 200 JobOut
 POST /jobs/{id}/complete                          → 200 JobOut
 GET  /jobs/{id}/next?n=                           → 200 AssetPage
 PUT  /jobs/{id}/assets/{asset_id}/progress        → 200 AssetProgressOut
+POST /jobs/{id}/confirm-pre-labeled               → 200 PreLabelConfirmationOut
 POST /jobs/{id}/pre-label                         → 202 BackgroundJobOut, Location: the row
 ```
 

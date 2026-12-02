@@ -41,6 +41,9 @@ than loudly.
   is writable and un-settling but **not promotable**: labels nobody has judged must never
   reach the curated trunk. Do not add `pre_labeled` to `PROMOTABLE_PROGRESS` or
   `SETTLED_PROGRESS`, and do not let another path land a write there.
+  Leaving it is a person's judgment, one frame or many: a bulk confirmation
+  (`JobService.confirm_pre_labeled`) rides the same `confirm` edge, never lands `accepted`,
+  never rewrites provenance, and stamps `bulk_confirmed` in the same guarded write as the move.
 
 - **Pinning and release compatibility are different jobs.** A batch's schema pin is what
   its annotations were judged against; the release gate is what a frozen artifact is

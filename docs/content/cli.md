@@ -52,6 +52,7 @@ visionset job list --batch BATCH_ID
 visionset job next JOB_ID [-n COUNT]
 visionset job progress|start|complete JOB_ID
 visionset job mark JOB_ID ASSET_ID --progress STATE
+visionset job confirm-pre-labeled JOB_ID [--min-confidence FLOAT]
 visionset job pre-label JOB_ID CONNECTION [--minimum-confidence FLOAT] [--replace-model-labels] [--geometry SHAPE]...
 
 visionset track occurrences|list --source SOURCE_ID
@@ -546,8 +547,12 @@ a project with no open batch, or a pin with no class a shape the run writes can 
 message names the batch). With `--json`, `items` holds one outcome per job, each carrying its
 `batch_id`, `batch_name` and `job_id`, and `annotations_written` the total.
 
-`assets` is `BatchService.asset_page`: one row per asset with its id, progress, job and annotation
-count, `--json` the same items as `GET /batches/{id}/assets`. `--progress`, repeated for several,
+`list` shows, beside each batch's asset count, how many assets are `PRE_LABELED` (a model's labels
+nobody has judged), `ANNOTATED` and `SETTLED`, so a pre-labeling run that worked is visible before
+anybody opens the batch. `assets` is `BatchService.asset_page`: one row per asset with its id,
+progress, job, annotation count and whether a bulk confirmation set its progress
+(`BULK_CONFIRMED`), then a line on stderr counting the listed assets by progress; `--json` is the
+same items as `GET /batches/{id}/assets`. `--progress`, repeated for several,
 keeps only those states and `--job` only that job's assets, which is how a script finds the ids
 `job mark` needs after a pre-label - `pre_labeled`, `skipped` and `review_pending` assets are not
 offered by `job next`. A draft has no jobs, so either filter matches nothing there.
@@ -559,7 +564,15 @@ offered by `job next`. A draft has no jobs, so either filter matches nothing the
 ### `visionset job`
 
 `list --batch B`, `next JOB [-n N]`, `progress JOB`, `start JOB`, `mark JOB ASSET --progress STATE`,
-`complete JOB`. Each is one `JobService` call.
+`confirm-pre-labeled JOB [--min-confidence FLOAT]`, `complete JOB`. Each is one `JobService` call.
+`mark --help` lists the legal moves from each state, read off the kernel's table.
+
+`confirm-pre-labeled` keeps a model's labels on every `pre_labeled` asset of the job in one
+transaction, and **skips human review**: nobody looks at the assets. Each moves to `annotated`, never
+`accepted`; its labels keep `provenance=model`, and `batch assets` shows it `BULK_CONFIRMED` until
+its next move. `--min-confidence` leaves `pre_labeled` any asset with a model score below it or an
+unscored model label. See
+[jobs.md](jobs.md#confirming-a-jobs-pre-labeled-frames-in-bulk).
 
 `pre-label JOB_ID CONNECTION [--minimum-confidence FLOAT] [--replace-model-labels] [--geometry
 SHAPE]...` is `batch pre-label`'s run over the one job named, on the same options and the same

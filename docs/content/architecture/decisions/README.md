@@ -42,6 +42,12 @@ browser runs. They were written together, and they are easiest to read in this o
 | --- | --- |
 | [An import is a labeled batch](an-import-is-a-labeled-batch.md) | Labels are written before the batch is approved, as `provenance="import"` with no job. There is no import-only path into the trunk, and fidelity is computed per dataset and consent-gated. |
 
+## Reviewing a model's labels
+
+| Page | The rule |
+| --- | --- |
+| [A bulk confirmation is recorded as one](a-bulk-confirmation-is-recorded-as-one.md) | Confirming many pre-labeled frames unseen rides the per-frame `confirm` edge, never lands `accepted`, keeps the labels' model provenance, and marks each frame `bulk_confirmed` until its next move. |
+
 ## Three-dimensional labels
 
 | Page | The rule |

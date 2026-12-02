@@ -61,7 +61,11 @@ starts a job by hand; the first write starts it and says so in `job_started`.
 7. Call `next_pending_assets` again until it returns nothing, then
    `list_batch_assets(batch_id)`: an asset still `pre_labeled` holds a model's guess, never
    appears in the pending list, and blocks completion until somebody looks at it and settles
-   it.
+   it. When the person asks to keep the model's labels without reviewing them, first show
+   them how many assets that is and that nobody will look at them, then on their answer
+   `confirm_pre_labeled(job_id)` for each job, with `min_confidence` when they name a floor.
+   It settles those assets as `annotated`, never `accepted`; the labels stay the model's and
+   each asset reads `bulk_confirmed`. Never do this on your own initiative.
 8. `get_batch` again. When `allowed_actions` lists `complete`, the release skill finishes the
    batch and promotes it.
 
