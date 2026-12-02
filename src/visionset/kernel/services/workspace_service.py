@@ -345,6 +345,26 @@ class WorkspaceService:
             point_cloud_processor_factory(),
         )
 
+    @staticmethod
+    def is_absent(path: Path | str) -> bool:
+        """Whether ``path`` holds no workspace and no backup, so ``init`` may be tried there.
+
+        True for a missing path and for a directory with neither a database nor a backup
+        manifest, whatever else it holds: ``init`` still refuses a directory with content.
+        False for a workspace, a backup, a file or anything unreadable, which ``open`` words.
+        """
+        root = _resolved(path)
+        try:
+            if not root.exists():
+                return True
+            return (
+                root.is_dir()
+                and not (root / DB_FILENAME).exists()
+                and not (root / BACKUP_MANIFEST_FILENAME).exists()
+            )
+        except OSError:
+            return False
+
     @classmethod
     def open(
         cls,

@@ -19,7 +19,7 @@ from visionset.kernel import (
 )
 from visionset.kernel.adapters import SqliteMetadataStore
 from visionset.kernel.adapters.migrations import FORMAT_VERSION
-from visionset.kernel.domain import Project, Workspace
+from visionset.kernel.domain import BACKUP_MANIFEST_FILENAME, Project, Workspace
 from visionset.kernel.ports import BlobStore, MetadataStore, UnitOfWork
 from visionset.kernel.services import (
     BLOBS_DIRNAME,
@@ -630,3 +630,20 @@ def test_the_environment_variable_does_not_walk_upward(
     below.mkdir()
     monkeypatch.setenv(WORKSPACE_ENV_VAR, str(below))
     assert resolve_workspace_root() == below
+
+
+def test_a_place_with_no_workspace_is_absent(tmp_path: Path) -> None:
+    (tmp_path / "notes.txt").write_text("x")
+    assert WorkspaceService.is_absent(tmp_path)
+    assert WorkspaceService.is_absent(tmp_path / "missing")
+
+
+def test_a_workspace_a_file_and_a_backup_are_not_absent(tmp_path: Path) -> None:
+    WorkspaceService.init(tmp_path / "ws").close()
+    (tmp_path / "file").write_text("x")
+    backup = tmp_path / "backup"
+    backup.mkdir()
+    (backup / BACKUP_MANIFEST_FILENAME).write_text("{}")
+    assert not WorkspaceService.is_absent(tmp_path / "ws")
+    assert not WorkspaceService.is_absent(tmp_path / "file")
+    assert not WorkspaceService.is_absent(backup)

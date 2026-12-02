@@ -228,6 +228,11 @@ class Session:
         answer = self.request(2, "tools/list", {})
         return sorted(tool["name"] for tool in answer["result"]["tools"])
 
+    def call(self, name: str) -> dict[str, Any]:
+        answer = self.request(4, "tools/call", {"name": name, "arguments": {}})
+        result: dict[str, Any] = answer["result"]
+        return result
+
     def projects(self) -> list[str]:
         answer = self.request(3, "tools/call", {"name": "list_projects", "arguments": {}})
         result = answer["result"]
@@ -389,14 +394,17 @@ class RealServerTest(TaggedTestCase):
         copy = self.root / "ws3" / "plugin-cache" / "visionset"
         shutil.copytree(_support.RUNTIME.parent, copy, dirs_exist_ok=True)
         session = self.start(copy, launcher=copy / "runtime" / "launch.py")
+        session.handshake()
+        refused = session.call("list_projects")
         session.close_stdin()
         code = session.wait(120)
         said = session.stderr.decode()
-        self.assertNotEqual(code, 0)
-        self.assertEqual(session.stdout, [])
+        self.assertEqual(code, 0)
+        self.assertEqual(refused["structuredContent"]["error"]["code"], "NOT_A_WORKSPACE")
+        self.assertIn("init_workspace", refused["structuredContent"]["error"]["hint"])
         self.assertIn("set VISIONSET_WORKSPACE", said)
         self.assertNotIn("gamma", said)
-        self.assertIn("not a VisionSet workspace", said)
+        session.protocol_only()
         self.assertNoSurvivors()
 
         named = self.start(

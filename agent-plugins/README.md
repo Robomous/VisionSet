@@ -52,7 +52,7 @@ PyPI upload cannot bootstrap: the launcher cannot yet fetch that `visionset`.
 
 A workspace is needed in both (`visionset init`). Claude Code finds the nearest one at or above
 the project. Codex does not, so set `VISIONSET_WORKSPACE` to its absolute path in the
-environment Codex runs in. Without one the server does not start, and nothing is created for you.
+environment Codex runs in. Without one the server still starts and its tools answer `NOT_A_WORKSPACE`; the agent's `init_workspace` tool creates one in an empty directory.
 The first start builds the plugin-owned runtime unless a compatible `visionset` is already
 installed (see "The plugin-owned runtime"); run `python3 -I <plugin root>/runtime/launch.py
 --prepare` first when a client's start timeout is short. Skills are `/visionset:<name>` in
@@ -69,7 +69,7 @@ directory, `env -i`), installing from a clone of this branch added as a marketpl
 | Six skills offered to the model | `visionset:annotate`, `explore`, `export`, `ingest`, `release`, `setup` | the same six |
 | A real `tools/call` of `list_projects` through the client, answering the temporary workspace's project | yes, from a project subdirectory | yes, with `VISIONSET_WORKSPACE` set |
 | The tools served | no `delete_project`, `delete_batch`, `delete_inference_connection` or `delete_preprocessing_recipe`; `delete_annotations` present | the same |
-| No workspace | server closes: `claude mcp list` reports `CONNECTION_CLOSED` | server not started; the launcher says to set `VISIONSET_WORKSPACE` |
+| No workspace (observed before #1457) | server closed: `claude mcp list` reported `CONNECTION_CLOSED`, cached as a failure | server not started; the launcher said to set `VISIONSET_WORKSPACE`. Since #1457 the server starts and answers `NOT_A_WORKSPACE`, checked over stdio only, not through either client |
 | Plugin-owned runtime built from PyPI, no `torch`, `transformers` or `mlflow` in it | yes, about 25 s | yes, about 10 s with a warm pip cache; a start killed mid-build was cleaned up and rebuilt |
 | A compatible `visionset` on `PATH` reused, no runtime created, that environment's package list unchanged | yes | yes |
 | An incompatible `visionset` 0.0.1b2 in the real user tool directory ignored and left byte-identical | yes, by running the launcher directly, not through the client | not run |
@@ -88,8 +88,8 @@ while a model choosing the tool, and any provider-authenticated path, were not v
   trust levels. Codex desktop and IDE extensions, and every platform other than Linux x86_64.
 - A real model, including when it chooses these tools or the skills.
 - Claude Code skips a server it has recorded as failing to connect; delete
-  `$CLAUDE_CONFIG_DIR/mcp-needs-auth-cache.json` or fix the cause (usually no workspace) and
-  restart.
+  `$CLAUDE_CONFIG_DIR/mcp-needs-auth-cache.json` or fix the cause and
+  restart. A missing workspace is no longer one.
 
 ### Gemini CLI
 

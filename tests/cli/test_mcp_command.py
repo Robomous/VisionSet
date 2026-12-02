@@ -8,6 +8,7 @@ the child is spawned rather than imported.
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -20,7 +21,8 @@ from typer.testing import CliRunner
 from visionset.cli import mcp as mcp_module
 from visionset.cli.main import app
 from visionset.cli.mcp import ALLOW_DESTRUCTIVE_ENV
-from visionset.kernel.services import WORKSPACE_ENV_VAR, WorkspaceService
+from visionset.kernel.domain import BACKUP_MANIFEST_FILENAME
+from visionset.kernel.services import DB_FILENAME, WORKSPACE_ENV_VAR, WorkspaceService
 
 runner = CliRunner()
 
@@ -123,26 +125,131 @@ def test_the_flag_pointed_below_a_workspace_does_not_walk_up_to_it(
     below = root / "deeper"
     below.mkdir()
     result = runner.invoke(app, ["mcp", "--workspace", str(below)])
-    assert result.exit_code == 1
-    assert spawn.argv is None, "nothing should have been spawned"
+    assert result.exit_code == 0
+    assert spawn.env[WORKSPACE_ENV_VAR] == str(below)
 
 
-def test_a_directory_that_is_not_a_workspace_is_refused_before_anything_spawns(
+def test_a_directory_with_no_workspace_still_starts_the_server(
     tmp_path: Path, spawn: Spawn
 ) -> None:
-    # The pre-flight open is real, not a check: a refusal here is one sentence at
-    # exit 1, where inside the child it would be a JSON envelope nobody watches.
+    # A client reports a server that exits as failed and remembers the failure, so the
+    # server must start and let its tools say what is missing.
     result = runner.invoke(app, ["mcp", "--workspace", str(tmp_path)])
+    assert result.exit_code == 0
+    assert spawn.argv is not None
+    assert spawn.env[WORKSPACE_ENV_VAR] == str(tmp_path)
+    assert "init_workspace" in result.stderr
+
+
+def test_a_workspace_that_does_not_exist_yet_still_starts_the_server(
+    tmp_path: Path, spawn: Spawn
+) -> None:
+    missing = tmp_path / "later"
+    result = runner.invoke(app, ["mcp", "--workspace", str(missing)])
+    assert result.exit_code == 0
+    assert spawn.env[WORKSPACE_ENV_VAR] == str(missing)
+    assert not missing.exists()
+
+
+def test_the_server_starts_from_a_working_directory_with_no_workspace_above_it(
+    tmp_path: Path, spawn: Spawn, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    result = runner.invoke(app, ["mcp"])
+    assert result.exit_code == 0
+    assert spawn.env[WORKSPACE_ENV_VAR] == str(tmp_path.resolve())
+
+
+def test_a_file_is_still_refused_before_anything_spawns(tmp_path: Path, spawn: Spawn) -> None:
+    target = tmp_path / "file"
+    target.write_text("x")
+    result = runner.invoke(app, ["mcp", "--workspace", str(target)])
     assert result.exit_code == 1
     assert "Error:" in result.stderr
     assert spawn.argv is None
 
 
-def test_the_refusal_names_a_remedy_a_person_at_a_terminal_can_use(
+def test_a_backup_is_still_refused_before_anything_spawns(tmp_path: Path, spawn: Spawn) -> None:
+    (tmp_path / BACKUP_MANIFEST_FILENAME).write_text("{}")
+    result = runner.invoke(app, ["mcp", "--workspace", str(tmp_path)])
+    assert result.exit_code == 1
+    assert spawn.argv is None
+
+
+def test_a_damaged_workspace_is_still_refused_before_anything_spawns(
     tmp_path: Path, spawn: Spawn
 ) -> None:
+    (tmp_path / DB_FILENAME).write_text("not a database")
     result = runner.invoke(app, ["mcp", "--workspace", str(tmp_path)])
-    assert "--workspace" in result.stderr or WORKSPACE_ENV_VAR in result.stderr
+    assert result.exit_code == 1
+    assert spawn.argv is None
+
+
+def test_a_real_server_with_no_workspace_answers_the_handshake_and_a_tool_call(
+    tmp_path: Path,
+) -> None:
+    """The reported failure: `visionset mcp` exited 1 here, so a client saw no server at all."""
+    requests = [
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2025-06-18",
+                "capabilities": {},
+                "clientInfo": {"name": "t", "version": "0"},
+            },
+        },
+        {"jsonrpc": "2.0", "method": "notifications/initialized"},
+        {
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": {"name": "list_projects", "arguments": {}},
+        },
+        {
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "tools/call",
+            "params": {"name": "init_workspace", "arguments": {}},
+        },
+        {
+            "jsonrpc": "2.0",
+            "id": 4,
+            "method": "tools/call",
+            "params": {"name": "list_projects", "arguments": {}},
+        },
+    ]
+    env = {k: v for k, v in os.environ.items() if k not in {"PYTHONPATH", WORKSPACE_ENV_VAR}}
+    workdir = tmp_path / "project"
+    workdir.mkdir()
+    server = subprocess.Popen(
+        [str(Path(sys.executable).parent / "visionset"), "mcp"],
+        cwd=workdir,
+        env=env,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    answers: dict[int, Any] = {}
+    try:
+        assert server.stdin is not None and server.stdout is not None
+        for request in requests:
+            server.stdin.write(json.dumps(request).encode() + b"\n")
+            server.stdin.flush()
+            if "id" in request:
+                answers[request["id"]] = json.loads(server.stdout.readline())["result"]
+        server.stdin.close()
+        assert server.wait(timeout=60) == 0
+    finally:
+        server.kill()
+        server.communicate()
+    refused = answers[2]["structuredContent"]["error"]
+    assert refused["code"] == "NOT_A_WORKSPACE"
+    assert "init_workspace" in refused["hint"]
+    assert answers[3]["structuredContent"]["path"] == str(workdir.resolve())
+    assert answers[4]["structuredContent"]["items"] == []
+    assert (workdir / DB_FILENAME).is_file()
 
 
 def test_the_banner_goes_to_stderr_because_stdout_is_the_protocol(

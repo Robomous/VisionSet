@@ -118,6 +118,7 @@ SHIPPED = {
     "backup_workspace",
     "verify_workspace",
     "restore_workspace",
+    "init_workspace",
 }
 """Every tool this server offers by default.
 

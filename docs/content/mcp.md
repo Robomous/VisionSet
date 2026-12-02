@@ -76,9 +76,14 @@ and that a `mcp/` or `visionset/` package planted in the working directory is no
 `visionset mcp` resolves the workspace with the full precedence documented in
 [workspaces.md](workspaces.md) - `--workspace`, then `$VISIONSET_WORKSPACE`, then the nearest
 workspace at or above the working directory - and then **states** the answer in the environment,
-so the server it starts cannot disagree with it. It also opens the workspace before starting
-anything, which runs any pending migration and turns "that is not a workspace" into one sentence
-at a terminal instead of a refusal inside the agent's first tool call.
+so the server it starts cannot disagree with it. It also opens a workspace that exists before
+starting anything, which runs any pending migration and turns a corrupt, newer or non-directory
+workspace into one sentence at a terminal instead of a refusal inside the agent's first tool call.
+
+**A place with no workspace yet does not stop the server.** A client reports a server that exits as
+failed, hides its stderr and caches the failure, so `visionset mcp` starts anyway. Its tools
+answer `NOT_A_WORKSPACE`, whose hint names `init_workspace`, and once a workspace exists the next
+call works with no restart ([decision](architecture/decisions/the-mcp-server-starts-without-a-workspace.md)).
 
 **An agent is trusted as the user who started the server.** Its tools take paths on this machine and
 act with that user's filesystem access, so run an untrusted agent in a sandbox. The
@@ -305,6 +310,12 @@ ask and is refused with `INFERENCE_CONNECTION_NOT_TESTABLE`.
 
 The same document as `GET /settings` and `visionset settings --json`, describing the MCP server's
 own process. See [experiment tracking](tracking.md#reading-the-status).
+
+### Creating the workspace
+
+| Tool | What it does |
+| --- | --- |
+| `init_workspace` | Create the workspace this server is pointed at, when it has none. Takes an optional `name`, no path. A directory that holds anything is refused with `WORKSPACE_NOT_EMPTY`, and a workspace that exists with `WORKSPACE_ALREADY_EXISTS`. The other tools work on the next call. |
 
 ### Workspace backups
 
@@ -569,8 +580,9 @@ trunk), `list_dataset_changes` (an audit record a person reads), `remove_dataset
 usable), `get_release_assignment` (`export_release` puts the folds on disk in the form anything
 downstream actually consumes; `get_split_report` is the counts without the ids), `rename_project`.
 
-**Never offered**: anything to do with tokens, and workspace creation - `init` is a CLI command
-only (`visionset init`); every tool assumes the workspace it was started on exists.
+**Never offered**: anything to do with tokens. Workspace creation is offered only as
+`init_workspace`, which takes no path and creates the workspace this server resolved when it is
+missing or empty; every other tool assumes that workspace exists.
 
 Four of the tools were not among the fifty candidates and are offered all the same: `ingest` (one tool
 standing for three candidates), `preview_schema_change`, `list_blocking_assets` (the listing behind

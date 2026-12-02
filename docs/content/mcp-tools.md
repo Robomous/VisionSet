@@ -11,7 +11,7 @@ error envelope, and the three gate words.
 
 ## Always offered
 
-91 tools, in the order an agent meets them: make a project, give it a schema, put images in it, work through them, promote, publish, export.
+92 tools, in the order an agent meets them: make a project, give it a schema, put images in it, work through them, promote, publish, export.
 
 | Tool | Takes | What it does |
 | --- | --- | --- |
@@ -106,6 +106,7 @@ error envelope, and the three gate words.
 | `backup_workspace` | `destination` | Write a verifiable backup of this workspace to a local directory. |
 | `verify_workspace` | `path`? | Check a backup, or a workspace, for missing, changed and unexpected files. |
 | `restore_workspace` | `backup`, `destination` | Restore a backup into a fresh directory, as a workspace of its own. |
+| `init_workspace` | `name`? | Create the VisionSet workspace this server is pointed at, when it has none. |
 
 ## Offered only with `--allow-destructive`
 

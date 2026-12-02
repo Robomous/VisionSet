@@ -65,6 +65,7 @@ browser runs. They were written together, and they are easiest to read in this o
 | Page | The rule |
 | --- | --- |
 | [An agent plugin wraps the installed CLI](an-agent-plugin-wraps-the-installed-cli.md) | A plugin is a generated adapter around one bundle that finds or provisions a compatible `visionset` and runs `visionset mcp`; it adds no logic, never mutates an environment it did not create, and claims a client only with evidence. |
+| [The MCP server starts without a workspace](the-mcp-server-starts-without-a-workspace.md) | `visionset mcp` starts when no workspace exists yet, because a client caches an exit as a failure and hides its stderr; every tool answers `NOT_A_WORKSPACE` and `init_workspace` creates one where the server resolved, with no path argument. |
 
 ## Workspaces on disk
 

@@ -66,6 +66,7 @@ from visionset.mcp import (
     settings,
     sources,
     tracks,
+    workspaces,
 )
 from visionset.mcp._errors import guarded
 from visionset.mcp._guide import INSTRUCTIONS, WORKFLOW, WORKFLOW_URI
@@ -200,6 +201,9 @@ TOOLS: Final[tuple[tuple[Callable[..., Any], ToolAnnotations], ...]] = (
     (backups.backup_workspace, WRITES),
     (backups.verify_workspace, READS),
     (backups.restore_workspace, WRITES),
+    # Last: it is the way out of a state the rest of the listing cannot work in, not a rung
+    # of the cycle. Adds a workspace where there is none; changes nothing else.
+    (workspaces.init_workspace, WRITES),
 )
 """Every tool this server always offers, with what it does to the workspace.
 

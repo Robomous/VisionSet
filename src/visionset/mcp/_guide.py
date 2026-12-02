@@ -30,6 +30,9 @@ machine) -> `approve_batch` (start=true) -> loop { `next_pending_assets` -> \
 `finish_batch` (promote=true) -> `publish_release` -> \
 `check_export` -> `export_release`.
 
+A call refused with `NOT_A_WORKSPACE` means no workspace exists yet: `init_workspace` \
+creates one where the message says, and nothing else works until one exists.
+
 A refused call is still a normal result: `{"error": {"code", "message", \
 "retry_with", "hint"}}` with `isError` false, so check for the `error` key. Retry \
 only with the parameter `retry_with` names, and only when it is set. A call with an \
