@@ -31,7 +31,10 @@ can publish a package, but changing a dist-tag after publication requires an aut
 
 ## Cutting a release
 
-### 1. Bump the version
+### 1. Bump the version and assemble the changelog
+
+Release preparation is one pull request titled `chore(release): <version>`. Apart from
+`chore(changelog): …` maintenance, it is the only change that may edit [CHANGELOG.md](../../CHANGELOG.md).
 
 Edit the repository's [`VERSION`](../../VERSION) file. Use the [versioning guide](../../CONTRIBUTING.md#versioning)
 to map the Python version to npm semver and the Git tag.
@@ -47,6 +50,23 @@ uv run python scripts/export_openapi.py
 Reinstalling refreshes the editable package metadata used by the OpenAPI generator. A version-only
 bump updates `info.version` in `openapi.json`. The generated TypeScript client can stay unchanged
 because it consumes the API operations and schemas.
+
+Then turn the [release-note fragments](../../changelog.d/README.md) into the version's section,
+with the release date stated explicitly:
+
+```bash
+node scripts/changelog.mjs preview --date 2026-12-05
+node scripts/changelog.mjs assemble --date 2026-12-05
+```
+
+`preview` prints the section and writes nothing. `assemble` writes `## [<VERSION>] — <date>` under
+`## [Unreleased]`, grouped by category with each issue linked, carries over any release summary
+written under `## [Unreleased]`, points the `[Unreleased]` comparison at the new tag, and deletes
+exactly the fragments it wrote, all in the working tree for the release pull request to commit.
+It refuses an invalid fragment, a missing date, an empty `changelog.d/` and a version that already
+has a section, and changes nothing when it does, so it cannot write a release twice. A fragment
+merged after assembly stays in `changelog.d/` for the next release. Published sections and the
+[archive](../../CHANGELOG-0.0.1b5-and-earlier.md) are never rewritten.
 
 ### 2. Run the release checks
 
@@ -91,8 +111,9 @@ gh workflow run publish-pypi.yml --ref "$release_tag"
 gh workflow run publish-pypi.yml --ref "$release_tag" -f dry-run=false
 ```
 
-After the workflow succeeds, create the GitHub Release for the same tag. Prepare `notes.md` from the
-corresponding section of [CHANGELOG.md](../../CHANGELOG.md). Include `--prerelease` for a beta.
+After the workflow succeeds, create the GitHub Release for the same tag. Its notes are the version's
+assembled section of [CHANGELOG.md](../../CHANGELOG.md), which `notes` prints with relative links made
+absolute to the tag. Include `--prerelease` for a beta.
 
 Attach the Gemini archive from the publishing run. The two files are the same bytes under the
 `linux.` and `darwin.` names Gemini selects an asset by. Attach nothing else under a name that starts
@@ -106,6 +127,7 @@ rm -rf dist-gemini
 gh run download "$run_id" -n "gemini-extension-$release_tag" -D dist-gemini
 (cd dist-gemini && sha256sum --check --strict SHA256SUMS)
 npm_version="${release_tag#v}"
+node scripts/changelog.mjs notes > notes.md
 gh release create "$release_tag" --verify-tag --prerelease \
   --title "VisionSet $(cat VERSION)" --notes-file notes.md \
   "dist-gemini/linux.visionset-gemini-extension-$npm_version.tar.gz" \

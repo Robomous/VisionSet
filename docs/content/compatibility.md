@@ -43,7 +43,7 @@ The repository-root `VERSION` is the single source of truth, in PEP 440 form, an
 packages carry the equivalent semver (see CONTRIBUTING.md).
 
 - **Before 1.0.0** (today's `0.x` releases), a breaking change may land in any release. It
-  still has to be announced: a `CHANGELOG.md` entry, a regenerated snapshot in the same change,
+  still has to be announced: a [release-note fragment](../../CONTRIBUTING.md#release-notes), a regenerated snapshot in the same change,
   and, where an alias is cheap, the deprecation window below.
 - **From 1.0.0**, a breaking change ships only in a major version, after a deprecation window
   in an earlier release. A minor adds, a patch fixes.
@@ -54,8 +54,8 @@ A renamed or retired name keeps working for **one release** after the release th
 and says so: the CLI prints a deprecation line on stderr naming the current name. The
 `yolo` format name, now `ultralytics`, is the worked example ([cli.md](cli.md), [releases.md](releases.md)).
 REST and MCP responses carry no deprecation text, because a response has no field for one; their
-alias is documented in the page that owns the route ([api.md](api.md)) and in the CHANGELOG
-under `### Deprecated`. The following release removes the alias under `### Removed`.
+alias is documented in the page that owns the route ([api.md](api.md)) and in a `deprecated`
+release-note fragment. The following release removes the alias, announced in a `removed` fragment.
 
 ## Error codes
 
@@ -82,9 +82,10 @@ A change to a public surface therefore:
 
 1. Regenerate with `uv run python scripts/export_public_surface.py` and commit the diff. The
    diff is what a reviewer reads, and removed or changed lines are the breaking ones.
-2. Add a `CHANGELOG.md` entry under `Added`, `Changed`, `Deprecated` or `Removed`.
+2. Add a [release-note fragment](../../CONTRIBUTING.md#release-notes) in `changelog.d/` under
+   `added`, `changed`, `deprecated` or `removed`.
 3. If it is breaking, follow the version and deprecation rules on this page, and say in the
-   entry what a caller must do instead.
+   fragment what a caller must do instead.
 
 Regenerating to make a red test pass, without the other two, is the failure this policy exists
 to prevent. REST is gated the same way by `openapi.json`; do not hand-edit it ([api.md](api.md)).

@@ -60,6 +60,11 @@ test("a changelog-only change wakes nothing — the case that motivated this fil
   assert.deepEqual(groupsFor("CHANGELOG.md"), ["inert"]);
 });
 
+test("a release-note fragment wakes nothing; repository-wide gates validate it", () => {
+  assert.deepEqual(groupsFor("changelog.d/1453.fixed.md"), ["inert"]);
+  assert.deepEqual(groupsFor("changelog.d/README.md"), ["inert"]);
+});
+
 test("the other root-level prose files are inert too", () => {
   for (const file of [
     "CHANGELOG-0.0.1b5-and-earlier.md",

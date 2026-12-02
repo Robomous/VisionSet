@@ -1,0 +1,1 @@
+The Suggest bar's toggle for where a click is answered reads Backend | Browser instead of Server | Local, because "Local" was easily confused with local inference connections, which run on the backend.
