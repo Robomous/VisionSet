@@ -380,6 +380,10 @@ forbidden_modules = [
     # Optional experiment tracking (#1174). Same direction: it is where the MLflow
     # client is reached, and the kernel records nothing about a run's telemetry.
     "visionset.tracking",
+    # The server-side video decoder adapters behind the `VideoDecoder` port. Same
+    # direction: the kernel takes a decoder instance, and which program runs is on
+    # the other side of this line.
+    "visionset.video",
     "fastapi",
     "typer",
     "mcp",
@@ -442,9 +446,9 @@ forbidden_modules = [
 # from underneath. Pillow is deliberately not listed: formats and preprocessing
 # exist to touch pixels.
 [[tool.importlinter.contracts]]
-name = "Shared libraries are below the surfaces: wire, formats and preprocessing import no delivery package"
+name = "Shared libraries are below the surfaces: wire, formats, preprocessing and video import no delivery package"
 type = "forbidden"
-source_modules = ["visionset.wire", "visionset.formats", "visionset.preprocessing"]
+source_modules = ["visionset.wire", "visionset.formats", "visionset.preprocessing", "visionset.video"]
 forbidden_modules = [
     "visionset.server",
     "visionset.cli",
@@ -488,9 +492,9 @@ forbidden_modules = [
 # Persistence is the kernel adapters' business. Direct imports only: these
 # packages reach the kernel, and the kernel's own adapters import sqlalchemy.
 [[tool.importlinter.contracts]]
-name = "Shared libraries never touch the database driver: wire, formats, preprocessing and tracking import no sqlalchemy"
+name = "Shared libraries never touch the database driver: wire, formats, preprocessing, tracking and video import no sqlalchemy"
 type = "forbidden"
-source_modules = ["visionset.wire", "visionset.formats", "visionset.preprocessing", "visionset.tracking"]
+source_modules = ["visionset.wire", "visionset.formats", "visionset.preprocessing", "visionset.tracking", "visionset.video"]
 forbidden_modules = ["sqlalchemy"]
 allow_indirect_imports = true
 
