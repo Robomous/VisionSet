@@ -63,3 +63,10 @@ GitHub acts on `closes`, `fixes`, `resolves` and their tenses wherever it finds 
 an issue number — inside a sentence, a quotation, or a denial. "Nothing here closes #123"
 closes #123. The only place one belongs is a pull-request body that genuinely ends the
 issue, written as `Closes #NNN`. Everywhere else, reword: "#123 is untouched".
+
+## Reports and attribution
+
+An issue or pull request follows [the reporting policy](../../../docs/content/reporting.md):
+searched for duplicates first, minimal, reproducible and sanitized, and a vulnerability goes
+through the private route in `SECURITY.md`. Nothing published names an agent as author,
+co-author or signatory, or carries a generated-with line; the responsible person signs.

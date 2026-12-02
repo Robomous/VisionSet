@@ -8,6 +8,7 @@ holds the committed bytes to what this module produces.
 from __future__ import annotations
 
 import json
+import posixpath
 import re
 import sys
 from dataclasses import dataclass
@@ -30,7 +31,11 @@ CLAUDE_MCP = ".mcp.json"
 CODEX_MCP = "codex.mcp.json"
 GEMINI_MANIFEST = "gemini-extension.json"
 RUNTIME_BUNDLE = "runtime/bundle.json"
-GENERATED = (
+# The reporting policy ships with the plugin, so a client that copied only the plugin root
+# still carries it. Its source of truth is the documentation page; this is a projection.
+REPORTING_POLICY = "reporting/policy.md"
+REPORTING_POLICY_SOURCE = "docs/content/reporting.md"
+MANIFESTS = (
     CLAUDE_MANIFEST,
     CODEX_MANIFEST,
     CLAUDE_MCP,
@@ -38,6 +43,7 @@ GENERATED = (
     GEMINI_MANIFEST,
     RUNTIME_BUNDLE,
 )
+GENERATED = (*MANIFESTS, REPORTING_POLICY)
 
 # Repository marketplaces sit at the repository root, where `claude plugin marketplace add` and
 # `codex plugin marketplace add` look when given this repository.
@@ -160,6 +166,34 @@ def _dump(document: dict[str, Any]) -> str:
     return json.dumps(document, indent=2, ensure_ascii=False) + "\n"
 
 
+_LINK = re.compile(r"\]\(([^)\s]+)\)")
+
+
+def project_policy(text: str, source: str, repository: str) -> str:
+    """`text`, from the repository file `source`, with every relative link made absolute.
+
+    A client copies the plugin into its own cache, where no repository exists, so a relative
+    link would dangle; the absolute one names the file on `main`. An in-page anchor is kept,
+    because the projection keeps every heading.
+    """
+
+    def absolute(match: re.Match[str]) -> str:
+        target = match.group(1)
+        if target.startswith(("https://", "http://", "#", "mailto:")):
+            return match.group(0)
+        path, _, anchor = target.partition("#")
+        resolved = posixpath.normpath(posixpath.join(posixpath.dirname(source), path))
+        if resolved.startswith("../") or resolved == ".." or posixpath.isabs(resolved):
+            raise BundleError(f"{source}: link {target!r} leaves the repository")
+        return f"]({repository}/blob/main/{resolved}{'#' + anchor if anchor else ''})"
+
+    header = (
+        f"<!-- Generated from {source} by agent-plugins/tools/render_manifests.py."
+        " Edit the source and render again. -->\n\n"
+    )
+    return header + _LINK.sub(absolute, text)
+
+
 def render(metadata: Metadata, pep440: str) -> dict[str, str]:
     """Every generated file, keyed by its path relative to the plugin root."""
     manifest = {
@@ -216,6 +250,11 @@ def render(metadata: Metadata, pep440: str) -> dict[str, str]:
         CODEX_MCP: _dump({"mcpServers": {metadata.name: codex_server}}),
         GEMINI_MANIFEST: _dump(gemini),
         RUNTIME_BUNDLE: _dump(runtime),
+        REPORTING_POLICY: project_policy(
+            (REPO / REPORTING_POLICY_SOURCE).read_text(encoding="utf-8"),
+            REPORTING_POLICY_SOURCE,
+            metadata.repository,
+        ),
     }
 
 

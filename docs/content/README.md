@@ -50,6 +50,9 @@ The [surface comparison](surfaces.md) shows which operations are available in ea
 ## Contribute to VisionSet
 
 Start with the repository [README](../../README.md) and [contributing guide](../../CONTRIBUTING.md).
+To report a bug or a workflow gap, or to open a pull request, follow the
+[reporting policy](reporting.md); report a vulnerability through the
+[security policy](../../SECURITY.md) instead.
 The [architecture overview](architecture/README.md) explains the package boundaries and links to
 the [architecture decisions](architecture/decisions/README.md). For runtime behavior, see
 [persistence](persistence.md), [events](events.md), and [background jobs](background-jobs.md).

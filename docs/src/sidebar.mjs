@@ -145,6 +145,7 @@ export const sidebar = [
   {
     label: "Project",
     items: [
+      { slug: "reporting" },
       { slug: "releasing" },
       { label: "Source on GitHub", link: "https://github.com/Robomous/VisionSet", attrs: { target: "_blank" } },
     ],
