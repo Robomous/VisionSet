@@ -12,6 +12,7 @@ from tests.cli._flow import (
     jobs_of,
     ok,
     payload,
+    plain,
     run,
     runner,
     started_batch,
@@ -184,7 +185,7 @@ def test_mark_help_names_the_legal_moves_from_each_state() -> None:
     # #1455: `accepted` was offered with nothing saying it is reachable only from
     # `review_pending`, so a bulk accept of pre-labeled assets failed on every one.
     shown = runner.invoke(app, ["job", "mark", "--help"]).stdout
-    text = " ".join(re.sub("[│╭╮╰╯─]", " ", shown).split())
+    text = " ".join(re.sub("[│╭╮╰╯─]", " ", plain(shown)).split())
     assert "pre_labeled -> annotated, skipped, unannotated" in text
     assert "review_pending -> accepted, annotated" in text
     assert "confirm-pre-labeled" in text
