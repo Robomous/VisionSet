@@ -149,6 +149,20 @@ jobs:
             node scripts/changelog.mjs check
           fi
 
+      # docs/content/reporting.md#authorship: no agent co-author or credit trailer and no
+      # generated-with line in the pull request's own commits or its description as opened
+      # or last pushed. Older history is not judged. The description travels through the
+      # environment, never through the script text.
+      - name: No agent attribution in the pull request
+        if: github.event_name == 'pull_request'
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          COMMITS: ${{ github.event.pull_request.commits }}
+        run: |
+          git fetch --no-tags --quiet --depth="$((COMMITS + 1))" origin "$HEAD_SHA"
+          node scripts/check_attribution.mjs --body-env PR_BODY -- --max-count="$COMMITS" "$HEAD_SHA"
+
   python:
     runs-on: ubuntu-latest
     timeout-minutes: 30

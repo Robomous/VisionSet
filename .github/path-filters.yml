@@ -107,6 +107,8 @@ frontend:
   # package set, the action pins and the Gemini archive upload.
   - ".github/workflows/publish-npm.yml"
   - ".github/workflows/publish-pypi.yml"
+  # Imported by `tests/scripts/check_attribution.test.mjs`; `repository-wide gates` runs it.
+  - "scripts/check_attribution.mjs"
   # Read as text by `tests/scripts/frames_per_request.test.mjs`, which holds the
   # browser's upload chunk to this route's bound; a change to the bound alone has
   # to wake the job that runs it.
