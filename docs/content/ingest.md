@@ -84,7 +84,7 @@ anything Pillow reads, normalized to JPEG/PNG. `uri` is the file's absolute path
 `/path/anim.gif#frame=3` for a decomposed animation frame, which is also the one case where
 `frame_index`/`frame_timestamp` are set for a still ingest. Damage is one report line per file,
 the whole file refused, and the run carries on. A report line's `kind` is `unsupported` (not an
-image; a video's reason points at the browser import), `corrupt` (an image that will not decode),
+image; a video's reason points at the browser import or the single-file video ingest), `corrupt` (an image that will not decode),
 `unreadable` (the operating system would not open it) or `skipped` (not a regular file). A
 directory this process cannot list or search fails the run instead. A file whose bytes repeat one
 already read in the run is one asset, counted as deduplicated.
