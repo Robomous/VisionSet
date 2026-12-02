@@ -84,9 +84,6 @@ DESTROYS: Final = ToolAnnotations(read_only_hint=False, destructive_hint=True)
 """Removes something that cannot be recovered. Carries ``confirm``."""
 
 TOOLS: Final[tuple[tuple[Callable[..., Any], ToolAnnotations], ...]] = (
-    # First: the one tool that works when there is no workspace, and so the first an agent
-    # in a fresh directory needs. Adds a workspace where there is none; changes nothing else.
-    (workspaces.init_workspace, WRITES),
     # Registration is in cycle order — make a project, give it a schema, put
     # images in it, work through them, promote, publish, export — because that is
     # the order an agent meets them in, and a listing that reads as the workflow
@@ -204,6 +201,9 @@ TOOLS: Final[tuple[tuple[Callable[..., Any], ToolAnnotations], ...]] = (
     (backups.backup_workspace, WRITES),
     (backups.verify_workspace, READS),
     (backups.restore_workspace, WRITES),
+    # Last: it is the way out of a state the rest of the listing cannot work in, not a rung
+    # of the cycle. Adds a workspace where there is none; changes nothing else.
+    (workspaces.init_workspace, WRITES),
 )
 """Every tool this server always offers, with what it does to the workspace.
 

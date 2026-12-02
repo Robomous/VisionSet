@@ -15,7 +15,6 @@ error envelope, and the three gate words.
 
 | Tool | Takes | What it does |
 | --- | --- | --- |
-| `init_workspace` | `name`? | Create the VisionSet workspace this server is pointed at, when it has none. |
 | `create_project` | `name`, `description`? | Create a project, together with the empty dataset that is its trunk. |
 | `list_projects` | — | List every project in this workspace, in creation order. |
 | `get_project` | `project` | Read a project, its dataset id, and how far its annotation work has got. |
@@ -107,6 +106,7 @@ error envelope, and the three gate words.
 | `backup_workspace` | `destination` | Write a verifiable backup of this workspace to a local directory. |
 | `verify_workspace` | `path`? | Check a backup, or a workspace, for missing, changed and unexpected files. |
 | `restore_workspace` | `backup`, `destination` | Restore a backup into a fresh directory, as a workspace of its own. |
+| `init_workspace` | `name`? | Create the VisionSet workspace this server is pointed at, when it has none. |
 
 ## Offered only with `--allow-destructive`
 
