@@ -165,6 +165,9 @@ test("commits are chosen with git log arguments and each one is checked", () => 
     const failed = run("--max-count=2", "HEAD");
     assert.equal(failed.status, 1);
     assert.match(failed.stderr, /commit [0-9a-f]{12}, line 3: credits an agent/);
+    const missing = run("0123456789abcdef0123456789abcdef01234567..HEAD");
+    assert.equal(missing.status, 2, "a range git cannot read must fail, never pass");
+    assert.match(missing.stderr, /git log .* failed, so no commit was checked/);
   } finally {
     rmSync(repo, { recursive: true, force: true });
   }

@@ -111,6 +111,7 @@ function commits(revisions) {
   const out = execFileSync("git", ["log", "--format=%H%x00%B%x1e", ...revisions], {
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
+    stdio: ["ignore", "pipe", "pipe"],
   });
   return out
     .split("\x1e")
@@ -136,7 +137,16 @@ export function main(argv = process.argv.slice(2), env = process.env) {
     }
   }
   if (revisions.length) {
-    for (const { sha, message } of commits(revisions)) {
+    let found;
+    try {
+      found = commits(revisions);
+    } catch (error) {
+      // A range git cannot read is never a pass: nothing would have been checked.
+      const detail = (error.stderr?.toString() || error.message).trim().split("\n").at(-1);
+      console.error(`error: git log ${revisions.join(" ")} failed, so no commit was checked: ${detail}`);
+      return 2;
+    }
+    for (const { sha, message } of found) {
       sources.push({ label: `commit ${sha.slice(0, 12)}`, text: message });
     }
   }

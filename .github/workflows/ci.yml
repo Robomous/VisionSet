@@ -152,8 +152,9 @@ jobs:
       # docs/content/reporting.md#authorship: no agent co-author or credit trailer and no
       # generated-with line in the pull request's own commits (base..head, so commits a merge
       # of main brought in are not re-judged) or its description as opened or last pushed.
-      # Only commit objects are fetched, no trees or blobs. The description travels through
-      # the environment, never through the script text.
+      # Only commit objects are fetched, into a scratch repository of their own: unshallowing
+      # the job's shallow checkout with a filter crashed git's pack-objects. The description
+      # travels through the environment, never through the script text.
       - name: No agent attribution in the pull request
         if: github.event_name == 'pull_request'
         env:
@@ -161,8 +162,11 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          git fetch --no-tags --quiet --filter=tree:0 --depth=2147483647 origin "$BASE_SHA" "$HEAD_SHA"
-          node scripts/check_attribution.mjs --body-env PR_BODY -- "$BASE_SHA..$HEAD_SHA"
+          commits="$RUNNER_TEMP/commits.git"
+          git init --quiet --bare "$commits"
+          git -C "$commits" fetch --no-tags --quiet --filter=tree:0 \
+            "https://github.com/$GITHUB_REPOSITORY" "$BASE_SHA" "$HEAD_SHA"
+          GIT_DIR="$commits" node scripts/check_attribution.mjs --body-env PR_BODY -- "$BASE_SHA..$HEAD_SHA"
 
   python:
     runs-on: ubuntu-latest
