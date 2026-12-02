@@ -22,7 +22,13 @@ from visionset.inference import weights as weights_module
 from visionset.inference.integrity import IntegrityReport
 from visionset.inference.registry import registered, served
 from visionset.jobs import integrity as job_module
-from visionset.kernel.domain import BackgroundJobState, DownloadSize, ServedFamily
+from visionset.kernel.domain import (
+    BackgroundJobState,
+    DownloadSize,
+    ServedFamily,
+    WeightsAvailability,
+    WeightsCache,
+)
 from visionset.kernel.errors import LocalInferenceUnavailable, WeightsDamaged
 from visionset.kernel.services import InferenceConnectionService
 from visionset.server.routes import inference as inference_routes
@@ -948,6 +954,8 @@ def test_the_download_size_is_answered_from_the_listing(
         "model_revision": "main",
         "total_bytes": 300_001_024,
         "file_count": 2,
+        "cached_bytes": 0,
+        "needed_bytes": 300_001_024,
     }
     assert listing == [("facebook/sam2-hiera-base-plus", "main")]
 
@@ -1773,3 +1781,51 @@ def test_testing_a_row_that_predates_the_policy_is_a_502_and_contacts_nothing(
     assert response.status_code == 502, response.text
     assert response.json()["code"] == "INFERENCE_ENDPOINT_UNAVAILABLE"
     assert "link-local" in response.json()["message"]
+
+
+DAMAGED_CACHE = WeightsCache(
+    status=WeightsAvailability.DAMAGED,
+    files_expected=3,
+    files_damaged=1,
+    bytes_cached=2_048,
+    bytes_total=2_048,
+)
+DAMAGED_WIRE = {
+    "status": "damaged",
+    "files_expected": 3,
+    "files_missing": 0,
+    "files_damaged": 1,
+    "bytes_cached": 2_048,
+    "bytes_total": 2_048,
+}
+
+
+def _cache_reads_damaged(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        weights_module.HuggingFaceWeights, "inventory", lambda _self, _connection: DAMAGED_CACHE
+    )
+
+
+def test_every_read_publishes_what_the_shared_cache_holds_and_http_publishes_null(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _cache_reads_damaged(monkeypatch)
+    created = client.post("/inference/connections", json=LOCAL).json()
+    client.post("/inference/connections", json=HTTP)
+    assert created["weights_cache"] == DAMAGED_WIRE
+    assert client.get(f"/inference/connections/{created['id']}").json()["weights_cache"] == (
+        DAMAGED_WIRE
+    )
+    rows = {row["name"]: row for row in client.get("/inference/connections").json()["items"]}
+    assert rows["local-gd"]["weights_cache"] == DAMAGED_WIRE
+    assert rows["remote"]["weights_cache"] is None
+
+
+def test_a_cache_nobody_here_can_read_is_null_rather_than_a_guess(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def _cannot(_self: object, _connection: object) -> WeightsCache:
+        raise LocalInferenceUnavailable("no runtime")
+
+    monkeypatch.setattr(weights_module.HuggingFaceWeights, "inventory", _cannot)
+    assert client.post("/inference/connections", json=LOCAL).json()["weights_cache"] is None

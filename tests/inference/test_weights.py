@@ -1161,16 +1161,38 @@ def test_the_sampler_never_moves_backwards(tmp_path: Path, monkeypatch: pytest.M
     blobs = cache / "models--some--model" / "blobs"
     blobs.mkdir(parents=True)
     (cache / "models--some--model" / "snapshots" / "abc123").mkdir(parents=True)
-    (blobs / "big.incomplete").write_bytes(b"x" * 500)
     said: list[int] = []
 
     with weights_module._watching_bytes("some/model", cache_dir=cache, on_bytes=said.append):
+        (blobs / "big.incomplete").write_bytes(b"x" * 500)
         time.sleep(0.08)
         (blobs / "big.incomplete").unlink()
         time.sleep(0.08)
 
     assert said and max(said) == 500
     assert said == sorted(said), f"progress went backwards: {said}"
+
+
+def test_bytes_the_cache_already_held_are_not_counted_as_transferred(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A cache hit is no transfer, so a bar over one must not read as a full download."""
+    require_local_inference()
+    monkeypatch.setattr(weights_module, "SAMPLE_INTERVAL_S", 0.02)
+    cache = tmp_path / "hub"
+    blobs = cache / "models--some--model" / "blobs"
+    blobs.mkdir(parents=True)
+    (cache / "models--some--model" / "snapshots" / "abc123").mkdir(parents=True)
+    (blobs / "held").write_bytes(b"x" * 500)
+    said: list[int] = []
+
+    with weights_module._watching_bytes("some/model", cache_dir=cache, on_bytes=said.append):
+        time.sleep(0.06)
+        (blobs / "arriving.incomplete").write_bytes(b"x" * 120)
+        time.sleep(0.06)
+
+    assert said and said[0] == 0
+    assert max(said) == 120
 
 
 def test_hub_without_attached_errors_still_classifies_a_missing_model(monkeypatch):

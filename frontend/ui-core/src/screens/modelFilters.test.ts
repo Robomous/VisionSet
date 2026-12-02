@@ -38,6 +38,7 @@ function connection(name: string, overrides: Partial<Connection> = {}): Connecti
     produces: ["bbox"],
     download: null,
     integrity_check: null,
+    weights_cache: null,
     created_at: "2026-08-10T00:00:00Z",
     updated_at: "2026-08-10T00:00:00Z",
     ...overrides,

@@ -27,6 +27,8 @@ from visionset.kernel.domain import (
     WEIGHT_DOWNLOAD_JOB_TYPE,
     BackgroundJobSpec,
     DownloadSize,
+    WeightsAvailability,
+    WeightsCache,
     connection_job_payload,
 )
 from visionset.kernel.errors import WeightsDamaged
@@ -493,6 +495,8 @@ def test_the_size_command_prints_the_document_on_json(monkeypatch: pytest.Monkey
         "model_revision": "abc123",
         "total_bytes": 1_024,
         "file_count": 2,
+        "cached_bytes": 0,
+        "needed_bytes": 1_024,
     }
 
 
@@ -801,3 +805,37 @@ def test_test_endpoint_refuses_a_row_that_predates_the_policy(
     result = run(root, "inference", "test-endpoint", "remote")
     assert result.exit_code == 1, result.output
     assert "link-local" in result.stderr
+
+
+DAMAGED_CACHE = WeightsCache(
+    status=WeightsAvailability.DAMAGED,
+    files_expected=3,
+    files_damaged=1,
+    bytes_cached=2_048,
+    bytes_total=2_048,
+)
+DAMAGED_WIRE = {
+    "status": "damaged",
+    "files_expected": 3,
+    "files_missing": 0,
+    "files_damaged": 1,
+    "bytes_cached": 2_048,
+    "bytes_total": 2_048,
+}
+
+
+def _cache_reads_damaged(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        weights_module.HuggingFaceWeights, "inventory", lambda _self, _connection: DAMAGED_CACHE
+    )
+
+
+def test_show_and_list_publish_the_cache_and_name_it_beside_the_state(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _cache_reads_damaged(monkeypatch)
+    ok(root, *LOCAL)
+    assert payload(root, "inference", "show", "local-gd")["weights_cache"] == DAMAGED_WIRE
+    (row,) = payload(root, "inference", "list")["items"]
+    assert row["weights_cache"] == DAMAGED_WIRE
+    assert "not_set_up (cache: damaged)" in ok(root, "inference", "list")

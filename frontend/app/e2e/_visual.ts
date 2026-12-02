@@ -260,6 +260,7 @@ function connection(options: VisualOptions): Wire["ConnectionOut"] {
     produces: ["bbox", "polygon"],
     download: null,
     integrity_check: null,
+    weights_cache: null,
     created_at: FIXED_ISO,
     updated_at: FIXED_ISO,
   };

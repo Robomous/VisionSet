@@ -24,7 +24,7 @@ from visionset.inference import hub_cache as hub_cache_module
 from visionset.inference import weights as weights_module
 from visionset.inference.hub_cache import digest_records_dir
 from visionset.kernel.domain import ConnectionSetupState, ConnectionType
-from visionset.kernel.errors import LocalInferenceUnavailable
+from visionset.kernel.errors import LocalInferenceUnavailable, WeightsIncomplete
 from visionset.kernel.services import InferenceConnectionService, WorkspaceService
 
 MODEL = "acme/segmenter"
@@ -33,9 +33,21 @@ SECOND = "2" * 40
 
 
 def a_snapshot(cache: Path, commit: str, declaring: str) -> Path:
-    snapshot = cache / "models--acme--segmenter" / "snapshots" / commit
+    """A complete snapshot with the tree listing a real snapshot download writes beside it."""
+    repository = cache / "models--acme--segmenter"
+    snapshot = repository / "snapshots" / commit
     snapshot.mkdir(parents=True, exist_ok=True)
-    (snapshot / "config.json").write_text(json.dumps({"model_type": declaring}))
+    config = json.dumps({"model_type": declaring})
+    (snapshot / "config.json").write_text(config)
+    (repository / "trees").mkdir(exist_ok=True)
+    (repository / "trees" / f"{commit}.json").write_text(
+        json.dumps(
+            {
+                "format_version": 1,
+                "files": {"config.json": {"size": len(config), "blob_id": "0" * 40}},
+            }
+        )
+    )
     return snapshot
 
 
@@ -44,13 +56,13 @@ def offline_hub(monkeypatch: pytest.MonkeyPatch) -> None:
     """The real library, unable to reach the network or transfer a file."""
     require_local_inference()
     constants = importlib.import_module("huggingface_hub.constants")
-    snapshots = importlib.import_module("huggingface_hub._snapshot_download")
+    transfers = importlib.import_module("huggingface_hub.file_download")
     monkeypatch.setattr(constants, "HF_HUB_OFFLINE", True)
 
     def _no_transfer(*_: object, **__: object) -> Any:
         raise AssertionError("a cached snapshot was transferred again")
 
-    monkeypatch.setattr(snapshots, "hf_hub_download", _no_transfer)
+    monkeypatch.setattr(transfers, "_download_to_tmp_and_move", _no_transfer)
 
 
 def a_local(workspace: WorkspaceService, revision: str, name: str = "local") -> Any:
@@ -168,7 +180,7 @@ def test_a_revision_the_cache_does_not_hold_is_not_made_ready_offline(
     a_snapshot(hub_cache, FIRST, "sam2")
     with WorkspaceService.init(tmp_path / "ws", name="ws") as workspace:
         made = a_local(workspace, SECOND)
-        with pytest.raises(LocalInferenceUnavailable):
+        with pytest.raises(WeightsIncomplete, match="hf download"):
             fetch_weights(workspace, made.id)
         state = InferenceConnectionService(workspace).get(made.id).setup_state
     assert state is ConnectionSetupState.NOT_SET_UP

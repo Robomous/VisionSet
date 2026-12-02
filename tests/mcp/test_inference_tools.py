@@ -30,7 +30,7 @@ from tests.mcp._flow import (
 
 from visionset.inference import weights as weights_module
 from visionset.inference.integrity import IntegrityReport
-from visionset.kernel.domain import DownloadSize
+from visionset.kernel.domain import DownloadSize, WeightsAvailability, WeightsCache
 from visionset.kernel.errors import WeightsDamaged
 from visionset.kernel.services import (
     WORKSPACE_ENV_VAR,
@@ -367,6 +367,8 @@ def test_the_size_tool_reads_a_listing_and_downloads_nothing(
         "model_revision": "abc123",
         "total_bytes": 1_024,
         "file_count": 2,
+        "cached_bytes": 0,
+        "needed_bytes": 1_024,
     }
 
 
@@ -578,3 +580,36 @@ def test_test_inference_connection_refuses_a_row_that_predates_the_policy(
     refusal = error(call("test_inference_connection", connection="remote"))
     assert refusal["code"] == "INFERENCE_ENDPOINT_UNAVAILABLE"
     assert "link-local" in refusal["message"]
+
+
+DAMAGED_CACHE = WeightsCache(
+    status=WeightsAvailability.DAMAGED,
+    files_expected=3,
+    files_damaged=1,
+    bytes_cached=2_048,
+    bytes_total=2_048,
+)
+DAMAGED_WIRE = {
+    "status": "damaged",
+    "files_expected": 3,
+    "files_missing": 0,
+    "files_damaged": 1,
+    "bytes_cached": 2_048,
+    "bytes_total": 2_048,
+}
+
+
+def _cache_reads_damaged(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        weights_module.HuggingFaceWeights, "inventory", lambda _self, _connection: DAMAGED_CACHE
+    )
+
+
+def test_the_tools_publish_what_the_shared_cache_holds(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _cache_reads_damaged(monkeypatch)
+    created = payload(call("create_inference_connection", **LOCAL))
+    assert created["weights_cache"] == DAMAGED_WIRE
+    (row,) = payload(call("list_inference_connections"))["items"]
+    assert row["weights_cache"] == DAMAGED_WIRE

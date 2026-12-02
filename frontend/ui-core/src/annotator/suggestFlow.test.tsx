@@ -125,6 +125,7 @@ function connectionRow(
     // check refuses a response missing them.
     download: null,
     integrity_check: null,
+    weights_cache: null,
     created_at: "2026-08-08T00:00:00Z",
     updated_at: "2026-08-08T00:00:00Z",
     ...overrides,
