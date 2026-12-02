@@ -230,7 +230,8 @@ run_agent_plugins() {
   step "agent-plugins ruff (lint)" uv run ruff check agent-plugins
   step "agent-plugins ruff (format)" uv run ruff format --check agent-plugins
   step "agent-plugins mypy (strict)" uv run mypy --strict \
-    agent-plugins/tools agent-plugins/tests agent-plugins/packages/visionset/runtime
+    agent-plugins/tools agent-plugins/tests agent-plugins/packages/visionset/runtime \
+    agent-plugins/packages/visionset/reporting
 }
 
 # The documentation site — not in the default set (see the header). It is a
