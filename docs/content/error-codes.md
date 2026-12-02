@@ -103,7 +103,7 @@ and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md
 | `MEDIA_ERROR` | 422 | A media file could not be turned into an asset, and this says which one. |  |  |
 | `MISSING_REQUIRED_ATTRIBUTE` | 422 | The class asks for an attribute value the annotation does not carry. |  |  |
 | `MODEL_NOT_FOUND` | 422 | The hub has no model under that id and revision. | Check the model id and revision with `model_download_size` before creating or downloading a connection; a private repository needs HF_TOKEN on the server. |  |
-| `NOT_A_WORKSPACE` | 500 | There is no VisionSet workspace at that path. | This MCP server is not pointed at a VisionSet workspace (the directory in the message is the one it tried). Whoever runs it must set VISIONSET_WORKSPACE in its environment to an existing workspace, or start it with `visionset mcp --workspace <path>`; `visionset init` creates one. |  |
+| `NOT_A_WORKSPACE` | 500 | There is no VisionSet workspace at that path. | This MCP server is not pointed at a VisionSet workspace (the directory in the message is the one it tried). Call `init_workspace` to create one there when that directory is the right place and is empty. Otherwise whoever runs the server must set VISIONSET_WORKSPACE in its environment to an existing workspace, or start it with `visionset mcp --workspace <path>`; `visionset init` creates one. |  |
 | `NO_SPLIT_RECIPE` | 404 | A split was asked of a release that was published without a recipe. |  |  |
 | `OBSERVATION_NOT_FOUND` | 404 | The track observes no annotation at that occurrence. |  |  |
 | `OCCURRENCE_ALREADY_OBSERVED` | 409 | The track already observes that occurrence. |  |  |
