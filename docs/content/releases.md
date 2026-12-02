@@ -1822,11 +1822,12 @@ deprecation line on stderr naming the current name.
 formats are [the YOLO dialects](#the-yolo-dialects), [COCO](#the-coco-format) and
 [VOC](#the-pascal-voc-format) below.
 
-When an export does leave something behind, the names go to **stderr** with the rest of the prose,
-so `visionset export … | xargs` still receives exactly the directory:
+When an export does leave something behind or write it reduced, the names go to **stderr** with
+the rest of the prose, so `visionset export … | xargs` still receives exactly the directory. A
+dropped class is listed on a `Not carried by` line, a reduced one on its own line:
 
 ```
-Not carried by boxes-only: lane (1204). See visionset-export-report.json.
+Written in a reduced form by yolov5-yaml: lane (2). See visionset-export-report.json.
 ```
 
 `--json` carries the whole report under `compatibility`, for the caller that never opens the
@@ -1838,18 +1839,35 @@ only way to find out what an export would cost was to attempt one and read a ref
 the classes nor the counts:
 
 ```bash
-$ visionset export --check -p road-signs --release v1.0 -f boxes-only
-CLASS  GEOMETRY  STATUS   ANNOTATIONS  ASSETS  REASON
-sign   bbox      dropped  6            6       boxes-only cannot write bbox
-boxes-only would drop 6 annotation(s) across 6 asset(s), and write 0 annotation(s) across 0
-asset(s) in a reduced form.
+$ visionset export --check -p road-signs --release v1.0 -f yolov5-yaml
+CLASS  GEOMETRY  STATUS     ANNOTATIONS  ASSETS  REASON
+lane   polygon   degraded   2            2       yolov5-yaml writes a polygon as its bounding box; the shape is lost
+sign   bbox      supported  4            4
+yolov5-yaml would drop 0 annotation(s) across 0 asset(s), and write 2 annotation(s) across 2 asset(s) in a reduced form.
 Re-run without --check and with --allow-lossy to export anyway.
 ```
 
 Exit **1**, on `release verify`'s precedent, and on `consent_required`, the field `export` gates on - see
 [Consent is required only for a loss this release would suffer](#consent-is-required-only-for-a-loss-this-release-would-suffer):
 a lossy format that names nothing it loses exits 1 here even when the table is clean, because otherwise `--check && export` would promise
-something the export then refuses.
+something the export then refuses. A format that carries the release whole exits 0 with
+`coco carries everything this release holds.`, and one that would write none of its labels exits 1
+with [the refusal](#an-export-of-no-labels-is-refused-whatever-the-consent) in place of the
+`--allow-lossy` line, since no consent settles it:
+
+```bash
+$ visionset export --check -p road-signs --release v1.0 -f dota
+CLASS  GEOMETRY  STATUS   ANNOTATIONS  ASSETS  REASON
+lane   polygon   dropped  2            2       dota cannot place a polygon and drops it
+sign   bbox      dropped  4            4       dota cannot place a bbox and drops it
+dota would drop 6 annotation(s) across 4 asset(s), and write 0 annotation(s) across 0 asset(s) in a reduced form.
+format 'dota' would write none of the 6 label(s) release 'v1.0' holds, and no consent accepts an export of no labels; export to a target or format that carries bbox, polygon, as the export target catalog lists.
+```
+
+A loss no row can show is named on its own line: over the same release of imported labels, the
+`yolo11` target's table is all `supported`, and `--check` still exits 1 with
+`ultralytics does not write the provenance this release holds.`, the `uncarried` facet. A format's
+`format_notes` print above the summary, and a refused export prints neither.
 
 The refusal from a real `export` now also names the flag a person types. The kernel's sentence says
 `allow_lossy`, which is the service parameter; `cli/_errors.py`'s `_HINTS` adds `--allow-lossy` and

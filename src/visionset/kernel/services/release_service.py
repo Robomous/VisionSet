@@ -747,8 +747,7 @@ class ReleaseService:
         The transform is pure and writes nothing, so it runs before consent is
         asked, and what a cropping resize cuts away is in the one report the
         refusal carries, beside the format's loss. A recipe the transform
-        refuses outright still loses to an unconsented format loss: a caller
-        who has not accepted the loss is answered about the loss first.
+        refuses outright is answered before consent, since no consent accepts it.
 
         Raises:
             ReleaseNotFound: no such release in this workspace.
