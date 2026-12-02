@@ -184,7 +184,8 @@ def publish_release(workspace: WorkspaceDep, dataset_id: UUID, body: ReleaseCrea
     `V1.0` are two releases, and reusing one is 409 `RELEASE_TAG_TAKEN`; a blank
     tag is 422 `INVALID_NAME`. A dataset
     with no assets is 409 `EMPTY_RELEASE`; zero *annotations* is fine, since
-    unlabeled images are legitimate training data. A project with no schema is 404
+    unlabeled images are legitimate training data. A sequence split that cannot
+    fill its folds is 409 `SEQUENCE_SPLIT_REFUSED`. A project with no schema is 404
     `SCHEMA_NOT_FOUND`, because there is no version to pin, and an unknown dataset
     is 404 `DATASET_NOT_FOUND`.
 
@@ -341,19 +342,17 @@ def get_release_split_report(workspace: WorkspaceDep, release_id: UUID) -> Split
 
     Each of `train`, `val` and `test` reports its `assets`, its `units` (the
     groups and duplicate sets the recipe cut, which the requested fractions
-    apply to), its `groups` (distinct group labels, zero without grouping), its
+    apply to), its `groups` (distinct group labels or sequence blocks, zero without grouping), its
     `annotations` per class name and the `requested` and `actual` fraction of
     assets. `actual` differs from `requested` whenever units are unequal in size.
 
-    `warnings` are stable `code`s with a message, and never refuse anything:
-    `too_few_units` and an `empty_fold`, a grouped recipe with `no_group_labels`
-    or `partial_group_labels`, `labels_bridged` or `duplicates_merged` by
-    identical bytes, and a `class_missing_from_fold`. The vocabulary is open, so
-    a client must tolerate a code it does not know.
+    `warnings` are stable `code`s with a message and never refuse anything; the
+    codes are listed in the releases guide. The vocabulary is open, so a client
+    must tolerate a code it does not know.
 
     Computed from the frozen manifest, over the same units as `assignment`.
-    Near-duplicates, and correlated assets nobody declared a group for, cannot be
-    detected and are not reported.
+    Near-duplicates, and correlated assets nobody declared a group for, are not
+    detected.
 
     A release published without a recipe is 404 `NO_SPLIT_RECIPE`; an unknown
     release is 404 `RELEASE_NOT_FOUND`.

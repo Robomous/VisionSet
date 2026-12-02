@@ -39,7 +39,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from enum import StrEnum
 from typing import BinaryIO, Literal, NamedTuple
@@ -163,7 +163,12 @@ from visionset.kernel.errors import UnserializableManifest
 #: open batch had worked when a publish consented with ``allow_unreviewed`` and
 #: that consent lifted the guard. The key is omitted when no consent was needed,
 #: so such a release keeps the version, the bytes and the hash it had before.
-MANIFEST_VERSION: int = 14
+#:
+#: **15** since #1456: a split recipe may group by ``sequence`` with a
+#: ``block_size``, and under it an asset a video import produced lists its
+#: ``clip_frames``. Both keys are omitted otherwise, so a release published under
+#: any other recipe keeps the version, the bytes and the hash it had before.
+MANIFEST_VERSION: int = 15
 
 CALIBRATED_MANIFEST_VERSION: int = 4
 """The first manifest version that can carry a calibration, and so a 3D label."""
@@ -198,6 +203,9 @@ SPLIT_MANIFEST_VERSION: int = 13
 CONSENT_MANIFEST_VERSION: int = 14
 """The first manifest version that can record consent to unreviewed work."""
 
+SEQUENCE_SPLIT_MANIFEST_VERSION: int = 15
+"""The first manifest version that can carry clip frames and a recipe cutting sequences."""
+
 
 class ManifestAnnotation(BaseModel):
     """One label, copied into a release as it stood at publication.
@@ -228,6 +236,19 @@ class ManifestAnnotation(BaseModel):
     confidence: float | None = Field(default=None, ge=0.0, le=1.0)
 
 
+class ManifestClipFrame(BaseModel):
+    """One position of a video source an asset was drawn at, and when in the clip.
+
+    ``position`` is the extraction-grid ordinal the import staged the frame at.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
+
+    source_id: UUID
+    position: int = Field(ge=0)
+    timestamp: float | None = Field(default=None, ge=0)
+
+
 class ManifestAsset(BaseModel):
     """One asset in a release, with everything drawn on it.
 
@@ -251,6 +272,13 @@ class ManifestAsset(BaseModel):
     ``group_label`` is the asset's own, copied whatever the release's split
     recipe says, because the document is a function of content and a recipe is
     not content. It is **omitted** when the asset has none.
+
+    ``clip_frames`` names every position of a video source the asset was drawn
+    at: the frame provenance a split grouped by sequence cuts by. It is listed
+    only under such a recipe, which the document carries beside it, and is
+    **omitted** otherwise, so a release holding video frames under any other
+    recipe keeps the version and the bytes it had before. Imported sequences are
+    not repeated here; ``Manifest.sources`` lists them.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -268,6 +296,19 @@ class ManifestAsset(BaseModel):
     )
     frame: ScanFrame | None = Field(default=None, exclude_if=lambda value: value is None)
     group_label: GroupLabel | None = Field(default=None, exclude_if=lambda value: value is None)
+    clip_frames: tuple[ManifestClipFrame, ...] = Field(
+        default=(), exclude_if=lambda value: not value
+    )
+
+    @field_validator("clip_frames")
+    @classmethod
+    def _clip_frames_in_canonical_order(
+        cls, value: tuple[ManifestClipFrame, ...]
+    ) -> tuple[ManifestClipFrame, ...]:
+        ordered = tuple(sorted(value, key=lambda one: (str(one.source_id), one.position)))
+        if len({(one.source_id, one.position) for one in ordered}) != len(ordered):
+            raise ValueError("an asset lists each clip position at most once")
+        return ordered
 
     @model_validator(mode="after")
     def _three_d_labels_carry_their_calibration(self) -> ManifestAsset:
@@ -670,6 +711,14 @@ class Manifest(BaseModel):
                 f"a version-{self.manifest_version} manifest records no consent to unreviewed "
                 f"work; a release published with it needs version {CONSENT_MANIFEST_VERSION}"
             )
+        if self.manifest_version < SEQUENCE_SPLIT_MANIFEST_VERSION and (
+            any(asset.clip_frames for asset in self.assets)
+            or (self.split is not None and self.split.group_by is SplitGrouping.SEQUENCE)
+        ):
+            raise ValueError(
+                f"a version-{self.manifest_version} manifest carries no clip frames and no "
+                f"split by sequence; they need version {SEQUENCE_SPLIT_MANIFEST_VERSION}"
+            )
         return self
 
     @property
@@ -696,6 +745,10 @@ def manifest_version_for(
     Publishing writes this rather than :data:`MANIFEST_VERSION`, so content a
     version-3 build can read is still written as version 3 and keeps its hash.
     """
+    if (split is not None and split.group_by is SplitGrouping.SEQUENCE) or any(
+        asset.clip_frames for asset in assets
+    ):
+        return SEQUENCE_SPLIT_MANIFEST_VERSION
     if unreviewed_consent is not None:
         return CONSENT_MANIFEST_VERSION
     if split is not None:
@@ -805,13 +858,10 @@ def sha256_hex_of_stream(stream: BinaryIO) -> str:
 
 
 class SplitGrouping(StrEnum):
-    """What a split recipe may keep together in one fold.
-
-    ``group_label`` is the label an importer wrote on each asset — a nuScenes
-    scene's name — so every keyframe of one scene lands in one fold.
-    """
+    """What a split keeps in one fold: an import's group label, or a block of a sequence."""
 
     GROUP_LABEL = "group_label"
+    SEQUENCE = "sequence"
 
 
 class SplitRecipe(BaseModel):
@@ -841,6 +891,10 @@ class SplitRecipe(BaseModel):
     #: reproduce, and a caller who wants a different cut says which one.
     seed: int = 0
     group_by: SplitGrouping | None = Field(default=None, exclude_if=lambda value: value is None)
+    #: How many consecutive positions of a sequence one block spans, under
+    #: ``group_by="sequence"`` and only there. No default: the block that keeps
+    #: neighbours apart depends on the extraction rate and on the footage.
+    block_size: int | None = Field(default=None, ge=1, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def _fractions_add_up(self) -> SplitRecipe:
@@ -850,6 +904,15 @@ class SplitRecipe(BaseModel):
                 "a split recipe's fractions must add up to 1.0, but "
                 f"{self.train} + {self.val} + {self.test} is {total}"
             )
+        return self
+
+    @model_validator(mode="after")
+    def _block_size_goes_with_sequence(self) -> SplitRecipe:
+        sequenced = self.group_by is SplitGrouping.SEQUENCE
+        if sequenced and self.block_size is None:
+            raise ValueError("a split grouped by sequence needs a block_size")
+        if not sequenced and self.block_size is not None:
+            raise ValueError("block_size applies only to a split grouped by sequence")
         return self
 
 
@@ -953,6 +1016,18 @@ class SplitReport(BaseModel):
     * ``class_missing_from_fold`` - a class labelled in more units than there are
       folds with a positive fraction is absent from a non-empty one of them, so
       a different cut could have placed it there.
+
+    Under ``group_by="sequence"`` the group codes have sequence counterparts, and
+    ``groups``, ``bridged_labels`` and ``unlabelled_assets`` count blocks and
+    assets in no sequence:
+
+    * ``no_sequences`` - no asset sits in a sequence, so every asset was cut on
+      its own.
+    * ``unsequenced_assets`` - some assets sit in no sequence and were cut on
+      their own.
+    * ``blocks_bridged`` - identical bytes joined blocks into shared units.
+    * ``sequence_boundaries`` - how many pairs of neighbouring positions sit in
+      different folds; every such pair is at a block boundary.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -974,7 +1049,11 @@ class _SplitUnit(NamedTuple):
     labels: tuple[str, ...]
 
 
-def assign_split(recipe: SplitRecipe, assets: Sequence[ManifestAsset]) -> SplitAssignment:
+def assign_split(
+    recipe: SplitRecipe,
+    assets: Sequence[ManifestAsset],
+    sources: Sequence[ManifestSource] = (),
+) -> SplitAssignment:
     """Cut a manifest's assets into folds, the same way every time.
 
     Deterministic without a random number generator: each asset is keyed by
@@ -1013,8 +1092,20 @@ def assign_split(recipe: SplitRecipe, assets: Sequence[ManifestAsset]) -> SplitA
     single unit lands whole in one fold, the one with the largest fraction. Over
     assets that carry no label, a grouped recipe cuts exactly the folds an
     ungrouped one does. :func:`split_diagnostics` reports the structure.
+
+    **With ``group_by="sequence"``, the unit is a block of a sequence.** Every
+    position of an ordered source — a video's ``clip_frames`` and the
+    occurrences of each of ``sources`` — falls in block
+    ``position // block_size`` of that source, and every asset drawn in one block
+    is one unit keyed by ``sha256(seed:block:source:index)``. Blocks are fixed on
+    the source's own grid, not on the positions the release happens to hold, so
+    adding or removing a frame never moves another block's boundary. Identical
+    bytes join blocks as they join groups, and an asset in no sequence is cut on
+    its own. A block never straddles a fold, so two neighbouring positions sit in
+    different folds only where one block ends and the next begins; see the ADR
+    "A sequence split cuts contiguous blocks".
     """
-    units, train, val = _cut(recipe, assets)
+    units, train, val = _cut(recipe, assets, sources)
 
     def fold(chosen: Sequence[_SplitUnit]) -> tuple[UUID, ...]:
         return tuple(asset.asset_id for unit in chosen for asset in unit.members)
@@ -1026,13 +1117,29 @@ def assign_split(recipe: SplitRecipe, assets: Sequence[ManifestAsset]) -> SplitA
     )
 
 
-def split_diagnostics(recipe: SplitRecipe, assets: Sequence[ManifestAsset]) -> SplitDiagnostics:
+def split_diagnostics(
+    recipe: SplitRecipe,
+    assets: Sequence[ManifestAsset],
+    sources: Sequence[ManifestSource] = (),
+) -> SplitDiagnostics:
     """What :func:`assign_split` would cut, described rather than listed."""
-    units, train, val = _cut(recipe, assets)
-    grouped = recipe.group_by is not None
-    labels = {asset.group_label for asset in assets if asset.group_label is not None}
-    unlabelled = sum(1 for asset in assets if asset.group_label is None) if grouped else 0
-    declared_units = len(labels) + unlabelled if grouped else len(assets)
+    units, train, val = _cut(recipe, assets, sources)
+    if recipe.group_by is SplitGrouping.SEQUENCE:
+        placed = _sequence_positions(assets, sources)
+        blocks = {
+            _block_name(source_id, position, _block_size(recipe))
+            for positions in placed.values()
+            for source_id, position in positions
+        }
+        unlabelled = sum(1 for asset in assets if asset.asset_id not in placed)
+        declared_units = len(blocks) + unlabelled
+    elif recipe.group_by is SplitGrouping.GROUP_LABEL:
+        labels = {asset.group_label for asset in assets if asset.group_label is not None}
+        unlabelled = sum(1 for asset in assets if asset.group_label is None)
+        declared_units = len(labels) + unlabelled
+    else:
+        unlabelled = 0
+        declared_units = len(assets)
     sizes = {
         name: SplitFoldSize(assets=sum(len(unit.members) for unit in chosen), units=len(chosen))
         for name, chosen in (
@@ -1056,15 +1163,19 @@ def split_diagnostics(recipe: SplitRecipe, assets: Sequence[ManifestAsset]) -> S
     )
 
 
-def split_report(recipe: SplitRecipe, assets: Sequence[ManifestAsset]) -> SplitReport:
+def split_report(
+    recipe: SplitRecipe,
+    assets: Sequence[ManifestAsset],
+    sources: Sequence[ManifestSource] = (),
+) -> SplitReport:
     """Describe the cut ``recipe`` makes over ``assets``: per fold, and what to watch for.
 
     Computed from the same units :func:`assign_split` cuts, so the report and the
     folds cannot disagree. Warnings never change the cut; they say where the
     requested fractions or the fold contents are not what a reader would assume.
     """
-    units, train, val = _cut(recipe, assets)
-    diagnostics = split_diagnostics(recipe, assets)
+    units, train, val = _cut(recipe, assets, sources)
+    diagnostics = split_diagnostics(recipe, assets, sources)
     chosen = {
         "train": units[:train],
         "val": units[train : train + val],
@@ -1119,7 +1230,9 @@ def split_report(recipe: SplitRecipe, assets: Sequence[ManifestAsset]) -> SplitR
         )
         for name in diagnostics.empty_folds
     )
-    if recipe.group_by is not None and assets and diagnostics.unlabelled_assets == len(assets):
+    if recipe.group_by is SplitGrouping.SEQUENCE:
+        warnings.extend(_sequence_warnings(recipe, assets, sources, units, chosen, diagnostics))
+    elif recipe.group_by is not None and assets and diagnostics.unlabelled_assets == len(assets):
         warnings.append(
             SplitWarning(
                 code="no_group_labels",
@@ -1139,7 +1252,7 @@ def split_report(recipe: SplitRecipe, assets: Sequence[ManifestAsset]) -> SplitR
                     f"land in other folds",
                 )
             )
-    if diagnostics.bridged_labels:
+    if diagnostics.bridged_labels and recipe.group_by is not SplitGrouping.SEQUENCE:
         warnings.append(
             SplitWarning(
                 code="labels_bridged",
@@ -1181,20 +1294,28 @@ def split_report(recipe: SplitRecipe, assets: Sequence[ManifestAsset]) -> SplitR
     )
 
 
-def _cut(recipe: SplitRecipe, assets: Sequence[ManifestAsset]) -> tuple[list[_SplitUnit], int, int]:
-    units = _split_units(recipe, assets)
+def _cut(
+    recipe: SplitRecipe,
+    assets: Sequence[ManifestAsset],
+    sources: Sequence[ManifestSource] = (),
+) -> tuple[list[_SplitUnit], int, int]:
+    units = _split_units(recipe, assets, sources)
     train, val = _apportion(len(units), (recipe.train, recipe.val, recipe.test))
     return units, train, val
 
 
-def _split_units(recipe: SplitRecipe, assets: Sequence[ManifestAsset]) -> list[_SplitUnit]:
-    """The units a recipe cuts, in cut order: connected by shared bytes and shared labels.
+def _split_units(
+    recipe: SplitRecipe,
+    assets: Sequence[ManifestAsset],
+    sources: Sequence[ManifestSource] = (),
+) -> list[_SplitUnit]:
+    """The units a recipe cuts, in cut order: connected by shared bytes and shared groups.
 
-    A union-find over content hashes and, when grouping, labels. Only the
-    partition it finds is used, and each unit is keyed and ordered from its
-    members alone, so neither the input order nor the union order reaches the cut.
+    A union-find over content hashes and, when grouping, labels or sequence
+    blocks. Only the partition it finds is used, and each unit is keyed and
+    ordered from its members alone, so neither the input order nor the union
+    order reaches the cut.
     """
-    grouped = recipe.group_by is not None
     parent: dict[tuple[str, str], tuple[str, str]] = {}
 
     def find(node: tuple[str, str]) -> tuple[str, str]:
@@ -1205,28 +1326,225 @@ def _split_units(recipe: SplitRecipe, assets: Sequence[ManifestAsset]) -> list[_
             parent[node], node = root, parent[node]
         return root
 
+    def join(content: tuple[str, str], group: tuple[str, str]) -> None:
+        left, right = find(content), find(group)
+        if left != right:
+            parent[max(left, right)] = min(left, right)
+
+    groups_of = _groups_of(recipe, assets, sources)
     for asset in assets:
-        content = find(("content", asset.content_hash))
-        if grouped and asset.group_label is not None:
-            label = find(("label", asset.group_label))
-            if label != content:
-                parent[max(label, content)] = min(label, content)
+        for group in groups_of.get(asset.asset_id, ()):
+            join(("content", asset.content_hash), ("group", group))
 
     gathered: dict[tuple[str, str], list[ManifestAsset]] = {}
     for asset in assets:
         gathered.setdefault(find(("content", asset.content_hash)), []).append(asset)
 
+    block = recipe.group_by is SplitGrouping.SEQUENCE
     units = []
     for members in gathered.values():
         ordered = tuple(sorted(members, key=lambda one: _asset_key(recipe.seed, one)))
         labels = tuple(
-            sorted({one.group_label for one in members if one.group_label is not None})
-            if grouped
-            else ()
+            sorted({group for one in members for group in groups_of.get(one.asset_id, ())})
         )
-        key = _group_key(recipe.seed, labels[0]) if labels else _asset_key(recipe.seed, ordered[0])
+        if not labels:
+            key = _asset_key(recipe.seed, ordered[0])
+        elif block:
+            key = _block_key(recipe.seed, labels[0])
+        else:
+            key = _group_key(recipe.seed, labels[0])
         units.append(_SplitUnit(key, ordered, labels))
     return sorted(units, key=lambda unit: unit.key)
+
+
+def _groups_of(
+    recipe: SplitRecipe,
+    assets: Sequence[ManifestAsset],
+    sources: Sequence[ManifestSource],
+) -> dict[UUID, tuple[str, ...]]:
+    """Each asset's groups under ``recipe``: its label, or the sequence blocks it is drawn in."""
+    if recipe.group_by is SplitGrouping.GROUP_LABEL:
+        return {
+            asset.asset_id: (asset.group_label,)
+            for asset in assets
+            if asset.group_label is not None
+        }
+    if recipe.group_by is SplitGrouping.SEQUENCE:
+        size = _block_size(recipe)
+        return {
+            asset_id: tuple(_block_name(source_id, position, size) for source_id, position in held)
+            for asset_id, held in _sequence_positions(assets, sources).items()
+        }
+    return {}
+
+
+def _sequence_positions(
+    assets: Sequence[ManifestAsset], sources: Sequence[ManifestSource]
+) -> dict[UUID, tuple[tuple[UUID, int], ...]]:
+    """Every ``(source, position)`` each asset is drawn at, from clip frames and listed sources.
+
+    An asset in no sequence is absent. An occurrence naming an asset ``assets``
+    does not hold is ignored, which is what lets a caller pass a subset.
+    """
+    held = {asset.asset_id for asset in assets}
+    placed: dict[UUID, set[tuple[UUID, int]]] = {}
+    for asset in assets:
+        for frame in asset.clip_frames:
+            placed.setdefault(asset.asset_id, set()).add((frame.source_id, frame.position))
+    for source in sources:
+        for occurrence in source.occurrences:
+            if occurrence.asset_id in held:
+                placed.setdefault(occurrence.asset_id, set()).add(
+                    (source.source_id, occurrence.position)
+                )
+    return {
+        asset_id: tuple(sorted(positions, key=lambda one: (str(one[0]), one[1])))
+        for asset_id, positions in placed.items()
+    }
+
+
+def _block_size(recipe: SplitRecipe) -> int:
+    if recipe.block_size is None:
+        raise ValueError("a split grouped by sequence needs a block_size")
+    return recipe.block_size
+
+
+def _block_name(source_id: UUID, position: int, size: int) -> str:
+    """One block's identity: its source and its index on that source's own grid."""
+    return f"{source_id}:{position // size}"
+
+
+def _block_key(seed: int, block: str) -> tuple[str, int, str]:
+    return sha256_hex(f"{seed}:block:{block}".encode()), 0, block
+
+
+def _sequence_boundaries(
+    assets: Sequence[ManifestAsset],
+    sources: Sequence[ManifestSource],
+    fold_of: dict[UUID, str],
+) -> int:
+    """How many pairs of neighbouring held positions of one source sit in different folds.
+
+    Neighbouring means consecutive among the positions the release holds, so a
+    gap the release does not hold does not hide a pair.
+    """
+    by_source: dict[UUID, list[tuple[int, UUID]]] = {}
+    for asset_id, positions in _sequence_positions(assets, sources).items():
+        for source_id, position in positions:
+            by_source.setdefault(source_id, []).append((position, asset_id))
+    crossings = 0
+    for held in by_source.values():
+        ordered = sorted(held)
+        crossings += sum(
+            1
+            for (_, before), (_, after) in zip(ordered, ordered[1:], strict=False)
+            if fold_of[before] != fold_of[after]
+        )
+    return crossings
+
+
+def _sequence_warnings(
+    recipe: SplitRecipe,
+    assets: Sequence[ManifestAsset],
+    sources: Sequence[ManifestSource],
+    units: Sequence[_SplitUnit],
+    chosen: Mapping[str, Sequence[_SplitUnit]],
+    diagnostics: SplitDiagnostics,
+) -> list[SplitWarning]:
+    warnings: list[SplitWarning] = []
+    if assets and diagnostics.unlabelled_assets == len(assets):
+        warnings.append(
+            SplitWarning(
+                code="no_sequences",
+                message="the recipe cuts sequences but no asset sits in one, so every asset "
+                "was cut on its own",
+            )
+        )
+    elif diagnostics.unlabelled_assets:
+        alone = sum(len(unit.members) for unit in units if not unit.labels)
+        if alone:
+            warnings.append(
+                SplitWarning(
+                    code="unsequenced_assets",
+                    message=f"{diagnostics.unlabelled_assets} of {len(assets)} assets sit in no "
+                    f"sequence and {alone} of them share no bytes with a sequenced one, so "
+                    f"those {alone} were cut on their own",
+                )
+            )
+    if diagnostics.bridged_labels:
+        warnings.append(
+            SplitWarning(
+                code="blocks_bridged",
+                message=f"identical bytes joined {diagnostics.bridged_labels} sequence blocks "
+                f"into shared units, so those blocks sit in one fold",
+            )
+        )
+    fold_of = {
+        member.asset_id: name
+        for name, members in chosen.items()
+        for unit in members
+        for member in unit.members
+    }
+    crossings = _sequence_boundaries(assets, sources, fold_of)
+    if crossings:
+        warnings.append(
+            SplitWarning(
+                code="sequence_boundaries",
+                message=f"{crossings} pair(s) of neighbouring positions sit in different folds, "
+                f"each where one block of {recipe.block_size} ends and the next begins; a "
+                "larger block_size leaves fewer",
+            )
+        )
+    return warnings
+
+
+def sequence_split_refusal(
+    recipe: SplitRecipe,
+    assets: Sequence[ManifestAsset],
+    sources: Sequence[ManifestSource] = (),
+) -> str | None:
+    """Why ``recipe`` cannot cut these assets by sequence honestly, or ``None`` if it can.
+
+    Two cuts are refused rather than published. One where no asset sits in a
+    sequence, which would cut frame by frame under a recipe whose whole promise
+    is not to. And one that leaves a fold with a positive fraction empty: the
+    sequences are too short for the blocks, and an evaluation fold with nothing
+    in it is not an evaluation. Any other recipe answers ``None``.
+    """
+    if recipe.group_by is not SplitGrouping.SEQUENCE:
+        return None
+    placed = _sequence_positions(assets, sources)
+    if not placed:
+        return (
+            "no asset in this release sits in a sequence (a video import or an imported "
+            "sequence), so a split by sequence would cut frame by frame; group by "
+            "group_label or split per asset instead"
+        )
+    diagnostics = split_diagnostics(recipe, assets, sources)
+    if not diagnostics.empty_folds:
+        return None
+    size = _block_size(recipe)
+    blocks = {
+        _block_name(source_id, position, size)
+        for positions in placed.values()
+        for source_id, position in positions
+    }
+    sequences = {source_id for positions in placed.values() for source_id, _ in positions}
+    units = diagnostics.train.units + diagnostics.val.units + diagnostics.test.units
+    if diagnostics.bridged_labels:
+        return (
+            f"identical bytes joined {diagnostics.bridged_labels} of {len(blocks)} block(s) "
+            f"into shared units, leaving {units} unit(s), so the "
+            f"{', '.join(diagnostics.empty_folds)} fold(s) stay empty; a smaller block_size "
+            f"cannot separate repeated frames, so drop the repeats or the fold's fraction to 0"
+        )
+    return (
+        f"{len(sequences)} sequence(s) cut into blocks of {size} position(s) give "
+        f"{len(blocks)} block(s) and {units} unit(s), which leaves the "
+        f"{', '.join(diagnostics.empty_folds)} fold(s) empty; a sequence this short cannot "
+        f"be split honestly at this block size, so lower block_size, add frames, or drop "
+        f"the fold's fraction to 0"
+    )
 
 
 def _group_key(seed: int, label: str) -> tuple[str, int, str]:

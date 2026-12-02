@@ -112,6 +112,7 @@ def test_a_split_recipe_is_stored_and_its_fractions_must_sum_to_one(
     assert payload(call("publish_release", project=named, tag="v1.0", split=recipe))["split"] == {
         **recipe,
         "group_by": None,
+        "block_size": None,
     }
     # `SplitRecipe`'s own model validator, reached during argument parsing because
     # the domain model is the parameter type.
@@ -129,13 +130,25 @@ def test_a_grouped_recipe_is_stored_and_an_unknown_grouping_is_refused(
     named = promoted(monkeypatch, tmp_path, count=2)
     recipe: dict[str, Any] = {"train": 0.8, "val": 0.1, "test": 0.1, "group_by": "group_label"}
     stored = payload(call("publish_release", project=named, tag="v1.0", split=recipe))["split"]
-    assert stored == {**recipe, "seed": 0}
+    assert stored == {**recipe, "seed": 0, "block_size": None}
     assert call(
         "publish_release",
         project=named,
         tag="v2.0",
         split={**recipe, "group_by": "scene"},
     ).is_error
+
+
+def test_a_sequence_recipe_needs_a_block_size_and_stills_are_refused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    named = promoted(monkeypatch, tmp_path, count=2)
+    recipe: dict[str, Any] = {"train": 0.7, "val": 0.15, "test": 0.15, "group_by": "sequence"}
+    assert call("publish_release", project=named, tag="v1.0", split=recipe).is_error
+    refusal = error(
+        call("publish_release", project=named, tag="v1.0", split={**recipe, "block_size": 5})
+    )
+    assert refusal["code"] == "SEQUENCE_SPLIT_REFUSED"
 
 
 def test_publishing_an_empty_dataset_is_refused(

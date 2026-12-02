@@ -128,6 +128,7 @@ ERROR_CODES: Final[Mapping[type[errors.VisionSetError], str]] = {
     errors.ModelNotFound: "MODEL_NOT_FOUND",
     errors.MissingRequiredAttribute: "MISSING_REQUIRED_ATTRIBUTE",
     errors.NoSplitRecipe: "NO_SPLIT_RECIPE",
+    errors.SequenceSplitRefused: "SEQUENCE_SPLIT_REFUSED",
     errors.NotAWorkspace: "NOT_A_WORKSPACE",
     errors.PreprocessingDriverNotFound: "PREPROCESSING_DRIVER_NOT_FOUND",
     errors.PreprocessingRecipeNameTaken: "PREPROCESSING_RECIPE_NAME_TAKEN",

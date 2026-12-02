@@ -1059,6 +1059,17 @@ class NoSplitRecipe(VisionSetError):
     """
 
 
+class SequenceSplitRefused(VisionSetError):
+    """A recipe grouping by sequence cannot cut this release without leaking or emptying a fold.
+
+    Refused at publication rather than warned about, because the recipe exists
+    to keep neighbouring frames out of each other's folds: with no asset in a
+    sequence it would cut frame by frame, and with sequences too short for the
+    block size it would publish an evaluation fold holding nothing. The message
+    says which, and what to change.
+    """
+
+
 class ExportFormatNotFound(VisionSetError):
     """No exporter is registered under that format name.
 

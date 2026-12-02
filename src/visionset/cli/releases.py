@@ -55,7 +55,10 @@ _SPLIT_PARTS: Final = 3
 
 
 def _split_of(
-    value: str | None, seed: int | None, group_by: SplitGrouping | None = None
+    value: str | None,
+    seed: int | None,
+    group_by: SplitGrouping | None = None,
+    block_size: int | None = None,
 ) -> SplitRecipe | None:
     """``"0.7,0.15,0.15"`` as a recipe, or a usage error saying what is wrong.
 
@@ -69,6 +72,8 @@ def _split_of(
             raise typer.BadParameter("--seed has no effect without --split")
         if group_by is not None:
             raise typer.BadParameter("--group-by has no effect without --split")
+        if block_size is not None:
+            raise typer.BadParameter("--block-size has no effect without --split")
         return None
     parts = value.split(",")
     if len(parts) != _SPLIT_PARTS:
@@ -84,6 +89,7 @@ def _split_of(
             test=test,
             seed=0 if seed is None else seed,
             group_by=group_by,
+            block_size=block_size,
         )
     except ValidationError as exc:
         raise typer.BadParameter(f"--split {value!r}: {validation_summary(exc)}") from exc
@@ -121,9 +127,22 @@ def release_publish(
         typer.Option(
             "--group-by",
             help=(
-                "Keep every asset sharing an import's group label (a nuScenes scene) in "
-                "one fold; the fractions then count groups. Needs --split. Identical "
+                "group_label keeps every asset sharing an import's group label (a nuScenes "
+                "scene) in one fold; sequence cuts each video or imported sequence into "
+                "contiguous blocks of --block-size positions and keeps each block in one "
+                "fold. The fractions then count groups or blocks. Needs --split. Identical "
                 "bytes share a fold with or without it."
+            ),
+        ),
+    ] = None,
+    block_size: Annotated[
+        int | None,
+        typer.Option(
+            "--block-size",
+            min=1,
+            help=(
+                "Consecutive positions per block under --group-by sequence, which needs "
+                "it. Neighbouring frames meet across folds only where blocks meet."
             ),
         ),
     ] = None,
@@ -152,11 +171,14 @@ def release_publish(
     under ``--json``) and shown in full by ``release split-report``; a warning
     never stops a publish.
 
+    With ``--group-by sequence``, refused (``SEQUENCE_SPLIT_REFUSED``) when no
+    asset sits in a sequence, or when the blocks leave a requested fold empty.
+
     Refused when an open batch has saved work on assets the dataset holds; finish and
     promote the batch, or pass --allow-unreviewed. Refused whatever the flag when an
     asset that had labels when an open batch began has none now.
     """
-    recipe = _split_of(split, seed, group_by)
+    recipe = _split_of(split, seed, group_by, block_size)
     with opened_workspace(workspace) as service:
         resolved = ProjectService(service).resolve(project)
         dataset = ProjectService(service).get_dataset(resolved.id)

@@ -16,7 +16,7 @@ tables the surfaces use, so it cannot drift from what they answer.
 The framework's own codes - `VALIDATION_ERROR`, `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `UNAUTHORIZED`
 and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md](api.md).
 
-142 codes, alphabetical.
+143 codes, alphabetical.
 
 | Code | Status | Meaning | Remedy | Retry with |
 | --- | --- | --- | --- | --- |
@@ -125,6 +125,7 @@ and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md
 | `SCHEMA_HAS_NO_DETECTABLE_CLASS` | 409 | The pinned schema declares no class a detection could be written as. |  |  |
 | `SCHEMA_NOT_FOUND` | 404 | The project has no schema at all, or not the version that was asked for. | Publish a first schema version with `create_schema_version` (or `set_schema_draft` then `publish_schema_draft`), then retry. |  |
 | `SCHEMA_VERSION_CONFLICT` | 409 | Two writers raced for the same next version number, and this one lost. |  |  |
+| `SEQUENCE_SPLIT_REFUSED` | 409 | A recipe grouping by sequence cannot cut this release without leaking or emptying a fold. |  |  |
 | `SOURCE_NOT_FOUND` | 404 | A source id does not belong to the project or workspace it was used in. |  |  |
 | `SOURCE_NOT_SEQUENCE` | 422 | A track was asked of a source that is not a sequence. |  |  |
 | `STALE_WRITE` | 409 | Something moved between the caller's read and the caller's write. |  |  |

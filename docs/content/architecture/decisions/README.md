@@ -54,6 +54,12 @@ browser runs. They were written together, and they are easiest to read in this o
 | --- | --- |
 | [A track observes frame occurrences](a-track-observes-frame-occurrences.md) | An asset is bytes, an occurrence is a position in a source, and a track is a set of observations over existing annotations. |
 
+## Splitting a release
+
+| Page | The rule |
+| --- | --- |
+| [A sequence split cuts contiguous blocks](a-sequence-split-cuts-contiguous-blocks.md) | Under `group_by="sequence"`, each ordered source is cut into blocks of `block_size` positions on its own grid, a block never straddles a fold, and a cut with no sequence or an empty requested fold is refused at publication. |
+
 ## Augmenting an export
 
 | Page | The rule |

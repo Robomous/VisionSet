@@ -96,14 +96,13 @@ def publish_release(
     release. The manifest is hashed, and that hash is what `verify_release`
     checks against later.
 
-    `split` is stored, not applied: nothing is moved or copied per fold at
-    publication. The assignment is computed deterministically from asset content
-    hashes, so the same recipe over the same content always gives the same folds
-    and `export_release` writes them out. Assets holding identical bytes always
-    share a fold. With `group_by: "group_label"`, every asset sharing an import's
-    group label (a nuScenes scene) lands in one fold too; the fractions then count
-    groups, so fold sizes are approximate, and an asset with no label is still cut
-    on its own. `get_split_report` says what the cut came to and what to watch for.
+    `split` is stored, not applied: the folds are computed deterministically from
+    content, and `export_release` writes them out. Identical bytes always share a
+    fold. `group_by: "group_label"` keeps an import's group label (a nuScenes
+    scene) in one fold; `group_by: "sequence"` with `block_size` keeps each block of
+    that many consecutive positions of a video or imported sequence in one fold,
+    refused (`SEQUENCE_SPLIT_REFUSED`) when no asset sits in a sequence or a
+    requested fold would be empty. `get_split_report` says what the cut came to.
 
     Refuses if the dataset is empty, if the tag is blank, or if the tag is
     already used in this dataset — tags are compared case-sensitively, so `v1.0`
@@ -166,13 +165,15 @@ def get_split_report(project: ProjectRef, tag: TagRef) -> shapes.SplitReport:
 
     Call it after `publish_release` with a `split`, before training. Each of `train`,
     `val` and `test` reports `assets`, `units` (the groups and sets of identical
-    bytes the fractions apply to), `groups` (distinct group labels, zero without
-    grouping), `annotations` per class name and the `requested` and `actual` share
+    bytes the fractions apply to), `groups` (distinct group labels, or sequence blocks,
+    zero without grouping), `annotations` per class name and the `requested` and `actual` share
     of assets; they differ when units are unequal in size.
 
     `warnings` are advice and never block anything. Each has a stable `code` and a
     `message`: `too_few_units`, `empty_fold`, `no_group_labels`, `partial_group_labels`,
-    `labels_bridged`, `duplicates_merged`, `class_missing_from_fold`. The set of codes
+    `labels_bridged`, `duplicates_merged`, `class_missing_from_fold`, and under a
+    sequence split `no_sequences`, `unsequenced_assets`, `blocks_bridged` and
+    `sequence_boundaries`. The set of codes
     is open; tolerate one you do not know.
 
     Near-duplicates and correlated assets nobody gave a group label cannot be

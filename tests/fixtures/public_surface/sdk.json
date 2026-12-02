@@ -315,6 +315,9 @@
     "SchemaVersionConflict": [
       "VisionSetError"
     ],
+    "SequenceSplitRefused": [
+      "VisionSetError"
+    ],
     "SourceNotFound": [
       "VisionSetError"
     ],
@@ -562,6 +565,7 @@
     "SchemaHasNoDetectableClass": "SCHEMA_HAS_NO_DETECTABLE_CLASS",
     "SchemaNotFound": "SCHEMA_NOT_FOUND",
     "SchemaVersionConflict": "SCHEMA_VERSION_CONFLICT",
+    "SequenceSplitRefused": "SEQUENCE_SPLIT_REFUSED",
     "SourceNotFound": "SOURCE_NOT_FOUND",
     "SourceNotSequence": "SOURCE_NOT_SEQUENCE",
     "StaleWrite": "STALE_WRITE",

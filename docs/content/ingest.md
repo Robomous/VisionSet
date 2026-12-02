@@ -13,6 +13,15 @@ and sends frames through a [video import session](#a-video-import-is-a-session-n
 REST clients can use the same session API by decoding the clip themselves. The
 [surface guide](surfaces.md) lists the available entry points.
 
+**CLI and MCP `ingest` never decode video, by design**: nothing VisionSet ships decodes a clip on
+the server, and that decision is settled (#1456). To train on a clip with honest folds, import it
+in the browser - each frame keeps its source, position and timestamp - then publish with
+`visionset release publish --split 0.7,0.15,0.15 --group-by sequence --block-size N`, which keeps
+each block of N neighbouring frames in one fold (see
+[releases.md](releases.md#keeping-a-sequences-neighbours-apart)). Frames extracted outside
+VisionSet and ingested as stills carry no position: ingest each stretch of the clip under its own
+`--group-label` and publish with `--group-by group_label` instead.
+
 The [runnable ingest example](../../examples/ingest_end_to_end.py) demonstrates directory
 registration, deduplication, and per-file reporting.
 

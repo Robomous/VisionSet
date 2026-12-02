@@ -80,6 +80,7 @@ export const sidebar = [
           { slug: "architecture/decisions/an-import-is-a-labeled-batch" },
           { slug: "architecture/decisions/three-dimensional-labels-are-calibrated-image-labels" },
           { slug: "architecture/decisions/a-track-observes-frame-occurrences" },
+          { slug: "architecture/decisions/a-sequence-split-cuts-contiguous-blocks" },
           { slug: "architecture/decisions/an-augmentation-is-a-registered-version" },
           { slug: "architecture/decisions/an-agent-plugin-wraps-the-installed-cli" },
           { slug: "architecture/decisions/the-mcp-server-starts-without-a-workspace" },

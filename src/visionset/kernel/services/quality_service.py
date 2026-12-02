@@ -430,6 +430,16 @@ _SPLIT_REMEDIES: Final[dict[str, str]] = {
         "Add assets or groups so there is a unit per fold, or publish with fewer folds; "
         "no seed or fraction fills every fold as it is."
     ),
+    "no_sequences": (
+        "Publish with group_by group_label or per asset; nothing in this release sits in a "
+        "sequence to cut by."
+    ),
+    "unsequenced_assets": (
+        "Import those frames as a clip or a sequence, or accept that they are cut one by one."
+    ),
+    "sequence_boundaries": (
+        "Expected at block boundaries; publish with a larger block_size to leave fewer."
+    ),
     "partial_group_labels": (
         "Import the unlabelled assets with group labels into a fresh project, or accept "
         "that they are cut one by one and may leak with correlated frames."

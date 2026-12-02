@@ -93,7 +93,8 @@ holds a rotated box (`obb`), **9** for one that holds an asset of an image-seque
 an observation whose timing is unknown, **10** for one that holds a `mask`, **11** for one
 that holds an asset of a point-cloud sequence or a track observing a scan, and **12** for one
 that holds a `keypoints` label or whose classes carry a keypoint spec, **13** for one
-published with a split recipe, and **14** for one whose publish consented to unreviewed work.
+published with a split recipe, **14** for one whose publish consented to unreviewed work, and
+**15** for one published with a recipe that [cuts sequences](#keeping-a-sequences-neighbours-apart).
 
 | Version | Since | What changed |
 | --- | --- | --- |
@@ -111,6 +112,7 @@ published with a split recipe, and **14** for one whose publish consented to unr
 | 12 | #1158 | the `keypoints` geometry and the class keypoint spec |
 | 13 | #1315 | the release's `split` recipe |
 | 14 | #1326 | `unreviewed_consent`, the members consent to unreviewed work covered |
+| 15 | #1456 | a recipe's `group_by: "sequence"` and `block_size`, and under it each video frame's `clip_frames` |
 
 An older document keeps the version it was written with, so its bytes and its hash never move and
 `verify` still passes. Version 3 changes no existing bytes: a polyline with unknown visibility
@@ -411,6 +413,66 @@ today it is reached through the SDK or `POST /projects/{project_id}/video-import
 frames to a directory and ingesting them under one. A frame whose bytes the project already held
 keeps the label it arrived with.
 
+### Keeping a sequence's neighbours apart
+
+A group label keeps a whole clip in one fold, which is the right cut for many clips and no cut at
+all for one: a single clip under one label lands whole in train. Frames of one clip are also not
+identical bytes, so a per-asset split scatters neighbours - near-copies - across all three folds.
+On a 95-frame clip under `0.7/0.15/0.15`, a per-asset split leaves dozens of neighbouring pairs in
+two folds.
+
+A recipe can therefore cut each sequence into contiguous blocks:
+
+```python
+SplitRecipe(train=0.7, val=0.15, test=0.15, seed=0, group_by="sequence", block_size=10)
+```
+
+```bash
+visionset release publish -p P --tag v1 --split 0.7,0.15,0.15 --group-by sequence --block-size 10
+```
+
+A **sequence** is an ordered source: a clip imported in the browser, whose frames carry their
+grid position (see [ingest.md](ingest.md)), or an imported image or scan sequence, whose
+occurrences the manifest lists in `sources`. With `group_by: "sequence"`:
+
+- Position `p` of a source falls in block `p // block_size` of that source. Every asset drawn in
+  one block is one unit, keyed by `sha256(seed:block:source:index)`, and units are ordered and
+  apportioned exactly as groups are. **A block never straddles a fold**, so two neighbouring
+  frames sit in two folds only where one block ends and the next begins.
+- **Blocks sit on the source's own grid**, not on the positions the release happens to hold, so
+  dropping or adding a frame never moves another block's boundary. Positions are extraction-grid
+  ordinals: at 2 fps, `block_size=10` is five seconds of footage.
+- Identical bytes join the blocks they appear in, as they join groups - a static shot can put two
+  blocks of one clip in one fold. An asset in no sequence is cut on its own.
+- `block_size` is required with `group_by: "sequence"` and refused without it. It has no default,
+  because the block that keeps neighbours apart depends on the extraction rate and on how fast the
+  scene changes. Larger blocks leave fewer boundaries and coarser fractions.
+- Deterministic: the result depends only on the seed, the block size and the set. A clip's source
+  is a per-project id, so a re-import into a fresh workspace is a different sequence and can cut
+  differently; pin the folds by publishing once.
+
+Two cuts are **refused** with `409 SEQUENCE_SPLIT_REFUSED` before anything is written, rather than
+published with a warning: one where no asset sits in a sequence, which would cut frame by frame,
+and one where the blocks leave a fold with a positive fraction empty - a sequence too short for its
+blocks cannot be split honestly. The message counts the sequences, blocks and units, and names the
+empty folds. Lower `block_size`, add frames, or set that fold's fraction to `0`.
+
+The manifest lists each video frame's `clip_frames` (source, position and timestamp) under this
+recipe only, and is written as version 15; a release under any other recipe keeps the bytes it
+had. `split_report` counts blocks in `groups`, assets in no sequence in `unlabelled_assets`, and
+blocks joined by identical bytes in `bridged_labels`.
+
+**The supported path for a video.** CLI and MCP `ingest` never decode video, by design - a clip
+is decoded only in the browser, and that decision is settled. Import the clip in the browser, which
+keeps each frame's position, then publish with `--group-by sequence --block-size N`.
+
+**What this leaves.** The pairs at block boundaries are still neighbours in two folds;
+`sequence_boundaries` counts them. Frames extracted from a clip outside VisionSet and ingested as
+stills carry no position, so they are not a sequence: ingest each stretch of the clip under its own
+[capture group](sources.md#declaring-a-capture-group) (`visionset ingest DIR --group-label
+stretch-1`, one call per stretch) and split with `--group-by group_label` instead. The rule and what it rules out are recorded in
+[A sequence split cuts contiguous blocks](architecture/decisions/a-sequence-split-cuts-contiguous-blocks.md).
+
 ### What the cut came to
 
 ```python
@@ -437,6 +499,10 @@ message, an open vocabulary a client must tolerate:
 | `partial_group_labels` | The recipe groups, some assets carry a label, and some unlabelled ones share no bytes with a labelled asset; the message counts both. Those were cut one by one, so frames correlated with them can land in other folds. |
 | `labels_bridged` | Identical bytes joined group labels into one unit, so those groups share a fold. |
 | `duplicates_merged` | Identical bytes removed units from the cut, so the fractions count fewer units than assets or declared groups. |
+| `no_sequences` | The recipe cuts sequences and no asset sits in one. A publish refuses this; the code reaches only a report over a manifest built another way. |
+| `unsequenced_assets` | The recipe cuts sequences and some assets sit in none and share no bytes with one that does; those were cut one by one. |
+| `blocks_bridged` | Identical bytes joined sequence blocks into one unit, so those blocks share a fold. |
+| `sequence_boundaries` | The recipe cuts sequences and some pairs of neighbouring held positions of one source sit in two folds; the message counts them. Every such pair is at a block boundary. |
 | `class_missing_from_fold` | A class labelled in more units than there are folds with a positive fraction is absent from a non-empty one of them; the message names the folds it is absent from and the ones that hold it. A class in few enough units that no cut could reach every fold is not reported. |
 
 `too_few_units` and `empty_fold` describe one situation from two sides, so both are raised: the
@@ -449,7 +515,8 @@ however many frames that scene has.
 **What this does not guarantee.** Only exact duplicates and declared groups are kept together.
 Near-duplicates (a re-encoded or resized copy, a burst of similar frames) have different bytes and
 are not detected, and correlated assets nobody gave a group label are cut apart. Frames of one video
-source are not grouped unless the import declared a group label. A clean report means no exact duplicate straddles a fold, not that no leakage exists.
+source are kept apart only under a [sequence split](#keeping-a-sequences-neighbours-apart) or a
+declared group label. A clean report means no exact duplicate straddles a fold, not that no leakage exists.
 
 What keeping correlated data together needs from the user, today:
 
