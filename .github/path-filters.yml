@@ -92,6 +92,7 @@ frontend:
   - "scripts/sync_versions.mjs"
   - "scripts/bundle_static.mjs"
   - "scripts/npm_dist_tag.mjs"
+  - "scripts/changelog.mjs"
   # `pnpm test` is the frontend job's last step and it ends in `pnpm test:scripts`,
   # so this is where `tests/scripts/*.test.mjs` actually runs — `tests/**` belongs
   # to `python`, whose pytest never collects them. Without this line, editing one
@@ -225,6 +226,8 @@ inert:
   - "AGENTS.md"
   - "CHANGELOG.md"
   - "CHANGELOG-0.0.1b5-and-earlier.md"
+  # Release-note fragments. `repository-wide gates` validates them on every change.
+  - "changelog.d/**"
   - "CONTRIBUTING.md"
   - "DESIGN.md"
   - "SECURITY.md"

@@ -135,6 +135,20 @@ jobs:
       - name: Tracked file sizes
         run: uvx --with pytest pytest -p no:cacheprovider tests/architecture/test_tracked_file_sizes.py
 
+      # On a pull request it also refuses a CHANGELOG edit outside release preparation, which
+      # needs the base commit's tree beside the shallow merge commit; see CONTRIBUTING.md.
+      - name: Release-note fragments
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          if [ -n "$BASE_SHA" ]; then
+            git fetch --no-tags --depth=1 origin "$BASE_SHA"
+            node scripts/changelog.mjs check --base "$BASE_SHA" --title "$PR_TITLE"
+          else
+            node scripts/changelog.mjs check
+          fi
+
   python:
     runs-on: ubuntu-latest
     timeout-minutes: 30

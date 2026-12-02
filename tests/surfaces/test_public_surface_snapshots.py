@@ -22,7 +22,7 @@ SCRIPT = REPO_ROOT / "scripts" / "export_public_surface.py"
 
 REGENERATE = (
     "The public {surface} surface changed. If that is intended, regenerate the snapshot with "
-    "`uv run python scripts/export_public_surface.py`, add a CHANGELOG.md entry, and, if the "
+    "`uv run python scripts/export_public_surface.py`, add a changelog.d/ fragment, and, if the "
     "change removes, renames or narrows something, follow the policy in "
     "docs/content/compatibility.md."
 )

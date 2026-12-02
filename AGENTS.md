@@ -56,6 +56,9 @@ not a `tsconfig` lib, not a skipped test. Restructure the change instead.
   limits — no second exception is taken without amending that page first.
 - The repo-root `VERSION` file is the single source of truth for every version in the
   repository. Never hand-edit a version anywhere else.
+- A user-visible change adds its own concise release-note fragment under `changelog.d/`. Never
+  edit or regenerate `CHANGELOG.md` or its archive outside release preparation. The rules are in
+  `CONTRIBUTING.md`.
 
 **Supply chain** — this repository runs a deliberate dependency cool-down: it does not adopt a
 release the ecosystem has not had time to look at. Resolve dependencies through the configured

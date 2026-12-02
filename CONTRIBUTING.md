@@ -422,8 +422,8 @@ Never hand-edit a version anywhere else — change `VERSION`, then run `pnpm ver
 `python3 agent-plugins/tools/render_manifests.py`.
 
 A change to the public SDK, CLI or MCP surface fails `tests/surfaces/test_public_surface_snapshots.py`
-until you run `uv run python scripts/export_public_surface.py` and commit the diff; the CHANGELOG
-entry and the deprecation rules are in
+until you run `uv run python scripts/export_public_surface.py` and commit the diff; the
+[release-note fragment](#release-notes) and the deprecation rules are in
 [`docs/content/compatibility.md`](docs/content/compatibility.md).
 
 ### Building the distribution
@@ -507,6 +507,46 @@ The Python wheel and sdist go to PyPI. The npm workflow publishes `@visionset/an
 The browser app ships in the wheel, and so does `@visionset/browser-inference`, which is private
 and bundled into the app rather than published. Follow the [release runbook](docs/content/releasing.md) to build, publish, and
 verify the artifacts.
+
+## Release notes
+
+A change users would notice adds one fragment file under [`changelog.d/`](changelog.d/README.md)
+per independently reviewable change. Fragments are assembled into `CHANGELOG.md` only during
+release preparation, so parallel pull requests never edit the same file. **An ordinary pull
+request never edits or regenerates `CHANGELOG.md` or its archive.**
+
+- **When.** Refactors, tests, ordinary docs cleanup and routine dependency updates need no
+  fragment unless users would notice. A pull request with nothing notable says so in its
+  description instead of inventing a note.
+- **Name.** `<issue>.<category>.md`, for example `1453.fixed.md`. A second, distinct change
+  under the same issue and category takes a counter: `1453.fixed.1.md`, `1453.fixed.2.md`. A
+  change with no issue uses `+<slug>.<category>.md` with a slug descriptive enough not to
+  collide (lowercase letters, digits, `-`). The category is one of the Keep a Changelog
+  sections: `added`, `changed`, `deprecated`, `removed`, `fixed` or `security`.
+- **Body.** One plain-English paragraph, normally one sentence and at most two, and at most 50
+  words. Say what changed for the user and why it matters, not how it was implemented. Do not
+  repeat the issue number, the category or a title; the generator adds the category heading and
+  the issue link. No test counts, internal deliberation, long code or agent attribution; detail
+  belongs in the issue, the pull request, the docs or an ADR.
+- **Breaking changes** start with `**Breaking:**` and state what a user must do, under the
+  [compatibility rules](docs/content/compatibility.md).
+- **Exception.** A breaking or security notice that cannot fit may run to 100 words when its
+  first line is `<!-- long-entry: <reason> -->`. The reason is read in review; the line is not
+  rendered.
+
+For example, `changelog.d/1400.fixed.md`:
+
+```markdown
+Dismissing the Delete batch confirmation with Escape or Cancel returns keyboard focus to the
+button that opened it.
+```
+
+`node scripts/changelog.mjs check` validates names and bodies, and `preview` prints the next
+release section without writing. CI runs the check in `repository-wide gates`; on a pull request
+it also refuses a change to `CHANGELOG.md` or `CHANGELOG-*.md` unless the pull request is titled
+`chore(release): …` (release preparation) or `chore(changelog): …` (changelog maintenance, such as
+moving old sections to the archive). Assembly belongs to the
+[release runbook](docs/content/releasing.md#1-bump-the-version-and-assemble-the-changelog).
 
 ## Commits
 
