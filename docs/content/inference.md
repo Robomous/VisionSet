@@ -423,9 +423,8 @@ A device is in the vocabulary when the adapters can honour it, which is why `mps
 
 **What the fallback is and is not.** Asking for a device the machine does not offer falls back to the
 CPU in `fp32`, with the warning above in the log. So a connection that says `cuda` does not prove a
-GPU ran; the log does. The fallback is not total: an ordinal that is invalid on a backend that is
-present (`cuda:3` on a one-GPU machine) is not checked and can still fail when the model is moved to
-it. Running out of memory is the documented resource error, above. The choice and the fallback are tested against a stub torch; see [Tested and not
+GPU ran; the log does. An ordinal past the last GPU (`cuda:3` on a two-GPU machine) is a device the
+machine does not offer, so it falls back the same way. Running out of memory is the documented resource error, above. The choice and the fallback are tested against a stub torch; see [Tested and not
 tested](#tested-and-not-tested).
 
 ## Which driver serves the model
@@ -1064,14 +1063,14 @@ what that run did not cover; see [Real inference, on demand](#real-inference-on-
 
 | Family | Task | Runtime | What CI exercises | Unverified |
 | --- | --- | --- | --- | --- |
-| SlimSAM (`sam`) | point suggest | cpu | Adapter against a stand-in; the real processor and a randomly initialised checkpoint written and read back by the real loader (`test_real_tensors.py`) | In CI, any forward pass. On demand: verified on one synthetic image; output quality on photographs is not measured |
+| SlimSAM (`sam`) | point suggest | cpu | Adapter against a stand-in; the real processor and a randomly initialised checkpoint written and read back by the real loader (`test_real_tensors.py`) | In CI, any forward pass. On demand: verified on one synthetic image and its transpose; output quality on photographs is not measured |
 | SAM 2.1, SAM 3 | point suggest | cpu | Each family loads through its own class table against a stand-in (`test_sam_provider.py`, `test_families.py`) | In CI, any forward pass and SAM 3's gated download. On demand: SAM 2.1 verified as SlimSAM is; SAM 3 as recorded below |
-| Grounding DINO | text detect | cpu | Adapter against a stub processor and model (`test_provider.py`, `test_nms.py`); the detect orchestration against a stand-in provider (`test_detections.py`) | In CI, any forward pass. On demand: the pipeline and coordinate mapping on the synthetic fixture only; detection on a photograph is not verified |
-| SlimSAM, SAM 2.1, SAM 3, Grounding DINO | either | cuda, mps | CPU fallback, device vocabulary and fp16 gating against a stub torch (`test_device.py`) | On demand, each ran on one CUDA GPU in fp32. Still unverified: fp16, `mps`, out-of-memory text from a real device |
+| Grounding DINO | text detect | cpu | Adapter against a stub processor and model (`test_provider.py`, `test_nms.py`); the detect orchestration against a stand-in provider (`test_detections.py`) | In CI, any forward pass. On demand: the pipeline and coordinate mapping on the synthetic fixture, and one CC0 photograph and its transpose; detection quality is not measured |
+| SlimSAM, SAM 2.1, SAM 3, Grounding DINO | either | cuda, mps | CPU fallback, device vocabulary and fp16 gating against a stub torch (`test_device.py`) | On demand, each ran in fp32 on two CUDA GPUs, as `cuda` and `cuda:1`. Still unverified: fp16, `mps`, out-of-memory text from a real device |
 | Remote HTTP | point suggest, text detect | remote | Contract, host policy, credential handling and error text against a loopback server (`test_http_provider.py`, `tests/security/test_inference_credentials_never_logged.py`) | Any real hosted endpoint |
 | Browser EfficientSAM-Ti | point suggest | browser | Worker protocol against a fake channel; the built worker running a generated single-node graph in Chromium (`browser-inference-e2e`) | In CI, the real graphs: their specs skip when `model-artifacts/` is absent, and CI does not build it; the editor scenarios in `browserSuggestion.spec.ts` skip likewise. On demand: both specs ran against the real graphs; WebGPU did not, because the test browser had no adapter |
 | Browser MobileSAM, EfficientViT-SAM-L0 | point suggest | browser | Each model's definition and arithmetic against its own unit tests (`mobileSam.test.ts`, `efficientVitSam.test.ts`) | The real graphs: no admission, so the app cannot download them, and no CI job builds or runs them |
-| Grounding DINO (text detect) | batch pre-label | cpu | The pre-label engine and job handler against a fake provider pool, including cancel, failure and restart (`test_prelabel.py`, `tests/jobs/test_prelabel_interruptions.py`) | In CI, a real model. On demand: a two-image batch on CPU and CUDA, synthetic fixture only. Still unverified: photographs, long batches |
+| Grounding DINO (text detect) | batch pre-label | cpu | The pre-label engine and job handler against a fake provider pool, including cancel, failure and restart (`test_prelabel.py`, `tests/jobs/test_prelabel_interruptions.py`) | In CI, a real model. On demand: a two-image batch on CPU and two CUDA GPUs on the synthetic fixture, and on CPU and one GPU on a photograph and its transpose. Still unverified: long batches |
 | SlimSAM, SAM 2.1, SAM 3 | batch pre-label | any | Refused with `UnsupportedPrompt`: they answer points, not words (`test_prelabel.py`) | - |
 | Any family | batch pre-label | browser | Not offered: pre-label is server-side only | - |
 | Stand-in `visionset/stub-segmenter` | point suggest | cpu | End to end through the server routes and editor | It is not a model |
@@ -1108,43 +1107,74 @@ bash scripts/build_dist.sh
 uv venv --python 3.12 /path/to/venv
 uv export --locked --no-emit-project --no-dev --extra local-inference --no-hashes -o constraints.txt
 bash scripts/cooldown.sh uv pip install --python /path/to/venv -c constraints.txt \
-    "dist/visionset-0.0.1b5-py3-none-any.whl[local-inference]"
+    "dist/visionset-0.0.1b6-py3-none-any.whl[local-inference]"
 TMPDIR=/a/disk/with/4GB python scripts/verify_real_inference.py \
-    --out evidence --devices cpu,cuda --wheel dist/visionset-0.0.1b5-py3-none-any.whl \
+    --out evidence --devices cpu,cuda,cuda:1 --wheel dist/visionset-0.0.1b6-py3-none-any.whl \
     --detection-image fixture
 ```
 
 `python` in the last command is the new environment's interpreter, so activate it first. SAM 3
 needs `HF_TOKEN` set to a token whose account has been granted access to `facebook/sam3`. The
-script reads it from the environment and never records it.
+script reads it from the environment and never records it. Each device in `--devices` gets its own
+connection, project and release in the same workspace.
 
-**Recorded run, 2026-12-01.** Wheel `visionset-0.0.1b5`, SHA-256 `fa00040d…c8c62355`, built from
-`0b361ad7`. Python 3.12.12, torch 2.15.0+cu132, transformers 5.24.1, huggingface_hub 2.5.0, on Linux
-x86_64. `cuda` resolved to an NVIDIA GeForce RTX 4070. Every connection ran in fp32. The IoU
-values are for these clicks: rectangle on the landscape image, circle on the landscape image,
-rectangle on the portrait image. The seconds are for the first click, which includes loading the
-model, and then for a later click on the same image.
+**Recorded run, 2026-12-01.** Wheel `visionset-0.0.1b6`, SHA-256 `18f64af5…ce931cfc`, built from
+`aa45e1be`. Python 3.12.12, torch 2.15.0+cu132, transformers 5.24.1, huggingface_hub 2.5.0, on Linux
+x86_64 with two GPUs: torch numbered an NVIDIA GeForce RTX 4070 (12 GB) as `cuda` and an NVIDIA
+GeForce RTX 5070 Ti (16 GB) as `cuda:1`. Every connection ran in fp32. The IoU values are for these
+clicks: rectangle on the landscape image, circle on the landscape image, rectangle on the portrait
+image. The seconds are for the first click, which includes loading the model, and then for the
+second click on the same image. Peak GPU memory is what torch allocated in the process.
 
 | Model, revision | Licence and access | Device | Result |
 | --- | --- | --- | --- |
-| `Zigeng/SlimSAM-uniform-77` @ `79c09c1c` | Apache-2.0, open | cpu, cuda | Pass on both. IoU 0.989, 0.991, 0.995; confidence 0.997 to 1.0. cpu 4.4 s, then 0.03 s; cuda 0.8 s, then 0.01 s |
-| `facebook/sam2.1-hiera-tiny` @ `de431c40` | Apache-2.0, open | cpu, cuda | Pass on both. IoU 0.994, 0.988, 0.989; confidence 0.988 to 0.989. cpu 0.9 s, then 0.03 s; cuda 0.3 s, then 0.01 s |
-| `facebook/sam3` @ `3c879f39` | SAM License (`other` on the model card), gated with manual approval; `HF_TOKEN` | cpu, cuda | Pass on both. Access was granted to the token's account, and the 3.3 GB download took 612 s. IoU 0.986, 0.989, 0.987; confidence 0.985 to 0.990. cpu 18.4 s, then 0.03 s; cuda 0.9 s, then 0.01 s |
-| `IDEA-Research/grounding-dino-tiny` @ `a2bb814d` | Apache-2.0, open | cpu, cuda | Pass on both, on the synthetic fixture only. Detection: best box IoU 0.984 (rectangle), 0.984 (circle) and 0.983 (portrait rectangle); top confidence 0.72 to 0.93. Pre-labeling the two-image batch wrote 4 labels with the same IoU, in 16.6 s on cpu and 6.0 s on cuda. The labels were confirmed, reviewed and released |
-| EfficientSAM-Ti browser graphs (`b19782d0…`, `843761ca…`) | Code Apache-2.0; no separate weights licence (see above) | Chromium, WebAssembly | Pass. `efficientSam.spec.ts`: 11 tests with `VISIONSET_REQUIRE_BROWSER_MODELS=1`. The browser matched the Python reference mask for every case (SHA-256), and confidence differed by at most 1.8e-7. Encoding took 7.4 s and a decode 0.13 to 0.16 s. `browserSuggestion.spec.ts`: 12 tests in the editor with `VISIONSET_LIVE_MODEL_SMOKE=1`, including the live download of the admitted 41.3 MB from `models.robomous.ai`. The first activation took 5.8 s, and reactivating after a reload took 0.8 s with no second download |
+| `Zigeng/SlimSAM-uniform-77` @ `79c09c1c` | Apache-2.0, open | cpu, cuda, cuda:1 | Pass on all three. IoU 0.989, 0.991, 0.995; confidence 0.997 to 1.0. cpu 3.4 s, then 0.04 s; cuda 0.9 s, then 0.01 s; cuda:1 0.7 s, then 0.01 s. Peak 2,566 MiB |
+| `facebook/sam2.1-hiera-tiny` @ `de431c40` | Apache-2.0, open | cpu, cuda, cuda:1 | Pass on all three. IoU 0.994, 0.988, 0.989; confidence 0.988 to 0.989. cpu 2.1 s, then 0.22 s; cuda 0.27 s, then 0.01 s; cuda:1 0.14 s, then 0.01 s. Peak 502 MiB |
+| `facebook/sam3` @ `3c879f39` | SAM License (`other` on the model card), gated with manual approval; `HF_TOKEN` | cpu, cuda, cuda:1 | Pass on all three. Access was granted to the token's account, and the download took 498 s. IoU 0.986, 0.989, 0.987; confidence 0.985 to 0.990. cpu 11.9 s, then 0.07 s; cuda 0.85 s, then 0.02 s; cuda:1 0.72 s, then 0.01 s. Peak 2,158 to 2,222 MiB |
+| `IDEA-Research/grounding-dino-tiny` @ `a2bb814d` | Apache-2.0, open | cpu, cuda, cuda:1 | Pass on all three on the synthetic fixture. Detection: best box IoU 0.984 (rectangle), 0.984 (circle) and 0.983 (portrait rectangle); top confidence 0.72 to 0.93; the first ask took 3.6 s on cpu and 0.6 s on cuda. Pre-labeling the two-image batch wrote 4 labels with the same IoU, in 9.7 s on cpu, 4.5 s on cuda and 4.4 s on cuda:1. Peak 1,743 to 1,916 MiB. The labels were reviewed, accepted and released |
+| EfficientSAM-Ti browser graphs (`b19782d0…`, `843761ca…`) | Code Apache-2.0; no separate weights licence (see above) | Chromium, WebAssembly | Pass. `pnpm --filter @visionset/browser-inference test:browser` with `VISIONSET_REQUIRE_BROWSER_MODELS=1`: 17 tests, 11 of them in `efficientSam.spec.ts`. The browser matched the Python reference mask for every case (SHA-256), and confidence differed by at most 1.8e-7. Encoding took 5.9 s and a decode 0.11 to 0.13 s. `browserSuggestion.spec.ts`: 12 tests in the editor with `VISIONSET_LIVE_MODEL_SMOKE=1`, including the live download of the admitted 41.3 MB from `models.robomous.ai`. The first activation took 5.0 s, and reactivating after a reload took 0.7 s with no second download |
 
-Every release in the run verified, and its manifest carried the expected `model_ref` on every
-label. The download time on `cuda` was a cache hit, because that connection shared the workspace
-cache with the `cpu` one.
+Every release in the run verified, and its manifest carried `provenance` `model`, the expected
+`model_ref` and a confidence on every label. The download time on `cuda` and `cuda:1` was a cache
+hit, because those connections shared the workspace cache with the `cpu` one.
 
-**What this does not verify.** Grounding DINO was not run on a photograph. The repository has no
-licensed photograph, so its synthetic shapes prove the pipeline and the coordinate mapping, not
-detection quality. Pass `--detection-image PATH --detection-licence TEXT --detection-phrase WORD`
-to run it on one. Also unverified: fp16, `mps`, a second GPU (`cuda:1`), the larger checkpoint of
-each family, a real hosted HTTP endpoint, and MobileSAM and EfficientViT-SAM-L0 in the browser. The
-run also found a fault in a test. In `browserSuggestion.spec.ts`, the storage-refusal scenario waited
-for an exact "Ready", but a model kept only for the session shows "Ready, not saved". CI skips that
-file, so the failure had gone unnoticed. The spec is fixed (#1427).
+**Grounding DINO on a photograph.** The same script ran it on `coffee.png` from scikit-image
+v0.24.0 (`skimage/data/coffee.png`, SHA-256 `cc02f8ca…`, CC0 by Rachel Michetti, 600 x 400) and its
+transpose, asking for `cup`, on cpu and cuda, from a wheel built at `2ea6ee7a` (SHA-256
+`2b8503c8…`):
+
+```bash
+python scripts/verify_real_inference.py --out evidence --models grounding-dino --devices cpu,cuda \
+    --wheel dist/visionset-0.0.1b6-py3-none-any.whl --detection-image coffee.png \
+    --detection-licence "CC0, Rachel Michetti, scikit-image v0.24.0" --detection-phrase cup
+```
+
+Both devices passed. Each image got one candidate: confidence 0.90 on the photograph, with the box
+x 171.2, y 16.6, 238.4 x 291.3, and 0.69 on the transpose, with the box x 17.4, y 170.2, 291.1 x
+242.5. That is the same box with its axes swapped, within 4 pixels. Drawn on the photograph, the box
+encloses the cup. The pre-label wrote one label per image, in 10.7 s on cpu and 4.6 s on cuda, and
+the release verified. The script has no answer key for a photograph, so it checks that a box exists
+and lies inside the image. The script does not measure detection quality.
+
+**A GPU number past the last one.** On the same machine, a SlimSAM connection on `cuda:2` with the
+`aa45e1be` wheel failed on its first suggestion with torch's `AcceleratorError: CUDA error: invalid
+device ordinal`. That is fixed: device resolution now counts the GPUs, so with the `2ea6ee7a` wheel
+the same connection logged the fallback warning, ran on the CPU and passed. `cuda:1` still ran on
+its GPU.
+
+**The browser graphs are pinned by hash, not rebuilt identically.** A fresh `export.py` with the
+locked `browser-models` group (torch 2.15.0, onnx 1.23.2) wrote graphs of the same sizes as the
+admitted ones but with different SHA-256s; the admitted graphs were built with torch 2.14.0 and onnx
+1.22.0. `parity.py` passed on the fresh graphs and wrote a `reference.json` with the same masks and
+confidences. The browser runs above used the admitted graphs, which match the registry.
+
+**What this does not verify.** Detection quality: Grounding DINO ran on one photograph and one
+phrase. Also unverified: fp16, `mps`, the larger checkpoint of each family, a real hosted HTTP
+endpoint, WebGPU in the browser (the test browser had no adapter), and MobileSAM and
+EfficientViT-SAM-L0 in the browser. An earlier run found a fault in a test. In
+`browserSuggestion.spec.ts`, the storage-refusal scenario waited for an exact "Ready", but a model
+kept only for the session shows "Ready, not saved". CI skips that file, so the failure had gone
+unnoticed. The spec is fixed (#1427).
 
 ## What a connection is not
 

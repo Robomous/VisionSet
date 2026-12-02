@@ -697,7 +697,7 @@ def run_model(
                     detection_known,
                 )
             run["release"] = review_and_release(
-                workspace_root, project, expected_ref, f"evidence-{device}"
+                workspace_root, project, expected_ref, f"evidence-{device.replace(':', '-')}"
             )
             run["gpu"] = gpu_memory(device)
             run["result"] = "pass"
