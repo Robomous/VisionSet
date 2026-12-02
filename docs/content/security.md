@@ -188,6 +188,11 @@ of an environment variable, read at request time and never stored
   `huggingface_hub`'s `force_download` and verifies them again. VisionSet operations on one
   snapshot serialise on a file lock in `visionset-meta/`; other applications using the cache are
   not coordinated with. Deleting a connection, project or workspace never removes weights.
+- **Where weights and tokens are not.** Weights are never written inside a workspace, so a
+  workspace backup or copy holds the connections' pinned references and no weights. The wheel, the
+  development images and release artifacts carry no weights and no token; `HF_TOKEN` is read from
+  the environment at run time, and the Docker stack keeps the cache on its own volume
+  ([decision](architecture/decisions/weights-belong-to-the-user-not-the-workspace.md)).
 - **Residual.** The record is taken from the hub at download time, so it detects corruption,
   truncation and a hub that changes afterwards, not a hub that served bad files with matching
   digests when they were downloaded. A local writer can edit the record, or the damage verdict,

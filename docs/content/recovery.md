@@ -36,8 +36,11 @@ directories on the machine that holds the workspace.
 - The destination must not exist or must be empty, and must be outside the workspace. Put it on
   another disk: that is what protects against losing this one.
 - The backup holds `visionset.db`, `blobs/`, `exports/` and `backup-manifest.json`. It leaves out
-  `uploads/`, `models/`, `.ui-session`, `backups/` and temporaries, none of which is workspace
-  content - a restored workspace fetches model weights again and has no staged uploads.
+  `uploads/`, a pre-release `models/` directory, `.ui-session`, `backups/` and temporaries, none
+  of which is workspace content. It has no staged uploads and no model weights, which live in the
+  user's Hugging Face cache and never in a workspace: a restored workspace keeps every connection's
+  pinned model and revision, and on a machine whose cache lacks them you set the connection up
+  again ([fetching weights](inference.md#fetching-weights)).
 - It does not open or migrate the workspace, so it works on a workspace this build would migrate.
 
 Details: [workspaces.md](workspaces.md#backup-verify-and-restore).

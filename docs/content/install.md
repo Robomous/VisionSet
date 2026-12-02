@@ -64,15 +64,19 @@ python -m pip install 'visionset[local-inference]'
 
 This installs the inference runtime, including PyTorch and Transformers. It is not supported on macOS
 Intel (x86_64), where PyTorch has no wheel; use an HTTP connection there. Use
-`visionset inference download CONNECTION` to fetch the weights for a configured connection. VisionSet stores
-those weights in the workspace's `models/` directory. See [inference](inference.md) for model
-configuration, browser inference, and HTTP connections.
+`visionset inference download CONNECTION` to fetch the weights for a configured connection. Weights go to
+the standard Hugging Face cache of the user running VisionSet (`HF_HUB_CACHE`, `HF_HOME`, or
+`~/.cache/huggingface`), never into the workspace, so every workspace on the machine shares one copy
+and a second workspace pinned to the same model sets up without downloading it again. See
+[inference](inference.md) for model configuration, browser inference, and HTTP connections.
 
 Without the extra, everything outside suggesting, pre-labeling and downloading weights still works,
 including labeling by hand; see [what the extra gates](inference.md#running-a-model-here-needs-the-local-inference-extra),
 which also gives its approximate size and the Docker override files for NVIDIA and CPU hosts.
-Only the download needs the network: once the weights are in `models/`, loads read that cache and
-do not reach the hub ([fetching weights](inference.md#fetching-weights)). Models behind an access
+Only the download needs the network: once the weights are in the cache, loads read it and do not
+reach the hub, and a connection can be set up offline from a complete snapshot already cached
+([fetching weights](inference.md#fetching-weights)). A copied or restored workspace carries its
+connections' pinned model and revision, not the weights: on another machine, set each one up again. Models behind an access
 gate, such as SAM 3, also need an `HF_TOKEN` ([details](inference.md#fetching-weights)).
 
 ## Recording runs on MLflow
@@ -106,8 +110,8 @@ visionset server
 ```
 
 Open `http://127.0.0.1:8000/app`. The workspace holds `visionset.db` for metadata and `blobs/` for
-content-addressed media. VisionSet creates additional directories for uploads, exports, and model
-weights as needed. See [workspaces](workspaces.md) for the full layout and how VisionSet resolves
+content-addressed media. VisionSet creates additional directories for uploads and exports as
+needed; model weights are kept outside it, in your Hugging Face cache. See [workspaces](workspaces.md) for the full layout and how VisionSet resolves
 `--workspace`, `VISIONSET_WORKSPACE`, and the working directory.
 
 ## Upgrading

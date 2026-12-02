@@ -18,6 +18,7 @@ root, so nothing they write into the checkout ends up owned by somebody you have
 | The app | **http://localhost:8080** — nginx, the only port you need. Taken by something else? `printf 'VISIONSET_HTTP_PORT=8090\n' >> docker/.env` |
 | The docs | **http://localhost:4321** — `docs/content/` rendered; useful on its own (`up docs`) |
 | Storage | `workspace-data/` (contents git-ignored, the directory itself tracked): `visionset.db` + `blobs/`. Move it with `VISIONSET_DATA=/path` |
+| Model weights | the api's Hugging Face cache (`HF_HOME`), on the `hf-cache` volume, never in `workspace-data/`; `down -v` deletes it. `VISIONSET_HF_CACHE=/abs/path` in `docker/.env` binds a host directory instead |
 | Who writes it | you — the built services run as `VISIONSET_UID`/`VISIONSET_GID`, default 1000. Another uid? `printf 'VISIONSET_UID=%s\nVISIONSET_GID=%s\n' "$(id -u)" "$(id -g)" > docker/.env`, then `--build` |
 | Token | minted on first boot, printed in the `api` logs |
 | Behind the proxy | The API and vite publish no host port — 8080 and 4321 are the only two the stack takes, so it collides with as little else on the machine as possible. `curl localhost:8080/api/health`, and `logs -f app` for a vite error |

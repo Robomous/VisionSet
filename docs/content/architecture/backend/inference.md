@@ -126,7 +126,9 @@ every workspace and with other applications. VisionSet writes nothing inside it
 except through `huggingface_hub` itself, and keeps its own records in
 `visionset-meta/<cache key>/` beside it: the published digests (`digests.py`), a
 lock per snapshot and the damage verdict (`snapshot_guard.py`), each keyed by the
-effective cache, the repository and the pinned revision.
+effective cache, the repository and the pinned revision. Why weights are not
+workspace content is the decision
+[weights belong to the user, not the workspace](../decisions/weights-belong-to-the-user-not-the-workspace.md).
 
 ```mermaid
 flowchart LR

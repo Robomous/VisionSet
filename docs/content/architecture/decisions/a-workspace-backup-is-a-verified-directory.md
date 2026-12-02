@@ -30,7 +30,10 @@ without one.
 - **Nothing is skipped silently.** A symbolic link under `blobs/` or `exports/` refuses the backup,
   and so does a blob that does not match its name.
 - **Only workspace content is in it.** `uploads/`, `models/`, `.ui-session`, `backups/` and the
-  temporaries a killed writer leaves are not.
+  temporaries a killed writer leaves are not. `models/` is the obsolete pre-release weights cache;
+  current weights are never in a workspace at all
+  ([weights belong to the user, not the workspace](weights-belong-to-the-user-not-the-workspace.md)),
+  so a backup holds the connections' pinned references and no weights.
 - **A backup and a restore write only into a fresh directory.** Neither merges into, nor
   overwrites, anything; a backup is never written inside the workspace it copies.
 - **A restore is verified before it writes.** Any mismatch refuses it, and a backup from a later

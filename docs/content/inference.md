@@ -120,14 +120,27 @@ docker compose -f docker/compose.yaml -f docker/compose.cpu-inference.yaml up --
 
 The first needs the NVIDIA Container Toolkit on the host; the second needs nothing beyond Docker.
 No speed difference between them is measured here. Each file's header says the rest, including
-what its host needs. Both share the stack's `workspace-data/`, so switching between them - or back
-to the plain file - keeps projects, connections and downloaded weights; only the api image changes,
-and `--build` is not optional on any of those switches. That stack is for development and changes
-nothing about the wheel above.
+what its host needs. Both share the stack's `workspace-data/` and its `hf-cache` volume, so switching
+between them - or back to the plain file - keeps projects, connections and downloaded weights; only
+the api image changes, and `--build` is not optional on any of those switches. That stack is for
+development and changes nothing about the wheel above.
 
-Every service in that stack runs as the account that started it rather than as root, so the
-weights either image downloads land in `workspace-data/` owned by you, the same as everything else
-the stack writes. Device access is unaffected by that on an ordinary single-GPU host, because the
+Weights downloaded in the stack land in the api's standard Hugging Face cache, `HF_HOME` at
+`/home/visionset/.cache/huggingface`, which is the `hf-cache` volume rather than `workspace-data/`.
+`hub/` and VisionSet's `visionset-meta/` share that one volume, the background-job workers the api
+starts inherit it, and it outlives `down`, restarts and rebuilds; `down -v` deletes it, and the
+weights are fetched again at the next set-up. To use a host directory instead - your own Hugging
+Face cache, say, so the stack and a native install share one copy - name it before `up`:
+
+```bash
+printf 'VISIONSET_HF_CACHE=%s\n' "$HOME/.cache/huggingface" >> docker/.env
+```
+
+That directory must be writable by the stack's `VISIONSET_UID`; the api warns at start when it is
+not. Neither the images nor the workspace ever contain weights or a token.
+
+Every service in that stack runs as the account that started it rather than as root, so what it
+writes is owned by you. Device access is unaffected by that on an ordinary single-GPU host, because the
 container toolkit exposes the NVIDIA devices to any user in the container. Where a host restricts
 them further - MIG, or a distribution that tightens `/dev/nvidia-caps` - `nvidia-smi` inside the
 container is what says so, and a `group_add:` for the owning group on the `api` service in
@@ -330,7 +343,10 @@ run as the same user, with the same cache variables, at the connection's pinned 
 hf download facebook/sam2.1-hiera-tiny --revision de431c4043854a71d8101e17995dfe596bf101a5
 ```
 
-**Download weights** then finds the files already there and fetches nothing it already has.
+**Download weights** then finds the files already there and fetches nothing it already has. With
+`HF_HUB_OFFLINE=1` it sets the connection up from those files alone, provided the snapshot is
+complete and listed (see the table above). Any number of workspaces on the machine then set up
+connections pinned to that revision from the same copy.
 
 Earlier pre-release builds kept weights in each workspace under `models/`. VisionSet no longer
 reads, migrates or deletes that directory. It holds nothing a workspace needs - backups already
@@ -340,6 +356,10 @@ Remove only that directory, never the workspace's other contents:
 ```bash
 rm -rf /path/to/workspace/models
 ```
+
+That directory is the only one to remove. The shared Hugging Face cache is yours and other
+workspaces and applications read it; VisionSet never prunes it, and it needs no cleanup for
+VisionSet's sake.
 
 ## Two checks, and what each one proves
 

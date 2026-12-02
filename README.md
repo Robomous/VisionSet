@@ -261,7 +261,10 @@ you are reaching it through port 8080.
 Everything it stores lands in **`workspace-data/`** (git-ignored): SQLite for metadata, a local
 directory for the files, one workspace holding both — the shape MLflow's default mode has, and the
 only shape VisionSet has. Put it elsewhere with `VISIONSET_DATA=/path docker compose …`; it is a
-bind mount, so `down -v` does not take your data with it.
+bind mount, so `down -v` does not take your data with it. Model weights are not data: the api
+keeps them in its standard Hugging Face cache on the `hf-cache` volume, outside the workspace, which
+`down -v` does delete; they are fetched again on the next set-up. Point `VISIONSET_HF_CACHE` in
+`docker/.env` at a host directory to use that instead ([details](docs/content/inference.md#running-a-model-here-needs-the-local-inference-extra)).
 
 The containers run as you rather than as root, so everything they write there — and every
 `__pycache__` and generated page elsewhere in the checkout — belongs to the account that started
