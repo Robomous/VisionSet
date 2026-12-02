@@ -74,11 +74,27 @@ To connect an MCP client to a workspace, add this configuration:
 ```
 
 See the [MCP setup guide](docs/content/mcp.md), [tool reference](docs/content/mcp-tools.md), and
-[end-to-end walkthrough](docs/content/mcp-walkthrough.md). On `main`, Codex and Claude Code can
-also use the [agent plugin](agent-plugins/README.md), which launches a compatible installed CLI.
-Gemini CLI installs it from the archive attached to the GitHub Release.
-The marketplaces pin the `VERSION` on `main`, so an install between a version bump and the PyPI
-upload cannot bootstrap.
+[end-to-end walkthrough](docs/content/mcp-walkthrough.md).
+
+### Use VisionSet from your coding agent
+
+The [agent plugin](agent-plugins/README.md) gives Claude Code, Codex CLI and Gemini CLI the
+VisionSet MCP server and six skills (`setup`, `ingest`, `annotate`, `explore`, `export`,
+`release`). It launches a compatible installed `visionset`, or builds its own runtime on first
+start. Run `visionset init` first: the server does not start without a workspace.
+
+| Agent | Install |
+| --- | --- |
+| Claude Code | `claude plugin marketplace add Robomous/VisionSet`<br>`claude plugin install visionset@visionset` |
+| Codex CLI | `codex plugin marketplace add Robomous/VisionSet`<br>`codex plugin add visionset@visionset` |
+| Gemini CLI | `gemini extensions install https://github.com/Robomous/VisionSet --ref v<version>` |
+
+Replace `<version>` with a published release, such as `0.1.0`. Skills are `/visionset:<name>`
+in Claude Code and `$visionset:<name>` in Codex, and appear in `gemini extensions list` in Gemini.
+Codex does not search for a workspace, so set `VISIONSET_WORKSPACE` to its absolute path in the
+environment Codex runs in. Gemini installs from the archive attached to the GitHub Release, does
+not support Windows, and starts no extension server in an untrusted folder. The marketplaces pin the
+`VERSION` on `main`, so an install between a version bump and the PyPI upload cannot bootstrap.
 
 You can also manage the workflow from the terminal and label the images in the browser:
 
