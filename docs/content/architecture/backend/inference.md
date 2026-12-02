@@ -165,6 +165,59 @@ flowchart LR
 - **No lifecycle reaches it.** Deleting a connection, a project or a workspace
   touches workspace metadata only.
 
+## Availability: what the shared cache holds now
+
+`setup_state` is a workspace's record that it set a connection up; it cannot
+also be the answer to *is this usable now*, because the cache under it changes
+without the workspace. That answer is computed in `availability.py`, below every
+surface, from local evidence only: the library's cached listing of the commit
+(`get_cached_repo_tree`, the `trees/<commit>.json` a snapshot download writes),
+else the digests VisionSet recorded, then the presence of each listed file, with
+a standing damage verdict outranking both. No network, no write, no lock.
+
+```mermaid
+flowchart LR
+    Tree[("trees/&lt;commit&gt;.json
+library listing")]
+    Digests[("visionset-meta
+digest record")]
+    Verdict[("visionset-meta
+damage verdict")]
+    Inventory["availability.snapshot_inventory"]
+    Status["WeightsCache
+available · unverified · incomplete · missing · damaged"]
+    Wire["ConnectionOut.weights_cache
+REST · CLI · MCP · browser"]
+    Setup["fetch_weights
+pre- and post-condition"]
+
+    Tree --> Inventory
+    Digests --> Inventory
+    Verdict --> Inventory
+    Inventory --> Status
+    Status --> Wire
+    Status --> Setup
+```
+
+- **The kernel holds the vocabulary, not the reading.** `WeightsAvailability`
+  and `WeightsCache` are kernel domain values so `visionset.wire` and the server
+  can project them; the reading needs the Hub library and stays here.
+  `weights.weights_cache_of` is the one entry point every surface calls, and it
+  answers `None` for an `http` connection, a base install, or a driver whose
+  weights source does not report its cache (an optional `inventory` method,
+  which the in-tree drivers delegate to `HuggingFaceWeights`). It changes no
+  `allowed_actions`: a client labels the status, it does not derive legality
+  from it.
+- **Set-up is gated on the same reading.** Offline, `fetch_weights` refuses a
+  snapshot the evidence shows partial (`WeightsIncomplete`) or cannot list
+  (`WeightsUnverifiable`) before anything runs; after any transfer it refuses
+  rather than records ready over the same two readings. A complete snapshot
+  sets up offline with no transfer.
+- **Progress counts the transfer, not the revision.** The size is the published
+  (or locally listed) total less what the cache held when the run began, and
+  the byte sampler subtracts the repository's bytes at its start, so a cache hit
+  reports `0 of 0`.
+
 ## Adding a family, and the candidates worth adding
 
 A model whose family and output contract already match an installed driver can

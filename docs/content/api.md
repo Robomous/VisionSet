@@ -322,6 +322,13 @@ GET /inference/connections/{id}  →  { "setup_state": "ready",
                                       "produces": ["bbox", "polygon"], … }
 ```
 
+A local connection's row also carries `weights_cache`: what the shared Hugging Face cache on the
+server holds of its pinned snapshot right now (`available`, `unverified`, `incomplete`, `missing`
+or `damaged`), read on every request and never stored. It is a fact for a client to label, not a
+capability: `allowed_actions` is unchanged by it, and a `ready` connection whose cache is not
+`available` is set up again through `download_weights` (with `repair=true` where it is `damaged`).
+See [inference](inference.md#is-it-usable-now-the-shared-cache-status).
+
 `produces` is the third declaration on the same row: the shapes the model answers in, sorted
 by value, empty exactly when `capabilities` is. `origin` sits beside them and is not a
 declaration but a fact about the weights - `huggingface`, `custom` or `robomous`, a closed

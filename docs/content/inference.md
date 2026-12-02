@@ -165,6 +165,14 @@ refused rather than estimated.
 its weights as both a checkpoint and safetensors, so about 6.9 GB arrives to install a model of
 about 3.4 GB. The number shown is the one that describes your disk.
 
+**What is already here is not a download.** The answer also says how much of that revision the
+shared Hugging Face cache on this machine already holds (`cached_bytes`, read from the disk on
+every call) and what a download would actually transfer (`needed_bytes`, the total less the cached
+bytes). A revision another workspace or application already fetched answers `needed_bytes: 0`, and
+the browser then says setting it up downloads nothing rather than showing the model's full size.
+Where the library's own cached listing of that commit (`trees/<commit>.json`, written by every
+snapshot download) sizes every file, the size is read from it with no network at all.
+
 It needs the `local-inference` extra, because the size is read with the same client that would do
 the fetching. Without it you get `LOCAL_INFERENCE_UNAVAILABLE` and the install command.
 
@@ -233,13 +241,24 @@ cancelled while still queued fetches nothing and leaves the connection `not_set_
 transfer has started it is a single library call this process cannot subdivide, so a cancel request is not
 observed during the transfer (`tests/jobs/test_weights_job.py`). A known limitation.
 
-**Downloading needs the network; nothing else does.** **Download weights** is the only step that
-reaches the Hugging Face Hub, with no mirror. With no network, or with `HF_HUB_OFFLINE=1` set in the
-server's environment, it fails as `LOCAL_INFERENCE_UNAVAILABLE` (HTTP 500) with the library's reason
-in the message, and the connection stays `not_set_up`. VisionSet does not read `HF_HUB_OFFLINE`
-itself and has no dedicated offline error. Detecting, suggesting and pre-labelling load from the
-Hub cache only, as described below. Neither this failure nor the offline variable is covered by
-a test of its own; the failure path is the one the fake hub exercises.
+**Fetching needs the network; setting up from a complete cache does not.** **Download weights**
+is the only step that reaches the Hugging Face Hub, with no mirror, and it reaches it only for what
+the shared cache lacks. A snapshot the cache already holds completely sets a connection up with no
+transfer, and with `HF_HUB_OFFLINE=1` in the server's environment as well, provided the evidence on
+this disk shows it is complete: the library's cached listing of that commit, or the digests
+VisionSet recorded when it was downloaded. The job's progress then reads *nothing to transfer*.
+
+Offline, or when the hub cannot be reached, a set-up the local evidence cannot complete is refused
+before anything runs and the connection stays as it was:
+
+| What the cache holds | Code | What to do |
+| --- | --- | --- |
+| Part of the snapshot, or none of it | `WEIGHTS_INCOMPLETE` (409), naming the missing files | Run the download where the hub can be reached, or fill the cache with `hf download <model> --revision <commit>` |
+| Files that nothing on this machine lists | `WEIGHTS_UNVERIFIABLE` (409) | The same: a download with the hub reachable writes the listing |
+
+A connection is never recorded ready over a snapshot that evidence shows partial, online or off.
+Detecting, suggesting and pre-labelling load from the Hub cache only, as described below
+(`tests/inference/test_availability.py`).
 
 **Some models have to be asked for first.** A publisher can put its weights behind an access gate,
 where the files are served only to accounts that have been granted them. `facebook/sam3` is one:
@@ -262,17 +281,44 @@ and answers clicks with no token present at all.
 
 **Asking again checks rather than repeats.** `download_weights` stays available once a connection
 is `ready`, where the same call re-checks that the snapshot is still complete and fetches only what
-is missing - the browser labels it **Check for missing files** and puts it in the row's overflow
-menu. That is worth doing on a machine where a disk filled or a cache was pruned. An `http`
-connection is refused with `INFERENCE_CONNECTION_NOT_DOWNLOADABLE` in any state, for the other
-reason: its model runs elsewhere, so it has no weights of its own.
+is missing - the browser labels it **Check for missing files** in the model's sheet. That is worth
+doing on a machine where a disk filled or a cache was pruned. An `http` connection is refused with
+`INFERENCE_CONNECTION_NOT_DOWNLOADABLE` in any state, for the other reason: its model runs
+elsewhere, so it has no weights of its own.
 
-**A ready connection whose cache has gone empty says so.** SAM and Grounding DINO load from the
-Hub cache only (`local_files_only`), so a pruned, unreadable or missing cache cannot
-trigger a network fetch. The load fails as `INFERENCE_CONNECTION_NOT_SET_UP`, naming the connection and
-its `download_weights` action, instead of the library's own "check your internet connection" text, which
-points at the wrong remedy. Run the download again; once the files are back the same connection loads
-without further changes (`tests/inference/test_offline_weights_cache.py`).
+### Is it usable now: the shared cache status
+
+`setup_state` records that a workspace set a connection up. Whether its weights are usable *now*
+is a different question, because the cache belongs to the user and other workspaces and
+applications fill, prune and damage it. Every read of a local connection - REST, `visionset
+inference show|list --json`, the MCP tools and the browser - therefore carries `weights_cache`,
+read from the cache on this machine without a network and never stored:
+
+| `status` | Means | Remedy |
+| --- | --- | --- |
+| `available` | Every file the revision lists is present and no damage verdict stands | None; a connection not yet set up sets up from it with no transfer |
+| `unverified` | Files are present, but nothing on this machine lists every file of the revision | Set up where the hub can be reached |
+| `incomplete` | Some listed files are missing (`files_missing` of `files_expected`) | Set up again: fetches only what is missing |
+| `missing` | Nothing of this revision is in the cache | Set up again |
+| `damaged` | An integrity check found files that do not match (`files_damaged`) | Download with repair |
+
+It also says how many bytes of the revision are present (`bytes_cached`) and, where the local
+listing states it, the revision's size (`bytes_total`). It is `null` for an `http` connection, and
+where the server cannot look: no local runtime, or a driver whose weights source does not report
+its cache. In the CLI table the `SETUP` column names it beside the state, such as
+`ready (cache: missing)`.
+
+**A ready connection whose cache was evicted, emptied or changed says so, and recovers through
+explicit set-up.** Its `setup_state` stays `ready` - a connection is not edited behind its owner's
+back, and its model id and revision never change - while `weights_cache` says what is wrong. The
+browser shows **Needs setup** instead of **Ready**, does not offer it to the suggest tool or Detect
+all, and puts **Set up again** (or **Repair damaged files**) in its sheet. Nothing is downloaded until
+somebody presses it. A load attempted anyway cannot trigger a network fetch either: SAM and
+Grounding DINO load from the Hub cache only (`local_files_only`), so it fails as
+`INFERENCE_CONNECTION_NOT_SET_UP`, naming the connection and its `download_weights` action, instead
+of the library's own "check your internet connection" text
+(`tests/inference/test_offline_weights_cache.py`). Annotation provenance is untouched throughout:
+labels already carry the model id and revision they were made with.
 
 ### Populating the cache, and the old per-workspace cache
 
@@ -1412,9 +1458,13 @@ ability. What a press says - a run, a failure and its remedy, the endpoint's ans
 a strip between the bar and the page.
 
 A local connection that is not set up says in its **Weights** row what fetching them would cost -
-*1.9 GB across 10 files* - the same size read the form shows before a confirm, asked only while
-there is something to fetch, and offers **Download weights**, which launches the background job
-described above. The run shows in the sheet and in the row at once, and the sheet says it runs on
+*1.9 GB to download across 10 files*, less whatever the shared cache already holds - the same size
+read the form shows before a confirm, asked only while there is something to fetch, and offers
+**Download weights**, which launches the background job described above. Where the cache already
+holds the whole snapshot the row says so and the button is **Set up from the shared cache**, which
+transfers nothing; where an integrity check found damage it is **Repair damaged files**, which sends
+the download with `repair=true`; a ready connection whose cache is no longer `available` reads
+**Needs setup** and offers **Set up again**. See [the shared cache status](#is-it-usable-now-the-shared-cache-status). The run shows in the sheet and in the row at once, and the sheet says it runs on
 the server, so closing the sheet or leaving the page does not stop it; the state turns **Ready**
 when the job finishes, without a reload. A connection that is already ready offers two checks
 instead - **Check for missing files**, which is the same request re-run, and **Check files are
@@ -1492,8 +1542,8 @@ workspace, compared without regard to case, so `local` and `Local` cannot name t
 | `INFERENCE_CONNECTION_NOT_CHECKABLE` | 409 | A kind with no weights of its own, or weights that are not here yet - run `download` |
 | `INFERENCE_CONNECTION_NOT_TESTABLE` | 409 | A local connection has no endpoint to ask |
 | `WEIGHTS_DAMAGED` | 409 | Cached files do not match what the hub published. Nothing was removed; the verdict is recorded and the connection stood down. The remedy is a download with repair |
-| `WEIGHTS_INCOMPLETE` | 409 | An integrity check found files missing and none damaged; the connection is stood down and a plain download fetches them |
-| `WEIGHTS_UNVERIFIABLE` | 409 | No digests were recorded and the hub could not be read; nothing changed |
+| `WEIGHTS_INCOMPLETE` | 409 | An integrity check found files missing and none damaged; the connection is stood down and a plain download fetches them. Also a set-up without the hub over a snapshot the cache holds only part of, or none of; nothing changed |
+| `WEIGHTS_UNVERIFIABLE` | 409 | No digests were recorded and the hub could not be read; nothing changed. Also a set-up without the hub over cached files nothing on this machine lists |
 | `INFERENCE_CONNECTION_NOT_SET_UP` | 409 | Asked to predict before it was set up - a local one before `download`, an `http` one before `test-endpoint` - or a local one whose cached files are missing or unreadable, which names `download_weights` |
 | `INFERENCE_CONNECTION_INVALID` | 422 | The parameters do not describe a usable connection of that kind - including an endpoint host or credential variable the [host policy](#which-hosts-an-endpoint-may-be) refuses, or a malformed operator policy variable |
 | `INVALID_NAME` | 422 | The name is blank once stripped |

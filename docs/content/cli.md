@@ -91,9 +91,9 @@ visionset token revoke NAME [--yes]
 visionset inference create NAME --type local|http --model ID --revision REV
                                [--device cpu|mps|cuda|cuda:N] [--precision fp16|fp32]
                                [--endpoint URL] [--provider DRIVER_ID] [--credential-env NAME]
-visionset inference list
+visionset inference list                                 # SETUP names a cache that is not available
 visionset inference show|update|delete NAME_OR_ID          # update: the model only while not set up
-visionset inference size MODEL_ID --revision REV         # no --workspace: it opens none
+visionset inference size MODEL_ID --revision REV         # no --workspace; says what is already cached
 visionset inference providers                            # no --workspace: it opens none
 visionset inference download NAME_OR_ID [--repair]          # --repair: re-fetch damaged files only
 visionset inference check-integrity NAME_OR_ID
