@@ -11,7 +11,7 @@
       "name": "visionset",
       "source": "./agent-plugins/packages/visionset",
       "description": "Create, curate and version computer-vision datasets through the local VisionSet MCP server.",
-      "version": "0.0.1-beta.5",
+      "version": "0.0.1-beta.6",
       "license": "Apache-2.0",
       "homepage": "https://github.com/Robomous/VisionSet"
     }

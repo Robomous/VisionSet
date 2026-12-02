@@ -11,6 +11,8 @@ nothing was being distributed. This is the first version that is.
 
 ## [Unreleased]
 
+## [0.0.1b6] — 2026-12-01
+
 ### Added
 
 - **The recipe editor is a desktop-first workspace.** The dialog takes the window up to 96rem wide and 64rem tall, lays the controls out in two columns beside a wider preview (24rem, 30rem on a large window) and keeps one column beside the preview on a landscape tablet; the rule is written down as the desktop-first principle in the product UI principles and `DESIGN.md`.
@@ -2033,7 +2035,8 @@ them and the numbers say what each one cost.
 | **M6** — the beta | `v0.0.1-beta.1` | 2026-07-31 | Exporters, the wheel, and the thirty-minute flow as a gate, 11 issues |
 | **beta.2** — the correction | `v0.0.1-beta.2` | 2026-07-31 | Five defects a manual pass over the wheel found, each with the guard that would have caught it, 6 issues |
 
-[Unreleased]: https://github.com/Robomous/VisionSet/compare/v0.0.1-beta.5...HEAD
+[Unreleased]: https://github.com/Robomous/VisionSet/compare/v0.0.1-beta.6...HEAD
+[0.0.1b6]: https://github.com/Robomous/VisionSet/releases/tag/v0.0.1-beta.6
 [0.0.1b5]: https://github.com/Robomous/VisionSet/releases/tag/v0.0.1-beta.5
 [0.0.1b4]: https://github.com/Robomous/VisionSet/releases/tag/v0.0.1-beta.4
 [0.0.1b3]: https://github.com/Robomous/VisionSet/releases/tag/v0.0.1-beta.3

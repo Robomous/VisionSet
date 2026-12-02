@@ -170,7 +170,7 @@ class Workspace:
         return Host(env=self.env, windows=False, home=str(self.home))
 
     def bootstrap(
-        self, compat: str = "==0.0.1b5", python: str = sys.executable, **kwargs: object
+        self, compat: str = "==0.0.1b6", python: str = sys.executable, **kwargs: object
     ) -> tuple[Bootstrapped, CountingRunner]:
         runner = CountingRunner()
         stdout = io.StringIO()
@@ -199,8 +199,8 @@ class RealBootstrapTest(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls._scratch = tempfile.TemporaryDirectory()
         cls.ws = Workspace(Path(cls._scratch.name))
-        stub_wheel(cls.ws.wheels, "0.0.1b5")
         stub_wheel(cls.ws.wheels, "0.0.1b6")
+        stub_wheel(cls.ws.wheels, "0.0.1b7")
         cls.first, runner = cls.ws.bootstrap()
         cls.first_installs = runner.installs()
 
@@ -214,7 +214,7 @@ class RealBootstrapTest(unittest.TestCase):
         prefix = Path(self.first.prefix)
         runtime = prefix.parent
         sentinel = json.loads((runtime / "ready.json").read_text(encoding="utf-8"))
-        self.assertEqual((sentinel["version"], sentinel["key"]), ("0.0.1b5", runtime.name))
+        self.assertEqual((sentinel["version"], sentinel["key"]), ("0.0.1b6", runtime.name))
         self.assertTrue(runtime.name.endswith("-r1"))
         self.assertTrue((runtime / ".owner").is_file())
         log = self.ws.data / "logs" / f"{runtime.name.removesuffix('-r1')}.log"
@@ -225,11 +225,11 @@ class RealBootstrapTest(unittest.TestCase):
         printed = subprocess.run(
             [self.first.console_script, "--version"], capture_output=True, check=True
         )
-        self.assertEqual(printed.stdout, b"0.0.1b5\n")
+        self.assertEqual(printed.stdout, b"0.0.1b6\n")
 
     def test_discovery_selects_the_published_runtime_from_the_cache(self) -> None:
         found = discover(
-            compatibility="==0.0.1b5",
+            compatibility="==0.0.1b6",
             host=self.ws.host(),
             cached=cached_prefixes(host=self.ws.host()),
         )
@@ -253,13 +253,13 @@ class RealBootstrapTest(unittest.TestCase):
     def test_a_second_version_is_built_beside_the_first_without_touching_it(self) -> None:
         runtime = Path(self.first.prefix).parent
         before = snapshot(runtime)
-        second, runner = self.ws.bootstrap("==0.0.1b6")
+        second, runner = self.ws.bootstrap("==0.0.1b7")
         self.assertEqual(runner.installs(), 1)
         self.assertNotEqual(Path(second.prefix).parent, runtime)
         self.assertEqual(snapshot(runtime), before)
         self.assertIn(self.first.prefix, cached_prefixes(host=self.ws.host()))
         printed = subprocess.run([second.console_script, "--version"], capture_output=True)
-        self.assertEqual(printed.stdout, b"0.0.1b6\n")
+        self.assertEqual(printed.stdout, b"0.0.1b7\n")
 
 
 @unittest.skipIf(os.name == "nt", "POSIX processes and paths")
@@ -267,10 +267,10 @@ class RealProcessTest(unittest.TestCase):
     def setUp(self) -> None:
         self._scratch = tempfile.TemporaryDirectory()
         self.ws = Workspace(Path(self._scratch.name))
-        stub_wheel(self.ws.wheels, "0.0.1b5")
+        stub_wheel(self.ws.wheels, "0.0.1b6")
         self.child = self.ws.root / "child.py"
         self.child.write_text(
-            CHILD.format(runtime=str(_support.RUNTIME), compat="==0.0.1b5"), encoding="utf-8"
+            CHILD.format(runtime=str(_support.RUNTIME), compat="==0.0.1b6"), encoding="utf-8"
         )
         self.counter = self.ws.root / "installs"
         self.marker = self.ws.root / "installed"
@@ -424,7 +424,7 @@ class RealSafetyTest(unittest.TestCase):
     def setUp(self) -> None:
         self._scratch = tempfile.TemporaryDirectory()
         self.ws = Workspace(Path(self._scratch.name))
-        stub_wheel(self.ws.wheels, "0.0.1b5")
+        stub_wheel(self.ws.wheels, "0.0.1b6")
 
     def tearDown(self) -> None:
         for path in self.ws.root.rglob("*"):
@@ -549,7 +549,7 @@ class RealSafetyTest(unittest.TestCase):
         self.assertTrue(second.prefix.endswith("-r2/venv"))
         self.assertTrue((moved / "runtimes" / Path(first.prefix).parent.name).is_dir())
         printed = subprocess.run([second.console_script, "--version"], capture_output=True)
-        self.assertEqual(printed.stdout, b"0.0.1b5\n")
+        self.assertEqual(printed.stdout, b"0.0.1b6\n")
 
     def test_a_generation_built_through_a_vanished_symlink_is_superseded(self) -> None:
         real = self.ws.root / "real"
@@ -566,7 +566,7 @@ class RealSafetyTest(unittest.TestCase):
         self.assertTrue(second.prefix.endswith("-r2/venv"))
         self.assertTrue((real / "vs" / "runtimes" / Path(first.prefix).parent.name).is_dir())
         printed = subprocess.run([second.console_script, "--version"], capture_output=True)
-        self.assertEqual(printed.stdout, b"0.0.1b5\n")
+        self.assertEqual(printed.stdout, b"0.0.1b6\n")
 
     def test_a_requirements_file_in_the_environment_adds_nothing(self) -> None:
         extra = self.ws.wheels / "extrapkg-1.0-py3-none-any.whl"
@@ -618,14 +618,14 @@ class RealSafetyTest(unittest.TestCase):
 
     def test_a_short_data_path_with_an_apostrophe_still_builds(self) -> None:
         data = self.ws.root / "o'brien"
-        python = data / "runtimes" / "0.0.1b5-py3XX-00000000-r1" / "venv" / "bin" / "python"
+        python = data / "runtimes" / "0.0.1b6-py3XX-00000000-r1" / "venv" / "bin" / "python"
         if len(os.fsencode(str(python))) + 3 > 127:
             self.skipTest("the temporary directory is too deep for a plain #! line")
         self.ws.env[DATA_ENV] = str(data)
         built, _ = self.ws.bootstrap()
         self.assertTrue(Path(built.console_script).read_text(encoding="utf-8").startswith("#!/"))
         printed = subprocess.run([built.console_script, "--version"], capture_output=True)
-        self.assertEqual(printed.stdout, b"0.0.1b5\n")
+        self.assertEqual(printed.stdout, b"0.0.1b6\n")
 
     def test_a_world_writable_data_directory_is_refused(self) -> None:
         self.ws.data.mkdir(mode=0o700)

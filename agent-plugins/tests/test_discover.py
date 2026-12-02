@@ -30,10 +30,10 @@ from discover import (
     redact,
 )
 
-COMPAT = "==0.0.1b5"
+COMPAT = "==0.0.1b6"
 HOME = "/home/u"
 PROJECT = "/srv/work/repo"
-OK = ProbeResult(0, b"0.0.1b5\n")
+OK = ProbeResult(0, b"0.0.1b6\n")
 
 
 class FakeFs:
@@ -150,7 +150,7 @@ class Scene:
     def install(
         self,
         path: str,
-        version: str | ProbeResult = "0.0.1b5",
+        version: str | ProbeResult = "0.0.1b6",
         mcp: ProbeResult | None = None,
         executable: bool = True,
     ) -> str:
@@ -210,8 +210,8 @@ class PrecedenceTest(unittest.TestCase):
 
     def test_project_wins_over_cache(self) -> None:
         project = self.s.install(PROJECT + "/.venv/bin/visionset")
-        self.s.install("/data/runtime/0.0.1b5/bin/visionset")
-        result = self.s.discover(cached=["/data/runtime/0.0.1b5"])
+        self.s.install("/data/runtime/0.0.1b6/bin/visionset")
+        result = self.s.discover(cached=["/data/runtime/0.0.1b6"])
         self.assertEqual(chosen(result), (Tier.PROJECT, ".venv", project))
 
     def test_cache_is_used_when_nothing_else_is_compatible(self) -> None:
@@ -219,7 +219,7 @@ class PrecedenceTest(unittest.TestCase):
         cache = self.s.install("/data/b/bin/visionset")
         result = self.s.discover(cached=["/data/missing", "/data/b"])
         self.assertEqual(chosen(result), (Tier.CACHE, "cache", cache))
-        self.assertEqual(reasons(result), ["version 0.0.1b2 is outside ==0.0.1b5"])
+        self.assertEqual(reasons(result), ["version 0.0.1b2 is outside ==0.0.1b6"])
 
     def test_override_wins_over_a_compatible_user_install(self) -> None:
         override = self.s.install("/opt/dev/visionset")
@@ -542,7 +542,7 @@ class OverrideTest(unittest.TestCase):
 
     def test_an_incompatible_override_fails(self) -> None:
         self.s.install("/opt/old/visionset", "0.0.1b1")
-        self.assertIn("outside ==0.0.1b5", self.failure("/opt/old/visionset"))
+        self.assertIn("outside ==0.0.1b6", self.failure("/opt/old/visionset"))
 
     def test_a_relative_override_fails(self) -> None:
         self.assertIn("not an absolute path", self.failure("bin/visionset"))
@@ -573,7 +573,7 @@ class SkipReasonTest(unittest.TestCase):
 
     def test_incompatible_version(self) -> None:
         self.s.install(self.target, "0.0.2")
-        self.assertEqual(self.skipped(self.target), "version 0.0.2 is outside ==0.0.1b5")
+        self.assertEqual(self.skipped(self.target), "version 0.0.2 is outside ==0.0.1b6")
 
     def test_no_version_printed(self) -> None:
         self.s.install(self.target, ProbeResult(0, b"VisionSet ready\nmore"))
@@ -598,7 +598,7 @@ class SkipReasonTest(unittest.TestCase):
                 self.assertNotIn(secret[:9], reason)
 
     def test_non_ascii_digits_are_not_a_version(self) -> None:
-        for printed in ("\u0660.0.1b5", "0.0.1b\u0665", "0.\u0660.1b5"):
+        for printed in ("\u0660.0.1b6", "0.0.1b\u0665", "0.\u0660.1b5"):
             with self.subTest(printed=printed):
                 self.s.install(self.target, printed)
                 self.assertIn("printed no version", self.skipped(self.target))
@@ -689,7 +689,7 @@ class SkipReasonTest(unittest.TestCase):
         result = self.s.discover(project=None)
         line = describe(result.skipped[0], self.s.host())
         self.assertEqual(
-            line, "user (pipx) ~/.local/bin/visionset: version 0.0.2 is outside ==0.0.1b5"
+            line, "user (pipx) ~/.local/bin/visionset: version 0.0.2 is outside ==0.0.1b6"
         )
         self.assertIn(HOME, path)
 
@@ -863,18 +863,18 @@ class BundleTest(unittest.TestCase):
                 load_bundle(Path(scratch) / "missing.json")
 
     def test_only_an_exact_range_is_read(self) -> None:
-        for compatibility in (">=0.0.1", "~=0.0.1", "==", "==banana", "0.0.1b5"):
+        for compatibility in (">=0.0.1", "~=0.0.1", "==", "==banana", "0.0.1b6"):
             with self.subTest(compatibility=compatibility), self.assertRaises(BundleError):
                 discover(compatibility=compatibility, host=Host({}, False, HOME), fs=FakeFs())
 
     def test_versions_compare_after_normalisation(self) -> None:
-        for printed in ("0.0.1b5", "0.0.1.0b5", "0.0.1b05", "0.0.1B5"):
+        for printed in ("0.0.1b6", "0.0.1.0b6", "0.0.1b06", "0.0.1B6"):
             with self.subTest(printed=printed):
                 s = Scene()
                 s.install("/usr/bin/visionset", printed)
                 s.path("/usr/bin")
                 self.assertIsNotNone(s.discover(project=None).selected)
-        for printed in ("0.0.1", "0.0.1b5.dev1", "0.0.1rc4", "0.1.1b5"):
+        for printed in ("0.0.1", "0.0.1b6.dev1", "0.0.1rc4", "0.1.1b5"):
             with self.subTest(printed=printed):
                 s = Scene()
                 s.install("/usr/bin/visionset", printed)
