@@ -35,9 +35,11 @@ from bundle import (
     GEMINI_MANIFEST,
     GENERATED,
     MARKETPLACES,
+    MCP_REPORTING_POLICY,
     PLUGIN_ROOT,
     REPORTING_POLICY,
     REPORTING_POLICY_SOURCE,
+    REPOSITORY_FILES,
     BundleError,
     load_metadata,
     plugin_version,
@@ -45,6 +47,7 @@ from bundle import (
     read_version,
     render,
     render_marketplaces,
+    render_repository_files,
     stale,
 )
 from discover import OVERRIDE_ENV, PROBE_TIMEOUT
@@ -66,6 +69,7 @@ EXPECTED = (
     "agent-plugins/packages/visionset/.mcp.json",
     "agent-plugins/packages/visionset/codex.mcp.json",
     "agent-plugins/packages/visionset/gemini-extension.json",
+    "agent-plugins/packages/visionset/reporting/issue.py",
     "agent-plugins/packages/visionset/reporting/policy.md",
     "agent-plugins/packages/visionset/runtime/bundle.json",
     "agent-plugins/packages/visionset/runtime/discover.py",
@@ -77,6 +81,7 @@ EXPECTED = (
     "agent-plugins/packages/visionset/skills/export/SKILL.md",
     "agent-plugins/packages/visionset/skills/ingest/SKILL.md",
     "agent-plugins/packages/visionset/skills/release/SKILL.md",
+    "agent-plugins/packages/visionset/skills/report/SKILL.md",
     "agent-plugins/packages/visionset/skills/setup/SKILL.md",
     "agent-plugins/packages/visionset/skills/setup/references/runtime-errors.md",
     "agent-plugins/schemas/claude-marketplace.schema.json",
@@ -169,6 +174,12 @@ class TreeTest(unittest.TestCase):
         self.assertEqual(relink.sub("]()", body), relink.sub("]()", source))
         for target in re.findall(r"\]\(([^)\s]+)\)", projected):
             self.assertTrue(target.startswith(("https://", "#")), target)
+
+    def test_the_mcp_server_serves_the_same_policy_the_plugin_ships(self) -> None:
+        files = render_repository_files(load_metadata(), read_version())
+        self.assertEqual(sorted(files), sorted(REPOSITORY_FILES))
+        self.assertEqual(stale(_support.REPO, files, REPOSITORY_FILES), [])
+        self.assertEqual(files[MCP_REPORTING_POLICY], current()[REPORTING_POLICY])
 
     def test_an_edit_to_the_policy_source_is_drift_until_rendered(self) -> None:
         with tempfile.TemporaryDirectory() as scratch:

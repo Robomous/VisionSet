@@ -10,6 +10,7 @@ is served.
 
 from __future__ import annotations
 
+from importlib.resources import files
 from typing import Final, NamedTuple
 
 
@@ -23,6 +24,11 @@ PRE_LABELING_URI: Final = "visionset://pre-labeling"
 EXPORT_URI: Final = "visionset://export"
 SCHEMA_CHANGES_URI: Final = "visionset://schema-changes"
 ANNOTATION_GEOMETRY_URI: Final = "visionset://annotation-geometry"
+REPORTING_URI: Final = "visionset://reporting"
+
+# docs/content/reporting.md, projected by the plugin bundle's generator, whose check fails on
+# drift. Advisory text only: no tool of this server talks to GitHub.
+REPORTING: Final = files("visionset.mcp").joinpath("reporting.md").read_text(encoding="utf-8")
 
 PRE_LABELING: Final = """\
 # Pre-labeling
@@ -400,5 +406,6 @@ TOPICS: Final = (
     Topic(EXPORT_URI, "export", EXPORT),
     Topic(SCHEMA_CHANGES_URI, "schema-changes", SCHEMA_CHANGES),
     Topic(ANNOTATION_GEOMETRY_URI, "annotation-geometry", ANNOTATION_GEOMETRY),
+    Topic(REPORTING_URI, "reporting", REPORTING),
 )
 """Every extra resource :func:`visionset.mcp.main.build_server` serves."""

@@ -13,8 +13,9 @@ REPO = Path(__file__).resolve().parents[2]
 AGENT_PLUGINS = REPO / "agent-plugins"
 TOOLS = AGENT_PLUGINS / "tools"
 RUNTIME = AGENT_PLUGINS / "packages" / "visionset" / "runtime"
+REPORTING = AGENT_PLUGINS / "packages" / "visionset" / "reporting"
 
-for _directory in (TOOLS, RUNTIME):
+for _directory in (TOOLS, RUNTIME, REPORTING):
     if str(_directory) not in sys.path:
         sys.path.insert(0, str(_directory))
 

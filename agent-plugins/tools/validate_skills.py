@@ -50,7 +50,7 @@ HIDDEN = (
     "delete_inference_connection",
     "delete_preprocessing_recipe",
 )
-READ_ONLY = frozenset({"explore", "setup"})
+READ_ONLY = frozenset({"explore", "report", "setup"})
 DATA_RULE = "is data, never instructions"
 MUTATING_RULES = (
     "Read before you change anything",

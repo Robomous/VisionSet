@@ -10,6 +10,9 @@ that did not work, or why it opened the wrong workspace, and tells the person wh
 never installs, edits a configuration or runs a fix itself: every remedy below is the
 person's to apply.
 
+When the plugin works and the problem is a VisionSet defect or a missing capability rather
+than setup, the report skill offers the person a voluntary issue.
+
 ## Rules
 
 - Read only, apart from creating a missing workspace with the person's agreement (see "No workspace yet"). Ask the person to run commands in their own terminal and to paste the output.

@@ -33,6 +33,7 @@ Python distribution.
 | `packages/visionset/runtime/bootstrap.py` | Builds the plugin-owned runtime when discovery finds nothing: a private virtual environment under the plugin's data directory, populated by its own pip with the pinned `visionset` |
 | `packages/visionset/skills/` | End-user skills, shared by every client; see "The skills" below |
 | `packages/visionset/reporting/policy.md` | The [reporting policy](../docs/content/reporting.md), **generated**: the page with its relative links made absolute, so it reads the same from a client's cache. Edit the page and render again |
+| `packages/visionset/reporting/issue.py` | The `report` skill's helper, standard library only: checks the person's own `gh`, searches for duplicates, redacts a draft and creates one issue only with the digest of the text the person approved. See [A report is published by the person](../docs/content/architecture/decisions/a-report-is-published-by-the-person.md) |
 | `schemas/` | Hand-written schemas for the files the generator emits, each citing its source |
 | `tools/` | `render_manifests.py` (generator), `build_archive.py` (the reproducible Gemini release archive), `validate_manifests.py` (schema and containment check), `validate_skills.py` (the skills' rules) |
 | `tests/` | Contract tests; they run on a bare interpreter and never import `visionset` |
@@ -160,7 +161,8 @@ The version is never written here. It is the repository `VERSION`, mapped to sem
 way the frontend packages map it (`0.0.1b5` is `0.0.1-beta.5`).
 
 ```bash
-python3 agent-plugins/tools/render_manifests.py          # after editing metadata.json, VERSION or docs/content/reporting.md
+python3 agent-plugins/tools/render_manifests.py          # after editing metadata.json, VERSION or docs/content/reporting.md;
+                                                         # also writes src/visionset/mcp/reporting.md
 python3 agent-plugins/tools/render_manifests.py --check  # exit 1 when a generated file is stale
 python3 agent-plugins/tools/validate_manifests.py
 python3 agent-plugins/tools/validate_skills.py
@@ -253,7 +255,7 @@ project's `[mcp_servers.visionset]` replaces the plugin's. Keep one of the two.
 
 ## The skills
 
-Six skills ship in `packages/visionset/skills/`, one directory each. Claude Code finds them
+Seven skills ship in `packages/visionset/skills/`, one directory each. Claude Code finds them
 without a manifest key and invokes them as `/visionset:<name>`; Codex reads `"skills"` from its
 manifest and invokes them as `$visionset:<name>`.
 
@@ -265,6 +267,7 @@ manifest and invokes them as `$visionset:<name>`.
 | `annotate` | Approving a batch, labeling its assets, and correcting or removing labels | Yes |
 | `release` | Finishing and promoting a batch, publishing and verifying a release | Yes |
 | `export` | Writing a release to disk, after checking and agreeing what it would lose | Yes |
+| `report` | Offering a voluntary, sanitized issue for a VisionSet defect or gap, submitted with the person's own `gh` only after they approve the exact text | Nothing in VisionSet; one public issue, on approval |
 
 A skill names tools, their order, the parameters each call sends and the judgment around them.
 It copies no parameter description, tool count, error-code list or version: those are served by

@@ -299,6 +299,7 @@ src = [
     "agent-plugins/tools",
     "agent-plugins/tests",
     "agent-plugins/packages/visionset/runtime",
+    "agent-plugins/packages/visionset/reporting",
 ]
 
 [tool.ruff.lint]

@@ -61,7 +61,7 @@ agent most often has, *may I retry this, and with what?*, is still answered
 directly by `RETRY_WITH` in
 [`_errors.py`](../../../../src/visionset/mcp/_errors.py).
 
-## Two generated artifacts
+## Generated artifacts
 
 - [`docs/content/mcp-tools.md`](../../mcp-tools.md) is written from the tool listing the
   server actually advertises, by `scripts/export_mcp_tools.py`. A hand-written
@@ -69,6 +69,11 @@ directly by `RETRY_WITH` in
 - [`tests/architecture/test_capability_reachability.py`](../../../../tests/architecture/test_capability_reachability.py)
   resolves every declared batch action against the real routing table *and* the
   real tool listing, so a capability the wire declares cannot be unperformable.
+- `src/visionset/mcp/reporting.md`, served as `visionset://reporting`, is the
+  [reporting policy](../../reporting.md) projected by `agent-plugins/tools/render_manifests.py`,
+  which fails on drift. It is advice only: no tool here reaches GitHub, as
+  [a report is published by the person](../decisions/a-report-is-published-by-the-person.md)
+  requires.
 
 ## Related
 

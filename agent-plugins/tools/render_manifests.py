@@ -1,4 +1,4 @@
-"""Write the client files from `metadata.json` and `VERSION`, or check they are current.
+"""Write the client files from `metadata.json`, `VERSION` and the reporting policy, or check them.
 
 python3 agent-plugins/tools/render_manifests.py          # write
 python3 agent-plugins/tools/render_manifests.py --check  # exit 1 on drift
@@ -11,14 +11,14 @@ import sys
 from pathlib import Path
 
 from bundle import (
-    MARKETPLACES,
     PLUGIN_ROOT,
     REPO,
+    REPOSITORY_FILES,
     BundleError,
     load_metadata,
     read_version,
     render,
-    render_marketplaces,
+    render_repository_files,
     stale,
 )
 
@@ -33,13 +33,17 @@ def main(argv: list[str] | None = None) -> int:
     try:
         metadata, version = load_metadata(), read_version()
         files = render(metadata, version)
-        marketplaces = render_marketplaces(metadata, version)
+        repository_files = render_repository_files(metadata, version)
     except BundleError as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
     targets = [(root, files, stale(root, files))]
     targets.append(
-        (args.repo_root, marketplaces, stale(args.repo_root, marketplaces, MARKETPLACES))
+        (
+            args.repo_root,
+            repository_files,
+            stale(args.repo_root, repository_files, REPOSITORY_FILES),
+        )
     )
     drift = [path for _, _, paths in targets for path in paths]
     if args.check:

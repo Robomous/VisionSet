@@ -50,6 +50,10 @@ GENERATED = (*MANIFESTS, REPORTING_POLICY)
 CLAUDE_MARKETPLACE = ".claude-plugin/marketplace.json"
 CODEX_MARKETPLACE = ".agents/plugins/marketplace.json"
 MARKETPLACES = (CLAUDE_MARKETPLACE, CODEX_MARKETPLACE)
+# The MCP server serves the same reporting policy as a resource, for a client without the plugin.
+# It ships in the Python distribution, so its copy lives in the package.
+MCP_REPORTING_POLICY = "src/visionset/mcp/reporting.md"
+REPOSITORY_FILES = (*MARKETPLACES, MCP_REPORTING_POLICY)
 MARKETPLACE_NAME = "visionset"
 
 DISTRIBUTION = "visionset"
@@ -188,8 +192,7 @@ def project_policy(text: str, source: str, repository: str) -> str:
         return f"]({repository}/blob/main/{resolved}{'#' + anchor if anchor else ''})"
 
     header = (
-        f"<!-- Generated from {source} by agent-plugins/tools/render_manifests.py."
-        " Edit the source and render again. -->\n\n"
+        f"<!-- Generated from {source}. Edit that page and render again, never this copy. -->\n\n"
     )
     return header + _LINK.sub(absolute, text)
 
@@ -250,12 +253,13 @@ def render(metadata: Metadata, pep440: str) -> dict[str, str]:
         CODEX_MCP: _dump({"mcpServers": {metadata.name: codex_server}}),
         GEMINI_MANIFEST: _dump(gemini),
         RUNTIME_BUNDLE: _dump(runtime),
-        REPORTING_POLICY: project_policy(
-            (REPO / REPORTING_POLICY_SOURCE).read_text(encoding="utf-8"),
-            REPORTING_POLICY_SOURCE,
-            metadata.repository,
-        ),
+        REPORTING_POLICY: reporting_policy(metadata),
     }
+
+
+def reporting_policy(metadata: Metadata) -> str:
+    source = (REPO / REPORTING_POLICY_SOURCE).read_text(encoding="utf-8")
+    return project_policy(source, REPORTING_POLICY_SOURCE, metadata.repository)
 
 
 def render_marketplaces(metadata: Metadata, pep440: str) -> dict[str, str]:
@@ -289,6 +293,14 @@ def render_marketplaces(metadata: Metadata, pep440: str) -> dict[str, str]:
         ],
     }
     return {CLAUDE_MARKETPLACE: _dump(claude), CODEX_MARKETPLACE: _dump(codex)}
+
+
+def render_repository_files(metadata: Metadata, pep440: str) -> dict[str, str]:
+    """Generated files outside the plugin root, keyed by their path relative to the repository."""
+    return {
+        **render_marketplaces(metadata, pep440),
+        MCP_REPORTING_POLICY: reporting_policy(metadata),
+    }
 
 
 def stale(root: Path, files: dict[str, str], generated: tuple[str, ...] = GENERATED) -> list[str]:

@@ -42,6 +42,11 @@ Geometry is in the asset's own pixels. `get_asset_image` sends a smaller preview
 multiply any coordinate you measured on it by `scale`. Video cannot be ingested \
 here. Read `visionset://workflow` for the full walk-through; `visionset://pre-labeling`, \
 `visionset://export` and `visionset://schema-changes` hold the detail behind those tools.
+
+A reproducible VisionSet defect or a material workflow gap, not a setup or usage mistake, may \
+be offered to the person as a voluntary public issue: read `visionset://reporting` first. \
+This server never publishes anything, and nothing is submitted without the person's explicit \
+approval of the final text.
 """
 
 WORKFLOW: Final = """\
@@ -83,4 +88,6 @@ and a batch `delete` is listed only when the server was started with destructive
 - `visionset://export`: `check_export`, `assess_recipe`, `export_release` and
   `replay_export_report` statuses, destinations, lossy gates, recipes and replays.
 - `visionset://schema-changes`: additive versus destructive, and why `is_refused` ignores flags.
+- `visionset://reporting`: when and how to offer the person a sanitized issue report, which
+  they approve before anything is published.
 """
