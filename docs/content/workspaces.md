@@ -91,9 +91,11 @@ workspace, built by `event_bus_factory`, `image_processor_factory`,
 workspaces open at once must not share.
 
 There used to be a fifth port here, `VideoProcessor`, backed by `FfmpegVideoProcessor`. It is
-gone with no replacement composed in its place: the kernel decodes no video at all any more, a
-`VIDEO` source is a receipt for frames a browser already materialized, and `VideoImportService`
-reaches only `image_processor` - the same port an image-directory ingest uses. See
+gone with no replacement composed in its place: the kernel decodes no video itself, a
+`VIDEO` source is a receipt for frames a client already materialized, and `VideoImportService`
+reaches only `image_processor` - the same port an image-directory ingest uses. A server-side clip
+is decoded through a different port, `VideoDecoder`, which a surface hands to `VideoIngestService`
+rather than the workspace composing it; see
 [media.md](media.md).
 
 `auth_provider_factory` is the one that takes arguments: `(metadata_store, workspace_id)`, because

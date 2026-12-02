@@ -69,6 +69,7 @@ POST   /projects/{project_id}/video-imports               declare a clip, open a
 GET    /video-imports/{import_id}                         poll
 POST   /video-imports/{import_id}/frames                  multipart, bounded chunk
 POST   /video-imports/{import_id}/commit                  every expected frame staged
+POST   /projects/{project_id}/video-ingests               upload a clip; 202, background job video.ingest
 DELETE /video-imports/{import_id}                         throw the session away, 204
 GET    /projects/{project_id}/assets/{asset_id}
 GET    /projects/{project_id}/assets/{asset_id}/content   bytes
@@ -457,8 +458,12 @@ one fatal cause, `failures` for the per-item report - because by then there is n
 to answer.
 
 **Uploads are multipart, and the only non-JSON request shape.** Registering an image source
-means sending the bytes: one `files` part per image. A clip is never one of them - the server has
-no decoder, so no route takes a video file; `POST /video-imports/{id}/frames` takes the JPEG frames
+means sending the bytes: one `files` part per image. A clip is never one of them: a source upload
+takes no video. A clip the server should decode goes to `POST /projects/{project_id}/video-ingests`
+as a `file` part beside `fps`, `start_seconds`, `end_seconds`, `scale`, `batch_name` and
+`group_label` fields, and answers 202 with a `video.ingest` background job (see
+[ingest.md](ingest.md#server-side-video-ingest)); a part over 4 GiB or a body over 16 GiB is 413
+`UPLOAD_TOO_LARGE`. `POST /video-imports/{id}/frames` takes the JPEG frames
 a browser already cut the clip into, one `files` part each beside a `descriptors` form field
 naming, in the same order, the grid ordinal and timestamps of every part. That route takes at most
 32 parts per request, and the multipart parser itself refuses the 33rd - a 422 `VALIDATION_ERROR`
@@ -705,7 +710,7 @@ sentence. The real message and traceback go to the server log under the same id 
 greps one string, and a response body never becomes a channel for filesystem paths, SQL text, or
 a stack trace.
 
-Eleven errors opt out and expose their real message, each because that message *is* the remedy:
+Twelve errors opt out and expose their real message, each because that message *is* the remedy:
 
 | Code | Why the message is published |
 | --- | --- |
@@ -720,6 +725,7 @@ Eleven errors opt out and expose their real message, each because that message *
 | `INFERENCE_OUT_OF_MEMORY` | Names which memory ran out - the device's or the machine's - and the ways off it, which are not the same ways: a full device can be answered by moving the connection to the CPU, and a full machine is only made worse by it. No generic sentence can carry that. |
 | `INFERENCE_ENDPOINT_UNAVAILABLE` | Names the endpoint an `http` connection points at and what it did - unreachable, timed out, a bad status, or a body outside the contract - which is the whole remedy: look at the endpoint, not at this connection or this machine. |
 | `PREPROCESSING_DRIVER_NOT_FOUND` | Names the recipe step kind no installed driver applies and lists the kinds that are installed. A fact about the installation rather than about the request: the recipe grammar admits only the kinds this distribution ships drivers for, so reaching it means a plugin the build was made with is missing. |
+| `VIDEO_DECODER_UNAVAILABLE` | A server-side video ingest needs a system decoder that is not usable here. Names what is missing, how to install it, and the variable that points at a copy outside `PATH`. |
 
 A **mapped** 5xx keeps its own code (`WORKSPACE_CORRUPT`, `CONSTRAINT_VIOLATED`). An exception no
 rule covers - a bug - gets `INTERNAL_ERROR`. That difference is how the two are told apart in a
@@ -752,10 +758,10 @@ argument for branching on `code`.
 | **405** | `METHOD_NOT_ALLOWED` |
 | **409** | `PROJECT_NAME_TAKEN` · `RELEASE_TAG_TAKEN` · `TOKEN_NAME_TAKEN` · `INFERENCE_CONNECTION_NAME_TAKEN` · `PREPROCESSING_RECIPE_NAME_TAKEN` · `WORKSPACE_ALREADY_EXISTS` · `WORKSPACE_NOT_EMPTY` · `SCHEMA_VERSION_CONFLICT` · `INVALID_TRANSITION` · `STALE_WRITE` · `VIDEO_IMPORT_NOT_OPEN` · `VIDEO_IMPORT_INCOMPLETE` · `FRAME_CONTENT_CONFLICT` · `TOO_MANY_OPEN_VIDEO_IMPORTS` · `BATCH_NOT_EDITABLE` · `BATCH_IMMUTABLE` · `BATCH_NOT_IN_ANNOTATION` · `ASSET_NOT_WRITABLE` · `JOB_FINISHED` · `BATCH_NOT_COMPLETE` · `JOB_NOT_COMPLETE` · `EMPTY_BATCH` · `EMPTY_RELEASE` · `SEQUENCE_SPLIT_REFUSED` · `RELEASE_CONTENT_WOULD_VIOLATE_SCHEMA` · `RELEASE_HAS_UNREVIEWED_WORK` · `RELEASE_HAS_DELETED_LABELS` · `CONFIRMATION_REQUIRED` · `DESTRUCTIVE_SCHEMA_CHANGE` · `SCHEMA_CHANGE_WOULD_ORPHAN` · `SCHEMA_HAS_NO_DETECTABLE_CLASS` · `UNSERIALIZABLE_MANIFEST` · `LOSSY_EXPORT_NOT_CONSENTED` · `IMPORT_NOT_CONSENTED` · `EXPORT_SOURCE_UNREADABLE` · `EXPORT_BUDGET_EXCEEDED` · `EXPORT_DESTINATION_NOT_EMPTY` · `BACKUP_VERIFICATION_FAILED` · `INFERENCE_CONNECTION_NOT_DOWNLOADABLE` · `INFERENCE_CONNECTION_NOT_CHECKABLE` · `INFERENCE_CONNECTION_NOT_TESTABLE` · `INFERENCE_CONNECTION_MODEL_FIXED` · `WEIGHTS_DAMAGED` · `WEIGHTS_INCOMPLETE` · `WEIGHTS_UNVERIFIABLE` · `INFERENCE_CONNECTION_NOT_SET_UP` · `AUGMENTATION_REQUIRES_SPLIT` · `PREPROCESSING_STEP_UNSUPPORTED_GEOMETRY` · `AUGMENTATION_INCOMPATIBLE` · `CALIBRATION_IN_USE` · `CALIBRATION_MISSING` · `CALIBRATION_NOT_APPLICABLE` · `TRACK_EXTERNAL_ID_TAKEN` · `TRACK_CLASS_MISMATCH` · `TRACK_GEOMETRY_MISMATCH` · `OCCURRENCE_ALREADY_OBSERVED` · `ANNOTATION_ALREADY_OBSERVED` · `ASSET_NOT_JUDGED` · `TRACK_SPLIT_EMPTY` |
 | **413** | `UPLOAD_TOO_LARGE` |
-| **422** | `VALIDATION_ERROR` · `EXPORT_DESTINATION_REFUSED` · `BACKUP_DESTINATION_REFUSED` · `RESTORE_DESTINATION_REFUSED` · `EXPORT_REPORT_UNREADABLE` · `EXPORT_REPORT_VERSION_UNSUPPORTED` · `IMPORT_SOURCE_UNREADABLE` · `ASSET_NOT_IN_BATCH` · `FRAME_ORDINAL_OUT_OF_RANGE` · `FRAME_TIMESTAMP_OFF_GRID` · `VIDEO_IMPORT_TOO_LARGE` · `ANNOTATION_NOT_FROM_MODEL` · `INVALID_NAME` · `MODEL_NOT_FOUND` · `INFERENCE_CONNECTION_INVALID` · `INVALID_SCHEMA` · `UNSUPPORTED_GEOMETRY` · `INVALID_ANNOTATION` · `LABEL_CLASS_NOT_IN_SCHEMA` · `DISALLOWED_GEOMETRY` · `KEYPOINT_COUNT_MISMATCH` · `ANNOTATION_GEOMETRY_OUT_OF_BOUNDS` · `DUPLICATE_CLASSIFICATION_TAG` · `MISSING_REQUIRED_ATTRIBUTE` · `UNKNOWN_ATTRIBUTE` · `INVALID_ATTRIBUTE_VALUE` · `INVALID_PARTITION` · `UNKNOWN_JOB_TYPE` · `MEDIA_ERROR` · `UNSUPPORTED_MEDIA` · `CORRUPT_MEDIA` · `UNSUPPORTED_PROMPT` · `PROMPT_POINT_OUT_OF_BOUNDS` · `GEOMETRY_NOT_PRODUCED` · `CALIBRATION_RESOLUTION_MISMATCH` · `SOURCE_NOT_SEQUENCE` · `TRACK_SOURCE_MISMATCH` · `ANNOTATION_NOT_AT_OCCURRENCE` · `TRACK_MERGE_WITH_ITSELF` |
+| **422** | `VALIDATION_ERROR` · `EXPORT_DESTINATION_REFUSED` · `BACKUP_DESTINATION_REFUSED` · `RESTORE_DESTINATION_REFUSED` · `EXPORT_REPORT_UNREADABLE` · `EXPORT_REPORT_VERSION_UNSUPPORTED` · `IMPORT_SOURCE_UNREADABLE` · `ASSET_NOT_IN_BATCH` · `FRAME_ORDINAL_OUT_OF_RANGE` · `FRAME_TIMESTAMP_OFF_GRID` · `VIDEO_IMPORT_TOO_LARGE` · `ANNOTATION_NOT_FROM_MODEL` · `INVALID_NAME` · `MODEL_NOT_FOUND` · `INFERENCE_CONNECTION_INVALID` · `INVALID_SCHEMA` · `UNSUPPORTED_GEOMETRY` · `INVALID_ANNOTATION` · `LABEL_CLASS_NOT_IN_SCHEMA` · `DISALLOWED_GEOMETRY` · `KEYPOINT_COUNT_MISMATCH` · `ANNOTATION_GEOMETRY_OUT_OF_BOUNDS` · `DUPLICATE_CLASSIFICATION_TAG` · `MISSING_REQUIRED_ATTRIBUTE` · `UNKNOWN_ATTRIBUTE` · `INVALID_ATTRIBUTE_VALUE` · `INVALID_PARTITION` · `UNKNOWN_JOB_TYPE` · `MEDIA_ERROR` · `UNSUPPORTED_MEDIA` · `CORRUPT_MEDIA` · `VIDEO_NOT_DECODABLE` · `VIDEO_DECODE_FAILED` · `UNSUPPORTED_PROMPT` · `PROMPT_POINT_OUT_OF_BOUNDS` · `GEOMETRY_NOT_PRODUCED` · `CALIBRATION_RESOLUTION_MISMATCH` · `SOURCE_NOT_SEQUENCE` · `TRACK_SOURCE_MISMATCH` · `ANNOTATION_NOT_AT_OCCURRENCE` · `TRACK_MERGE_WITH_ITSELF` |
 | **502** | `INFERENCE_ENDPOINT_UNAVAILABLE` |
 | **503** | `WORKSPACE_BUSY` |
-| **500** | `WORKSPACE_CORRUPT` · `NOT_A_WORKSPACE` · `WORKSPACE_FORMAT_TOO_NEW` · `WORKSPACE_DISK_FULL` · `WORKSPACE_NOT_WRITABLE` · `WORKSPACE_SCHEMA_MISMATCH` · `ENTITY_NOT_FOUND` · `ENTITY_ALREADY_EXISTS` · `CONSTRAINT_VIOLATED` · `LOCAL_INFERENCE_UNAVAILABLE` · `TRACKING_UNAVAILABLE` · `INFERENCE_CONNECTION_NOT_RUNNABLE` · `INFERENCE_OUT_OF_MEMORY` · `EXPORT_TARGET_CONFLICT` · `EXPORT_BUDGET_INVALID` · `INVALID_EXPORT_TARGET` · `PREPROCESSING_DRIVER_NOT_FOUND` · `INTERNAL_ERROR` |
+| **500** | `WORKSPACE_CORRUPT` · `NOT_A_WORKSPACE` · `WORKSPACE_FORMAT_TOO_NEW` · `WORKSPACE_DISK_FULL` · `WORKSPACE_NOT_WRITABLE` · `WORKSPACE_SCHEMA_MISMATCH` · `ENTITY_NOT_FOUND` · `ENTITY_ALREADY_EXISTS` · `CONSTRAINT_VIOLATED` · `LOCAL_INFERENCE_UNAVAILABLE` · `TRACKING_UNAVAILABLE` · `INFERENCE_CONNECTION_NOT_RUNNABLE` · `INFERENCE_OUT_OF_MEMORY` · `EXPORT_TARGET_CONFLICT` · `EXPORT_BUDGET_INVALID` · `INVALID_EXPORT_TARGET` · `PREPROCESSING_DRIVER_NOT_FOUND` · `VIDEO_DECODER_UNAVAILABLE` · `INTERNAL_ERROR` |
 
 Every row but `VALIDATION_ERROR`, `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `UNAUTHORIZED` and
 `INTERNAL_ERROR` — the five the framework and the auth guard raise — comes from `ERROR_RULES`

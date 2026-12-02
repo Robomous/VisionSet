@@ -1,8 +1,9 @@
 # Sources
 
 A source records where a project's assets came from. Register an image or point-cloud
-directory before [ingesting](ingest.md) its files. A browser video import records the clip
-metadata and extraction settings reported by the client, then uploads the decoded frames.
+directory before [ingesting](ingest.md) its files. A video import records the clip
+metadata and extraction settings reported by the client, then uploads the decoded frames; a
+server-side video ingest does the same with metadata it probed and a decoder it ran itself.
 [Labeled dataset imports](import.md) can also record ordered sequences for tracks.
 
 ## Two doors, one per kind
@@ -210,8 +211,9 @@ That upload-only choice has a quiet dividend: because the server just wrote the 
 A client never sees `locator`. `SourceOut` publishes the source's name and nothing about the
 machine - which for a `VIDEO` source is doubly true, since there was never a machine path to
 begin with. A video source is never registered through `sources.py` at all: it comes into being
-by `POST /projects/{id}/video-imports`, a JSON body of declared metadata and no bytes, documented
-in [ingest.md](ingest.md).
+by `POST /projects/{id}/video-imports`, a JSON body of declared metadata and no bytes, or by
+`POST /projects/{id}/video-ingests`, which takes an uploaded clip and decodes it as a background
+job; both are documented in [ingest.md](ingest.md).
 
 ## Declaring a source is not validating it
 

@@ -48,9 +48,13 @@ To see the available training targets, run `visionset target list`.
 
 ## Video, and where it is decoded
 
-Video import uses WebCodecs in the browser. VisionSet sends the selected frames and their
+Video import in the browser uses WebCodecs. VisionSet sends the selected frames and their
 provenance to the server, while the original clip stays in the browser. Supported codecs depend
 on the browser and platform. See [ingest](ingest.md#in-the-browser).
+
+The CLI, MCP and REST can also ingest a clip on the server, decoding with an FFmpeg 6.1 or newer
+that you install yourself. VisionSet never bundles or installs it, and the browser import needs
+none of it. See [server-side video ingest](ingest.md#server-side-video-ingest).
 
 ## Running a model on this machine
 

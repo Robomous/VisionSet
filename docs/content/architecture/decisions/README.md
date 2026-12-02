@@ -66,6 +66,12 @@ browser runs. They were written together, and they are easiest to read in this o
 | --- | --- |
 | [A sequence split cuts contiguous blocks](a-sequence-split-cuts-contiguous-blocks.md) | Under `group_by="sequence"`, each ordered source is cut into blocks of `block_size` positions on its own grid, a block never straddles a fold, and a cut with no sequence or an empty requested fold is refused at publication. |
 
+## Ingesting video
+
+| Page | The rule |
+| --- | --- |
+| [A server decoder is an optional system program](a-server-decoder-is-an-optional-system-program.md) | Server-side video ingest runs the system's FFmpeg as a subprocess behind the `VideoDecoder` port, found on `PATH` and never bundled; it fills the browser's video-import session, records the decoder's identity as provenance, and is started only when a person asks. |
+
 ## Augmenting an export
 
 | Page | The rule |

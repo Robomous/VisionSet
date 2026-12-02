@@ -23,9 +23,8 @@ uv run python examples/thirty_minute_flow.py
 uv run python examples/task_workflows.py
 ```
 
-None of the seven needs a media binary of any kind any more. Video import is a **browser**
-capability - a client decodes a clip locally and posts frames it already materialized - so there
-is no server-side decode left for a script to demonstrate, and `ingest_end_to_end.py` and
+None of the seven needs a media binary of any kind any more. A video is decoded in the browser, or by the system FFmpeg
+when one is installed (a server-side ingest), so no example needs a decoder program, and `ingest_end_to_end.py` and
 `thirty_minute_flow.py` are both stills-only. `task_workflows.py` posts generated clip frames the
 way the browser posts the frames it decoded. See [ingest.md](ingest.md) for where a video import
 actually lives.
@@ -185,8 +184,8 @@ Where [`sdk_end_to_end.py`](../../examples/sdk_end_to_end.py) treats ingest as o
 folder of fifty photographs with one file that is not an image, re-ingests the same folder to
 show that creates nothing, ingests a second folder that overlaps the first by content, and stops
 at an approved batch cut into two jobs. Nothing is annotated and nothing is released. Video is
-not exercised: importing one is a browser capability now, so there is no server-side decoder left
-for a script like this to drive - see [ingest.md](ingest.md).
+not exercised: decoding one needs the browser or an installed FFmpeg, which an example does not
+assume - see [ingest.md](ingest.md#server-side-video-ingest).
 
 ## What it does
 
@@ -523,9 +522,9 @@ car-and-sign training images; 11 variant labels are written (6 car, 5 sign, 1 cu
 ends with finite losses. `pycocotools` and `ultralytics` are the third-party readers; the fold,
 count and replay checks are the example's own and run without them.
 
-A real video file is imported in the browser only, decoded there by WebCodecs; see
-[ingest](ingest.md). The SDK and REST take the frames a client already materialized, which is what
-the example does. A labeled nuScenes or KITTI dataset is imported through the CLI or MCP with
+A real video file is decoded in the browser by WebCodecs, or by an installed FFmpeg; see
+[ingest](ingest.md#server-side-video-ingest). The example posts the frames a client already
+materialized to the video-import session, with no decoder involved. A labeled nuScenes or KITTI dataset is imported through the CLI or MCP with
 `visionset import`; [import](import.md#formats) gives the layouts, and real-data checks are opt-in
 (see [where the data comes from](#where-the-data-comes-from)).
 

@@ -24,6 +24,7 @@ forbidden = {
     "visionset.formats",
     "visionset.preprocessing",
     "visionset.tracking",
+    "visionset.video",
     "mlflow",
 }
 loaded = forbidden & set(sys.modules)

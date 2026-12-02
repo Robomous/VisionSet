@@ -1,18 +1,19 @@
 # usage: from visionset.mcp import sources
-"""Ingest tools: one directory in, one batch out. And what was registered before.
+"""Ingest tools: one directory or one clip in, one batch out. And what was registered before.
 
 **Two parity candidates collapse into ``ingest``.** ``register_image_source``
 and ``start_ingest`` are two tools describing one intention, and the split exists
 in the kernel because a source outlives the run that reads it. An agent holding a
 path does not care. A point-cloud directory is the same intention with a declared
-frame, so it is ``ingest`` with ``frame`` rather than a tool of its own.
+frame, so it is ``ingest`` with ``frame`` rather than a tool of its own, and a
+clip is the same intention with a rate, so it is ``ingest`` with ``fps``.
 
-**There is no video tool, and there is deliberately no way to ask for one.** A
-clip is decoded by the client that holds it — a browser, locally — and arrives
-here as frames that were already images. An agent that hands this tool an ``.mp4``
-gets a sentence saying so, because the alternative is an agent inventing a
-workaround: re-encoding the clip itself, or shelling out to a decoder beside the
-workspace, both of which would put bytes nobody audited into a dataset.
+**A clip is decoded by the system video decoder, through ``VideoIngestService``**, into
+the same video-import session the browser fills. The path argument is the whole
+authorization: it must resolve, symlinks included, to a readable regular file,
+and a URL or protocol spelling is refused before anything resolves it. A call the
+client cancels stops the decode at the next frame and aborts the import; the
+adapter's wall-clock bound covers a client that cannot cancel.
 
 **A local path, never an upload.** ``server/uploads.py`` exists because HTTP has
 bytes where the kernel has paths; an agent runs beside the workspace and has the
@@ -34,37 +35,36 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Annotated, Final
+from typing import Annotated, Any, Final
 
-from pydantic import ConfigDict, Field, with_config
+import anyio.from_thread
+from mcp.server.mcpserver import Context
+from pydantic import ConfigDict, Field, ValidationError, with_config
 from typing_extensions import TypedDict
 
 from visionset import wire
 from visionset.jobs import ingest as ingest_job
 from visionset.jobs.inline import Surface, tracked_run
-from visionset.kernel.domain import ScanFrame
+from visionset.kernel.domain import DEFAULT_EXTRACTION_FPS, ScanFrame, VideoImport
+from visionset.kernel.ports import names_a_protocol
 from visionset.kernel.services import (
     IngestService,
     ProjectService,
     SourceService,
+    VideoIngestService,
 )
 from visionset.mcp._errors import Refusal, refused
+from visionset.mcp._progress import reporting
 from visionset.mcp._resolve import ProjectRef
 from visionset.mcp._workspace import opened_workspace
+from visionset.video import default_decoder
 from visionset.wire import shapes
 
-#: What ``ingest`` answers when it is handed anything but a directory.
-#:
-#: It closes the door rather than only shutting it: an agent told "not supported"
-#: looks for another way in, so the sentence says where video import actually
-#: lives and that no tool here reaches it. True of a lone JPEG too, which is the
-#: other way to arrive at this branch.
-VIDEO_IS_A_BROWSER_IMPORT: Final = (
-    "ingest takes a directory of still images, or of point-cloud scans when `frame` "
-    "is given. A video is imported in the browser, "
-    "which decodes it on the user's own machine and uploads the frames: ask the user "
-    "to open the project's Ingest screen in the VisionSet UI. No tool here decodes "
-    "video, and re-encoding the clip yourself is not a substitute."
+#: What ``ingest`` answers when the path is neither a directory nor a clip.
+NOT_A_DIRECTORY_OR_CLIP: Final = (
+    "ingest takes a directory of still images (or of point-cloud scans when `frame` is "
+    "given), or the path of one video file on this machine, which is decoded by the "
+    "system video decoder. Re-encoding or extracting the clip yourself is not a substitute."
 )
 
 
@@ -91,8 +91,8 @@ def ingest(
         Field(
             description=(
                 "A path on this machine to a directory of still images, or of point-cloud "
-                "scans when `frame` is given; `~` is expanded, and a relative path is read "
-                "against the server's working directory."
+                "scans when `frame` is given, or to one video file; `~` is expanded, and a "
+                "relative path is read against the server's working directory. Never a URL."
             )
         ),
     ],
@@ -124,35 +124,52 @@ def ingest(
             )
         ),
     ] = None,
-) -> Ingested | Refusal:
-    """Register a directory of images or point-cloud scans into one batch. Blocks until done.
+    fps: Annotated[
+        float,
+        Field(gt=0, description="Video only: frames drawn per second of clip."),
+    ] = DEFAULT_EXTRACTION_FPS,
+    start_seconds: Annotated[
+        float | None,
+        Field(ge=0, description="Video only: ingest from this many seconds into the clip."),
+    ] = None,
+    end_seconds: Annotated[
+        float | None,
+        Field(gt=0, description="Video only: stop at this many seconds into the clip."),
+    ] = None,
+    scale: Annotated[
+        int,
+        Field(
+            ge=1, le=100, description="Video only: store frames at this percent of the clip's size."
+        ),
+    ] = 100,
+    ctx: Context[Any, Any] | None = None,
+) -> Ingested | shapes.VideoIngest | Refusal:
+    """Ingest a directory of images or point-cloud scans, or one video file, into one batch.
 
-    The directory is read top level only, in filename order, with no filter on
-    the suffix — anything that is not usable, cannot be opened, or is not a
-    regular file (a subdirectory, a broken link) is reported in `failures`, by
-    `kind`, and the run carries on. With `frame`, each file is one PCD or PLY scan.
+    Blocks until done. Refused before any work if the path is a URL, is missing,
+    is neither a directory nor a regular file, or cannot be read.
 
-    **Video is not ingested here.** A clip is imported through the browser, which
-    decodes it on the user's machine and uploads the frames; pointed at one, this
-    refuses and says so. There is no other tool for it.
+    **A video file** is decoded on this machine by the system video decoder;
+    without it the refusal is `VIDEO_DECODER_UNAVAILABLE`, whose message names
+    the program and version to install — tell the user, or suggest the browser
+    import, which needs none. Do not extract
+    frames yourself instead. `fps` frames a second, between `start_seconds` and
+    `end_seconds` when given, at `scale` percent. The answer has `frame_count`,
+    `batch_id` and the decoder build (`materializer`): same build and options,
+    same frames. Cancelling the call aborts the import; a `progressToken` follows
+    the frames.
 
-    Assets are addressed by content, so ingesting the same bytes twice yields one
-    asset. `created` counts new assets and `deduplicated` counts ones already
-    known — a repeat within the run included; both went into the batch. That is
-    also why re-running this after an interrupted call is safe and nearly free.
+    **A directory** is read top level only, in filename order; anything unusable
+    is reported in `failures`, by `kind`, and the run carries on. With `frame`,
+    each file is one PCD or PLY scan. Assets are addressed by content: `created`
+    counts new ones, `deduplicated` known ones, so re-running an interrupted call
+    is safe. A run with nothing new creates no batch unless `batch_name` asks.
 
-    A run that finds nothing new creates no batch unless `batch_name` asks for
-    one, and a run that read nothing never does: `batch_id` is then null. The
-    `batch_id` it returns otherwise is what `approve_batch` takes next.
-
-    `ingest_job_id` names *this run* and nothing else — there is no tool that
-    reads it back, and it is not an annotation job. Annotation jobs do not exist
-    yet at this point: `approve_batch` is what cuts them, and the ids it returns
-    are the ones `get_job` and the rest of the loop take.
-
-    Refuses before any work if the path does not exist, is not a directory,
-    or cannot be read.
+    `batch_id` is what `approve_batch` takes next. `ingest_job_id` names this run
+    only: no tool reads it back, and it is not an annotation job.
     """
+    if names_a_protocol(path):
+        return refused(f"{path!r} is a URL or protocol, not a path. {NOT_A_DIRECTORY_OR_CLIP}")
     # Absolute before anything is said about it: a relative path means the server
     # process's working directory, which is not the agent's, and an error echoing
     # it unresolved would not say which directory was meant.
@@ -163,8 +180,26 @@ def ingest(
     # (NotADirectoryError), and listing an unreadable one is a PermissionError.
     if not source_path.exists():
         return refused(f"no such path: {source_path}")
+    if source_path.is_file():
+        if frame is not None:
+            return refused("`frame` reads a directory of point-cloud scans, not one file")
+        if not os.access(source_path, os.R_OK):
+            return refused("permission denied: this process cannot read that file")
+        return _ingest_clip(
+            project,
+            source_path,
+            fps=fps,
+            start_seconds=start_seconds,
+            end_seconds=end_seconds,
+            scale=scale,
+            batch_name=batch_name,
+            group_label=group_label,
+            ctx=ctx,
+        )
     if not source_path.is_dir():
-        return refused(f"{source_path} is not a directory. {VIDEO_IS_A_BROWSER_IMPORT}")
+        return refused(
+            f"{source_path} is neither a directory nor a regular file. {NOT_A_DIRECTORY_OR_CLIP}"
+        )
     if not os.access(source_path, os.R_OK | os.X_OK):
         return refused("permission denied: this process cannot read that directory")
 
@@ -195,6 +230,66 @@ def ingest(
         "failed": result.failed,
         "failures": [wire.ingest_failure(f) for f in result.failures],
     }
+
+
+def _ingest_clip(
+    project: ProjectRef,
+    clip: Path,
+    *,
+    fps: float,
+    start_seconds: float | None,
+    end_seconds: float | None,
+    scale: int,
+    batch_name: str | None,
+    group_label: str | None,
+    ctx: Context[Any, Any] | None,
+) -> shapes.VideoIngest | Refusal:
+    with opened_workspace() as workspace, reporting(ctx) as report:
+        resolved = ProjectService(workspace).resolve(project)
+
+        def staged(session: VideoImport) -> None:
+            report(
+                session.received_frame_count,
+                session.expected_frame_count,
+                f"decoded {session.received_frame_count} of {session.expected_frame_count} frames",
+            )
+
+        try:
+            result = VideoIngestService(workspace, default_decoder()).ingest(
+                resolved.id,
+                clip,
+                extraction_fps=fps,
+                start_seconds=start_seconds,
+                end_seconds=end_seconds,
+                scale_percent=scale,
+                batch_name=batch_name,
+                group_label=group_label,
+                should_stop=_call_cancelled,
+                on_progress=staged,
+            )
+        except ValidationError as exc:
+            return refused(str(exc.errors()[0]["msg"]).removeprefix("Value error, "))
+        except ValueError as exc:
+            return refused(str(exc))
+    return wire.video_ingest(result)
+
+
+def _call_cancelled() -> bool:
+    """Whether the client cancelled this call, asked from the tool's worker thread.
+
+    A cancelled request cancels the task awaiting this thread, which cannot stop
+    the thread itself; anyio lets the thread ask. Outside a worker thread — a body
+    called directly from Python — nothing can cancel it.
+    """
+    try:
+        anyio.from_thread.check_cancelled()
+    except anyio.NoEventLoopError:
+        return False
+    except (KeyboardInterrupt, SystemExit):
+        raise
+    except BaseException:  # noqa: BLE001 - the backend's cancellation exception
+        return True
+    return False
 
 
 def list_sources(project: ProjectRef) -> shapes.Page[shapes.Source]:

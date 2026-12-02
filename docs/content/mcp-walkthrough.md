@@ -69,12 +69,16 @@ ingest project="road-signs" path="/abs/incoming"
 One tool, and it **blocks until the run has finished**. `register_image_source` and `start_ingest`
 became one call, because there is nothing an agent does between them.
 
-**It takes a directory of still images, or of point-cloud scans when given a `frame`
-(`lidar_flu`, `camera_rdf` or `lidar_rfu`), and nothing else.** There is no video path here at all:
-a clip is decoded by a browser, on the user's own machine, and only the frames it was cut into
-ever reach the server — so no tool in this server decodes video, `register_video_source` does not
-exist, and there is no `extraction_fps` parameter to pass. Pointed at a clip, `ingest` refuses and
-says to open the project's Ingest screen. Re-encoding the file first is not a way round it.
+**It takes a directory of still images, of point-cloud scans when given a `frame`
+(`lidar_flu`, `camera_rdf` or `lidar_rfu`), or the path of one video file.** A clip is decoded by
+the machine's own FFmpeg 6.1 or newer, with `fps`, `start_seconds`, `end_seconds` and `scale`
+arguments, and the answer carries `import_id`, `source_id`, `batch_id`, `frame_count`,
+`materializer` and `cancelled`. The path must resolve to a readable regular file; a URL or protocol
+spelling, a FIFO or a directory that is not a folder of stills is refused with `VALIDATION_ERROR`
+before anything runs. Without FFmpeg the call is refused with `VIDEO_DECODER_UNAVAILABLE`, and the
+person can import the clip in the browser instead. Cancelling the call stops the decode at the next
+frame and aborts the import. An agent must not extract frames itself; see
+[Server-side video ingest](ingest.md#server-side-video-ingest).
 
 There is no job to poll and no `resume_ingest`, and that is a stated limit rather than an omission:
 a stdio server has no background worker, so an agent driving a resume loop would block for exactly

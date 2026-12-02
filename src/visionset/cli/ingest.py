@@ -1,15 +1,17 @@
 # usage: from visionset.cli.ingest import backfill_thumbnails, ingest
-"""``visionset ingest`` — a directory in, a batch out. And the preview backfill.
+"""``visionset ingest`` — a directory or a clip in, a batch out. And the preview backfill.
 
 **The one command in the CLI that is two service calls**, and it earns it:
 ``SourceService.register_images`` records the origin and ``IngestService.ingest``
 reads it, and nobody typing a path wants to say that twice.
 
-**A video is refused here, by name.** Nothing in this process decodes one: a
-clip is imported in the browser, which reads it locally and uploads the frames,
-so the honest answer to ``visionset ingest drive.mp4`` is a sentence pointing at
-that screen. Falling back to "treat it as an image" would put a refusal from a
-decoder where a refusal from the product belongs.
+**A regular file is a clip**, handed to ``VideoIngestService`` with the system
+video decoder (``visionset.video``): the same video-import session the browser fills, so the
+grid, the provenance and the cleanup are that session's. The path is the one the
+person typed, which is the whole of this surface's authorization; a URL or
+protocol spelling is refused before anything resolves it. Ctrl-C is a
+cancellation, not a crash: the decode stops at the next frame and the session is
+aborted, so nothing reaches the project.
 
 Registering twice is free: registration is idempotent on the directory, so
 running this again on the same folder finds the same source. Ingesting again is
@@ -45,12 +47,18 @@ report at the time.
 
 from __future__ import annotations
 
+import signal
+import threading
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Annotated, Final
 
 import typer
+from pydantic import ValidationError
 
 from visionset import wire
+from visionset.cli._errors import validation_summary
 from visionset.cli._output import JsonOption, document, note, table
 from visionset.cli._resolve import ProjectOption
 from visionset.cli._workspace import WorkspaceOption, opened_workspace
@@ -62,30 +70,34 @@ from visionset.cli.batches import (
 )
 from visionset.jobs import ingest as ingest_job
 from visionset.jobs.inline import Surface, tracked_run
-from visionset.kernel.domain import BatchState, IngestResult, ScanFrame
+from visionset.kernel.domain import (
+    DEFAULT_EXTRACTION_FPS,
+    BatchState,
+    IngestResult,
+    ScanFrame,
+    VideoIngestResult,
+)
+from visionset.kernel.ports import names_a_protocol
 from visionset.kernel.services import (
     BatchService,
     IngestService,
     ProjectService,
     SourceService,
+    VideoIngestService,
+    WorkspaceService,
 )
+from visionset.video import default_decoder
 
 _FAILURE_COLUMNS: Final = ("FILE", "KIND", "REASON")
 
-#: What ``ingest`` says when it is handed something other than a directory.
-#:
-#: The video case is the one people will hit, so the sentence names it and names
-#: where to go; it stays true of a lone JPEG, which is the other way to get here.
-#: Shared with ``visionset.mcp.sources`` in intent only — each surface spells its
-#: own remedy, because "open the Ingest screen" and "there is no tool for this"
-#: are answers to different readers.
-VIDEO_IS_A_BROWSER_IMPORT: Final = (
-    "ingest takes a directory of still images, or of point-cloud scans with "
-    "--point-clouds. A video is imported in the browser: "
-    "run `visionset server`, open the project's Ingest screen and choose the clip "
-    "there — it is decoded on your machine and uploaded as frames. Nothing in this "
-    "process decodes video."
+NOT_A_DIRECTORY_OR_CLIP: Final = (
+    "ingest takes a directory of still images (or of point-cloud scans with --point-clouds),"
+    " or one video file, decoded by the system video decoder (see VIDEO_DECODER_UNAVAILABLE"
+    " for what to install)."
 )
+
+#: Exit status of a cancelled clip ingest: a failure, in the CLI's three-code contract.
+EXIT_CANCELLED: Final = 1
 
 
 def _report(result: IngestResult) -> None:
@@ -117,7 +129,8 @@ def ingest(
         typer.Argument(
             exists=True,
             readable=True,
-            help="A directory of still images, or of point-cloud scans with --point-clouds.",
+            help="A directory of still images, or of point-cloud scans with --point-clouds;"
+            " or one video file, decoded by the system video decoder.",
         ),
     ],
     project: ProjectOption,
@@ -153,19 +166,45 @@ def ingest(
             "`batch approve --start` would. With --json, prints the started batch.",
         ),
     ] = False,
+    fps: Annotated[
+        float,
+        typer.Option(
+            "--fps", help="Video only: frames drawn per second of clip.", show_default=True
+        ),
+    ] = DEFAULT_EXTRACTION_FPS,
+    start_seconds: Annotated[
+        float | None,
+        typer.Option(
+            "--start-seconds", help="Video only: ingest from this many seconds into the clip."
+        ),
+    ] = None,
+    end_seconds: Annotated[
+        float | None,
+        typer.Option("--end-seconds", help="Video only: stop at this many seconds into the clip."),
+    ] = None,
+    scale: Annotated[
+        int,
+        typer.Option(
+            "--scale", help="Video only: store frames at this percent of the clip's size (1-100)."
+        ),
+    ] = 100,
     json_out: JsonOption = False,
     workspace: WorkspaceOption = None,
 ) -> None:
-    """Register a directory of still images and ingest it, into one batch. Not video.
+    """Ingest a directory of still images, or one video file, into one batch.
 
-    Video import is a browser feature: this command refuses a video file.
+    A video file is decoded on this machine by the system video decoder, found on
+    PATH or at VISIONSET_FFMPEG and VISIONSET_FFPROBE; without one the refusal says
+    what to install, and the browser import needs none. `--fps` frames
+    per second, optionally only between `--start-seconds` and `--end-seconds`, at
+    `--scale` percent. Its frames go through the same video-import session as a
+    browser import and land as one batch; the decoder build is recorded as the
+    source's provenance. Ctrl-C cancels: the import is aborted and nothing is
+    added. A second Ctrl-C interrupts at once, and the import is still aborted.
 
     The directory is read top level only, sorted, with no filter on the suffix —
     anything that is not an image, cannot be opened, or is not a regular file
     (a subdirectory, a broken link) is reported per file and the run carries on.
-
-    A video file is refused: importing one happens in the browser, which decodes
-    it locally and uploads the frames.
 
     Files are addressed by content, so ingesting the same bytes twice gives one
     asset. That is what makes re-running this safe after an interruption. A run
@@ -185,8 +224,31 @@ def ingest(
     ingest is committed before approval is attempted, so a refused approval — a
     project with no schema — leaves a draft batch, and the output names it.
     """
+    if names_a_protocol(str(source)):
+        raise typer.BadParameter(
+            f"{source} is a URL or protocol, not a file. {NOT_A_DIRECTORY_OR_CLIP}"
+        )
+    if source.is_file():
+        if point_clouds is not None:
+            raise typer.BadParameter("--point-clouds reads a directory of scans, not one file.")
+        _ingest_clip(
+            source.resolve(),
+            project,
+            fps=fps,
+            start_seconds=start_seconds,
+            end_seconds=end_seconds,
+            scale=scale,
+            batch_name=batch_name,
+            group_label=group_label,
+            start=start,
+            json_out=json_out,
+            workspace=workspace,
+        )
+        return
     if not source.is_dir():
-        raise typer.BadParameter(f"{source} is not a directory. {VIDEO_IS_A_BROWSER_IMPORT}")
+        raise typer.BadParameter(
+            f"{source} is neither a directory nor a regular file. {NOT_A_DIRECTORY_OR_CLIP}"
+        )
 
     with opened_workspace(workspace) as service:
         resolved = ProjectService(service).resolve(project)
@@ -241,6 +303,104 @@ def ingest(
     _report(result)
     if result.batch_id is not None:
         typer.echo(str(result.batch_id))
+
+
+@contextmanager
+def _interrupt_cancels() -> Iterator[Callable[[], bool]]:
+    """``should_stop`` that turns the first Ctrl-C into a cancellation.
+
+    The second Ctrl-C gets the handler that was there before, so a decode that
+    will not stop can still be interrupted; the use case aborts the session on
+    that path too.
+    """
+    asked = threading.Event()
+    if threading.current_thread() is not threading.main_thread():
+        yield asked.is_set
+        return
+    previous = signal.getsignal(signal.SIGINT)
+
+    def cancel(signum: int, frame: object) -> None:
+        asked.set()
+        note("Cancelling; the import will be aborted. Press Ctrl-C again to interrupt now.")
+        signal.signal(signal.SIGINT, previous)
+
+    signal.signal(signal.SIGINT, cancel)
+    try:
+        yield asked.is_set
+    finally:
+        signal.signal(signal.SIGINT, previous)
+
+
+def _ingest_clip(
+    clip: Path,
+    project: str,
+    *,
+    fps: float,
+    start_seconds: float | None,
+    end_seconds: float | None,
+    scale: int,
+    batch_name: str | None,
+    group_label: str | None,
+    start: bool,
+    json_out: bool,
+    workspace: Path | None,
+) -> None:
+    with opened_workspace(workspace) as service:
+        resolved = ProjectService(service).resolve(project)
+        note(f"Decoding {clip.name} at {fps:g} fps with the system video decoder…")
+        with _interrupt_cancels() as should_stop:
+            try:
+                result = VideoIngestService(service, default_decoder()).ingest(
+                    resolved.id,
+                    clip,
+                    extraction_fps=fps,
+                    start_seconds=start_seconds,
+                    end_seconds=end_seconds,
+                    scale_percent=scale,
+                    batch_name=batch_name,
+                    group_label=group_label,
+                    should_stop=should_stop,
+                )
+            except ValidationError as exc:
+                raise typer.BadParameter(validation_summary(exc)) from exc
+            except ValueError as exc:
+                raise typer.BadParameter(str(exc)) from exc
+        if result.cancelled:
+            if json_out:
+                document(wire.video_ingest(result))
+            note(f"Cancelled: import {result.import_id} was aborted and nothing was added.")
+            raise typer.Exit(code=EXIT_CANCELLED)
+        if start and result.batch_id is not None:
+            _report_clip(result, json_out=json_out)
+            _start_batch(service, result, json_out=json_out)
+            return
+    if json_out:
+        document(wire.video_ingest(result))
+        return
+    _report_clip(result, json_out=False)
+    typer.echo(str(result.batch_id))
+
+
+def _report_clip(result: VideoIngestResult, *, json_out: bool) -> None:
+    if not json_out:
+        note(
+            f"Ingested {result.frame_count} frame(s) into batch {result.batch_id},"
+            f" decoded by {result.materializer}."
+        )
+
+
+def _start_batch(service: WorkspaceService, result: VideoIngestResult, *, json_out: bool) -> None:
+    assert result.batch_id is not None
+    with second_step("approve", result.batch_id, BatchState.DRAFT.value):
+        approved = BatchService(service).approve(result.batch_id, None)
+    if not json_out:
+        approved_note(service, approved)
+    started = start_after_approval(service, approved)
+    if json_out:
+        document(batch_document(service, started))
+        return
+    note(f"Batch {started.id} is now {started.state.value}.")
+    typer.echo(str(started.id))
 
 
 def backfill_thumbnails(

@@ -11,7 +11,7 @@ every block whole in one fold.
 ## The rule
 
 `SplitRecipe(group_by="sequence", block_size=N)` cuts every **sequence** a release holds - a
-clip imported in the browser and each imported image or scan sequence - on that source's own
+clip imported in the browser or decoded on the server, and each imported image or scan sequence - on that source's own
 position grid: position `p` belongs to block `p // N` of its source. Every asset drawn in one block
 is one split unit, and units are keyed by `sha256(seed:block:source:index)`, ordered by that key
 and apportioned by largest remainder, exactly as group-label units are. An asset in no sequence is
@@ -56,13 +56,13 @@ a split that looks leakage-safe and is not.
 
 ## Where the positions come from
 
-Settled with this decision: **video stays browser-only.** CLI and MCP `ingest` never decode a
-clip, and no server-side decoder is added for them - the rule `test_no_server_video_decoder.py`
-holds stands. A clip's frame positions therefore come from a browser import (or another client
-of the video-import session), and the supported path to an honest split over a clip is a browser
-import followed by `--group-by sequence --block-size N`. Frames extracted outside VisionSet and
-ingested as stills carry no position and are not a sequence; the remedy there is one capture group
-per stretch of the clip and `--group-by group_label`.
+A clip's frame positions come from a video import: one made in the browser, or one decoded on the
+server by the optional system decoder
+([A server decoder is an optional system program](a-server-decoder-is-an-optional-system-program.md)).
+Both fill the same video-import session, so either is followed by `--group-by sequence --block-size N`
+for an honest split over a clip. Frames extracted outside VisionSet and ingested as stills carry no
+position and are not a sequence; the remedy there is one capture group per stretch of the clip and
+`--group-by group_label`.
 
 ## Known limits
 

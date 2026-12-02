@@ -431,7 +431,7 @@ SplitRecipe(train=0.7, val=0.15, test=0.15, seed=0, group_by="sequence", block_s
 visionset release publish -p P --tag v1 --split 0.7,0.15,0.15 --group-by sequence --block-size 10
 ```
 
-A **sequence** is an ordered source: a clip imported in the browser, whose frames carry their
+A **sequence** is an ordered source: a clip imported in the browser or ingested by the server, whose frames carry their
 grid position (see [ingest.md](ingest.md)), or an imported image or scan sequence, whose
 occurrences the manifest lists in `sources`. With `group_by: "sequence"`:
 
@@ -462,9 +462,9 @@ recipe only, and is written as version 15; a release under any other recipe keep
 had. `split_report` counts blocks in `groups`, assets in no sequence in `unlabelled_assets`, and
 blocks joined by identical bytes in `bridged_labels`.
 
-**The supported path for a video.** CLI and MCP `ingest` never decode video, by design - a clip
-is decoded only in the browser, and that decision is settled. Import the clip in the browser, which
-keeps each frame's position, then publish with `--group-by sequence --block-size N`.
+**The supported path for a video.** Ingest the clip in the browser, or on any surface with an
+installed FFmpeg ([server-side video ingest](ingest.md#server-side-video-ingest)); either keeps each frame's position. Then
+publish with `--group-by sequence --block-size N`.
 
 **What this leaves.** The pairs at block boundaries are still neighbours in two folds;
 `sequence_boundaries` counts them. Frames extracted from a clip outside VisionSet and ingested as

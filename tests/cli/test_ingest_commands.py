@@ -1,14 +1,17 @@
-"""``visionset ingest`` — one directory in, one batch out, and the per-file report.
+"""``visionset ingest`` — one directory or one clip in, one batch out, and the report.
 
-The two things worth pinning: that a **video is refused here by name**, pointing
-at browser import rather than falling back to anything, and that the failure
-modes which are *not* ``VisionSetError`` — a missing path, a file where a
-directory belongs — are refused by Click at exit 2 rather than reaching the
-kernel and printing a traceback.
+The things worth pinning: that a **clip goes through the video-import session**
+with the system decoder, that Ctrl-C cancels it and aborts the import, that a
+missing system decoder is the kernel's refusal, and that the failure modes which are
+*not* ``VisionSetError`` — a missing path, a URL, a FIFO — are refused by Click at
+exit 2 rather than reaching the kernel and printing a traceback.
 """
 
 from __future__ import annotations
 
+import json
+import os
+import signal
 from pathlib import Path
 from uuid import UUID
 
@@ -23,8 +26,10 @@ from tests.cli._flow import (
     workspace,
 )
 from tests.fixtures.point_clouds import write_scans
+from tests.fixtures.video_decoder import IDENTITY, MISSING_PROGRAM, FakeDecoder, real_clip
 
-from visionset.kernel.domain import SourceKind
+from visionset.cli import ingest as cli_ingest
+from visionset.kernel.domain import SourceKind, VideoImportState
 from visionset.kernel.services import (
     WORKSPACE_ENV_VAR,
     BatchService,
@@ -32,6 +37,7 @@ from visionset.kernel.services import (
     SourceService,
     WorkspaceService,
 )
+from visionset.video.ffmpeg_decoder import PROGRAMS
 
 
 @pytest.fixture(autouse=True)
@@ -236,42 +242,176 @@ def test_a_path_that_is_not_there_exits_two(root: Path, tmp_path: Path) -> None:
     assert result.exit_code == 2, result.output
 
 
-def test_a_video_is_refused_and_told_where_import_lives(root: Path, tmp_path: Path) -> None:
-    """The one refusal this command exists to make well.
+def _with_decoder(monkeypatch: pytest.MonkeyPatch, decoder: FakeDecoder) -> FakeDecoder:
+    monkeypatch.setattr(cli_ingest, "default_decoder", lambda: decoder)
+    return decoder
 
-    A usage error, not a traceback and not a fallback: nothing in this process
-    decodes video, so the answer has to name the screen that does. The message is
-    asserted because "unsupported" on its own would send somebody looking for a
-    flag that is never coming.
-    """
+
+def _imports(root: Path) -> list[VideoImportState]:
+    with WorkspaceService.open(root) as service:
+        project = ProjectService(service).get_by_name("road-signs")
+        with service.unit_of_work() as uow:
+            return [session.state for session in uow.video_imports.list(project.id)]
+
+
+def test_a_clip_is_ingested_through_the_video_import_session(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     clip = tmp_path / "drive.mp4"
-    clip.write_bytes(b"not really a video, and it never gets read")
+    clip.write_bytes(b"read by the fake decoder only")
+    _with_decoder(monkeypatch, FakeDecoder())
 
-    result = run(root, "ingest", str(clip), "-p", "road-signs")
+    result = run(root, "ingest", str(clip), "-p", "road-signs", "--fps", "2", "--scale", "50")
+
+    assert result.exit_code == 0, result.output
+    batch = result.stdout.strip()
+    assert _batch_size(root, batch) == 12
+    assert f"Ingested 12 frame(s) into batch {batch}" in result.stderr
+    assert IDENTITY.materializer in result.stderr
+    assert _sources(root) == [SourceKind.VIDEO]
+    assert _imports(root) == [VideoImportState.COMMITTED]
+
+
+def test_a_clip_window_and_json_document(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clip = tmp_path / "drive.mp4"
+    clip.write_bytes(b"read by the fake decoder only")
+    decoder = _with_decoder(monkeypatch, FakeDecoder())
+
+    document = payload(
+        root,
+        "ingest",
+        str(clip),
+        "-p",
+        "road-signs",
+        "--start-seconds",
+        "1",
+        "--end-seconds",
+        "3",
+        "--batch-name",
+        "window",
+    )
+
+    assert document["frame_count"] == 2
+    assert document["materializer"] == IDENTITY.materializer
+    assert document["cancelled"] is False
+    assert set(document) == {
+        "import_id",
+        "source_id",
+        "batch_id",
+        "frame_count",
+        "materializer",
+        "cancelled",
+    }
+    assert decoder.requests[0].selection.ranges[0].start_seconds == 1.0
+
+
+def test_ctrl_c_cancels_the_clip_and_aborts_the_import(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clip = tmp_path / "drive.mp4"
+    clip.write_bytes(b"read by the fake decoder only")
+    before = signal.getsignal(signal.SIGINT)
+
+    def interrupt(extracted: int) -> None:
+        if extracted == 5:
+            os.kill(os.getpid(), signal.SIGINT)
+
+    decoder = _with_decoder(monkeypatch, FakeDecoder(on_frame=interrupt))
+
+    result = run(root, "ingest", str(clip), "-p", "road-signs", "--fps", "5")
+
+    assert result.exit_code == 1, result.output
+    assert "Cancelled" in result.stderr
+    assert result.stdout.strip() == ""
+    assert decoder.closed
+    assert decoder.extracted < 30
+    assert _imports(root) == [VideoImportState.ABORTED]
+    with WorkspaceService.open(root) as service:
+        project = ProjectService(service).get_by_name("road-signs")
+        assert BatchService(service).list(project.id) == []
+    assert signal.getsignal(signal.SIGINT) is before
+
+
+def test_a_missing_ffmpeg_is_the_kernels_refusal(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clip = tmp_path / "drive.mp4"
+    clip.write_bytes(b"never read")
+    monkeypatch.setenv("VISIONSET_FFMPEG", MISSING_PROGRAM)
+
+    result = run(root, "ingest", str(clip), "-p", "road-signs", "--json")
+
+    assert result.exit_code == 1, result.output
+    error = json.loads(result.stdout)["error"]
+    assert error["code"] == "VIDEO_DECODER_UNAVAILABLE"
+    assert "VISIONSET_FFMPEG" in error["message"]
+    assert "6.1 or newer" in error["message"]
+    assert _imports(root) == []
+
+
+@pytest.mark.parametrize("spelling", ["pipe:0", "concat:a.mp4|b.mp4", "file:drive.mp4"])
+def test_a_protocol_spelling_is_refused_even_where_such_a_file_exists(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, spelling: str
+) -> None:
+    """A file literally named ``pipe:0`` in the working directory is still not read."""
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / spelling).write_bytes(b"never read")
+    decoder = _with_decoder(monkeypatch, FakeDecoder())
+
+    result = run(root, "ingest", spelling, "-p", "road-signs")
 
     assert result.exit_code == 2, result.output
-    message = usage_error(result)
-    assert "is not a directory" in message
-    assert "imported in the browser" in message
-    assert "visionset server" in message
-    assert "Ingest screen" in message
+    assert "is a URL or protocol, not a file" in usage_error(result)
+    assert decoder.requests == []
+    assert _imports(root) == []
 
 
-def test_a_file_that_is_not_a_video_gets_the_same_refusal(root: Path, tmp_path: Path) -> None:
-    """The branch is ``is_dir()``, not a suffix list — and the sentence stays true.
+def test_a_fifo_is_neither_a_directory_nor_a_clip(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fifo = tmp_path / "drive.mp4"
+    os.mkfifo(fifo)
+    decoder = _with_decoder(monkeypatch, FakeDecoder())
 
-    Pointing ``ingest`` at one photograph has always been a mistake; it is the
-    folder that is the source. The message names the directory kinds ingest reads,
-    which answers this case as well as the clip one.
-    """
-    directory = stills(tmp_path)
-    single = next(iter(sorted(directory.iterdir())))
-
-    result = run(root, "ingest", str(single), "-p", "road-signs")
+    result = run(root, "ingest", str(fifo), "-p", "road-signs")
 
     assert result.exit_code == 2, result.output
-    expected = "directory of still images, or of point-cloud scans with --point-clouds"
-    assert expected in usage_error(result)
+    assert "neither a directory nor a regular file" in usage_error(result)
+    assert decoder.requests == []
+
+
+def test_a_lone_image_is_offered_to_the_decoder_and_refused_by_it(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    single = next(iter(sorted(stills(tmp_path).iterdir())))
+    _with_decoder(monkeypatch, FakeDecoder(undecodable=True))
+
+    result = run(root, "ingest", str(single), "-p", "road-signs", "--json")
+
+    assert result.exit_code == 1, result.output
+    assert json.loads(result.stdout)["error"]["code"] == "VIDEO_NOT_DECODABLE"
+
+
+def test_point_clouds_read_a_directory_not_a_file(root: Path, tmp_path: Path) -> None:
+    clip = tmp_path / "drive.mp4"
+    clip.write_bytes(b"never read")
+
+    result = run(root, "ingest", str(clip), "-p", "road-signs", "--point-clouds", "lidar_flu")
+
+    assert result.exit_code == 2, result.output
+    assert "--point-clouds reads a directory" in usage_error(result)
+
+
+def test_a_real_clip_with_the_system_ffmpeg(root: Path, tmp_path: Path) -> None:
+    clip = real_clip(tmp_path / "clips")
+
+    document = payload(root, "ingest", str(clip), "-p", "road-signs", "--fps", "2")
+
+    assert document["frame_count"] == 8
+    assert document["materializer"].startswith(f"{PROGRAMS[0]}/")
+    assert _imports(root) == [VideoImportState.COMMITTED]
 
 
 def test_an_unknown_project_exits_one(root: Path, tmp_path: Path) -> None:

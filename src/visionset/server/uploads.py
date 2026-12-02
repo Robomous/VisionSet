@@ -32,6 +32,12 @@ origin — a staged directory would be a second home for bytes the blob store
 already content-addresses — so ``routes/video_imports.py`` hands them straight to
 the kernel.
 
+A clip uploaded for a server-side video ingest is the one exception to "never
+deleted": `stage_clip` puts it in a private ``.video-<uuid>`` directory, under the
+same caps, and the job that decodes it removes that directory however the job
+ends. One whose job never ran its handler is removed by `sweep_clips`. Its frames
+land in the blob store; the clip itself is never kept.
+
 **Staged uploads are never deleted**, which is the posture blobs already have
 (`BlobStore` has no ``delete``). A workspace's disk grows with what was offered
 to it, not only with what was kept; ``docs/content/api.md`` says so out loud rather than
@@ -49,6 +55,7 @@ import re
 import shutil
 import time
 from collections.abc import Callable, Coroutine, Sequence
+from collections.abc import Set as AbstractSet
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -60,8 +67,13 @@ from fastapi.routing import APIRoute
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import Message, Receive
 
+from visionset.jobs.video_ingest import JOB_TYPE as VIDEO_INGEST_JOB_TYPE
+from visionset.jobs.video_ingest import STAGING_PREFIX as CLIP_STAGING_PREFIX
+from visionset.jobs.video_ingest import staging_in_use
 from visionset.kernel.adapters.storage_faults import storage_faults
+from visionset.kernel.domain import BackgroundJobState
 from visionset.kernel.errors import UploadTooLarge
+from visionset.kernel.services import WorkspaceService
 
 _logger: Final = logging.getLogger(__name__)
 
@@ -84,6 +96,11 @@ _CHUNK: Final = 1024 * 1024
 STALE_AFTER_S: Final = 24 * 60 * 60
 
 _PRIVATE: Final = re.compile(r"\.(?:staging|parts)-[0-9a-f]{32}")
+_CLIP_DIRECTORY: Final = re.compile(rf"{re.escape(CLIP_STAGING_PREFIX)}[0-9a-f]{{32}}")
+
+#: How long an unreferenced clip directory is left alone: past the longest a
+#: request spends between staging its clip and queueing the job that names it.
+CLIP_GRACE_S: Final = 10 * 60
 
 
 class CappedUploadRoute(APIRoute):
@@ -224,6 +241,25 @@ def stage(root: Path, uploads: Sequence[UploadFile]) -> StagedUpload:
     return StagedUpload(directory=target, names=tuple(name for name, _ in staged))
 
 
+def stage_clip(root: Path, upload: UploadFile) -> Path:
+    """Write one clip to a private directory of its own and return its path.
+
+    Not content-addressed: the clip is never a source's origin, and the job that
+    decodes it deletes the directory, so two uploads of one file must not share
+    one. A part over the caps is refused while it streams, and nothing is left.
+    """
+    directory = root / UPLOADS_DIRNAME / f"{CLIP_STAGING_PREFIX}{uuid4().hex}"
+    with _faults():
+        directory.mkdir(parents=True)
+    target = directory / safe_name(upload.filename)
+    try:
+        _write(target, upload, [MAX_REQUEST_BYTES])
+    except BaseException:
+        shutil.rmtree(directory, ignore_errors=True)
+        raise
+    return target
+
+
 def sweep_uploads(
     workspace_root: Path, *, older_than_s: float = STALE_AFTER_S, now: float | None = None
 ) -> int:
@@ -254,6 +290,51 @@ def sweep_uploads(
     if removed:
         _logger.info("removed %d upload staging leftover(s) of an interrupted request", removed)
     return removed
+
+
+def sweep_clips(
+    workspace_root: Path,
+    in_use: AbstractSet[str],
+    *,
+    older_than_s: float = CLIP_GRACE_S,
+    now: float | None = None,
+) -> int:
+    """Remove the staged clips no video-ingest job will read; return how many went.
+
+    ``in_use`` names the directories of queued and running jobs. Any other clip
+    directory is one whose job was cancelled before it ran, failed without its
+    handler, or never got queued, and goes once it has been idle for
+    ``older_than_s`` — so a request still between staging and queueing keeps it.
+    """
+    uploads_root = workspace_root / UPLOADS_DIRNAME
+    if not uploads_root.is_dir():
+        return 0
+    cutoff = (time.time() if now is None else now) - older_than_s
+    removed = 0
+    for entry in uploads_root.iterdir():
+        if not _CLIP_DIRECTORY.fullmatch(entry.name) or entry.name in in_use:
+            continue
+        if entry.is_symlink() or not entry.is_dir():
+            continue
+        try:
+            if _newest_change(entry) >= cutoff:
+                continue
+            shutil.rmtree(entry)
+            removed += 1
+        except FileNotFoundError:
+            continue
+        except OSError:
+            _logger.warning("could not remove the staged clip %s", entry.name, exc_info=True)
+    return removed
+
+
+def sweep_unused_clips(workspace: WorkspaceService, *, now: float | None = None) -> int:
+    """`sweep_clips` with the queue's own answer to which clips are still needed."""
+    pending = workspace.job_queue.list(
+        states=(BackgroundJobState.QUEUED, BackgroundJobState.RUNNING),
+        types=(VIDEO_INGEST_JOB_TYPE,),
+    )
+    return sweep_clips(workspace.root, staging_in_use(pending), now=now)
 
 
 def _newest_change(entry: Path) -> float:

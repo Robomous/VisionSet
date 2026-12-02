@@ -205,10 +205,11 @@ def test_a_stated_name_is_bounded_at_the_wire(
 
 
 def test_uploading_a_clip_is_gone_rather_than_deprecated(client: TestClient, project: str) -> None:
-    """No server-side decoding, and no shim pretending otherwise.
+    """No source route takes a clip, and no shim pretends otherwise.
 
-    A video is imported by a client that decodes it locally — `test_video_imports.py`
-    — so the old upload route answers 404 like any other path this API does not have.
+    A clip is a video import a client streams frames into — `test_video_imports.py`
+    — or a video ingest — `test_video_ingests.py` — so the old upload route answers
+    404 like any other path this API does not have.
     """
     response = client.post(
         f"/projects/{project}/sources/video",

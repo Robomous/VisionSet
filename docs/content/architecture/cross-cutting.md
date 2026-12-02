@@ -45,16 +45,19 @@ standalone application, or another host entirely.
 > capability and must not require a Robomous service, cloud account, hosted identity
 > provider, or managed storage service.
 
-Browser video import is the clearest instance of it. Decoding happens in the browser
-([`frontend/media`](frontend/media.md)) precisely so that capability needs nothing
-running anywhere: no server-side decoder, no external transcoding service, no
-account to hold either. `tests/scripts/no_server_video_decode.test.mjs` holds the
-negative side of this - no VisionSet code, image, workflow or dependency may name
-`ffmpeg`, `ffprobe`, or a server-side decoding library - because an optional decoder
-reintroduced "just for one case" is a decoder the OSS distribution now depends on
-again. Its runtime counterpart, `tests/architecture/test_no_server_video_decoder.py`, covers
-what a name cannot: in a fresh interpreter it imports the whole distribution and asserts no
-decoder module is loaded and no decoder program is started, however the name was assembled.
+Video import is the clearest instance of it. Decoding happens in the browser
+([`frontend/media`](frontend/media.md)), which needs nothing running anywhere: no external
+transcoding service, no account to hold. A server-side ingest is a second, optional door: the
+system's own FFmpeg, run as a subprocess by one adapter behind the `VideoDecoder` port, never
+bundled and never installed by VisionSet ([the
+decision](decisions/a-server-decoder-is-an-optional-system-program.md)). Without it the browser
+import is still complete. `tests/scripts/no_server_video_decode.test.mjs` holds the negative side
+of this - no code, image, workflow or dependency may name a decoder outside that one adapter
+module, or a server-side decoding library - because a decoder reintroduced "just for one case" is a
+decoder the OSS distribution now depends on. Its runtime counterpart,
+`tests/architecture/test_no_server_video_decoder.py`, covers what a name cannot: in a fresh
+interpreter it imports the whole distribution and asserts no decoder module is loaded and no
+decoder program is started, however the name was assembled.
 
 > Reusable VisionSet packages declare ports; the standalone application and other
 > hosts supply adapters.

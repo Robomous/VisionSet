@@ -697,6 +697,7 @@ from visionset.kernel.domain.video_import import (
     StagedFrame,
     VideoImport,
     VideoImportState,
+    VideoIngestResult,
 )
 from visionset.kernel.domain.workspace import Workspace
 
@@ -1265,6 +1266,7 @@ __all__ = [
     "VideoMetadata",
     "VideoProvenance",
     "VideoImportState",
+    "VideoIngestResult",
     "VideoImport",
     "StagedFrame",
     "IncomingFrame",

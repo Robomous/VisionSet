@@ -1,10 +1,10 @@
 # @visionset/media
 
 [`frontend/media/`](../../../../frontend/media/) is where a video stops being a file
-and becomes JPEG assets, and it does that entirely in the browser. There is no
-server-side decoder anywhere in this repository and no fallback to one - see
-[backend/kernel.md](../backend/kernel.md) and the root
-[architecture diagram](../README.md), which no longer name one.
+and becomes JPEG assets, and it does that entirely in the browser, with no other
+program. A separate, optional server-side path decodes with the system FFmpeg behind the
+`VideoDecoder` port; the browser never falls back to it and it never falls back to the
+browser - see [the decision](../decisions/a-server-decoder-is-an-optional-system-program.md).
 
 ## Core and adapter are two entrypoints on purpose
 
@@ -123,4 +123,5 @@ untouched, and a decomposed animation frame is still PNG
 a `FrameSink`. [app.md](app.md) covers the OSS app's own implementation of that seam.
 [`docs/content/media.md`](../../media.md) covers ingest and materialization behaviour;
 [`docs/content/architecture/backend/kernel.md`](../backend/kernel.md) is where the
-removed server-side decoder used to live.
+removed server-side decoder used to live; the server decoder that replaced it is the
+[`video`](../backend/README.md#the-packages) package.

@@ -3506,6 +3506,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/projects/{project_id}/video-ingests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Video Ingest
+         * @description Upload a clip and queue its decoding on this server; answer at once with the job to poll.
+         *
+         *     Needs the system video decoder on the server (on `PATH`, or at
+         *     `VISIONSET_FFMPEG` and `VISIONSET_FFPROBE`); without it this is 500
+         *     `VIDEO_DECODER_UNAVAILABLE`, whose message names what to install. The browser
+         *     import (`POST /projects/{project_id}/video-imports`) needs no decoder here.
+         *
+         *     The frames are drawn on the browser's grid — `fps` per second, only between
+         *     `start_seconds` and `end_seconds` when given, at `scale` percent — through
+         *     the same video-import session, so the source, provenance and batch are the
+         *     ones a browser import makes, with the decoder build as `materializer`. The
+         *     same build and options give the same frames.
+         *
+         *     Poll `GET /background-jobs/{id}` — the `Location` header names it — until
+         *     `state` is `succeeded`; `result` then holds `import_id`, `source_id`,
+         *     `batch_id`, `frame_count`, `materializer` and `cancelled`. `processed` and
+         *     `total` count frames. `POST /background-jobs/{id}/cancel` stops the decode
+         *     at the next frame, aborts the import, and nothing reaches the project. A
+         *     cancel that arrives after the last frame, while the import commits, can find
+         *     the batch already made: the job then reads `cancelled` while `result` names
+         *     the `batch_id` with `cancelled` false, and the batch is the one to discard.
+         *
+         *     Refused before a job exists: an unknown project is 404 `PROJECT_NOT_FOUND`,
+         *     a file that is not a clip the decoder reads is 422 `VIDEO_NOT_DECODABLE`, a window
+         *     holding no frame or ending before it starts is 422 `VALIDATION_ERROR`, and an
+         *     upload over the size caps is 413 `UPLOAD_TOO_LARGE`. A blank `batch_name`,
+         *     a cut over the import limits, or a project holding too many open imports
+         *     fails the job with the code a video import would answer. The uploaded clip
+         *     is deleted however the request or the job ends.
+         */
+        post: operations["start_video_ingest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/recipe-presets": {
         parameters: {
             query?: never;
@@ -5188,6 +5236,46 @@ export interface components {
              * @description What to call the source; without one it is named by its staged directory's content digest. A new name for the same files renames the existing source.
              */
             name?: string | null;
+        };
+        /** Body_start_video_ingest */
+        Body_start_video_ingest: {
+            /**
+             * Batch Name
+             * @description Name the batch the frames land in. Defaults to the clip's name.
+             */
+            batch_name?: string | null;
+            /**
+             * End Seconds
+             * @description Stop at this many seconds into the clip.
+             */
+            end_seconds?: number | null;
+            /**
+             * File
+             * @description The clip, as one multipart part.
+             */
+            file: string;
+            /**
+             * Fps
+             * @description Frames drawn per second of clip.
+             * @default 1
+             */
+            fps: number;
+            /**
+             * Group Label
+             * @description Declare the clip one capture group, written on every new frame.
+             */
+            group_label?: string | null;
+            /**
+             * Scale
+             * @description Store frames at this percent of the clip's size.
+             * @default 100
+             */
+            scale: number;
+            /**
+             * Start Seconds
+             * @description Ingest from this many seconds into the clip.
+             */
+            start_seconds?: number | null;
         };
         /**
          * BySegmentsBody
@@ -17389,6 +17477,86 @@ export interface operations {
             };
             /** @description The resource's state refuses this request */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    start_video_ingest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_start_video_ingest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackgroundJobOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The upload is over the size a request may hold */
+            413: {
                 headers: {
                     [name: string]: unknown;
                 };

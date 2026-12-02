@@ -2,8 +2,8 @@
 
 The Python SDK owns VisionSet's dataset model and workflows. The REST API,
 CLI, and MCP server call it directly. The browser reaches it through the REST
-API and handles browser-specific work such as video decoding and on-device
-inference.
+API and handles browser-specific work such as local video decoding and on-device
+inference. A server-side video ingest decodes with the system FFmpeg when one is installed.
 
 These pages cover package responsibilities, dependency boundaries, and the checks
 that enforce them. See the [documentation index](../README.md) for product behavior.

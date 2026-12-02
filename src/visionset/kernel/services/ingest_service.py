@@ -8,9 +8,10 @@ kernel may create an ``Asset``.
 
 **This service does not know what a video is.** It reads an origin *this
 process can open*, which is a directory of stills or of point-cloud scans. A
-clip never reaches the server at all — a client decodes it locally and posts frames — so
-that work is ``VideoImportService``, a use case of its own shape rather than a
-branch in here. A ``VIDEO`` source is a receipt for frames somebody else
+clip's frames arrive through a video-import session — posted by a browser that
+decoded them, or drawn by ``VideoIngestService`` on this machine — so that work
+is ``VideoImportService``, a use case of its own shape rather than a branch in
+here. A ``VIDEO`` source is a receipt for frames somebody else
 materialized; pointed at one, this service has nothing to read.
 
 **Identity is content; origin is provenance.** Two registered directories
@@ -125,8 +126,9 @@ from visionset.kernel.services.batch_service import BatchService
 from visionset.kernel.services.source_service import SourceService
 from visionset.kernel.services.workspace_service import WorkspaceService
 
-VIDEO_IS_A_BROWSER_IMPORT: Final = (
-    "a video; clips are imported in the browser, which decodes them locally and uploads the frames"
+VIDEO_NEEDS_ITS_OWN_INGEST: Final = (
+    "a video; a folder ingest reads still images only. Ingest the clip by itself as a video"
+    " (a server-side video ingest needs the system video decoder) or import it in the browser"
 )
 
 
@@ -371,8 +373,8 @@ class IngestService:
         **Only a directory is run here**, of stills or of point-cloud scans. A
         run opens the source's locator, and ``Source.locator`` promises
         openability for a directory kind alone — a clip's is the opaque ``video-import:<uuid>``
-        this process has nothing to do with, because its frames are materialized
-        by a client and posted to ``VideoImportService``. Accepting one produced a
+        this run has nothing to do with, because its frames go through
+        ``VideoImportService``. Accepting one produced a
         ``202`` and then a run that died on a ``FileNotFoundError`` nobody asked
         for, so the family is refused here, before a row exists.
 
@@ -391,8 +393,9 @@ class IngestService:
             source = self._sources.require_source(uow, source_id)
             if source.kind not in DIRECTORY_KINDS:
                 raise UnsupportedMedia(
-                    f"a {source.kind.value} source is not read by this server; a clip's"
-                    " frames are decoded by a client and posted to a video import",
+                    f"a {source.kind.value} source is not read by a folder ingest; a clip's"
+                    " frames arrive through a video import, so ingest the clip itself as a"
+                    " video or import it in the browser",
                     name=source.name,
                 )
             self._require_project(uow, source.project_id)
@@ -1269,11 +1272,11 @@ def _failure(name: str, exc: MediaError) -> IngestFailure:
     ``UnsupportedMedia`` is "intact and not for us", ``CorruptMedia`` is "for us
     and broken" — and nothing read one file at a time can be read in part.
 
-    A video is the unsupported file people will actually hand an ingest, so it
-    is told where clips go rather than that it is not an image.
+    A video is the unsupported file people will actually hand a folder ingest,
+    so it is told where clips go rather than that it is not an image.
     """
     if isinstance(exc, CorruptMedia):
         return IngestFailure(name=name, kind=IngestFailureKind.CORRUPT, reason=exc.reason)
     guessed, _ = mimetypes.guess_type(name)
-    reason = VIDEO_IS_A_BROWSER_IMPORT if guessed and guessed.startswith("video/") else exc.reason
+    reason = VIDEO_NEEDS_ITS_OWN_INGEST if guessed and guessed.startswith("video/") else exc.reason
     return IngestFailure(name=name, kind=IngestFailureKind.UNSUPPORTED, reason=reason)

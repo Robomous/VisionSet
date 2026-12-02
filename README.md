@@ -39,7 +39,7 @@ release. See the [interface comparison](docs/content/surfaces.md) for the full l
 
 | | |
 | --- | --- |
-| **Ingest** | Add folders of images or PCD and PLY scans. Import video frames in the browser. VisionSet stores identical media bytes once. |
+| **Ingest** | Add folders of images or PCD and PLY scans. Import video frames in the browser, or ingest a clip with an installed FFmpeg. VisionSet stores identical media bytes once. |
 | **Import labels** | Bring in an existing dataset through the CLI or MCP. The import creates an approved batch with provenance so you can review it before promotion. See [supported formats](docs/content/import.md#formats). |
 | **Annotate** | Draw boxes, oriented boxes, polygons, polylines and class tags on images and video frames, and 3D cuboids and paths on point-cloud scans, with keyboard shortcuts and undo and redo. The browser cannot draw masks or place keypoints; those labels come from an import, REST, MCP or the SDK. See [supported geometries](docs/content/annotations.md). |
 | **Version** | Each label records the schema version it was validated against. Publishing a release freezes the dataset in an immutable manifest. |

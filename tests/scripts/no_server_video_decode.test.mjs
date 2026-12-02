@@ -1,21 +1,22 @@
 // Run with: pnpm test:scripts  (also part of the root `pnpm test`)
 //
-// VisionSet decodes video in the browser and nowhere else. That is an architecture decision
-// with no fallback: there is no server-side decoder to fall back *to*, and the whole point of
-// removing ffmpeg was that an optional decoder is a decoder — it has to be installed, shipped,
-// pinned for determinism and explained in the install instructions whether or not anyone uses
-// it. Re-acquiring one would not announce itself. It would arrive as a convenience: a wheel
-// with a WASM build in it, one `apt-get install ffmpeg` line added back to a Dockerfile to make
-// a job green, a `VideoProcessor` port reintroduced "just for the CLI".
+// VisionSet decodes video in the browser, and on the server only through one door: the optional,
+// system-installed FFmpeg, run as a subprocess by one adapter module behind the `VideoDecoder`
+// port (docs/content/architecture/decisions/a-server-decoder-is-an-optional-system-program.md).
+// Everything else stays as it was: no decoding library in the dependency graph, no decoder
+// bundled into a wheel or installed by an image, no second module that launches a decoder.
+// Re-acquiring one of those would not announce itself. It would arrive as a convenience: a
+// wheel with a WASM build in it, one `apt-get install ffmpeg` line added to a Dockerfile to make
+// a job green, a second module that shells out "just for the CLI".
 //
 // So the rule is machine-checked rather than remembered. This gate reads `git ls-files` — the
 // index, like the other gates here, so a violation staged for commit is caught and an untracked
-// scratch file is not — and refuses the banned names anywhere they could *run*.
+// scratch file is not — and refuses the banned names anywhere they could *run*. The one narrow
+// exemption is `NAMES_ALLOWED_IN`: the adapter module may name the two programs it runs, and
+// every other banned pattern still applies to it.
 //
-// Prose is deliberately out of scope. Markdown is skipped entirely, because the migration that
-// removed ffmpeg has to remain documentable: `docs/content/media.md` and `CHANGELOG.md` both
-// need to say the word, and a gate that made the history unwritable would be traded away the
-// first time someone needed to explain why video import works the way it does.
+// Prose is deliberately out of scope. Markdown is skipped entirely, because the decision and the
+// migrations around it have to remain documentable.
 //
 // ## What this gate does not catch
 //
@@ -36,8 +37,8 @@
 //
 // The first, second and fourth of those are closed at run time rather than here:
 // `tests/architecture/test_no_server_video_decoder.py` imports every module the distribution
-// ships in a fresh interpreter and asserts that no decoder module is loaded and no decoder
-// program is started — it sees the executable a call was actually given, after any assembly.
+// ships in a fresh interpreter and asserts that no decoder module is loaded and no program is
+// started, and that a decoder program is only ever started from the adapter module.
 // What stays open is a code path that decodes only given real input, which neither gate drives.
 //
 // So this is a tripwire against the *convenient* reintroduction — the one that arrives as a
@@ -68,20 +69,25 @@ function trackedFiles() {
 // Markdown carries the history; everything else here is something that executes, installs,
 // resolves a dependency or configures a build. Lockfiles are in scope on purpose: a transitive
 // WASM codec is exactly the arrival this gate exists to notice.
+// The adapter that runs the system decoder must name the programs it runs, and nothing else may.
+// Only the program-name pattern is lifted there; every other pattern below still applies to it.
+const PROGRAM_NAMES = /\bffmpeg\b|\bffprobe\b/i;
+const NAMES_ALLOWED_IN = new Set(["src/visionset/video/ffmpeg_decoder.py"]);
+
 const SKIPPED_EXTENSIONS = new Set([".md", ".mdx", ".webm", ".mp4", ".mov", ".mkv", ".png", ".jpg", ".jpeg", ".ico", ".woff2"]);
 
 const BANNED = [
   {
     pattern: /\bFfmpegVideoProcessor\b/,
-    why: "the ffmpeg adapter is deleted; video decoding happens in the browser",
+    why: "the old ffmpeg adapter is deleted; the server decoder is FfmpegDecoder behind the VideoDecoder port",
   },
   {
     pattern: /\bVideoProcessor\b/,
-    why: "the server-side VideoProcessor port is deleted — the browser-side port is VideoMaterializer",
+    why: "the VideoProcessor port is deleted — the ports are VideoDecoder (server) and VideoMaterializer (browser)",
   },
   {
-    pattern: /\bffmpeg\b|\bffprobe\b/i,
-    why: "no VisionSet code, image, workflow or test may invoke or install ffmpeg/ffprobe",
+    pattern: PROGRAM_NAMES,
+    why: "only src/visionset/video/ffmpeg_decoder.py may name or run ffmpeg/ffprobe; nothing may install them",
   },
   {
     pattern: /@ffmpeg\/|ffmpeg\.wasm/i,
@@ -132,6 +138,21 @@ const BANNED = [
   },
 ];
 
+/** Every banned line of one file, as `file:line: text → why`. */
+function offencesIn(file, text) {
+  const offences = [];
+  const lines = text.split("\n");
+  for (const { pattern, why } of BANNED) {
+    if (pattern === PROGRAM_NAMES && NAMES_ALLOWED_IN.has(file)) continue;
+    for (const [index, line] of lines.entries()) {
+      if (pattern.test(line)) {
+        offences.push(`${file}:${index + 1}: ${line.trim()}\n    → ${why}`);
+      }
+    }
+  }
+  return offences;
+}
+
 test("nothing that runs, installs or resolves can bring back a server-side video decoder", () => {
   const offences = [];
   for (const file of trackedFiles()) {
@@ -144,15 +165,7 @@ test("nothing that runs, installs or resolves can bring back a server-side video
     } catch {
       continue; // unreadable or binary — nothing executable we can assert about
     }
-
-    for (const { pattern, why } of BANNED) {
-      const lines = text.split("\n");
-      for (const [index, line] of lines.entries()) {
-        if (pattern.test(line)) {
-          offences.push(`${file}:${index + 1}: ${line.trim()}\n    → ${why}`);
-        }
-      }
-    }
+    offences.push(...offencesIn(file, text));
   }
 
   // Capped rather than dumped: on the commit that first removed ffmpeg this listed two hundred
@@ -166,6 +179,23 @@ test("nothing that runs, installs or resolves can bring back a server-side video
       `${shown.join("\n\n")}\n${rest > 0 ? `\n…and ${rest} more.\n` : ""}\n` +
       "If an occurrence is genuinely historical prose, it belongs in a Markdown file, which this gate skips.",
   );
+});
+
+test("the program names are allowed in the adapter module and nowhere else", () => {
+  const adapter = [...NAMES_ALLOWED_IN][0];
+  const call = 'argv = ["ffprobe", "-v", "error"]';
+  assert.deepEqual(offencesIn(adapter, call), []);
+  for (const elsewhere of [
+    "src/visionset/video/other.py",
+    "src/visionset/server/routes/video_imports.py",
+    "src/visionset/kernel/services/video_ingest_service.py",
+    "docker/Dockerfile",
+  ]) {
+    assert.equal(offencesIn(elsewhere, call).length, 1, `${elsewhere} must not name the program`);
+  }
+  // The exemption lifts one pattern, not the gate: a decoding library is still refused there.
+  assert.equal(offencesIn(adapter, "import av").length, 1);
+  assert.equal(offencesIn(adapter, "cap = cv2.VideoCapture(path)").length, 1);
 });
 
 test("the gate actually fires", () => {

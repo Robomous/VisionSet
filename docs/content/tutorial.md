@@ -59,10 +59,11 @@ entries and creates a draft batch for the successfully ingested images. Within a
 identical bytes identify the same asset. Running the command again on an unchanged folder with
 no new assets prints no batch ID.
 
-If you are starting from a video, run `visionset server`, open the project overview in the
-browser, and choose the clip in **Add images**. The browser decodes the clip locally and uploads
-JPEG frames. Run `visionset batch list --project road-signs` to find the new batch ID, then
-set `BATCH` to that ID for the next step. See [ingest](ingest.md).
+If you are starting from a video, either run `visionset server`, open the project overview in the
+browser, and choose the clip in **Add images** (the browser decodes it locally), or, with FFmpeg 6.1
+or newer installed, pass the file to `visionset ingest ./drive.mp4 --project road-signs`, which
+prints the batch ID. Run `visionset batch list --project road-signs` to find a batch ID from the
+browser, then set `BATCH` to that ID for the next step. See [ingest](ingest.md#server-side-video-ingest).
 
 ## 4. Open the batch for annotation
 

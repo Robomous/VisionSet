@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import os
 import re
 import zipfile
 from collections.abc import Callable, Iterator
@@ -27,6 +28,7 @@ from fastapi.testclient import TestClient
 from pydantic import TypeAdapter
 from tests.cli._flow import run as cli_run
 from tests.fixtures.coco_source import write_coco_source
+from tests.fixtures.video_decoder import MISSING_PROGRAM, real_clip
 from tests.mcp._flow import call as mcp_call
 from tests.server._api import served_app
 from tests.server._jobs import ManualDispatcher
@@ -47,8 +49,10 @@ from visionset.kernel.services import (
     SchemaService,
     SourceService,
     TokenService,
+    VideoIngestService,
     WorkspaceService,
 )
+from visionset.video import default_decoder
 
 Outcome = dict[str, Any]
 
@@ -119,7 +123,11 @@ def tree_hashes(directory: Path) -> dict[str, Any]:
 
 def _envelope(body: dict[str, Any], names: dict[str, str]) -> Outcome:
     error = body.get("error", body)
-    return refused(error["code"], scrub(error.get("detail"), names))
+    detail = error.get("detail")
+    if isinstance(detail, dict) and set(detail) == {"incident_id"}:
+        # A 500's log correlation id: per request, and only REST has a log to correlate.
+        detail = None
+    return refused(error["code"], scrub(detail, names))
 
 
 def _failure_fields(failures: list[dict[str, Any]]) -> list[tuple[str, str, str]]:
@@ -159,6 +167,64 @@ def _ingest_fields(
         ),
         project_assets=assets,
         project_batches=batch_count,
+    )
+
+
+@contextmanager
+def _decoder(decoder: str) -> Iterator[None]:
+    """The system decoder, or a machine without one: ``VISIONSET_FFMPEG`` names nothing."""
+    if decoder != "missing":
+        yield
+        return
+    before = os.environ.get("VISIONSET_FFMPEG")
+    os.environ["VISIONSET_FFMPEG"] = MISSING_PROGRAM
+    try:
+        yield
+    finally:
+        if before is None:
+            del os.environ["VISIONSET_FFMPEG"]
+        else:
+            os.environ["VISIONSET_FFMPEG"] = before
+
+
+def _clip(scratch: Path, decoder: str) -> Path:
+    if decoder == "missing":
+        clip = scratch / "drive.mp4"
+        clip.write_bytes(b"never read")
+        return clip
+    return real_clip(scratch / "clips")
+
+
+def _video_fields(world: World, document: dict[str, Any]) -> Outcome:
+    """What a clip ingest came to, read off the kernel: the cut, the provenance and every frame."""
+    with WorkspaceService.open(world.root) as workspace:
+        batch = BatchService(workspace).get(UUID(document["batch_id"]))
+        with workspace.unit_of_work() as uow:
+            source = uow.sources.get(UUID(document["source_id"]))
+            assets = [uow.assets.get(asset_id) for asset_id in batch.asset_ids]
+    assert source is not None and source.video is not None
+    frames = sorted(
+        (asset.frame_index, round(asset.frame_timestamp or 0.0, 6), asset.content_hash)
+        for asset in assets
+        if asset is not None
+    )
+    video = source.video
+    return ok(
+        frame_count=document["frame_count"],
+        cancelled=document["cancelled"],
+        materializer=document["materializer"],
+        provenance={
+            "materializer": video.materializer,
+            "policy_version": video.policy_version,
+            "extraction_fps": video.extraction_fps,
+            "scale_percent": video.scale_percent,
+            "ranges": [(r.start_seconds, r.end_seconds) for r in video.ranges],
+            "metadata": video.metadata.model_dump(),
+            "stored": (video.stored_width, video.stored_height),
+        },
+        batch={"name": batch.name, "state": batch.state.value},
+        frames=[(index, stamp) for index, stamp, _ in frames],
+        frame_digest=hashlib.sha256("".join(h for *_, h in frames).encode()).hexdigest(),
     )
 
 
@@ -383,6 +449,24 @@ class Sdk(Surface):
 
         return self._try(act)
 
+    def ingest_video(self, *, decoder: str, options: dict[str, Any]) -> Outcome:
+        clip = _clip(self.scratch, decoder)
+
+        def act(ws: WorkspaceService) -> Outcome:
+            result = VideoIngestService(ws, default_decoder()).ingest(
+                self.world.project_id,
+                clip,
+                extraction_fps=options.get("fps", 1.0),
+                start_seconds=options.get("start_seconds"),
+                end_seconds=options.get("end_seconds"),
+                scale_percent=options.get("scale", 100),
+                batch_name=options.get("batch_name"),
+            )
+            return _video_fields(self.world, plain(wire.video_ingest(result)))
+
+        with _decoder(decoder):
+            return self._try(act)
+
     def import_dataset(self, source: str, *, lossy: bool, consent: list[str]) -> Outcome:
         directory = write_coco_source(self.scratch / "dataset", lossy=lossy)
 
@@ -538,6 +622,23 @@ class Rest(Surface):
             group_label=job["group_label"],
         )
 
+    def ingest_video(self, *, decoder: str, options: dict[str, Any]) -> Outcome:
+        clip = _clip(self.scratch, decoder)
+        with _decoder(decoder):
+            launched = self._answer(
+                self.client.post(
+                    f"/projects/{self.world.project_id}/video-ingests",
+                    files={"file": (clip.name, clip.read_bytes(), "video/mp4")},
+                    data={key: str(value) for key, value in options.items()},
+                ),
+                202,
+            )
+        if "refused" in launched:
+            return launched
+        job = self.client.get(f"/background-jobs/{launched['id']}").json()
+        assert job["state"] == "succeeded", job
+        return _video_fields(self.world, job["result"])
+
 
 class Cli(Surface):
     name = "cli"
@@ -619,6 +720,20 @@ class Cli(Surface):
         flags = [arg for kind in consent for arg in ("--consent-lossy", kind)]
         code, body = self._run("import", source, str(directory), "--project", PROJECT, *flags)
         return self._fold(code, body, lambda document: _import_fields(document, self.names))
+
+    def ingest_video(self, *, decoder: str, options: dict[str, Any]) -> Outcome:
+        clip = _clip(self.scratch, decoder)
+        flags = {
+            "fps": "--fps",
+            "start_seconds": "--start-seconds",
+            "end_seconds": "--end-seconds",
+            "scale": "--scale",
+            "batch_name": "--batch-name",
+        }
+        argv = [arg for key, value in options.items() for arg in (flags[key], str(value))]
+        with _decoder(decoder):
+            code, body = self._run("ingest", str(clip), "--project", PROJECT, *argv)
+        return self._fold(code, body, lambda document: _video_fields(self.world, document))
 
 
 class Mcp(Surface):
@@ -747,6 +862,17 @@ class Mcp(Surface):
             path=str(directory),
             consent_lossy=consent,
         )
+
+    def ingest_video(self, *, decoder: str, options: dict[str, Any]) -> Outcome:
+        clip = _clip(self.scratch, decoder)
+        with _decoder(decoder):
+            return self._fold(
+                "ingest",
+                lambda body: _video_fields(self.world, body),
+                project=PROJECT,
+                path=str(clip),
+                **options,
+            )
 
 
 @contextmanager
