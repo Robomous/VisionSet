@@ -358,6 +358,29 @@ class ProgressHeld(BaseModel):
     touched_at: datetime | None
 
 
+class PreLabelConfirmation(BaseModel):
+    """What one bulk confirmation of a job's pre-labeled frames did.
+
+    ``confirmed`` are the frames moved ``pre_labeled -> annotated`` by the
+    ``confirm`` edge, in the job's own order. Their labels are untouched, so
+    they stay ``provenance="model"``. The two counts are the ``pre_labeled``
+    frames a ``min_confidence`` passed over: ``below_threshold`` carries a model
+    score under it, ``unscored`` carries a model label with no score at all, which
+    no threshold can vouch for. Both are 0 without a threshold.
+    ``not_model_labeled`` counts the ``pre_labeled`` frames passed over whatever
+    the threshold, because they carry no label or one a model did not write.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    job_id: UUID
+    min_confidence: float | None
+    confirmed: tuple[UUID, ...]
+    below_threshold: int
+    unscored: int
+    not_model_labeled: int
+
+
 class TaskGroup(BaseModel):
     """One round of annotation work over a Batch, partitioned into jobs.
 

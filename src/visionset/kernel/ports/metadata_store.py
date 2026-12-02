@@ -316,6 +316,7 @@ class UnitOfWork(Protocol):
         expected: AssetProgress,
         progress: AssetProgress,
         touched_at: datetime,
+        bulk: bool = False,
     ) -> AssetProgress | None:
         """Move one asset's progress, and only if it is still where it was read.
 
@@ -349,6 +350,10 @@ class UnitOfWork(Protocol):
         A refused write stamps nothing, which is the behaviour worth having:
         losing a race is not work, and a caller whose move was rejected did not
         touch the frame.
+
+        ``bulk`` is stamped the same way: true only for a bulk confirmation of a
+        job's pre-labeled frames, so every other move, including the next one
+        on a frame a bulk confirmation moved, records that it was not one.
 
         Raises ``EntityNotFound`` if the job does not carry that asset at all,
         matching ``Repository.update`` on an id that is not stored.
@@ -711,6 +716,15 @@ class UnitOfWork(Protocol):
         zeros — the ordinary state of a fresh ingest, not an error. An unknown
         project answers two zeros too: existence is the caller's question and
         every caller has already resolved the project before asking this.
+        """
+        ...
+
+    def bulk_confirmed(self, batch_id: UUID) -> frozenset[UUID]:
+        """The assets of one batch whose current progress a bulk confirmation set.
+
+        One read joined through the batch's task groups, for ``annotation_summary``'s
+        reason. An unknown batch, or one nothing was bulk-confirmed in, answers an
+        empty set.
         """
         ...
 

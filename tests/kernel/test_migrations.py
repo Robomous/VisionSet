@@ -230,6 +230,7 @@ def _at_generation_one(path: Path) -> None:
         connection.execute(text("ALTER TABLE asset DROP COLUMN group_label"))
         connection.execute(text("ALTER TABLE ingest_job DROP COLUMN group_label"))
         connection.execute(text("ALTER TABLE release DROP COLUMN unreviewed_asset_count"))
+        connection.execute(text("ALTER TABLE annotation_job_asset DROP COLUMN bulk_confirmed"))
         connection.execute(text("ALTER TABLE annotation_job_asset DROP COLUMN began_labeled"))
         connection.execute(text("DROP INDEX uq_source_project_kind_path_fps_ranges_scale"))
         connection.execute(
@@ -694,6 +695,7 @@ def test_a_generation_29_job_row_gains_began_labeled_as_no_evidence(tmp_path: Pa
     store.initialize()
     ids = {k: uuid4().hex for k in ("w", "p", "d", "m", "a", "b", "g", "j")}
     with store.engine.begin() as connection:
+        connection.execute(text("ALTER TABLE annotation_job_asset DROP COLUMN bulk_confirmed"))
         connection.execute(text("ALTER TABLE annotation_job_asset DROP COLUMN began_labeled"))
         connection.execute(text(f"UPDATE {META_TABLE} SET format_version = 29"))
         for statement in (
@@ -724,6 +726,48 @@ def test_a_generation_29_job_row_gains_began_labeled_as_no_evidence(tmp_path: Pa
     with migrated.unit_of_work() as uow:
         assert len(uow.open_batch_work_on_members(UUID(ids["d"]))) == 1
         assert uow.members_emptied_under_open_work(UUID(ids["d"])) == []
+    migrated.close()
+
+
+def test_a_generation_30_job_row_gains_bulk_confirmed_as_a_move_on_the_one_frame(
+    tmp_path: Path,
+) -> None:
+    """Migration 31: no bulk confirmation existed before it, so every older row reads false."""
+    fresh = SqliteMetadataStore(tmp_path / "fresh.db")
+    fresh.initialize()
+    expected = _schema(fresh)
+    fresh.close()
+
+    old = tmp_path / "old.db"
+    store = SqliteMetadataStore(old)
+    store.initialize()
+    ids = {k: uuid4().hex for k in ("w", "p", "a", "b", "g", "j")}
+    with store.engine.begin() as connection:
+        connection.execute(text("ALTER TABLE annotation_job_asset DROP COLUMN bulk_confirmed"))
+        connection.execute(text(f"UPDATE {META_TABLE} SET format_version = 30"))
+        for statement in (
+            "insert into workspace (id, name) values (:w, 'ws')",
+            "insert into project (id, workspace_id, name) values (:p, :w, 'rig')",
+            "insert into asset (id, project_id, modality, content_hash, uri)"
+            " values (:a, :p, 'image', 'deadbeef', '/rig/a.png')",
+            "insert into batch (id, project_id, name, state)"
+            " values (:b, :p, 'first', 'in_annotation')",
+            "insert into batch_asset (batch_id, asset_id, position) values (:b, :a, 0)",
+            "insert into task_group (id, batch_id, name) values (:g, :b, 'first_round')",
+            "insert into annotation_job (id, task_group_id, state) values (:j, :g, 'in_progress')",
+            "insert into annotation_job_asset (job_id, asset_id, progress, position)"
+            " values (:j, :a, 'annotated', 0)",
+        ):
+            connection.execute(text(statement), ids)
+    store.close()
+
+    migrated = SqliteMetadataStore(old)
+    migrated.initialize()
+    assert migrated.format_version == FORMAT_VERSION
+    assert MIGRATIONS[30].name == "job_asset_bulk_confirmed"
+    assert _schema(migrated) == expected
+    with migrated.unit_of_work() as uow:
+        assert uow.bulk_confirmed(UUID(ids["b"])) == frozenset()
     migrated.close()
 
 
@@ -850,7 +894,7 @@ _DECLARED_TAILS = {
     # docstring below says this exists to catch.
     "batch": ["parent_batch_id"],
     "annotation": ["job_id"],
-    "annotation_job_asset": ["touched_at", "began_labeled"],
+    "annotation_job_asset": ["touched_at", "began_labeled", "bulk_confirmed"],
     "annotation_job": ["assignee"],
     # Migration 7 then migration 11, in that order — the second appended column
     # is what gives this table an order to get wrong, which is why it earns an

@@ -231,6 +231,7 @@ class BatchService:
                 for asset_id, state in job_.progress.items()
             }
             summary = uow.annotation_summary(batch.id)
+            bulk = uow.bulk_confirmed(batch.id)
             nothing = AnnotationSummary(count=0)
             ids = [
                 asset_id
@@ -265,6 +266,7 @@ class BatchService:
                         progress=state,
                         summary=summary.get(asset_id, nothing),
                         observed=observed.get(asset_id, ()),
+                        bulk_confirmed=asset_id in bulk,
                     )
                 )
             return items, len(ids)
@@ -1098,6 +1100,9 @@ class PlacedAsset(BaseModel):
     progress: AssetProgress | None
     summary: AnnotationSummary
     observed: tuple[ObservedLabel, ...]
+    #: Its progress was set by ``JobService.confirm_pre_labeled``, not by a move
+    #: on this one frame.
+    bulk_confirmed: bool = False
 
 
 def assets_of(uow: UnitOfWork, batch: Batch) -> list[Asset]:

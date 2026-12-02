@@ -41,6 +41,7 @@ from uuid import UUID
 
 from visionset.kernel.domain import (
     ANNOTATION_JOB_KEY,
+    ASSET_MOVES,
     BATCH_JOB_KEY,
     JOB_TRANSITIONS,
     LIVE_JOB_STATES,
@@ -52,10 +53,12 @@ from visionset.kernel.domain import (
     AnnotationJob,
     AnnotationJobState,
     Asset,
+    AssetAction,
     AssetProgress,
     BackgroundJob,
     Batch,
     BatchState,
+    PreLabelConfirmation,
     PreLabelRun,
     normalize_name,
     require_move,
@@ -422,6 +425,91 @@ class JobService:
             # the write lock, so what it sees now is its own write plus everything
             # that committed before it — the freshest honest answer there is.
             return self.require_job(uow, job_id)
+
+    def confirm_pre_labeled(
+        self, job_id: UUID, *, min_confidence: float | None = None
+    ) -> PreLabelConfirmation:
+        """Confirm, in one transaction, every frame of this job a model labeled and nobody judged.
+
+        Each ``pre_labeled`` frame rides the ``confirm`` edge to ``annotated`` —
+        the move a person makes on one frame — and nothing else: never
+        ``accepted``, which is a reviewer taking submitted work, so this is not a
+        review and records none. The labels are not touched and stay
+        ``provenance="model"``. Each moved row is stamped ``bulk``, which is what
+        tells a frame somebody confirmed while looking at it from one this call
+        confirmed unseen; the next move on the frame clears it.
+
+        ``min_confidence`` confirms only frames whose every model label carries a
+        score at or above it; a frame with an unscored model label is passed over,
+        because no threshold vouches for it. A ``pre_labeled`` frame carrying no
+        label, or one a model did not write, is passed over whatever the threshold:
+        another batch's job can leave one there, and confirming it would claim a
+        reviewed negative, or a person's label, nobody judged here. Frames in any
+        other state are left alone, and a job with nothing ``pre_labeled`` is a successful call that
+        confirms nothing.
+
+        Raises:
+            ValueError: ``min_confidence`` is outside [0, 1]; the surfaces bound it.
+            JobNotFound: no such job in this workspace.
+            BatchNotInAnnotation: the job's batch is not open for annotation.
+            JobFinished: the job is ``completed``.
+            StaleWrite: a frame moved under this call, which then wrote nothing.
+        """
+        if min_confidence is not None and not 0.0 <= min_confidence <= 1.0:
+            raise ValueError(f"min_confidence must be in [0, 1], got {min_confidence}")
+        confirm = ASSET_MOVES[AssetAction.CONFIRM]
+        with self._workspace.unit_of_work() as uow:
+            job = self.require_job(uow, job_id)
+            self.require_open_batch(uow, job)
+            # The write lock is taken before the frames are read, so the set
+            # judged below is the set written: no other writer can move one in
+            # between.
+            self.hold_open_job(uow, job)
+            job = self.require_job(uow, job_id)
+            confirmed: list[UUID] = []
+            below = unscored = not_model_labeled = 0
+            touched_at = datetime.now(UTC)
+            for asset_id, current in job.progress.items():
+                if current not in confirm.origins:
+                    continue
+                labels = uow.annotations.list(asset_id)
+                if not labels or any(label.provenance != "model" for label in labels):
+                    not_model_labeled += 1
+                    continue
+                if min_confidence is not None:
+                    scores = [label.confidence for label in labels]
+                    if any(score is None for score in scores):
+                        unscored += 1
+                        continue
+                    if any(score < min_confidence for score in scores if score is not None):
+                        below += 1
+                        continue
+                require_move(
+                    MARK_TRANSITIONS, current, confirm.to, f"asset {asset_id} in job {job.id}"
+                )
+                stored = uow.set_asset_progress(
+                    job.id,
+                    asset_id,
+                    expected=current,
+                    progress=confirm.to,
+                    touched_at=touched_at,
+                    bulk=True,
+                )
+                if stored is not None:
+                    raise StaleWrite(
+                        f"asset {asset_id} in job {job.id} was {current.value!r} when this "
+                        f"confirmation was decided and is {stored.value!r} now; nothing was "
+                        f"confirmed, read the job again and decide again"
+                    )
+                confirmed.append(asset_id)
+            return PreLabelConfirmation(
+                job_id=job.id,
+                min_confidence=min_confidence,
+                confirmed=tuple(confirmed),
+                below_threshold=below,
+                unscored=unscored,
+                not_model_labeled=not_model_labeled,
+            )
 
     # --- lookups shared by the operations above ----------------------------
 

@@ -490,6 +490,12 @@ class AnnotationJobAssetRow(Base):
     #: Written once, by the insert, and never updated. NULL on a row older than
     #: the column, which carries no evidence either way.
     began_labeled: Mapped[bool | None] = mapped_column(Integer, nullable=True)
+    #: 1 when the asset's current progress was set by a bulk confirmation of a
+    #: job's pre-labeled frames (``JobService.confirm_pre_labeled``) rather than
+    #: by a move on the one frame. Written only inside the guarded
+    #: ``set_asset_progress`` update, so every later move clears it. NULL on a
+    #: row no bulk confirmation moved, including every row older than the column.
+    bulk_confirmed: Mapped[bool | None] = mapped_column(Integer, nullable=True)
 
 
 class AnnotationRow(Base):
