@@ -2,22 +2,31 @@
 
 ``ingest`` is the one tool standing for two parity candidates, so what is
 pinned here is chiefly that the refusals happen at this level rather than
-reaching the kernel as tracebacks — and, above all, that a video is refused with
-a sentence an agent can act on rather than one it will try to work around.
+reaching the kernel as tracebacks — and that a clip goes through the
+video-import session, refuses hostile paths before anything runs, and stops
+when the client cancels the call.
 """
 
 from __future__ import annotations
 
 import os
+import time
 from pathlib import Path
 from uuid import UUID
 
+import anyio
 import pytest
+from mcp.client import Client
 from tests.fixtures.media import write_image, write_images, write_unsupported_file
 from tests.fixtures.point_clouds import write_scans
-from tests.mcp._flow import call, error, payload, schema
+from tests.fixtures.video_decoder import IDENTITY, MISSING_PROGRAM, FakeDecoder, real_clip
+from tests.mcp._flow import call, call_with_progress, error, payload, schema
 
+from visionset.kernel.domain import VideoImportState
 from visionset.kernel.services import IngestService, ProjectService, WorkspaceService
+from visionset.mcp import sources
+from visionset.mcp.main import server
+from visionset.video.ffmpeg_decoder import PROGRAMS
 
 
 def test_a_directory_of_stills_becomes_one_batch(
@@ -171,37 +180,174 @@ def test_an_unreadable_directory_is_refused_with_the_reason(
     assert str(tmp_path) not in str(refusal)
 
 
-def test_a_video_is_refused_and_told_where_import_actually_lives(
+def _with_decoder(monkeypatch: pytest.MonkeyPatch, decoder: FakeDecoder) -> FakeDecoder:
+    monkeypatch.setattr(sources, "default_decoder", lambda: decoder)
+    return decoder
+
+
+def _imports(tmp_path: Path, named: str) -> list[VideoImportState]:
+    with WorkspaceService.open(tmp_path / "ws") as service:
+        project_id = ProjectService(service).get_by_name(named).id
+        with service.unit_of_work() as uow:
+            return [session.state for session in uow.video_imports.list(project_id)]
+
+
+def test_a_clip_is_ingested_through_the_video_import_session(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """The refusal this tool exists to make well.
-
-    An agent told only "not supported" goes looking for another route — a second
-    tool, a re-encode, a decoder beside the workspace — so the message has to say
-    where video import is *and* that there is nothing here to find.
-    """
     named = schema(monkeypatch, tmp_path)
     clip = tmp_path / "drive.mp4"
-    clip.write_bytes(b"not really a video, and it never gets read")
+    clip.write_bytes(b"read by the fake decoder only")
+    _with_decoder(monkeypatch, FakeDecoder())
 
-    message = error(call("ingest", project=named, path=str(clip)))["message"]
+    result, progress = call_with_progress(
+        "ingest", project=named, path=str(clip), fps=2, start_seconds=1, end_seconds=5, scale=50
+    )
 
-    assert "is not a directory" in message
-    assert "imported in the browser" in message
-    assert "Ingest screen" in message
-    assert "No tool here decodes video" in message
+    body = payload(result)
+    assert body["frame_count"] == 8
+    assert body["materializer"] == IDENTITY.materializer
+    assert body["cancelled"] is False
+    assert body["batch_id"]
+    assert progress[-1][:2] == (8, 8)
+    assert _imports(tmp_path, named) == [VideoImportState.COMMITTED]
 
 
-def test_a_lone_image_gets_the_same_refusal(
+def test_a_symlink_to_a_clip_is_read_as_the_clip(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """The branch is `is_dir()`, not a suffix list, and the sentence stays true."""
+    named = schema(monkeypatch, tmp_path)
+    clip = tmp_path / "drive.mp4"
+    clip.write_bytes(b"read by the fake decoder only")
+    (tmp_path / "link.mp4").symlink_to(clip)
+    decoder = _with_decoder(monkeypatch, FakeDecoder())
+
+    payload(call("ingest", project=named, path=str(tmp_path / "link.mp4")))
+
+    assert decoder.requests[0].path == clip.resolve()
+
+
+@pytest.mark.parametrize(
+    "spelling", ["http://example.com/drive.mp4", "pipe:0", "concat:a.mp4|b.mp4", "file:/etc/hosts"]
+)
+def test_a_url_or_protocol_is_refused_before_anything_runs(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, spelling: str
+) -> None:
+    named = schema(monkeypatch, tmp_path)
+    decoder = _with_decoder(monkeypatch, FakeDecoder())
+
+    refusal = error(call("ingest", project=named, path=spelling))
+
+    assert refusal["code"] == "VALIDATION_ERROR"
+    assert "is a URL or protocol, not a path" in refusal["message"]
+    assert decoder.requests == []
+    assert _imports(tmp_path, named) == []
+
+
+def test_a_fifo_is_neither_a_directory_nor_a_clip(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    named = schema(monkeypatch, tmp_path)
+    fifo = tmp_path / "drive.mp4"
+    os.mkfifo(fifo)
+    decoder = _with_decoder(monkeypatch, FakeDecoder())
+
+    refusal = error(call("ingest", project=named, path=str(fifo)))
+
+    assert refusal["code"] == "VALIDATION_ERROR"
+    assert "neither a directory nor a regular file" in refusal["message"]
+    assert decoder.requests == []
+
+
+def test_an_unreadable_clip_is_refused(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    named = schema(monkeypatch, tmp_path)
+    clip = tmp_path / "drive.mp4"
+    clip.write_bytes(b"never read")
+    clip.chmod(0)
+    decoder = _with_decoder(monkeypatch, FakeDecoder())
+    try:
+        refusal = error(call("ingest", project=named, path=str(clip)))
+    finally:
+        clip.chmod(0o644)
+
+    assert refusal["message"].startswith("permission denied")
+    assert decoder.requests == []
+
+
+def test_a_missing_ffmpeg_is_the_kernels_refusal(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    named = schema(monkeypatch, tmp_path)
+    clip = tmp_path / "drive.mp4"
+    clip.write_bytes(b"never read")
+    monkeypatch.setenv("VISIONSET_FFMPEG", MISSING_PROGRAM)
+
+    refusal = error(call("ingest", project=named, path=str(clip)))
+
+    assert refusal["code"] == "VIDEO_DECODER_UNAVAILABLE"
+    assert "VISIONSET_FFMPEG" in refusal["message"]
+    assert _imports(tmp_path, named) == []
+
+
+def test_an_empty_window_is_a_validation_refusal(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    named = schema(monkeypatch, tmp_path)
+    clip = tmp_path / "drive.mp4"
+    clip.write_bytes(b"read by the fake decoder only")
+    _with_decoder(monkeypatch, FakeDecoder())
+
+    refusal = error(call("ingest", project=named, path=str(clip), start_seconds=3, end_seconds=2))
+
+    assert refusal["code"] == "VALIDATION_ERROR"
+    assert "must end after it starts" in refusal["message"]
+    assert _imports(tmp_path, named) == []
+
+
+def test_cancelling_the_call_aborts_the_import(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    named = schema(monkeypatch, tmp_path)
+    clip = tmp_path / "drive.mp4"
+    clip.write_bytes(b"read by the fake decoder only")
+    decoder = _with_decoder(monkeypatch, FakeDecoder(on_frame=lambda _: time.sleep(0.05)))
+
+    async def go() -> None:
+        async with Client(server) as client:
+            with anyio.move_on_after(0.5):
+                await client.call_tool("ingest", {"project": named, "path": str(clip), "fps": 10})
+
+    anyio.run(go)
+
+    assert decoder.closed
+    assert decoder.extracted < 60
+    assert _imports(tmp_path, named) == [VideoImportState.ABORTED]
+    with WorkspaceService.open(tmp_path / "ws") as service:
+        project_id = ProjectService(service).get_by_name(named).id
+        with service.unit_of_work() as uow:
+            assert uow.batches.list(project_id) == []
+
+
+def test_a_real_clip_with_the_system_ffmpeg(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    named = schema(monkeypatch, tmp_path)
+    clip = real_clip(tmp_path / "clips")
+
+    body = payload(call("ingest", project=named, path=str(clip), fps=2))
+
+    assert body["frame_count"] == 8
+    assert body["materializer"].startswith(f"{PROGRAMS[0]}/")
+
+
+def test_a_lone_image_is_offered_to_the_decoder_and_refused_by_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     named = schema(monkeypatch, tmp_path)
     photo = write_image(tmp_path / "one.png")
+    _with_decoder(monkeypatch, FakeDecoder(undecodable=True))
 
-    message = error(call("ingest", project=named, path=str(photo)))["message"]
-
-    assert "directory of still images, or of point-cloud scans when `frame` is given" in message
+    assert error(call("ingest", project=named, path=str(photo)))["code"] == "VIDEO_NOT_DECODABLE"
 
 
 def test_the_batch_can_be_named(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
