@@ -118,11 +118,37 @@ def test_format_list_prints_the_installed_exporters_without_a_workspace(
     result = CliRunner().invoke(app, ["format", "list"])
     assert result.exit_code == 0, result.output
     header, *rows = result.stdout.splitlines()
-    assert header.split() == ["NAME", "LOSSY"]
+    assert header.split() == ["NAME", "DIRECTION", "LOSSY"]
+    exported, imported = registry.exporters(), registry.importers()
     assert [row.split() for row in rows] == [
-        [name, "yes" if plugin.lossy else "no"]
-        for name, plugin in sorted(registry.exporters().items())
+        [
+            name,
+            "both"
+            if name in exported and name in imported
+            else "export"
+            if name in exported
+            else "import",
+            "-" if name not in exported else "yes" if exported[name].lossy else "no",
+        ]
+        for name in sorted(exported.keys() | imported.keys())
     ]
+
+
+def test_format_list_names_every_format_the_matrix_does() -> None:
+    listed = CliRunner().invoke(app, ["format", "list"]).stdout.splitlines()[1:]
+    matrix = CliRunner().invoke(app, ["format", "matrix", "--json"])
+    assert {row.split()[0] for row in listed} == {
+        item["format"] for item in json.loads(matrix.stdout)["items"]
+    }
+
+
+def test_format_list_shows_nuscenes_as_import_only() -> None:
+    rows = {
+        row.split()[0]: row.split()
+        for row in CliRunner().invoke(app, ["format", "list"]).stdout.splitlines()[1:]
+    }
+    assert rows["nuscenes"][1:] == ["import", "-"]
+    assert "nuscenes" not in registry.exporters()
 
 
 def test_format_list_json_is_the_envelope() -> None:
@@ -651,9 +677,8 @@ def test_the_refusal_names_the_flag_a_person_types(
 ) -> None:
     """The kernel says `allow_lossy`; the terminal wants `--allow-lossy`.
 
-    The kernel's own sentence is unchanged — it is the domain's, and bending it
-    toward one surface is what ``_HINTS`` exists to avoid. The remedy is added
-    under it, by the surface that knows what a person can type.
+    The kernel's sentence is the domain's and stays as it is for REST, MCP and
+    ``--json``; the terminal line is spelled with the flag by this surface.
     """
     name, out = _labeled_release(root, tmp_path, lane=True)
 
@@ -671,10 +696,32 @@ def test_the_refusal_names_the_flag_a_person_types(
     )
 
     assert result.exit_code == 1, result.output
-    assert "--allow-lossy" in result.stderr
+    assert "re-run with --allow-lossy to accept the loss" in result.stderr
+    assert "allow_lossy" not in result.stderr
     # …and it names the one command that answers the question the refusal raises
     # and cannot itself answer.
     assert "--check" in result.stderr
+
+
+def test_the_json_refusal_keeps_the_kernels_wording(
+    root: Path, tmp_path: Path, boxes_only: None
+) -> None:
+    name, out = _labeled_release(root, tmp_path, lane=True)
+    result = run(
+        root,
+        "export",
+        "-p",
+        name,
+        "--release",
+        "v1.0",
+        "--format",
+        "boxes-only",
+        "--out",
+        str(out),
+        "--json",
+    )
+    assert result.exit_code == 1, result.output
+    assert "re-run with allow_lossy" in json.loads(result.stdout)["error"]["message"]
 
 
 # --- addressing a target -----------------------------------------------------

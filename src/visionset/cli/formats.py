@@ -27,11 +27,11 @@ import typer
 from visionset import wire
 from visionset.cli._output import JsonOption, document, note, table
 from visionset.formats.matrix import COUNTING_GATES, format_matrix
-from visionset.formats.registry import exporters
+from visionset.formats.registry import exporters, importers
 
 format_app = typer.Typer(help="Inspect installed formats.", no_args_is_help=True)
 
-_COLUMNS: Final = ("NAME", "LOSSY")
+_COLUMNS: Final = ("NAME", "DIRECTION", "LOSSY")
 _MATRIX_COLUMNS: Final = (
     "FORMAT",
     "DIRECTION",
@@ -45,15 +45,33 @@ _MATRIX_COLUMNS: Final = (
 
 @format_app.command("list")
 def format_list(json_out: JsonOption = False) -> None:
-    """List the installed exporters, by name."""
+    """List the installed formats by name, each with the directions it supports.
+
+    ``--json`` lists the exporters only: it is the wire's catalog of what
+    ``--format`` accepts on export, and ``format matrix --json`` covers both
+    directions.
+    """
     found = exporters()
+    readers = importers()
     installed = [found[name] for name in sorted(found)]
     if json_out:
         document(wire.page([wire.export_format(p) for p in installed]))
         return
-    table(_COLUMNS, [(p.format_name, "yes" if p.lossy else "no") for p in installed])
-    if not installed:
-        note("No exporters are installed.")
+    rows = [
+        (
+            name,
+            "both"
+            if name in found and name in readers
+            else "export"
+            if name in found
+            else "import",
+            "-" if name not in found else "yes" if found[name].lossy else "no",
+        )
+        for name in sorted(found.keys() | readers.keys())
+    ]
+    table(_COLUMNS, rows)
+    if not rows:
+        note("No formats are installed.")
 
 
 @format_app.command("matrix")

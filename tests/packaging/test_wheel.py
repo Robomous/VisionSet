@@ -289,10 +289,10 @@ def test_the_installed_command_reports_the_version_the_wheel_claims(
 
 def test_the_installed_command_finds_every_exporter(installed: Path) -> None:
     """Entry-point discovery, from the *installed* metadata rather than the source tree."""
-    result = _command(installed, "format", "list")
+    result = _command(installed, "format", "list", "--json")
 
     assert result.returncode == 0, result.stderr
-    names = [line.split()[0] for line in result.stdout.splitlines()[1:]]
+    names = [item["name"] for item in json.loads(result.stdout)["items"]]
     assert names == [
         "bdd100k-lane",
         "classification",

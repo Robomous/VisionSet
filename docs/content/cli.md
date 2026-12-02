@@ -602,8 +602,9 @@ target or the format through the plugin registry and hands the instance to `Rele
 the kernel is forbidden from finding a plugin itself. `--target` names the model the release will
 train and resolves to the format that writes for it; `--format` names a format and addresses no
 trainer. Exactly one of the two: both or neither is a usage error at exit 2. `format list` says
-which formats are installed and `target list` which models can be trained on their output, each
-with the format it resolves to; both take `--json`, whose shape is the wire's. `format matrix`
+which formats are installed, each with its direction (`export`, `import` or `both`; `nuscenes` is
+`import`) and whether it is lossy, and `target list` which models can be trained on their output, each
+with the format it resolves to; both take `--json`, whose shape is the wire's (`format list --json` lists the exporters only). `format matrix`
 lists every installed exporter and importer once per direction, with the geometries it carries,
 whether it is lossy and its verification status - the tests recorded for it and their kind (see
 [formats.md](architecture/backend/formats.md#verification-matrix)); it takes `--json` too, and a

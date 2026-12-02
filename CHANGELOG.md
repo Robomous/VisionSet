@@ -28,6 +28,7 @@ Releases 0.0.1b5 and earlier are in [CHANGELOG-0.0.1b5-and-earlier.md](CHANGELOG
 
 ### Fixed
 
+- **The CLI lists import-only formats and spells the lossy flag.** `visionset format list` now has a `DIRECTION` column and includes importers, so `nuscenes` (import-only) appears as it does in `format matrix`; `--json` still lists exporters. A lossy-export refusal on the terminal says `--allow-lossy` rather than the service's `allow_lossy`; `--json`, REST and MCP keep the kernel's message
 - **Dismissing the Delete batch confirmation returns the focus to the button that opened it.** Escape or Cancel left the focus on the page, so a keyboard user lost their place in the batch panel. The dialog is opened from a plain button rather than a dialog trigger, so it now remembers what was focused when it opened and returns there (#1400)
 
 ## [0.0.1b6] — 2026-12-01
