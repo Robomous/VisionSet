@@ -35,6 +35,7 @@ the same reason its route hangs off ``/batches/{id}``.
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import asdict
@@ -103,7 +104,16 @@ Module-level for the ``get_type_hints`` reason ``WorkspaceOption`` is.
 """
 
 
-_COLUMNS: Final = ("ID", "NAME", "STATE", "SCHEMA", "ASSETS", "ANNOTATED", "SETTLED")
+_COLUMNS: Final = (
+    "ID",
+    "NAME",
+    "STATE",
+    "SCHEMA",
+    "ASSETS",
+    "PRE_LABELED",
+    "ANNOTATED",
+    "SETTLED",
+)
 
 _NO_SCHEMA: Final = "-"
 """What a draft shows: approval is what pins a version, and only ``repin`` moves it."""
@@ -206,6 +216,7 @@ def batch_list(
                 batch.state.value,
                 _NO_SCHEMA if batch.schema_version is None else str(batch.schema_version),
                 str(len(batch.asset_ids)),
+                str(count[AssetProgress.PRE_LABELED]),
                 str(count[AssetProgress.ANNOTATED]),
                 str(sum(count[state] for state in SETTLED_PROGRESS)),
             )
@@ -216,7 +227,7 @@ def batch_list(
         note(f"Project {resolved.name!r} has no batches yet.")
 
 
-_ASSET_COLUMNS: Final = ("ID", "PROGRESS", "JOB", "ANNOTATIONS")
+_ASSET_COLUMNS: Final = ("ID", "PROGRESS", "JOB", "ANNOTATIONS", "BULK_CONFIRMED")
 
 
 @batch_app.command("assets")
@@ -260,6 +271,7 @@ def batch_assets(
                         batch_state=found.state,
                         summary=one.summary,
                         observed=one.observed,
+                        bulk_confirmed=one.bulk_confirmed,
                     )
                     for one in placed
                 ],
@@ -275,10 +287,18 @@ def batch_assets(
                 "-" if one.progress is None else one.progress.value,
                 "-" if one.job_id is None else str(one.job_id),
                 str(one.summary.count),
+                "yes" if one.bulk_confirmed else "-",
             )
             for one in placed
         ],
     )
+    tally = Counter(one.progress for one in placed if one.progress is not None)
+    if tally:
+        note(
+            f"{len(placed)} asset(s): "
+            + ", ".join(f"{tally[state]} {state.value}" for state in AssetProgress if tally[state])
+            + "."
+        )
 
 
 @batch_app.command("approve")

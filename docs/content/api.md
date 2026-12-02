@@ -105,6 +105,7 @@ POST   /jobs/{job_id}/complete
 POST   /jobs/{job_id}/pre-label                           launch over one job; replace_model_labels redoes an earlier pass, geometries narrows the shapes
 GET    /jobs/{job_id}/next                                the next n waiting assets
 PUT    /jobs/{job_id}/assets/{asset_id}/progress
+POST   /jobs/{job_id}/confirm-pre-labeled                 every pre_labeled frame to annotated, unseen; min_confidence narrows
 GET    /jobs/{job_id}/assets/{asset_id}/annotations
 POST   /jobs/{job_id}/annotations                         bulk, all-or-nothing
 PATCH  /jobs/{job_id}/annotations                         bulk, all-or-nothing

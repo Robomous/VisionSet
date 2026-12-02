@@ -673,6 +673,15 @@ def _add_job_asset_began_labeled(connection: Connection) -> None:
     _add_column(connection, "annotation_job_asset", "began_labeled")
 
 
+def _add_job_asset_bulk_confirmed(connection: Connection) -> None:
+    """``annotation_job_asset.bulk_confirmed``: a bulk confirmation set this progress.
+
+    **Nothing to backfill.** No bulk confirmation existed before this column, so
+    NULL, read as a move on the one frame, is the truth for every existing row.
+    """
+    _add_column(connection, "annotation_job_asset", "bulk_confirmed")
+
+
 def _restore(connection: Connection, name: str) -> None:
     listed = ", ".join(Base.metadata.tables[name].columns.keys())
     connection.execute(
@@ -718,6 +727,7 @@ MIGRATIONS: list[Migration] = [
         version=29, name="release_unreviewed_consent", upgrade=_add_release_unreviewed_consent
     ),
     Migration(version=30, name="job_asset_began_labeled", upgrade=_add_job_asset_began_labeled),
+    Migration(version=31, name="job_asset_bulk_confirmed", upgrade=_add_job_asset_bulk_confirmed),
 ]
 
 FORMAT_VERSION: int = MIGRATIONS[-1].version

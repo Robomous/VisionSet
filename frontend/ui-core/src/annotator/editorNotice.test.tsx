@@ -106,6 +106,7 @@ function answer(path: string): unknown {
           allowed_actions: assetActions("unannotated", { batchState }),
           annotation_count: 0,
           min_confidence: null,
+          bulk_confirmed: false,
           withheld_actions: [],
           observed: [],
         },

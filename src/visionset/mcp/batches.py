@@ -800,6 +800,7 @@ def list_batch_assets(
                 batch_state=batch.state,
                 summary=one.summary,
                 observed=one.observed,
+                bulk_confirmed=one.bulk_confirmed,
             )
             for one in placed
         ]

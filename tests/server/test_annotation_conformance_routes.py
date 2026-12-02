@@ -810,3 +810,41 @@ def test_a_class_with_annotations_cannot_be_dropped_by_any_flag(
 
     assert refused.status_code == 409
     assert refused.json()["code"] == "SCHEMA_CHANGE_WOULD_ORPHAN"
+
+
+def test_confirming_pre_labeled_frames_in_bulk_settles_them_as_annotated_never_accepted(
+    client: TestClient, tmp_path: Path, working: tuple[str, str], assets: list[str]
+) -> None:
+    """#1455: the browser's `confirm` edge, once per job, with the labels left the model's."""
+    batch_id, job_id = working
+    _pre_label(tmp_path / "ws", job_id, assets[:2])
+
+    confirmed = client.post(f"/jobs/{job_id}/confirm-pre-labeled")
+
+    assert confirmed.status_code == 200, confirmed.text
+    assert confirmed.json() == {
+        "job_id": job_id,
+        "min_confidence": None,
+        "confirmed": assets[:2],
+        "below_threshold": 0,
+        "unscored": 0,
+        "not_model_labeled": 0,
+    }
+    listed = {a["id"]: a for a in client.get(f"/batches/{batch_id}/assets").json()["items"]}
+    assert [(listed[a]["progress"], listed[a]["bulk_confirmed"]) for a in assets] == [
+        ("annotated", True),
+        ("annotated", True),
+        ("unannotated", False),
+    ]
+    labels = client.get(f"/jobs/{job_id}/assets/{assets[0]}/annotations").json()["items"]
+    assert {(a["provenance"], a["confidence"]) for a in labels} == {("model", 0.9)}
+
+
+def test_a_threshold_above_one_is_a_malformed_request(
+    client: TestClient, working: tuple[str, str]
+) -> None:
+    _, job_id = working
+
+    refused = client.post(f"/jobs/{job_id}/confirm-pre-labeled", json={"min_confidence": 1.5})
+
+    assert refused.status_code == 422

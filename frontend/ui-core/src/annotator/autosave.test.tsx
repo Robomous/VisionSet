@@ -192,6 +192,7 @@ function answer(path: string): unknown {
       allowed_actions: assetActions(progress as never, { batchState: "in_annotation" }),
       annotation_count: 0,
       min_confidence: null,
+      bulk_confirmed: false,
       withheld_actions: assetWithheld(progress as never, { batchState: "in_annotation" }),
       observed: [],
     }));

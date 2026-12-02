@@ -632,6 +632,7 @@ class SqlUnitOfWork:
         expected: AssetProgress,
         progress: AssetProgress,
         touched_at: datetime,
+        bulk: bool = False,
     ) -> AssetProgress | None:
         """One guarded ``UPDATE`` — see the port's docstring for why it exists.
 
@@ -662,7 +663,11 @@ class SqlUnitOfWork:
                 .where(t.AnnotationJobAssetRow.job_id == job_id)
                 .where(t.AnnotationJobAssetRow.asset_id == asset_id)
                 .where(t.AnnotationJobAssetRow.progress == expected)
-                .values(progress=progress, touched_at=touched_at.isoformat())
+                .values(
+                    progress=progress,
+                    touched_at=touched_at.isoformat(),
+                    bulk_confirmed=1 if bulk else None,
+                )
             ),
         )
         if result.rowcount == 1:
@@ -1097,6 +1102,18 @@ class SqlUnitOfWork:
             .where(t.AssetRow.project_id == project_id)
         ).one()
         return AnnotationTotals(annotations=annotations, annotated_assets=annotated_assets)
+
+    def bulk_confirmed(self, batch_id: UUID) -> frozenset[UUID]:
+        carried = t.AnnotationJobAssetRow
+        return frozenset(
+            self._session.scalars(
+                select(carried.asset_id)
+                .join(t.AnnotationJobRow, t.AnnotationJobRow.id == carried.job_id)
+                .join(t.TaskGroupRow, t.TaskGroupRow.id == t.AnnotationJobRow.task_group_id)
+                .where(t.TaskGroupRow.batch_id == batch_id)
+                .where(carried.bulk_confirmed == 1)
+            ).all()
+        )
 
     def annotation_summary(self, batch_id: UUID) -> Mapping[UUID, AnnotationSummary]:
         model_score = case(

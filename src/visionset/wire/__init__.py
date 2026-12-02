@@ -127,6 +127,7 @@ from visionset.kernel.domain import (
     PolygonGeometry,
     Polyline3DGeometry,
     PolylineGeometry,
+    PreLabelConfirmation,
     PreLabelRun,
     PreprocessingHints,
     PreprocessingPreview,
@@ -548,6 +549,7 @@ def batch_asset(
     batch_state: BatchState,
     summary: AnnotationSummary,
     observed: Sequence[ObservedLabel],
+    bulk_confirmed: bool,
 ) -> shapes.BatchAsset:
     """One asset seen from inside a batch: the asset, plus where the work stands.
 
@@ -586,6 +588,7 @@ def batch_asset(
         ],
         "annotation_count": summary.count,
         "min_confidence": summary.min_model_confidence,
+        "bulk_confirmed": bulk_confirmed,
     }
 
 
@@ -734,6 +737,18 @@ def job(
             )
         ],
         "pre_label_run": None if pre_labeled is None else pre_label_run(pre_labeled),
+    }
+
+
+def pre_label_confirmation(value: PreLabelConfirmation) -> shapes.PreLabelConfirmation:
+    """What one bulk confirmation of a job's pre-labeled frames moved, and what it passed over."""
+    return {
+        "job_id": str(value.job_id),
+        "min_confidence": value.min_confidence,
+        "confirmed": [str(asset_id) for asset_id in value.confirmed],
+        "below_threshold": value.below_threshold,
+        "unscored": value.unscored,
+        "not_model_labeled": value.not_model_labeled,
     }
 
 

@@ -41,6 +41,7 @@ from visionset.kernel.services import (
     BatchService,
     ImportService,
     IngestService,
+    JobService,
     QualityService,
     ReleaseService,
     SchemaService,
@@ -215,6 +216,12 @@ def _release_fields(document: dict[str, Any]) -> Outcome:
     )
 
 
+def _confirmation_fields(document: dict[str, Any], names: dict[str, str]) -> Outcome:
+    fields = scrub(plain(document), names)
+    fields.pop("job_started", None)
+    return ok(**fields)
+
+
 def _annotation_fields(documents: list[dict[str, Any]], names: dict[str, str]) -> Outcome:
     return ok(
         annotations=[
@@ -291,6 +298,15 @@ class Sdk(Surface):
                 ],
             )
             return _annotation_fields([plain(wire.annotation(a)) for a in written], self.names)
+
+        return self._try(act)
+
+    def confirm_pre_labeled(self, min_confidence: float | None) -> Outcome:
+        def act(ws: WorkspaceService) -> Outcome:
+            found = JobService(ws).confirm_pre_labeled(
+                self.world.job_id, min_confidence=min_confidence
+            )
+            return _confirmation_fields(dict(wire.pre_label_confirmation(found)), self.names)
 
         return self._try(act)
 
@@ -435,6 +451,15 @@ class Rest(Surface):
             self._answer(response, 201), lambda body: _annotation_fields(body["items"], self.names)
         )
 
+    def confirm_pre_labeled(self, min_confidence: float | None) -> Outcome:
+        response = self.client.post(
+            f"/jobs/{self.world.job_id}/confirm-pre-labeled",
+            json={"min_confidence": min_confidence},
+        )
+        return self._fold(
+            self._answer(response, 200), lambda body: _confirmation_fields(body, self.names)
+        )
+
     def release_publish(self, tag: str) -> Outcome:
         response = self.client.post(
             f"/datasets/{self.world.dataset_id}/releases", json={"tag": tag}
@@ -533,6 +558,11 @@ class Cli(Surface):
         argv = ["schema", "apply", str(document), "--project", PROJECT]
         code, body = self._run(*argv, *(["--allow-destructive"] if allow_destructive else []))
         return self._fold(code, body, _schema_fields)
+
+    def confirm_pre_labeled(self, min_confidence: float | None) -> Outcome:
+        threshold = [] if min_confidence is None else ["--min-confidence", str(min_confidence)]
+        code, body = self._run("job", "confirm-pre-labeled", str(self.world.job_id), *threshold)
+        return self._fold(code, body, lambda found: _confirmation_fields(found, self.names))
 
     def release_publish(self, tag: str) -> Outcome:
         code, body = self._run("release", "publish", "--tag", tag, "--project", PROJECT)
@@ -640,6 +670,14 @@ class Mcp(Surface):
                 }
                 for item in items
             ],
+        )
+
+    def confirm_pre_labeled(self, min_confidence: float | None) -> Outcome:
+        return self._fold(
+            "confirm_pre_labeled",
+            lambda found: _confirmation_fields(found, self.names),
+            job_id=str(self.world.job_id),
+            min_confidence=min_confidence,
         )
 
     def release_publish(self, tag: str) -> Outcome:

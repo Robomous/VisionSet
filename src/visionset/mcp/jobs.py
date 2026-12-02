@@ -74,6 +74,11 @@ class AssetProgressSet(shapes.AssetProgress):
     job_started: bool
 
 
+@closed
+class PreLabelConfirmed(shapes.PreLabelConfirmation):
+    job_started: bool
+
+
 def _job_payload(service: JobService, job_id: Any) -> JobDetail:
     """The job, the batch it belongs to, and its counts — the shape two tools return."""
     job = service.get(job_id)
@@ -270,3 +275,40 @@ def set_asset_progress(
         started = autostarted(workspace, resolved_job)
         JobService(workspace).mark(resolved_job, resolved_asset, progress)
     return {**wire.asset_progress(resolved_asset, progress), "job_started": started}
+
+
+def confirm_pre_labeled(
+    job_id: JobRef,
+    min_confidence: Annotated[
+        float | None,
+        Field(
+            ge=0.0,
+            le=1.0,
+            description=(
+                "Confirm only frames whose every model label scores at least this, in [0, 1]. "
+                "Omit to confirm every pre-labeled frame."
+            ),
+        ),
+    ] = None,
+) -> PreLabelConfirmed:
+    """Keep a model's labels on every pre-labeled frame of a job, in one call, unseen.
+
+    Each `pre_labeled` frame moves to `annotated` by the `confirm` edge, so it
+    stops blocking `complete_job` and `finish_batch` and can enter the dataset
+    when the batch completes. This skips human review: nobody looks at the
+    frames. The labels keep `provenance: "model"`, nothing lands `accepted`,
+    and each moved frame reads `bulk_confirmed: true` in `list_batch_assets`
+    until its next move. Only do this when the user has asked to accept the
+    model's labels without reviewing them.
+
+    `min_confidence` passes over frames with a model score below it or with an
+    unscored model label; `below_threshold` and `unscored` count them, and they
+    stay `pre_labeled`, as do frames with no label or a non-model one
+    (`not_model_labeled`). Refuses if the job is completed or its batch is not
+    `in_annotation`. Starts the job if nobody had, and `job_started` says so.
+    """
+    with opened_workspace() as workspace:
+        resolved = identifier(job_id, what="job_id")
+        started = autostarted(workspace, resolved)
+        found = JobService(workspace).confirm_pre_labeled(resolved, min_confidence=min_confidence)
+    return {**wire.pre_label_confirmation(found), "job_started": started}

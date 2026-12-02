@@ -11,7 +11,7 @@ error envelope, and the three gate words.
 
 ## Always offered
 
-92 tools, in the order an agent meets them: make a project, give it a schema, put images in it, work through them, promote, publish, export.
+93 tools, in the order an agent meets them: make a project, give it a schema, put images in it, work through them, promote, publish, export.
 
 | Tool | Takes | What it does |
 | --- | --- | --- |
@@ -70,6 +70,7 @@ error envelope, and the three gate words.
 | `split_track` | `job_id`, `track_id`, `occurrence_id` | Cut a track at an occurrence: it and every later observation move to a new track. |
 | `delete_track` | `job_id`, `track_id`, `with_annotations`? | Delete a track and its observations; the annotations stay unless `with_annotations`. |
 | `set_asset_progress` | `job_id`, `asset_id`, `progress` | Record where one asset of a job has got to, without writing annotations. |
+| `confirm_pre_labeled` | `job_id`, `min_confidence`? | Keep a model's labels on every pre-labeled frame of a job, in one call, unseen. |
 | `complete_job` | `job_id` | Close a job, once every one of its assets has been settled. |
 | `complete_batch` | `batch_id`, `promote`? | Close a batch, once every one of its jobs is complete. |
 | `finish_batch` | `batch_id`, `promote`? | Finish a batch: complete every one of its jobs and then the batch, in one step. |

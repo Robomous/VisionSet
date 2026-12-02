@@ -477,3 +477,30 @@ def test_a_pending_job_is_not_offered_a_start_this_surface_has_no_tool_for(
     assert job["allowed_actions"] == ["pre_label"]
     in_batch = payload(call("get_batch", batch_id=batch_id))["jobs"][0]
     assert "start" not in in_batch["allowed_actions"]
+
+
+def test_confirm_pre_labeled_settles_every_model_labeled_asset_in_one_call(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """#1455: an agent had to call `set_asset_progress` once per pre-labeled asset."""
+    _, batch_id, job_id = open_batch(monkeypatch, tmp_path, count=3)
+    connection_id = _connection()
+    _predicting(monkeypatch, label="sign")
+    payload(call("pre_label_job", job_id=job_id, connection=connection_id))
+
+    out = payload(call("confirm_pre_labeled", job_id=job_id))
+
+    assert len(out["confirmed"]) == 3
+    assert (out["below_threshold"], out["unscored"], out["job_started"]) == (0, 0, True)
+    listed = payload(call("list_batch_assets", batch_id=batch_id))["items"]
+    assert {(a["progress"], a["bulk_confirmed"]) for a in listed} == {("annotated", True)}
+    payload(call("finish_batch", batch_id=batch_id))
+
+
+def test_confirm_pre_labeled_refuses_a_threshold_outside_the_unit_interval(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _, _batch_id, job_id = open_batch(monkeypatch, tmp_path, count=1)
+    refused = call("confirm_pre_labeled", job_id=job_id, min_confidence=1.5)
+    assert refused.is_error
+    assert "min_confidence" in str(refused.content)

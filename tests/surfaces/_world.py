@@ -56,6 +56,10 @@ FOLDERS: Final[dict[str, list[tuple[str, int | None]]]] = {
 
 STAGES: Final = ("empty", "project", "schema", "open", "promoted", "released", "messy")
 
+PRE_LABELED: Final = "pre_labeled"
+"""Off the chain: the ``open`` rung with a model's labels on the first two assets,
+one scored 0.9 and one 0.3, and the third left bare."""
+
 
 @dataclass
 class World:
@@ -70,7 +74,7 @@ class World:
 
 
 def _reached(stage: str, at: str) -> bool:
-    return STAGES.index(stage) >= STAGES.index(at)
+    return STAGES.index("open" if stage == PRE_LABELED else stage) >= STAGES.index(at)
 
 
 def build(root: Path, stage: str) -> World:
@@ -95,6 +99,8 @@ def build(root: Path, stage: str) -> World:
             world.release_id = release.id
         if _reached(stage, "messy"):
             _messy(workspace, world)
+        if stage == PRE_LABELED:
+            _pre_label(workspace, world)
     finally:
         workspace.close()
     return world
@@ -142,6 +148,26 @@ def _promote(workspace: WorkspaceService, world: World) -> None:
     JobService(workspace).complete(world.job_id)
     BatchService(workspace).complete(world.batch_id)
     DatasetService(workspace).promote(world.batch_id)
+
+
+def _pre_label(workspace: WorkspaceService, world: World) -> None:
+    assert world.job_id is not None
+    AnnotationService(workspace).enter_unreviewed(
+        world.job_id,
+        [
+            Annotation(
+                asset_id=asset_id,
+                label_class="sign",
+                schema_version=1,
+                geometry=BboxGeometry(x=1.0, y=2.0, width=10.0, height=8.0),
+                attributes={"occluded": False},
+                provenance="model",
+                model_ref="detector@1",
+                confidence=score,
+            )
+            for asset_id, score in zip(world.assets[:2], (0.9, 0.3), strict=True)
+        ],
+    )
 
 
 def _messy(workspace: WorkspaceService, world: World) -> None:

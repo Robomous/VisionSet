@@ -23,6 +23,7 @@ directories of still images or point-cloud scans. See [Ingest](ingest.md).
 | Import a video clip | yes | the video-import session endpoints, which the browser drives | **no** | **no** |
 | Build and approve batches | yes | yes | `batch approve` | `create_batch`, `approve_batch` |
 | Work a job: read assets, set progress | yes | yes | `job next`, `job mark` | `next_pending_assets`, `set_asset_progress` |
+| Confirm a job's pre-labeled assets in bulk, unseen | no: **Confirm labels** one frame at a time | `POST /jobs/{id}/confirm-pre-labeled` | `job confirm-pre-labeled` | `confirm_pre_labeled` |
 | Create and edit annotations | yes | yes | **no** | `add_annotations`, `update_annotations`, `delete_annotations` |
 | See the image | yes | yes | no | `get_asset_image` |
 | View a scan | a 3D view | `GET .../points` (thinned points) | no | `get_asset_image` (the top-down thumbnail only) |

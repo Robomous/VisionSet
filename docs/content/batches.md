@@ -466,8 +466,10 @@ person's label opens it `annotated` with nobody having looked (see
 [corrections](#corrections-open-on-the-labels-that-are-already-there)); that seeded state counts
 only once its batch completes, because completing the batch is somebody standing behind it, as in
 #1211. While that batch is open the seeded state protects nothing; a person moving the frame
-there (an edit, a confirm, a review step) does. The difference is read off the job's record of when
-somebody last moved the frame (`touched_at`), which seeding never writes. A frame confirmed in an
+there (an edit, a confirm, a review step) does, and so does a
+[bulk confirmation](jobs.md#confirming-a-jobs-pre-labeled-frames-in-bulk) of a job's pre-labeled
+frames: somebody chose to stand behind those labels, unseen or not. The difference is read off the
+job's record of when somebody last moved the frame (`touched_at`), which seeding never writes. A frame confirmed in an
 open batch before that record existed (before 0.0.1b3) therefore reads as seeded until its batch
 completes.
 
@@ -602,7 +604,12 @@ visionset batch promote "$BATCH"
 ```
 
 Each is one service call, and the listing carries the progress counts because a batch's name and
-state do not say whether anybody has started on it. `--start` and `--promote` are the next
+state do not say whether anybody has started on it. Its table shows `PRE_LABELED` beside
+`ANNOTATED` and `SETTLED`: a batch a model has labeled reads 0 in both of those until somebody
+judges the labels, so without it a run that worked looked like one that did nothing. To keep the
+model's labels without review, `visionset job confirm-pre-labeled` settles a job's `pre_labeled`
+assets in one call (see
+[jobs.md](jobs.md#confirming-a-jobs-pre-labeled-frames-in-bulk)). `--start` and `--promote` are the next
 command made in the same run - `approve` then `start`, `complete` or `finish` then `promote` - and
 `ingest --start` is `approve` (one job) then `start` on the batch it filled. No transition is
 added for them: `start` needs only `approved` and `promote` only `completed`, so the second call

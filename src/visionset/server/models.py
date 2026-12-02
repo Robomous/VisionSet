@@ -162,6 +162,7 @@ from visionset.kernel.domain import (
     Polyline3DGeometry,
     PolylineGeometry,
     Precision,
+    PreLabelConfirmation,
     PreLabelRun,
     PreprocessingHints,
     PreprocessingPreview,
@@ -2310,6 +2311,10 @@ class BatchAssetOut(AssetOut):
     observed: list[ObservedLabelOut]
     annotation_count: int
     min_confidence: float | None
+    #: Its progress was set by a bulk confirmation of the job's pre-labeled
+    #: frames, not by a move on this one frame: its labels are the model's, and
+    #: nobody confirmed them while looking at it. The next move clears it.
+    bulk_confirmed: bool
 
     @classmethod
     def in_batch(
@@ -2322,6 +2327,7 @@ class BatchAssetOut(AssetOut):
         batch_state: BatchState,
         summary: AnnotationSummary,
         observed: Sequence[ObservedLabel],
+        bulk_confirmed: bool,
     ) -> Self:
         # ``job_id``, ``job_state`` and ``progress`` are null together and exactly
         # while the batch is a draft, which is honest rather than lossy: a draft
@@ -2350,6 +2356,7 @@ class BatchAssetOut(AssetOut):
             ],
             annotation_count=summary.count,
             min_confidence=summary.min_model_confidence,
+            bulk_confirmed=bulk_confirmed,
         )
 
 
@@ -2362,6 +2369,44 @@ class AssetProgressOut(BaseModel):
 
     asset_id: UUID
     progress: AssetProgress
+
+
+class PreLabelConfirmationOut(BaseModel):
+    """What one bulk confirmation of a job's pre-labeled frames did.
+
+    `confirmed` are the frames moved `pre_labeled` -> `annotated`, the `confirm`
+    edge, in job order; their labels keep `provenance: "model"`. `below_threshold`
+    and `unscored` count the `pre_labeled` frames a `min_confidence` passed over:
+    a model score under it, or a model label with no score at all.
+    `not_model_labeled` counts those passed over whatever the threshold: no label,
+    or one a model did not write.
+    """
+
+    job_id: UUID
+    min_confidence: float | None
+    confirmed: list[UUID]
+    below_threshold: int
+    unscored: int
+    not_model_labeled: int
+
+    @classmethod
+    def of(cls, value: PreLabelConfirmation) -> Self:
+        return cls(
+            job_id=value.job_id,
+            min_confidence=value.min_confidence,
+            confirmed=list(value.confirmed),
+            below_threshold=value.below_threshold,
+            unscored=value.unscored,
+            not_model_labeled=value.not_model_labeled,
+        )
+
+
+class PreLabelConfirmationSet(BaseModel):
+    """Which pre-labeled frames to confirm: all of them, or those a threshold vouches for."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    min_confidence: float | None = Field(default=None, ge=0.0, le=1.0)
 
 
 class AssetProgressSet(BaseModel):

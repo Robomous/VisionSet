@@ -1,9 +1,9 @@
 # usage: from visionset.cli.jobs import job_app
 """``visionset job`` — the annotator's unit of work, driven from a shell.
 
-Seven commands: ``list``, ``next``, ``progress``, ``start``, ``mark``,
-``complete``, and ``pre-label``, which invokes shared inference inline because a
-terminal has no dispatcher — ``batch pre-label``'s pattern, one job down.
+Eight commands: ``list``, ``next``, ``progress``, ``start``, ``mark``,
+``confirm-pre-labeled``, ``complete``, and ``pre-label``, which invokes shared
+inference inline because a terminal has no dispatcher — ``batch pre-label``'s pattern, one job down.
 
 ``next`` and ``mark`` are what make "the full cycle without touching Python"
 true: a batch cannot be completed until every asset has settled, and nothing else
@@ -58,6 +58,14 @@ _MARKABLE: Final = [
     if any(state in landed for landed in MARK_TRANSITIONS.values())
 ]
 """Only the states ``mark`` can land, read off the kernel's table."""
+
+
+_MARK_MOVES: Final = "; ".join(
+    f"{current.value} -> {', '.join(sorted(state.value for state in landed))}"
+    for current, landed in MARK_TRANSITIONS.items()
+    if landed
+)
+"""The legal moves, read off the kernel's table, for ``mark``'s help."""
 
 
 def _markable(value: str) -> AssetProgress:
@@ -187,7 +195,7 @@ def job_mark(
         AssetProgress,
         typer.Option(
             "--progress",
-            help="Where the asset has got to.",
+            help=f"Where the asset has got to. Legal moves: {_MARK_MOVES}.",
             parser=_markable,
             metavar=f"[{'|'.join(_MARKABLE)}]",
         ),
@@ -199,7 +207,8 @@ def job_mark(
 
     Marking a state the asset already holds is a no-op — but the batch gate
     fires first, so writing into a batch that is not in annotation is refused even when the
-    value would not change.
+    value would not change. To keep a model's labels on every pre-labeled asset
+    at once, use `job confirm-pre-labeled`.
     """
     with opened_workspace(workspace) as service:
         JobService(service).mark(job, asset, progress)
@@ -207,6 +216,44 @@ def job_mark(
         document(wire.asset_progress(asset, progress))
         return
     note(f"Asset {asset} is now {progress.value}.")
+
+
+@job_app.command("confirm-pre-labeled")
+def job_confirm_pre_labeled(
+    job: JobArgument,
+    min_confidence: Annotated[
+        float | None,
+        typer.Option(
+            "--min-confidence",
+            min=0.0,
+            max=1.0,
+            help="Confirm only assets whose every model label scores at least this, in [0, 1].",
+        ),
+    ] = None,
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """Keep a model's labels on every pre-labeled asset of a job, in one transaction.
+
+    This skips human review: nobody looks at the assets. Each moves
+    pre_labeled -> annotated, the move `job mark --progress annotated` makes on
+    one asset; its labels keep provenance=model, nothing becomes accepted, and
+    `batch assets --json` shows it bulk_confirmed until its next move.
+    """
+    with opened_workspace(workspace) as service:
+        found = JobService(service).confirm_pre_labeled(job, min_confidence=min_confidence)
+    if json_out:
+        document(wire.pre_label_confirmation(found))
+        return
+    passed = found.below_threshold + found.unscored + found.not_model_labeled
+    skipped = (
+        f"; left {passed} pre-labeled ({found.below_threshold} below the threshold, "
+        f"{found.unscored} unscored, {found.not_model_labeled} not labeled by a model alone)"
+        if passed
+        else ""
+    )
+    note(f"Confirmed {len(found.confirmed)} pre-labeled asset(s) unseen{skipped}.")
+    typer.echo(str(len(found.confirmed)))
 
 
 @job_app.command("complete")

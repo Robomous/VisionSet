@@ -1543,6 +1543,10 @@
             "title": "Annotation Count",
             "type": "integer"
           },
+          "bulk_confirmed": {
+            "title": "Bulk Confirmed",
+            "type": "boolean"
+          },
           "content_hash": {
             "title": "Content Hash",
             "type": "string"
@@ -1744,7 +1748,8 @@
           "withheld_actions",
           "observed",
           "annotation_count",
-          "min_confidence"
+          "min_confidence",
+          "bulk_confirmed"
         ],
         "title": "BatchAssetOut",
         "type": "object"
@@ -6031,6 +6036,78 @@
           "points"
         ],
         "title": "PolylineGeometry",
+        "type": "object"
+      },
+      "PreLabelConfirmationOut": {
+        "description": "What one bulk confirmation of a job's pre-labeled frames did.\n\n`confirmed` are the frames moved `pre_labeled` -> `annotated`, the `confirm`\nedge, in job order; their labels keep `provenance: \"model\"`. `below_threshold`\nand `unscored` count the `pre_labeled` frames a `min_confidence` passed over:\na model score under it, or a model label with no score at all.\n`not_model_labeled` counts those passed over whatever the threshold: no label,\nor one a model did not write.",
+        "properties": {
+          "below_threshold": {
+            "title": "Below Threshold",
+            "type": "integer"
+          },
+          "confirmed": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Confirmed",
+            "type": "array"
+          },
+          "job_id": {
+            "format": "uuid",
+            "title": "Job Id",
+            "type": "string"
+          },
+          "min_confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Confidence"
+          },
+          "not_model_labeled": {
+            "title": "Not Model Labeled",
+            "type": "integer"
+          },
+          "unscored": {
+            "title": "Unscored",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "job_id",
+          "min_confidence",
+          "confirmed",
+          "below_threshold",
+          "unscored",
+          "not_model_labeled"
+        ],
+        "title": "PreLabelConfirmationOut",
+        "type": "object"
+      },
+      "PreLabelConfirmationSet": {
+        "additionalProperties": false,
+        "description": "Which pre-labeled frames to confirm: all of them, or those a threshold vouches for.",
+        "properties": {
+          "min_confidence": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Confidence"
+          }
+        },
+        "title": "PreLabelConfirmationSet",
         "type": "object"
       },
       "PreLabelExclusionOut": {
@@ -16032,6 +16109,122 @@
           }
         ],
         "summary": "Complete Job",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/jobs/{job_id}/confirm-pre-labeled": {
+      "post": {
+        "description": "Keep a model's labels on every `pre_labeled` frame of this job, unseen, in one transaction.\n\nEach moves to `annotated` by the `confirm` edge, never `accepted`: this is not a review. Labels\nkeep `provenance: \"model\"`, and each frame this call moves reads `bulk_confirmed: true` until\nits next move.\n`min_confidence` passes over frames with a lower or missing model score, and a frame with no\nlabel or a label a model did not write is always passed over. The body may be omitted. 409\n`BATCH_NOT_IN_ANNOTATION`, `JOB_FINISHED`, or `STALE_WRITE` (nothing confirmed).",
+        "operationId": "confirm_pre_labeled",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/PreLabelConfirmationSet"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreLabelConfirmationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such resource"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The resource's state refuses this request"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Confirm Pre Labeled",
         "tags": [
           "jobs"
         ]

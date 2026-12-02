@@ -188,12 +188,14 @@ wants the steps apart.
 | `update_annotations` | Replace labels wholesale, by id. All or none. |
 | `delete_annotations` | Remove labels. All or none. No confirmation. |
 | `set_asset_progress` | Say an asset is `skipped`, or move it otherwise. |
+| `confirm_pre_labeled` | Keep a model's labels on every `pre_labeled` asset of a job, unseen: each becomes `annotated` (never `accepted`) and reads `bulk_confirmed`. Skips human review; only when the person asks. |
 | `complete_job` | Close it, once every asset is settled. |
 
 #### There is no `start_job`: the first write starts it
 
 A job moves `pending → in_progress → completed`, and over this surface **nothing asks you to make
-the first move**. Every tool that writes - the three annotation tools, `set_asset_progress`, and
+the first move**. Every tool that writes - the three annotation tools, `set_asset_progress`,
+`confirm_pre_labeled`, and
 `complete_job` itself - starts a `pending` job on the way in, and every one of them publishes
 **`job_started`** in its answer, so the move is a fact you are told rather than one that happens
 behind you. `job_started` is `false` on every later call.
