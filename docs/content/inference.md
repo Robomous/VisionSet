@@ -96,6 +96,10 @@ gigabytes, most of it CUDA - which is why it is not in the base install. Without
 list it, edit it and see exactly what it is configured for. What you cannot do is fetch its weights
 or ask it to predict, and both refusals print the command above rather than saying "unavailable".
 
+**macOS on Intel (x86_64) cannot run local models.** PyPI publishes torch wheels for macOS on Apple
+Silicon only, so the extra cannot be installed on an Intel Mac. Serve the model from another machine
+and connect to it over [HTTP](#serving-a-model-over-http-the-endpoint-contract).
+
 Everything else works without the extra, a network or a GPU: importing, labeling by hand, review,
 promotion, release and export. The server, CLI and MCP start and import without the runtime
 (`tests/architecture/test_optional_runtime.py`), and only suggesting, pre-labeling and downloading
@@ -375,7 +379,7 @@ A local connection names the device it runs on, and there are three to name.
 | `mps` | Apple Silicon's GPU, on an M-series Mac. There is only ever one of it | `fp32` |
 
 **On Apple Silicon nothing needs configuring beyond choosing the device.** The `local-inference`
-extra is the same one everybody installs, the macOS wheels it brings carry Metal support already,
+extra is the same one everybody installs, the macOS (Apple Silicon) wheels it brings carry Metal support already,
 and there is no second package index, no environment variable and no build flag. Create the
 connection with `mps` and it runs on the GPU.
 

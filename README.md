@@ -99,7 +99,8 @@ Then ask the agent in plain language, for example:
 MCP ingests folders of images only. A video is a browser import (`visionset server`, then
 `/app`), so import the video there or extract frames first. Pre-labeling needs an inference
 connection to a text-capable model, which may download weights, and the model's labels are
-reviewed by a person in the browser before release. See the [MCP walkthrough](docs/content/mcp-walkthrough.md).
+reviewed by a person in the browser before release. Running a model locally is not supported on macOS
+Intel (x86_64). See the [MCP walkthrough](docs/content/mcp-walkthrough.md).
 
 Replace `<version>` with a published release, such as `0.1.0`. Skills are `/visionset:<name>`
 in Claude Code and `$visionset:<name>` in Codex, and appear in `gemini extensions list` in Gemini.
