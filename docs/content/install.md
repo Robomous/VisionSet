@@ -9,15 +9,15 @@ one interpreter, and the `mlflow` extra does not install on 3.15; see the
 
 ## Install
 
-Install the published beta from [PyPI](https://pypi.org/project/visionset/):
+Install the published release from [PyPI](https://pypi.org/project/visionset/):
 
 ```bash
-uv tool install --prerelease allow visionset
+uv tool install visionset
 ```
 
-To install into an active Python environment, use `python -m pip install --pre visionset`.
+To install into an active Python environment, use `python -m pip install visionset`.
 
-This documentation follows `main`, which includes changes after the published beta. To use the
+This documentation follows `main`, which includes changes after the published release. To use the
 features documented here, build the wheel from the current checkout. The source build also needs
 `uv`, pnpm, and the Node version in [`.nvmrc`](../../.nvmrc).
 
@@ -52,11 +52,11 @@ on the browser and platform. See [ingest](ingest.md#in-the-browser).
 ## Running a model on this machine
 
 For a `local` inference connection, install the `local-inference` extra in the same environment
-as VisionSet. For example, to install the published beta with local inference in an active Python
+as VisionSet. For example, to install the published release with local inference in an active Python
 environment:
 
 ```bash
-python -m pip install --pre 'visionset[local-inference]'
+python -m pip install 'visionset[local-inference]'
 ```
 
 This installs the inference runtime, including PyTorch and Transformers. Use
@@ -77,7 +77,7 @@ Tracking is optional and off by default. To use it, install the `mlflow` extra i
 environment as VisionSet, then turn it on; the base install never imports the client:
 
 ```bash
-python -m pip install --pre 'visionset[mlflow]'
+python -m pip install 'visionset[mlflow]'
 ```
 
 The extra requires `mlflow-skinny` 3.18.0 or newer. See [experiment tracking](tracking.md) for
@@ -108,7 +108,7 @@ weights as needed. See [workspaces](workspaces.md) for the full layout and how V
 
 ## Upgrading
 
-Stop the server, then upgrade with `python -m pip install --pre --upgrade visionset`. The first
+Stop the server, then upgrade with `python -m pip install --upgrade visionset`. The first
 time a newer VisionSet opens a workspace written by an older one, it checks on a temporary copy
 that the workspace can be upgraded, backs it up into
 `backups/pre-migration-v<old>-to-v<new>-<time>-<suffix>/`, and then migrates it in place; the older

@@ -54,7 +54,7 @@ The [release acceptance matrix](docs/content/support-matrix.md) rates each label
 ## Quickstart
 
 ```bash
-uv tool install --prerelease allow visionset
+uv tool install visionset
 
 visionset init ~/datasets/road-signs     # a workspace, here and nowhere else
 cd ~/datasets/road-signs
@@ -76,7 +76,7 @@ To connect an MCP client to a workspace, add this configuration:
 See the [MCP setup guide](docs/content/mcp.md), [tool reference](docs/content/mcp-tools.md), and
 [end-to-end walkthrough](docs/content/mcp-walkthrough.md). On `main`, Codex and Claude Code can
 also use the [agent plugin](agent-plugins/README.md), which launches a compatible installed CLI.
-Gemini CLI installs it from a release archive that exists from 0.0.1b6.
+Gemini CLI installs it from the archive attached to the GitHub Release.
 The marketplaces pin the `VERSION` on `main`, so an install between a version bump and the PyPI
 upload cannot bootstrap.
 
@@ -273,8 +273,8 @@ The wheel ships a compiled browser bundle, so it redistributes its dependencies 
 
 The 0.1.0 target is local-first, SDK-first computer-vision dataset engineering: ingest and
 annotation or review, through curated, versioned releases, to export for external consumers. This
-section describes that target. The package published today is a prerelease, and the docs in this
-repository follow `main`, so a feature described here may not be in the published package. The
+section describes that target. The docs in this repository follow `main`, so a feature described
+here may not be in the published package once `main` moves past it. The
 statuses below are the ratified decisions in the [support matrix](docs/content/support-matrix.md),
 which names the evidence behind each one and is the authoritative list.
 
