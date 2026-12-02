@@ -224,6 +224,7 @@ inert:
   - ".editorconfig"
   - "AGENTS.md"
   - "CHANGELOG.md"
+  - "CHANGELOG-0.0.1b5-and-earlier.md"
   - "CONTRIBUTING.md"
   - "DESIGN.md"
   - "SECURITY.md"
