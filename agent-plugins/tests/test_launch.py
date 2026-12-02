@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import contextlib
 import io
+import json
 import os
 import shutil
 import signal
@@ -22,7 +23,7 @@ import _support
 import launcher
 from discover import OVERRIDE_ENV, Host, ProbeResult, run_bounded
 
-VERSION = "0.0.1b6"
+VERSION = json.loads((_support.RUNTIME / "bundle.json").read_text(encoding="utf-8"))["version"]
 STUB = """#!{python}
 import os, sys
 if {marker!r}:
@@ -199,7 +200,7 @@ class StartTest(LaunchTestCase):
         self.assertEqual(self.launch(), launcher.EXIT_NO_RUNTIME)
         self.assertEqual(self.spawned.calls, [])
         self.assertIn("OPTED_OUT", self.said)
-        self.assertIn("pipx install 'visionset==0.0.1b6'", self.said)
+        self.assertIn(f"pipx install 'visionset=={VERSION}'", self.said)
 
 
 class WorkspaceRoutingTest(LaunchTestCase):

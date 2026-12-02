@@ -8,7 +8,7 @@ release that you can export for training.
 [Install VisionSet](install.md) and follow the [first dataset tutorial](tutorial.md) to try the
 workflow. The [examples](examples.md) show how to run it through the Python SDK, REST API, CLI,
 and MCP. These pages describe the repository's `main` branch. See the
-[installation guide](install.md#install) for the difference between the published beta and a build
+[installation guide](install.md#install) for the difference between the published package and a build
 from source.
 
 ## VisionSet at a glance

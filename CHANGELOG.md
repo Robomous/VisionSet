@@ -13,6 +13,14 @@ Releases 0.0.1b5 and earlier are in [CHANGELOG-0.0.1b5-and-earlier.md](CHANGELOG
 
 ## [Unreleased]
 
+## [0.1.0] — 2026-12-02
+
+The first release that is not a beta. A breaking change may still land in any 0.x release; it is
+announced here. Platform support is as stated in the
+[support matrix](docs/content/support-matrix.md): Linux is the verified reference platform, and
+macOS, Windows and arm64 are not verified. `@visionset/browser-inference` stays private and ships
+only inside the app bundle.
+
 ### Added
 
 - **The Dataset section shows the quality report.** The working copy's and each release's rail carry a folded *Quality* panel whose band gives the answer (*2 blocking*, *No problems found*); open, it lists each finding's message, remedy, count and guard, linking to where the remedy is made. A release's report re-reads every blob, so it waits for *Check*. It grants no consent and changes no data (#1314)

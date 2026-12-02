@@ -1,6 +1,6 @@
 {
   "name": "visionset",
-  "version": "0.0.1-beta.6",
+  "version": "0.1.0",
   "description": "Create, curate and version computer-vision datasets through the local VisionSet MCP server.",
   "author": {
     "name": "Robomous Inc."

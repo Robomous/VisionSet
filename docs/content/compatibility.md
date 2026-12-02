@@ -42,7 +42,7 @@ is prose and may be reworded.
 The repository-root `VERSION` is the single source of truth, in PEP 440 form, and the npm
 packages carry the equivalent semver (see CONTRIBUTING.md).
 
-- **Before 1.0.0** (today's `0.0.1` pre-releases), a breaking change may land in any release. It
+- **Before 1.0.0** (today's `0.x` releases), a breaking change may land in any release. It
   still has to be announced: a `CHANGELOG.md` entry, a regenerated snapshot in the same change,
   and, where an alias is cheap, the deprecation window below.
 - **From 1.0.0**, a breaking change ships only in a major version, after a deprecation window
