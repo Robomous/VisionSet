@@ -27,6 +27,13 @@ the workspace, and the server is about to open it for itself.
 **Nothing is printed on stdout.** The command has no data; the banner is prose
 and goes to stderr with everything else a person reads.
 
+**The port is claimed before uvicorn is.** A probe socket binds the address and
+lets go before the banner prints, so a busy or forbidden port is one sentence and
+exit 1. Left to uvicorn, a bind failure is ``sys.exit`` raised inside
+``asyncio.run``, and CPython 3.14.4 crashes with SIGSEGV unwinding that (#1453).
+The probe narrows the window rather than closing it: a process that takes the port
+between the probe and uvicorn's own bind still reaches uvicorn's path.
+
 **Shutdown belongs to uvicorn.** It installs its own SIGINT and SIGTERM handlers,
 and the application's lifespan already stops the ingest worker and then closes the
 workspace, in that order. Wrapping ``run`` in ``except KeyboardInterrupt`` here
@@ -35,8 +42,10 @@ would print over a shutdown that already worked.
 
 from __future__ import annotations
 
+import errno
 import ipaddress
 import os
+import socket
 from importlib import resources
 from pathlib import Path
 from typing import Annotated, Final
@@ -92,6 +101,22 @@ def _browsable(host: str, port: int) -> str:
     return f"http://{shown}:{port}/"
 
 
+def _ensure_bindable(host: str, port: int) -> None:
+    """Bind the address the way uvicorn will, then let go; refuse with one sentence if it cannot."""
+    family = socket.AF_INET6 if ":" in host else socket.AF_INET
+    try:
+        with socket.socket(family, socket.SOCK_STREAM) as probe:
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            probe.bind((host.removeprefix("[").removesuffix("]"), port))
+    except OSError as exc:
+        if exc.errno == errno.EADDRINUSE:
+            reason = f"port {port} on {host or 'every interface'} is already in use; pass --port"
+        else:
+            reason = f"cannot bind {host or 'every interface'} port {port}: {exc.strerror or exc}"
+        typer.secho(f"Error: {reason}.", err=True, fg=typer.colors.RED)
+        raise typer.Exit(code=EXIT_DOMAIN_ERROR) from exc
+
+
 def _package_dir() -> Path:
     """The installed ``visionset`` package — the only thing ``--reload`` watches."""
     return Path(str(resources.files("visionset")))
@@ -120,6 +145,7 @@ def server(
     with opened_workspace(workspace) as service:
         root = service.root
     os.environ[WORKSPACE_ENV_VAR] = str(root)
+    _ensure_bindable(host, port)
 
     typer.secho(f"VisionSet {__version__}", err=True, bold=True)
     typer.echo(f"  workspace   {root}", err=True)

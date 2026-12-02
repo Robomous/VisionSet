@@ -341,6 +341,13 @@ the migration, so a workspace behind the current format is brought forward at a 
 print one sentence and exit 1, rather than inside the first HTTP request as a 500 with an incident
 id. That is also what makes "missing workspace produces a clear error, not a stack trace" true.
 
+**The port is checked before uvicorn starts.** A port that is taken, or an address this machine
+cannot bind, is one sentence and exit 1 - `Error: port 8000 on 127.0.0.1 is already in use; pass
+--port.` - printed before the banner. Leaving the failed bind to uvicorn ended the process with
+SIGSEGV (exit 139) on CPython 3.14.4, whatever extras were installed. The check releases the port
+before uvicorn binds it, so a process that takes the port in between still reaches uvicorn's own
+error.
+
 **Ctrl+C is clean.** uvicorn owns the signal, and the application's lifespan stops the ingest worker
 before closing the workspace - a run still in flight holds the store, so the order matters.
 

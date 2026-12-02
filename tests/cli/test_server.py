@@ -44,6 +44,15 @@ def _no_ambient_workspace(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(WORKSPACE_ENV_VAR, "")
 
 
+@pytest.fixture(autouse=True)
+def _every_port_is_free(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The bind probe stubbed like ``uvicorn.run``: the default port may be taken on this host.
+
+    The probe's own tests live in ``test_server_port.py``, where nothing stubs it.
+    """
+    monkeypatch.setattr("visionset.cli.server._ensure_bindable", lambda host, port: None)
+
+
 @pytest.fixture()
 def workspace_root(tmp_path: Path) -> Path:
     root = tmp_path / "ws"
