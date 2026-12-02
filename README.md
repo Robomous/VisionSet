@@ -74,11 +74,40 @@ To connect an MCP client to a workspace, add this configuration:
 ```
 
 See the [MCP setup guide](docs/content/mcp.md), [tool reference](docs/content/mcp-tools.md), and
-[end-to-end walkthrough](docs/content/mcp-walkthrough.md). On `main`, Codex and Claude Code can
-also use the [agent plugin](agent-plugins/README.md), which launches a compatible installed CLI.
-Gemini CLI installs it from the archive attached to the GitHub Release.
-The marketplaces pin the `VERSION` on `main`, so an install between a version bump and the PyPI
-upload cannot bootstrap.
+[end-to-end walkthrough](docs/content/mcp-walkthrough.md).
+
+### Use VisionSet from your coding agent
+
+The [agent plugin](agent-plugins/README.md) gives Claude Code, Codex CLI and Gemini CLI the
+VisionSet MCP server and six skills (`setup`, `ingest`, `annotate`, `explore`, `export`,
+`release`). It launches a compatible installed `visionset`, or builds its own runtime on first
+start. Run `visionset init` first: the server does not start without a workspace.
+
+| Agent | Install |
+| --- | --- |
+| Claude Code | `claude plugin marketplace add Robomous/VisionSet`<br>`claude plugin install visionset@visionset` |
+| Codex CLI | `codex plugin marketplace add Robomous/VisionSet`<br>`codex plugin add visionset@visionset` |
+| Gemini CLI | `gemini extensions install https://github.com/Robomous/VisionSet --ref v<version>` |
+
+Then ask the agent in plain language, for example:
+
+> Use VisionSet to make a YOLO dataset of vehicles. The frames are in `/path/to/frames`. Create a
+> project with one `vehicle` bbox class, ingest the folder, and pre-label every frame with a text
+> model. Stop when the pre-labels are ready and tell me to review them in the browser. When I
+> confirm, complete the batch, release the dataset and export it as YOLO.
+
+MCP ingests folders of images only. A video is a browser import (`visionset server`, then
+`/app`), so import the video there or extract frames first. Pre-labeling needs an inference
+connection to a text-capable model, which may download weights, and the model's labels are
+reviewed by a person in the browser before release. Running a model locally is not supported on macOS
+Intel (x86_64). See the [MCP walkthrough](docs/content/mcp-walkthrough.md).
+
+Replace `<version>` with a published release, such as `0.1.0`. Skills are `/visionset:<name>`
+in Claude Code and `$visionset:<name>` in Codex, and appear in `gemini extensions list` in Gemini.
+Codex does not search for a workspace, so set `VISIONSET_WORKSPACE` to its absolute path in the
+environment Codex runs in. Gemini installs from the archive attached to the GitHub Release, does
+not support Windows, and starts no extension server in an untrusted folder. The marketplaces pin the
+`VERSION` on `main`, so an install between a version bump and the PyPI upload cannot bootstrap.
 
 You can also manage the workflow from the terminal and label the images in the browser:
 

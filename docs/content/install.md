@@ -59,7 +59,8 @@ environment:
 python -m pip install 'visionset[local-inference]'
 ```
 
-This installs the inference runtime, including PyTorch and Transformers. Use
+This installs the inference runtime, including PyTorch and Transformers. It is not supported on macOS
+Intel (x86_64), where PyTorch has no wheel; use an HTTP connection there. Use
 `visionset inference download CONNECTION` to fetch the weights for a configured connection. VisionSet stores
 those weights in the workspace's `models/` directory. See [inference](inference.md) for model
 configuration, browser inference, and HTTP connections.
