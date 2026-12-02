@@ -764,7 +764,7 @@ describe("Detail, inline in the bar", () => {
   });
 });
 
-describe("Local, once a browser runtime is wired", () => {
+describe("Browser, once a browser runtime is wired", () => {
   const READY: BrowserSuggestionTarget = {
     id: "efficient-sam-ti",
     label: "EfficientSAM-Ti",
@@ -969,7 +969,7 @@ describe("Local, once a browser runtime is wired", () => {
     expect(await screen.findByTestId("suggest-device-remove-efficient-sam-ti")).toBeTruthy();
   });
 
-  it("renders no Local control, and no Server | Local choice, when no runtime is wired at all", () => {
+  it("renders no Browser control, and no Backend | Browser choice, when no runtime is wired at all", () => {
     render(mount());
 
     expect(screen.queryByTestId("suggest-device-section")).toBeNull();
@@ -979,7 +979,7 @@ describe("Local, once a browser runtime is wired", () => {
     expect(screen.getByTestId("suggest-idle")).toBeTruthy();
   });
 
-  it("shows the ready target as Ready, and offers Server | Local as one radio group", () => {
+  it("shows the ready target as Ready, and offers Backend | Browser as one radio group", () => {
     render(
       mount({
         browserTargets: [READY],
@@ -992,13 +992,13 @@ describe("Local, once a browser runtime is wired", () => {
     const group = screen.getByRole("radiogroup", { name: "Where it runs" });
     expect(group.contains(screen.getByTestId("suggest-target-server"))).toBe(true);
     expect(screen.getByTestId("suggest-target-browser").getAttribute("aria-checked")).toBe("true");
-    expect(screen.getByRole("radio", { name: "Local" })).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "Browser" })).toBeTruthy();
     const section = screen.getByTestId("suggest-device-section");
     expect(section.textContent).toContain("EfficientSAM-Ti");
     expect(section.textContent).toContain("Ready");
   });
 
-  it("switches to the server target when Server is chosen", async () => {
+  it("switches to the server target when Backend is chosen", async () => {
     const onChooseTarget = vi.fn();
     const user = userEvent.setup();
     render(
@@ -1015,7 +1015,7 @@ describe("Local, once a browser runtime is wired", () => {
     expect(onChooseTarget).toHaveBeenCalledWith({ kind: "server", connectionId: "c1" });
   });
 
-  it("switches to the browser target when Local is chosen", async () => {
+  it("switches to the browser target when Browser is chosen", async () => {
     const onChooseTarget = vi.fn();
     const user = userEvent.setup();
     render(
@@ -1090,8 +1090,8 @@ describe("Local, once a browser runtime is wired", () => {
     expect(button).toHaveProperty("disabled", false);
   });
 
-  it("reaches Local's own download button even though the server side is not-ready (#Task-13 regression)", () => {
-    // The real combination `AnnotationPage` produces once Local is chosen and the
+  it("reaches Browser's own download button even though the server side is not-ready (#Task-13 regression)", () => {
+    // The real combination `AnnotationPage` produces once Browser is chosen and the
     // model has not been acquired: `computeSuggestBlocker` answers "not-ready",
     // and that answer must never blank the bar out from under a choice the person
     // just made — the old top-level `blocker !== null` early return did exactly
@@ -1116,7 +1116,7 @@ describe("Local, once a browser runtime is wired", () => {
     expect(acquire).toHaveBeenCalledTimes(1);
   });
 
-  it("shows Server's own blocker without hiding Local", async () => {
+  it("shows Backend's own blocker without hiding Browser", async () => {
     const onChooseTarget = vi.fn();
     const user = userEvent.setup();
     render(
@@ -1138,8 +1138,8 @@ describe("Local, once a browser runtime is wired", () => {
     expect(onChooseTarget).toHaveBeenCalledWith({ kind: "browser", targetId: READY.id });
   });
 
-  it("drops the invitation to click when the Server side it names is blocked", () => {
-    // "Click the thing you want" is a promise about the *active* side. With Server
+  it("drops the invitation to click when the Backend side it names is blocked", () => {
+    // "Click the thing you want" is a promise about the *active* side. With Backend
     // active and blocked, that promise is false, and it would read directly beside
     // the phrase explaining why a click will not work.
     render(
@@ -1156,9 +1156,9 @@ describe("Local, once a browser runtime is wired", () => {
     expect(screen.getByTestId("suggest-no-connections")).toBeTruthy();
   });
 
-  it("keeps the invitation when Local is active, whatever the server blocker says", () => {
-    // The server's blocker is a fact about Server, not about whether this browser
-    // can answer a click — Local may be perfectly ready.
+  it("keeps the invitation when Browser is active, whatever the server blocker says", () => {
+    // The server's blocker is a fact about Backend, not about whether this browser
+    // can answer a click — Browser may be perfectly ready.
     render(
       mount({
         browserTargets: [READY],
@@ -1172,8 +1172,8 @@ describe("Local, once a browser runtime is wired", () => {
     expect(screen.getByTestId("suggest-idle")).toBeTruthy();
   });
 
-  it("points at Download instead of inviting a click the unacquired Local cannot answer", () => {
-    // "Click the thing you want" is a promise, and with Local chosen before any
+  it("points at Download instead of inviting a click the unacquired Browser cannot answer", () => {
+    // "Click the thing you want" is a promise, and with Browser chosen before any
     // download it is a false one: `AnnotationPage` holds no executor for an unready
     // browser target, so the click is a silent no-op.
     render(
@@ -1192,7 +1192,7 @@ describe("Local, once a browser runtime is wired", () => {
     expect(screen.getByTestId("suggest-device-acquire-efficient-sam-ti")).toBeTruthy();
   });
 
-  it("draws the warn icon inline with a warn-tone blocker on the Server side", () => {
+  it("draws the warn icon inline with a warn-tone blocker on the Backend side", () => {
     render(
       mount({
         browserTargets: [READY],
@@ -1210,7 +1210,7 @@ describe("Local, once a browser runtime is wired", () => {
     expect(svg?.classList.contains("animate-spin")).toBe(false);
   });
 
-  it("draws the spinner inline with the checking blocker on the Server side", () => {
+  it("draws the spinner inline with the checking blocker on the Backend side", () => {
     render(
       mount({
         browserTargets: [READY],
@@ -1267,7 +1267,7 @@ describe("Detect all, and choosing among its candidates", () => {
     expect(onDetect).toHaveBeenCalledTimes(1);
   });
 
-  it("offers no Detect all where the host passes none, which is Local and read-only", () => {
+  it("offers no Detect all where the host passes none, which is Browser and read-only", () => {
     render(mount());
     expect(screen.queryByTestId("suggest-detect")).toBeNull();
   });

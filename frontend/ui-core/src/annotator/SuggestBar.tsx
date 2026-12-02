@@ -14,7 +14,7 @@
  * over the picture — a card sat on the thing being outlined, and the options it
  * carried are options of the *tool*, which is what the bar is for.
  *
- * Read left to right it is: where the click runs (`Server | Local`), the model
+ * Read left to right it is: where the click runs (`Backend | Browser`), the model
  * answering, the state in a few words with an ⓘ holding the rest, the shape it
  * returns, its Detail, the class it becomes — and, once something is outlined,
  * Accept and Discard at the bar's far end. Messages that are not the tool's — a
@@ -54,9 +54,9 @@
  * renders, so the rule is stated where it is enforced.
  *
  * With a single model there is no picker, only its name; with two or more, a
- * picker. `Local` appears only once a browser runtime is wired at all; a
- * server-side blocker is then a fact about `Server` alone and never hides
- * `Local`'s own Download. Box or polygon is offered only for a class the schema
+ * picker. `Browser` appears only once a browser runtime is wired at all; a
+ * server-side blocker is then a fact about `Backend` alone and never hides
+ * `Browser`'s own Download. Box or polygon is offered only for a class the schema
  * declares both for — the same preference the strip's tools and the class row's
  * shape chips write (`suggestGeometriesFor`), never one this file invents.
  *
@@ -65,10 +65,10 @@
  *
  * ## Detect all, and a detection is a choice
  *
- * *Detect all* asks a text-detection model, on Server, for every instance of the
- * held class. It is drawn only where `detect` is passed — a host on Local passes
+ * *Detect all* asks a text-detection model, on Backend, for every instance of the
+ * held class. It is drawn only where `detect` is passed — a host on Browser passes
  * none, because no browser detector exists and the ask is never sent to the
- * server in Local's place — and disabled with its reason while no ready
+ * server in Browser's place — and disabled with its reason while no ready
  * detection model draws a shape the class holds.
  *
  * Each candidate starts chosen; the bar's phrase becomes the count, `N of M
@@ -210,7 +210,7 @@ export interface SuggestBarProps {
   readonly onToggleSuggestion?: (index: number) => void;
   /**
    * Detect all, and why it cannot run when it cannot. Absent renders no control:
-   * the host passes none on Local or on a read-only page.
+   * the host passes none on Browser or on a read-only page.
    */
   readonly detect?: { readonly blocker: DetectBlocker | null; readonly onDetect: () => void };
   /**
@@ -374,7 +374,7 @@ interface Facts {
   readonly target: "server" | "browser";
   /** Where it runs, which model, which shape: only once nothing is pending. */
   readonly choosing: boolean;
-  /** Local is chosen and has no model to answer with yet. */
+  /** Browser is chosen and has no model to answer with yet. */
   readonly localUnacquired: boolean;
   /** …and is getting one ready: downloading, installed, or loading. */
   readonly localBusy: boolean;
@@ -387,7 +387,7 @@ function readFacts(props: SuggestBarProps): Facts {
   const { session, activeTarget, browserModels } = props;
   // The one place this fact is decided. Repeating it at both the blocker's
   // precedence and the target switch risked them drifting apart — the guard
-  // once fired on a wired runtime's own "not-ready" and blanked out the Local
+  // once fired on a wired runtime's own "not-ready" and blanked out the Browser
   // control it should have deferred to.
   const runtimeWired =
     props.browserTargets !== undefined || props.browserAcquisitions !== undefined || browserModels !== undefined;
@@ -434,7 +434,7 @@ function readStatus(facts: Facts): Status | null {
   if (facts.parked) return parkedStatus(facts.props.heldClass);
   // The blocker outranks everything else: a session over a workspace with no
   // usable connection has nothing to report about a request it never made.
-  // Only with no runtime wired — once one is, the blocker is `Server`'s alone.
+  // Only with no runtime wired — once one is, the blocker is `Backend`'s alone.
   const detection = isDetection(session);
   if (!detection && !facts.runtimeWired && blocker !== null) return blockerStatus(blocker);
   const answer = (detection ? DETECTION_STATUS[session.status] : undefined) ?? SESSION_STATUS[session.status];
@@ -477,11 +477,11 @@ const DETECTION_STATUS: Partial<Record<SuggestionState["status"], Status>> = {
 };
 
 function idleStatus(facts: Facts): Status | null {
-  // Whether `Server` is the side a person is looking at and `blocker` is about
-  // it. The Local side's readiness never depends on `blocker`.
+  // Whether `Backend` is the side a person is looking at and `blocker` is about
+  // it. The Browser side's readiness never depends on `blocker`.
   if (facts.runtimeWired && facts.target === "server" && facts.blocker !== null) return blockerStatus(facts.blocker);
   if (!facts.localUnacquired) return { testId: "suggest-idle", tone: "calm", phrase: "Click the thing you want" };
-  // While it is downloading or loading the Local control already says so, in
+  // While it is downloading or loading the Browser control already says so, in
   // the same words; a second copy beside it would be the same fact twice.
   return facts.localBusy ? null : { testId: "suggest-idle-unacquired", tone: "calm", phrase: "Model not downloaded" };
 }
@@ -577,14 +577,14 @@ function idleTip(facts: Facts, status: Status | null): readonly TipLine[] {
     lines.push([
       "unacquired",
       facts.localBusy
-        ? "Local is getting the selected model ready. A click will work once loading finishes."
-        : "Local has nothing to answer with yet, so a click does nothing. Download it, or switch back to Server.",
+        ? "Browser is getting the selected model ready. A click will work once loading finishes."
+        : "Browser has nothing to answer with yet, so a click does nothing. Download it, or switch back to Backend.",
     ]);
   }
   return lines;
 }
 
-/** What Local has to add: what the model is, and anything true of its storage. */
+/** What Browser has to add: what the model is, and anything true of its storage. */
 function localTip(facts: Facts, failure: Failure | null): readonly TipLine[] {
   const { catalogModel: model, acquisition } = facts;
   const lines: TipLine[] = [];
@@ -628,7 +628,7 @@ interface LocalOperations {
 
 /**
  * `acquire()` and `remove()` are not reactive, so the UI owns the story of one
- * attempt. Held at the bar rather than in the Local control because the ⓘ's card
+ * attempt. Held at the bar rather than in the Browser control because the ⓘ's card
  * has to be able to say how it failed too.
  */
 function useLocalOperations({
@@ -711,8 +711,8 @@ function Choices({ facts, local }: { readonly facts: Facts; readonly local: Loca
           value={target}
           onChange={chooseTarget}
           options={[
-            { value: "server", label: "Server", icon: <Server aria-hidden="true" />, testId: "suggest-target-server" },
-            { value: "browser", label: "Local", icon: <Laptop aria-hidden="true" />, testId: "suggest-target-browser" },
+            { value: "server", label: "Backend", icon: <Server aria-hidden="true" />, testId: "suggest-target-server" },
+            { value: "browser", label: "Browser", icon: <Laptop aria-hidden="true" />, testId: "suggest-target-browser" },
           ]}
         />
       )}
@@ -725,7 +725,7 @@ function Choices({ facts, local }: { readonly facts: Facts; readonly local: Loca
       )}
       {/*
         Never gated on `blocker` — a server-side "not-ready"/"no-connections" is a
-        fact about `Server` and says nothing about whether this browser can run
+        fact about `Backend` and says nothing about whether this browser can run
         something. It reads only the runtime's own lists.
       */}
       {runtimeWired && target === "browser" && (

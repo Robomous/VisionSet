@@ -1216,12 +1216,12 @@ model under each, and the choice is remembered **per project** - it is a
 preference about this browser, so it survives leaving the editor and does not
 become a workspace setting that everybody annotating shares. With one candidate
 there is no control at all, only the name of what is answering. The picker - like
-the Server | Local choice and the shape - is drawn only while nothing is pending:
+the Backend | Browser choice and the shape - is drawn only while nothing is pending:
 changing which model answers while a proposal is on screen would leave a shape
 nothing in the bar explains.
 
-**Server, or Local.** The bar's `Server | Local` choice is where a click goes.
-**Server** is the connection described above. **Local** runs a smaller segmentation model
+**Backend, or Browser.** The bar's `Backend | Browser` choice is where a click goes.
+**Backend** is the connection described above. **Browser** runs a smaller segmentation model
 in this browser, which answers without the picture or the click leaving the machine
 and without a connection being configured at all - useful where the workspace has no
 model that can answer a click, or where the server is slow to reach.
@@ -1234,7 +1234,7 @@ survive a reload; the browser can still evict its storage, and a removed or evic
 model can be downloaded again. If storage is unavailable, a verified download may be
 ready for the current session without being described as installed.
 
-Opening the app, arming Suggest, or choosing **Local** never downloads missing
+Opening the app, arming Suggest, or choosing **Browser** never downloads missing
 weights. A stored choice for a known model remains selected and shows the Download
 action when that model is not installed. An installed model is loaded only when the
 suggestion surface needs it, and loading from browser storage does not fetch the model
@@ -1243,9 +1243,9 @@ weights. The model source receives artifact requests during an explicit download
 the image and points being annotated remain local during browser inference. Self-hosted
 deployments can replace the public model source with `VITE_MODEL_CDN_BASE_URL`.
 
-**Alt-click needs Server.** The model running here takes only points that are *on*
+**Alt-click needs Backend.** The model running here takes only points that are *on*
 the object; a point marking something that is not part of it is refused rather than
-answered with something that is not an exclusion. Switch to Server to refine that
+answered with something that is not an exclusion. Switch to Backend to refine that
 way. Everything else - the first click, refining with more points, the tolerance,
 `↵` and `Esc` - works the same on both.
 
@@ -1335,8 +1335,8 @@ splits into several proposals.
 state, *Detect all* asks a text-detection model connection - one declaring
 `text_detect` - for every instance of the held class on this image, by the
 class's name (`POST /inference/detect`, `docs/content/inference.md`). It runs on
-Server only: there is no detector in the browser, so on Local the button is not
-there, and nothing asked on Local is ever sent to the server instead. Without a
+Backend only: there is no detector in the browser, so on Browser the button is not
+there, and nothing asked on Browser is ever sent to the server instead. Without a
 ready detection connection that draws a shape the class holds, the button is
 disabled and its description says which is missing. A box-only model answers
 boxes, even for a class that also takes polygons.
