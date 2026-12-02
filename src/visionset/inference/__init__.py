@@ -155,6 +155,7 @@ from visionset.inference.weights import (
     fetch_weights,
     known_sizes,
     measure,
+    weights_cache_of,
     with_families,
 )
 
@@ -259,5 +260,6 @@ __all__ = [
     "suggest",
     "suppressed",
     "unsupported_prompt_message",
+    "weights_cache_of",
     "with_families",
 ]

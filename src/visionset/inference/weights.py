@@ -52,12 +52,18 @@ from contextlib import contextmanager
 from importlib import import_module
 from pathlib import Path
 from types import ModuleType
-from typing import Any, Final
+from typing import Any, Final, Protocol, runtime_checkable
 from uuid import UUID
 
 from visionset.inference._extra import imported
+from visionset.inference.availability import (
+    local_listing,
+    missing_files,
+    offline,
+    snapshot_inventory,
+)
 from visionset.inference.cache import BoundedCache
-from visionset.inference.digests import listed_digests, record_digests
+from visionset.inference.digests import listed_digests, record_digests, recorded_digests
 from visionset.inference.families import family_of
 from visionset.inference.hub_cache import digest_records_dir, hub_cache_dir
 from visionset.inference.integrity import recheck_standing_damage, repair_snapshot
@@ -69,6 +75,8 @@ from visionset.kernel.domain import (
     ConnectionType,
     DownloadSize,
     InferenceConnection,
+    WeightsAvailability,
+    WeightsCache,
 )
 from visionset.kernel.errors import (
     InferenceConnectionNotDownloadable,
@@ -77,6 +85,8 @@ from visionset.kernel.errors import (
     ModelNotFound,
     VisionSetError,
     WeightsDamaged,
+    WeightsIncomplete,
+    WeightsUnverifiable,
 )
 from visionset.kernel.ports import WeightsSource
 from visionset.kernel.services import InferenceConnectionService, WorkspaceService
@@ -253,11 +263,17 @@ def fetch_weights(
         return connections.record_weights_ready(connection.id, model_family=STUB_FAMILY)
 
     source = weights_source_for(connection)
-    total = _size_if_it_can_be_read(connection, source)
-    # Immediately, so a row shows "0 of 1.4 GB" from the first poll rather than
-    # looking queued for as long as the first sample takes.
-    tell(0, total)
     with snapshot_lock(connection.model_id, connection.model_revision, on_wait=say):
+        _refuse_offline_without_evidence(connection, source)
+        size = _size_if_it_can_be_read(connection, source)
+        # What this run transfers, not what the revision weighs: bytes the shared
+        # cache already holds are not a download, and a cache hit is zero.
+        total = None if size is None else size.needed_bytes
+        if size is not None and size.cached_bytes:
+            say(_held_phrase(connection, size))
+        # Immediately, so a row shows "0 of 1.4 GB" from the first poll rather than
+        # looking queued for as long as the first sample takes.
+        tell(0, total)
         say(f"fetching {connection.model_id} at {connection.model_revision}")
         source.fetch(connection, on_bytes=lambda done: tell(_at_most(done, total), total))
         # The transfer is over, so the honest reading is the whole of it. A sample
@@ -271,6 +287,7 @@ def fetch_weights(
         except WeightsDamaged:
             connections.record_weights_missing(connection.id)
             raise
+        _require_complete(connection, source)
     # Only knowable now, and knowable without a network only now: the config
     # that says what kind of model this is arrived with the weights. Reading it
     # here is what lets a client be told what this connection can be asked for
@@ -307,7 +324,134 @@ def _settle_damage(
         )
 
 
-def _size_if_it_can_be_read(connection: InferenceConnection, source: WeightsSource) -> int | None:
+@runtime_checkable
+class _Inventoried(Protocol):
+    """A weights source that can say what its cache holds of a connection's snapshot."""
+
+    def inventory(self, connection: InferenceConnection) -> WeightsCache: ...
+
+
+def weights_cache_of(connection: InferenceConnection) -> WeightsCache | None:
+    """What the shared cache holds of this connection's pinned snapshot, read offline.
+
+    The one answer every surface publishes beside ``setup_state``. ``None`` where
+    there is nothing to ask or nobody here who can answer: an ``http`` connection,
+    a driver whose weights source does not report its cache, or an installation
+    without the optional runtime.
+    """
+    if connection.connection_type is not ConnectionType.LOCAL:
+        return None
+    source = _source_if_it_can_be_resolved(connection)
+    if not isinstance(source, _Inventoried):
+        return None
+    try:
+        return source.inventory(connection)
+    except LocalInferenceUnavailable:
+        return None
+
+
+def _held_phrase(connection: InferenceConnection, size: DownloadSize) -> str:
+    if size.needed_bytes == 0:
+        return (
+            f"every file of {connection.model_id} at {connection.model_revision} is already in "
+            "the shared Hugging Face cache; nothing to transfer"
+        )
+    return (
+        f"{size.cached_bytes} of {size.total_bytes} bytes are already in the shared Hugging "
+        f"Face cache; {size.needed_bytes} bytes to transfer"
+    )
+
+
+def _refuse_offline_without_evidence(
+    connection: InferenceConnection, source: WeightsSource
+) -> None:
+    """Refuse an offline set-up the local evidence cannot complete, before anything runs.
+
+    Offline, the library returns a snapshot folder it cannot list as it is, so a
+    set-up there is only as good as the evidence on this disk. A standing damage
+    verdict is left to the damage step, which says what a repair needs.
+
+    Raises:
+        WeightsIncomplete: files the revision lists are not in the cache.
+        WeightsUnverifiable: files are present but nothing here lists the revision.
+    """
+    if connection.model_id == STUB_MODEL_ID or not _hub_offline():
+        return
+    found = weights_cache_of(connection) if isinstance(source, _Inventoried) else None
+    usable = {WeightsAvailability.AVAILABLE, WeightsAvailability.DAMAGED}
+    if found is None or found.status in usable:
+        return
+    raise _unavailable(connection, found, offline_now=True)
+
+
+def _require_complete(connection: InferenceConnection, source: WeightsSource) -> None:
+    """The post-condition of a set-up: no evidence here says the snapshot is partial.
+
+    A library that could not reach the hub hands back whatever snapshot folder it
+    has, so files present with nothing listing them (``unverified``) or a listing
+    the folder falls short of (``incomplete``) are refused rather than recorded
+    ready. A snapshot this cache does not hold at all is a source that keeps its
+    weights elsewhere, which this cannot judge.
+
+    Raises:
+        WeightsIncomplete: listed files are still not in the cache.
+        WeightsUnverifiable: nothing on this machine lists the revision's files.
+    """
+    if connection.model_id == STUB_MODEL_ID or not isinstance(source, _Inventoried):
+        return
+    found = weights_cache_of(connection)
+    partial = {WeightsAvailability.INCOMPLETE, WeightsAvailability.UNVERIFIED}
+    if found is None or found.status not in partial:
+        return
+    raise _unavailable(connection, found, offline_now=_hub_offline())
+
+
+def _unavailable(
+    connection: InferenceConnection, found: WeightsCache, *, offline_now: bool
+) -> VisionSetError:
+    ref = f"{connection.model_id} at {connection.model_revision}"
+    where = (
+        "This machine is offline (HF_HUB_OFFLINE is set), so nothing was fetched. "
+        if offline_now
+        else ""
+    )
+    fill = (
+        f"Run its download_weights action where the hub can be reached, or fill the shared "
+        f"cache with `hf download {connection.model_id} --revision {connection.model_revision}`"
+    )
+    if found.status is WeightsAvailability.UNVERIFIED:
+        return WeightsUnverifiable(
+            f"connection {connection.name!r} was not set up: files of {ref} are in the shared "
+            "Hugging Face cache, but nothing on this machine lists every file of that "
+            f"revision, so the snapshot cannot be shown to be complete. {where}{fill}"
+        )
+    try:
+        names = missing_files(
+            connection.model_id, connection.model_revision, hub=imported("huggingface_hub")
+        )
+    except LocalInferenceUnavailable:
+        names = ()
+    shown = ", ".join(names[:3]) + ("" if len(names) <= 3 else f", and {len(names) - 3} more")
+    what = (
+        f"{len(names)} files of {ref} are missing from the shared Hugging Face cache ({shown})"
+        if names
+        else f"{ref} is not in the shared Hugging Face cache"
+    )
+    return WeightsIncomplete(
+        f"connection {connection.name!r} was not set up: {what}. {where}{fill}"
+    )
+
+
+def _hub_offline() -> bool:
+    try:
+        return offline(imported("huggingface_hub"))
+    except LocalInferenceUnavailable:
+        return False
+
+
+def _size_if_it_can_be_read(
+    connection: InferenceConnection, source: WeightsSource
+) -> DownloadSize | None:
     """What this revision weighs, or ``None`` where nothing here could find out.
 
     ``_family_if_it_can_be_read``'s shape, one step earlier in the sequence and
@@ -322,7 +466,7 @@ def _size_if_it_can_be_read(connection: InferenceConnection, source: WeightsSour
     way.
     """
     try:
-        return source.price(connection.model_id, connection.model_revision).total_bytes
+        return source.price(connection.model_id, connection.model_revision)
     except LocalInferenceUnavailable:
         _logger.info("no published size for %s; the bar will be indeterminate", connection.name)
         return None
@@ -482,6 +626,12 @@ def _model_missing(hub: Any, exc: BaseException) -> bool:
     return bool(missing) and isinstance(exc, missing)
 
 
+def _incomplete_offline(hub: Any, exc: BaseException) -> bool:
+    """Whether the library refused a snapshot its own cached listing shows incomplete."""
+    incomplete = getattr(_hub_errors(hub), "IncompleteSnapshotError", None)
+    return isinstance(incomplete, type) and isinstance(exc, incomplete)
+
+
 def not_cached(
     connection_name: str, model_ref: str, cause: OSError | None = None
 ) -> InferenceConnectionNotSetUp:
@@ -604,6 +754,13 @@ def download(
             raise ModelNotFound(
                 _missing_remedy(connection.model_id, connection.model_revision)
             ) from exc
+        if _incomplete_offline(hub, exc):
+            raise WeightsIncomplete(
+                f"could not complete {connection.model_id} at {connection.model_revision}: the "
+                "hub could not be reached and the shared Hugging Face cache holds only part of "
+                "that snapshot. Nothing was set up; run the download again where the hub can be "
+                "reached"
+            ) from exc
         raise LocalInferenceUnavailable(
             f"could not fetch {connection.model_id} at {connection.model_revision}: {exc}"
         ) from exc
@@ -617,6 +774,10 @@ def _record_published_digests(hub: Any, connection: InferenceConnection) -> None
     A failure here does not undo a download that worked; the check then falls back to
     the hub's live listing (see ``visionset.inference.digests``).
     """
+    if offline(hub) or recorded_digests(
+        digest_records_dir(), connection.model_id, connection.model_revision
+    ):
+        return
     try:
         info = hub.model_info(
             connection.model_id, revision=connection.model_revision, files_metadata=True
@@ -666,13 +827,17 @@ def _watching_bytes(
         return
     stop = threading.Event()
     highest = 0
+    # What the repository already held is not this transfer's work, so the count
+    # starts from it: a cache hit reads zero rather than a full bar.
+    baseline = _bytes_on_disk(model_id, cache_dir=cache_dir)
 
     def sample() -> None:
         nonlocal highest
         # Monotonic: a transfer that retries re-reads bytes it already had, and a
         # bar that goes backwards reads as a defect rather than as a network.
         while not stop.wait(SAMPLE_INTERVAL_S):
-            highest = max(highest, _bytes_on_disk(model_id, cache_dir=cache_dir))
+            arrived = _bytes_on_disk(model_id, cache_dir=cache_dir) - baseline
+            highest = max(highest, arrived)
             on_bytes(highest)
 
     watcher = threading.Thread(target=sample, name=f"weights-progress-{model_id}", daemon=True)
@@ -764,6 +929,9 @@ def measure(model_id: str, model_revision: str) -> DownloadSize:
             model_id=model_id, model_revision=model_revision, total_bytes=0, file_count=0
         )
     hub = imported("huggingface_hub")
+    local = _sized_locally(hub, model_id, model_revision)
+    if local is not None:
+        return local
     _logger.debug("reading the size of %s at %s", model_id, model_revision)
     try:
         info = hub.model_info(model_id, revision=model_revision, files_metadata=True)
@@ -805,6 +973,26 @@ def measure(model_id: str, model_revision: str) -> DownloadSize:
         model_revision=model_revision,
         total_bytes=total,
         file_count=len(files),
+    )
+
+
+def _sized_locally(hub: Any, model_id: str, model_revision: str) -> DownloadSize | None:
+    """The size from the library's cached listing of that commit, when it sizes every file.
+
+    A commit's listing never changes, so it answers exactly what the hub would,
+    with no network — which is what lets an offline set-up show its size.
+    """
+    try:
+        listing = local_listing(hub, model_id, model_revision)
+    except LocalInferenceUnavailable:
+        return None
+    if not listing or any(one.size is None for one in listing):
+        return None
+    return DownloadSize(
+        model_id=model_id,
+        model_revision=model_revision,
+        total_bytes=sum(one.size or 0 for one in listing),
+        file_count=len(listing),
     )
 
 
@@ -867,8 +1055,21 @@ def download_size(model_id: str, model_revision: str) -> DownloadSize:
 
     The one surfaces call: a route before a form confirms, and the CLI when
     somebody wants the number before typing ``download``.
+
+    The published size is remembered per revision; what the shared cache already
+    holds of it (``cached_bytes``) is read from the disk on every call, because
+    other workspaces and applications fill and evict that cache.
     """
-    return known_sizes().get(model_id, model_revision)
+    published = known_sizes().get(model_id, model_revision)
+    if model_id == STUB_MODEL_ID:
+        return published
+    try:
+        held = snapshot_inventory(
+            model_id, model_revision, hub=imported("huggingface_hub")
+        ).bytes_cached
+    except LocalInferenceUnavailable:
+        return published
+    return published.model_copy(update={"cached_bytes": min(held, published.total_bytes)})
 
 
 class HuggingFaceWeights:
@@ -887,6 +1088,20 @@ class HuggingFaceWeights:
 
     def family_of(self, connection: InferenceConnection) -> str:
         return family_of(connection)
+
+    def inventory(self, connection: InferenceConnection) -> WeightsCache:
+        """What the shared cache holds of this connection's snapshot, read offline.
+
+        Raises:
+            LocalInferenceUnavailable: ``huggingface_hub`` is not installed.
+        """
+        if connection.model_id == STUB_MODEL_ID:
+            return WeightsCache(
+                status=WeightsAvailability.AVAILABLE, files_expected=0, bytes_total=0
+            )
+        return snapshot_inventory(
+            connection.model_id, connection.model_revision, hub=imported("huggingface_hub")
+        )
 
     def fetch(
         self,

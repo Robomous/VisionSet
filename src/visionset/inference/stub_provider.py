@@ -51,6 +51,8 @@ from visionset.kernel.domain import (
     PredictionRequest,
     SegmentedMask,
     ServedFamily,
+    WeightsAvailability,
+    WeightsCache,
 )
 from visionset.kernel.errors import UnsupportedPrompt
 
@@ -198,6 +200,10 @@ class StubProvider:
     def family_of(self, connection: InferenceConnection) -> str:
         """Known without reading anything: there are no files to read."""
         return STUB_FAMILY
+
+    def inventory(self, connection: InferenceConnection) -> WeightsCache:
+        """Nothing to hold, so always complete."""
+        return WeightsCache(status=WeightsAvailability.AVAILABLE, files_expected=0, bytes_total=0)
 
     def fetch(
         self,

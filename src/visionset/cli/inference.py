@@ -39,10 +39,17 @@ from visionset.inference import (
     download_size,
     fetch_weights,
     registered,
+    weights_cache_of,
 )
 from visionset.jobs import weights as weights_job
 from visionset.jobs.inline import Surface, tracked_run
-from visionset.kernel.domain import ConnectionType, InferenceConnection, Precision
+from visionset.kernel.domain import (
+    ConnectionType,
+    InferenceConnection,
+    Precision,
+    WeightsAvailability,
+    WeightsCache,
+)
 from visionset.kernel.services import InferenceConnectionService
 from visionset.wire import shapes
 
@@ -136,7 +143,7 @@ def inference_create(
             credential_env=credential_env,
         )
     if json_out:
-        document(wire.connection(created))
+        document(wire.connection(created, cache=weights_cache_of(created)))
         return
     note(f"Created {created.connection_type.value} connection {created.name!r}.")
     typer.echo(str(created.id))
@@ -156,10 +163,13 @@ def inference_show(
         # so a terminal can watch one it did not start — the property the REST
         # listing has, published by the surface that shares its projection.
         jobs = connections.connection_jobs()
+        cache = weights_cache_of(found)
     if json_out:
-        document(wire.connection(found, jobs.downloads.get(found.id), jobs.checks.get(found.id)))
+        document(
+            wire.connection(found, jobs.downloads.get(found.id), jobs.checks.get(found.id), cache)
+        )
         return
-    table(_COLUMNS, [_row(found)])
+    table(_COLUMNS, [_row(found, cache)])
 
 
 @inference_app.command("update")
@@ -226,7 +236,7 @@ def inference_update(
             credential_env=credential_env,
         )
     if json_out:
-        document(wire.connection(edited))
+        document(wire.connection(edited, cache=weights_cache_of(edited)))
         return
     note(f"Updated connection {edited.name!r}.")
     typer.echo(str(edited.id))
@@ -255,6 +265,11 @@ def inference_size(
         document(wire.download_size(size))
         return
     note(f"{size.file_count} files in {size.model_id} at {size.model_revision}.")
+    if size.cached_bytes:
+        note(
+            f"{size.cached_bytes} bytes are already in the shared Hugging Face cache; "
+            f"a download would transfer {size.needed_bytes}."
+        )
     typer.echo(str(size.total_bytes))
 
 
@@ -347,7 +362,7 @@ def inference_download(
             )
             run.downloaded(ready, service)
     if json_out:
-        document(wire.connection(ready))
+        document(wire.connection(ready, cache=weights_cache_of(ready)))
         return
     note(f"Connection {ready.name!r} is ready.")
     typer.echo(str(ready.id))
@@ -454,14 +469,21 @@ def inference_delete(
     note(f"Deleted connection {removed!r}.")
 
 
-def _row(value: InferenceConnection) -> tuple[str, str, str, str, str]:
-    """One listing row. Model and revision share a column, the way a person reads them."""
+def _row(value: InferenceConnection, cache: WeightsCache | None) -> tuple[str, str, str, str, str]:
+    """One listing row. Model and revision share a column, the way a person reads them.
+
+    SETUP names the shared cache's status beside the state whenever the snapshot
+    is not usable from it now, so a stale ``ready`` reads as one.
+    """
+    setup = value.setup_state.value
+    if cache is not None and cache.status is not WeightsAvailability.AVAILABLE:
+        setup = f"{setup} (cache: {cache.status.value})"
     return (
         str(value.id),
         value.name,
         value.connection_type.value,
         f"{value.model_id}@{value.model_revision}",
-        value.setup_state.value,
+        setup,
     )
 
 
@@ -479,16 +501,19 @@ def inference_list(
         # terms: a terminal watches a run the server's worker is doing.
         jobs = configured.connection_jobs()
         root = service.root
+        caches = {one.id: weights_cache_of(one) for one in connections}
     if json_out:
         document(
             wire.page(
                 [
-                    wire.connection(one, jobs.downloads.get(one.id), jobs.checks.get(one.id))
+                    wire.connection(
+                        one, jobs.downloads.get(one.id), jobs.checks.get(one.id), caches[one.id]
+                    )
                     for one in connections
                 ]
             )
         )
         return
-    table(_COLUMNS, [_row(one) for one in connections])
+    table(_COLUMNS, [_row(one, caches[one.id]) for one in connections])
     if not connections:
         note(f"No inference connections in {root}.")

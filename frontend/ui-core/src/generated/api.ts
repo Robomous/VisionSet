@@ -1270,21 +1270,11 @@ export interface paths {
          *     them; `WEIGHTS_UNVERIFIABLE` — no digests were recorded and the hub could not
          *     be read; nothing changed, because an absence of evidence is not a verdict.
          *
-         *     **Asking twice joins the check already running rather than starting a second
-         *     one**, the download route's rule and its reason: a request arriving while
-         *     this connection has a check queued or running is answered with that run's id,
-         *     so nobody pays to read a multi-gigabyte snapshot twice to reach the verdict
-         *     already being reached.
+         *     **Asking twice joins the check already running** and answers with that
+         *     run's id.
          *
-         *     **A download running against the same connection does not refuse this**, and
-         *     that is deliberate rather than an omission. What a connection declares stays
-         *     a function of its setup state and its kind, so no run of either kind changes
-         *     what it will accept — see `connection_actions`. The refusal such a rule would
-         *     need could only see *jobs*, and this is the only one of the three surfaces
-         *     that makes one: the CLI and the MCP tools run the same two operations inline,
-         *     with no row to see. So it would bind one caller in three while claiming an
-         *     exclusivity none could rely on, and a worker dying mid-job would strand the
-         *     connection behind it.
+         *     A download running against the same connection does not refuse this; the
+         *     two serialise on the snapshot's lock instead.
          */
         post: operations["check_connection_integrity"];
         delete?: never;
@@ -1310,27 +1300,19 @@ export interface paths {
          *     downloads a model at all. It runs because somebody asked: nothing fetches
          *     weights at install time, at startup, or on the way to anything else.
          *
-         *     **202, not 200.** Weights for a detector of this class are gigabytes, so this
-         *     follows the launch-and-poll contract the export route uses: poll `GET
-         *     /background-jobs/{id}` — the `Location` header names it — until `state` is
-         *     `succeeded`, then re-read the connection to see `setup_state` as `ready`.
+         *     **202, not 200.** Poll `GET /background-jobs/{id}` (the `Location` header)
+         *     until `state` is `succeeded`, then re-read the connection.
          *
-         *     **Everything a caller can be told now is told now.** A connection that is
-         *     already set up, or one whose model runs elsewhere, is 409
-         *     `INFERENCE_CONNECTION_NOT_DOWNLOADABLE` on this request — the same answer
-         *     `allowed_actions` gave, from the same table. A deployment without the local
-         *     runtime installed is refused here too, with the exact install command in the
-         *     message. Neither refusal creates a job, so a caller holding a job id holds
-         *     one that will run.
+         *     A connection whose model runs elsewhere is 409
+         *     `INFERENCE_CONNECTION_NOT_DOWNLOADABLE`, the answer `allowed_actions` gave; a
+         *     deployment without the local runtime is refused with the install command.
+         *     Neither refusal creates a job.
          *
-         *     The action is declared on a connection whose *state* permits it even where
-         *     the runtime is missing, deliberately: whether this machine has the extra is
-         *     not a fact about the connection, and hiding the control would leave the
-         *     install command with nowhere to be shown.
-         *
-         *     Re-running is safe. The job verifies a cache it already filled rather than
-         *     re-fetching it, and a run that fails leaves the connection exactly as it was
-         *     — there is no half-set-up state to recover from.
+         *     Re-running is safe, and a snapshot already complete in the shared Hugging
+         *     Face cache sets the connection up with no transfer (offline too); the job's
+         *     `total` is what it has to transfer, `0` on a cache hit. A set-up that cannot
+         *     reach the hub over a partial snapshot fails with `WEIGHTS_INCOMPLETE` or
+         *     `WEIGHTS_UNVERIFIABLE`, leaving the connection as it was.
          *
          *     **Damage is never handed back as ready.** Weights live in the user's shared
          *     Hugging Face cache, and the library returns a cached file unread. Where an
@@ -1344,13 +1326,9 @@ export interface paths {
          *     before recording the connection ready. Nothing else in the shared cache is
          *     touched. It reads the whole snapshot, so it costs a check plus the re-fetch.
          *
-         *     **Asking twice joins the download already running rather than starting a
-         *     second one.** A request that arrives while this connection has a download
-         *     queued or running is answered with *that* run's id, so a double-click, a
-         *     second tab and a retried request all watch one transfer instead of paying
-         *     for the same gigabytes twice — except that a repair never joins a plain
-         *     download, which would not repair. Every answer is still 202 with a
-         *     `Location`, and a client polls what it is given either way.
+         *     **Asking twice joins the download already running** and answers with that
+         *     run's id, except that a repair never joins a plain download. Every answer is
+         *     202 with a `Location`.
          */
         post: operations["download_connection_weights"];
         delete?: never;
@@ -5450,6 +5428,7 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            weights_cache: components["schemas"]["WeightsCacheOut"] | null;
         };
         /**
          * ConnectionPage
@@ -5922,12 +5901,16 @@ export interface components {
          *     keeping a second copy of something the response can simply state.
          */
         DownloadSizeOut: {
+            /** Cached Bytes */
+            cached_bytes: number;
             /** File Count */
             file_count: number;
             /** Model Id */
             model_id: string;
             /** Model Revision */
             model_revision: string;
+            /** Needed Bytes */
+            needed_bytes: number;
             /** Total Bytes */
             total_bytes: number;
         };
@@ -9223,6 +9206,29 @@ export interface components {
              */
             job_id: string;
             state: components["schemas"]["BackgroundJobState"];
+        };
+        /**
+         * WeightsAvailability
+         * @description Whether a pinned snapshot is usable from the shared cache now.
+         * @enum {string}
+         */
+        WeightsAvailability: "available" | "unverified" | "incomplete" | "missing" | "damaged";
+        /**
+         * WeightsCacheOut
+         * @description What the shared Hugging Face cache holds of one pinned snapshot, read offline.
+         */
+        WeightsCacheOut: {
+            /** Bytes Cached */
+            bytes_cached: number;
+            /** Bytes Total */
+            bytes_total: number | null;
+            /** Files Damaged */
+            files_damaged: number;
+            /** Files Expected */
+            files_expected: number | null;
+            /** Files Missing */
+            files_missing: number;
+            status: components["schemas"]["WeightsAvailability"];
         };
         /**
          * WithheldActionsOut

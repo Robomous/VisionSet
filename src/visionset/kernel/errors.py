@@ -1560,7 +1560,9 @@ class WeightsIncomplete(VisionSetError):
 
     An integrity verdict distinct from ``WeightsDamaged`` because the remedy is
     lighter: a plain ``download_weights`` fetches what is absent, and no repair is
-    needed. The connection is stood down; nothing is removed.
+    needed. The connection is stood down; nothing is removed. Also the refusal of a
+    set-up that cannot reach the hub over a snapshot the shared cache holds only
+    part of, or none of; that leaves the connection as it was.
     """
 
 
@@ -1570,7 +1572,9 @@ class WeightsUnverifiable(VisionSetError):
     No usable digest record was kept at download, and the hub's listing could not be
     read or did not digest every file. Not a verdict about the files: nothing is
     changed and nothing is removed. The remedy is to check again where the hub can be
-    reached, or to download the weights again so their digests are recorded.
+    reached, or to download the weights again so their digests are recorded. Also the
+    refusal of a set-up that cannot reach the hub over cached files nothing on this
+    machine lists, so their completeness cannot be shown.
     """
 
 

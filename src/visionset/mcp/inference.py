@@ -54,6 +54,7 @@ from visionset.inference import (
     download_size,
     fetch_weights,
     registered,
+    weights_cache_of,
 )
 from visionset.jobs import weights as weights_job
 from visionset.jobs.inline import Surface, tracked_run
@@ -144,7 +145,7 @@ def create_inference_connection(
             provider_id=provider_id,
             credential_env=credential_env,
         )
-    return wire.connection(created)
+    return wire.connection(created, cache=weights_cache_of(created))
 
 
 def update_inference_connection(
@@ -210,7 +211,7 @@ def update_inference_connection(
             provider_id=provider_id,
             credential_env=credential_env,
         )
-    return wire.connection(edited)
+    return wire.connection(edited, cache=weights_cache_of(edited))
 
 
 def list_providers() -> shapes.Page[shapes.Provider]:
@@ -294,7 +295,7 @@ def download_connection_weights(
                 workspace, found.id, repair=repair, on_bytes=run.on_bytes(_bytes_to(report))
             )
             run.downloaded(ready, workspace)
-    return wire.connection(ready)
+    return wire.connection(ready, cache=weights_cache_of(ready))
 
 
 def _bytes_to(report: Progress) -> Callable[[int, int | None], None]:
@@ -400,6 +401,12 @@ def list_inference_connections() -> shapes.Page[shapes.Connection]:
     `integrity_check` carry the most recent background run the server's worker
     did for it, when there is one; null otherwise.
 
+    `weights_cache` is what the shared Hugging Face cache holds of a local
+    connection's pinned snapshot now, read without a network: `available`,
+    `unverified`, `incomplete`, `missing` or `damaged`. A `ready` connection
+    whose cache is not `available` is set up again with
+    `download_connection_weights` (with `repair` where it is `damaged`).
+
     Takes no project: connections are workspace infrastructure, shared by every
     project.
     """
@@ -407,9 +414,12 @@ def list_inference_connections() -> shapes.Page[shapes.Connection]:
         configured = InferenceConnectionService(workspace)
         connections = configured.list()
         jobs = configured.connection_jobs()
+        caches = {one.id: weights_cache_of(one) for one in connections}
     return wire.page(
         [
-            wire.connection(one, jobs.downloads.get(one.id), jobs.checks.get(one.id))
+            wire.connection(
+                one, jobs.downloads.get(one.id), jobs.checks.get(one.id), caches[one.id]
+            )
             for one in connections
         ]
     )

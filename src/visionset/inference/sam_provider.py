@@ -63,6 +63,7 @@ from visionset.kernel.domain import (
     PredictionTarget,
     SegmentedMask,
     ServedFamily,
+    WeightsCache,
 )
 from visionset.kernel.errors import UnsupportedPrompt
 
@@ -675,6 +676,9 @@ class SamProvider:
 
     def family_of(self, connection: InferenceConnection) -> str:
         return self._weights.family_of(connection)
+
+    def inventory(self, connection: InferenceConnection) -> WeightsCache:
+        return self._weights.inventory(connection)
 
     def fetch(
         self,
