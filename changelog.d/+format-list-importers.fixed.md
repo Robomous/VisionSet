@@ -1,1 +1,0 @@
-`visionset format list` now lists import-only formats such as `nuscenes` in a new `DIRECTION` column, as `format matrix` does, while `--json` still lists exporters; a lossy-export refusal on the terminal now spells the flag `--allow-lossy`.

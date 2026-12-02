@@ -15,11 +15,51 @@ Releases 0.0.1b5 and earlier are in [CHANGELOG-0.0.1b5-and-earlier.md](CHANGELOG
 
 ## [Unreleased]
 
+## [0.1.0] — 2026-12-02
+
 The first release that is not a beta. A breaking change may still land in any 0.x release; it is
 announced here. Platform support is as stated in the
 [support matrix](docs/content/support-matrix.md): Linux is the verified reference platform, and
 macOS, Windows and arm64 are not verified. `@visionset/browser-inference` stays private and ships
 only inside the app bundle.
+
+### Added
+
+- The `openlane-2d` exporter writes upstream OpenLane's layout, with lane points as `[[u...], [v...]]`, left-to-right lane positions and curbside road-edge categories, and writes each image sequence as a `segment-<source-id>/` folder that keeps every lane's `track_id`. A sequence with no recorded timing loses its tracks; earlier exports still import. ([#365](https://github.com/Robomous/VisionSet/issues/365))
+- The Dataset section shows the quality report: the working copy and each release carry a folded Quality panel whose band gives the verdict, and opened it lists each finding with its remedy and where to apply it. A release's report re-reads every file, so it waits for Check. ([#1314](https://github.com/Robomous/VisionSet/issues/1314))
+- An on-demand script, `scripts/verify_real_inference.py`, runs the released SlimSAM, SAM 2.1, SAM 3 and Grounding DINO checkpoints from an installed wheel and follows each result into a release. It needs Hub access and is not run in CI; `inference.md` records its results on CPU and CUDA. ([#1317](https://github.com/Robomous/VisionSet/issues/1317))
+- A local connection now reports whether its pinned model is complete in the shared Hugging Face cache, across the SDK, REST, CLI, MCP and the Models page. A ready connection whose files are missing shows a clear recovery action. ([#1450](https://github.com/Robomous/VisionSet/issues/1450))
+- The Docker stack keeps model weights on a persistent Hugging Face cache volume separate from workspace data, and an accepted architecture decision records why weights belong to the user rather than the workspace. ([#1452](https://github.com/Robomous/VisionSet/issues/1452))
+- **A job's pre-labeled assets can be confirmed in one call.** `visionset job confirm-pre-labeled`, `POST /jobs/{id}/confirm-pre-labeled` and the MCP tool `confirm_pre_labeled` move them to `annotated` without human review. Labels stay the model's, nothing becomes `accepted`, each moved asset reads `bulk_confirmed`, and `--min-confidence` leaves weaker ones `pre_labeled`. ([#1455](https://github.com/Robomous/VisionSet/issues/1455))
+- A release split can keep a clip's neighbouring frames apart: `--group-by sequence --block-size N` (REST and MCP `split.block_size`) cuts each browser-imported clip and imported sequence into blocks of N positions and keeps every block in one fold. The split report counts the remaining boundary pairs as `sequence_boundaries`. ([#1456](https://github.com/Robomous/VisionSet/issues/1456))
+- Publishing a sequence split is refused with `409 SEQUENCE_SPLIT_REFUSED` when no asset sits in a sequence or the blocks would leave a requested fold empty. Such a release is manifest version 15 and records each video frame's `clip_frames`; releases under other recipes keep their bytes. ([#1456](https://github.com/Robomous/VisionSet/issues/1456))
+- Bug and workflow-gap issue forms, a pull-request template and one reporting policy say what a report contains, what it must never contain and where security findings go; a check fails a pull request that credits a coding agent as co-author or carries a generated-with line. ([#1458](https://github.com/Robomous/VisionSet/issues/1458))
+- Agents can offer to report a VisionSet defect or workflow gap: the plugin's new report skill drafts a sanitized issue and submits it with your own GitHub CLI only after you approve the exact text, and MCP-only clients read the same policy as the visionset://reporting resource. ([#1459](https://github.com/Robomous/VisionSet/issues/1459))
+- Video can be ingested on the server through the SDK, `visionset ingest <clip>`, the MCP `ingest` tool and an upload to `POST /projects/{id}/video-ingests`: the system FFmpeg 6.1 or newer, when installed, draws frames on the browser's grid and the decoder build is recorded as provenance. Browser import is unchanged. ([#1469](https://github.com/Robomous/VisionSet/issues/1469))
+- Server-side video ingest takes several timeline ranges (`--range 0:20 --range 30:40`) and exact sample counts (`--range 0:20@20`, `--count N`) from the SDK, CLI, MCP and REST. Requested and decoded timestamps are both kept, and positions keep their gaps. The browser timeline is unchanged. ([#1471](https://github.com/Robomous/VisionSet/issues/1471))
+- Added prompt examples for turning a video into a YOLO dataset with a coding agent: the full clip at a frame rate, selected time ranges, and an exact frame count with a sequence-grouped split.
+
+### Changed
+
+- A `coco-panoptic` export checks every picture before it writes anything, so an overlapping or empty segment, or a mask not the size of its picture, refuses the whole export with nothing written. ([#365](https://github.com/Robomous/VisionSet/issues/365))
+- A recipe exported through `coco-panoptic` is judged over its masks and polygons as panoptic segments: `hflip`, `vflip`, `rot90` and `brightness_contrast` are allowed, and any other step, a resize included, is refused with 409 `AUGMENTATION_INCOMPATIBLE` in the preview, the pre-flight and the export, before consent is asked. ([#365](https://github.com/Robomous/VisionSet/issues/365))
+- **Breaking:** an export that would write none of a release's labels is refused with 409 `EXPORT_SOURCE_UNREADABLE` even with `allow_lossy`; choose a format or target that carries them, as the pre-flight suggests. Consent is now asked only for an actual loss, and `loses` and `uncarried` name what would be dropped. ([#365](https://github.com/Robomous/VisionSet/issues/365))
+- **Breaking:** the `yolov8`, `yolo11`, `yolo12` and `yolo26` export targets no longer list `obb`, and `yolo26` no longer lists `semantic` or `depth`, which their format never wrote. Export oriented boxes to the new `yolov8-obb`, `yolo11-obb`, `yolo12-obb` and `yolo26-obb` targets of `yolo-obb` instead. ([#365](https://github.com/Robomous/VisionSet/issues/365))
+- A `kitti` export names its placeholder calibration: `P2` is `[I | 0]`, so a trainer's field-of-view crop must be turned off; `releases.md` explains why. ([#365](https://github.com/Robomous/VisionSet/issues/365))
+- Model weights now live in your standard Hugging Face cache instead of each workspace's `models/` folder, so workspaces and applications share one copy. An old `models/` folder is no longer read; remove it yourself if you want the space back. ([#1449](https://github.com/Robomous/VisionSet/issues/1449))
+- Setting up a connection over a complete cached snapshot transfers nothing, offline included, and download sizes now count only the bytes still needed. An incomplete or unverifiable cache is refused with the command that fills it. ([#1450](https://github.com/Robomous/VisionSet/issues/1450))
+- **Breaking:** an integrity check no longer deletes damaged files from the shared cache; it reports them. Repair is now explicit (`inference download --repair`, `repair=true`) and re-fetches only the damaged files. ([#1451](https://github.com/Robomous/VisionSet/issues/1451))
+- **`batch list` shows a `PRE_LABELED` column**, and `batch assets` a `BULK_CONFIRMED` column and a count by progress, so a pre-labeling run that worked is visible. `job mark --help` now lists the legal moves from each state. ([#1455](https://github.com/Robomous/VisionSet/issues/1455))
+- The Suggest bar's toggle for where a click is answered reads Backend | Browser instead of Server | Local, because "Local" was easily confused with local inference connections, which run on the backend.
+
+### Fixed
+
+- A `cuda:N` device past the last GPU now falls back to the CPU with the same warning as a missing device, instead of failing when the model is moved to it. ([#1317](https://github.com/Robomous/VisionSet/issues/1317))
+- Dismissing the Delete batch confirmation with Escape or Cancel returns keyboard focus to the button that opened it, so a keyboard user keeps their place in the batch panel. ([#1400](https://github.com/Robomous/VisionSet/issues/1400))
+- `visionset server` on a port already in use exits 1 with `port N on HOST is already in use; pass --port`, and an unbindable address names the reason, instead of crashing Python 3.14.4 with a segmentation fault. ([#1453](https://github.com/Robomous/VisionSet/issues/1453))
+- A source or git install, which has no compiled browser app, now says so: the server warns at startup, and `/` and `/app/` answer 404 with a page naming the release wheel or `bash scripts/build_dist.sh` instead of a bare `NOT_FOUND`. ([#1454](https://github.com/Robomous/VisionSet/issues/1454))
+- `visionset mcp` now starts in a directory with no workspace instead of exiting, so an agent client no longer caches the failure; every tool answers `NOT_A_WORKSPACE`, and the new `init_workspace` tool creates the workspace. ([#1457](https://github.com/Robomous/VisionSet/issues/1457))
+- `visionset format list` now lists import-only formats such as `nuscenes` in a new `DIRECTION` column, as `format matrix` does, while `--json` still lists exporters; a lossy-export refusal on the terminal now spells the flag `--allow-lossy`.
 
 ## [0.0.1b6] — 2026-12-01
 
@@ -330,5 +370,6 @@ them and the numbers say what each one cost.
 | **M6** — the beta | `v0.0.1-beta.1` | 2026-07-31 | Exporters, the wheel, and the thirty-minute flow as a gate, 11 issues |
 | **beta.2** — the correction | `v0.0.1-beta.2` | 2026-07-31 | Five defects a manual pass over the wheel found, each with the guard that would have caught it, 6 issues |
 
-[Unreleased]: https://github.com/Robomous/VisionSet/compare/v0.0.1-beta.6...HEAD
+[Unreleased]: https://github.com/Robomous/VisionSet/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/Robomous/VisionSet/releases/tag/v0.1.0
 [0.0.1b6]: https://github.com/Robomous/VisionSet/releases/tag/v0.0.1-beta.6

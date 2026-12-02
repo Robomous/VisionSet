@@ -96,8 +96,8 @@ Then ask the agent in plain language, for example:
 > model. Stop when the pre-labels are ready and tell me to review them in the browser. When I
 > confirm, complete the batch, release the dataset and export it as YOLO.
 
-MCP ingests folders of images only. A video is a browser import (`visionset server`, then
-`/app`), so import the video there or extract frames first. Pre-labeling needs an inference
+MCP ingests a folder of images or one video file; a video needs FFmpeg 6.1 or newer on the machine
+running VisionSet (see [docs/content/ingest.md](docs/content/ingest.md)). Pre-labeling needs an inference
 connection to a text-capable model, which may download weights, and the model's labels are
 reviewed by a person in the browser before release. Running a model locally is not supported on macOS
 Intel (x86_64). See the [MCP walkthrough](docs/content/mcp-walkthrough.md).
@@ -288,6 +288,14 @@ The inner loop while iterating: `uv run pytest <path>`, `uv run lint-imports`,
 `pnpm -r build`, `pnpm test` (no browser — the two Playwright suites sit outside it). Each is a
 subset of what CI runs, which skips the jobs a change cannot affect; the full list, with what each command does not
 cover, is in [CONTRIBUTING.md](CONTRIBUTING.md#checks-that-must-stay-green).
+
+## Feedback and reporting
+
+Report a defect or a workflow gap with the [issue forms](https://github.com/Robomous/VisionSet/issues/new/choose).
+Include the output of `visionset --version`, a minimal reproduction, and whether the behavior is
+already listed under the [limitations](docs/content/limitations.md); what to leave out is in
+[docs/content/reporting.md](docs/content/reporting.md). Report a suspected vulnerability privately,
+following [SECURITY.md](SECURITY.md). 0.x promises no stable compatibility.
 
 ## Releases
 
