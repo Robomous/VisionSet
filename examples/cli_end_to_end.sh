@@ -127,16 +127,18 @@ say "9. a recipe, and the same release exported for a model through it"
 # by value, and its report says which one ran under which hash. Augmentation
 # runs on the train fold only, which is what the split in step 7 is for.
 # The preflight comes first: `--check` writes nothing and exits 1 when the export
-# needs consent. The format yolo11 resolves to declares itself lossy, so it does,
-# and the report is what the `--allow-lossy` below is a decision about.
+# would lose something this release holds, which `--allow-lossy` is then a
+# decision about. Consent is asked for an actual loss, not for a lossy format:
+# this release holds no labels (step 5), so nothing can be dropped, the check
+# exits 0, and the export needs no `--allow-lossy`.
 visionset recipe create yolo-640 --project road-signs \
   --resize letterbox:640x640 --augment hflip --variants 1 --target yolo11
 visionset recipe list --project road-signs
 consent=0
 visionset export --check --project road-signs --release v1.0 --target yolo11 --recipe yolo-640 || consent=$?
-[ "$consent" -eq 1 ] || { echo "expected the preflight to ask for consent, got exit $consent" >&2; exit 1; }
+[ "$consent" -eq 0 ] || { echo "expected the preflight to find nothing to drop, got exit $consent" >&2; exit 1; }
 visionset export --project road-signs --release v1.0 --target yolo11 --recipe yolo-640 \
-  --allow-lossy --out "$DEST/export-yolo11" --json > "$DEST/export-yolo11.json"
+  --out "$DEST/export-yolo11" --json > "$DEST/export-yolo11.json"
 python3 - "$DEST/export-yolo11.json" "$DEST/export-yolo11" <<'PY'
 import json
 import re
