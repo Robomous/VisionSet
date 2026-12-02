@@ -238,7 +238,7 @@ def _add_model_family(connection: Connection) -> None:
 
     **The backfill cannot happen here, and that is a layering fact rather than a
     shortcut.** The value is read from a model's own config, which sits in a
-    cache under the workspace root that only ``visionset.inference`` knows how to
+    Hugging Face cache that only ``visionset.inference`` knows how to
     address — and this module is in the kernel, which is forbidden from importing
     it. So every existing row starts NULL, meaning *nobody has looked yet*, and
     the look happens where the resolver already lives: at the next download, and

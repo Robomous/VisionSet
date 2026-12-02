@@ -34,8 +34,9 @@ from PIL import Image
 
 from visionset.inference import _device, _fp16, _memory
 from visionset.inference._extra import imported
+from visionset.inference.hub_cache import hub_cache_dir
 from visionset.inference.nms import DEFAULT_IOU_THRESHOLD, suppressed
-from visionset.inference.weights import HuggingFaceWeights, cache_root, not_cached
+from visionset.inference.weights import HuggingFaceWeights, not_cached
 from visionset.kernel.domain import (
     AssetPrediction,
     BboxGeometry,
@@ -143,7 +144,6 @@ class LocalTransformersProvider:
         *,
         device: str,
         precision: str | None,
-        cache_dir: Path,
         connection_name: str = "",
         nms_iou_threshold: float | None = DEFAULT_IOU_THRESHOLD,
         text_threshold: float = DEFAULT_TEXT_THRESHOLD,
@@ -152,7 +152,6 @@ class LocalTransformersProvider:
         self._model_revision = model_revision
         self._device = device
         self._precision = precision
-        self._cache_dir = cache_dir
         self._connection_name = connection_name
         self._nms_iou_threshold = nms_iou_threshold
         self._text_threshold = text_threshold
@@ -282,7 +281,7 @@ class LocalTransformersProvider:
         )
         common = {
             "revision": self._model_revision,
-            "cache_dir": str(self._cache_dir),
+            "cache_dir": str(hub_cache_dir()),
             # Weights only; nothing here executes code that arrived with them.
             "local_files_only": True,
         }
@@ -372,21 +371,19 @@ class GroundingDinoProvider:
             connection.model_revision,
             device=connection.device,
             precision=connection.precision,
-            cache_dir=cache_root(workspace_root),
             connection_name=connection.name,
         )
 
     def price(self, model_id: str, model_revision: str) -> DownloadSize:
         return self._weights.price(model_id, model_revision)
 
-    def family_of(self, connection: InferenceConnection, *, cache_dir: Path) -> str:
-        return self._weights.family_of(connection, cache_dir=cache_dir)
+    def family_of(self, connection: InferenceConnection) -> str:
+        return self._weights.family_of(connection)
 
     def fetch(
         self,
         connection: InferenceConnection,
         *,
-        into: Path,
         on_bytes: Callable[[int], None] | None = None,
     ) -> Path:
-        return self._weights.fetch(connection, into=into, on_bytes=on_bytes)
+        return self._weights.fetch(connection, on_bytes=on_bytes)

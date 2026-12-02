@@ -74,7 +74,7 @@ def fetched(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[str]:
     """
     seen: list[str] = []
 
-    def _download(connection: Any, *, into: Path, on_bytes: Any = None) -> Path:
+    def _download(connection: Any, *, on_bytes: Any = None) -> Path:
         seen.append(f"{connection.model_id}@{connection.model_revision}")
         if on_bytes is not None:
             on_bytes(FETCHED_BYTES // 4)
@@ -644,7 +644,7 @@ def test_a_failed_download_leaves_the_connection_not_set_up(
     statement, so a run that dies before it has written nothing at all.
     """
 
-    def _explode(connection: Any, *, into: Path, on_bytes: Any = None) -> Path:
+    def _explode(connection: Any, *, on_bytes: Any = None) -> Path:
         raise OSError("the disk filled")
 
     monkeypatch.setattr(weights_module, "download", _explode)
@@ -679,7 +679,7 @@ def test_running_the_download_twice_is_a_verified_no_op(
     monkeypatch.setattr(
         weights_module,
         "download",
-        lambda connection, *, into, on_bytes=None: (calls.append(connection.model_id), into)[1],
+        lambda connection, *, on_bytes=None: calls.append(connection.model_id),
     )
     with api_client(tmp_path / "ws", dispatcher=InlineDispatcher()) as client:
         made = created(client, LOCAL)
@@ -1187,7 +1187,7 @@ def test_a_settled_download_stays_on_the_row_with_its_reason(
     thing that had just failed, for no stated reason.
     """
 
-    def _explode(connection: Any, *, into: Path, on_bytes: Any = None) -> Path:
+    def _explode(connection: Any, *, on_bytes: Any = None) -> Path:
         raise OSError("the disk filled")
 
     monkeypatch.setattr(weights_module, "download", _explode)

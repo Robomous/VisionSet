@@ -79,7 +79,7 @@ def fetched(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[str]:
     """
     seen: list[str] = []
 
-    def _download(connection: Any, *, into: Path, on_bytes: Any = None) -> Path:
+    def _download(connection: Any, *, on_bytes: Any = None) -> Path:
         seen.append(f"{connection.model_id}@{connection.model_revision}")
         return tmp_path / "snapshot"
 
@@ -267,7 +267,7 @@ def test_bytes_sampled_on_a_thread_of_the_download_s_own_reach_the_client(
 ) -> None:
     """The real sampler is a plain thread, not one anyio handed the tool."""
 
-    def _download(connection: Any, *, into: Path, on_bytes: Any = None) -> Path:
+    def _download(connection: Any, *, on_bytes: Any = None) -> Path:
         def sample() -> None:
             for done in (1_000_000_000, 2_000_000_000, 3_000_000_000):
                 on_bytes(done)

@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Final
 
 from visionset.inference._extra import imported
+from visionset.inference.hub_cache import hub_cache_dir
 from visionset.inference.registry import capabilities, registered, served
 from visionset.kernel.domain import GeometryType, InferenceConnection, ModelCapability
 
@@ -67,10 +68,10 @@ def produces_of(model_family: str | None) -> frozenset[GeometryType]:
     return frozenset() if declared is None else declared.produces
 
 
-def family_of(connection: InferenceConnection, *, cache_dir: Path) -> str:
+def family_of(connection: InferenceConnection) -> str:
     """The ``model_type`` the downloaded config declares, or ``""`` if it cannot say.
 
-    Read from the cache rather than from the network — ``local_files_only`` — for
+    Read from the Hub cache rather than from the network — ``local_files_only`` — for
     the same reason every other load in this package is: this product downloads
     weights when somebody asks it to and at no other time.
 
@@ -99,6 +100,7 @@ def family_of(connection: InferenceConnection, *, cache_dir: Path) -> str:
             config that answered nothing.
     """
     hub = imported("huggingface_hub")
+    cache_dir = hub_cache_dir()
     try:
         path = hub.try_to_load_from_cache(
             connection.model_id,

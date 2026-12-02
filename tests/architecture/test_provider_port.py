@@ -155,10 +155,10 @@ def test_a_local_driver_satisfies_both() -> None:
         def price(self, model_id: str, model_revision: str) -> object:
             raise NotImplementedError
 
-        def family_of(self, connection: object, *, cache_dir: Path) -> str:
+        def family_of(self, connection: object) -> str:
             raise NotImplementedError
 
-        def fetch(self, connection: object, *, into: Path, on_bytes: object = None) -> Path:
+        def fetch(self, connection: object, *, on_bytes: object = None) -> Path | None:
             raise NotImplementedError
 
     local = Local()

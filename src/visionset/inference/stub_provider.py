@@ -195,7 +195,7 @@ class StubProvider:
             model_id=model_id, model_revision=model_revision, total_bytes=0, file_count=0
         )
 
-    def family_of(self, connection: InferenceConnection, *, cache_dir: Path) -> str:
+    def family_of(self, connection: InferenceConnection) -> str:
         """Known without reading anything: there are no files to read."""
         return STUB_FAMILY
 
@@ -203,8 +203,7 @@ class StubProvider:
         self,
         connection: InferenceConnection,
         *,
-        into: Path,
         on_bytes: Callable[[int], None] | None = None,
-    ) -> Path:
+    ) -> None:
         """Fetches nothing and reports nothing, so the state flip is the whole run."""
-        return into
+        return None

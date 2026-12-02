@@ -49,7 +49,8 @@ from PIL import Image
 from visionset.inference import _device, _fp16, _memory
 from visionset.inference._extra import imported
 from visionset.inference.cache import DEFAULT_EMBEDDING_CAPACITY, BoundedCache, KeyedLocks
-from visionset.inference.weights import HuggingFaceWeights, cache_root, not_cached
+from visionset.inference.hub_cache import hub_cache_dir
+from visionset.inference.weights import HuggingFaceWeights, not_cached
 from visionset.kernel.domain import (
     AssetSegmentation,
     CuratedModel,
@@ -228,7 +229,6 @@ class LocalSamProvider:
         family: str,
         device: str,
         precision: str | None,
-        cache_dir: Path,
         connection_name: str = "",
         embedding_capacity: int = DEFAULT_EMBEDDING_CAPACITY,
     ) -> None:
@@ -237,7 +237,6 @@ class LocalSamProvider:
         self._family = family
         self._device = device
         self._precision = precision
-        self._cache_dir = cache_dir
         self._connection_name = connection_name
         self._loaded: tuple[Any, Any, str, bool] | None = None
         self._embeddings: BoundedCache[UUID, tuple[Any, tuple[int, int]]] = BoundedCache(
@@ -507,7 +506,7 @@ class LocalSamProvider:
         )
         common = {
             "revision": self._model_revision,
-            "cache_dir": str(self._cache_dir),
+            "cache_dir": str(hub_cache_dir()),
             "local_files_only": True,
         }
         processor_class, model_class = _CLASSES[self._family]
@@ -660,7 +659,6 @@ class SamProvider:
         # `device` is non-null on a local connection — the domain's cross-field
         # rule is what makes that true — so this narrows for the type checker.
         assert connection.device is not None
-        cache_dir = cache_root(workspace_root)
         # The family travels in because more than one architecture answers a
         # point and they do not load through the same runtime classes.
         return LocalSamProvider(
@@ -669,21 +667,19 @@ class SamProvider:
             family=family,
             device=connection.device,
             precision=connection.precision,
-            cache_dir=cache_dir,
             connection_name=connection.name,
         )
 
     def price(self, model_id: str, model_revision: str) -> DownloadSize:
         return self._weights.price(model_id, model_revision)
 
-    def family_of(self, connection: InferenceConnection, *, cache_dir: Path) -> str:
-        return self._weights.family_of(connection, cache_dir=cache_dir)
+    def family_of(self, connection: InferenceConnection) -> str:
+        return self._weights.family_of(connection)
 
     def fetch(
         self,
         connection: InferenceConnection,
         *,
-        into: Path,
         on_bytes: Callable[[int], None] | None = None,
     ) -> Path:
-        return self._weights.fetch(connection, into=into, on_bytes=on_bytes)
+        return self._weights.fetch(connection, on_bytes=on_bytes)

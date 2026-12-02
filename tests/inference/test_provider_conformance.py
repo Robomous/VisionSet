@@ -531,21 +531,19 @@ class AcmeSeg:
             model_id=model_id, model_revision=model_revision, total_bytes=1024, file_count=1
         )
 
-    def family_of(self, connection: InferenceConnection, *, cache_dir: Path) -> str:
+    def family_of(self, connection: InferenceConnection) -> str:
         return ACME_FAMILY
 
     def fetch(
         self,
         connection: InferenceConnection,
         *,
-        into: Path,
         on_bytes: Callable[[int], None] | None = None,
-    ) -> Path:
+    ) -> Path | None:
         self.fetched += 1
-        into.mkdir(parents=True, exist_ok=True)
         if on_bytes is not None:
             on_bytes(1024)
-        return into
+        return None
 
 
 # --- declaring a weights source ------------------------------------------------
@@ -951,7 +949,7 @@ def test_a_connection_that_is_not_ready_is_refused_before_any_driver_is_asked(
 
 
 def test_a_driver_serving_a_family_no_library_here_registers_resolves_end_to_end(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, hub_cache: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The one path no other subject here reaches, and the one that shipped broken.
 
@@ -972,7 +970,7 @@ def test_a_driver_serving_a_family_no_library_here_registers_resolves_end_to_end
     require_local_inference()
     connection = a_local_connection(model_id="acme/segmenter", ready=True)
     a_snapshot(
-        tmp_path / "models",
+        hub_cache,
         model_id=connection.model_id,
         revision=connection.model_revision,
         declaring={"model_type": ACME_FAMILY},

@@ -26,9 +26,10 @@ from uuid import uuid4
 
 import pytest
 
-from visionset.inference import cache_root, check_integrity
+from visionset.inference import check_integrity
 from visionset.inference import integrity as integrity_module
 from visionset.inference.digests import record_digests, record_path, recorded_digests
+from visionset.inference.hub_cache import digest_records_dir
 from visionset.inference.integrity import Digest, digest_of, published_digests, purge
 from visionset.kernel.domain import ConnectionSetupState, ConnectionType
 from visionset.kernel.errors import (
@@ -218,10 +219,10 @@ def hub(monkeypatch: pytest.MonkeyPatch) -> FakeHub:
 
 
 @pytest.fixture()
-def cached(workspace: WorkspaceService) -> Path:
+def cached(hub_cache: Path) -> Path:
     """An intact snapshot on disk, matching what :data:`hub` publishes."""
     return _cache(
-        cache_root(workspace.root),
+        hub_cache,
         "acme/sam",
         {"model.safetensors": WEIGHTS, "config.json": CONFIG},
         lfs={"model.safetensors"},
@@ -334,7 +335,11 @@ def test_one_wrong_byte_fails_names_the_file_purges_it_and_stands_the_connection
 
 
 def test_the_purge_removes_the_blob_so_the_next_download_really_re_fetches(
-    connections: InferenceConnectionService, workspace: WorkspaceService, hub: FakeHub, cached: Path
+    connections: InferenceConnectionService,
+    workspace: WorkspaceService,
+    hub: FakeHub,
+    cached: Path,
+    hub_cache: Path,
 ) -> None:
     """The point of purging, asserted as the library would experience it.
 
@@ -351,7 +356,7 @@ def test_the_purge_removes_the_blob_so_the_next_download_really_re_fetches(
     found = hub.try_to_load_from_cache(
         repo_id="acme/sam",
         filename="config.json",
-        cache_dir=str(cache_root(workspace.root)),
+        cache_dir=str(hub_cache),
         revision=COMMIT,
     )
     assert found is None, "the download would still be served the damaged copy"
@@ -359,7 +364,7 @@ def test_the_purge_removes_the_blob_so_the_next_download_really_re_fetches(
     # transfer. Removing only the symlink would leave the library re-linking the
     # damaged bytes and calling the connection ready again — the exact laundering
     # this whole ordering exists to prevent.
-    assert hub.redownload(cache_root(workspace.root), "acme/sam", "config.json") != b"tampered\n", (
+    assert hub.redownload(hub_cache, "acme/sam", "config.json") != b"tampered\n", (
         "a re-download would be served the damaged bytes from a surviving blob"
     )
 
@@ -428,8 +433,34 @@ def test_purging_is_idempotent(cached: Path) -> None:
     """A re-queued orphan arrives at a cache a previous attempt already emptied."""
     target = cached / "config.json"
     blob = Path(os.path.realpath(target))
-    assert purge([target]) == (target, blob)
-    assert purge([target]) == ()
+    assert purge([target], commit=COMMIT) == (target, blob)
+    assert purge([target], commit=COMMIT) == ()
+
+
+def test_purging_never_follows_a_link_out_of_the_repository(cached: Path, tmp_path: Path) -> None:
+    """The cache is shared with other applications; a link pointing elsewhere is
+    removed as an entry, and whatever it points at is left alone."""
+    elsewhere = tmp_path / "somebody-elses.bin"
+    elsewhere.write_bytes(b"not ours")
+    link = cached / "stray.bin"
+    link.symlink_to(elsewhere)
+
+    assert purge([link], commit=COMMIT) == (link,)
+    assert elsewhere.read_bytes() == b"not ours"
+
+
+def test_purging_leaves_anything_outside_that_commits_snapshot(
+    cached: Path, hub_cache: Path, tmp_path: Path
+) -> None:
+    other = _snapshot(hub_cache, "acme/sam", "0" * 40) / "config.json"
+    other.parent.mkdir(parents=True)
+    other.write_bytes(CONFIG)
+    outside = tmp_path / "workspace-file.json"
+    outside.write_bytes(CONFIG)
+
+    assert purge([other, outside], commit=COMMIT) == ()
+    assert other.exists()
+    assert outside.exists()
 
 
 # --- what is not a verdict ----------------------------------------------------
@@ -461,7 +492,7 @@ def test_a_hub_that_cannot_be_reached_changes_nothing_and_removes_nothing(
 
 def _record(workspace: WorkspaceService, hub: FakeHub) -> Path | None:
     return record_digests(
-        cache_root(workspace.root), "acme/sam", COMMIT, published_digests("acme/sam", COMMIT)
+        digest_records_dir(), "acme/sam", COMMIT, published_digests("acme/sam", COMMIT)
     )
 
 
@@ -515,7 +546,7 @@ def test_a_record_naming_a_path_outside_the_repository_is_ignored(
     raw = json.loads(target.read_text())
     raw["files"][0]["path"] = path
     target.write_text(json.dumps(raw))
-    assert recorded_digests(cache_root(workspace.root), "acme/sam", COMMIT) is None
+    assert recorded_digests(digest_records_dir(), "acme/sam", COMMIT) is None
 
     hub.lookups = 0
     said: list[str] = []

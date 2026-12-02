@@ -48,7 +48,6 @@ from visionset.inference.families import family_of
 from visionset.inference.http_provider import HTTP_PROVIDER_ID
 from visionset.inference.registry import families_served, recorded, registered, serving
 from visionset.inference.stub_provider import STUB_FAMILY, STUB_MODEL_ID
-from visionset.inference.weights import cache_root
 from visionset.kernel.domain import (
     ConnectionSetupState,
     ConnectionType,
@@ -263,7 +262,7 @@ def _local(connection: InferenceConnection, *, workspace_root: Path) -> tuple[Pr
         family = STUB_FAMILY
     else:
         require()
-        family = family_of(connection, cache_dir=cache_root(workspace_root))
+        family = family_of(connection)
     driver = driver_for(connection, family=family, drivers=drivers)
     return driver, family
 

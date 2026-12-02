@@ -106,7 +106,7 @@ from visionset.inference.digests import (
     record_path,
     recorded_digests,
 )
-from visionset.inference.weights import cache_root
+from visionset.inference.hub_cache import digest_records_dir, hub_cache_dir
 from visionset.kernel.domain import InferenceConnection
 from visionset.kernel.errors import LocalInferenceUnavailable, WeightsDamaged
 from visionset.kernel.services import InferenceConnectionService, WorkspaceService
@@ -187,15 +187,15 @@ def check_integrity(
     connections = InferenceConnectionService(workspace)
     connection = connections.require_checkable(connection_id)
     say = on_progress or (lambda _: None)
-    cache = cache_root(workspace.root)
+    records = digest_records_dir()
 
-    record = recorded_digests(cache, connection.model_id, connection.model_revision)
+    record = recorded_digests(records, connection.model_id, connection.model_revision)
     published: tuple[PublishedDigest, ...]
     if record is not None:
         say("reading the digests recorded when the weights were downloaded")
         published, commit = record.files, record.commit
     else:
-        stored = record_path(cache, connection.model_id, connection.model_revision)
+        stored = record_path(records, connection.model_id, connection.model_revision)
         why = (
             "the recorded digests could not be used"
             if stored is not None and stored.exists()
@@ -209,7 +209,7 @@ def check_integrity(
     damaged: list[tuple[str, Path | None]] = []
     bytes_read = 0
     for done, expected in enumerate(published, start=1):
-        found = cached_file(connection, expected.path, commit=commit, into=cache)
+        found = cached_file(connection, expected.path, commit=commit)
         if found is None:
             # A file the revision names and the disk does not hold. Damage
             # rather than a separate outcome: the snapshot cannot load either
@@ -240,7 +240,7 @@ def check_integrity(
     # this order is the only one available: a cache hit is returned unread, so
     # the remedy would otherwise re-serve the damage.
     say(f"purging {len(damaged)} damaged files")
-    purge(path for _, path in damaged if path is not None)
+    purge((path for _, path in damaged if path is not None), commit=commit)
     connections.record_weights_missing(connection.id)
     raise WeightsDamaged(_why_damaged(connection, [name for name, _ in damaged]))
 
@@ -301,9 +301,7 @@ def digest_of(path: Path, digest: Digest) -> tuple[str, int]:
     return running.hexdigest(), read
 
 
-def cached_file(
-    connection: InferenceConnection, filename: str, *, commit: str, into: Path
-) -> Path | None:
+def cached_file(connection: InferenceConnection, filename: str, *, commit: str) -> Path | None:
     """Where that file of the pinned snapshot is on disk, or ``None`` if it is not.
 
     Asked of ``huggingface_hub`` rather than by assembling the path here: the
@@ -318,7 +316,7 @@ def cached_file(
     found = hub.try_to_load_from_cache(
         repo_id=connection.model_id,
         filename=filename,
-        cache_dir=str(into),
+        cache_dir=str(hub_cache_dir()),
         revision=commit,
     )
     # The library answers with a sentinel object for "known to be absent" and
@@ -327,8 +325,13 @@ def cached_file(
     return Path(found) if isinstance(found, str) else None
 
 
-def purge(paths: Iterable[Path]) -> tuple[Path, ...]:
+def purge(paths: Iterable[Path], *, commit: str) -> tuple[Path, ...]:
     """Remove those cached files and the blobs behind them. Say what went.
+
+    Confined to the snapshot of ``commit`` in the Hub cache: an entry outside
+    ``<cache>/models--*/snapshots/<commit>/`` is left alone, and a blob is removed
+    only when it sits in that same repository's ``blobs/`` directory, so a link
+    pointing anywhere else never turns into a deletion there.
 
     **Both halves, or the purge does not purge.** A snapshot entry is a symlink
     into a content-addressed ``blobs/`` directory, so deleting the link alone
@@ -344,10 +347,21 @@ def purge(paths: Iterable[Path]) -> tuple[Path, ...]:
     entry *is* the blob — so resolving and unlinking the same path twice is the
     ordinary case rather than an error.
     """
+    cache = Path(os.path.abspath(hub_cache_dir()))
     gone: list[Path] = []
     for path in paths:
-        blob = Path(os.path.realpath(path))
-        for target in (path, blob):
+        repository = _repository_holding(path, commit=commit, cache=cache)
+        if repository is None:
+            _logger.warning("not removing %s: it is not in a cached snapshot of %s", path, commit)
+            continue
+        targets = [path]
+        if os.path.islink(path):
+            blob = Path(os.path.realpath(path))
+            if blob.parent == Path(os.path.realpath(repository / "blobs")):
+                targets.append(blob)
+            else:
+                _logger.warning("not removing %s: it is outside %s", blob, repository)
+        for target in targets:
             try:
                 target.unlink()
             except FileNotFoundError:
@@ -355,6 +369,19 @@ def purge(paths: Iterable[Path]) -> tuple[Path, ...]:
             gone.append(target)
     _logger.info("purged %d cached files", len(gone))
     return tuple(gone)
+
+
+def _repository_holding(path: Path, *, commit: str, cache: Path) -> Path | None:
+    """The ``models--*`` folder whose ``snapshots/<commit>/`` holds ``path``, if any."""
+    try:
+        parts = Path(os.path.abspath(path)).relative_to(cache).parts
+    except ValueError:
+        return None
+    if len(parts) < 4 or not parts[0].startswith("models--"):
+        return None
+    if parts[1] != "snapshots" or parts[2] != commit or ".." in parts:
+        return None
+    return cache / parts[0]
 
 
 def _repository(model_id: str, model_revision: str) -> Any:

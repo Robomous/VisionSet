@@ -333,7 +333,7 @@ def test_an_ingest_sends_its_rows_own_counters_and_ids_and_no_names_or_paths(
 def downloadable(
     workspace: WorkspaceService, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> UUID:
-    def download(connection: Any, *, into: Path, on_bytes: Any = None) -> Path:
+    def download(connection: Any, *, on_bytes: Any = None) -> Path:
         if callable(on_bytes):
             on_bytes(FETCHED_BYTES // 2)
         return tmp_path / f"{SENSITIVE}-cache"

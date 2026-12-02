@@ -1,8 +1,10 @@
 # usage: from visionset.inference.digests import recorded_digests, record_digests
 """The per-file digests a pinned revision publishes, and the local record of them.
 
-A download writes what the hub published for that commit into the workspace, beside
-the cache, and an integrity check compares against that record. So a check needs no
+A download writes what the hub published for that commit into VisionSet's own
+records directory beside the Hub cache (``hub_cache.digest_records_dir``), never into
+a workspace and never inside a Hub-managed folder, and an integrity check compares
+against that record. So a check needs no
 network, and the reference it compares against is the one taken when the files
 arrived rather than whatever the hub answers on the day of the check.
 
@@ -36,9 +38,6 @@ from visionset.kernel.domain import COMMIT_PATTERN
 from visionset.kernel.errors import LocalInferenceUnavailable
 
 _logger: Final = logging.getLogger(__name__)
-
-RECORDS_DIRNAME: Final = ".digests"
-"""Where records live, under the model cache."""
 
 _MODEL_ID: Final = re.compile(r"^[A-Za-z0-9][\w.-]*(/[A-Za-z0-9][\w.-]*)?$")
 _HEX: Final = {"sha256": re.compile(r"^[0-9a-f]{64}$"), "git_oid": re.compile(r"^[0-9a-f]{40}$")}
@@ -112,23 +111,23 @@ def listed_digests(info: Any, model_id: str, model_revision: str) -> tuple[Publi
     return tuple(published)
 
 
-def record_path(cache_dir: Path, model_id: str, commit: str) -> Path | None:
+def record_path(records_dir: Path, model_id: str, commit: str) -> Path | None:
     """Where that commit's record lives, or ``None`` for a name that is not safe as a path."""
     if not COMMIT_PATTERN.match(commit) or not _MODEL_ID.match(model_id) or ".." in model_id:
         return None
     folder = "models--" + model_id.replace("/", "--")
-    return cache_dir / RECORDS_DIRNAME / folder / f"{commit}.json"
+    return records_dir / folder / f"{commit}.json"
 
 
 def record_digests(
-    cache_dir: Path, model_id: str, commit: str, digests: tuple[PublishedDigest, ...]
+    records_dir: Path, model_id: str, commit: str, digests: tuple[PublishedDigest, ...]
 ) -> Path | None:
     """Write that commit's record if there is none yet. Say where it is.
 
     ``None`` when the names cannot be used as a path. An existing record is kept,
     whatever ``digests`` says.
     """
-    target = record_path(cache_dir, model_id, commit)
+    target = record_path(records_dir, model_id, commit)
     if target is None:
         return None
     existing = _read(target)
@@ -157,9 +156,9 @@ def record_digests(
     return target
 
 
-def recorded_digests(cache_dir: Path, model_id: str, model_revision: str) -> DigestRecord | None:
+def recorded_digests(records_dir: Path, model_id: str, model_revision: str) -> DigestRecord | None:
     """The record for that revision, or ``None`` when there is no usable one."""
-    target = record_path(cache_dir, model_id, model_revision)
+    target = record_path(records_dir, model_id, model_revision)
     return None if target is None else _read(target)
 
 

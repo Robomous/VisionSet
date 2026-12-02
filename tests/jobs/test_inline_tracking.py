@@ -278,7 +278,7 @@ def test_an_ingest_from_a_command_or_a_tool_sends_what_a_background_ingest_sends
 
 @pytest.fixture()
 def downloadable(root: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[UUID]:
-    def download(connection: Any, *, into: Path, on_bytes: Any = None) -> Path:
+    def download(connection: Any, *, on_bytes: Any = None) -> Path:
         if callable(on_bytes):
             on_bytes(FETCHED_BYTES // 2)
         return tmp_path / f"{SENSITIVE}-cache"

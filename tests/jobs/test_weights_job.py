@@ -92,7 +92,7 @@ def setup_state(root: Path) -> ConnectionSetupState:
 def fetched(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[str]:
     seen: list[str] = []
 
-    def _download(connection: object, *, into: Path, on_bytes: object = None) -> Path:
+    def _download(connection: object, *, on_bytes: object = None) -> Path:
         seen.append(connection.model_id)
         if callable(on_bytes):
             on_bytes(FETCHED_BYTES // 2)
@@ -224,7 +224,7 @@ def test_a_second_run_verifies_and_settles_rather_than_failing(
     monkeypatch.setattr(
         weights_module,
         "download",
-        lambda connection, *, into, on_bytes=None: (calls.append(connection.model_id), tmp_path)[1],
+        lambda connection, *, on_bytes=None: (calls.append(connection.model_id), tmp_path)[1],
     )
     connection_id = only_connection(root)
     first = run(root, payload_for(connection_id), Reporter())
@@ -268,7 +268,7 @@ def test_a_failure_leaves_the_connection_where_it_was(
 ) -> None:
     """No half-ready row, because the state flip is the last statement."""
 
-    def _explode(connection: object, *, into: Path, **_: object) -> Path:
+    def _explode(connection: object, **_: object) -> Path:
         raise OSError("the disk filled")
 
     monkeypatch.setattr(weights_module, "download", _explode)

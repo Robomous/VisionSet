@@ -288,7 +288,7 @@ def fetched(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[str]:
     """
     seen: list[str] = []
 
-    def _download(connection: Any, *, into: Path, on_bytes: Any = None) -> Path:
+    def _download(connection: Any, *, on_bytes: Any = None) -> Path:
         seen.append(f"{connection.model_id}@{connection.model_revision}")
         return tmp_path / "snapshot"
 

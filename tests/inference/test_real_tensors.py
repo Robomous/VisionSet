@@ -149,7 +149,6 @@ def _provider(
         family="sam2",
         device="cpu",
         precision=None,
-        cache_dir=Path("/nowhere"),
         connection_name="local",
     )
     monkeypatch.setattr(provider, "_ready", lambda: (processor, model, "cpu", False))
@@ -335,7 +334,6 @@ def test_a_sam_family_click_runs_end_to_end_through_the_real_loader(
         family="sam",
         device="cpu",
         precision=None,
-        cache_dir=tmp_path / "cache",
         connection_name="local",
     )
     content = write_image(tmp_path / "asset.png", size=ASSET_SIZE).read_bytes()

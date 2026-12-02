@@ -60,7 +60,7 @@ def downloadable(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     stub that hid a 409.
     """
     monkeypatch.setattr(inference_routes, "require_local_inference", lambda: None)
-    monkeypatch.setattr(weights_module, "download", lambda connection, *, into, on_bytes=None: into)
+    monkeypatch.setattr(weights_module, "download", lambda connection, *, on_bytes=None: tmp_path)
     # The third seam, and the same rule: reading a published size is a hub
     # request, so leaving it real would reach the network on a machine carrying
     # the extra and quietly not on one without it.

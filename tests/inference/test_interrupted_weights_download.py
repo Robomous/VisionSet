@@ -20,10 +20,11 @@ from tests.inference.test_integrity import (
     sha256_of,
 )
 
-from visionset.inference import cache_root, check_integrity, fetch_weights
+from visionset.inference import check_integrity, fetch_weights, hub_cache_dir
 from visionset.inference import integrity as integrity_module
 from visionset.inference import weights as weights_module
 from visionset.inference.digests import recorded_digests
+from visionset.inference.hub_cache import digest_records_dir
 from visionset.kernel.domain import (
     ConnectionSetupState,
     ConnectionType,
@@ -121,8 +122,8 @@ def state_of(workspace: WorkspaceService, connection: InferenceConnection) -> An
     return InferenceConnectionService(workspace).get(connection.id).setup_state
 
 
-def blobs_of(workspace: WorkspaceService) -> Path:
-    return cache_root(workspace.root) / "models--acme--sam" / "blobs"
+def blobs_of() -> Path:
+    return hub_cache_dir() / "models--acme--sam" / "blobs"
 
 
 def test_a_transfer_that_dies_leaves_the_connection_unset_and_nothing_recorded(
@@ -135,7 +136,7 @@ def test_a_transfer_that_dies_leaves_the_connection_unset_and_nothing_recorded(
         fetch_weights(workspace, made.id)
 
     assert state_of(workspace, made) is ConnectionSetupState.NOT_SET_UP
-    assert recorded_digests(cache_root(workspace.root), MODEL, COMMIT) is None
+    assert recorded_digests(digest_records_dir(), MODEL, COMMIT) is None
 
 
 def test_the_next_attempt_replaces_the_partial_file_and_the_connection_is_sound(
@@ -150,10 +151,8 @@ def test_the_next_attempt_replaces_the_partial_file_and_the_connection_is_sound(
     ready = fetch_weights(workspace, made.id)
 
     assert ready.setup_state is ConnectionSetupState.READY
-    assert (
-        _snapshot(cache_root(workspace.root), MODEL, COMMIT) / "model.safetensors"
-    ).read_bytes() == WEIGHTS
-    assert recorded_digests(cache_root(workspace.root), MODEL, COMMIT) is not None
+    assert (_snapshot(hub_cache_dir(), MODEL, COMMIT) / "model.safetensors").read_bytes() == WEIGHTS
+    assert recorded_digests(digest_records_dir(), MODEL, COMMIT) is not None
     assert check_integrity(workspace, made.id).files_checked == 2
 
 
@@ -162,7 +161,7 @@ def test_a_snapshot_cut_short_is_purged_by_the_check_and_repaired_by_the_next_do
 ) -> None:
     made = a_connection(workspace)
     fetch_weights(workspace, made.id)
-    weights_blob = blobs_of(workspace) / sha256_of(WEIGHTS)
+    weights_blob = blobs_of() / sha256_of(WEIGHTS)
     weights_blob.write_bytes(WEIGHTS[: len(WEIGHTS) // 2])
 
     with pytest.raises(WeightsDamaged, match="model.safetensors"):
@@ -176,3 +175,21 @@ def test_a_snapshot_cut_short_is_purged_by_the_check_and_repaired_by_the_next_do
     assert weights_blob.read_bytes() == WEIGHTS
     assert state_of(workspace, made) is ConnectionSetupState.READY
     assert check_integrity(workspace, made.id).files_checked == 2
+
+
+def test_a_second_workspace_reuses_the_cached_snapshot_without_a_transfer(
+    workspace: WorkspaceService, hub: TransferringHub, tmp_path: Path
+) -> None:
+    first = a_connection(workspace)
+    fetch_weights(workspace, first.id)
+    assert hub.transfers == 2
+
+    with WorkspaceService.init(tmp_path / "other", name="other") as other:
+        second = a_connection(other)
+        ready = fetch_weights(other, second.id)
+        assert ready.setup_state is ConnectionSetupState.READY
+        assert check_integrity(other, second.id).files_checked == 2
+
+    assert hub.transfers == 2, "the second workspace fetched weights the cache already held"
+    for root in (workspace.root, tmp_path / "other"):
+        assert not (root / "models").exists()

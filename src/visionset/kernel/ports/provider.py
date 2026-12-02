@@ -132,12 +132,13 @@ class WeightsSource(Protocol):
         """
         ...
 
-    def family_of(self, connection: InferenceConnection, *, cache_dir: Path) -> str:
+    def family_of(self, connection: InferenceConnection) -> str:
         """The family the downloaded snapshot declares, or ``""`` if it cannot say.
 
-        Read from disk, never from a network: this product fetches when somebody
-        asks it to and at no other time. ``""`` rather than a raise — reading the
-        files and deciding what to do about them are separate jobs.
+        Read from the source's own local cache, never from a network: this
+        product fetches when somebody asks it to and at no other time. ``""``
+        rather than a raise — reading the files and deciding what to do about
+        them are separate jobs.
         """
         ...
 
@@ -145,10 +146,12 @@ class WeightsSource(Protocol):
         self,
         connection: InferenceConnection,
         *,
-        into: Path,
         on_bytes: Callable[[int], None] | None = None,
-    ) -> Path:
-        """Put this connection's weights in that cache, and say where they landed.
+    ) -> Path | None:
+        """Put this connection's weights in the source's own cache, and say where they landed.
+
+        The source owns where its weights live — never a workspace. ``None`` for a
+        source that keeps nothing on this disk.
 
         ``on_bytes`` is a plain callable rather than a ``ProgressReporter``: the
         kernel hands its plugins domain values and never a port.

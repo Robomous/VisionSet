@@ -24,12 +24,12 @@ from uuid import uuid4
 import pytest
 from tests.fixtures.local_inference import require_local_inference, without_the_extra
 
-from visionset.inference import cache_root, fetch_weights, with_families
+from visionset.inference import fetch_weights, with_families
 from visionset.inference import weights as weights_module
 from visionset.inference.digests import Digest, recorded_digests
+from visionset.inference.hub_cache import digest_records_dir
 from visionset.inference.registry import Discovery
 from visionset.inference.weights import (
-    MODELS_DIRNAME,
     HuggingFaceWeights,
     _model_missing,
     download,
@@ -105,22 +105,21 @@ FETCHED_BYTES = 4_000_000_000
 
 
 @pytest.fixture()
-def fetched(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[tuple[str, Path]]:
+def fetched(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[str]:
     """Record the download's arguments and write nothing.
 
     The config read that follows the download is faked here too: the real one
     pulls in the whole optional runtime to answer a question none of these tests
     ask, against a snapshot the faked download never wrote.
     """
-    seen: list[tuple[str, Path]] = []
+    seen: list[str] = []
 
     def _download(
         connection: InferenceConnection,
         *,
-        into: Path,
         on_bytes: Callable[[int], None] | None = None,
     ) -> Path:
-        seen.append((f"{connection.model_id}@{connection.model_revision}", into))
+        seen.append(f"{connection.model_id}@{connection.model_revision}")
         if on_bytes is not None:
             on_bytes(FETCHED_BYTES // 2)
         return tmp_path / "snapshot"
@@ -155,27 +154,38 @@ def _the_size_lookup_is_faked(monkeypatch: pytest.MonkeyPatch) -> None:
 # --- where the cache lives ----------------------------------------------------
 
 
-def test_the_cache_is_under_the_workspace(tmp_path: Path) -> None:
-    """A workspace somebody copies is a workspace whose model came with it.
+class _RecordingHub:
+    """A hub client that records which cache each transfer was pointed at."""
 
-    The alternative — a shared cache in a home directory — makes "does this
-    workspace run?" a question about the machine, which is the local-first
-    promise inverted.
-    """
-    assert cache_root(tmp_path) == tmp_path / MODELS_DIRNAME
+    def __init__(self) -> None:
+        self.caches: list[str] = []
+
+    def snapshot_download(self, *, repo_id: str, revision: str, cache_dir: str) -> str:
+        self.caches.append(cache_dir)
+        return str(Path(cache_dir) / "snapshot")
+
+    def model_info(self, *_: object, **__: object) -> object:
+        raise RuntimeError("no listing here")
 
 
-def test_one_cache_for_the_whole_workspace_rather_than_one_per_connection(
-    connections: InferenceConnectionService, workspace: WorkspaceService, fetched: list
+def test_every_workspace_downloads_into_the_one_hub_cache(
+    tmp_path: Path, hub_cache: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Two connections pinned to the same weights share the files.
+    """Weights are the runtime user's, not a workspace's: two workspaces, one cache,
+    and neither workspace grows a weights directory or a link into the cache."""
+    hub = _RecordingHub()
+    monkeypatch.setattr(weights_module, "imported", lambda _name: hub)
+    monkeypatch.setattr(weights_module, "family_of", lambda *_, **__: DOWNLOADED_FAMILY)
+    roots = []
+    for name in ("first", "second"):
+        with WorkspaceService.init(tmp_path / name, name=name) as workspace:
+            fetch_weights(workspace, a_local(InferenceConnectionService(workspace)).id)
+            roots.append(workspace.root)
 
-    The download library addresses its cache by content, so a directory apiece
-    would hold two copies of six gigabytes for no gain.
-    """
-    fetch_weights(workspace, a_local(connections, "one").id)
-    fetch_weights(workspace, a_local(connections, "two").id)
-    assert [into for _, into in fetched] == [cache_root(workspace.root)] * 2
+    assert hub.caches == [str(hub_cache)] * 2
+    for root in roots:
+        assert not (root / "models").exists()
+        assert not [one for one in root.rglob("*") if one.is_symlink()]
 
 
 # --- the sequence -------------------------------------------------------------
@@ -190,7 +200,7 @@ def test_a_finished_download_leaves_the_connection_ready(
     ready = fetch_weights(workspace, made.id)
     assert ready.setup_state is ConnectionSetupState.READY
     assert connections.get(made.id).setup_state is ConnectionSetupState.READY
-    assert fetched == [("some/model@abc123", cache_root(workspace.root))]
+    assert fetched == ["some/model@abc123"]
 
 
 def test_a_finished_download_records_what_kind_of_model_arrived(
@@ -278,7 +288,7 @@ def test_the_pinned_revision_is_what_is_asked_for(
         precision="fp32",
     )
     fetch_weights(workspace, made.id)
-    assert fetched[0][0] == "org/model@0f1e2d3c"
+    assert fetched[0] == "org/model@0f1e2d3c"
 
 
 def test_a_failed_download_leaves_the_connection_exactly_where_it_was(
@@ -293,7 +303,7 @@ def test_a_failed_download_leaves_the_connection_exactly_where_it_was(
     without a rollback, a sentinel state, or a version column.
     """
 
-    def _explode(connection: InferenceConnection, *, into: Path, **_: object) -> Path:
+    def _explode(connection: InferenceConnection, **_: object) -> Path:
         raise OSError("the disk filled")
 
     monkeypatch.setattr(weights_module, "download", _explode)
@@ -428,7 +438,7 @@ class _SourceDriver:
             file_count=1,
         )
 
-    def family_of(self, connection: InferenceConnection, *, cache_dir: Path) -> str:
+    def family_of(self, connection: InferenceConnection) -> str:
         self.asked.append("family_of")
         return self._family
 
@@ -436,11 +446,10 @@ class _SourceDriver:
         self,
         connection: InferenceConnection,
         *,
-        into: Path,
         on_bytes: Callable[[int], None] | None = None,
-    ) -> Path:
+    ) -> Path | None:
         self.asked.append("fetch")
-        return into
+        return None
 
 
 class _Hosted:
@@ -490,7 +499,7 @@ def test_a_connection_recording_no_provider_downloads_through_the_hub_as_before(
     assert isinstance(weights_source_for(made), HuggingFaceWeights)
 
     fetch_weights(workspace, made.id)
-    assert fetched == [("some/model@abc123", cache_root(workspace.root))]
+    assert fetched == ["some/model@abc123"]
 
 
 def test_a_download_records_the_driver_that_served_a_row_naming_none(
@@ -558,7 +567,7 @@ def test_downloading_for_an_http_connection_refuses_rather_than_fetching_nothing
         setup_state=ConnectionSetupState.READY,
     )
     with pytest.raises(LocalInferenceUnavailable, match="runs its model elsewhere"):
-        download(remote, into=Path("/nowhere"))
+        download(remote)
 
 
 @without_the_extra
@@ -574,7 +583,7 @@ def test_a_missing_hub_client_names_the_install_command(tmp_path: Path) -> None:
         precision="fp32",
     )
     with pytest.raises(LocalInferenceUnavailable) as raised:
-        download(made, into=tmp_path / MODELS_DIRNAME)
+        download(made)
     assert 'pip install "visionset[local-inference]"' in str(raised.value)
 
 
@@ -604,7 +613,7 @@ def test_a_download_failure_arrives_in_the_kernels_vocabulary(
         precision="fp32",
     )
     with pytest.raises(LocalInferenceUnavailable) as raised:
-        download(made, into=tmp_path / MODELS_DIRNAME)
+        download(made)
     assert "could not fetch some/model at abc123" in str(raised.value)
     assert "Repository Not Found" in str(raised.value)
 
@@ -674,7 +683,7 @@ def test_a_model_behind_an_access_gate_says_so_and_names_the_remedy(
     """
     monkeypatch.setattr(weights_module, "imported", lambda name: _refusing(GATED))
     with pytest.raises(LocalInferenceUnavailable) as raised:
-        download(_a_connection(), into=tmp_path / MODELS_DIRNAME)
+        download(_a_connection())
 
     message = str(raised.value)
     assert "have to be accepted" in message
@@ -717,7 +726,7 @@ def test_a_repository_that_is_not_there_is_not_reported_as_a_licence_to_accept(
     missing = _HubErrors.RepositoryNotFoundError("401 Client Error. Repository Not Found")
     monkeypatch.setattr(weights_module, "imported", lambda name: _refusing(missing))
     with pytest.raises(ModelNotFound) as raised:
-        download(_a_connection(), into=tmp_path / MODELS_DIRNAME)
+        download(_a_connection())
 
     # Its own error, not "the extra is not installed": nothing here is missing.
     assert not isinstance(raised.value, LocalInferenceUnavailable)
@@ -745,25 +754,16 @@ def test_a_client_too_old_to_name_the_error_still_reports_the_failure(
 
     monkeypatch.setattr(weights_module, "imported", lambda name: OldHub)
     with pytest.raises(LocalInferenceUnavailable) as raised:
-        download(_a_connection(), into=tmp_path / MODELS_DIRNAME)
+        download(_a_connection())
     assert "could not fetch somebody/gated-model at abc123" in str(raised.value)
 
 
-def test_the_cache_directory_is_created_by_the_download(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+def test_the_download_answers_with_the_snapshot_the_library_resolved(
+    monkeypatch: pytest.MonkeyPatch, hub_cache: Path
 ) -> None:
-    """Not by opening a workspace: a workspace that never downloads a model never
-    grows the directory, which keeps `models/` a statement that something was
-    fetched rather than a stub."""
-    into = tmp_path / MODELS_DIRNAME
-    assert not into.exists()
-
-    class FakeHub:
-        @staticmethod
-        def snapshot_download(**_: object) -> str:
-            return str(into / "snapshot")
-
-    monkeypatch.setattr(weights_module, "imported", lambda name: FakeHub)
+    """The library creates and owns the cache layout; nothing is made beside it."""
+    hub = _RecordingHub()
+    monkeypatch.setattr(weights_module, "imported", lambda name: hub)
     made = InferenceConnection(
         name="local-gd",
         connection_type=ConnectionType.LOCAL,
@@ -772,8 +772,8 @@ def test_the_cache_directory_is_created_by_the_download(
         device="cpu",
         precision="fp32",
     )
-    assert download(made, into=into) == into / "snapshot"
-    assert into.is_dir()
+    assert download(made) == hub_cache / "snapshot"
+    assert hub.caches == [str(hub_cache)]
 
 
 _PINNED = "de431c4043854a71d8101e17995dfe596bf101a5"
@@ -811,14 +811,15 @@ def _pinned() -> InferenceConnection:
     )
 
 
-def test_a_download_records_the_published_digests_locally(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+def test_a_download_records_the_published_digests_outside_the_hub_cache(
+    monkeypatch: pytest.MonkeyPatch, hub_cache: Path
 ) -> None:
     monkeypatch.setattr(weights_module, "imported", lambda name: _DigestingHub)
-    into = tmp_path / MODELS_DIRNAME
-    download(_pinned(), into=into)
+    download(_pinned())
 
-    record = recorded_digests(into, "acme/sam", _PINNED)
+    records = digest_records_dir()
+    assert not records.is_relative_to(hub_cache)
+    record = recorded_digests(records, "acme/sam", _PINNED)
     assert record is not None
     assert record.commit == _PINNED
     assert {(d.path, d.digest, d.value) for d in record.files} == {
@@ -828,20 +829,19 @@ def test_a_download_records_the_published_digests_locally(
 
 
 def test_a_download_whose_digests_cannot_be_read_still_succeeds(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, hub_cache: Path
 ) -> None:
     monkeypatch.setattr(_DigestingHub, "fail", RuntimeError("listing unavailable"))
     monkeypatch.setattr(weights_module, "imported", lambda name: _DigestingHub)
-    into = tmp_path / MODELS_DIRNAME
-    assert download(_pinned(), into=into) == into / "snapshot"
-    assert recorded_digests(into, "acme/sam", _PINNED) is None
+    assert download(_pinned()) == hub_cache / "snapshot"
+    assert recorded_digests(digest_records_dir(), "acme/sam", _PINNED) is None
 
 
 # --- the backfill -------------------------------------------------------------
 #
 # Every row written before a connection recorded what kind of model it holds has
 # to acquire one somewhere, and a migration cannot do it: the answer is in a
-# model cache under the workspace, and the kernel — where migrations run — is
+# model config in the Hub cache, and the kernel — where migrations run — is
 # forbidden from reaching one. So it happens here, on the read path, and these
 # are the bounds that make that defensible.
 
@@ -1075,9 +1075,9 @@ def test_a_sample_above_the_total_is_held_at_it(
     """The two numbers are measured and published respectively, so they can
     disagree — and the way that shows is a bar filling past its own end."""
 
-    def _overshoots(connection: Any, *, into: Path, on_bytes: Any = None) -> Path:
+    def _overshoots(connection: Any, *, on_bytes: Any = None) -> Path:
         on_bytes(FETCHED_BYTES * 2)
-        return into
+        return Path("snapshot")
 
     monkeypatch.setattr(weights_module, "download", _overshoots)
     said: list[tuple[int, int | None]] = []
@@ -1098,7 +1098,7 @@ def test_bytes_on_disk_counts_the_blobs_a_transfer_is_filling(tmp_path: Path) ->
     which is exactly the window a progress bar exists for.
     """
     require_local_inference()
-    cache = tmp_path / MODELS_DIRNAME
+    cache = tmp_path / "hub"
     blobs = cache / "models--some--model" / "blobs"
     blobs.mkdir(parents=True)
     (cache / "models--some--model" / "snapshots" / "abc123").mkdir(parents=True)
@@ -1135,7 +1135,7 @@ def test_the_sampler_reports_the_cache_growing(
     """
     require_local_inference()
     monkeypatch.setattr(weights_module, "SAMPLE_INTERVAL_S", 0.02)
-    cache = tmp_path / MODELS_DIRNAME
+    cache = tmp_path / "hub"
     blobs = cache / "models--some--model" / "blobs"
     blobs.mkdir(parents=True)
     (cache / "models--some--model" / "snapshots" / "abc123").mkdir(parents=True)
@@ -1157,7 +1157,7 @@ def test_the_sampler_never_moves_backwards(tmp_path: Path, monkeypatch: pytest.M
     defect in the product rather than as a property of the network."""
     require_local_inference()
     monkeypatch.setattr(weights_module, "SAMPLE_INTERVAL_S", 0.02)
-    cache = tmp_path / MODELS_DIRNAME
+    cache = tmp_path / "hub"
     blobs = cache / "models--some--model" / "blobs"
     blobs.mkdir(parents=True)
     (cache / "models--some--model" / "snapshots" / "abc123").mkdir(parents=True)

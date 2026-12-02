@@ -1,5 +1,5 @@
-# usage: from visionset.inference import fetch_weights, MODELS_DIRNAME
-"""Fetching the weights a local connection names, into the workspace.
+# usage: from visionset.inference import fetch_weights, download_size
+"""Fetching the weights a local connection names, into the Hub cache.
 
 **VisionSet never downloads a model on its own**, and this module is the only
 place in the distribution that downloads one at all.
@@ -7,14 +7,9 @@ It runs when somebody asks: a route, a command, or a background job started by
 one of those. Nothing calls it at install time, at startup, or on the way to
 anything else.
 
-**The cache lives under the workspace.** A workspace is the unit somebody copies,
-backs up, and hands to a colleague, and a workspace whose model arrives with it
-is one that opens and works. The alternative — a shared cache in a home
-directory — makes "does this workspace run?" a question about the machine, which
-is the local-first promise inverted. It is a sibling of ``exports/`` and
-``uploads/`` and server-owned in the same way: the kernel writes neither, and
-``WorkspaceService.open`` tolerates both because it only ever refuses a
-*non-empty* directory at ``init``.
+**The cache is the runtime user's Hugging Face Hub cache** (``hub_cache``), shared
+by every workspace and every other application using the same cache. Nothing is
+written inside a workspace.
 
 **The state flip is the last statement.** :func:`fetch_weights` downloads, and
 only then records the connection ready. A run that fails partway has changed
@@ -64,6 +59,7 @@ from visionset.inference._extra import imported
 from visionset.inference.cache import BoundedCache
 from visionset.inference.digests import listed_digests, record_digests
 from visionset.inference.families import family_of
+from visionset.inference.hub_cache import digest_records_dir, hub_cache_dir
 from visionset.inference.registry import recorded, registered, serving
 from visionset.inference.stub_provider import STUB_FAMILY, STUB_MODEL_ID
 from visionset.kernel.domain import (
@@ -92,15 +88,6 @@ somebody typed while deciding. Each entry is two integers and two short strings,
 so the bound is about not growing without limit rather than about memory.
 """
 
-MODELS_DIRNAME: Final = "models"
-"""Where weights land, under the workspace root.
-
-One directory for the whole workspace rather than one per connection, because
-the cache is content-addressed by the library that fills it: two connections
-pinned to the same model and revision share the files instead of holding two
-copies of six gigabytes.
-"""
-
 
 SAMPLE_INTERVAL_S: Final = 1.0
 """How often a running transfer is measured, in seconds.
@@ -112,11 +99,6 @@ already documents, whose own throttle is half this. Above it, a person watching 
 bar decides it has stopped: two seconds is the frontend's poll and a sampler
 slower than the poll would show the same number twice in a row.
 """
-
-
-def cache_root(workspace_root: Path) -> Path:
-    """This workspace's model cache. Not created here — the download creates it."""
-    return workspace_root / MODELS_DIRNAME
 
 
 def weights_source_for(connection: InferenceConnection) -> WeightsSource:
@@ -232,7 +214,6 @@ def fetch_weights(
     connection = connections.require_downloadable(connection_id)
     say = on_progress or (lambda _: None)
     tell = on_bytes or (lambda _done, _total: None)
-    cache = cache_root(workspace.root)
 
     if connection.model_id == STUB_MODEL_ID:
         # This build's own no-op segmenter, which has no weights to fetch and no
@@ -252,7 +233,7 @@ def fetch_weights(
     # looking queued for as long as the first sample takes.
     tell(0, total)
     say(f"fetching {connection.model_id} at {connection.model_revision}")
-    source.fetch(connection, into=cache, on_bytes=lambda done: tell(_at_most(done, total), total))
+    source.fetch(connection, on_bytes=lambda done: tell(_at_most(done, total), total))
     # The transfer is over, so the honest reading is the whole of it. A sample
     # cannot say this: the last one landed up to an interval before the end, and
     # a snapshot sharing one blob between two files sits permanently under its
@@ -264,7 +245,7 @@ def fetch_weights(
     # here is what lets a client be told what this connection can be asked for
     # instead of finding out one refusal at a time — see ``families``.
     say("reading what kind of model arrived")
-    family = _family_if_it_can_be_read(connection, source, cache_dir=cache)
+    family = _family_if_it_can_be_read(connection, source)
     say("recording the connection as ready")
     return connections.record_weights_ready(
         connection.id,
@@ -307,9 +288,7 @@ def _at_most(done: int, total: int | None) -> int:
     return done if total is None else min(done, total)
 
 
-def _family_if_it_can_be_read(
-    connection: InferenceConnection, source: WeightsSource, *, cache_dir: Path
-) -> str | None:
+def _family_if_it_can_be_read(connection: InferenceConnection, source: WeightsSource) -> str | None:
     """What the config declares, or ``None`` where nothing here could read it.
 
     **A download that worked must not be undone by a question about it.** The
@@ -325,7 +304,7 @@ def _family_if_it_can_be_read(
     machine can parse a config at all.
     """
     try:
-        return source.family_of(connection, cache_dir=cache_dir)
+        return source.family_of(connection)
     except LocalInferenceUnavailable:
         _logger.info("no runtime here to read %s's config", connection.name)
         return None
@@ -338,7 +317,7 @@ def with_families(
 
     The backfill for every row written before a connection recorded what kind of
     model it points at. It is deliberately *not* a migration: the answer lives in
-    a model config inside this workspace's cache, the kernel is forbidden from
+    a model config inside the Hub cache, the kernel is forbidden from
     reaching that cache, and a migration runs inside the kernel — so the only
     place this can happen is out here, where the resolver already lives.
 
@@ -360,7 +339,6 @@ def with_families(
     there is one answer to "what does a build that cannot look record".
     """
     service = InferenceConnectionService(workspace)
-    cache = cache_root(workspace.root)
     resolved: list[InferenceConnection] = []
     for connection in connections:
         if not _awaiting_a_family(connection):
@@ -370,7 +348,7 @@ def with_families(
         if source is None:
             resolved.append(connection)
             continue
-        family = _family_if_it_can_be_read(connection, source, cache_dir=cache)
+        family = _family_if_it_can_be_read(connection, source)
         if family is None:
             resolved.append(connection)
             continue
@@ -463,7 +441,7 @@ def not_cached(
     reason = f" ({cause.strerror})" if cause is not None and cause.strerror else ""
     return InferenceConnectionNotSetUp(
         f"connection {connection_name!r} cannot load {model_ref}: its files are missing or "
-        f"unreadable in this workspace's weights cache{reason}; "
+        f"unreadable in the Hugging Face cache{reason}; "
         "run its download_weights action again"
     )
 
@@ -500,10 +478,9 @@ def _access_remedy(model_id: str) -> str:
 def download(
     connection: InferenceConnection,
     *,
-    into: Path,
     on_bytes: Callable[[int], None] | None = None,
 ) -> Path:
-    """Put this connection's weights in that cache, and say where they landed.
+    """Put this connection's weights in the Hub cache, and say where the snapshot is.
 
     Original sources: the model id and the revision the connection pinned,
     resolved by ``huggingface_hub``
@@ -545,15 +522,15 @@ def download(
             f"connection {connection.name!r} runs its model elsewhere; there is nothing to fetch"
         )
     hub = imported("huggingface_hub")
-    into.mkdir(parents=True, exist_ok=True)
-    _logger.info("fetching %s at %s into %s", connection.model_id, connection.model_revision, into)
+    cache = hub_cache_dir()
+    _logger.info("fetching %s at %s into %s", connection.model_id, connection.model_revision, cache)
     try:
-        with _watching_bytes(connection.model_id, cache_dir=into, on_bytes=on_bytes):
+        with _watching_bytes(connection.model_id, cache_dir=cache, on_bytes=on_bytes):
             snapshot = Path(
                 hub.snapshot_download(
                     repo_id=connection.model_id,
                     revision=connection.model_revision,
-                    cache_dir=str(into),
+                    cache_dir=str(cache),
                 )
             )
     except Exception as exc:  # noqa: BLE001 — see below
@@ -577,11 +554,11 @@ def download(
         raise LocalInferenceUnavailable(
             f"could not fetch {connection.model_id} at {connection.model_revision}: {exc}"
         ) from exc
-    _record_published_digests(hub, connection, into=into)
+    _record_published_digests(hub, connection)
     return snapshot
 
 
-def _record_published_digests(hub: Any, connection: InferenceConnection, *, into: Path) -> None:
+def _record_published_digests(hub: Any, connection: InferenceConnection) -> None:
     """Keep what the hub publishes for this commit, for ``check_integrity`` to compare against.
 
     A failure here does not undo a download that worked; the check then falls back to
@@ -593,7 +570,7 @@ def _record_published_digests(hub: Any, connection: InferenceConnection, *, into
         )
         commit = str(getattr(info, "sha", None) or connection.model_revision)
         digests = listed_digests(info, connection.model_id, connection.model_revision)
-        if record_digests(into, connection.model_id, commit, digests) is None:
+        if record_digests(digest_records_dir(), connection.model_id, commit, digests) is None:
             _logger.info("no digest record for %s at %r", connection.model_id, commit)
     except Exception as exc:  # noqa: BLE001 — a courtesy record, never a reason to fail
         _logger.warning(
@@ -855,14 +832,13 @@ class HuggingFaceWeights:
     def price(self, model_id: str, model_revision: str) -> DownloadSize:
         return download_size(model_id, model_revision)
 
-    def family_of(self, connection: InferenceConnection, *, cache_dir: Path) -> str:
-        return family_of(connection, cache_dir=cache_dir)
+    def family_of(self, connection: InferenceConnection) -> str:
+        return family_of(connection)
 
     def fetch(
         self,
         connection: InferenceConnection,
         *,
-        into: Path,
         on_bytes: Callable[[int], None] | None = None,
     ) -> Path:
-        return download(connection, into=into, on_bytes=on_bytes)
+        return download(connection, on_bytes=on_bytes)
