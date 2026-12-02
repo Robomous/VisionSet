@@ -264,7 +264,7 @@ cover, is in [CONTRIBUTING.md](CONTRIBUTING.md#checks-that-must-stay-green).
 
 ## License
 
-Apache-2.0 — copyright Robomous Inc. See [LICENSE](LICENSE).
+Apache-2.0 — copyright Robomous. See [LICENSE](LICENSE).
 
 The wheel ships a compiled browser bundle, so it redistributes its dependencies too;
 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) records the notices that owes.

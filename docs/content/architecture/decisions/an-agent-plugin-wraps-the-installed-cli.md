@@ -65,7 +65,7 @@ release gate say exactly what was proven.
 The tree, the metadata source and the dependency direction are decided. The compatibility range
 and the minimum client versions are recorded when the provider packages observe real behaviour,
 and are not guessed here. The legal publisher string is taken from package metadata
-(`Robomous Inc.`) and confirmed before it reaches a manifest. The launcher shape is decided by
+(`Robomous`) and confirmed before it reaches a manifest. The launcher shape is decided by
 its own work package, and external directory submissions are a later, non-blocking step.
 
 ## Settled by the spike

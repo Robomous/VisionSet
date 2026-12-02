@@ -13,7 +13,7 @@ license = "Apache-2.0"
 # whatever that bundle contains travels with the wheel, and one of those dependencies is
 # MPL-2.0. See THIRD-PARTY-NOTICES.md.
 license-files = ["LICENSE", "THIRD-PARTY-NOTICES.md"]
-authors = [{ name = "Robomous Inc." }]
+authors = [{ name = "Robomous" }]
 keywords = ["computer-vision", "datasets", "annotation", "labeling", "physical-ai"]
 classifiers = [
     "Development Status :: 2 - Pre-Alpha",
