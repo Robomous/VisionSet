@@ -38,6 +38,7 @@ from validate_skills import (
     DESTRUCTIVE_SENTENCE,
     HIDDEN,
     MISSING,
+    READ_ONLY,
     SKILLS,
     calls,
     check_identifiers,
@@ -234,7 +235,7 @@ class SkillWorkflowTest(unittest.TestCase):
 
     def test_the_read_only_skills_name_only_read_only_tools(self) -> None:
         hints = {tool["name"]: (tool.get("annotations") or {}) for tool in self.listing}
-        for name in ("explore", "setup"):
+        for name in sorted(READ_ONLY):
             for tool in ordered_tools(skill(name), self.contract.tools, "Steps"):
                 with self.subTest(skill=name, tool=tool):
                     self.assertIs(hints[tool].get("readOnlyHint"), True)
