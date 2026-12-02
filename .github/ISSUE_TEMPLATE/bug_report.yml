@@ -1,0 +1,84 @@
+name: Bug report
+description: Behavior that contradicts the documentation, or that loses, corrupts or wrongly refuses work.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This repository is public, and an issue is published the moment it is submitted. Follow the
+        [reporting policy](https://github.com/Robomous/VisionSet/blob/main/docs/content/reporting.md):
+        leave out datasets, media, private names, paths, URLs, credentials and unredacted logs.
+        A suspected vulnerability goes to the [security policy](https://github.com/Robomous/VisionSet/security/policy), never here.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before reporting
+      options:
+        - label: I searched open and closed issues and found none describing this problem.
+          required: true
+        - label: This report holds no credentials, private data, private paths or user media.
+          required: true
+  - type: input
+    id: version
+    attributes:
+      label: VisionSet version or commit
+      description: As `visionset --version` prints it, or the commit of a source checkout.
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Installation and environment
+      description: >-
+        How VisionSet was installed (PyPI, agent plugin, source checkout), the operating system,
+        the Python version, and the surface used (browser, CLI, REST, MCP, SDK). Name a client,
+        agent or runtime and its version only when the problem depends on it.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Minimal reproduction
+      description: >-
+        The fewest steps, on the smallest generic data, that show the problem. If it is not
+        reproducible yet, say so and what you observed.
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: What happened, including the error code and message if there was one.
+    validations:
+      required: true
+  - type: textarea
+    id: impact
+    attributes:
+      label: Impact
+      description: What it blocks or costs, and whether any work was lost.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Sanitized evidence
+      description: >-
+        Only the relevant lines of output, with private paths, names and values replaced by
+        placeholders such as `<workspace>`. Never a complete log, a stack trace with private paths,
+        or a screenshot of private data.
+      render: text
+  - type: textarea
+    id: hypotheses
+    attributes:
+      label: Hypotheses and suggested solutions
+      description: Optional. Kept apart from the observations above; say how certain you are.

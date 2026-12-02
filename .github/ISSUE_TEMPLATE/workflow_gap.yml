@@ -1,0 +1,60 @@
+name: Workflow or feature gap
+description: Something a real dataset workflow needs that VisionSet cannot do, or can do only with an unreasonable workaround.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This repository is public, and an issue is published the moment it is submitted. Follow the
+        [reporting policy](https://github.com/Robomous/VisionSet/blob/main/docs/content/reporting.md):
+        leave out datasets, media, private names, paths, URLs and credentials.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before reporting
+      options:
+        - label: I searched open and closed issues and found none describing this gap.
+          required: true
+        - label: This report holds no credentials, private data, private paths or user media.
+          required: true
+  - type: input
+    id: version
+    attributes:
+      label: VisionSet version or commit
+      description: As `visionset --version` prints it, or the commit of a source checkout.
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: textarea
+    id: workflow
+    attributes:
+      label: The workflow
+      description: What you are trying to do, in terms of your dataset work rather than a proposed feature.
+    validations:
+      required: true
+  - type: textarea
+    id: gap
+    attributes:
+      label: What is missing or gets in the way
+      description: >-
+        What VisionSet does today on that workflow, observed, with the surface used (browser, CLI,
+        REST, MCP, SDK) and the steps that reach the gap.
+    validations:
+      required: true
+  - type: textarea
+    id: impact
+    attributes:
+      label: Impact and current workaround
+      description: What the gap costs, and the workaround you use, if any.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Installation and environment
+      description: Optional. How VisionSet was installed, and anything about the environment that matters to the gap.
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Suggested solution
+      description: Optional. Kept apart from the observations above.

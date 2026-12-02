@@ -557,10 +557,32 @@ and use applicable pull-request CI for the remaining required checks.
 
 **Commits are authored by the contributor.** Coding agents used during development are not
 credited as authors or co-authors: no `Co-Authored-By` trailer naming one, no "generated with"
-line, in commit messages or PR descriptions. Commits made by an autonomous service bot — the
-Dependabot account opening a dependency update, for instance — carry that bot's identity, which
-is the exception rather than a counterexample. This is a repository convention about who the
-commit record names, not a statement about how anybody works.
+line, in commit messages, issues, comments or PR descriptions. Commits made by an autonomous
+service bot — the Dependabot account opening a dependency update, for instance — carry that
+bot's identity, which is the exception rather than a counterexample. A human co-author is
+credited as usual, and a client or runtime may be named as a fact when a problem depends on it.
+This is a repository convention about who the record names, not a statement about how anybody
+works; [authorship](docs/content/reporting.md#authorship) states it in full.
+
+The `repository-wide gates` job runs `scripts/check_attribution.mjs` on a pull request's commits
+and its description as opened or last pushed. It fails only on explicit markers — an agent named
+in a co-author or credit trailer, an agent-keyed trailer, a line opening with "generated with" and
+an agent — and cannot tell who wrote a text. Run it before pushing with
+`node scripts/check_attribution.mjs -- origin/main..HEAD`. It never judges published history,
+which is not rewritten.
+
+## Reporting issues
+
+[`docs/content/reporting.md`](docs/content/reporting.md) is the one reporting policy, for people
+and for agents alike: rule out setup and usage first, search open and closed issues for a
+duplicate, and keep a report minimal, reproducible and sanitized. Open an issue with the
+**Bug report** or **Workflow or feature gap** form; each applies its own label, and nobody needs
+maintainer permissions, labels or a milestone to report. A suspected vulnerability goes through
+the private route in [`SECURITY.md`](SECURITY.md), never into a public issue.
+
+A pull request opens with [`.github/pull_request_template.md`](.github/pull_request_template.md):
+scope, related issues (`Closes #N` only when it completes the issue), verification,
+documentation and contract changes, and what remains.
 
 ## Merging
 

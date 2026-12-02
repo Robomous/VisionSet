@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability privately
+    url: https://github.com/Robomous/VisionSet/security/policy
+    about: Never open a public issue for a suspected vulnerability. Follow the security policy.
+  - name: Reporting policy
+    url: https://github.com/Robomous/VisionSet/blob/main/docs/content/reporting.md
+    about: What a report contains, what it never contains, and how to search for duplicates.
