@@ -89,7 +89,9 @@ def test_a_free_port_reaches_uvicorn(workspace_root: Path, uvicorn_calls: list[o
     assert len(uvicorn_calls) == 1
 
 
-def test_the_installed_command_exits_one_on_a_busy_port(workspace_root: Path, busy_port: int) -> None:
+def test_the_installed_command_exits_one_on_a_busy_port(
+    workspace_root: Path, busy_port: int
+) -> None:
     completed = subprocess.run(
         [str(Path(sys.executable).parent / "visionset"), "server", "--port", str(busy_port)],
         cwd=workspace_root,
