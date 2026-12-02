@@ -25,6 +25,12 @@
 # Data lives in ./workspace-data (git-ignored) or wherever VISIONSET_DATA points, and
 # survives `down -v`. A workspace older than the current schema is refused: delete it.
 #
+# Model weights are not workspace data. They live in the api's standard Hugging Face cache,
+# the `hf-cache` volume, which survives `down`, rebuilds and switches between the inference
+# overrides, and which `down -v` deletes (weights are fetched again on the next set-up).
+# To use a host directory instead, such as your own Hugging Face cache, name it in docker/.env:
+#   printf 'VISIONSET_HF_CACHE=%s\n' "$HOME/.cache/huggingface" >> docker/.env
+#
 # Containers run as VISIONSET_UID:VISIONSET_GID (default 1000:1000) so bind mounts stay
 # yours. If that is not your id, then `--build`:
 #   printf 'VISIONSET_UID=%s\nVISIONSET_GID=%s\n' "$(id -u)" "$(id -g)" > docker/.env
@@ -48,6 +54,9 @@ services:
       - ../src:/workspace/src
       - ../docker:/workspace/docker:ro
       - ${VISIONSET_DATA:-../workspace-data}:/data
+      # HF_HOME below. One volume holds both `hub/` and VisionSet's `visionset-meta/` beside
+      # it, and the job workers the api spawns inherit the same environment.
+      - ${VISIONSET_HF_CACHE:-hf-cache}:/home/visionset/.cache/huggingface
     environment:
       # Created by docker/api-dev.sh on first boot.
       VISIONSET_WORKSPACE: /data/dev
@@ -55,6 +64,8 @@ services:
       # behind nginx the peer is never loopback. With the front door on every interface
       # this trusts the whole network; set `never` on one you do not trust.
       VISIONSET_UI_SESSION: always
+      # Explicit so the cache is the mounted volume whatever HOME says.
+      HF_HOME: /home/visionset/.cache/huggingface
       # For gated model weights; empty means no token.
       HF_TOKEN: ${HF_TOKEN:-}
       # Only so the boot banner names the port nginx was published on.
@@ -202,6 +213,7 @@ services:
       - mlflow-data:/mlflow
 
 volumes:
+  hf-cache:
   postgres-data:
   minio-data:
   mlflow-data:
