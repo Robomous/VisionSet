@@ -13,8 +13,10 @@ import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 import _support
+import bundle
 from bootstrap import (
     DATA_ENV,
     INSTALL_TIMEOUT,
@@ -169,9 +171,14 @@ class TreeTest(unittest.TestCase):
             self.assertTrue(target.startswith(("https://", "#")), target)
 
     def test_an_edit_to_the_policy_source_is_drift_until_rendered(self) -> None:
-        repository = load_metadata().repository
-        edited = project_policy("# Policy\n\nA rule.\n", REPORTING_POLICY_SOURCE, repository)
-        files = dict(current(), **{REPORTING_POLICY: edited})
+        with tempfile.TemporaryDirectory() as scratch:
+            source = Path(scratch) / REPORTING_POLICY_SOURCE
+            source.parent.mkdir(parents=True)
+            original = (_support.REPO / REPORTING_POLICY_SOURCE).read_text(encoding="utf-8")
+            source.write_text(original + "\nA rule added to the page.\n", encoding="utf-8")
+            with mock.patch.object(bundle, "REPO", Path(scratch)):
+                files = current()
+        self.assertIn("A rule added to the page.", files[REPORTING_POLICY])
         self.assertEqual(stale(PLUGIN_ROOT, files), [REPORTING_POLICY])
 
     def test_a_policy_link_resolves_against_its_source_and_stays_in_the_repository(self) -> None:
