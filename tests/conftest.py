@@ -32,7 +32,9 @@ def hub_cache(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.Monk
         monkeypatch.setattr(constants, "HF_HUB_CACHE", str(cache))
         if hasattr(constants, "HF_XET_CACHE"):
             monkeypatch.setattr(constants, "HF_XET_CACHE", str(home / "xet"))
-    else:
+        monkeypatch.delenv("HF_HUB_OFFLINE", raising=False)
+        monkeypatch.setattr(constants, "HF_HUB_OFFLINE", False)
+    elif importlib.util.find_spec("visionset") is not None:
         from visionset.inference import hub_cache as module
 
         real = module.imported
