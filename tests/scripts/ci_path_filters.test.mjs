@@ -61,7 +61,13 @@ test("a changelog-only change wakes nothing — the case that motivated this fil
 });
 
 test("the other root-level prose files are inert too", () => {
-  for (const file of ["CONTRIBUTING.md", "DESIGN.md", "AGENTS.md", ".editorconfig"]) {
+  for (const file of [
+    "CHANGELOG-0.0.1b5-and-earlier.md",
+    "CONTRIBUTING.md",
+    "DESIGN.md",
+    "AGENTS.md",
+    ".editorconfig",
+  ]) {
     assert.deepEqual(groupsFor(file), ["inert"], `${file} should wake no job`);
   }
 });
