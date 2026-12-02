@@ -144,6 +144,7 @@ export const sidebar = [
       { slug: "mcp" },
       { slug: "mcp-tools" },
       { slug: "mcp-walkthrough" },
+      { slug: "prompt-examples" },
     ],
   },
   {
