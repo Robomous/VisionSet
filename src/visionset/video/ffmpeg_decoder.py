@@ -107,8 +107,8 @@ def _locate(program: str, variable: str, environ: Mapping[str, str]) -> str:
         if candidate.is_file() and os.access(candidate, os.X_OK):
             return str(candidate)
         raise VideoDecoderUnavailable(
-            f"server-side video ingest uses {program}, and {variable} is set to"
-            f" {configured!r}, which is not an executable file. {INSTALL_HINT}"
+            f"server-side video ingest uses {program}, and {variable} does not name an"
+            f" executable file. {INSTALL_HINT}"
         )
     found = shutil.which(program, path=environ.get("PATH"))
     if found is None:
@@ -487,12 +487,12 @@ class FfmpegDecoder:
             )
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise VideoDecoderUnavailable(
-                f"the {FFMPEG} program at {program!r} did not answer `-version`. {INSTALL_HINT}"
+                f"the {FFMPEG} program found did not answer `-version`. {INSTALL_HINT}"
             ) from exc
         words = result.stdout.decode("utf-8", "replace").split()
         if result.returncode != 0 or len(words) < 3 or words[1] != "version":
             raise VideoDecoderUnavailable(
-                f"the program at {program!r} does not identify itself as {FFMPEG}. {INSTALL_HINT}"
+                f"the program found does not identify itself as {FFMPEG}. {INSTALL_HINT}"
             )
         version = words[2]
         match = _VERSION.match(version)
@@ -739,6 +739,9 @@ class FfmpegDecoder:
         try:
             for chunk in process.chunks(should_stop):
                 for image in splitter.feed(chunk):
+                    if should_stop():
+                        process.stopped = True
+                        return
                     ordinal, presented = self._stamp(stats.next(process), plan)
                     if origin is None:
                         if ordinal != 0:
