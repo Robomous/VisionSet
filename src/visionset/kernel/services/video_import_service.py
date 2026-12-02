@@ -215,6 +215,75 @@ def _grid_timestamp_tolerance(grid_timestamp: float, extraction_fps: float) -> f
     )
 
 
+def selection_frames(provenance: VideoProvenance) -> int:
+    """How many frames a selection holds, refused past what one import may stage.
+
+    The bounds ``VideoImportService.start`` applies to a declared cut, as a
+    function so a surface can refuse the same cut before it opens a session.
+
+    Raises:
+        VideoImportTooLarge: frames over ``MAX_FRAME_PIXELS``, or a cut over
+            ``MAX_IMPORT_FRAMES`` or past every countable number.
+        ValueError: the selection holds no grid point at all.
+    """
+    metadata = provenance.metadata
+    fps = provenance.extraction_fps
+    if provenance.stored_width * provenance.stored_height > MAX_FRAME_PIXELS:
+        # One half of "how much work is this", and the half that bounds a
+        # single request rather than the session: the per-part byte ceiling
+        # is derived from this geometry, so an unbounded declaration is an
+        # unbounded part. Read off ``provenance`` rather than re-spelling
+        # ``scaled_dimension``, so the number refused is the number stored.
+        raise VideoImportTooLarge(
+            f"frames of {metadata.width}x{metadata.height} at {provenance.scale_percent}%"
+            f" hold more"
+            f" than {MAX_FRAME_PIXELS} pixels; scale the import down"
+        )
+    if not math.isfinite(metadata.duration_seconds * provenance.extraction_fps):
+        # The one guard that makes every ``math.ceil`` below incapable of
+        # raising ``OverflowError``, and one is enough because of what the
+        # two models have already proved. ``VideoMetadata`` forbids inf and
+        # NaN and requires a positive duration; ``VideoProvenance`` forbids
+        # them and requires a positive rate — so both operands here are
+        # finite positives and only their *product* can reach ``inf``. And
+        # ``canonical_ranges`` has clamped every range end to
+        # ``min(end, duration_seconds)`` and dropped every range starting at
+        # or past the duration, so if that product is finite then
+        # ``start * fps`` and ``end * fps`` are finite for every canonical
+        # range there is — which is exactly the arithmetic ``grid_bounds``
+        # and ``expected_frames`` round. Nothing below can overflow once this
+        # line has passed.
+        raise VideoImportTooLarge(
+            f"a clip of {metadata.duration_seconds}s at {fps} fps is past every"
+            " number this can be counted in; lower the rate or the declared duration"
+        )
+    expected = expected_frames(
+        provenance.ranges,
+        duration_seconds=metadata.duration_seconds,
+        fps=provenance.extraction_fps,
+    )
+    if expected > MAX_IMPORT_FRAMES:
+        # The bound is on the cut that was *selected*. The clip's own grid is
+        # not the number: two hours at 30 fps is a grid nobody could send
+        # whole, and ten seconds of it is three hundred points and an
+        # ordinary import. Counting first is what makes "narrow the
+        # selection" a remedy the caller can act on rather than advice that
+        # changes nothing. Nothing large is ever stored either way —
+        # ``expected`` is bounded here, before it can reach a row.
+        raise VideoImportTooLarge(
+            f"the selected cut holds {expected} frames at {fps} fps and one"
+            f" import may hold {MAX_IMPORT_FRAMES}; narrow the selection or lower the rate"
+        )
+    if expected <= 0:
+        # A selection narrower than one grid interval. Refused here rather
+        # than committed as an empty batch: the two are indistinguishable
+        # afterwards, and only one of them is ever what somebody meant.
+        raise ValueError(
+            f"the selected ranges hold no frame at {fps} fps; widen them or raise the rate"
+        )
+    return expected
+
+
 def frame_byte_ceiling(selection: VideoProvenance) -> int:
     """The most one frame part of this session may weigh, from what it must decode to.
 
@@ -343,59 +412,7 @@ class VideoImportService:
             policy_version=SAMPLING_POLICY_VERSION,
             materializer=materializer,
         )
-        if provenance.stored_width * provenance.stored_height > MAX_FRAME_PIXELS:
-            # One half of "how much work is this", and the half that bounds a
-            # single request rather than the session: the per-part byte ceiling
-            # is derived from this geometry, so an unbounded declaration is an
-            # unbounded part. Read off ``provenance`` rather than re-spelling
-            # ``scaled_dimension``, so the number refused is the number stored.
-            raise VideoImportTooLarge(
-                f"frames of {metadata.width}x{metadata.height} at {scale_percent}% hold more"
-                f" than {MAX_FRAME_PIXELS} pixels; scale the import down"
-            )
-        if not math.isfinite(metadata.duration_seconds * provenance.extraction_fps):
-            # The one guard that makes every ``math.ceil`` below incapable of
-            # raising ``OverflowError``, and one is enough because of what the
-            # two models have already proved. ``VideoMetadata`` forbids inf and
-            # NaN and requires a positive duration; ``VideoProvenance`` forbids
-            # them and requires a positive rate — so both operands here are
-            # finite positives and only their *product* can reach ``inf``. And
-            # ``canonical_ranges`` has clamped every range end to
-            # ``min(end, duration_seconds)`` and dropped every range starting at
-            # or past the duration, so if that product is finite then
-            # ``start * fps`` and ``end * fps`` are finite for every canonical
-            # range there is — which is exactly the arithmetic ``grid_bounds``
-            # and ``expected_frames`` round. Nothing below can overflow once this
-            # line has passed.
-            raise VideoImportTooLarge(
-                f"a clip of {metadata.duration_seconds}s at {extraction_fps} fps is past every"
-                " number this can be counted in; lower the rate or the declared duration"
-            )
-        expected = expected_frames(
-            provenance.ranges,
-            duration_seconds=metadata.duration_seconds,
-            fps=provenance.extraction_fps,
-        )
-        if expected > MAX_IMPORT_FRAMES:
-            # The bound is on the cut that was *selected*. The clip's own grid is
-            # not the number: two hours at 30 fps is a grid nobody could send
-            # whole, and ten seconds of it is three hundred points and an
-            # ordinary import. Counting first is what makes "narrow the
-            # selection" a remedy the caller can act on rather than advice that
-            # changes nothing. Nothing large is ever stored either way —
-            # ``expected`` is bounded here, before it can reach a row.
-            raise VideoImportTooLarge(
-                f"the selected cut holds {expected} frames at {extraction_fps} fps and one"
-                f" import may hold {MAX_IMPORT_FRAMES}; narrow the selection or lower the rate"
-            )
-        if expected <= 0:
-            # A selection narrower than one grid interval. Refused here rather
-            # than committed as an empty batch: the two are indistinguishable
-            # afterwards, and only one of them is ever what somebody meant.
-            raise ValueError(
-                "the selected ranges hold no frame at "
-                f"{provenance.extraction_fps} fps; widen them or raise the rate"
-            )
+        expected = selection_frames(provenance)
         name = normalize_name(display_name, what="source name")
         label = None if group_label is None else normalize_name(group_label, what="capture group")
         with self._workspace.unit_of_work() as uow:

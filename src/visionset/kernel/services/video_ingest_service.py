@@ -27,13 +27,13 @@ from visionset.kernel.domain import (
     VideoMetadata,
     VideoProvenance,
     canonical_ranges,
-    expected_frames,
 )
 from visionset.kernel.errors import WorkspaceCorrupt
 from visionset.kernel.ports import DecodedFrame, FrameRequest, ShouldStop, VideoDecoder
 from visionset.kernel.services.video_import_service import (
     VideoImportService,
     frame_byte_ceiling,
+    selection_frames,
 )
 
 if TYPE_CHECKING:
@@ -147,11 +147,14 @@ class VideoIngestService:
 
         For a surface that answers before it hands the work on, so a missing
         decoder or an unreadable clip is refused on the request that offered it.
-        The project and batch target are not checked; ``ingest`` checks them.
+        The cut is held to the session's own limits. The project, the batch
+        target and the open-import limit are not checked; ``ingest`` checks them.
 
         Raises:
             VideoDecoderUnavailable: no usable decoder on this machine.
             VideoNotDecodable: the path is not a clip the decoder reads.
+            VideoImportTooLarge: the cut holds more frames, or larger ones, than
+                one import may stage.
             ValueError: the rate, scale or window is unusable, or holds no frame.
         """
         self._decoder.identity()
@@ -159,22 +162,14 @@ class VideoIngestService:
         ranges: Sequence[TimeRange] = ()
         if start_seconds is not None or end_seconds is not None:
             ranges = _window(metadata, start_seconds, end_seconds)
-        selection = VideoProvenance(
-            metadata=metadata,
-            extraction_fps=extraction_fps,
-            ranges=canonical_ranges(ranges, duration_seconds=metadata.duration_seconds),
-            scale_percent=scale_percent,
-        )
-        count = expected_frames(
-            selection.ranges,
-            duration_seconds=metadata.duration_seconds,
-            fps=selection.extraction_fps,
-        )
-        if count <= 0:
-            raise ValueError(
-                f"the selected window holds no frame at {extraction_fps} fps;"
-                " widen it or raise the rate"
+        selection_frames(
+            VideoProvenance(
+                metadata=metadata,
+                extraction_fps=extraction_fps,
+                ranges=canonical_ranges(ranges, duration_seconds=metadata.duration_seconds),
+                scale_percent=scale_percent,
             )
+        )
         return metadata
 
     def _stage(

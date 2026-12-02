@@ -25,11 +25,13 @@ from visionset.kernel.errors import (
     InvalidName,
     VideoDecodeFailed,
     VideoDecoderUnavailable,
+    VideoImportTooLarge,
     VideoNotDecodable,
 )
 from visionset.kernel.ports import (
     VideoDecoder,
     names_a_protocol,
+    video_decoder,
 )
 from visionset.kernel.services import (
     BatchService,
@@ -283,3 +285,20 @@ def test_a_url_or_protocol_spelling_is_not_a_path(text: str) -> None:
 @pytest.mark.parametrize("text", ["clip.mp4", "./pipe:0", "/abs/clip.mp4", "dir/a:b.mp4", ""])
 def test_a_path_is_not_a_protocol(text: str) -> None:
     assert not names_a_protocol(text)
+
+
+def test_check_holds_the_cut_to_the_sessions_limits(fixture: Fixture) -> None:
+    with pytest.raises(VideoImportTooLarge):
+        fixture.service(FakeDecoder()).check(fixture.clip, extraction_fps=1_000_000.0)
+
+    assert fixture.sessions() == []
+
+
+@pytest.mark.parametrize("text", ["\\\\host\\share\\clip.mp4", "//host/share/clip.mp4"])
+def test_a_network_share_is_not_a_local_path_on_windows(
+    monkeypatch: pytest.MonkeyPatch, text: str
+) -> None:
+    monkeypatch.setattr(video_decoder.os, "name", "nt")
+
+    assert names_a_protocol(text)
+    assert not names_a_protocol("C:\\clips\\drive.mp4")

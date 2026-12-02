@@ -35,13 +35,19 @@ _DRIVE: Final = re.compile(r"^[A-Za-z]:[\\/]")
 
 
 def names_a_protocol(text: str) -> bool:
-    """Whether ``text`` is a URL or a protocol spelling (``http:``, ``pipe:``) rather than a path.
+    """Whether ``text`` names a URL, a protocol or a network share rather than a local path.
 
-    A Windows drive letter (``C:\\clip.mp4``) is a path. Every surface that takes a
-    clip as text asks this before resolving it, because a relative path resolved
-    first would turn ``pipe:0`` into a file name nobody meant.
+    A protocol is any ``scheme:`` spelling (``http:``, ``pipe:``, ``concat:``); a
+    network share is a Windows UNC path. A Windows drive letter is a path. Every
+    surface that takes a clip as text asks this before resolving it, because a
+    relative path resolved first would turn ``pipe:0`` into a file name nobody meant.
     """
-    return bool(_SCHEME.match(text)) and not (os.name == "nt" and _DRIVE.match(text))
+    if os.name == "nt":
+        if text.startswith(("\\\\", "//")):
+            return True
+        if _DRIVE.match(text):
+            return False
+    return bool(_SCHEME.match(text))
 
 
 @dataclass(frozen=True)
