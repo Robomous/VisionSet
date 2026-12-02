@@ -89,6 +89,18 @@ start. Run `visionset init` first: the server does not start without a workspace
 | Codex CLI | `codex plugin marketplace add Robomous/VisionSet`<br>`codex plugin add visionset@visionset` |
 | Gemini CLI | `gemini extensions install https://github.com/Robomous/VisionSet --ref v<version>` |
 
+Then ask the agent in plain language, for example:
+
+> Use VisionSet to make a YOLO dataset of vehicles. The frames are in `/path/to/frames`. Create a
+> project with one `vehicle` bbox class, ingest the folder, and pre-label every frame with a text
+> model. Stop when the pre-labels are ready and tell me to review them in the browser. When I
+> confirm, complete the batch, release the dataset and export it as YOLO.
+
+MCP ingests folders of images only. A video is a browser import (`visionset server`, then
+`/app`), so import the video there or extract frames first. Pre-labeling needs an inference
+connection to a text-capable model, which may download weights, and the model's labels are
+reviewed by a person in the browser before release. See the [MCP walkthrough](docs/content/mcp-walkthrough.md).
+
 Replace `<version>` with a published release, such as `0.1.0`. Skills are `/visionset:<name>`
 in Claude Code and `$visionset:<name>` in Codex, and appear in `gemini extensions list` in Gemini.
 Codex does not search for a workspace, so set `VISIONSET_WORKSPACE` to its absolute path in the
