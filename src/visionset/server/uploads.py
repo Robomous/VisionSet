@@ -32,6 +32,11 @@ origin — a staged directory would be a second home for bytes the blob store
 already content-addresses — so ``routes/video_imports.py`` hands them straight to
 the kernel.
 
+A clip uploaded for a server-side video ingest is the one exception to "never
+deleted": `stage_clip` puts it in a private ``.video-<uuid>`` directory, under the
+same caps, and the job that decodes it removes that directory however the job
+ends. Its frames land in the blob store; the clip itself is never kept.
+
 **Staged uploads are never deleted**, which is the posture blobs already have
 (`BlobStore` has no ``delete``). A workspace's disk grows with what was offered
 to it, not only with what was kept; ``docs/content/api.md`` says so out loud rather than
@@ -60,6 +65,7 @@ from fastapi.routing import APIRoute
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import Message, Receive
 
+from visionset.jobs.video_ingest import STAGING_PREFIX as CLIP_STAGING_PREFIX
 from visionset.kernel.adapters.storage_faults import storage_faults
 from visionset.kernel.errors import UploadTooLarge
 
@@ -83,7 +89,7 @@ _CHUNK: Final = 1024 * 1024
 #: How long a staging leftover must sit untouched before `sweep_uploads` removes it.
 STALE_AFTER_S: Final = 24 * 60 * 60
 
-_PRIVATE: Final = re.compile(r"\.(?:staging|parts)-[0-9a-f]{32}")
+_PRIVATE: Final = re.compile(r"\.(?:staging|parts|video)-[0-9a-f]{32}")
 
 
 class CappedUploadRoute(APIRoute):
@@ -224,13 +230,33 @@ def stage(root: Path, uploads: Sequence[UploadFile]) -> StagedUpload:
     return StagedUpload(directory=target, names=tuple(name for name, _ in staged))
 
 
+def stage_clip(root: Path, upload: UploadFile) -> Path:
+    """Write one clip to a private directory of its own and return its path.
+
+    Not content-addressed: the clip is never a source's origin, and the job that
+    decodes it deletes the directory, so two uploads of one file must not share
+    one. A part over the caps is refused while it streams, and nothing is left.
+    """
+    directory = root / UPLOADS_DIRNAME / f"{CLIP_STAGING_PREFIX}{uuid4().hex}"
+    with _faults():
+        directory.mkdir(parents=True)
+    target = directory / safe_name(upload.filename)
+    try:
+        _write(target, upload, [MAX_REQUEST_BYTES])
+    except BaseException:
+        shutil.rmtree(directory, ignore_errors=True)
+        raise
+    return target
+
+
 def sweep_uploads(
     workspace_root: Path, *, older_than_s: float = STALE_AFTER_S, now: float | None = None
 ) -> int:
     """Remove the staging directories a killed request left; return how many went.
 
-    Only direct children of ``uploads/`` named exactly as `stage` names its
-    private directories, and only once nothing inside has changed for
+    Only direct children of ``uploads/`` named exactly as `stage` and
+    `stage_clip` name their private directories — a clip whose job was cancelled
+    before it ran included — and only once nothing inside has changed for
     ``older_than_s``, so a request staging right now never loses its parts. A
     staged set, which a source may be registered over, is never a candidate.
     """

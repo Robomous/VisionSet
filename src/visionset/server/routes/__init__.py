@@ -43,6 +43,7 @@ from visionset.server.routes import (
     sources,
     tracks,
     video_imports,
+    video_ingests,
 )
 
 # A module may contribute more than one router: ``sources``, ``batches``,
@@ -61,10 +62,13 @@ ROUTERS: Final[tuple[APIRouter, ...]] = (
     sources.project_router,
     sources.router,
     ingest.router,
-    # Beside the sources they produce: a video import *is* how a video source is
-    # registered, since no clip is ever uploaded — see ``routes/video_imports.py``.
+    # Beside the sources they produce: a video import or a video ingest *is* how
+    # a video source is registered — frames a client decoded, or a clip uploaded
+    # for this server to decode. See ``routes/video_imports.py`` and
+    # ``routes/video_ingests.py``.
     video_imports.project_router,
     video_imports.router,
+    video_ingests.project_router,
     assets.router,
     assets.project_router,
     batches.project_router,
@@ -126,4 +130,5 @@ __all__ = [
     "schemas",
     "sources",
     "video_imports",
+    "video_ingests",
 ]

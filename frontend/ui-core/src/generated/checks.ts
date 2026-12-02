@@ -818,6 +818,7 @@ export const checkStartIngest = checkIngestJobOut;
 export const checkStartJob = checkJobOut;
 export const checkStartTrack = checkTrackOut;
 export const checkStartVideoImport = checkVideoImportOut;
+export const checkStartVideoIngest = checkBackgroundJobOut;
 export const checkSuggestRegion = checkSuggestionOut;
 export const checkTestConnectionEndpoint = checkConnectionOut;
 export const checkUnobserveTrack = checkNoContent;

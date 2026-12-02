@@ -24,6 +24,7 @@ SHIPPED = {
     "inference.check_integrity",
     "annotation.pre_label",
     "assets.backfill_thumbnails",
+    "video.ingest",
 }
 
 
@@ -56,15 +57,20 @@ def test_every_registered_handler_pickles_and_resolves() -> None:
         assert callable(load(ref))
 
 
-def test_every_shipped_handler_but_ingest_is_idempotent_and_says_so() -> None:
+def test_every_shipped_handler_but_the_two_ingests_is_idempotent_and_says_so() -> None:
     """Each had to argue it — see their modules.
 
     A handler that is not idempotent declares `False` and is never retried
-    automatically. `ingest.resume` is the one: a crashed run stays at `running`
-    and is refused by `resume`, so a re-queued job could only fail. This pins the
-    set, so adding a handler is a deliberate answer rather than a default nobody read.
+    automatically. `ingest.resume` is one: a crashed run stays at `running` and is
+    refused by `resume`, so a re-queued job could only fail. `video.ingest` is the
+    other: its first attempt deletes the uploaded clip a retry would need. This
+    pins the set, so adding a handler is a deliberate answer rather than a default
+    nobody read.
     """
-    assert {ref.type for ref in shipped_refs() if not ref.idempotent} == {"ingest.resume"}
+    assert {ref.type for ref in shipped_refs() if not ref.idempotent} == {
+        "ingest.resume",
+        "video.ingest",
+    }
 
 
 def test_a_ref_names_a_module_and_an_attribute() -> None:
