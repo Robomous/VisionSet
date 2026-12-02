@@ -547,8 +547,8 @@ keeps its own state. While the hand is on there is no crosshair and no highlight
 because both would be offers the canvas cannot keep.
 
 **While Suggest is armed, the tool's bar carries its options and its state**, in one row:
-where the click runs (`Server | Local`, a radio group, shown only once a browser runtime is
-wired), the model answering (its name, or a picker once there are two; Local's model with
+where the click runs (`Backend | Browser`, a radio group, shown only once a browser runtime is
+wired), the model answering (its name, or a picker once there are two; Browser's model with
 Download and its size, `Downloading…`, `Loading…` or `Ready`, and Remove in a small menu on
 its name), the state in a few words — `Click the thing you want`, `Looking at that…`,
 `Proposed shape`, `Nothing to suggest there`, `Suggestion refused`, `No model connection`,
@@ -556,9 +556,9 @@ its name), the state in a few words — `Click the thing you want`, `Looking at 
 `N of M chosen` (a button that opens the list of candidates) — with an ⓘ whose card holds the full explanation word for
 word (a server refusal quoted exactly, because it carries the remedy) and is also the
 button's description, the way out where there is one (`Set up`, `Put the tool away`), then
-*Detect all* on Server while nothing is pending (disabled, with its reason as its
+*Detect all* on Backend while nothing is pending (disabled, with its reason as its
 description, where no ready text-detection connection draws a shape the class holds; absent
-on Local), `Box | Polygon` for a class that admits both, Detail once the answer declares it,
+on Browser), `Box | Polygon` for a class that admits both, Detail once the answer declares it,
 and the class; Accept `↵` (`Accept N` over a detection, disabled with none chosen) and
 Discard `Esc` sit at the bar's far end while a proposal is shown (below 48rem Discard keeps
 only its `X`).

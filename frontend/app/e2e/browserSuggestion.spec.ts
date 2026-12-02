@@ -5,10 +5,10 @@
  * the fixture is absent; VISIONSET_REQUIRE_BROWSER_MODELS=1 turns that into a hard failure,
  * the same bargain frontend/browser-inference/browser/efficientSam.spec.ts strikes.
  *
- * The Server | Local choice is a radio group in the suggest tool's bar
- * (`SuggestBar.tsx`) defaulting to Server, so every browser-target scenario here
+ * The Backend | Browser choice is a radio group in the suggest tool's bar
+ * (`SuggestBar.tsx`) defaulting to Backend, so every browser-target scenario here
  * clicks `suggest-target-browser` before touching the acquire button. There is no
- * dedicated "ready" testid: the Local control shows the word "Ready" once
+ * dedicated "ready" testid: the Browser control shows the word "Ready" once
  * `listTargets()` answers non-empty, so "now ready" is read as that text appearing
  * inside `suggest-device-section` — and a failed acquisition renders `role="alert"`
  * beside the still-present acquire button. Remove lives in the small menu on the
@@ -222,13 +222,13 @@ async function armSuggestTool(page: Page): Promise<void> {
 }
 
 /**
- * Switches to Local and downloads the model, then waits for the real "ready"
- * signal: the Local control swaps the acquire button for "Ready" once
+ * Switches to Browser and downloads the model, then waits for the real "ready"
+ * signal: the Browser control swaps the acquire button for "Ready" once
  * `listTargets()` answers non-empty (`SuggestBar.tsx`), or for "Ready, not saved"
  * when the browser refused to persist the model. The caller names which one it
  * expects, so a persisted scenario never passes on session-only readiness. There
  * is no separate target-selection control to click — Phase F ships exactly one
- * browser target, and choosing Local already set it as the active suggestion target.
+ * browser target, and choosing Browser already set it as the active suggestion target.
  *
  * **Assumes the suggest tool is already armed** (see {@link armSuggestTool}).
  * Clicking `tool-suggest` again here would call `toggleSuggest()` a second time —
@@ -260,7 +260,7 @@ test.describe("browser suggestion", () => {
   test.setTimeout(60_000);
   test.skip(!HAS_ARTIFACTS, MISSING_MESSAGE);
 
-  test("Server target: a click issues exactly one /inference/suggest HTTP request", async ({ page }) => {
+  test("Backend target: a click issues exactly one /inference/suggest HTTP request", async ({ page }) => {
     const sent: Request[] = [];
     await openJobWithBrowserRuntime(page, sent, true);
     await armSuggestTool(page);
@@ -271,7 +271,7 @@ test.describe("browser suggestion", () => {
     expect(suggestCallsOf(sent)).toHaveLength(1);
   });
 
-  test("Local target: a click never issues an /inference/suggest HTTP request", async ({ page }) => {
+  test("Browser target: a click never issues an /inference/suggest HTTP request", async ({ page }) => {
     const sent: Request[] = [];
     await openJobWithBrowserRuntime(page, sent, true);
     await armSuggestTool(page);
@@ -328,7 +328,7 @@ test.describe("browser suggestion", () => {
     await openJobWithBrowserRuntime(page, sent, true, "live");
     await armSuggestTool(page);
     // Registry discovery is deliberately asynchronous and does not block the editor. Wait for
-    // its immutable manifest validation before selecting the controlled Local option; a
+    // its immutable manifest validation before selecting the controlled Browser option; a
     // machine-speed click before the catalog has any target is intentionally a no-op.
     await expect.poll(() => responses.some(({ url }) => url.endsWith("/manifest.json"))).toBe(true);
     const coldStarted = Date.now();
@@ -473,14 +473,14 @@ test.describe("browser suggestion", () => {
     await expect(page.getByTestId("suggest-idle")).toBeVisible();
     expect(modelRequests()).toBe(0);
 
-    // Merely switching to Local — without ever pressing Download — must not
+    // Merely switching to Browser — without ever pressing Download — must not
     // fetch anything either. Still idle here, so `suggest-target-browser` and the
     // acquire button are both mounted.
     await page.getByTestId("suggest-target-browser").click();
     await expect(page.getByTestId("suggest-device-acquire-efficient-sam-ti")).toBeVisible();
     expect(modelRequests()).toBe(0);
 
-    // Back to Server, and the original claim: a Server suggestion never touches
+    // Back to Backend, and the original claim: a Backend suggestion never touches
     // the model CDN at all.
     await page.getByTestId("suggest-target-server").click();
     const picture = (await page.getByTestId("annotator-canvas").boundingBox())!;
@@ -525,7 +525,7 @@ test.describe("browser suggestion", () => {
     expect(modelRequests()).toBe(0);
   });
 
-  test("a negative-point ask on the browser target refuses deterministically, with no HTTP and no Server fallback", async ({ page }) => {
+  test("a negative-point ask on the browser target refuses deterministically, with no HTTP and no Backend fallback", async ({ page }) => {
     const sent: Request[] = [];
     await openJobWithBrowserRuntime(page, sent, true);
     await armSuggestTool(page);
@@ -544,12 +544,12 @@ test.describe("browser suggestion", () => {
     await expect(page.getByTestId("suggest-refused")).toBeVisible();
     await expect(page.getByTestId("suggest-tip")).toHaveText(/positive-point refinement only/i);
 
-    // A refused session is pending, so the Server | Local choice is not drawn at
+    // A refused session is pending, so the Backend | Browser choice is not drawn at
     // this instant — asserting on it here would fail on a missing element, not a
     // real regression. Escape (`discardSuggestion` → `cleared`, since a refused
     // session always `hasPending`) drops the session back to idle, which redraws
     // the choice without touching `activeTarget` — the fact this is actually
-    // proving no silent fallback to Server.
+    // proving no silent fallback to Backend.
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("suggest-target-browser")).toHaveAttribute("aria-checked", "true");
     expect(suggestCallsOf(sent)).toHaveLength(0);
