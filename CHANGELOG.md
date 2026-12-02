@@ -13,6 +13,10 @@ Releases 0.0.1b5 and earlier are in [CHANGELOG-0.0.1b5-and-earlier.md](CHANGELOG
 
 ## [Unreleased]
 
+### Added
+
+- **The Dataset section shows the quality report.** The working copy's and each release's rail carry a folded *Quality* panel whose band gives the answer (*2 blocking*, *No problems found*); open, it lists each finding's message, remedy, count and guard, linking to where the remedy is made. A release's report re-reads every blob, so it waits for *Check*. It grants no consent and changes no data (#1314)
+
 ### Fixed
 
 - **Dismissing the Delete batch confirmation returns the focus to the button that opened it.** Escape or Cancel left the focus on the page, so a keyboard user lost their place in the batch panel. The dialog is opened from a plain button rather than a dialog trigger, so it now remembers what was focused when it opened and returns there (#1400)

@@ -49,6 +49,7 @@ import { VersionFacts } from "./dataset/VersionFacts";
 import { VersionKpis } from "./dataset/VersionKpis";
 import { VersionNav } from "./dataset/VersionNav";
 import { VersionView } from "./dataset/VersionView";
+import type { QualitySection } from "./dataset/Quality";
 import type { DatasetTab } from "./dataset/tabs";
 import { WORKING, datasetVersions } from "./dataset/versions";
 import { useDatasetStats, useProjectDataset, useReleases } from "./queries";
@@ -60,6 +61,8 @@ export interface DatasetScreenProps {
   /** Kept for hosts that hold it; every view opens on the working copy. */
   readonly tab?: string;
   readonly onTabChange?: (tab: DatasetTab) => void;
+  /** Opens another section of the project, where a quality finding is acted on. */
+  readonly onOpenSection?: (section: QualitySection) => void;
 }
 
 /**
@@ -80,7 +83,7 @@ const FRAMED_BELOW_LG = "max-lg:overflow-hidden max-lg:rounded-lg max-lg:border 
  */
 const WORK_ROW = "grid min-h-0 flex-1 gap-px bg-border/70 lg:grid-cols-[20rem_minmax(0,1fr)] xl:grid-cols-4";
 
-export function DatasetScreen({ projectId }: DatasetScreenProps): JSX.Element {
+export function DatasetScreen({ projectId, onOpenSection }: DatasetScreenProps): JSX.Element {
   const dataset = useProjectDataset(projectId);
   const stats = useDatasetStats(dataset.data?.id);
   const releases = useReleases(dataset.data?.id);
@@ -100,17 +103,17 @@ export function DatasetScreen({ projectId }: DatasetScreenProps): JSX.Element {
     <section aria-label={`About ${version.title}`} data-testid="version-facts" className="shrink-0">
       {release === null ? (
         stats.data !== undefined ? (
-          <VersionFacts projectId={projectId} version={version} stats={stats.data} parts={null} />
+          <VersionFacts projectId={projectId} version={version} stats={stats.data} parts={null} onOpenSection={onOpenSection} />
         ) : (
           // Loading and a failed read stand on the rail's inset; the panels draw their own.
           <div className="px-4 py-3 md:px-6">
             <Async query={stats} loadingRows={3}>
-              {(counts) => <VersionFacts projectId={projectId} version={version} stats={counts} parts={null} />}
+              {(counts) => <VersionFacts projectId={projectId} version={version} stats={counts} parts={null} onOpenSection={onOpenSection} />}
             </Async>
           </div>
         )
       ) : (
-        <ExportForm key={release.id} projectId={projectId} releaseId={release.id} tag={release.tag} render={(parts) => <VersionFacts projectId={projectId} version={version} stats={stats.data} parts={parts} />} />
+        <ExportForm key={release.id} projectId={projectId} releaseId={release.id} tag={release.tag} render={(parts) => <VersionFacts projectId={projectId} version={version} stats={stats.data} parts={parts} onOpenSection={onOpenSection} />} />
       )}
     </section>
   );

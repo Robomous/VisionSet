@@ -117,8 +117,14 @@ bypassed that rule, such as a hand-built or imported manifest. It is exact-hash 
 
 All four return the same counts, severities and codes for the same state. The CLI exits 0 whenever
 the report was produced, whatever it found: the counts are the answer, and a non-zero exit means the
-command itself failed (an unknown release or format, or a usage error). The browser has no quality
-view yet.
+command itself failed (an unknown release or format, or a usage error).
+
+The browser shows the `draft` and `release` reports as a *Quality* panel in the Dataset section's
+rail (see [the dataset section](ui.md#the-dataset-its-releases-and-getting-the-data-out)): the
+counts, each finding's message, remedy and count, whether a guard refuses on it, and a link to the
+Overview or Classes where the remedy is made. A release's report is read only when asked, because it
+re-reads every blob. The browser has no `target` report; the Export panel's own preflight reads the
+same compatibility rows. It does not list evidence ids.
 
 ## How it fits with publishing and exporting
 
@@ -167,7 +173,9 @@ not mean the labels are right or the dataset is fit to use.
   the write lock, so a write landing mid-report can leave it mixing two states. Publish re-checks
   its own guards under the write lock, so the report can be stale but a publish is never wrongly
   allowed by it.
-- No browser view in this version. The report is available through the SDK, REST, the CLI and MCP.
+- The browser shows the `draft` and `release` reports but not a `target` report, and lists no
+  evidence ids; an asset has no address of its own in the app to link to. Evidence is available
+  through the SDK, REST, the CLI and MCP.
 - Draft scope reads each member's annotations one asset at a time, as `DatasetService.stats` does.
   It is metadata only, but not free on a very large trunk.
 - Evidence is capped at 20 ids per issue. `evidence_total` and `count` are exact.

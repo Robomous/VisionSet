@@ -611,7 +611,7 @@ copy's numbers are what the next release would freeze: its *Assets* against the 
 annotations and how many per asset, and the *Releases* so far. Its rail is its classes — the
 Overview's own panel, read off the trunk: one bar of every class's share and a legend in which a
 declared class nobody labelled is drawn too, because that is the gap a person training on this
-needs to see. Under the classes a folded *Changes* panel holds the trunk's membership log, read-only,
+needs to see. Under the classes a folded *Quality* panel and then a folded *Changes* panel; *Changes* holds the trunk's membership log, read-only,
 newest first: each line says *Promoted* a batch (by name, with the assets it contributed) or
 *Removed* an asset, who did it and when, and the band says how many entries there are. The log is
 the kernel's own and never edited; the actor is the surface that wrote it (`rest`, `cli`, `mcp`),
@@ -620,9 +620,24 @@ show until *Show all*. A release's numbers are what it froze: *Assets* against t
 *Annotations*, its *Split* (the shares and the seed) and its *Schema* with the VisionSet that
 built it. Its rail holds *Proof* — this session's integrity check, *Not verified*, *Verifying*,
 *Intact*, *Problems found*, with **Verify** beside it, and the manifest hash with two icon
-buttons, copy and download — and *Export*, open by default since it is what a release is opened
+buttons, copy and download — then *Quality*, and *Export*, open by default since it is what a release is opened
 for, holding the model, the recipe and the button with the job's state as its answer open or
 folded. Every panel folds, and folded, its band says its answer.
+
+**Both rails carry a folded *Quality* panel: the [quality report](quality.md), read-only**
+(`screens/dataset/Quality.tsx`). Folded, its band says the report's answer as a chip — *2
+blocking*, *3 warnings*, *No problems found*. Open, it lists the findings under *Blocking*,
+*Warnings* and *Info*: each finding's message, its remedy, how many things it is about, and whether
+a guard refuses on it — *Refused until it is dealt with*, *Refused unless someone consents*, or
+*Reported only*. A finding about batch work or labels links to the Overview, where batches are
+listed; one about the schema or its classes links to Classes — a draft's only, since a
+release is frozen and nothing there can be fixed. An asset has no address of its own in
+the app, so no finding links to one. The working copy's report is read with the rest of the
+working copy, because it is metadata only; a release's re-reads every blob, as verify does, so it
+waits for **Check** and says *Not checked* until then. Release scope only: what one model's format
+would lose is the Export panel's own warning and consent. The panel grants no consent and changes
+nothing; publishing and exporting keep their own guards and dialogs. A working copy's report that could
+not be read is said with *Try again*; a release's, in red beside **Check**, which asks again.
 
 **What is worth knowing and holds nothing back is a warning glyph beside what it is about**
 ([`DESIGN.md`](../../DESIGN.md#warnings)): assets without labels and a class nobody labelled on
