@@ -79,6 +79,15 @@ describe("preLabelModels", () => {
     expect(preLabelModels([duo], undefined, []).writes(duo)).toEqual(["bbox"]);
   });
 
+  it("lists a closed-set or no-prompt model and refuses one that is only asked by a click", () => {
+    const closed = row({ id: "c4", name: "closed", capabilities: ["class_list"] });
+    const bare = row({ id: "c5", name: "bare", capabilities: ["unprompted"] });
+    const click = row({ id: "c6", name: "click", capabilities: ["point_suggest"], produces: ["mask"] });
+    const listing = preLabelModels([closed, bare, click], ["bbox", "mask"], []);
+    expect(listing.candidates).toEqual([closed, bare]);
+    expect(listing.unavailable.map((one) => [one.connection.id, one.reason.why])).toEqual([["c6", "wrong-offer"]]);
+  });
+
   it("asks nothing of the shapes while the schema is unread", () => {
     expect(preLabelModels([detector, polygonOnly], undefined, []).candidates).toHaveLength(2);
   });

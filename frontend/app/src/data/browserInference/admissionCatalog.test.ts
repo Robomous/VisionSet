@@ -15,6 +15,15 @@ function withVerdict(axis: string, verdict: "permitted" | "restricted" | "unknow
   };
 }
 
+describe("the admission's offers", () => {
+  it("are the manifest's offers, answered in masks", () => {
+    expect(EFFICIENT_SAM_TI_MANIFEST.offers).toEqual([{ task: "segment", prompt: "point_suggest" }]);
+    expect(EFFICIENT_SAM_TI_ADMISSION.offers).toEqual([
+      { task: "segment", prompt: "point_suggest", produces: ["mask"], modality: "image" },
+    ]);
+  });
+});
+
 describe("offerable", () => {
   it("offers the pending EfficientSAM-Ti for explicit download", () => {
     expect(ADMITTED_BROWSER_MODELS).toEqual([EFFICIENT_SAM_TI_ADMISSION]);

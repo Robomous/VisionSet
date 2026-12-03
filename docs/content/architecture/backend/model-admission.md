@@ -179,8 +179,10 @@ Curated entries are still declared by the driver that runs them, as `CuratedMode
   [the curating rules](inference.md#four-rules-for-curating-one) state. Being gated says how
   weights are fetched, not whether their terms are permissive: the gated SAM 3 entry is listed,
   and its admission is recorded as denied.
-- **An entry that is not admitted is listed today and flagged nowhere yet.** The catalog's wire
-  shape does not carry the verdict; until it does, this page is where the verdict is published.
+- **An entry that is not admitted is listed and flagged.** Each curated entry on the wire
+  carries `admission` (`state` and `reason`); the New model dialog badges a pending or
+  unreviewed entry, disables a denied one with its reason, and never opens on one that is not
+  admitted. A connection already made from a denied entry is untouched.
 
 ### Verdicts recorded today
 

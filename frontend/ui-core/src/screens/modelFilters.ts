@@ -69,8 +69,7 @@ export const DIMENSION: Readonly<Record<Dimension, DimensionSpec>> = {
   },
   capability: {
     label: "Prompt",
-    of: (connection) =>
-      offersOf(connection).length > 0 ? [...new Set(offersOf(connection).map((offer) => offer.prompt))] : connection.capabilities,
+    of: (connection) => [...new Set(offersOf(connection).map((offer) => offer.prompt))],
     copy: OPTION_LABELS.capability,
   },
   kind: {
@@ -190,14 +189,10 @@ export function applyFilters(
  * Task and prompt are one question, not two filters: a checkpoint serving boxes
  * for words and masks for a point answers *Detect* and answers *Point prompts*,
  * but not *Detect* **and** *Point prompts* — so the two chosen values are asked
- * of one offer together. A connection whose offers the server has not declared
- * answers a prompt by its capabilities and no task.
+ * of one offer together.
  */
 function answersChosen(connection: Connection, filters: ModelFilters): boolean {
   const { task, capability } = filters;
   if (task === null && capability === null) return true;
-  if (offersOf(connection).length === 0) {
-    return task === null && capability !== null && connection.capabilities.includes(capability);
-  }
   return modelsFor([connection], { task: task ?? undefined, prompt: capability ?? undefined }).length > 0;
 }

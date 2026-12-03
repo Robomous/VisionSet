@@ -126,10 +126,12 @@ the family is not offered, with a typed reason, and nothing is guessed.
 An endpoint that declares several offers is recorded the way a single capability always was - in
 the connection's `model_family`, as what the endpoint declared - using one canonical spelling of
 its offers that the `http` driver reads back. No column is added and no row migrates; offers are
-still derived from that declaration on every read and never stored as a second fact. Until
-clients read offers, one endpoint's offers share one prompt: the `capabilities` and `produces`
-lists still published beside them are unions, exact for one prompt and a false pairing across
-two. A driver's own families are not limited this way.
+still derived from that declaration on every read and never stored as a second fact. Clients
+read `offers` now and match a question against one offer at a time. The `http` driver still
+shares one prompt across an endpoint's offers, until a client handles an endpoint that answers
+several prompts correctly; the `capabilities` and `produces` lists published beside the offers
+are unions, exact for one prompt and a false pairing across two, so no client reads them to
+decide anything. A driver's own families are not limited this way.
 
 ## Admission and artifacts
 

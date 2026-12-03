@@ -122,7 +122,9 @@ def test_list_providers_publishes_the_curated_catalog(root: Path) -> None:
             "access_note",
             "access_url",
             "runtime",
+            "admission",
         }
+        assert set(entry["admission"]) == {"state", "reason"}
         assert set(entry["runtime"]) == {"supported", "code", "reason"}
         assert entry["capability"] == by_id[entry["provider_id"]]["families"][entry["family"]]
 

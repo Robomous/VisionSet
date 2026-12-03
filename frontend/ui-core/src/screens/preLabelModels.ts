@@ -2,20 +2,24 @@
  * The models a pre-label run can be launched with, and the ones shown beside
  * them disabled with why.
  *
- * A run asks in words, so the question is the text prompt, in a shape the pinned
- * schema's classes hold. The offers answer it; this only reads them. A model the
- * server says does not answer — or is not set up, or is refused by this machine's
+ * A run turns the pinned schema into whichever prompt the model's offer takes: its
+ * words, its own class list, or none. The question is any of those three, in a shape
+ * the schema's classes hold; a model that is only asked by a click never answers it.
+ * The offers answer; this only reads them. A model the server says does not answer — or is not set up, or is refused by this machine's
  * runtime — stays in the select, disabled, with the reason.
  */
 
-import { DETECT_CAPABILITY, isUsable, type Connection } from "../data/inferenceQueries";
-import { modelsFor, offersOf, shapesOf, type ModelQuestion, type OfferedEntry } from "../data/modelOffers";
+import { isUsable, type Connection } from "../data/inferenceQueries";
+import { modelsFor, shapesOf, type ModelQuestion, type OfferedEntry } from "../data/modelOffers";
 import type { GeometryType, SchemaVersion } from "./queries";
 import { unavailableFor, type Unavailable } from "./modelAvailability";
 
+/** The prompt kinds the server turns a schema into (`SCHEMA_PROMPTS` in `visionset.inference.prelabel`). */
+export const SCHEMA_PROMPTS = ["text_detect", "class_list", "unprompted"] as const;
+
 export interface PreLabelModels {
   readonly candidates: readonly Connection[];
-  /** The shapes a run over this model writes: those of the offers answering the question, never another offer's. */
+  /** The shapes a run over this model writes: those of the first prompt kind it answers, never another offer's. */
   readonly writes: (connection: Connection) => readonly GeometryType[];
   readonly unavailable: readonly { readonly connection: Connection; readonly reason: Unavailable }[];
 }
@@ -26,19 +30,26 @@ export function schemaGeometries(schema: SchemaVersion | undefined): readonly st
   return [...new Set(schema.classes.flatMap((one) => one.geometries))];
 }
 
+function questionsFor(geometries: readonly string[] | undefined): readonly ModelQuestion[] {
+  return SCHEMA_PROMPTS.map((prompt) => ({ prompt, ...(geometries === undefined ? {} : { geometries }) }));
+}
+
 export function preLabelModels(
   connections: readonly Connection[],
   geometries: readonly string[] | undefined,
   catalog: readonly OfferedEntry[],
 ): PreLabelModels {
-  const question: ModelQuestion = { prompt: DETECT_CAPABILITY, ...(geometries === undefined ? {} : { geometries }) };
-  const candidates = modelsFor(connections, question).filter(isUsable);
+  const questions = questionsFor(geometries);
+  const answering = new Set(questions.flatMap((question) => modelsFor(connections, question)));
+  const candidates = connections.filter((connection) => answering.has(connection) && isUsable(connection));
   const unavailable = connections.flatMap((connection) => {
     if (candidates.includes(connection)) return [];
-    const reason = unavailableFor(connection, [question], catalog);
+    const reason = unavailableFor(connection, questions, catalog);
     return reason === null ? [] : [{ connection, reason }];
   });
-  const writes = (connection: Connection): readonly GeometryType[] =>
-    offersOf(connection).length === 0 ? connection.produces : (shapesOf(connection, question) as GeometryType[]);
+  const writes = (connection: Connection): readonly GeometryType[] => {
+    const first = questions.map((question) => shapesOf(connection, question)).find((shapes) => shapes.length > 0);
+    return (first ?? []) as GeometryType[];
+  };
   return { candidates, unavailable, writes };
 }

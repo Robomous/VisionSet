@@ -369,8 +369,9 @@ A job of a batch that is `in_annotation` can ask a text-prompt model to label it
 assets - `unannotated`, and carrying no annotations at all. The job is the unit a run is over: a
 batch's frames are partitioned into jobs, so the set of frames a run reaches is a question only a
 job answers, and `JobAction.PRE_LABEL` is declared on an open job of an `in_annotation` batch.
-The **Model** select lists the connections whose declared offers answer a text prompt in a shape
-the batch's pinned schema holds; the rest stay in the list, disabled, each with why - not set up,
+The **Model** select lists the connections whose declared offers answer the schema as words, as
+the model's own class list, or with no prompt, in a shape the batch's pinned schema holds - a
+model that is only asked by a click is not one of them; the rest stay in the list, disabled, each with why - not set up,
 refused by this machine's runtime, or what it answers instead - and a run still reads the plan from
 the server before it launches.
 
