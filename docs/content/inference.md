@@ -794,8 +794,8 @@ its answer the first time something reads it, from files already on your disk.
 A local connection's abilities are read out of its downloaded config. An `http` connection's
 have to be **asked**: its model runs elsewhere, and this workspace never loads it. The
 `test_endpoint` action does the asking - one request to the connection's `endpoint_url` - and
-records what came back: the capability the endpoint declared becomes the row's `capabilities`,
-and `provider_id` records the driver that asked (`http`, unless the row already named another).
+records what came back: what the endpoint declared becomes the row's `offers`, `capabilities`
+and `produces`, and `provider_id` records the driver that asked (`http`, unless the row already named another).
 Until then an `http` connection declares nothing - its row on the Models page carries no
 ability badge and answers only the **All** chip - and is refused with
 `INFERENCE_CONNECTION_NOT_SET_UP` naming `test_endpoint`.
@@ -825,7 +825,29 @@ appended to it; no trailing slash matters.
 { "model_ref": "acme/segmenter@3f2a9c…", "capability": "point_suggest" }
 ```
 
-`capability` is one of `point_suggest`, `text_detect` - exactly one. `model_ref` says what the
+`capability` is one of `point_suggest`, `text_detect` - exactly one. An endpoint that answers more
+than one question declares **offers** instead, each one task, the prompt it is asked with and the
+shapes it answers in:
+
+```json
+{
+  "model_ref": "acme/two-task@3f2a9c…",
+  "offers": [
+    { "task": "detect", "prompt": "text_detect", "produces": ["bbox"] },
+    { "task": "segment", "prompt": "point_suggest", "produces": ["mask"] }
+  ]
+}
+```
+
+An offer pairs a task only with shapes that task answers in - `detect` with `bbox`, `segment` with
+`polygon` or `mask`, `obb` with `obb`, `pose` with `keypoints`, `classify` with
+`classification_tag`, `semantic` with `mask` - and each `(task, prompt)` pair appears once. An
+endpoint may send `capability` beside `offers` for older builds, as long as it is one of the
+offers' prompts. Anything else - an unknown task, prompt or shape, `depth`, a pairing outside the
+list, a duplicate pair, a `capability` the offers contradict - is refused as
+`INFERENCE_ENDPOINT_UNAVAILABLE` naming what was wrong, and nothing is recorded. A single
+`capability` is read as the offers it always meant: a `detect` offer in `bbox` and a `segment`
+offer in `polygon`, under that prompt. `model_ref` says what the
 endpoint is here, and it is checked non-blank and nothing more - it is the `model_ref` each POST
 answer carries below, not this one, that stamps an annotation's provenance when a suggestion is
 accepted.
@@ -846,7 +868,9 @@ A text prompt is `{ "kind": "text", "phrases": ["cat", "dog"] }`. The answer is
 - for `text_detect`, `{ "asset_id", "model_ref", "regions": [ { "label", "confidence", "geometry" } ] }`,
   where `geometry` is this project's own geometry JSON - `{"type": "bbox", "x", "y", "width", "height"}`
   for a box, or `{"type": "polygon", "points": [[x, y], …]}` for an outline; the built-in `http`
-  driver declares both for `text_detect`;
+  driver declares both for `text_detect`, and an endpoint that declared offers answers words only
+  in the shapes its `text_detect` offers name - any other shape is refused as
+  `INFERENCE_ENDPOINT_UNAVAILABLE`;
 - for `point_suggest`, `{ "asset_id", "model_ref", "segments": [ { "score", "mask" } ] }`, where
   `mask` is a **base64 PNG at the asset's own size** and any non-zero pixel is inside the mask.
 

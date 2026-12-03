@@ -88,7 +88,10 @@ Audit of `main` at the time of writing. Every row is one declaration; none is a 
 | browser | EfficientSAM-Ti | `point_suggest` | mask | one admitted entry; declared in the same vocabulary |
 
 Every existing row adapts to exactly one prompt and a task partition of its `produces`; none gains
-or loses a question.
+or loses a question. One consequence is worth reading twice: `sam`, the stub and both `http`
+single-capability families answer a point with `{polygon, bbox}`, so each carries a point-prompted
+`detect` offer - the box around the clicked mask - beside its `segment` offer, and appears in a
+`detect` task list for a point prompt.
 
 ## Identity
 
@@ -116,6 +119,11 @@ A plugin built for HTTP negotiation that answers with the legacy single-capabili
 working: the negotiation response is parsed into the same `offers` by the same adapter. A payload
 naming an unknown task, prompt, or a task/geometry pairing outside the table **fails closed** -
 the family is not offered, with a typed reason, and nothing is guessed.
+
+An endpoint that declares several offers is recorded the way a single capability always was - in
+the connection's `model_family`, as what the endpoint declared - using one canonical spelling of
+its offers that the `http` driver reads back. No column is added and no row migrates; offers are
+still derived from that declaration on every read and never stored as a second fact.
 
 ## Admission and artifacts (workstream B)
 
