@@ -25,10 +25,9 @@ from visionset.kernel.domain import (
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-BROWSER = REPO_ROOT / "frontend/app/src/data/browserInference"
-MANIFESTS = BROWSER / "manifests"
-REGISTRY = BROWSER / "fixtures/registry-v1.json"
-ADMISSION_CATALOG = BROWSER / "admissionCatalog.ts"
+MANIFESTS = REPO_ROOT / "frontend/app/src/data/browserInference/manifests"
+REGISTRY = REPO_ROOT / "frontend/app/src/data/browserInference/fixtures/registry-v1.json"
+ADMISSION_CATALOG = REPO_ROOT / "frontend/app/src/data/browserInference/admissionCatalog.ts"
 FORM_CATALOG = REPO_ROOT / "frontend/ui-core/src/screens/inferenceCatalog.ts"
 DOCS = REPO_ROOT / "docs/content/architecture/backend/model-admission.md"
 LOCK = REPO_ROOT / "uv.lock"
