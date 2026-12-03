@@ -131,7 +131,7 @@ clients read offers, one endpoint's offers share one prompt: the `capabilities` 
 lists still published beside them are unions, exact for one prompt and a false pairing across
 two. A driver's own families are not limited this way.
 
-## Admission and artifacts (workstream B)
+## Admission and artifacts
 
 `admission` and the manifest are kernel values; the artifact manifest is read through the existing
 Hugging Face cache and the browser `admissionCatalog`. There is no second registry and no second
