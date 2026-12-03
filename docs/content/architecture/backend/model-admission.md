@@ -333,3 +333,4 @@ version.
 - [inference](inference.md) - the curating rules and the shared weights checks.
 - [Browser model licences](../../inference.md#licence-and-integrity-of-the-browser-models).
 - [A model is offered as tuples, never as sets](../decisions/a-model-is-offered-as-tuples-never-as-sets.md).
+- [The Models page](../../inference.md#the-models-page) - where a verdict reaches the New model list: badge, disabled when denied, never the default.

@@ -64,6 +64,7 @@ const PROVIDERS = {
           hint: "tiny — fastest, comfortable on a CPU",
           access_note: null,
           access_url: null,
+          admission: { state: "admitted", reason: null },
           runtime: { supported: true, code: null, reason: null },
         },
         {
@@ -75,6 +76,7 @@ const PROVIDERS = {
           hint: "base — more accurate, wants a GPU",
           access_note: null,
           access_url: null,
+          admission: { state: "admitted", reason: null },
           runtime: { supported: true, code: null, reason: null },
         },
       ],
@@ -97,6 +99,7 @@ const PROVIDERS = {
           hint: "tiny — fastest, comfortable on a CPU",
           access_note: null,
           access_url: null,
+          admission: { state: "admitted", reason: null },
           runtime: { supported: true, code: null, reason: null },
         },
         {
@@ -108,6 +111,7 @@ const PROVIDERS = {
           hint: "small — a little more accurate, still light",
           access_note: null,
           access_url: null,
+          admission: { state: "admitted", reason: null },
           runtime: { supported: true, code: null, reason: null },
         },
         {
@@ -119,6 +123,7 @@ const PROVIDERS = {
           hint: "base-plus — the balanced default",
           access_note: null,
           access_url: null,
+          admission: { state: "admitted", reason: null },
           runtime: { supported: true, code: null, reason: null },
         },
         {
@@ -130,6 +135,7 @@ const PROVIDERS = {
           hint: "large — the most accurate, wants a GPU",
           access_note: null,
           access_url: null,
+          admission: { state: "admitted", reason: null },
           runtime: { supported: true, code: null, reason: null },
         },
         {
@@ -143,6 +149,7 @@ const PROVIDERS = {
             "Meta publishes these weights under the SAM License and grants access by " +
             "request. Ask for it, then set HF_TOKEN before downloading.",
           access_url: "https://huggingface.co/facebook/sam3",
+          admission: { state: "admitted", reason: null },
           runtime: { supported: true, code: null, reason: null },
         },
       ],
@@ -582,6 +589,7 @@ test("a model the installation offers is chosen and becomes a connection", async
                 hint: "a model no shipped driver curates",
                 access_note: null,
                 access_url: null,
+                admission: { state: "admitted", reason: null },
                 runtime: { supported: true, code: null, reason: null },
               },
             ],

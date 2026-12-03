@@ -177,8 +177,15 @@ export function groupsOf<T extends OfferedEntry>(entries: readonly T[]): readonl
   return groups;
 }
 
+/** Whether the project has admitted this checkpoint revision to be offered by name. */
+export function isAdmitted(entry: Pick<CuratedEntry, "admission">): boolean {
+  return entry.admission.state === "admitted";
+}
+
 /**
- * What a new local connection opens on, or `undefined` if nothing fits.
+ * What a new local connection opens on, or `undefined` if nothing fits. Only an
+ * admitted entry is ever the default: opening on one that is pending, unreviewed
+ * or denied would present it as the recommendation.
  *
  * {@link PREFERRED_MODEL_ID} when the installation offers it, and otherwise the
  * first offer that answers a point prompt — because the one surface that
@@ -186,9 +193,10 @@ export function groupsOf<T extends OfferedEntry>(entries: readonly T[]): readonl
  * nothing in the app can ask would be a default that leads nowhere.
  */
 export function defaultEntry(entries: readonly CuratedEntry[]): CuratedEntry | undefined {
-  const preferred = entries.find((entry) => entry.model_id === PREFERRED_MODEL_ID);
+  const admitted = entries.filter(isAdmitted);
+  const preferred = admitted.find((entry) => entry.model_id === PREFERRED_MODEL_ID);
   if (preferred !== undefined) return preferred;
-  return entries.find((entry) => entry.capability === SUGGEST_CAPABILITY);
+  return admitted.find((entry) => entry.capability === SUGGEST_CAPABILITY);
 }
 
 /**

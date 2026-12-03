@@ -180,6 +180,15 @@ class OfferOut(BaseModel):
 # is installed is a property of this deployment, and a distribution registering
 # into the ``visionset.providers`` entry-point group adds a row here and no line
 # to any contract.
+class AdmissionOut(BaseModel):
+    """What the project has decided about one checkpoint revision, and why."""
+
+    #: `admitted`, `pending`, `denied` or `unreviewed`. A string, so a state a
+    #: newer server adds does not cost an older client the whole listing.
+    state: str
+    reason: str | None
+
+
 class CuratedModelOut(BaseModel):
     """A checkpoint a driver offers by name, and what it can be asked for."""
 
@@ -219,6 +228,9 @@ class CuratedModelOut(BaseModel):
     #: Whether this checkpoint can run on this machine's local runtime. A refused
     #: entry stays offered: an http connection or manual labeling still works.
     runtime: RuntimeDecisionOut
+    #: Whether this revision may be offered: a verdict beside the runtime decision,
+    #: never folded into whether the model answers a question.
+    admission: AdmissionOut
 
     @classmethod
     def of(
@@ -239,6 +251,9 @@ class CuratedModelOut(BaseModel):
             access_url=entry.access_url,
             runtime=decided(
                 provider_id, entry.family, profile, capability, entry.model_id, entry.model_revision
+            ),
+            admission=AdmissionOut(
+                state=entry.admission.state.value, reason=entry.admission.reason
             ),
         )
 

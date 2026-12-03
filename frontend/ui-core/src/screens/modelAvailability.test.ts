@@ -5,7 +5,7 @@ import { modelsFor } from "../data/modelOffers";
 import { entriesOf } from "./inferenceCatalog";
 import fixture from "../testing/serverOffers.fixture.json";
 import { withOffers } from "../testing/offers";
-import { unavailableFor, unavailableProse } from "./modelAvailability";
+import { entryUnavailable, unavailableFor, unavailableProse } from "./modelAvailability";
 import { preLabelModels, schemaGeometries } from "./preLabelModels";
 
 function row(overrides: Record<string, unknown> = {}): Connection {
@@ -122,5 +122,14 @@ describe("weights and connection kind", () => {
     const entry = { model_id: "acme/dino", model_revision: "r1", offers: [], runtime: { supported: false, code: "X", reason: "No torch." } } as never;
     const remote = row({ connection_type: "http", setup_state: "not_set_up" });
     expect(unavailableFor(remote, [ASK], [entry])?.why).toBe("not-set-up");
+  });
+});
+
+describe("admission", () => {
+  it("is its own reason: a denied entry says why, a pending or admitted one is not unavailable", () => {
+    const entry = (state: string) => ({ admission: { state, reason: "Weight licence not reviewed." } });
+    expect(unavailableProse(entryUnavailable(entry("denied"))!)).toBe("Weight licence not reviewed.");
+    expect(entryUnavailable(entry("pending"))).toBeNull();
+    expect(entryUnavailable(entry("admitted"))).toBeNull();
   });
 });

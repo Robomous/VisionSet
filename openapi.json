@@ -81,6 +81,32 @@
         "title": "ActivityKind",
         "type": "string"
       },
+      "AdmissionOut": {
+        "description": "What the project has decided about one checkpoint revision, and why.",
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "reason"
+        ],
+        "title": "AdmissionOut",
+        "type": "object"
+      },
       "AnnotationCreate": {
         "additionalProperties": false,
         "description": "One annotation to store, judged against the version its batch pinned.",
@@ -3320,6 +3346,9 @@
             ],
             "title": "Access Url"
           },
+          "admission": {
+            "$ref": "#/components/schemas/AdmissionOut"
+          },
           "capability": {
             "title": "Capability",
             "type": "string"
@@ -3357,7 +3386,8 @@
           "hint",
           "access_note",
           "access_url",
-          "runtime"
+          "runtime",
+          "admission"
         ],
         "title": "CuratedModelOut",
         "type": "object"

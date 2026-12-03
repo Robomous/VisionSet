@@ -840,6 +840,12 @@ class RuntimeProfile(TypedDict):
 
 
 @closed
+class Admission(TypedDict):
+    state: str
+    reason: str | None
+
+
+@closed
 class CuratedModel(TypedDict):
     provider_id: str
     model_id: str
@@ -850,6 +856,7 @@ class CuratedModel(TypedDict):
     access_note: str | None
     access_url: str | None
     runtime: RuntimeDecision
+    admission: Admission
 
 
 @closed

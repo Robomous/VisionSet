@@ -1342,6 +1342,10 @@ def provider(value: Provider, profile: RuntimeProfile) -> shapes.Provider:
                         revision=entry.model_revision,
                     )
                 ),
+                "admission": {
+                    "state": entry.admission.state.value,
+                    "reason": entry.admission.reason,
+                },
             }
             for entry in value.curated
             if entry.family in value.families

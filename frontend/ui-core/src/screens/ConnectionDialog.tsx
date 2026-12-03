@@ -73,6 +73,7 @@ import {
   type ProviderPage,
 } from "../data/inferenceQueries";
 import { offersOf, type OfferedEntry } from "../data/modelOffers";
+import { entryUnavailable, unavailableProse } from "./modelAvailability";
 import { refusalProse } from "../data/refusals";
 import {
   cn,
@@ -103,6 +104,7 @@ import {
   DEVICE_LABEL,
   accessFor,
   defaultEntry,
+  isAdmitted,
   entriesOf,
   entryFor,
   groupsOf,
@@ -840,11 +842,14 @@ function ModelList({
 }): JSX.Element {
   const frame = useRef<HTMLDivElement>(null);
   // In the order the rows are drawn, which is the order the arrows walk.
-  const order = [...groups.flatMap((group) => group.entries.map((entry) => entry.model_id)), CUSTOM_MODEL];
+  const order = [
+    ...groups.flatMap((group) => group.entries.filter((entry) => entryUnavailable(entry) === null).map((entry) => entry.model_id)),
+    CUSTOM_MODEL,
+  ];
   const tabbable = order.includes(choice) ? choice : order[0];
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
-    const radios = Array.from(frame.current?.querySelectorAll<HTMLElement>('[role="radio"]') ?? []);
+    const radios = Array.from(frame.current?.querySelectorAll<HTMLElement>('[role="radio"]:not([disabled])') ?? []);
     const at = radios.indexOf(event.target as HTMLElement);
     if (at === -1) return;
     const last = radios.length - 1;
@@ -925,8 +930,10 @@ function ModelRow({
   readonly tabbable: boolean;
   readonly onSelect: () => void;
 }): JSX.Element {
+  const denied = entryUnavailable(entry);
   return (
     <ListRow
+      disabled={denied !== null}
       testId={`model-option-${entry.model_id}`}
       selected={selected}
       tabbable={tabbable}
@@ -942,6 +949,11 @@ function ModelRow({
             Gated
           </Badge>
         )}
+        {denied === null && !isAdmitted(entry) && (
+          <Badge variant="quiet" data-testid="admission-badge" title={entry.admission.reason ?? undefined}>
+            {entry.admission.state === "pending" ? "Pending review" : "Unreviewed"}
+          </Badge>
+        )}
       </span>
       <span className="truncate text-xs text-muted-foreground" data-testid="model-hint">
         {entry.hint}
@@ -953,6 +965,11 @@ function ModelRow({
               {offerLabel(offer)}
             </Badge>
           ))}
+        </span>
+      )}
+      {denied !== null && (
+        <span className="text-xs text-muted-foreground" data-testid="model-admission-reason">
+          {unavailableProse(denied)}
         </span>
       )}
       {/* Still selectable: the refusal is about running it on this machine, and an
@@ -974,6 +991,7 @@ function ModelRow({
  * reduced motion.
  */
 function ListRow({
+  disabled = false,
   testId,
   selected,
   tabbable,
@@ -981,6 +999,7 @@ function ListRow({
   lead,
   children,
 }: {
+  readonly disabled?: boolean;
   readonly testId: string;
   readonly selected: boolean;
   readonly tabbable: boolean;
@@ -993,6 +1012,7 @@ function ListRow({
       type="button"
       role="radio"
       aria-checked={selected}
+      disabled={disabled}
       tabIndex={tabbable ? 0 : -1}
       data-testid={testId}
       data-selected={selected || undefined}
@@ -1001,6 +1021,7 @@ function ListRow({
         "flex w-full min-w-0 items-center gap-3 rounded-lg px-2.5 py-2 text-left outline-none",
         "transition-[scale] duration-100 ease-out active:scale-[0.99] motion-reduce:transition-none",
         "hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring data-[selected]:bg-muted",
+        "disabled:pointer-events-none disabled:opacity-60",
       )}
     >
       {lead}

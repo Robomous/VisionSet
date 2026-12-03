@@ -8,7 +8,7 @@
  * person who knows they installed it is told what to do about it.
  */
 
-import { isUsable, type Connection } from "../data/inferenceQueries";
+import { isUsable, type Connection, type CuratedEntry } from "../data/inferenceQueries";
 import { modelsFor, offersOf, type ModelQuestion, type Offer, type OfferedEntry } from "../data/modelOffers";
 import { entryFor } from "./inferenceCatalog";
 import { CACHE_LABELS, offerLabel } from "./modelCopy";
@@ -23,7 +23,8 @@ export type Unavailable =
       readonly status: CacheStatus;
       readonly action: "check_integrity" | "download_weights" | null;
     }
-  | { readonly why: "not-set-up"; readonly canDownload: boolean };
+  | { readonly why: "not-set-up"; readonly canDownload: boolean }
+  | { readonly why: "admission"; readonly state: string; readonly reason: string | null };
 
 /**
  * The reason a connection cannot answer any of `questions`, or `null` when it can.
@@ -65,6 +66,18 @@ export function unavailableFor(
   return answers ? null : { why: "wrong-offer", serves: offers };
 }
 
+/**
+ * Why a catalog entry is not to be chosen: the project denied it. Its own verdict,
+ * beside the runtime decision and never folded into whether the model answers
+ * anything. An entry that is merely pending or unreviewed stays choosable and is
+ * flagged instead; a connection that already exists is never touched by this.
+ */
+export function entryUnavailable(entry: Pick<CuratedEntry, "admission">): Unavailable | null {
+  return entry.admission.state === "denied"
+    ? { why: "admission", state: entry.admission.state, reason: entry.admission.reason }
+    : null;
+}
+
 /** The reason as a sentence a person can act on. */
 export function unavailableProse(reason: Unavailable): string {
   switch (reason.why) {
@@ -82,6 +95,8 @@ export function unavailableProse(reason: Unavailable): string {
             ? " Download them again from Models."
             : ""
       }`;
+    case "admission":
+      return reason.reason ?? "Not admitted to be offered.";
     case "not-set-up":
       return reason.canDownload
         ? "Not set up yet. Download its weights from Models."
