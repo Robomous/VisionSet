@@ -41,11 +41,13 @@ belong together cannot be constructed.
 
 ### Two further layers, never merged into the tuple
 
-1. **Checkpoint narrowing.** A family declares what an *architecture* can answer. An exact
-   `(model_id, revision)` may answer fewer questions - a detection head fine-tuned without its
-   mask decoder. A checkpoint narrows by naming a subset of its family's tuples. It can never
-   add one. The source of narrowing is the artifact manifest (below); an unreviewed connection
-   narrows nothing and is offered the family's tuples as today.
+1. **Checkpoint narrowing - deferred.** A family declares what an *architecture* can answer. An
+   exact `(model_id, revision)` may answer fewer questions - a detection head fine-tuned without
+   its mask decoder - and a checkpoint would narrow by naming a subset of its family's tuples,
+   never adding one. Nothing narrows today, because no server-side source exists: the only
+   manifest that lists verified tuples is the browser's, and the browser derives its offers from
+   it directly. Narrowing is added when a server-side manifest exists to be its source; until
+   then every connection is offered its family's tuples.
 2. **Everything else is a separate verdict composed beside the relation, not inside it:**
 
 | Question | Owner | Stays where |
@@ -55,24 +57,23 @@ belong together cannot be constructed.
 | Does this machine have the runtime and device? | `RuntimeDecision` (exists) | `inference/runtime.py`, untouched |
 | Are the weights here and intact? | `WeightsAvailability` (exists) | `inference/availability.py`, untouched |
 
-`resolve_compatibility(...)` returns one `CompatibilityReport`: the matching tuples plus the four
-verdicts side by side, each with its own reason. A surface never recomputes any of them, and
-none of the four is derived from another.
+The relation is `compatible_offers(family, question)` over a family's offers. Runtime, weights and
+admission are answered by the owners above, and each surface composes them beside the matching
+tuples; none of the four is derived from another. A single report bundling all four was proposed
+here earlier and is withdrawn: nothing consumed it, and it is introduced the first time a consumer
+needs the four answers as one value.
 
 ## The relation, drawn
 
 ```mermaid
 flowchart LR
-    F["Provider family<br/>offers: (task, prompt, produces, modality)*"] --> N
-    M["Artifact manifest<br/>verified tuples per (model_id, revision)"] -->|narrows, never adds| N
-    N["Checkpoint tuples"] --> R["resolve_compatibility(request)"]
-    A["Admission<br/>admitted / pending / denied / unreviewed"] --> R
-    RT["RuntimeDecision<br/>(exists)"] --> R
-    W["WeightsAvailability<br/>(exists)"] --> R
-    R --> REP["CompatibilityReport<br/>matching tuples + four separate verdicts"]
-    REP --> P["Plan / run (kernel refuses first)"]
-    REP --> L["Task-filtered lists: Models page, batch, annotator"]
-    REP --> X["SDK, REST, CLI, MCP, plugin skills"]
+    F["Provider family<br/>offers: (task, prompt, produces, modality)*"] --> R["compatible_offers(family, question)"]
+    R --> P["Plan / run (kernel refuses first)"]
+    R --> L["Task-filtered lists: Models page, batch, annotator"]
+    R --> X["SDK, REST, CLI, MCP, plugin skills"]
+    A["Admission"] -.->|read beside| X
+    RT["RuntimeDecision"] -.->|read beside| X
+    W["WeightsAvailability"] -.->|read beside| X
 ```
 
 ## What the code declares today
@@ -98,7 +99,7 @@ single-capability families answer a point with `{polygon, bbox}`, so each carrie
 One checkpoint keeps **one identity**: `(model_id, model_revision)`, the pair a connection and a
 manifest already carry. A multi-task checkpoint is *one* connection and *one* download, and
 appears in every task list its tuples match. A task-specific catalog is
-`{c for c in checkpoints if any(t matches task for t in report(c).tuples)}`, computed, never
+`{c for c in checkpoints if compatible_offers(c.family, CompatibilityQuestion(task=task))}`, computed, never
 stored, so a model cannot be listed in a task it was never declared for.
 
 ## Legacy declarations and the contract version
@@ -145,8 +146,8 @@ cache.
   dependency licences, redistribution, provenance and integrity. Unknown is `pending`; it is
   never read as admitted.
 - A manifest pins a full commit SHA, lists every file with its digest, and lists the tuples and
-  runtimes it has been *verified* for. A tuple the manifest does not list is not offered for that
-  checkpoint (this is the narrowing source above). An `.onnx` artifact additionally carries graph
+  runtimes it has been *verified* for. Once a server-side manifest exists, a tuple it does not
+  list is not offered for that checkpoint (the deferred narrowing above). An `.onnx` artifact additionally carries graph
   input/output descriptions, opset, dtype, execution providers and conversion provenance.
 - A stale, mismatched or restricted manifest cannot be curated; this is checked by a test over
   every entry, so a new entry cannot land without a verdict.
@@ -167,7 +168,7 @@ cache.
 ## Orchestration and surfaces
 
 - A **plan describes execution exactly.** `PreLabelPlan` and a new single-asset proposal plan are
-  built from the same `CompatibilityReport` the run uses, so the plan cannot promise what the run
+  built from the same resolved offers the run uses, so the plan cannot promise what the run
   refuses. Unsupported task, prompt, geometry, runtime or admission fails in the kernel **before a
   model is loaded and before any write**.
 - A **proposal is not an annotation.** Predictions are ephemeral values until a person or an agent
@@ -178,7 +179,7 @@ cache.
 - The existing `point_suggest` and `text_detect` endpoints and the pre-label flows keep their
   request and response shapes. New task-aware fields are optional and default to the behaviour
   that already exists.
-- SDK, REST, CLI and MCP call the same application services and the same resolver. HTTP status,
+- SDK, REST, CLI and MCP call the same application services and the same relation. HTTP status,
   exit code and tool-result shape are the only legitimate per-surface differences. Browser
   inference reaches the relation through the host-injected port; it declares tuples for its
   admitted models in the same vocabulary and is projected by the same function.
@@ -196,10 +197,10 @@ cache.
 
 - a provider, connection or catalog field holding a set of tasks next to a set of geometries or
   prompts, from which a pair is *inferred*;
-- a surface deciding compatibility itself: the web client, the CLI and the MCP server read the
-  report, they do not recompute it;
-- a model listed under a task because the family supports it, when the checkpoint's manifest does
-  not;
+- a surface deciding compatibility itself: the web client, the CLI and the MCP server project
+  `compatible_offers` over the family's offers, they do not pair independent sets;
+- once a server-side manifest narrows a checkpoint, a model listed under a task because the family
+  supports it when the checkpoint's manifest does not;
 - a curated offering without an `admitted` verdict, or an inferred verdict (a repository's code
   licence is not its weights' licence);
 - a second model registry, a second cache, or a new error code with no raising site;

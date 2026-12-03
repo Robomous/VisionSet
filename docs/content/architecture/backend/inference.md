@@ -70,36 +70,27 @@ has no view of.
 
 What a family answers is a tuple of **offers** - `(task, prompt, produces, modality)`,
 each indivisible ([the decision](../decisions/a-model-is-offered-as-tuples-never-as-sets.md)).
-The kernel owns the relation; this package composes it for one connection and reads
-everything else beside it, never into it:
+The kernel owns the relation, `compatible_offers(family, question)`, and every task,
+prompt or shape list is a projection of its answer:
 
 ```mermaid
 flowchart LR
     D["Driver declaration<br/>families: ServedFamily(offers)"] --> R
     H["http endpoint<br/>capability or offers, negotiated"] -->|recorded as the family| D
-    N["Checkpoint narrowing<br/>frozenset of (task, prompt), optional"] -->|removes, never adds| R
-    R["kernel: resolve_compatibility<br/>compatible_offers"] --> REP
-    A["Admission<br/>unreviewed for a connection"] --> REP
-    RT["catalog_decision<br/>runtime, no device probe"] --> REP
-    W["weights_cache_of<br/>offline cache read"] --> REP
-    REP["CompatibilityReport<br/>offers + reasons | admission | runtime | weights"]
+    R["kernel: compatible_offers"] --> P["Projections<br/>tasks, prompts, shapes"]
 ```
 
 | Layer | Where | What it owns |
 | --- | --- | --- |
 | Offer and task table | `kernel/domain/offers.py` | `ServedCapability`, `TASK_GEOMETRIES`, the single-prompt adapter |
-| Relation and report | `kernel/domain/compatibility.py` | `compatible_offers`, `resolve_compatibility`, `CompatibilityReason`, `CompatibilityReport` |
-| One connection | `inference/compat.py` | `assess(connection, question, *, workspace_root, narrowing=None)` |
+| Relation | `kernel/domain/compatibility.py` | `CompatibilityQuestion`, `compatible_offers`, `shapes_of` |
 | Projections | `inference/families.py` | `offers_of`, `capabilities_of`, `produces_of(..., prompt=)` - read one axis of the relation, never paired back |
 
-`assess` loads nothing and downloads nothing. It reads the family the row recorded
-from the driver the row names (an `http` row's driver is `http` unless it names
-another; a named driver that is not installed declares nothing), so a connection
-nobody has set up is `undeclared`, honestly. Its reasons are the kernel's:
-`task_not_offerable` (`depth`, or a task outside the table), `geometry_not_for_task`,
-`undeclared`, `no_matching_offer` and `narrowed_out`, exactly one when nothing
-answers and none when something does. Admission, runtime and weights each carry
-their own answer and none decides `compatible`.
+Runtime, weights and admission are not part of the relation. Each is answered by
+the owner it already had - `inference.runtime` for whether this machine can run
+the model, the weights cache for whether it is held, admission evidence for
+whether a checkpoint is admitted - and a surface that shows them reads them beside
+the offers, never into them.
 
 **Nothing is stored and nothing migrates.** Offers are derived from the driver's
 declaration at read time. The one recorded fact they depend on is the column that
@@ -107,9 +98,7 @@ already existed: `model_family`, which for a local connection is the config's
 `model_type` and for an `http` connection is what the endpoint declared - a
 capability name as before, or the canonical spelling of a negotiated offer set,
 which the `http` driver reads back. Every row written before offers existed reads
-as it did. The runtime verdict is the listing's (`device_checked` false): probing a
-device imports the runtime, so device presence stays a refusal at run time. An
-`admission` verdict may be passed in; it defaults to `unreviewed`.
+as it did.
 
 ## The family is recorded, not only resolved
 
