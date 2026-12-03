@@ -427,6 +427,9 @@ test("visiting a project opens its tab; closing the open tab lands on the list",
   await expect(tab.getByRole("link")).not.toHaveAttribute("aria-current", "page");
   await tab.getByRole("link").click();
   await expect(page).toHaveURL(new RegExp(`/projects/${PROJECT}/schema$`));
+  // Current again in the drawn strip, not only in the address: closing the open tab
+  // is what leaves for the list, and the strip learns it is open a render later.
+  await expect(tab.getByRole("link")).toHaveAttribute("aria-current", "page");
 
   await page.getByTestId(`close-tab-${PROJECT}`).click();
   await expect(page).toHaveURL(/\/projects$/);

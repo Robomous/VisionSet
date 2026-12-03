@@ -177,7 +177,9 @@ test("Enter closes a ring while one is open and does nothing when none is; → s
   const post = sent.find((r) => r.method() === "POST" && r.url().endsWith("/annotations"));
   expect(post).toBeDefined();
   expect((JSON.parse(post?.postData() ?? "[]") as Record<string, unknown>[])[0]["asset_id"]).toBe("asset-1");
-  // And `←` walks back, from the focused view the arrival left focus on.
+  // And `←` walks back, from the focused view the arrival left focus on — handed over
+  // once the frame has arrived, so the key waits for it.
+  await expect(page.getByTestId("annotator-root")).toBeFocused();
   await page.keyboard.press("ArrowLeft");
   await expect(page.getByTestId("asset-position")).toContainText("Frame 1 of 2");
 });

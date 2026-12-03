@@ -1178,7 +1178,10 @@ test("schema versions published from the browser: a labelled class cannot be rem
   await test.step("the batch still offers the removed class, and a label written with it is stored under 2", async () => {
     await page.goto(`./jobs/${job}?asset=${second}`);
     await expect(page.getByTestId("annotation-page")).toBeVisible();
-    await expectPinnedSchema(page, 2);
+    // Pinned to 2 with 3 active: the footer says the project has moved on. Asserted
+    // as such, because "not behind" only ever held while the active version was
+    // still loading.
+    await expectPinnedSchema(page, 2, { behind: true });
     const frame = await frameOf(page, ASSET);
     await dragShape(page, frame, "spare", [20, 160], [80, 220]);
     await expect(page.getByTestId("object-count")).toHaveText("2");
@@ -1689,9 +1692,14 @@ test("a refused save and a closed batch: the user is told, nothing stored change
     await expect(page.getByTestId("tool-bbox")).toHaveCount(0);
     await expect(page.getByTestId("tool-undo")).toHaveCount(0);
     // Absent from the row's menu, not greyed: the banner states the mode once.
-    await page.getByTestId("object-menu-0").click();
+    const rowMenu = page.getByTestId("object-menu-0");
+    await rowMenu.click();
     await expect(page.getByTestId("object-delete-0")).toHaveCount(0);
     await page.keyboard.press("Escape");
+    // The menu hands focus back to its button once it has finished leaving; moving
+    // focus to the canvas any earlier loses that race.
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    await expect(rowMenu).toBeFocused();
 
     await focusCanvas(page);
     await drag(page, frame.at(200, 150), frame.at(300, 220));
