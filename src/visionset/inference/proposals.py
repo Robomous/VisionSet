@@ -1,0 +1,200 @@
+# usage: from visionset.inference import propose
+"""Asking a model about one image and returning what it proposes, writing nothing.
+
+The single-image twin of a pre-label run, and the same plan: the job's pinned
+schema is the prompt, the offers are resolved by :func:`resolve_offers` before a
+runner is built, and each region is mapped onto a class by the rule a run writes
+by. The difference is the last step. A run enters what it finds; this returns it
+as :class:`~visionset.kernel.domain.Proposal` values and forgets it, so nothing
+is stored until :meth:`~visionset.kernel.services.ProposalService.accept` is
+called with the ones somebody selected.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from uuid import UUID
+
+from visionset.inference.prelabel import (
+    DEFAULT_MINIMUM_CONFIDENCE,
+    OutputSelection,
+    PreLabelPlan,
+    RegionDrop,
+    class_by_answer,
+    mapped_class,
+    plan_for,
+    prompt_for,
+    require_detectable_schema,
+    resolve_offers,
+    unsupported_prompt_message,
+)
+from visionset.inference.providers import ProviderPool, resident
+from visionset.kernel.domain import (
+    GeometryType,
+    ModelCapability,
+    PredictionRequest,
+    PredictionTarget,
+    Proposal,
+    ProposalOrigin,
+    Task,
+    media_type_of,
+    proposal_id,
+    require_image,
+)
+from visionset.kernel.domain.geometry import geometry_intersects_asset
+from visionset.kernel.errors import AssetNotInJob, UnsupportedPrompt
+from visionset.kernel.ports import ModelProvider
+from visionset.kernel.services import (
+    InferenceConnectionService,
+    IngestService,
+    JobService,
+    WorkspaceService,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class ProposalSet:
+    """What a model proposed for one image, what it was made against, and what was dropped."""
+
+    origin: ProposalOrigin
+    proposals: tuple[Proposal, ...]
+    #: The plan the model was asked under: the same one a pre-label run of this
+    #: connection and selection over the job's batch would ask under.
+    plan: PreLabelPlan
+    #: Regions whose label names no asked class, or whose shape the class does
+    #: not take under the plan.
+    regions_discarded: int = 0
+    #: Regions with no overlap with a measured asset.
+    regions_out_of_bounds: int = 0
+
+
+def propose(
+    workspace: WorkspaceService,
+    *,
+    job_id: UUID,
+    asset_id: UUID,
+    connection_id: UUID,
+    task: Task | None = None,
+    prompt: ModelCapability | None = None,
+    geometries: frozenset[GeometryType] | None = None,
+    class_geometries: Mapping[str, frozenset[GeometryType]] | None = None,
+    minimum_confidence: float = DEFAULT_MINIMUM_CONFIDENCE,
+    pool: ProviderPool | None = None,
+) -> ProposalSet:
+    """What the connection's model proposes for one asset of a job, written nowhere.
+
+    The refusals come in a pre-label run's order — the connection and its
+    offers first, before a runner is built, then the job and its batch, then
+    the schema — and the plan is the one that run would use. ``class_geometries``
+    narrows named classes to some of their shapes; the rest keep every shape the
+    run writes.
+
+    Raises:
+        InferenceConnectionNotFound: no such connection.
+        InferenceConnectionNotSetUp: a local connection whose weights are absent.
+        InferenceConnectionNotRunnable: nothing here runs that kind.
+        LocalInferenceUnavailable: the optional runtime is not installed.
+        UnsupportedPlatform: no inference runtime is published for this platform.
+        UnsupportedRuntimeVersion: the installed versions are not a supported pair.
+        BrokenRuntimeDependency: a runtime package is missing or will not import.
+        InferenceSecurityRestricted: the runtime carries a model-loading advisory, or
+            the cached snapshot holds no safetensors weights.
+        InferenceDeviceUnavailable: the connection's device is not on this machine.
+        UnsupportedTask: the model has no offer for ``task``.
+        UnsupportedPrompt: no offer answers with a prompt a schema can be turned into.
+        GeometryNotProduced: ``geometries`` or ``class_geometries`` names a shape
+            the run cannot write, or a class the schema does not declare.
+        JobNotFound: no such job in this workspace.
+        BatchNotInAnnotation: the job's batch is not open for annotation.
+        JobFinished: the job is completed.
+        AssetNotInJob: the asset is not one the job carries.
+        WorkspaceCorrupt: the batch is open but pinned no schema version.
+        SchemaHasNoDetectableClass: no class of the pinned schema can be asked.
+        UnsupportedMedia: the asset is a point cloud, which has no pixels to read.
+    """
+    connection = InferenceConnectionService(workspace).get(connection_id)
+    resolved = pool or resident()
+    offers = resolve_offers(
+        resolved.served(connection, workspace_root=workspace.root),
+        OutputSelection(task=task, prompt=prompt, geometries=geometries),
+        connection_name=connection.name,
+    )
+    runner = resolved.get(connection, workspace_root=workspace.root)
+    if not isinstance(runner, ModelProvider):
+        raise UnsupportedPrompt(unsupported_prompt_message(connection.name))
+
+    job, batch = JobService(workspace).require_pre_labelable(job_id)
+    if asset_id not in job.progress:
+        raise AssetNotInJob(f"asset {asset_id} is not in job {job.id}; propose for one it carries")
+    schema = require_detectable_schema(workspace, batch, offers.produces)
+    plan = plan_for(schema, offers, class_geometries)
+
+    ingest = IngestService(workspace)
+    asset = require_image(ingest.asset(batch.project_id, asset_id))
+    with ingest.open_content(asset) as handle:
+        content = handle.read()
+    request = PredictionRequest(
+        targets=(
+            PredictionTarget(
+                asset_id=asset.id, content=content, media_type=media_type_of(asset.format)
+            ),
+        ),
+        prompt=prompt_for(plan.prompt, plan.asked),
+        minimum_confidence=minimum_confidence,
+        task=task,
+        geometries=geometries,
+    )
+    answer = next(iter(runner.predict(request)), None)
+    origin = ProposalOrigin(
+        job_id=job.id,
+        asset_id=asset.id,
+        content_hash=asset.content_hash,
+        schema_version=schema.version,
+        connection_id=connection.id,
+        model_id=connection.model_id,
+        model_revision=connection.model_revision,
+        model_ref=(
+            answer.model_ref if answer is not None else str(getattr(runner, "model_ref", ""))
+        ),
+        prompt=plan.prompt,
+        task=task,
+    )
+    if answer is None:
+        return ProposalSet(origin=origin, proposals=(), plan=plan)
+
+    classes = class_by_answer({name: name for name in plan.asked})
+    admits = {one.name: one.geometries for one in plan.class_geometries}
+    proposals: list[Proposal] = []
+    discarded = out_of_bounds = 0
+    for region in answer.regions:
+        if region.confidence < minimum_confidence:
+            continue
+        label_class = mapped_class(region, classes=classes, admits=admits)
+        if isinstance(label_class, RegionDrop):
+            discarded += 1
+            continue
+        if not geometry_intersects_asset(region.geometry, width=asset.width, height=asset.height):
+            out_of_bounds += 1
+            continue
+        proposals.append(
+            Proposal(
+                id=proposal_id(
+                    origin,
+                    label_class=label_class,
+                    confidence=region.confidence,
+                    geometry=region.geometry,
+                ),
+                label_class=label_class,
+                confidence=region.confidence,
+                geometry=region.geometry,
+                label=region.label,
+            )
+        )
+    return ProposalSet(
+        origin=origin,
+        proposals=tuple(proposals),
+        plan=plan,
+        regions_discarded=discarded,
+        regions_out_of_bounds=out_of_bounds,
+    )
