@@ -1521,11 +1521,17 @@ beside the label rather than in a line under the field, and where the meaning de
 value - the model, the device, the precision - the card says the current one.
 
 - **Local** opens on an offered model, a `cpu` device and `fp32` precision. The models are a
-  list of choices, one row each: the hub's mark, the model id, a **Gated** badge on an entry
+  list of choices, one row each: the hub's mark, the model id, a quiet **Pending review** or
+  **Unreviewed** badge on an entry the project has not admitted (its reason on hover), a **Gated** badge on an entry
   whose weights have to be asked for, and one line on what it is for. What the list holds
   belongs to *this installation* rather than to this release: every installed driver declares
   the checkpoints it offers by name, the form asks the server for them, and a driver somebody
-  `pip`-installed is offered here without this repository knowing it exists. The headings are
+  `pip`-installed is offered here without this repository knowing it exists. Each entry carries
+  its [admission](architecture/backend/model-admission.md) verdict on the wire (`admission`:
+  `state` and `reason`). A **denied** entry stays in the list, disabled, with its reason; the form
+  never opens on an entry that is not admitted; and a connection that already exists is never
+  touched by a verdict. Admission is its own reason, beside the runtime decision, and is never
+  read as whether the model answers a question. The headings are
   the abilities - *Segment — click to mask*, *Detect — describe in text* - because a driver says
   which question its model answers and never how that question is named on screen. Each entry
   carries its id, its line, the tasks it answers as quiet labels, the commit the driver that offers

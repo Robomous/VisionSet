@@ -41,6 +41,7 @@ function entry(overrides: Partial<CuratedEntry> = {}): CuratedEntry {
     hint: "small — light on a CPU",
     access_note: null,
     access_url: null,
+    admission: { state: "admitted", reason: null },
     runtime: { supported: true, code: null, reason: null },
     ...overrides,
   };
@@ -146,6 +147,7 @@ it("answers the access requirement by model id alone", () => {
     model_id: "acme/gated",
     access_note: "Acme grants access by request.",
     access_url: "https://example.invalid/acme/gated",
+    admission: { state: "admitted", reason: null },
   });
 
   expect(accessFor([gated], "acme/gated")).toEqual({
@@ -178,4 +180,11 @@ it("keeps a precision that survives a device change and moves one that does not"
   expect(precisionOn("cuda", "fp16")).toBe("fp16");
   expect(precisionOn("cpu", "fp16")).toBe("fp32");
   expect(precisionOn("cpu", "fp32")).toBe("fp32");
+});
+
+it("never opens on an entry the project has not admitted", () => {
+  const entry = (model_id: string, state: string, capability = "point_suggest") =>
+    ({ model_id, model_revision: "r", capability, admission: { state, reason: null } }) as never;
+  expect(defaultEntry([entry("a/pending", "pending"), entry("a/denied", "denied"), entry("a/ok", "admitted")])?.model_id).toBe("a/ok");
+  expect(defaultEntry([entry("a/pending", "pending"), entry("a/unreviewed", "unreviewed")])).toBeUndefined();
 });

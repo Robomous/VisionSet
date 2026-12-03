@@ -235,6 +235,7 @@ const SERVED: unknown = {
           hint: SAM_BASE_PLUS_HINT,
           access_note: null,
           access_url: null,
+          admission: { state: "admitted", reason: null },
           runtime: { supported: true, code: null, reason: null },
         },
         {
@@ -246,6 +247,7 @@ const SERVED: unknown = {
           hint: SAM3_HINT,
           access_note: SAM3_NOTE,
           access_url: SAM3_URL,
+          admission: { state: "admitted", reason: null },
           runtime: { supported: true, code: null, reason: null },
         },
       ],
@@ -264,6 +266,7 @@ const SERVED: unknown = {
           hint: DINO_TINY_HINT,
           access_note: null,
           access_url: null,
+          admission: { state: "admitted", reason: null },
           runtime: { supported: true, code: null, reason: null },
         },
       ],
@@ -1841,6 +1844,34 @@ it("shows why an offer cannot run here and keeps it selectable", async () => {
   const row = modelRow(SAM3);
   expect(row.contains(refusals[0]!)).toBe(true);
   expect(row.getAttribute("aria-disabled")).toBeNull();
+});
+
+it("flags a pending entry, disables a denied one with its reason, and never opens on either", async () => {
+  const served = structuredClone(SERVED) as {
+    items: { curated: { model_id: string; admission: { state: string; reason: string | null } }[] }[];
+  };
+  for (const item of served.items) {
+    for (const entry of item.curated) {
+      if (entry.model_id === SAM_BASE_PLUS) entry.admission = { state: "denied", reason: "The weights licence forbids redistribution." };
+      if (entry.model_id === SAM3) entry.admission = { state: "pending", reason: "Weight licence not reviewed." };
+    }
+  }
+  listing([]);
+  catalog(served);
+  renderModels();
+
+  await openNew();
+  await screen.findByTestId("connection-model");
+
+  const denied = modelRow(SAM_BASE_PLUS);
+  expect(denied.getAttribute("disabled")).not.toBeNull();
+  expect(within(denied).getByTestId("model-admission-reason").textContent).toBe("The weights licence forbids redistribution.");
+  const badge = within(modelRow(SAM3)).getByTestId("admission-badge");
+  expect(badge.textContent).toBe("Pending review");
+  await waitFor(() => expect(modelRow("custom").getAttribute("aria-checked")).toBe("true"));
+  expect(modelRow(SAM3).getAttribute("aria-checked")).toBe("false");
+  expect(denied.getAttribute("aria-checked")).toBe("false");
+  expect(screen.getAllByTestId("admission-badge")).toHaveLength(1);
 });
 
 it("says the catalog is being read rather than showing a dead control", async () => {

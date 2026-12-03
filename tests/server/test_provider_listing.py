@@ -287,6 +287,10 @@ def test_the_listing_uses_the_envelope_like_every_other_collection(
                         "access_note": "Acme grants access by request.",
                         "access_url": "https://example.invalid/acme/seg-gated",
                         "runtime": ok,
+                        "admission": {
+                            "state": "unreviewed",
+                            "reason": "no admission evidence is recorded",
+                        },
                     }
                 ],
             }

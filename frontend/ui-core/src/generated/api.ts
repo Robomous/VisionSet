@@ -4525,6 +4525,16 @@ export interface components {
          */
         ActivityKind: "release_published" | "batch_promoted" | "ingest" | "schema_version";
         /**
+         * AdmissionOut
+         * @description What the project has decided about one checkpoint revision, and why.
+         */
+        AdmissionOut: {
+            /** Reason */
+            reason: string | null;
+            /** State */
+            state: string;
+        };
+        /**
          * AnnotationCreate
          * @description One annotation to store, judged against the version its batch pinned.
          */
@@ -5824,6 +5834,7 @@ export interface components {
             access_note: string | null;
             /** Access Url */
             access_url: string | null;
+            admission: components["schemas"]["AdmissionOut"];
             /** Capability */
             capability: string;
             /** Family */
