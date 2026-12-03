@@ -35,7 +35,7 @@ from collections.abc import Mapping
 from collections.abc import Set as AbstractSet
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import ClassVar, Final, Self
+from typing import TYPE_CHECKING, Any, ClassVar, Final, Self, overload
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
@@ -133,6 +133,16 @@ class ServedFamily(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     offers: tuple[ServedCapability, ...] = Field(min_length=1)
+
+    if TYPE_CHECKING:
+
+        @overload
+        def __init__(self, *, offers: tuple[ServedCapability, ...]) -> None: ...
+        @overload
+        def __init__(
+            self, *, capability: ModelCapability, produces: frozenset[GeometryType]
+        ) -> None: ...
+        def __init__(self, **data: Any) -> None: ...
 
     @model_validator(mode="before")
     @classmethod
