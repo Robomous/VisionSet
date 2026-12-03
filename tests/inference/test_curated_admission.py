@@ -1,0 +1,129 @@
+"""Every curated checkpoint, server-side and in the browser, carries a verdict.
+
+An entry cannot land without recorded evidence, pinned to something that cannot
+move, and the model a form opens on must be admitted and ungated. The verdicts
+are published in docs/content/architecture/backend/model-admission.md, and this
+file holds that table to the evidence.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import tomllib
+from pathlib import Path
+
+import pytest
+
+from visionset.inference import evidence
+from visionset.inference.registry import registered
+from visionset.kernel.domain import (
+    AdmissionState,
+    ArtifactManifest,
+    CuratedModel,
+    require_distinct_identities,
+)
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+BROWSER = REPO_ROOT / "frontend/app/src/data/browserInference"
+MANIFESTS = BROWSER / "manifests"
+REGISTRY = BROWSER / "fixtures/registry-v1.json"
+ADMISSION_CATALOG = BROWSER / "admissionCatalog.ts"
+FORM_CATALOG = REPO_ROOT / "frontend/ui-core/src/screens/inferenceCatalog.ts"
+DOCS = REPO_ROOT / "docs/content/architecture/backend/model-admission.md"
+LOCK = REPO_ROOT / "uv.lock"
+BROWSER_PACKAGE = REPO_ROOT / "frontend/browser-inference/package.json"
+
+SHIPPED = ("sam", "grounding-dino", "stub", "http")
+
+
+def shipped_entries() -> list[CuratedModel]:
+    providers = registered().providers
+    return [entry for provider_id in SHIPPED for entry in providers[provider_id].curated]
+
+
+def browser_manifests() -> dict[str, ArtifactManifest]:
+    return {
+        path.stem: ArtifactManifest.model_validate_json(path.read_text())
+        for path in sorted(MANIFESTS.glob("*.json"))
+    }
+
+
+ENTRIES = shipped_entries()
+
+
+def test_the_scan_finds_the_shipped_drivers_and_entries() -> None:
+    """Every case below is drawn from these; an empty scan would pass them all."""
+    assert set(SHIPPED) <= set(registered().providers)
+    assert ENTRIES, "no shipped driver curates anything"
+    assert browser_manifests(), f"no manifest under {MANIFESTS}"
+
+
+@pytest.mark.parametrize("entry", ENTRIES, ids=lambda entry: entry.model_id)
+def test_every_shipped_entry_records_evidence(entry: CuratedModel) -> None:
+    assert entry.admission.state is not AdmissionState.UNREVIEWED, (
+        f"{entry.model_id} is curated without admission evidence; record it in "
+        "visionset.inference.evidence before offering it"
+    )
+
+
+def test_the_form_default_is_admitted_and_ungated() -> None:
+    """A gated model may be curated, and may never be the default."""
+    found = re.search(r'PREFERRED_MODEL_ID = "([^"]+)"', FORM_CATALOG.read_text())
+    assert found, f"no PREFERRED_MODEL_ID in {FORM_CATALOG}"
+    by_id = {entry.model_id: entry for entry in ENTRIES}
+    default = by_id.get(found.group(1))
+    assert default is not None, f"the form's default {found.group(1)} is not curated"
+    assert default.admission.state is AdmissionState.ADMITTED, default.admission.reason
+    assert default.access_note is None, "the form's default must be fetchable by anybody"
+
+
+def test_every_browser_admission_has_a_manifest_and_matches_the_registry() -> None:
+    admitted = set(re.findall(r'^  id: "([^"]+)",$', ADMISSION_CATALOG.read_text(), re.M))
+    manifests = browser_manifests()
+    assert admitted == set(manifests), (
+        "every model in admissionCatalog.ts has exactly one manifest under manifests/"
+    )
+    registry = {row["id"]: row for row in json.loads(REGISTRY.read_text())["models"]}
+    for browser_id, manifest in manifests.items():
+        row = registry[browser_id]
+        assert row["revision"] == manifest.revision
+        assert row["model_ref"] == f"{manifest.model_id}@{manifest.revision}"
+
+
+def test_no_model_identity_is_curated_twice() -> None:
+    require_distinct_identities(
+        [entry.model_id for entry in ENTRIES]
+        + [manifest.model_id for manifest in browser_manifests().values()]
+    )
+
+
+def test_the_published_verdicts_are_the_derived_ones() -> None:
+    row = re.compile(
+        r"^\| `([^`]+)` \| `([0-9a-f-]+)` \| [^|]+ \| (admitted|pending|denied|unreviewed) \|",
+        re.M,
+    )
+    published = {
+        (model, revision): state for model, revision, state in row.findall(DOCS.read_text())
+    }
+    derived = {(e.model_id, e.model_revision): e.admission.state.value for e in ENTRIES}
+    derived |= {
+        (m.model_id, m.revision): m.admission.state.value for m in browser_manifests().values()
+    }
+    assert published == derived, f"the verdict table in {DOCS.name} disagrees with the evidence"
+
+
+def locked_version(name: str) -> str:
+    packages = tomllib.loads(LOCK.read_text())["package"]
+    return next(package["version"] for package in packages if package["name"] == name)
+
+
+def test_runtime_licence_evidence_names_the_versions_that_are_locked() -> None:
+    """A dependency bump is a licence that has not been read yet."""
+    for item in (*evidence.RUNTIME, evidence.TOKENIZERS):
+        name = item.source.removeprefix("https://pypi.org/project/").split("/")[0]
+        assert item.revision == locked_version(name), f"re-read {name}'s licence and update"
+    web = json.loads(BROWSER_PACKAGE.read_text())["dependencies"]["onnxruntime-web"]
+    for manifest in browser_manifests().values():
+        for item in manifest.evidence.runtime_dependencies:
+            assert item.revision == web, "re-read onnxruntime-web's licence and update"

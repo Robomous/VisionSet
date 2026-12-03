@@ -8,7 +8,16 @@ Convention reminders encoded here:
   an exporter concern.
 """
 
-from visionset.kernel.domain.admission import AdmissionState, AdmissionVerdict
+from visionset.kernel.domain.admission import (
+    PERMISSIVE_LICENSES,
+    AdmissionEvidence,
+    AdmissionState,
+    AdmissionVerdict,
+    Evidence,
+    EvidenceVerdict,
+    admission_verdict,
+    license_verdict,
+)
 from visionset.kernel.domain.affine import (
     IDENTITY,
     Affine,
@@ -25,6 +34,20 @@ from visionset.kernel.domain.annotation import (
     AnnotationSummary,
     AnnotationTotals,
     Provenance,
+)
+from visionset.kernel.domain.artifact import (
+    AdapterRef,
+    ArtifactFile,
+    ArtifactKind,
+    ArtifactManifest,
+    ArtifactSource,
+    ConversionProvenance,
+    OnnxGraph,
+    OnnxSpec,
+    TensorSpec,
+    VerifiedOffer,
+    content_revision,
+    require_distinct_identities,
 )
 from visionset.kernel.domain.asset import Asset, GroupLabel, require_image
 from visionset.kernel.domain.backup import (
@@ -1163,8 +1186,26 @@ __all__ = [
     "ManifestOccurrence",
     "ManifestSource",
     "ManifestTrack",
+    "AdmissionEvidence",
     "AdmissionState",
     "AdmissionVerdict",
+    "Evidence",
+    "EvidenceVerdict",
+    "PERMISSIVE_LICENSES",
+    "admission_verdict",
+    "license_verdict",
+    "AdapterRef",
+    "ArtifactFile",
+    "ArtifactKind",
+    "ArtifactManifest",
+    "ArtifactSource",
+    "ConversionProvenance",
+    "OnnxGraph",
+    "OnnxSpec",
+    "TensorSpec",
+    "VerifiedOffer",
+    "content_revision",
+    "require_distinct_identities",
     "ModelCapability",
     "ModelOrigin",
     "ServedFamily",
