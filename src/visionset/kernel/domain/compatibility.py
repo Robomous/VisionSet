@@ -114,11 +114,18 @@ class CompatibilityReason(StrEnum):
 
 
 class RuntimeVerdict(BaseModel):
-    """Whether this machine's runtime can run the model, as a listing reports it."""
+    """Whether this machine's runtime can run the model, as a listing reports it.
+
+    ``device_checked`` says whether the connection's device was looked for. A
+    listing never probes devices — that imports the runtime — so ``supported`` with
+    ``device_checked`` false says the platform and versions allow it, and whether
+    the device is present is decided when a run asks for it.
+    """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     supported: bool
+    device_checked: bool = False
     code: str | None = None
     reason: str | None = None
 

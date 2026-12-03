@@ -831,20 +831,27 @@ shapes it answers in:
 
 ```json
 {
-  "model_ref": "acme/two-task@3f2a9c…",
+  "model_ref": "acme/detector@3f2a9c…",
   "offers": [
     { "task": "detect", "prompt": "text_detect", "produces": ["bbox"] },
-    { "task": "segment", "prompt": "point_suggest", "produces": ["mask"] }
+    { "task": "segment", "prompt": "text_detect", "produces": ["mask"] }
   ]
 }
 ```
 
-An offer pairs a task only with shapes that task answers in - `detect` with `bbox`, `segment` with
-`polygon` or `mask`, `obb` with `obb`, `pose` with `keypoints`, `classify` with
-`classification_tag`, `semantic` with `mask` - and each `(task, prompt)` pair appears once. An
-endpoint may send `capability` beside `offers` for older builds, as long as it is one of the
-offers' prompts. Anything else - an unknown task, prompt or shape, `depth`, a pairing outside the
-list, a duplicate pair, a `capability` the offers contradict - is refused as
+**Every offer of one endpoint shares one prompt, until clients read offers.** A connection still
+publishes `capabilities` and `produces` beside its offers, and for one prompt those mean what they
+always did; serve a second prompt from a second endpoint. Each `(task, prompt)` pair appears once,
+and an offer names only what an answer can become here:
+
+| Prompt | Offers an endpoint may declare |
+| --- | --- |
+| `point_suggest` | `detect` in `bbox`, `segment` in `polygon` |
+| `text_detect` | `detect` in `bbox`, `segment` in `polygon` or `mask`, `obb` in `obb` |
+
+An endpoint may send `capability` beside `offers` for older builds, as long as it is the offers'
+prompt. Anything else - an unknown task, prompt or shape, `depth`, a pairing outside the table,
+offers under two prompts, a duplicate pair, a `capability` the offers contradict - is refused as
 `INFERENCE_ENDPOINT_UNAVAILABLE` naming what was wrong, and nothing is recorded. A single
 `capability` is read as the offers it always meant: a `detect` offer in `bbox` and a `segment`
 offer in `polygon`, under that prompt. `model_ref` says what the
@@ -868,8 +875,9 @@ A text prompt is `{ "kind": "text", "phrases": ["cat", "dog"] }`. The answer is
 - for `text_detect`, `{ "asset_id", "model_ref", "regions": [ { "label", "confidence", "geometry" } ] }`,
   where `geometry` is this project's own geometry JSON - `{"type": "bbox", "x", "y", "width", "height"}`
   for a box, or `{"type": "polygon", "points": [[x, y], …]}` for an outline; the built-in `http`
-  driver declares both for `text_detect`, and an endpoint that declared offers answers words only
-  in the shapes its `text_detect` offers name - any other shape is refused as
+  driver declares both for `text_detect`. A region in another shape is dropped by a pre-label run
+  and counted as `incompatible_geometry`; an endpoint that declared **offers** is held to them, and
+  an answer in a shape its `text_detect` offers did not name is refused as
   `INFERENCE_ENDPOINT_UNAVAILABLE`;
 - for `point_suggest`, `{ "asset_id", "model_ref", "segments": [ { "score", "mask" } ] }`, where
   `mask` is a **base64 PNG at the asset's own size** and any non-zero pixel is inside the mask.

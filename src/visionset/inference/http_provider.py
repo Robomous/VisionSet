@@ -20,7 +20,8 @@ declaring one ``capability`` records that name, and :data:`HTTP_FAMILIES` adapts
 it to offers exactly as every single-prompt declaration is adapted. An endpoint
 declaring ``offers`` — ``[{"task", "prompt", "produces"}, ...]`` — records them in
 the canonical spelling :func:`offers_family` writes, which the same mapping reads
-back. Anything this build does not know — a task, a prompt, a shape, a pairing
+back. Until clients read offers, those offers share one prompt. Anything this
+build does not know — a task, a prompt, a shape, a pairing
 outside the task table — is refused when it is asked rather than recorded and
 then refused on every request.
 
@@ -79,6 +80,7 @@ from visionset.kernel.domain import (
     SegmentedMask,
     ServedCapability,
     ServedFamily,
+    Task,
     TextPrompt,
     address_problem,
     compatible_offers,
@@ -122,15 +124,40 @@ _SINGLE_CAPABILITY: Final[Mapping[str, ServedFamily]] = {
     ),
 }
 
-_ANSWERABLE: Final = frozenset({ModelCapability.POINT_SUGGEST, ModelCapability.TEXT_DETECT})
-"""The prompts this driver has a runner for. A prompt kind the kernel gains is
-refused here until a runner answers it."""
+DELIVERABLE: Final[Mapping[ModelCapability, Mapping[Task, frozenset[GeometryType]]]] = {
+    ModelCapability.POINT_SUGGEST: {
+        Task.DETECT: frozenset({GeometryType.BBOX}),
+        Task.SEGMENT: frozenset({GeometryType.POLYGON}),
+    },
+    ModelCapability.TEXT_DETECT: {
+        Task.DETECT: frozenset({GeometryType.BBOX}),
+        Task.SEGMENT: frozenset({GeometryType.POLYGON, GeometryType.MASK}),
+        Task.OBB: frozenset({GeometryType.OBB}),
+    },
+}
+"""What an endpoint's answer can actually become here, per prompt and task.
+
+A point is answered with a mask that ``masks.py`` turns into an outline or its
+box, and nothing else. Words are answered with regions in the domain's own
+geometry JSON, written after a frame check that knows boxes, outlines, masks and
+oriented boxes; keypoints and tags need schema structure an endpoint cannot see.
+An offer outside this is refused at negotiation, and a prompt kind the kernel
+gains is refused until a runner answers it.
+"""
+
+
+def _undeliverable(declared: ServedFamily) -> list[str]:
+    return [
+        f"{offer.task.value}/{offer.prompt.value}:{_listed(offer.produces)}"
+        for offer in declared.offers
+        if not offer.produces <= DELIVERABLE.get(offer.prompt, {}).get(offer.task, frozenset())
+    ]
 
 
 def offers_family(offers: tuple[ServedCapability, ...]) -> str:
     """The family an endpoint declaring these offers records: one canonical spelling.
 
-    ``detect/text_detect:bbox;segment/point_suggest:mask`` — every offer, in the
+    ``detect/text_detect:bbox;segment/text_detect:mask`` — every offer, in the
     kernel's order, so one declaration always records one string.
     """
     return ";".join(
@@ -154,7 +181,11 @@ def _read_offers_family(family: str) -> ServedFamily | None:
         declared = ServedFamily(offers=tuple(offers))
     except ValueError:
         return None
-    if offers_family(declared.offers) != family or not set(declared.prompts) <= _ANSWERABLE:
+    if (
+        offers_family(declared.offers) != family
+        or len(declared.prompts) != 1
+        or _undeliverable(declared)
+    ):
         return None
     return declared
 
@@ -452,9 +483,15 @@ def negotiated_family(answer: EndpointAnswer, *, url: str) -> str:
     against the kernel's vocabulary and task table and recorded canonically; a
     ``capability`` sent beside them, for older builds, must be one of their prompts.
 
+    Offers are declared under **one prompt**: the published ``capabilities`` and
+    ``produces`` lists are unions, which for one prompt mean exactly what they
+    always meant and across two would read as pairs nobody declared. The rule lifts
+    when clients read ``offers``. Each offer must also be in :data:`DELIVERABLE`.
+
     Raises:
         InferenceEndpointUnavailable: the declaration names a task, prompt, shape
-            or pairing this build does not serve, or contradicts itself.
+            or pairing this build does not serve, spans several prompts, or
+            contradicts itself.
     """
     shown = _shown(url)
     if answer.offers is None:
@@ -474,11 +511,18 @@ def negotiated_family(answer: EndpointAnswer, *, url: str) -> str:
             f"endpoint {shown} declares an offer this build cannot serve "
             f"({_first_reason(exc)}); nothing was recorded"
         ) from exc
-    unanswerable = sorted(prompt.value for prompt in set(declared.prompts) - _ANSWERABLE)
-    if unanswerable:
+    if len(declared.prompts) > 1:
         raise InferenceEndpointUnavailable(
-            f"endpoint {shown} declares offers prompted with {', '.join(unanswerable)}, which "
-            "this build cannot send to an endpoint; nothing was recorded"
+            f"endpoint {shown} declares offers under several prompts "
+            f"({', '.join(prompt.value for prompt in declared.prompts)}); until clients read "
+            "offers, an endpoint declares offers under one prompt only — serve each prompt "
+            "from its own endpoint. Nothing was recorded"
+        )
+    undeliverable = _undeliverable(declared)
+    if undeliverable:
+        raise InferenceEndpointUnavailable(
+            f"endpoint {shown} declares {', '.join(undeliverable)}, which an endpoint's answer "
+            "cannot be turned into here; nothing was recorded"
         )
     if answer.capability is not None and answer.capability not in declared.prompts:
         raise InferenceEndpointUnavailable(
@@ -583,8 +627,12 @@ class RemoteDetector(_Remote):
         self,
         connection: InferenceConnection,
         *,
-        answers_in: frozenset[GeometryType] = frozenset({GeometryType.BBOX, GeometryType.POLYGON}),
+        answers_in: frozenset[GeometryType] | None = None,
     ) -> None:
+        """``answers_in`` is what an endpoint that declared offers named for words;
+        a region in any other shape refuses the answer. ``None`` is a single
+        ``capability`` endpoint, whose regions pass through as they always did and
+        are judged per region by whoever writes them."""
         super().__init__(connection)
         self._answers_in = answers_in
 
@@ -604,8 +652,13 @@ class RemoteDetector(_Remote):
                     f"endpoint {_shown(url)} answered a prediction this build cannot read "
                     f"({_first_reason(exc)})"
                 ) from exc
-            stray = sorted({r.geometry.type.value for r in remote.regions} - set(self._answers_in))
+            stray = (
+                []
+                if self._answers_in is None
+                else sorted({r.geometry.type.value for r in remote.regions} - self._answers_in)
+            )
             if stray:
+                assert self._answers_in is not None
                 raise InferenceEndpointUnavailable(
                     f"endpoint {_shown(url)} answered words with {', '.join(stray)}, which it "
                     f"did not declare; it declared {_listed(self._answers_in)}"
@@ -663,10 +716,6 @@ class RemoteSegmenter(_Remote):
         yield from _in_target_order(url, request.targets, parsed, lambda one: one.asset_id)
 
 
-class RemoteModel(RemoteSegmenter, RemoteDetector):
-    """Both ports over one endpoint that declared offers for words and for points."""
-
-
 def _listed(shapes: frozenset[GeometryType]) -> str:
     return ", ".join(sorted(shape.value for shape in shapes))
 
@@ -715,18 +764,17 @@ class HttpProvider:
     ) -> RemoteSegmenter | RemoteDetector:
         declared = HTTP_FAMILIES.get(family)
         if declared is not None:
-            words = shapes_of(
-                compatible_offers(
-                    declared, CompatibilityQuestion(prompt=ModelCapability.TEXT_DETECT)
-                )
-            )
             prompts = set(declared.prompts)
             if prompts == {ModelCapability.POINT_SUGGEST}:
                 return RemoteSegmenter(connection)
             if prompts == {ModelCapability.TEXT_DETECT}:
-                return RemoteDetector(connection, answers_in=words)
-            if prompts == _ANSWERABLE:
-                return RemoteModel(connection, answers_in=words)
+                words = shapes_of(
+                    compatible_offers(
+                        declared, CompatibilityQuestion(prompt=ModelCapability.TEXT_DETECT)
+                    )
+                )
+                negotiated = family not in _SINGLE_CAPABILITY
+                return RemoteDetector(connection, answers_in=words if negotiated else None)
         raise InferenceConnectionNotRunnable(
             f"provider {HTTP_PROVIDER_ID!r} was asked to build for {family!r}, which it does not "
             f"serve; it serves {', '.join(sorted(HTTP_FAMILIES))}"

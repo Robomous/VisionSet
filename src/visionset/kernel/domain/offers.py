@@ -114,11 +114,15 @@ def legacy_offers(
 ) -> tuple[ServedCapability, ...]:
     """A single-prompt declaration partitioned by task: no shape added, none lost.
 
+    Only for shapes some task answers in; ``polyline``, ``cuboid_3d`` and
+    ``polyline_3d`` have none, and a declaration naming one is refused.
+
     Raises:
-        ValueError: a shape no offerable task answers in.
+        ValueError: a value that is not a shape, or a shape no offerable task answers in.
     """
     by_task: dict[Task, set[GeometryType]] = {}
-    for shape in produces:
+    for raw in produces:
+        shape = GeometryType(raw)
         task = LEGACY_TASK_OF.get(shape)
         if task is None:
             raise ValueError(f"{shape.value!r} is not a shape any offerable task answers in")
