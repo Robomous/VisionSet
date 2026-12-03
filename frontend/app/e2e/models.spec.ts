@@ -212,6 +212,7 @@ function connection(
         : ["download_weights", "update", "update_model", "delete"],
     capabilities,
     produces: capabilities.length === 0 ? [] : ["bbox", "polygon"],
+    offers: capabilities.map((prompt) => ({ task: "segment", prompt, produces: ["polygon"], modality: "image" })),
     download:
       download === null ? null : { job_id: JOB, error: null, error_code: null, ...download },
     integrity_check:
@@ -318,8 +319,7 @@ test("the page is a grid of cards, and a dropdown narrows it to the ability a ca
   // id, named by the origin's plain word.
   await expect(card.getByTestId("connection-origin")).toHaveAttribute("aria-label", "Hugging Face");
   await expect(card.getByTestId("ability-label")).toHaveText([
-    "Suggests from clicks",
-    "writes boxes or polygons",
+    "Segment from a click",
   ]);
   await expect(card.getByTestId("connection-source")).toHaveText("Local · cuda · fp16");
   // A drawn mark, not an empty box.
@@ -330,7 +330,7 @@ test("the page is a grid of cards, and a dropdown narrows it to the ability a ca
   await expect(page.getByTestId("models-screen").getByTestId("models-ready")).toHaveCount(0);
   await expect(page.getByTestId("models-screen").getByTestId("table-pager-range")).toHaveText("1–2 of 2 models");
 
-  // Two abilities on the page, so Ability is offered — and nothing else is,
+  // Two prompts on the page, so Prompt is offered — and nothing else is,
   // because the two rows agree on origin, kind and state. With one property
   // the Filter menu opens straight on its values.
   await expect(page.getByTestId("model-filter-menu")).toBeVisible();
@@ -480,6 +480,7 @@ test("an http connection is asked what it answers, and moves under it", async ({
       ...hosted,
       capabilities: ["point_suggest"],
       produces: ["bbox", "polygon"],
+      offers: [{ task: "segment", prompt: "point_suggest", produces: ["polygon"], modality: "image" }],
       provider_id: "http",
     };
     return route.fulfill({ status: 200, json: hosted });
@@ -497,8 +498,7 @@ test("an http connection is asked what it answers, and moves under it", async ({
   await page.getByTestId("action-test-endpoint").click();
   await expect(page.getByTestId("test-endpoint-ok")).toHaveText("The endpoint answered.");
   await expect(card.getByTestId("ability-label")).toHaveText([
-    "Suggests from clicks",
-    "writes boxes or polygons",
+    "Segment from a click",
   ]);
 });
 

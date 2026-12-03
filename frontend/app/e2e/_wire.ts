@@ -182,3 +182,20 @@ export function assetWithheld(
     .filter(([key]) => key.startsWith(`${progress}/`))
     .map(([key, actions]) => ({ code: key.slice(progress.length + 1), actions: [...actions] }));
 }
+
+
+/** The offers a legacy stub's prompt and shapes mean, partitioned by task as the server's adapter does. */
+export function offersFor(
+  capabilities: readonly string[],
+  produces: readonly string[],
+): NonNullable<Wire["ConnectionOut"]["offers"]> {
+  const taskOf: Record<string, string> = { bbox: "detect", polygon: "segment", mask: "segment" };
+  return capabilities.flatMap((prompt) => {
+    const byTask = new Map<string, string[]>();
+    for (const shape of produces) {
+      const task = taskOf[shape];
+      if (task !== undefined) byTask.set(task, [...(byTask.get(task) ?? []), shape]);
+    }
+    return [...byTask].map(([task, shapes]) => ({ task, prompt, produces: shapes, modality: "image" }) as never);
+  });
+}

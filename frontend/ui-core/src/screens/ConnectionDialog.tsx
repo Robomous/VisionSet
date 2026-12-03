@@ -72,6 +72,7 @@ import {
   type CuratedEntry,
   type ProviderPage,
 } from "../data/inferenceQueries";
+import { offersOf, type OfferedEntry } from "../data/modelOffers";
 import { refusalProse } from "../data/refusals";
 import {
   cn,
@@ -111,7 +112,7 @@ import {
   type CatalogGroup,
   type Precision,
 } from "./inferenceCatalog";
-import { bytes } from "./modelCopy";
+import { bytes, offerLabel } from "./modelCopy";
 import { OriginLogo } from "./OriginLogo";
 
 /**
@@ -490,7 +491,7 @@ function useModelChoice({
   readonly catalog: UseQueryResult<ProviderPage, Error>;
   readonly typedId: string;
 }): {
-  readonly entries: readonly CuratedEntry[];
+  readonly entries: readonly OfferedEntry[];
   readonly choice: string;
   readonly chosen: CuratedEntry | undefined;
   readonly pick: (next: string) => void;
@@ -637,7 +638,7 @@ function LocalFields({
 }: {
   readonly fixed: Connection | undefined;
   readonly catalog: UseQueryResult<ProviderPage, Error>;
-  readonly entries: readonly CuratedEntry[];
+  readonly entries: readonly OfferedEntry[];
   readonly choice: string;
   readonly onChoose: (next: string) => void;
   readonly typed: Typed;
@@ -684,7 +685,7 @@ function ModelField({
   onChoose,
 }: {
   readonly catalog: UseQueryResult<ProviderPage, Error>;
-  readonly entries: readonly CuratedEntry[];
+  readonly entries: readonly OfferedEntry[];
   readonly choice: string;
   readonly onChoose: (next: string) => void;
 }): JSX.Element {
@@ -833,7 +834,7 @@ function ModelList({
   onChoose,
 }: {
   readonly labelledBy: string;
-  readonly groups: readonly CatalogGroup[];
+  readonly groups: readonly CatalogGroup<OfferedEntry>[];
   readonly choice: string;
   readonly onChoose: (next: string) => void;
 }): JSX.Element {
@@ -919,7 +920,7 @@ function ModelRow({
   tabbable,
   onSelect,
 }: {
-  readonly entry: CuratedEntry;
+  readonly entry: OfferedEntry;
   readonly selected: boolean;
   readonly tabbable: boolean;
   readonly onSelect: () => void;
@@ -945,6 +946,15 @@ function ModelRow({
       <span className="truncate text-xs text-muted-foreground" data-testid="model-hint">
         {entry.hint}
       </span>
+      {offersOf(entry).length > 0 && (
+        <span className="flex flex-wrap gap-1" data-testid="model-tasks">
+          {offersOf(entry).map((offer) => (
+            <Badge key={`${offer.task}:${offer.prompt}`} variant="quiet">
+              {offerLabel(offer)}
+            </Badge>
+          ))}
+        </span>
+      )}
       {/* Still selectable: the refusal is about running it on this machine, and an
           http connection or manual labeling does not depend on that. */}
       {!entry.runtime.supported && entry.runtime.reason != null && (

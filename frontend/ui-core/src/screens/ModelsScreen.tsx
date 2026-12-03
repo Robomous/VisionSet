@@ -134,7 +134,7 @@
  * wire carries two shapes rather than one with a discriminator.
  */
 
-import { Box, ChevronRight, CircleDashed, Cpu, Package, Plus, Sparkles, type LucideIcon } from "lucide-react";
+import { Box, ChevronRight, CircleDashed, Cpu, MousePointerClick, Package, Plus, Sparkles, type LucideIcon } from "lucide-react";
 import { useRef, useState, type JSX } from "react";
 
 import { Async } from "../data/Async";
@@ -390,7 +390,8 @@ const ALL = "__all__";
 /** Each dimension's icon in the Filter menu: the one its column carries. */
 const DIMENSION_ICON: Readonly<Record<Dimension, LucideIcon>> = {
   origin: Package,
-  capability: Sparkles,
+  task: Sparkles,
+  capability: MousePointerClick,
   kind: Cpu,
   state: CircleDashed,
 };

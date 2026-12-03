@@ -36,6 +36,7 @@
  */
 
 import type { KnownMembers } from "../generated/api";
+import { offeredEntries, type OfferedEntry } from "../data/modelOffers";
 import { SUGGEST_CAPABILITY, type CuratedEntry, type InstalledProvider, type Precision } from "../data/inferenceQueries";
 
 export type { Precision };
@@ -115,11 +116,11 @@ const CAPABILITY_GROUP: Record<KnownMembers["ModelCapability"], string> = {
 };
 
 /** One heading in the select, and the offers under it. */
-export interface CatalogGroup {
+export interface CatalogGroup<T extends CuratedEntry = CuratedEntry> {
   /** The capability value the group holds. */
   readonly key: string;
   readonly label: string;
-  readonly entries: readonly CuratedEntry[];
+  readonly entries: readonly T[];
 }
 
 /**
@@ -132,9 +133,12 @@ export interface CatalogGroup {
  */
 export const PREFERRED_MODEL_ID = "facebook/sam2.1-hiera-base-plus";
 
-/** Every offer the installation makes, in the order it made them. */
-export function entriesOf(providers: readonly InstalledProvider[]): readonly CuratedEntry[] {
-  return providers.flatMap((provider) => provider.curated);
+/**
+ * Every offer the installation makes, in the order it made them, each carrying the
+ * tasks its family declares — one entry per checkpoint however many tasks it serves.
+ */
+export function entriesOf(providers: readonly InstalledProvider[]): readonly OfferedEntry[] {
+  return offeredEntries(providers);
 }
 
 /**
@@ -149,15 +153,15 @@ export function entriesOf(providers: readonly InstalledProvider[]): readonly Cur
  * installed driver may name one — and hiding it would hide a model the
  * installation can actually run.
  */
-export function groupsOf(entries: readonly CuratedEntry[]): readonly CatalogGroup[] {
-  const held = new Map<string, CuratedEntry[]>();
+export function groupsOf<T extends CuratedEntry>(entries: readonly T[]): readonly CatalogGroup<T>[] {
+  const held = new Map<string, T[]>();
   for (const entry of entries) {
     const bucket = held.get(entry.capability);
     if (bucket === undefined) held.set(entry.capability, [entry]);
     else bucket.push(entry);
   }
 
-  const groups: CatalogGroup[] = [];
+  const groups: CatalogGroup<T>[] = [];
   for (const [capability, label] of Object.entries(CAPABILITY_GROUP)) {
     const under = held.get(capability);
     if (under !== undefined) groups.push({ key: capability, label, entries: under });

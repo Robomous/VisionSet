@@ -149,7 +149,7 @@ import { keepCanvasFocus } from "./keepCanvasFocus";
 import { BarSelect } from "./BarSelect";
 import { SuggestDetail } from "./SuggestDetail";
 import { SuggestModelPicker } from "./SuggestModelPicker";
-import type { HiddenModels } from "./suggestModels";
+import type { UnavailableModel } from "./suggestModels";
 
 /** The shapes a class admits that a segmenter can return, and which one a click asks for. */
 export interface SuggestShapeChoice {
@@ -209,8 +209,8 @@ export interface SuggestBarProps {
   /** Which of them Detect all goes through now. */
   readonly detectorId?: string | null;
   readonly onChooseDetector?: (connectionId: string) => void;
-  /** The connections the list leaves out, by reason — its "N not listed". */
-  readonly hiddenModels?: HiddenModels;
+  /** The connections that cannot answer, each with why — shown disabled in the list. */
+  readonly unavailableModels?: readonly UnavailableModel[];
   /** The held class's colour, which Detail's preview draws the outline in. */
   readonly classColor?: string;
   /** The installation's catalog, for the model card's family and line. See `SuggestModelPicker`. */
@@ -1180,7 +1180,7 @@ function Through({ props }: { readonly props: SuggestBarProps }): JSX.Element | 
       detect={detectors}
       detectId={activeDetector(props)?.id ?? null}
       {...(props.onChooseDetector === undefined ? {} : { onChooseDetector: props.onChooseDetector })}
-      hidden={props.hiddenModels ?? { notSetUp: 0, notAskable: 0, wrongShape: [] }}
+      unavailable={props.unavailableModels ?? []}
       className={props.heldClass}
       {...(props.onConfigure === undefined ? {} : { onManageModels: props.onConfigure })}
       {...(props.onReturnFocus === undefined ? {} : { onReturnFocus: props.onReturnFocus })}

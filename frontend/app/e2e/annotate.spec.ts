@@ -11,7 +11,7 @@
  */
 
 import { expect, test, type Page, type Request } from "@playwright/test";
-import type { Wire } from "./_wire";
+import { offersFor, type Wire } from "./_wire";
 import {
   closeInfo,
   closeReview,
@@ -3227,6 +3227,7 @@ test("detect all proposes every instance, and accepting two of five is one undo 
     model_id: "IDEA-Research/grounding-dino-tiny",
     capabilities: ["text_detect"],
     produces: ["bbox"],
+    offers: offersFor(["text_detect"], ["bbox"]),
   } satisfies Wire["ConnectionOut"];
   await page.route("**/inference/connections", async (route) =>
     route.fulfill({ json: { items: [READY_SAM, detector], total: 2 } satisfies Wire["ConnectionPage"] }),

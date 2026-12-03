@@ -1,4 +1,5 @@
 import { fireEvent, screen } from "@testing-library/react";
+import { offersFrom } from "../testing/offers";
 import { userEvent } from "@testing-library/user-event";
 import { renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -122,6 +123,7 @@ function connectionRow(): Record<string, unknown> {
     allowed_actions: [],
     capabilities: ["point_suggest"],
     produces: ["bbox", "polygon"],
+    offers: offersFrom(["point_suggest"], ["bbox", "polygon"]),
     download: null,
     integrity_check: null,
     weights_cache: null,
@@ -362,6 +364,7 @@ describe("target selection routes a ready browser target around the server", () 
         id: "77777777-7777-4777-8777-777777777777",
         capabilities: ["text_detect"],
         produces: ["bbox"],
+        offers: offersFrom(["text_detect"], ["bbox"]),
       },
     ];
     writePref(`suggest.target.${PROJECT}`, "browser:efficient-sam-ti");

@@ -3,6 +3,7 @@ import type {
   BrowserModelCatalog,
   BrowserModelCatalogEntry,
   BrowserSuggestionTarget,
+  Offer,
   SuggestionExecutor,
 } from "@visionset/ui-core";
 
@@ -60,6 +61,8 @@ function message(error: unknown): string {
   return error instanceof Error ? error.message : "Browser model operation failed.";
 }
 
+const POINT_TO_MASK: Offer = { task: "segment", prompt: "point_suggest", produces: ["mask"], modality: "image" };
+
 function entryOf(record: ModelRecord): BrowserModelCatalogEntry {
   const { admission } = record;
   return {
@@ -70,6 +73,7 @@ function entryOf(record: ModelRecord): BrowserModelCatalogEntry {
     bytes: admission.artifacts.reduce((total, artifact) => total + artifact.bytes, 0),
     license: admission.license,
     source: { label: admission.source.label, href: admission.source.repository },
+    offers: admission.capabilities.pointSuggest ? [POINT_TO_MASK] : [],
     state: record.state,
     storage: record.storage,
     ...(record.error === undefined ? {} : { error: record.error }),
