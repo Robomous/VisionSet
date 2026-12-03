@@ -19,7 +19,6 @@
  * the facts a row states, and a filter offers, are named.
  */
 
-import { producesProse } from "../data/geometryCategory";
 import type {
   Connection,
   ConnectionSetupState,
@@ -101,6 +100,8 @@ export function taskLabel(task: string): string {
 const PROMPT_PHRASE: Record<KnownMembers["ModelCapability"], string> = {
   point_suggest: "from a click",
   text_detect: "from words",
+  class_list: "from its own classes",
+  unprompted: "with no prompt",
 };
 
 /** One offer as a person reads it: `Detect from words`, `Segment from a click`. */
@@ -213,15 +214,11 @@ export function sourceLine(connection: Connection): string {
 
 /**
  * What the model answers, one label per offer: `Detect from words`, `Segment from a
- * click`. A connection whose offers the server has not declared falls back to its
- * capabilities and the shapes it writes. Empty when the connection has declared neither — a
- * row nobody has downloaded carries no label at all.
+ * click`. Empty for a row nobody has downloaded: the server declares offers only once
+ * a connection is ready.
  */
 export function abilityLabels(connection: Connection): readonly string[] {
-  if (offersOf(connection).length > 0) return offersOf(connection).map(offerLabel);
-  const labels = connection.capabilities.map(capabilityProse);
-  if (connection.produces.length > 0) labels.push(`writes ${producesProse(connection.produces)}`);
-  return labels;
+  return offersOf(connection).map(offerLabel);
 }
 
 function hostOf(url: string | null): string | null {

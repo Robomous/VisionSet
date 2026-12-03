@@ -743,7 +743,7 @@ it("renders a kind this build has never seen without rearranging the line", () =
   );
 });
 
-it("shows a capability this build has no name for as its raw value, never dropped", async () => {
+it("shows an offer this build has no name for as its raw values, never dropped", async () => {
   renderWithData(
     card(
       <ConnectionRow
@@ -751,6 +751,7 @@ it("shows a capability this build has no name for as its raw value, never droppe
           setup_state: "ready",
           capabilities: ["depth_estimate"],
           produces: ["depth_map"] as unknown as Connection["produces"],
+          offers: [{ task: "depth", prompt: "depth_estimate", produces: ["depth_map"], modality: "image" }] as never,
         })}
         onOpen={() => undefined}
       />,
@@ -761,7 +762,7 @@ it("shows a capability this build has no name for as its raw value, never droppe
     within(shown)
       .getAllByTestId("ability-label")
       .map((label) => label.textContent),
-  ).toEqual(["depth_estimate", "writes depth_map"]);
+  ).toEqual(["depth depth_estimate"]);
 });
 
 it("puts each origin's logo at the start of its weights, named plainly", async () => {
@@ -930,7 +931,7 @@ it("gives a refused endpoint test a sentence in the sheet, which is prose and no
 it("puts the name, the weights behind their origin, and the abilities each in their own cell, with a dash for no abilities", async () => {
   listing([
     connection({ id: "a", name: "plain", setup_state: "ready", allowed_actions: ["update", "delete"] }),
-    connection({ id: "b", name: "able", setup_state: "ready", capabilities: ["point_suggest"], allowed_actions: ["update", "delete"] }),
+    connection({ id: "b", name: "able", setup_state: "ready", capabilities: ["point_suggest"], produces: ["mask"], allowed_actions: ["update", "delete"] }),
   ]);
   renderModels();
 
@@ -951,7 +952,7 @@ it("puts the name, the weights behind their origin, and the abilities each in th
 
   const able = screen.getByTestId("connection-able");
   expect(within(able).getByTestId("connection-abilities").getAttribute("aria-label")).toBe("What it does");
-  expect(within(able).getByTestId("connection-abilities").getAttribute("title")).toBe("Suggests from clicks");
+  expect(within(able).getByTestId("connection-abilities").getAttribute("title")).toBe("Segment from a click");
 });
 
 it("asks for the download size when a sheet opens, and only below Ready", async () => {
@@ -1311,7 +1312,7 @@ it("falls back to All when the value chosen stops being declared", async () => {
       return { status: 200, body: { items: [hosted, other], total: 2 } };
     }
     if (request.method === "POST" && path.endsWith("/test-endpoint")) {
-      hosted = { ...hosted, capabilities: ["point_suggest"] };
+      hosted = withOffers({ ...hosted, offers: undefined, capabilities: ["point_suggest"] });
       return { status: 200, body: hosted };
     }
     return undefined;
@@ -3248,7 +3249,7 @@ it("says an http connection's endpoint in full, and its runs-on line without a d
   expect(within(sheet).getByText("Endpoint")).not.toBeNull();
   expect(within(sheet).getByText("https://models.example/predict")).not.toBeNull();
   expect(within(sheet).getByTestId("sheet-runs").lastElementChild?.textContent).toBe("HTTP");
-  expect(within(sheet).getByTestId("sheet-abilities").textContent).toContain("Finds what you name");
+  expect(within(sheet).getByTestId("sheet-abilities").textContent).toContain("Detect from words");
   // No file action for a model with no files; the endpoint's test is the one.
   expect(within(sheet).queryByTestId("download-weights")).toBeNull();
   expect(within(sheet).queryByTestId("action-verify-weights")).toBeNull();

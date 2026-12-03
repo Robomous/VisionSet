@@ -1,3 +1,4 @@
+import type { Offer } from "@visionset/ui-core";
 import efficientSamTiManifest from "./manifests/efficient-sam-ti.json";
 
 /**
@@ -60,6 +61,8 @@ export interface BrowserModelAdmission {
     readonly negativePoints: false;
     readonly maxPoints: number;
   };
+  /** What the manifest offers, each answered in this adapter's output shape. */
+  readonly offers: readonly Offer[];
   readonly artifacts: readonly [ArtifactAdmission, ArtifactAdmission];
 }
 
@@ -104,6 +107,7 @@ export const EFFICIENT_SAM_TI_ADMISSION: BrowserModelAdmission = Object.freeze({
     negativePoints: false,
     maxPoints: maxPointsOf(EFFICIENT_SAM_TI_MANIFEST),
   },
+  offers: EFFICIENT_SAM_TI_MANIFEST.offers.map((offer) => ({ ...offer, produces: ["mask"], modality: "image" })),
   artifacts: [
     artifactOf(EFFICIENT_SAM_TI_MANIFEST, "encoder", "encoder.onnx"),
     artifactOf(EFFICIENT_SAM_TI_MANIFEST, "decoder", "decoder.onnx"),

@@ -57,7 +57,7 @@ import type { Connection, CuratedEntry } from "../data/inferenceQueries";
 import { offersOf, shapesOf } from "../data/modelOffers";
 import { entryFor } from "../screens/inferenceCatalog";
 import { unavailableProse } from "../screens/modelAvailability";
-import { capabilityProse, familyLabel, offerLabel, originLabel, sentence } from "../screens/modelCopy";
+import { familyLabel, offerLabel, originLabel, sentence } from "../screens/modelCopy";
 import { OriginLogo } from "../screens/OriginLogo";
 import { GeometryIcon } from "./GeometryIcon";
 import { keepArrows } from "./keepArrows";
@@ -289,10 +289,8 @@ interface About {
 
 function describe(connection: Connection, entries: readonly CuratedEntry[]): About {
   const entry = entryFor(entries, connection.model_id, connection.model_revision);
-  const offers = offersOf(connection);
-  const lead = (offers.length > 0 ? offers.map(offerLabel) : connection.capabilities.map(capabilityProse)).join(" · ");
   return {
-    lead,
+    lead: offersOf(connection).map(offerLabel).join(" · "),
     family: entry === undefined ? null : familyLabel(entry.family),
     more: entry === undefined || entry.hint === "" ? null : sentence(entry.hint.charAt(0).toUpperCase() + entry.hint.slice(1)),
   };
@@ -330,7 +328,7 @@ function ModelCard({
         )}
         <dt className="text-muted-foreground">Draws</dt>
         <dd className="flex flex-wrap items-center gap-1">
-          {(offersOf(connection).length > 0 ? shapesOf(connection) : connection.produces).map((kind) => (
+          {shapesOf(connection).map((kind) => (
             <span
               key={kind}
               className="inline-flex h-5 items-center gap-1 rounded-[5px] px-1 text-[11px] text-muted-foreground ring-1 ring-border ring-inset"

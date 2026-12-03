@@ -2,9 +2,10 @@ import type { Offer } from "../data/modelOffers";
 
 const TASK_OF: Record<string, string> = { bbox: "detect", polygon: "segment", mask: "segment" };
 
-/** The offers a legacy stub's capabilities and shapes mean, partitioned by task as the server's adapter does. */
+/** The offers a legacy stub's capabilities and shapes mean, partitioned by task as the server's adapter does; a stub that writes no shape still answers its prompt. */
 export function offersFrom(capabilities: readonly string[], produces: readonly string[]): Offer[] {
   return capabilities.flatMap((prompt) => {
+    if (produces.length === 0) return [{ task: "detect", prompt, produces: [], modality: "image" } as Offer];
     const byTask = new Map<string, string[]>();
     for (const shape of produces) {
       const task = TASK_OF[shape];
