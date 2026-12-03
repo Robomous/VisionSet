@@ -262,7 +262,7 @@ project's `[mcp_servers.visionset]` replaces the plugin's. Keep one of the two.
 
 ## The skills
 
-Seven skills ship in `packages/visionset/skills/`, one directory each. Claude Code finds them
+Eight skills ship in `packages/visionset/skills/`, one directory each. Claude Code finds them
 without a manifest key and invokes them as `/visionset:<name>`; Codex reads `"skills"` from its
 manifest and invokes them as `$visionset:<name>`.
 
@@ -272,6 +272,7 @@ manifest and invokes them as `$visionset:<name>`.
 | `explore` | What a workspace, project, batch, dataset or release holds | No |
 | `ingest` | A new project, its schema, a folder of images or scans, or a labeled dataset in a known format | Yes |
 | `annotate` | Approving a batch, labeling its assets, and correcting or removing labels | Yes |
+| `inference` | Asking a model what it would label: discovering its offers and readiness, planning, proposing, accepting selected proposals, pre-labeling, and what each refusal means | Yes |
 | `release` | Finishing and promoting a batch, publishing and verifying a release | Yes |
 | `export` | Writing a release to disk, after checking and agreeing what it would lose | Yes |
 | `report` | Offering a voluntary, sanitized issue for a VisionSet defect or gap, submitted with the person's own `gh` only after they approve the exact text | Nothing in VisionSet; one public issue, on approval |

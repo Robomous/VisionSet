@@ -26,7 +26,9 @@ starts a job by hand; the first write starts it and says so in `job_started`.
   the scan seen from above, `width`, `height` and `scale` come back null, and nothing measured
   on that preview is a coordinate to write.
 - Say who drew a label. Labels you draw carry `provenance` set to `model` and a `model_ref`
-  naming you.
+  naming you. A label from a model connection is also a model's, never a person's: do not call
+  it reviewed, and leave `intent` at its default; only a person authorizes `reviewed`. The
+  inference skill covers asking a model, proposals and which task or prompt to use.
 - A refusal is an answer, not an error to route around. Read its `message`, `code`, `index`
   and `hint`. When `retry_with` names a parameter, explain what it consents to, and follow
   `retry_with` once, only after the person agrees. When it is null, no parameter helps: fix
