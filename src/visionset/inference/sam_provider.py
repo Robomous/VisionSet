@@ -63,7 +63,9 @@ from visionset.kernel.domain import (
     PredictionRequest,
     PredictionTarget,
     SegmentedMask,
+    ServedCapability,
     ServedFamily,
+    Task,
     WeightsCache,
 )
 from visionset.kernel.errors import UnsupportedPrompt
@@ -556,10 +558,20 @@ def _sam_prompt(
 
 
 # A mask is turned into an outline or into the box around it — ``masks.py`` does
-# both — so a caller may write either shape from one answer.
+# both — so a click answers two questions: the object's outline, and its box.
 _SEGMENTS: Final = ServedFamily(
-    capability=ModelCapability.POINT_SUGGEST,
-    produces=frozenset({GeometryType.POLYGON, GeometryType.BBOX}),
+    offers=(
+        ServedCapability(
+            task=Task.SEGMENT,
+            prompt=ModelCapability.POINT_SUGGEST,
+            produces=frozenset({GeometryType.POLYGON}),
+        ),
+        ServedCapability(
+            task=Task.DETECT,
+            prompt=ModelCapability.POINT_SUGGEST,
+            produces=frozenset({GeometryType.BBOX}),
+        ),
+    )
 )
 
 SAM_FAMILIES: Final[Mapping[str, ServedFamily]] = {

@@ -219,6 +219,9 @@ export const checkModelCapability: Check<Schemas["ModelCapability"]> =
 export const checkModelOrigin: Check<Schemas["ModelOrigin"]> =
   /*#__PURE__*/ oneOf(["huggingface", "custom", "robomous"] as const);
 
+export const checkOfferOut: Check<Schemas["OfferOut"]> =
+  /*#__PURE__*/ object({ "modality": [true, isString], "produces": [true, arrayOf(checkGeometryType)], "prompt": [true, isString], "task": [true, isString] } as const);
+
 export const checkPrecision: Check<Schemas["Precision"]> =
   /*#__PURE__*/ oneOf(["fp16", "fp32"] as const);
 
@@ -232,7 +235,7 @@ export const checkWeightsCacheOut: Check<Schemas["WeightsCacheOut"]> =
   /*#__PURE__*/ object({ "bytes_cached": [true, isInteger], "bytes_total": [true, either([isInteger, isNull] as const)], "files_damaged": [true, isInteger], "files_expected": [true, either([isInteger, isNull] as const)], "files_missing": [true, isInteger], "status": [true, checkWeightsAvailability] } as const);
 
 export const checkConnectionOut: Check<Schemas["ConnectionOut"]> =
-  /*#__PURE__*/ object({ "allowed_actions": [true, arrayOf(checkConnectionAction)], "capabilities": [true, arrayOf(checkModelCapability)], "connection_type": [true, checkConnectionType], "created_at": [true, isString], "credential_env": [true, either([isString, isNull] as const)], "device": [true, either([isString, isNull] as const)], "download": [true, either([checkWeightDownloadOut, isNull] as const)], "endpoint_url": [true, either([isString, isNull] as const)], "id": [true, isString], "integrity_check": [true, either([checkIntegrityCheckOut, isNull] as const)], "model_id": [true, isString], "model_revision": [true, isString], "name": [true, isString], "origin": [true, checkModelOrigin], "precision": [true, either([checkPrecision, isNull] as const)], "produces": [true, arrayOf(checkGeometryType)], "provider_id": [true, either([isString, isNull] as const)], "setup_state": [true, checkConnectionSetupState], "updated_at": [true, isString], "weights_cache": [true, either([checkWeightsCacheOut, isNull] as const)] } as const);
+  /*#__PURE__*/ object({ "allowed_actions": [true, arrayOf(checkConnectionAction)], "capabilities": [true, arrayOf(checkModelCapability)], "connection_type": [true, checkConnectionType], "created_at": [true, isString], "credential_env": [true, either([isString, isNull] as const)], "device": [true, either([isString, isNull] as const)], "download": [true, either([checkWeightDownloadOut, isNull] as const)], "endpoint_url": [true, either([isString, isNull] as const)], "id": [true, isString], "integrity_check": [true, either([checkIntegrityCheckOut, isNull] as const)], "model_id": [true, isString], "model_revision": [true, isString], "name": [true, isString], "offers": [false, arrayOf(checkOfferOut)], "origin": [true, checkModelOrigin], "precision": [true, either([checkPrecision, isNull] as const)], "produces": [true, arrayOf(checkGeometryType)], "provider_id": [true, either([isString, isNull] as const)], "setup_state": [true, checkConnectionSetupState], "updated_at": [true, isString], "weights_cache": [true, either([checkWeightsCacheOut, isNull] as const)] } as const);
 
 export const checkConnectionPage: Check<Schemas["ConnectionPage"]> =
   /*#__PURE__*/ object({ "items": [true, arrayOf(checkConnectionOut)], "total": [true, isInteger] } as const);
@@ -487,7 +490,7 @@ export const checkCuratedModelOut: Check<Schemas["CuratedModelOut"]> =
   /*#__PURE__*/ object({ "access_note": [true, either([isString, isNull] as const)], "access_url": [true, either([isString, isNull] as const)], "capability": [true, isString], "family": [true, isString], "hint": [true, isString], "model_id": [true, isString], "model_revision": [true, isString], "provider_id": [true, isString], "runtime": [true, checkRuntimeDecisionOut] } as const);
 
 export const checkProviderOut: Check<Schemas["ProviderOut"]> =
-  /*#__PURE__*/ object({ "curated": [true, arrayOf(checkCuratedModelOut)], "families": [true, mapOf(isString)], "provider_id": [true, isString], "runtime": [true, mapOf(checkRuntimeDecisionOut)] } as const);
+  /*#__PURE__*/ object({ "curated": [true, arrayOf(checkCuratedModelOut)], "families": [true, mapOf(isString)], "offers": [false, mapOf(arrayOf(checkOfferOut))], "provider_id": [true, isString], "runtime": [true, mapOf(checkRuntimeDecisionOut)] } as const);
 
 export const checkRuntimeReasonOut: Check<Schemas["RuntimeReasonOut"]> =
   /*#__PURE__*/ object({ "code": [true, isString], "message": [true, isString] } as const);

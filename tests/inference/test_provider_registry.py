@@ -238,9 +238,9 @@ class TestMergingCapabilities:
             "dino": Driver("dino", {"grounding-dino": TEXT}),
         }
         assert registry.capabilities(drivers) == {
-            "sam2": POINT.capability,
-            "sam3_video": POINT.capability,
-            "grounding-dino": TEXT.capability,
+            "sam2": POINT.prompts,
+            "sam3_video": POINT.prompts,
+            "grounding-dino": TEXT.prompts,
         }
 
     def test_a_family_two_drivers_disagree_about_declares_nothing(self) -> None:
@@ -259,7 +259,7 @@ class TestMergingCapabilities:
             "acme": Driver("acme", {"sam2": POINT}),
             "zeta": Driver("zeta", {"sam2": POINT}),
         }
-        assert registry.capabilities(drivers) == {"sam2": POINT.capability}
+        assert registry.capabilities(drivers) == {"sam2": POINT.prompts}
 
     def test_a_family_two_drivers_declare_in_different_shapes_is_left_out(self) -> None:
         """Same capability, different ``produces`` — still no honest answer."""

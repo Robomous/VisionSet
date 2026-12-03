@@ -50,7 +50,9 @@ from visionset.kernel.domain import (
     PointPrompt,
     PredictionRequest,
     SegmentedMask,
+    ServedCapability,
     ServedFamily,
+    Task,
     WeightsAvailability,
     WeightsCache,
 )
@@ -156,8 +158,18 @@ def _square(size: tuple[int, int], *, at: tuple[float, float]) -> list[list[bool
 
 STUB_FAMILIES: Final[Mapping[str, ServedFamily]] = {
     STUB_FAMILY: ServedFamily(
-        capability=ModelCapability.POINT_SUGGEST,
-        produces=frozenset({GeometryType.POLYGON, GeometryType.BBOX}),
+        offers=(
+            ServedCapability(
+                task=Task.SEGMENT,
+                prompt=ModelCapability.POINT_SUGGEST,
+                produces=frozenset({GeometryType.POLYGON}),
+            ),
+            ServedCapability(
+                task=Task.DETECT,
+                prompt=ModelCapability.POINT_SUGGEST,
+                produces=frozenset({GeometryType.BBOX}),
+            ),
+        )
     )
 }
 """The one family no checkpoint declares.

@@ -38,6 +38,7 @@ from uuid import UUID
 
 from pydantic import JsonValue
 
+from visionset.inference.families import WORDS
 from visionset.inference.providers import ProviderPool, resident
 from visionset.kernel.adapters.sqlite_progress_reporter import SqliteProgressReporter
 from visionset.kernel.domain import (
@@ -55,14 +56,15 @@ from visionset.kernel.domain import (
     Batch,
     GeometryType,
     LabelClass,
-    ModelCapability,
     PredictedRegion,
     PredictionRequest,
     PredictionTarget,
     ServedFamily,
     TextPrompt,
+    compatible_offers,
     media_type_of,
     pre_label_job_payload,
+    shapes_of,
 )
 from visionset.kernel.domain.geometry import geometry_intersects_asset
 from visionset.kernel.domain.vocabulary import OpenVocabulary
@@ -414,7 +416,7 @@ def open_jobs_of(workspace: WorkspaceService, batch_id: UUID) -> list[Annotation
 def served_for(
     workspace: WorkspaceService, connection_id: UUID, *, pool: ProviderPool | None = None
 ) -> ServedFamily:
-    """What the connection's model is asked for and answers in, refused unless it answers words.
+    """The connection's model narrowed to what it answers words with, refused if nothing.
 
     The one read a caller that must know the shapes before it runs anything
     makes — the plan, and the project-wide launch deciding which batches it can
@@ -428,9 +430,10 @@ def served_for(
     """
     connection = InferenceConnectionService(workspace).get(connection_id)
     declared = (pool or resident()).served(connection, workspace_root=workspace.root)
-    if declared.capability is not ModelCapability.TEXT_DETECT:
+    words = compatible_offers(declared, WORDS)
+    if not words:
         raise UnsupportedPrompt(unsupported_prompt_message(connection.name))
-    return declared
+    return ServedFamily(offers=words)
 
 
 def planned(
@@ -465,7 +468,7 @@ def planned(
             this model produces could be written as.
     """
     declared = served_for(workspace, connection_id, pool=pool)
-    produces = effective_produces(declared.produces, geometries)
+    produces = effective_produces(shapes_of(declared.offers), geometries)
     batch = BatchService(workspace).require_pre_labelable(batch_id)
     schema = require_detectable_schema(workspace, batch, produces)
     return prompt_plan(schema, produces)
@@ -554,7 +557,7 @@ def pre_label(
         # ports is what makes this checkable before anything loads.
         raise UnsupportedPrompt(unsupported_prompt_message(connection.name))
     declared = resolved.served(connection, workspace_root=workspace.root)
-    produces = effective_produces(declared.produces, geometries)
+    produces = effective_produces(shapes_of(compatible_offers(declared, WORDS)), geometries)
 
     job, batch = JobService(workspace).require_pre_labelable(job_id)
     schema = require_detectable_schema(workspace, batch, produces)

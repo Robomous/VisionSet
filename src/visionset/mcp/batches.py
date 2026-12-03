@@ -69,6 +69,7 @@ from visionset.kernel.domain import (
     DatasetActor,
     GeometryType,
     Partition,
+    shapes_of,
 )
 from visionset.kernel.services import (
     BatchService,
@@ -565,7 +566,7 @@ def pre_label_project(
         resolved = ProjectService(workspace).resolve(project)
         resolved_connection = InferenceConnectionService(workspace).resolve(connection)
         declared = served_for(workspace, resolved_connection.id)
-        produces = effective_produces(declared.produces, geometry_selection(geometries))
+        produces = effective_produces(shapes_of(declared.offers), geometry_selection(geometries))
         selected = select_pre_labelable(
             workspace,
             resolved.id,

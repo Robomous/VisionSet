@@ -43,10 +43,13 @@ from visionset.inference.registry import (
     installed,
     registered,
 )
+from visionset.inference.registry import declared as declared_family
 from visionset.inference.stub_provider import STUB_MODEL_ID
 from visionset.kernel.domain import (
     AssetPrediction,
     AssetSegmentation,
+    BboxGeometry,
+    CompatibilityQuestion,
     ConnectionSetupState,
     ConnectionType,
     CuratedModel,
@@ -55,11 +58,16 @@ from visionset.kernel.domain import (
     InferenceConnection,
     ModelCapability,
     PointPrompt,
+    PredictedRegion,
     PredictionRequest,
     PredictionTarget,
     SegmentedMask,
+    ServedCapability,
     ServedFamily,
+    Task,
     TextPrompt,
+    compatible_offers,
+    shapes_of,
 )
 from visionset.kernel.errors import (
     InferenceConnectionNotSetUp,
@@ -78,12 +86,12 @@ below cannot be made against its output at all.
 INSTALLED: Mapping[str, Provider] = registered().providers
 DRIVERS: tuple[str, ...] = tuple(sorted(INSTALLED))
 
-SERVED: tuple[tuple[str, str, ModelCapability], ...] = tuple(
-    (provider_id, family, declared.capability)
+SERVED: tuple[tuple[str, str, tuple[ModelCapability, ...]], ...] = tuple(
+    (provider_id, family, declared.prompts)
     for provider_id in DRIVERS
     for family, declared in sorted(INSTALLED[provider_id].families.items())
 )
-"""Every (driver, family, capability) this installation serves.
+"""Every (driver, family, prompts) this installation serves.
 
 Derived from the declarations rather than written, which is the totality
 guarantee: a family added to a driver becomes a subject of every case
@@ -146,13 +154,22 @@ def is_a_commit(revision: str) -> bool:
     )
 
 
-def wrongly_asked(capability: ModelCapability) -> tuple[PointPrompt | TextPrompt, ...]:
-    """Every prompt this suite knows that a runner of that capability must refuse.
+def wrongly_asked(
+    prompts: tuple[ModelCapability, ...],
+) -> tuple[PointPrompt | TextPrompt, ...]:
+    """Every prompt this suite knows that a runner answering only ``prompts`` must refuse.
 
     Derived by exclusion rather than written as a swap, so a third capability
     arriving does not silently leave one pair unchecked.
     """
-    return tuple(prompt for asked, prompt in PROMPTS.items() if asked is not capability)
+    return tuple(prompt for asked, prompt in PROMPTS.items() if asked not in prompts)
+
+
+def words_answered_in(declared: ServedFamily) -> frozenset[GeometryType]:
+    """The shapes a family's offers answer words in — never its other offers' shapes."""
+    return shapes_of(
+        compatible_offers(declared, CompatibilityQuestion(prompt=ModelCapability.TEXT_DETECT))
+    )
 
 
 def a_local_connection(*, model_id: str = "some/model", ready: bool) -> InferenceConnection:
@@ -187,15 +204,22 @@ def a_request(
     )
 
 
-def asking(runner: object) -> Callable[[PredictionRequest], Iterator[object]]:
-    """The one method that runner's port declares.
+def asking(
+    runner: object, prompt: PointPrompt | TextPrompt
+) -> Callable[[PredictionRequest], Iterator[object]]:
+    """The method of that runner's ports a caller holding ``prompt`` would call.
 
     A caller narrows with ``isinstance`` because that is what a union of two
-    ports asks of it, and this suite is the caller for every driver at once.
+    ports asks of it, and this suite is the caller for every driver at once. A
+    runner satisfying both ports is asked through the one the prompt implies.
     """
-    if isinstance(runner, PointSegmenter):
+    segments = isinstance(runner, PointSegmenter)
+    predicts = isinstance(runner, ModelProvider)
+    assert segments or predicts, f"{type(runner).__name__} is neither port"
+    if segments and (not predicts or isinstance(prompt, PointPrompt)):
+        assert isinstance(runner, PointSegmenter)
         return runner.segment
-    assert isinstance(runner, ModelProvider), f"{type(runner).__name__} is neither port"
+    assert isinstance(runner, ModelProvider)
     return runner.predict
 
 
@@ -312,7 +336,10 @@ def test_a_driver_declares_at_least_one_family_and_what_each_takes(provider_id: 
             f"{provider_id} maps {family!r} onto {declared!r}, which is not a "
             "declaration of what that family takes and answers in"
         )
-        assert declared.produces, f"{provider_id} declares {family!r} answering in no shape at all"
+        assert declared.offers, f"{provider_id} declares {family!r} answering no question at all"
+        assert all(offer.produces for offer in declared.offers), (
+            f"{provider_id} declares {family!r} with an offer answering in no shape"
+        )
 
 
 @pytest.mark.parametrize("provider_id", DRIVERS)
@@ -503,6 +530,72 @@ class AcmeSegmenter:
             )
 
 
+TWO_TASK_FAMILY = "acme_two_task"
+
+TWO_TASKS: Final = ServedFamily(
+    offers=(
+        ServedCapability(
+            task=Task.DETECT,
+            prompt=ModelCapability.TEXT_DETECT,
+            produces=frozenset({GeometryType.BBOX}),
+        ),
+        ServedCapability(
+            task=Task.SEGMENT,
+            prompt=ModelCapability.POINT_SUGGEST,
+            produces=frozenset({GeometryType.MASK}),
+        ),
+    )
+)
+"""Boxes for words and masks for a point, and nothing else.
+
+Disjoint on every axis, so any answer to a box-for-a-point or mask-for-words
+question can only have come from pairing two offers' sets.
+"""
+
+TWO_TASK_ENTRY = CuratedModel(
+    model_id="acme/two-task",
+    model_revision="d" * COMMIT_LENGTH,
+    family=TWO_TASK_FAMILY,
+    hint="one checkpoint answering two questions",
+)
+
+
+class TwoTaskRunner(EchoDetector, AcmeSegmenter):
+    """Both ports: a box per target for words, a mask per target for a point."""
+
+    def predict(self, request: PredictionRequest) -> Iterator[AssetPrediction]:
+        if not isinstance(request.prompt, TextPrompt):
+            raise UnsupportedPrompt(
+                f"{self.model_ref} answers text prompts; it was asked with "
+                f"{request.prompt.kind!r}, which it has no way to interpret"
+            )
+        for target in request.targets:
+            yield AssetPrediction(
+                asset_id=target.asset_id,
+                model_ref=self.model_ref,
+                regions=(
+                    PredictedRegion(
+                        label="cat",
+                        confidence=0.9,
+                        geometry=BboxGeometry(x=1, y=1, width=4, height=4),
+                    ),
+                ),
+            )
+
+
+class TwoTask:
+    """A third-party driver whose one family offers two tasks with disjoint outputs."""
+
+    provider_id = "test-two-task"
+    families: Mapping[str, ServedFamily] = {TWO_TASK_FAMILY: TWO_TASKS}
+    curated = (TWO_TASK_ENTRY,)
+
+    def build(
+        self, connection: InferenceConnection, *, family: str, workspace_root: Path
+    ) -> TwoTaskRunner:
+        return TwoTaskRunner(model_ref=f"{connection.model_id}@{connection.model_revision}")
+
+
 class AcmeSeg:
     """A local third-party driver serving a family nothing here registers.
 
@@ -588,7 +681,7 @@ def test_a_hosted_driver_is_discovered_and_declares_what_it_serves() -> None:
 
     assert found.providers == {hosted.provider_id: hosted}
     assert found.skipped == ()
-    assert capabilities(found.providers) == {"acme_hosted": ModelCapability.TEXT_DETECT}
+    assert capabilities(found.providers) == {"acme_hosted": (ModelCapability.TEXT_DETECT,)}
     assert families_served(found.providers) == frozenset({"acme_hosted"})
 
 
@@ -672,9 +765,9 @@ def test_the_built_in_stand_in_prices_its_own_id_rather_than_refusing() -> None:
 # --- what a driver builds ------------------------------------------------------
 
 
-@pytest.mark.parametrize(("provider_id", "family", "capability"), SERVED, ids=SERVED_IDS)
+@pytest.mark.parametrize(("provider_id", "family", "prompts"), SERVED, ids=SERVED_IDS)
 def test_what_a_driver_builds_satisfies_the_port_its_capability_implies(
-    provider_id: str, family: str, capability: ModelCapability, tmp_path: Path
+    provider_id: str, family: str, prompts: tuple[ModelCapability, ...], tmp_path: Path
 ) -> None:
     """The declaration and the object checked against each other, which is the
     only place the two meet.
@@ -690,14 +783,15 @@ def test_what_a_driver_builds_satisfies_the_port_its_capability_implies(
         a_local_connection(ready=True), family=family, workspace_root=tmp_path
     )
 
-    assert isinstance(built, PORT_FOR[capability]), (
-        f"{provider_id} declares {family!r} as {capability.value} and built {type(built).__name__}"
-    )
+    for prompt in prompts:
+        assert isinstance(built, PORT_FOR[prompt]), (
+            f"{provider_id} declares {family!r} as {prompt.value} and built {type(built).__name__}"
+        )
 
 
-@pytest.mark.parametrize(("provider_id", "family", "capability"), SERVED, ids=SERVED_IDS)
+@pytest.mark.parametrize(("provider_id", "family", "prompts"), SERVED, ids=SERVED_IDS)
 def test_a_runner_refuses_a_prompt_kind_it_does_not_take(
-    provider_id: str, family: str, capability: ModelCapability, tmp_path: Path
+    provider_id: str, family: str, prompts: tuple[ModelCapability, ...], tmp_path: Path
 ) -> None:
     """Named rather than approximated. A refusal that said only "unsupported"
     would leave a client unable to offer the thing that *is* supported.
@@ -711,12 +805,10 @@ def test_a_runner_refuses_a_prompt_kind_it_does_not_take(
     runner = INSTALLED[provider_id].build(
         a_local_connection(ready=True), family=family, workspace_root=tmp_path
     )
-    ask = asking(runner)
-
-    for prompt in wrongly_asked(capability):
+    for prompt in wrongly_asked(prompts):
         with pytest.raises(UnsupportedPrompt) as refusal:
-            list(ask(a_request(tmp_path, prompt=prompt)))
-        assert SAYS_IT_TAKES[capability] in str(refusal.value), (
+            list(asking(runner, prompt)(a_request(tmp_path, prompt=prompt)))
+        assert any(SAYS_IT_TAKES[one] in str(refusal.value) for one in prompts), (
             f"{provider_id} refused {prompt.kind!r} without naming what it takes: {refusal.value}"
         )
 
@@ -742,9 +834,9 @@ EXERCISED = tuple(sorted(set(INSTALLED) - NEEDS_WEIGHTS))
 """Every installed driver that is not excused — derived, so nothing escapes by
 being forgotten."""
 
-OFFLINE = (*EXERCISED, Echo.provider_id, AcmeSeg.provider_id)
-"""Every subject the two checks below run on: what is installed and not excused,
-plus the two drivers this suite brings with it."""
+OFFLINE = (*EXERCISED, Echo.provider_id, AcmeSeg.provider_id, TwoTask.provider_id)
+"""Every subject the checks below run on: what is installed and not excused, plus
+the drivers this suite brings with it."""
 
 
 @pytest.fixture(scope="module")
@@ -764,10 +856,8 @@ def a_hosted_connection(endpoint_url: str) -> InferenceConnection:
     )
 
 
-def offline_runners(
-    tmp_path: Path, endpoint_url: str
-) -> Mapping[str, tuple[object, ModelCapability]]:
-    """A freshly built runner per offline subject, with the capability it serves.
+def offline_runners(tmp_path: Path, endpoint_url: str) -> Mapping[str, tuple[object, ServedFamily]]:
+    """A freshly built runner per offline subject, with what its family declares.
 
     Built per case rather than once: the fakes record what they were asked, and a
     shared instance would make one case's assertions depend on another's order.
@@ -778,20 +868,21 @@ def offline_runners(
     """
     local = a_local_connection(ready=True)
     hosted = a_hosted_connection(endpoint_url)
-    built: dict[str, tuple[object, ModelCapability]] = {}
+    built: dict[str, tuple[object, ServedFamily]] = {}
     for provider_id in EXERCISED:
         driver = INSTALLED[provider_id]
         family, declared = sorted(driver.families.items())[0]
         connection = local if isinstance(driver, WeightsSource) else hosted
         built[provider_id] = (
             driver.build(connection, family=family, workspace_root=tmp_path),
-            declared.capability,
+            declared,
         )
-    for fake in (Echo(), AcmeSeg()):
+    fakes: tuple[Echo | AcmeSeg | TwoTask, ...] = (Echo(), AcmeSeg(), TwoTask())
+    for fake in fakes:
         family, declared = next(iter(fake.families.items()))
         built[fake.provider_id] = (
             fake.build(local, family=family, workspace_root=tmp_path),
-            declared.capability,
+            declared,
         )
     return built
 
@@ -824,13 +915,14 @@ def test_every_answer_says_what_produced_it(
     """A provenance with a footnote is not a provenance. The reference is on each
     answer rather than on the response, because answers arrive one at a time.
     """
-    runner, capability = offline_runners(tmp_path, endpoint_url)[subject]
+    runner, declared = offline_runners(tmp_path, endpoint_url)[subject]
 
-    answers = list(asking(runner)(a_request(tmp_path, prompt=PROMPTS[capability], targets=2)))
+    for prompt in (PROMPTS[one] for one in declared.prompts):
+        answers = list(asking(runner, prompt)(a_request(tmp_path, prompt=prompt, targets=2)))
 
-    assert answers, "a runner that answered nothing at all cannot be checked"
-    for answer in answers:
-        assert answer.model_ref.strip()
+        assert answers, "a runner that answered nothing at all cannot be checked"
+        for answer in answers:
+            assert answer.model_ref.strip()
 
 
 @pytest.mark.parametrize("subject", OFFLINE)
@@ -844,19 +936,25 @@ def test_exactly_one_answer_per_target_in_the_order_asked(
     An answer carrying nothing found still counts: a click on empty sky and an
     image nobody looked at are different facts, and only the second is a gap.
     """
-    runner, capability = offline_runners(tmp_path, endpoint_url)[subject]
-    request = a_request(tmp_path, prompt=PROMPTS[capability], targets=2)
+    runner, declared = offline_runners(tmp_path, endpoint_url)[subject]
 
-    answers = list(asking(runner)(request))
+    for prompt in (PROMPTS[one] for one in declared.prompts):
+        request = a_request(tmp_path, prompt=prompt, targets=2)
 
-    assert [answer.asset_id for answer in answers] == [
-        target.asset_id for target in request.targets
-    ]
+        answers = list(asking(runner, prompt)(request))
+
+        assert [answer.asset_id for answer in answers] == [
+            target.asset_id for target in request.targets
+        ]
 
 
-@pytest.mark.parametrize(("provider_id", "family", "capability"), SERVED, ids=SERVED_IDS)
+@pytest.mark.parametrize(("provider_id", "family", "prompts"), SERVED, ids=SERVED_IDS)
 def test_a_text_prompted_answer_arrives_in_a_declared_shape(
-    provider_id: str, family: str, capability: ModelCapability, tmp_path: Path, endpoint_url: str
+    provider_id: str,
+    family: str,
+    prompts: tuple[ModelCapability, ...],
+    tmp_path: Path,
+    endpoint_url: str,
 ) -> None:
     """The declaration and what comes back, checked against each other.
 
@@ -870,7 +968,7 @@ def test_a_text_prompted_answer_arrives_in_a_declared_shape(
     again when nothing was found: the contract calls an empty ``regions`` an
     ordinary answer, and this case is about shape rather than about recall.
     """
-    if capability is not ModelCapability.TEXT_DETECT:
+    if ModelCapability.TEXT_DETECT not in prompts:
         pytest.skip("only a text-prompted runner answers in regions")
     if provider_id in NEEDS_WEIGHTS:
         pytest.skip(f"{provider_id} cannot answer without a checkpoint")
@@ -882,9 +980,10 @@ def test_a_text_prompted_answer_arrives_in_a_declared_shape(
     )
     runner = driver.build(connection, family=family, workspace_root=tmp_path)
 
-    answers = list(asking(runner)(a_request(tmp_path, prompt=PROMPTS[capability], targets=2)))
+    words = PROMPTS[ModelCapability.TEXT_DETECT]
+    answers = list(asking(runner, words)(a_request(tmp_path, prompt=words, targets=2)))
 
-    produces = driver.families[family].produces
+    produces = words_answered_in(driver.families[family])
     seen = [region.geometry.type for answer in answers for region in answer.regions]
     if not seen:
         pytest.skip("this runner found nothing to check")
@@ -893,6 +992,66 @@ def test_a_text_prompted_answer_arrives_in_a_declared_shape(
             f"{provider_id} answered {family!r} with a {shape.value}, which it does not declare; "
             f"it declares {', '.join(sorted(one.value for one in produces))}"
         )
+
+
+def test_a_multi_task_runner_answers_each_prompt_only_in_its_own_offer(tmp_path: Path) -> None:
+    """Words come back as boxes and a click as a mask, and never the other way round:
+    the shapes a runner is held to are its offer's, not its family's."""
+    runner = TwoTask().build(
+        a_local_connection(ready=True), family=TWO_TASK_FAMILY, workspace_root=tmp_path
+    )
+    words = PROMPTS[ModelCapability.TEXT_DETECT]
+    point = PROMPTS[ModelCapability.POINT_SUGGEST]
+
+    regions = [
+        region.geometry.type
+        for answer in asking(runner, words)(a_request(tmp_path, prompt=words))
+        for region in answer.regions
+    ]
+    segments = list(asking(runner, point)(a_request(tmp_path, prompt=point)))
+
+    assert regions and set(regions) <= words_answered_in(TWO_TASKS) == {GeometryType.BBOX}
+    assert all(isinstance(answer, AssetSegmentation) for answer in segments)
+
+
+@pytest.mark.parametrize(
+    ("task", "prompt"),
+    [
+        (Task.DETECT, ModelCapability.POINT_SUGGEST),
+        (Task.SEGMENT, ModelCapability.TEXT_DETECT),
+    ],
+)
+def test_a_discovered_multi_task_family_offers_no_cross_product(
+    task: Task, prompt: ModelCapability
+) -> None:
+    found = installed([Recorded("two-task", TwoTask()), Recorded("hosted", Echo())])
+    declared = declared_family(found.providers, TWO_TASK_FAMILY)
+    assert declared == TWO_TASKS
+
+    crossed = compatible_offers(declared, CompatibilityQuestion(task=task, prompt=prompt))
+
+    assert crossed == ()
+
+
+def test_each_task_list_names_a_multi_task_checkpoint_once() -> None:
+    found = installed([Recorded("two-task", TwoTask()), Recorded("hosted", Echo())])
+    entries = [
+        (entry, driver.families[entry.family])
+        for driver in found.providers.values()
+        for entry in driver.curated
+    ]
+
+    listed = {
+        task: [
+            (entry.model_id, entry.model_revision)
+            for entry, declared in entries
+            if compatible_offers(declared, CompatibilityQuestion(task=task))
+        ]
+        for task in (Task.DETECT, Task.SEGMENT, Task.CLASSIFY)
+    }
+
+    identity = (TWO_TASK_ENTRY.model_id, TWO_TASK_ENTRY.model_revision)
+    assert listed == {Task.DETECT: [identity], Task.SEGMENT: [identity], Task.CLASSIFY: []}
 
 
 # --- what resolution does before a driver is asked ----------------------------
