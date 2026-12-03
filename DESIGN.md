@@ -22,11 +22,17 @@ a value in `:root`, a dark counterpart in `.dark`, exposure through `@theme inli
 | `--page-inset-bottom` | Not a declared token: a variable a host sets to the height of chrome it pins to the viewport's bottom, read by the sections that fit the window (Overview, Assets, Classes, Dataset and Models) and by the Classes commit bar, which floats above it. Unset means 0 |
 | `--page-inset-top` | Not a declared token: the same for chrome a host pins to the viewport's top (the standalone app's tab strip), read by the Assets section so its pane takes exactly the height between the two. Unset means 0 |
 
-A layout value lives with whoever reads it. The rail's two widths, `--spacing-rail` (48px,
-collapsed) and `--spacing-rail-expanded` (208px), are declared in `frontend/app/src/styles.css`
-instead of here: `AppShell` is their only reader. Collapsed, the rail holds exactly one 40px-wide,
-36px-tall control per row inside a 4px inset. A host mounting VisionSet's screens brings its own global
-navigation, so nothing reusable reads the standalone shell's rail widths.
+A layout value lives with whoever reads it. The rail's two widths, `--spacing-rail` (56px,
+collapsed) and `--spacing-rail-expanded` (240px), are declared in `frontend/app/src/styles.css`
+instead of here: the shell's rail (`frontend/app/src/shell/Rail.tsx`) is their only reader. Every
+row is a 36px-tall control on a 40px pitch inside an 8px inset on both sides — 40px wide collapsed —
+its icon centred at x = 28 in both widths, the first row centred on the page header's line (y = 60)
+and the last ending 6px above the status bar's hairline, which a 28px foot carries across the rail.
+Current is surface, inset ring and medium weight; inside (Projects, while a project is open) is
+weight and ink without the surface; hover is the surface at 60%. The rail holds the workspace's
+destinations only: a project's sections are the project bar's tabs, each counted one with its size
+beside its name, a two-digit placeholder until every count has answered. A host mounting VisionSet's
+screens brings its own global navigation, so nothing reusable reads the standalone shell's rail widths.
 
 The theme is the host's too: a screen follows `.dark` on `<html>` and never sets it. The standalone
 app sets it from the viewer's System / Light / Dark choice in Settings > Appearance
@@ -185,6 +191,11 @@ for the option being considered. The pattern is `ExportTargetSelect`'s `compact`
 - **The card's anchor is the whole row, not the option itself.** An invisible, full-row span
   inside the option anchors it. A tooltip trigger wrapped around a Radix option would overwrite
   the option's own `data-state`.
+- **Where comparing options is why the list is open, the card is a pane of the panel.** The
+  suggest bar's model list (`annotator/SuggestModelPicker.tsx`) holds the highlighted model's
+  card beside the list from the first frame, following ↑/↓ and the pointer with no wait and no
+  entrance; the rest holds — the option carries the same words for a screen reader, and one
+  Escape closes the panel.
 
 ### Paging a table
 
@@ -399,11 +410,17 @@ product-wide mapping ([`product-principles.md`](docs/content/ui/product-principl
 hence `active` and `waiting`; a state names its glyph where its tone's default does not say it
 (an approved batch is `draft` with `todo`, a finished one `done` with `ready`).
 
-**A frame's progress is a dot, not a chip.** The annotator's frame tag, its job-progress card and
-the frame gallery's tiles draw an asset's progress — `skipped` included — as a 6–8px dot from
-`progressDotClass` (`screens/batchState.ts`), shape and tone with no glyph, beside its word where
-there is room, so it fits a tile and a 44px bar. These glyphs are for chips; the two vocabularies
-do not mix.
+**A frame's progress is a soft dot, not a chip.** The annotator's frame information card, the job
+review's rows and the frame dock's panel of frames draw an asset's progress — `skipped` included — as
+an 8px dot with a 1.5px border from `progressDotClass` (`screens/batchState.ts`), shape and tone with
+no glyph, beside its word where there is room. The shape says how far along — hollow (unannotated),
+dashed ring (pre-labeled: a model's draft), ring (in review), filled (annotated, accepted), muted fill
+(skipped) — and the tone is **soft, never the token at full strength**: an outline at 45–70% of the
+tone over its `-surface`, or a fill at 35%. Pre-labeled is `info`, a model's own work, never
+`primary`. Where the word itself carries the tone it is the tone's ink on its `-surface`
+(`progressChipClass`), the pair the foundation holds at 4.5:1; elsewhere the word is
+`muted-foreground`. A strip's cells (`progressCellClass`) take the same tints. These glyphs are for
+chips; the two vocabularies do not mix.
 
 | Rule | Why |
 | --- | --- |
@@ -471,7 +488,9 @@ with the page's icon, and no cards.
 │ This browser ⓘ  ││ ◐ Appearance                                                 │  a 48px band per section
 │▌◐ Appearance    ││   ◐ Theme          [▣ System][☼ Light][☾ Dark]  Follows …     │  icon · label column · value · action
 │  ▤ Layout & tips││ ▤ Layout and tips                                            │
-│ Workspace ⓘ     ││   ▤ Layout         Panel widths return to …   [Reset layout] │
+│  ⚿ Access       ││   ▤ Layout         Panel widths return to …   [Reset layout] │
+│ Workspace ⓘ     ││ ⚿ Access                                                     │
+│                 ││   ⚿ Credential     Browser session   Signed in by this server │
 │  ⚲ Integrations ││ ⚲ Integrations                                               │
 │  ⚙ Server       ││ ⚙ Server                                                     │
 │  ⓘ About        ││   ☺ Workers        1 · default  VISIONSET_JOB_WORKERS     ⧉  │
@@ -486,6 +505,7 @@ with the page's icon, and no cards.
 | **The index follows the reading, marked as the Dataset marks its open release**: a muted fill and a 2px ink edge, moved without motion — the scroll already moves. A press scrolls there, smoothly unless reduced motion is asked for; an address opens the page on its section and holds it there while the sections fill in, until the person scrolls, types or presses. | One page reads faster than five, and the index still says where one is and lets one jump. |
 | **Row actions are quiet**: outline or ghost, 28px, pressed to 97% in 100 ms, nothing on hover; a variable's name is copied by an icon button with a 40px hit area whose icon cross-fades to a check. | They sit in a list the pointer sweeps; the press is the feedback. |
 | **Nothing workspace-scoped is an input.** A fact names the variable that sets it, and the Workspace info card says a change takes a restart. | The page says where a value is set instead of pretending it can set it. |
+| **Access names the credential and never shows it.** *Browser session* or *Token* on one row, with *Sign out* at its end on a token only; *Use a different token* opens a masked field under its row, focused, closed by Cancel or Escape, and a refusal is a sentence under the field. | A secret is pasted once and held by the host; a session is a cookie no page can sign out of, so it is not offered. |
 
 ### Context menus
 
@@ -557,9 +577,24 @@ to transparent, so the surround is the token in either theme, not a dark viewpor
 | --- | --- |
 | **Points are coloured by their data, not by a token**: by height along the frame's up axis on a five-stop viridis ramp, by intensity on a grey ramp, or by the colour the scan recorded. Height and intensity stretch over their 2nd-98th percentiles, so one stray return does not flatten the rest. Each theme has its own ramp ends, trimmed so both stay at 1.5:1 or better against that theme's `stage` (a test in `frontend/ui-core/src/annotator/rampContrast.test.ts`): viridis loses its pale yellow top on the light stage and its near-black bottom on the dark one, and intensity runs light to dark on light and grey to white on dark. The view and the legend follow `.dark` on `<html>` (`useTheme`), so a theme switch recolours an open scan and its legend together. A scan opens in its own colour when it records one, else by height; a mode the scan does not record is disabled with the reason. | `frontend/annotator/src/core/pointcloud/ramp.ts` |
 | **Labels are drawn in their class colour, over the points**, never hidden inside them, so a label can always be checked against the scan. | `classColor`, `frontend/annotator/src/adapters/react/pointCloudGl.ts` |
-| **The selected label and the one being drawn are in `foreground`**, over every class colour, read again whenever the theme changes. | `highlightColor` in `frontend/ui-core/src/annotator/PointCloudStage.tsx` |
-| **Handles are ink on the page's own colours**: a face handle or a polyline vertex is a `background` fill with a `foreground` stroke, the yaw ring a dashed `foreground` line; in the top-down view the footprint is `foreground` at 10% and the yaw handle a filled `foreground` dot. | `frontend/ui-core/src/annotator/ScanHandles.tsx` |
-| **The Edit strip and the view's controls float as `muted` islands** with a `border` hairline; a hint (how to finish a polyline or a height) is a line of its own in `muted-foreground`. In Edit an orthographic top-down view sits beside the perspective one, below it on a narrow stage. | `frontend/ui-core/src/annotator/PointCloudStage.tsx` |
+| **The selected label and the one being drawn are their class colour on a white under-stroke**, drawn over the points and the other labels (which the points draw thinner, in theirs), the edges a box's own body hides dashed — the picture's rule: nothing on the scan is black. | `frontend/ui-core/src/annotator/ScanHandles.tsx` |
+| **Handles are the picture's grips**: a face handle or a polyline vertex is a white dot ringed in the class colour, the yaw ring a dashed class-colour line; over a top-down view the footprint is the class colour at 12% and the yaw handle a class-colour dot ringed in white. | `frontend/ui-core/src/annotator/ScanHandles.tsx` |
+| **A scan wears the picture's chrome**: the rail with the scan's tools, the tool bar's tool, class and one muted hint, the selected box's floating object bar, and the frame dock — whose end holds the scan's zoom and its display menu, risen from it as the frames panel rises. Where a region has nothing to show it says so in the stage's muted voice: the close-ups with no box selected, the camera band with no linked cameras. The box close-ups are a column of orthographic views at the stage's right, each with a `muted` chip naming it and its two extents. | `frontend/ui-core/src/annotator/PointCloudStage.tsx`, `ScanDisplayMenu.tsx`, `ScanCloseUps.tsx`, `ScanCameraBand.tsx` |
+
+### The image canvas
+
+**What is drawn on a picture is its class colour and white — never black — and only the bars
+floating over it carry elevation.** The full metrics are in
+[`ui/annotator.md`](docs/content/ui/annotator.md#shape-rendering); the rules are these.
+
+| Rule | Where |
+| --- | --- |
+| **A shape is its class colour**: a 1.5px stroke with round joins over a soft fill of it (14%); the pointer and selection add weight (2px, then 3px), never a second hue. No dark under-stroke, halo, outline or shadow on a shape, a grip, a tag, a keypoint or a prompt point; a selected shape alone stands on a thin white under-stroke. | `frontend/annotator/src/adapters/react/Shapes.tsx` |
+| **Grips and vertices are round white dots ringed in the class colour**, at exactly the positions the hit test measures. | `Shapes.tsx` (`Grips`, `Vertices`) |
+| **Every object wears a neutral chip on a leader**: the popover's surface floating above its corner — a class-colour dot, the class, the number in muted tabular figures, a 1px class-colour border at 55% (whole when hovered or selected) — tied to the corner by 1px of the class colour ending in a white-ringed dot. No shadow; it gives way when crowded (collapses, climbs its leader, goes under its shape only where no other shape is). A proposal's chip carries ✦ and its confidence coloured by tier, dashed. The same chip tags a scan's labels. | `frontend/annotator/src/adapters/react/ShapeTags.tsx`, `tagStyle.ts`, `ScanTags.tsx` |
+| **A chip selects its object, and is still drawn inert** — on a picture and on a scan alike. The one exception to "nothing drawn is a control" is made in the hit test, not the markup: the picture's pane, or the scan view's canvas, hit-tests the chips from the placement the tag layer drew (`chipAt`) before anything else hears the press, so no drawn element is ever a press's target and the focus rule holds; the selected shape's grips win over any chip. | `frontend/annotator/src/adapters/react/AnnotatorCanvas.tsx`, `tagFacts.ts`, `ScanTags.tsx`, `frontend/ui-core/src/annotator/PointCloudStage.tsx` |
+| **Actions on the canvas are icon buttons in a floating bar** (28px in 32px, concentric radii, a tooltip naming each and its key), lifted with `vs-float` — the elevation rule's hairline and two soft shadows; it enters at 0.97 → 1 in 140ms from its anchored side, the high-frequency review bar not at all. | `frontend/ui-core/src/annotator/CanvasBar.tsx`, `styles.css` |
+| **The frame dock is the stage's one pill at its bottom centre** — the stepper with the frame's position (a press types a number to go to), the job's frames, and the zoom — built as the bars one size up (32px buttons in a 36px `vs-float` pill on `popover`, 8px in 10px). The picture is fitted above the band it stands in, and the position is as wide as the job's widest number, so nothing moves. Its panel of frames rises from the grid button (0.96 → 1, 200ms) with a muted segmented filter whose chosen segment is a raised surface, never an inverted fill, and marks the frame on screen with a soft ring. | `frontend/ui-core/src/annotator/FrameDock.tsx`, `styles.css` |
 
 ## Where the brand is
 

@@ -267,10 +267,8 @@ export function AddClassDialog({
     name === "" ? undefined : active?.classes.find((entry) => sameName(entry.name, name));
   const inSession = name !== "" && session.some((entry) => sameName(entry.name, name));
   /** What this form would add to that class. Empty when it asks for nothing new. */
-  const widening =
-    existing === undefined
-      ? []
-      : declared.geometries.filter((geometry) => !existing.geometries.includes(geometry));
+  const held = new Set(existing?.geometries ?? []);
+  const widening = existing === undefined ? [] : declared.geometries.filter((geometry) => !held.has(geometry));
   const taken = inSession || (existing !== undefined && widening.length === 0);
 
   /**
@@ -412,6 +410,12 @@ export function AddClassDialog({
         // overflowed off both edges and took the footer with it. A class with a
         // few attributes reaches that. Spelled as `ShortcutSheet` spells it.
         className="max-h-[85vh] sm:max-w-2xl overflow-y-auto"
+        // The geometry list is portalled outside this box: a press on it is a pick,
+        // not a press outside, and must not ask to close the dialog.
+        onInteractOutside={(event) => {
+          const target = event.target instanceof Element ? event.target : null;
+          if (target?.closest("[data-slot^='combobox']") != null) event.preventDefault();
+        }}
         // ⌘Enter banks the class and clears the form — the chord for "and
         // another", so a session is typed without the hand leaving the keyboard.
         // On the content rather than on the name field, because the geometry

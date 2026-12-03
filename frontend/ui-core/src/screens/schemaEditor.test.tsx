@@ -45,6 +45,33 @@ import { PreviewSchemaChangeProbe, SchemaBlockingAssetsProbe } from "../testing/
 
 installScreensHarness();
 
+/** Opens a class panel's Drawn as list, as a person does: pressing its field. */
+async function openShapes(slot: number | string): Promise<HTMLElement> {
+  await userEvent.click(screen.getByTestId(`class-geometry-${slot}-input`));
+  return screen.findByRole("listbox");
+}
+
+/**
+ * Picks (or takes off) a shape through the Drawn as list, and puts the list
+ * away with Escape — which must close the list and leave the panel open, so
+ * every test that goes on after it is also holding that.
+ */
+async function pickShape(slot: number | string, geometry: string): Promise<void> {
+  await openShapes(slot);
+  await userEvent.click(await screen.findByTestId(`class-geometry-${slot}-${geometry}`));
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+  expect(screen.getByTestId("class-sheet")).toBeTruthy();
+}
+
+/** What the open panel says the class is drawn as: its chips' geometries, in order. */
+function drawnAs(slot: number | string): string[] {
+  const prefix = `class-geometry-${slot}-chip-`;
+  return within(screen.getByTestId(`class-geometry-${slot}`))
+    .queryAllByTestId(/-chip-/)
+    .map((chip) => chip.getAttribute("data-testid")!.slice(prefix.length));
+}
+
 describe("the schema editor", () => {
   function projectWithSchema(classes: readonly LabelClassBody[] = CLASSES as LabelClassBody[]): void {
     on("GET", /^\/projects\/[^/]+$/, {
@@ -1334,6 +1361,7 @@ describe("the schema editor", () => {
     // beside it is the display word — so this asserts which geometries are on
     // offer without also asserting what they are called, which is
     // `geometryCategory.test.ts`'s job.
+    await openShapes(0);
     for (const geometry of IMPLEMENTED_GEOMETRIES) {
       expect(await screen.findByTestId(`class-geometry-0-${geometry}`)).toBeTruthy();
     }
@@ -1347,6 +1375,8 @@ describe("the schema editor", () => {
     await screen.findByTestId("schema-editor");
     await selectClass(0);
 
+    await waitFor(() => expect(screen.getByTestId("class-geometry-0-input")).toHaveProperty("disabled", false));
+    await openShapes(0);
     expect(await screen.findByTestId("class-geometry-0-keypoints")).toBeTruthy();
   });
 
@@ -1357,13 +1387,12 @@ describe("the schema editor", () => {
     await screen.findByTestId("schema-editor");
     await selectClass(0);
 
-    await waitFor(() =>
-      expect(within(screen.getByTestId("class-geometry-0")).getAllByRole("button").map((item) => item.getAttribute("data-testid"))).toEqual([
-        "class-geometry-0-bbox",
-        "class-geometry-0-polygon",
-      ]),
-    );
-    expect(screen.getByTestId("class-geometry-0-bbox")).toHaveProperty("disabled", false);
+    await waitFor(() => expect(screen.getByTestId("class-geometry-0-input")).toHaveProperty("disabled", false));
+    await openShapes(0);
+    expect(screen.getAllByRole("option").map((item) => item.getAttribute("data-testid"))).toEqual([
+      "class-geometry-0-bbox",
+      "class-geometry-0-polygon",
+    ]);
   });
 
   it("keeps the shapes disabled while the set loads", async () => {
@@ -1375,8 +1404,8 @@ describe("the schema editor", () => {
 
     const group = screen.getByTestId("class-geometry-0");
     expect(group.getAttribute("aria-busy")).toBe("true");
-    expect(within(group).getAllByRole("button").map((item) => item.getAttribute("data-testid"))).toEqual(["class-geometry-0-bbox"]);
-    expect(screen.getByTestId("class-geometry-0-bbox")).toHaveProperty("disabled", true);
+    expect(drawnAs(0)).toEqual(["bbox"]);
+    expect(screen.getByTestId("class-geometry-0-input")).toHaveProperty("disabled", true);
   });
 
   it("says a failed read with the shapes disabled, and offers them once a retry answers", async () => {
@@ -1393,34 +1422,38 @@ describe("the schema editor", () => {
 
     const error = await screen.findByTestId("class-geometry-0-error");
     expect(error.textContent).toContain("The geometry catalog could not be read.");
-    expect(screen.getByTestId("class-geometry-0-bbox")).toHaveProperty("disabled", true);
+    expect(screen.getByTestId("class-geometry-0-input")).toHaveProperty("disabled", true);
     expect(screen.queryByTestId("class-geometry-0-polygon")).toBeNull();
 
     await userEvent.click(within(error).getByRole("button", { name: "Try again" }));
 
-    expect(await screen.findByTestId("class-geometry-0-polygon")).toHaveProperty("disabled", false);
+    await waitFor(() => expect(screen.getByTestId("class-geometry-0-input")).toHaveProperty("disabled", false));
+    await openShapes(0);
+    expect(await screen.findByTestId("class-geometry-0-polygon")).toBeTruthy();
     expect(screen.queryByTestId("class-geometry-0-error")).toBeNull();
   });
 
   /**
-   * The class dialog's shapes are one flat group of icon buttons: a class
-   * takes a handful of shapes, and a caption per category over one or two of
-   * them is more page than the choice is worth. (The annotator's narrow
-   * add-a-class dialog still groups them — `classFields.test.tsx` holds that.)
-   *
-   * What is asserted is what is on the page without opening anything, which is
-   * the point of checkboxes over a dropdown: what a class accepts is readable
-   * at a glance, in the order a person reads down it.
+   * The class panel's shapes are one multi-select: what a class is drawn as
+   * stands in the field as chips, and the shapes on offer are a list under it,
+   * by name, with no category captions and no drawings. (The annotator's
+   * narrow add-a-class dialog still groups them as toggles —
+   * `classFields.test.tsx` holds that.)
    */
-  it("lists the shapes it offers as one row of icon buttons, with no category captions", async () => {
+  it("shows what a class is drawn as in its field, and the shapes it offers in a list, by name", async () => {
     projectWithSchema();
     renderWithData(<ProjectScreen projectId={PROJECT} tab="schema" />);
     await screen.findByTestId("schema-editor");
     await selectClass(0);
 
-    const group = screen.getByTestId("class-geometry-0");
-    const chips = within(group).getAllByRole("button");
-    expect(chips.map((chip) => chip.getAttribute("data-testid"))).toEqual([
+    // What the class accepts is readable at a glance, with nothing opened.
+    expect(drawnAs(0)).toEqual(["bbox"]);
+    expect(screen.getByTestId("class-geometry-0-chip-bbox").textContent).toBe("Box");
+    expect(screen.queryByRole("listbox")).toBeNull();
+
+    await openShapes(0);
+    const rows = screen.getAllByRole("option");
+    expect(rows.map((row) => row.getAttribute("data-testid"))).toEqual([
       "class-geometry-0-bbox",
       "class-geometry-0-obb",
       "class-geometry-0-polygon",
@@ -1432,13 +1465,9 @@ describe("the schema editor", () => {
       "class-geometry-0-polyline_3d",
     ]);
     // The display words, not the wire values: `classification_tag` is an
-    // identifier and `tag` is what it is called. Icon only, so the word is
-    // each button's name, and it is said again beside the group.
-    expect(chips.map((chip) => chip.getAttribute("aria-label"))).toEqual(["Box", "Rotated box", "Polygon", "Mask", "Keypoints", "Polyline", "Tag", "3D box", "3D polyline"]);
-    expect(chips.map((chip) => chip.textContent)).toEqual(["", "", "", "", "", "", "", "", ""]);
-    expect(within(group.parentElement!).getByText("Box").getAttribute("aria-hidden")).toBe("true");
-    // What the class accepts is readable at a glance, with nothing opened.
-    expect(chips.map((chip) => chip.getAttribute("aria-pressed"))).toEqual(["true", "false", "false", "false", "false", "false", "false", "false", "false"]);
+    // identifier and `tag` is what it is called.
+    expect(rows.map((row) => row.querySelector("span > span")?.textContent)).toEqual(["Box", "Rotated box", "Polygon", "Mask", "Keypoints", "Polyline", "Tag", "3D box", "3D polyline"]);
+    expect(rows.map((row) => row.getAttribute("aria-selected"))).toEqual(["true", "false", "false", "false", "false", "false", "false", "false", "false"]);
     expect(screen.queryByTestId(/^geometry-category-/)).toBeNull();
   });
 
@@ -1452,45 +1481,44 @@ describe("the schema editor", () => {
     await screen.findByTestId("schema-editor");
     await selectClass(0);
 
-    expect(screen.getByTestId("class-geometry-0-bbox").getAttribute("aria-pressed")).toBe("true");
+    expect(drawnAs(0)).toEqual(["bbox"]);
 
-    await userEvent.click(screen.getByTestId("class-geometry-0-polyline"));
+    await pickShape(0, "polyline");
 
     // Both, which is the whole feature — a control that replaced would leave the
     // first chip off and this would still find the second one on.
-    expect(screen.getByTestId("class-geometry-0-bbox").getAttribute("aria-pressed")).toBe("true");
-    expect(screen.getByTestId("class-geometry-0-polyline").getAttribute("aria-pressed")).toBe("true");
+    expect(drawnAs(0)).toEqual(["bbox", "polyline"]);
     expect(screen.getByTestId("schema-status").textContent).not.toContain("unsaved changes");
 
     await closeSheet();
     expect(screen.getByTestId("schema-status").textContent).toContain("unsaved changes");
     await userEvent.click(screen.getByTestId("class-card-0"));
-    expect(screen.getByTestId("class-geometry-0-bbox").getAttribute("aria-pressed")).toBe("true");
-    expect(screen.getByTestId("class-geometry-0-polyline").getAttribute("aria-pressed")).toBe("true");
+    expect(drawnAs(0)).toEqual(["bbox", "polyline"]);
   });
 
-  it("refuses to unpress the last geometry, and says why rather than greying out", async () => {
+  it("refuses to take off the last geometry, and says why rather than greying out", async () => {
     projectWithSchema();
     renderWithData(<ProjectScreen projectId={PROJECT} tab="schema" />);
     await screen.findByTestId("schema-editor");
     await selectClass(0);
 
-    const only = screen.getByTestId("class-geometry-0-bbox");
-    expect(only.getAttribute("aria-pressed")).toBe("true");
+    expect(drawnAs(0)).toEqual(["bbox"]);
+    const chip = screen.getByTestId("class-geometry-0-chip-bbox");
+    // Principle 9: what will not move carries the reason — on the chip, which
+    // has no way to be taken off, and in the list, as text on the row. The row
+    // is `aria-disabled` and not `disabled`, so a keyboard still reaches it.
+    expect(chip.querySelector("[data-slot=combobox-chip-remove]")).toBeNull();
+    expect(chip.getAttribute("title")).toMatch(/at least one shape/i);
 
+    await openShapes(0);
+    const only = screen.getByTestId("class-geometry-0-bbox");
     await userEvent.click(only);
 
-    expect(screen.getByTestId("class-geometry-0-bbox").getAttribute("aria-pressed")).toBe("true");
-    // Principle 9: the control that will not move carries the reason. `title`
-    // and `aria-disabled` rather than the `disabled` attribute, so a keyboard
-    // still reaches it.
-    expect(only.getAttribute("title")).toMatch(/at least one shape/i);
+    expect(drawnAs(0)).toEqual(["bbox"]);
+    expect(only.getAttribute("aria-selected")).toBe("true");
     expect(only.getAttribute("aria-disabled")).toBe("true");
-    expect(only.tagName).toBe("BUTTON");
-    expect(only.hasAttribute("disabled")).toBe(false);
-    // Drawn as the canvas draws it, beside its word.
-    expect(only.querySelector("svg")).not.toBeNull();
-    expect(only.getAttribute("aria-label")).toBe("Box");
+    expect(only.hasAttribute("data-disabled")).toBe(false);
+    expect(only.textContent).toMatch(/at least one shape/i);
     // Nothing was changed, so there is nothing to save.
     expect(screen.getByTestId("schema-status").textContent).not.toContain("unsaved changes");
   });
@@ -1521,6 +1549,8 @@ describe("the schema editor", () => {
     await selectClass(1);
     // The picker lives in the custom tile's popover, so it is opened to be read.
     await userEvent.click(screen.getByTestId("class-color-trigger-1"));
+    // The picker is behind the palette's rainbow.
+    await userEvent.click(screen.getByTestId("class-color-custom-1"));
     expect(screen.getByTestId("class-color-hex-1")).toHaveProperty("value", derived!.slice(1).toUpperCase());
     // Never the neutral, which is what it used to be for every derived class.
     expect(screen.getByTestId("class-color-hex-1")).not.toHaveProperty("value", "888888");
@@ -1531,6 +1561,7 @@ describe("the schema editor", () => {
     await userEvent.keyboard("{Escape}");
     await selectClass(0);
     await userEvent.click(screen.getByTestId("class-color-trigger-0"));
+    await userEvent.click(screen.getByTestId("class-color-custom-0"));
     expect(screen.getByTestId("class-color-hex-0")).toHaveProperty("value", "38BDF8");
   });
 
@@ -1643,8 +1674,8 @@ describe("the schema editor", () => {
       renderWithData(<ProjectScreen projectId={PROJECT} tab="schema" />);
       await screen.findByTestId("schema-editor");
       await selectClass(FACE_AT);
-      await userEvent.click(screen.getByTestId(`class-geometry-${FACE_AT}-bbox`));
-      await userEvent.click(screen.getByTestId(`class-geometry-${FACE_AT}-keypoints`));
+      await pickShape(FACE_AT, "bbox");
+      await pickShape(FACE_AT, "keypoints");
       await closeSheet();
 
       const saved = await savedClasses();
@@ -1829,10 +1860,9 @@ describe("the schema editor's class ledger", () => {
     // How many attributes it declares, inline beside the name.
     expect(first.textContent).toContain("2 attributes");
     const row = screen.getByTestId("class-row-0");
-    // One glyph per geometry, each shape named in words for a screen reader.
-    expect(row.querySelectorAll("svg[viewBox='0 0 28 20']")).toHaveLength(2);
-    expect(row.textContent).toContain("box");
-    expect(row.textContent).toContain("polygon");
+    // One chip per geometry, each named for its shape and none drawn.
+    expect(within(row).getAllByTestId(/^shape-chip-/).map((chip) => chip.textContent)).toEqual(["Box", "Polygon"]);
+    expect(row.querySelector("svg[viewBox='0 0 28 20']")).toBeNull();
     // The hotkey the annotator will give it, and the attributes it declares —
     // a required one carries a star.
     expect(within(row).getByLabelText("Hotkey 1").textContent).toBe("1");
@@ -1863,7 +1893,7 @@ describe("the schema editor's class ledger", () => {
       expect(screen.getByTestId("class-card-count-0").textContent).toBe("1 annotation"),
     );
     await openCard(0);
-    expect(screen.getByTestId("class-count-0").textContent).toContain("1 label on 1 frame");
+    expect(screen.getByTestId("class-count-fact-0").textContent).toBe("1 label on 1 frame");
   });
 
   it("gives a hotkey to the first nine classes and none to the rest", async () => {
@@ -1896,9 +1926,8 @@ describe("the schema editor's class ledger", () => {
     expect(screen.getByTestId("class-list").contains(detail)).toBe(false);
     expect(within(detail).getByRole("heading", { name: "Edit lane" })).not.toBeNull();
     // Nothing is drawn with `lane` yet, so the dialog says a change is free.
-    expect(screen.getByTestId("class-count-1").textContent).toContain(
-      "Not used yet, so any change here is free.",
-    );
+    expect(screen.getByTestId("class-count-fact-1").textContent).toBe("Not used yet");
+    expect(screen.getByTestId("class-count-note-1").textContent).toBe("Any change here is free.");
     expect(screen.getByTestId("class-meta-1").textContent).toContain("Not used yet");
     // One class's form at a time, the other's is not in the page.
     expect(screen.queryByTestId("class-name-0")).toBeNull();
@@ -2070,14 +2099,13 @@ describe("the schema editor's class ledger", () => {
     await openCard(1);
     await userEvent.type(screen.getByTestId("class-name-1"), "s");
     await choosePosition(1, 0);
-    await userEvent.click(screen.getByTestId("class-geometry-1-bbox"));
+    await pickShape(1, "bbox");
     await cancelSheet();
 
     await openCard(1);
     expect(screen.getByTestId("class-name-1")).toHaveProperty("value", "lane");
     expect(screen.getByTestId("class-position-1").textContent).toBe("2picks it while annotating");
-    expect(screen.getByTestId("class-geometry-1-bbox").getAttribute("aria-pressed")).toBe("false");
-    expect(screen.getByTestId("class-geometry-1-polygon").getAttribute("aria-pressed")).toBe("true");
+    expect(drawnAs(1)).toEqual(["polygon"]);
     // And Saving it unchanged is no edit, rather than writing the discarded one.
     await closeSheet();
     expect(screen.getByTestId("class-card-1").getAttribute("aria-label")).toBe("Edit lane");
@@ -2135,8 +2163,7 @@ describe("the schema editor's class ledger", () => {
 
     await openCard(0);
     expect(screen.getByTestId("class-name-0")).toHaveProperty("value", "lane");
-    expect(screen.getByTestId("class-geometry-0-polygon").getAttribute("aria-pressed")).toBe("true");
-    expect(screen.getByTestId("class-geometry-0-bbox").getAttribute("aria-pressed")).toBe("false");
+    expect(drawnAs(0)).toEqual(["polygon"]);
     // Saved as it is, it leaves the surviving class alone.
     await closeSheet();
     expect(classCards().map((card) => card.getAttribute("aria-label"))).toEqual(["Edit lane"]);
@@ -2154,15 +2181,17 @@ describe("the schema editor's class ledger", () => {
 
     // `class-00` has 4,372 annotations on 5 frames; `class-01` has none.
     await openCard(0);
-    expect(screen.getByTestId("class-count-0").textContent).toBe(
-      `${(4372).toLocaleString(undefined)} labels on 5 frames — removing the class, or a shape they use, waits until they are cleared.`,
-    );
+    expect(screen.getByTestId("class-count-fact-0").textContent).toBe(`${(4372).toLocaleString(undefined)} labels on 5 frames`);
+    // What follows from it is a note of its own, a warning in tone: removing waits.
+    expect(screen.getByTestId("class-count-note-0").textContent).toBe("Removing the class, or a shape its labels use, waits until they are cleared.");
+    expect(screen.getByTestId("class-count-note-0").getAttribute("data-tone")).toBe("warning");
+    expect(screen.getByTestId("class-count-note-0").getAttribute("role")).toBe("note");
 
     await cancelSheet();
     await openCard(1);
-    expect(screen.getByTestId("class-count-1").textContent).toBe(
-      "Not used yet, so any change here is free.",
-    );
+    expect(screen.getByTestId("class-count-fact-1").textContent).toBe("Not used yet");
+    expect(screen.getByTestId("class-count-note-1").textContent).toBe("Any change here is free.");
+    expect(screen.getByTestId("class-count-note-1").getAttribute("data-tone")).toBe("info");
   });
 
   /** The classes' names in ledger order, read off the rows' own labels. */
@@ -2309,12 +2338,12 @@ describe("the schema editor's class ledger", () => {
 
     // And from a control that is not the name: Meta, on the shape chips.
     await openCard(1);
-    await userEvent.click(screen.getByTestId("class-geometry-1-polyline"));
-    screen.getByTestId("class-geometry-1-polyline").focus();
+    await pickShape(1, "polyline");
+    screen.getByTestId("class-geometry-1-input").focus();
     await userEvent.keyboard("{Meta>}{Enter}{/Meta}");
     await waitFor(() => expect(screen.queryByTestId("class-sheet")).toBeNull());
     await openCard(1);
-    expect(screen.getByTestId("class-geometry-1-polyline").getAttribute("aria-pressed")).toBe("true");
+    expect(drawnAs(1)).toContain("polyline");
     expect(classCards()).toHaveLength(3);
   });
 
@@ -2475,7 +2504,7 @@ describe("the schema editor's class ledger", () => {
 
     await openCard(2);
     await userEvent.type(screen.getByTestId("class-name-2"), "  extra ");
-    await userEvent.click(screen.getByTestId("class-geometry-2-polygon"));
+    await pickShape(2, "polygon");
     // The palette is behind the swatch; it is put away again before the rest.
     await userEvent.click(screen.getByTestId("class-color-trigger-2"));
     await userEvent.click(screen.getByTestId("class-palette-2-7C3AED"));
@@ -2489,7 +2518,7 @@ describe("the schema editor's class ledger", () => {
     // One edit carried all of it, and the name lost its trailing space.
     await openCard(0);
     expect(screen.getByTestId("class-name-0")).toHaveProperty("value", "class-02  extra");
-    expect(screen.getByTestId("class-geometry-0-polygon").getAttribute("aria-pressed")).toBe("true");
+    expect(drawnAs(0)).toContain("polygon");
     expect(screen.getByTestId("class-color-trigger-0").getAttribute("aria-description")).toBe("#7C3AED");
     expect(screen.getByTestId("class-position-0").textContent).toBe("1picks it while annotating");
   });
@@ -2549,7 +2578,7 @@ describe("the schema editor's class ledger", () => {
     await userEvent.click(screen.getByTestId("remove-class-1"));
     await waitFor(() => expect(screen.getByTestId("class-sheet-done")).toHaveProperty("disabled", true));
     expect(screen.getByTestId("class-name-1")).toHaveProperty("disabled", true);
-    expect(screen.getByTestId("class-geometry-1-polygon")).toHaveProperty("disabled", true);
+    expect(screen.getByTestId("class-geometry-1-input")).toHaveProperty("disabled", true);
     expect(screen.getByTestId("class-position-1")).toHaveProperty("disabled", true);
     expect(screen.getByTestId("class-color-trigger-1")).toHaveProperty("disabled", true);
     expect(screen.getByTestId("add-attribute-1")).toHaveProperty("disabled", true);
@@ -2780,7 +2809,7 @@ describe("the schema editor's class ledger", () => {
     // Focus lands in the name, so adding a class is typing its name.
     expect(document.activeElement).toBe(screen.getByTestId("class-name-50"));
     // One shape to begin with, and a shortcut at the end of the list.
-    expect(screen.getByTestId("class-geometry-50-bbox").getAttribute("aria-pressed")).toBe("true");
+    expect(drawnAs(50)).toEqual(["bbox"]);
     expect(screen.getByTestId("class-position-50").getAttribute("title")).toMatch(/Only the first nine classes have a key/);
     // Not a class yet: no row, no draft change, and no Remove for what is not there.
     expect(classCards()).toHaveLength(25);
@@ -3102,13 +3131,13 @@ describe("the schema editor's class ledger", () => {
       ),
     );
     await openCard(0);
-    expect(screen.getByTestId("class-count-0").textContent).toContain(
+    expect(screen.getByTestId("class-count-fact-0").textContent).toContain(
       `${(4372).toLocaleString(undefined)} labels on`,
     );
     await closeSheet();
 
     await openCard(1);
-    expect(screen.getByTestId("class-count-1").textContent).toContain("Not used yet");
+    expect(screen.getByTestId("class-count-fact-1").textContent).toContain("Not used yet");
   });
 
   it("removes a class from its row menu, asking the server first, and keeps it in the table struck through with the way back", async () => {
@@ -3190,7 +3219,7 @@ describe("the schema editor's class ledger", () => {
     await screen.findByTestId("class-list");
 
     await openCard(1);
-    await userEvent.click(screen.getByTestId("class-geometry-1-bbox"));
+    await pickShape(1, "bbox");
     await closeSheet();
     expect(barState()).toBe("up");
 
@@ -3199,7 +3228,7 @@ describe("the schema editor's class ledger", () => {
 
     expect(barState()).toBe("down");
     await openCard(1);
-    expect(screen.getByTestId("class-geometry-1-bbox").getAttribute("aria-pressed")).toBe("false");
+    expect(drawnAs(1)).toEqual(["polygon"]);
   });
 
   it("offers no Undo for a class the draft has not touched", async () => {

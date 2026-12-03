@@ -9,11 +9,14 @@
  * accepted-format list, and the two would drift. What is left is a `drop`
  * handler and two hidden inputs: files, and a folder.
  *
- * The selection is read back before anything uploads — the pictures
- * themselves for images, the clip's own facts as the decoder read them, the
- * scans by name — because recognising "that is the wrong folder" is the point.
- * Its size and the ✕ that clears it sit on the line that heads it, so there is
- * one card per selection, not a summary card above another one.
+ * The selection is read back before anything uploads, **preview first** and
+ * with no card around it: the media leads at the column's full width — the
+ * clip itself, playable; the pictures as a mosaic, the first at twice the
+ * size and the last saying how many more; the scans' own names — with the ✕
+ * that clears it over its corner, and one caption under it: what was chosen,
+ * how big, its facts, and *Choose again*. Recognising "that is the wrong
+ * folder" is the point, so the pictures come first. Whether this browser can
+ * decode a clip is a dot and words, and why that matters is in its info card.
  */
 
 import { Box, Check, FileQuestion, Film, FolderOpen, ImagePlus, Upload, X } from "lucide-react";
@@ -30,10 +33,14 @@ import { EASE, PRESS } from "./motion";
 import { chosenLabel, plural } from "./uploadWords";
 import type { AddImagesFlow } from "./useAddImagesFlow";
 
-/** How many pictures the selection previews; the rest is a count. */
-const PREVIEWED = 17;
+/** How many pictures the mosaic shows: one large, four beside it; the last says how many more. */
+const PREVIEWED = 5;
 
-export function UploadStep({ flow }: { readonly flow: AddImagesFlow }): JSX.Element {
+/**
+ * `naming` off leaves out the source's name: the new-project dialog names the
+ * batch on its own step, and the source takes the files' name.
+ */
+export function UploadStep({ flow, naming = true }: { readonly flow: AddImagesFlow; readonly naming?: boolean }): JSX.Element {
   const [over, setOver] = useState(false);
   // A source already registered is a choice made; the selection reads back
   // what it was, and its ✕ is the way to choose again.
@@ -60,7 +67,7 @@ export function UploadStep({ flow }: { readonly flow: AddImagesFlow }): JSX.Elem
       onDrop={onDrop}
       data-testid={flow.kind === "scans" ? "point-cloud-flow" : undefined}
     >
-      {flow.files.length === 0 ? <Dropzone flow={flow} over={over} /> : <Selection flow={flow} over={over} />}
+      {flow.files.length === 0 ? <Dropzone flow={flow} over={over} /> : <Selection flow={flow} over={over} naming={naming} />}
 
       {flow.register.isError && <FieldError data-testid="register-error">{refusalProse(flow.register.error)}</FieldError>}
 
@@ -137,29 +144,63 @@ function Dropzone({ flow, over }: { readonly flow: AddImagesFlow; readonly over:
   );
 }
 
-/** The ✕ every selection carries on its heading line, one spelling. */
+/** The ✕ every selection carries, over its media's corner: dark glass, legible on any picture. */
 function ClearSelection({ flow }: { readonly flow: AddImagesFlow }): JSX.Element {
   return (
-    <Button
+    <button
       type="button"
-      variant="ghost"
-      size="icon"
-      className={cn("-my-1 shrink-0", PRESS)}
+      className={cn(
+        "absolute top-2 right-2 grid size-7 place-items-center rounded-full bg-neutral-950/55 text-neutral-50 backdrop-blur-sm outline-none hover:bg-neutral-950/70 focus-visible:ring-2 focus-visible:ring-ring/60 disabled:opacity-50",
+        PRESS,
+      )}
       data-testid="clear-files"
       aria-label="Clear selection"
       disabled={flow.register.isPending}
       onClick={flow.clear}
     >
-      <X aria-hidden="true" />
-    </Button>
+      <X className="size-3.5" strokeWidth={2.5} aria-hidden="true" />
+    </button>
   );
 }
 
-function Selection({ flow, over }: { readonly flow: AddImagesFlow; readonly over: boolean }): JSX.Element {
+/** Choose again, from the caption: the same file picker the dropzone opens, for a new selection. */
+function ChooseAgain({ flow }: { readonly flow: AddImagesFlow }): JSX.Element {
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <Button type="button" variant="ghost" size="sm" className={cn("-mr-2 shrink-0", PRESS)} disabled={flow.register.isPending} data-testid="choose-again" onClick={() => input.current?.click()}>
+        Choose again
+      </Button>
+      <input
+        ref={input}
+        key={flow.attempt}
+        type="file"
+        multiple
+        className="sr-only"
+        tabIndex={-1}
+        aria-hidden="true"
+        onChange={(event) => {
+          const list = event.target.files;
+          if (list !== null && list.length > 0) flow.choose(Array.from(list));
+        }}
+      />
+    </>
+  );
+}
+
+function Selection({ flow, over, naming }: { readonly flow: AddImagesFlow; readonly over: boolean; readonly naming: boolean }): JSX.Element {
   const bytes = flow.files.reduce((sum, file) => sum + file.size, 0);
   return (
     <>
-      <SelectionCard flow={flow} over={over} bytes={bytes} />
+      <div className="flex flex-col gap-3" data-testid="selection">
+        {/* The media, with its ✕; a drop over it is outlined, as the dropzone was. */}
+        <div className={cn("relative rounded-xl transition-[box-shadow] duration-150 ease-out motion-reduce:transition-none", over && "ring-2 ring-primary ring-offset-2 ring-offset-background")}>
+          {flow.kind === "video" ? <ClipPreview flow={flow} /> : flow.kind === "scans" ? <ScanList files={flow.files} /> : <Mosaic files={flow.files} />}
+          <ClearSelection flow={flow} />
+        </div>
+        <Caption flow={flow} bytes={bytes} />
+        {flow.kind === "video" && <ClipVerdict flow={flow} />}
+      </div>
 
       {flow.kind === "mixed" && (
         <FieldError data-testid="mixed-drop">Add point clouds (.pcd, .ply) separately from other files.</FieldError>
@@ -167,7 +208,7 @@ function Selection({ flow, over }: { readonly flow: AddImagesFlow; readonly over
 
       {flow.kind === "scans" && <ScanFrameField flow={flow} />}
 
-      {(flow.kind === "images" || flow.kind === "scans") && <SourceNameField flow={flow} />}
+      {naming && (flow.kind === "images" || flow.kind === "scans") && <SourceNameField flow={flow} />}
 
       {flow.register.isPending && (
         <p className="flex items-center gap-2 text-xs text-muted-foreground tabular-nums" aria-live="polite" data-testid="uploading">
@@ -179,33 +220,42 @@ function Selection({ flow, over }: { readonly flow: AddImagesFlow; readonly over
   );
 }
 
-/** The one card per selection: what was chosen, how big, and the ✕ to choose again. */
-function SelectionCard({ flow, over, bytes }: { readonly flow: AddImagesFlow; readonly over: boolean; readonly bytes: number }): JSX.Element {
+/** The extensions in a selection, as a person reads them: `JPEG · PNG`. */
+function formatsOf(files: readonly File[]): string {
+  const seen = new Set(files.map((file) => (/\.([a-z0-9]+)$/i.exec(file.name)?.[1] ?? "").toUpperCase().replace("JPG", "JPEG")).filter((one) => one !== ""));
+  return [...seen].join(" · ");
+}
+
+/** The caption under the media: what was chosen, then its facts on one line, and Choose again. */
+function Caption({ flow, bytes }: { readonly flow: AddImagesFlow; readonly bytes: number }): JSX.Element {
+  const file = flow.files[0];
+  let facts: JSX.Element;
+  if (flow.kind === "video") {
+    const { inspection } = flow.clip;
+    const summary = [
+      ...(inspection !== null && flow.clip.duration > 0 ? [clock(flow.clip.duration)] : []),
+      ...(inspection !== null && inspection.displayWidth > 0 ? [`${inspection.displayWidth}×${inspection.displayHeight}`] : []),
+      formatBytes(bytes),
+    ];
+    facts = (
+      <span className="text-xs text-muted-foreground tabular-nums">
+        <span data-testid="clip-summary">{summary.join(" · ")}</span>
+        {inspection !== null && <ClipFacts inspection={inspection} part="facts" />}
+      </span>
+    );
+  } else {
+    const ends = flow.kind === "scans" && flow.files.length > 1 ? ` · ${flow.files[0]?.name ?? ""} → ${flow.files.at(-1)?.name ?? ""}` : "";
+    facts = <span className="text-xs text-muted-foreground tabular-nums">{[formatBytes(bytes), formatsOf(flow.files)].filter((one) => one !== "").join(" · ") + ends}</span>;
+  }
   return (
-    <div
-      className={cn(
-        "flex flex-col rounded-xl border transition-[border-color,background-color] duration-150 ease-out motion-reduce:transition-none",
-        over ? "border-primary bg-primary/5" : "border-border",
-      )}
-      data-testid="selection"
-    >
-      {flow.kind === "video" ? (
-        <VideoCard flow={flow} bytes={bytes} />
-      ) : (
-        <>
-          <div className="flex items-center gap-3 py-2 pr-2 pl-3">
-            <span className="min-w-0 flex-1 truncate text-sm">
-              <span className="font-medium" data-testid="chosen">
-                {chosenLabel(flow.files, flow.kind)}
-              </span>
-              <span className="text-muted-foreground tabular-nums"> · {formatBytes(bytes)}</span>
-            </span>
-            <ClearSelection flow={flow} />
-          </div>
-          {flow.kind === "images" && <Thumbnails files={flow.files} />}
-          {flow.kind === "scans" && <ScanList files={flow.files} />}
-        </>
-      )}
+    <div className="flex items-start gap-3">
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="truncate text-sm font-medium" data-testid="chosen" title={flow.files.length === 1 ? file?.name : undefined}>
+          {chosenLabel(flow.files, flow.kind)}
+        </span>
+        {facts}
+      </div>
+      <ChooseAgain flow={flow} />
     </div>
   );
 }
@@ -245,18 +295,12 @@ function useObjectUrl(file: File | null): string | null {
   return url;
 }
 
-function Thumb({ file }: { readonly file: File }): JSX.Element {
+function Thumb({ file, className }: { readonly file: File; readonly className?: string }): JSX.Element {
   const url = useObjectUrl(file.type.startsWith("image/") ? file : null);
   const [broken, setBroken] = useState(false);
   return (
     // The image outline: a 1px edge inside every picture, so a white frame still has one.
-    <div
-      className="vs-image-outline relative aspect-[4/3] overflow-hidden rounded-[6px] bg-stage"
-      title={file.name}
-      role="img"
-      aria-label={file.name}
-      data-testid="selection-thumb"
-    >
+    <div className={cn("vs-image-outline relative overflow-hidden bg-stage", className)} title={file.name} role="img" aria-label={file.name} data-testid="selection-thumb">
       {url === null || broken ? (
         <span className="grid size-full place-items-center text-muted-foreground">
           <FileQuestion className="size-4" aria-hidden="true" />
@@ -270,30 +314,40 @@ function Thumb({ file }: { readonly file: File }): JSX.Element {
   );
 }
 
-function Thumbnails({ files }: { readonly files: readonly File[] }): JSX.Element {
-  const rest = files.length - PREVIEWED;
+/**
+ * The pictures as a mosaic, rounded as one: one alone fills the width; two
+ * share it; three and four sit in a grid; five or more lead with the first at
+ * twice the size and four beside it, the last saying how many more.
+ */
+function Mosaic({ files }: { readonly files: readonly File[] }): JSX.Element {
+  const shown = files.slice(0, PREVIEWED);
+  const rest = files.length - shown.length;
+  const lead = shown.length >= 5;
+  const columns = shown.length === 1 ? "grid-cols-1" : shown.length === 2 ? "grid-cols-2" : shown.length === 3 ? "grid-cols-3" : shown.length === 4 ? "grid-cols-2" : "grid-cols-4";
   return (
-    // 8px inside a 12px card: the thumbnails' 6px corners keep the curve concentric.
-    <div className="grid grid-cols-4 gap-1.5 px-2 pb-2 sm:grid-cols-6" data-testid="selection-names">
-      {files.slice(0, rest > 0 ? PREVIEWED : files.length).map((file, at) => (
-        <Thumb key={`${file.name}-${at}`} file={file} />
-      ))}
-      {rest > 0 && (
-        <div className="grid aspect-[4/3] place-items-center rounded-[6px] bg-muted text-xs font-medium text-muted-foreground tabular-nums" data-testid="selection-more">
-          +{formatCount(rest)}
+    <div className={cn("grid gap-1 overflow-hidden rounded-xl", columns)} data-testid="selection-names">
+      {shown.map((file, at) => (
+        <div key={`${file.name}-${at}`} className={cn("relative", lead && at === 0 && "col-span-2 row-span-2")}>
+          <Thumb file={file} className={cn("size-full", shown.length === 1 ? "aspect-video" : "aspect-[4/3]")} />
+          {at === shown.length - 1 && rest > 0 && (
+            <span className="absolute inset-0 grid place-items-center bg-neutral-950/55 text-sm font-medium text-neutral-50 tabular-nums" data-testid="selection-more">
+              +{formatCount(rest)}
+            </span>
+          )}
         </div>
-      )}
+      ))}
     </div>
   );
 }
 
+/** The scans have no picture to show before they are read, so their names are the media: one row each. */
 function ScanList({ files }: { readonly files: readonly File[] }): JSX.Element {
   return (
-    <ul className="mx-2 mb-2 flex max-h-48 flex-col divide-y divide-border overflow-y-auto rounded-md bg-muted/40 text-xs" data-testid="selection-names">
+    <ul className="flex max-h-56 flex-col divide-y divide-border/70 overflow-y-auto rounded-xl bg-muted/40 pr-10 text-xs" data-testid="selection-names">
       {files.map((file, at) => (
         <li key={`${file.name}-${at}`} className="flex items-center gap-2 px-3 py-2">
           <Box className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-          <span className="min-w-0 flex-1 truncate" title={file.name}>
+          <span className="min-w-0 flex-1 truncate font-mono" title={file.name}>
             {file.name}
           </span>
           <span className="text-muted-foreground tabular-nums">{formatBytes(file.size)}</span>
@@ -347,60 +401,64 @@ function ScanFrameField({ flow }: { readonly flow: AddImagesFlow }): JSX.Element
   );
 }
 
-/** The clip, as the decoder read it: name, duration · size on screen · bytes, the ✕, and the verdict. */
-function VideoCard({ flow, bytes }: { readonly flow: AddImagesFlow; readonly bytes: number }): JSX.Element {
-  const file = flow.files[0];
+/**
+ * The clip itself, playable, at the column's width. Until the player has its
+ * first frame it stays the same dark frame — no grey box, no controls arriving
+ * one by one — and then fades in (150 ms). `#t=0.001` asks for that frame
+ * without buffering the clip.
+ */
+function ClipPreview({ flow }: { readonly flow: AddImagesFlow }): JSX.Element {
   const url = flow.clip.clipUrl;
-  const { inspection, unreadable } = flow.clip;
-  const facts = [
-    ...(inspection !== null && flow.clip.duration > 0 ? [clock(flow.clip.duration)] : []),
-    ...(inspection !== null && inspection.displayWidth > 0 ? [`${inspection.displayWidth}×${inspection.displayHeight}`] : []),
-    formatBytes(bytes),
-  ];
+  const [shown, setShown] = useState<string | null>(null);
+  const ready = url !== null && shown === url;
   return (
-    <div className="flex flex-col gap-3 p-2">
-      <div className="flex gap-3">
-        {/* 8px inside a 12px card: the poster's 4px corners keep the curve concentric. */}
-        <div className="vs-image-outline relative aspect-video w-36 shrink-0 overflow-hidden rounded-[4px] bg-stage">
-          {url === null ? (
-            <span className="grid size-full place-items-center text-muted-foreground">
-              <Film className="size-5" aria-hidden="true" />
-            </span>
-          ) : (
-            <video src={url} preload="metadata" muted playsInline className="size-full object-cover" aria-hidden="true" />
-          )}
-        </div>
-        <div className="flex min-w-0 flex-1 flex-col justify-center gap-1 text-xs">
-          <div className="flex items-center gap-2">
-            <span className="min-w-0 flex-1 truncate text-sm font-medium" data-testid="chosen" title={file.name}>
-              {file.name}
-            </span>
-            <ClearSelection flow={flow} />
-          </div>
-          <span className="text-muted-foreground tabular-nums" data-testid="clip-summary">
-            {facts.join(" · ")}
-          </span>
-          {inspection === null && unreadable === null && (
-            <span className="flex items-center gap-1.5 text-muted-foreground" data-testid="clip-inspecting">
-              <Spinner aria-hidden="true" />
-              Reading the clip…
-            </span>
-          )}
-          {inspection !== null && <ClipFacts inspection={inspection} />}
-        </div>
-      </div>
-      {unreadable !== null && (
-        <Alert variant="destructive" data-testid="clip-unreadable">
-          <AlertTitle>This clip could not be read</AlertTitle>
-          <AlertDescription>{decodeProse(unreadable)}</AlertDescription>
-        </Alert>
+    <div className="vs-image-outline relative aspect-video w-full overflow-hidden rounded-xl bg-neutral-950">
+      {!ready && (
+        <span className="absolute inset-0 grid place-items-center text-neutral-500" data-testid="clip-preview-loading">
+          <Film className="size-6" strokeWidth={1.5} aria-hidden="true" />
+        </span>
       )}
-      {inspection?.refusal !== undefined && <ClipRefusal refusal={inspection.refusal} inspection={inspection} />}
-      {inspection !== null && inspection.refusal === undefined && (
-        <p className="px-1 text-xs text-pretty text-muted-foreground">
-          Decoded here, in this browser. The clip itself is never uploaded — only the frames it is cut into.
-        </p>
+      {url !== null && (
+        <video
+          key={url}
+          src={`${url}#t=0.001`}
+          preload="metadata"
+          controls={ready}
+          muted
+          playsInline
+          onLoadedData={() => setShown(url)}
+          className={cn("size-full object-contain transition-opacity duration-150 ease-out motion-reduce:transition-none", ready ? "opacity-100" : "opacity-0")}
+          aria-label={flow.files[0]?.name ?? "The clip"}
+        />
       )}
     </div>
+  );
+}
+
+/** Under the caption: still reading, whether this browser can decode it, or why it cannot be read. */
+function ClipVerdict({ flow }: { readonly flow: AddImagesFlow }): JSX.Element | null {
+  const { inspection, unreadable } = flow.clip;
+  if (inspection === null && unreadable === null) {
+    return (
+      <span className="flex items-center gap-1.5 text-xs text-muted-foreground" data-testid="clip-inspecting">
+        <Spinner aria-hidden="true" />
+        Reading the clip…
+      </span>
+    );
+  }
+  if (unreadable !== null) {
+    return (
+      <Alert variant="destructive" data-testid="clip-unreadable">
+        <AlertTitle>This clip could not be read</AlertTitle>
+        <AlertDescription>{decodeProse(unreadable)}</AlertDescription>
+      </Alert>
+    );
+  }
+  if (inspection === null) return null;
+  return (
+    <>
+      <ClipFacts inspection={inspection} part="verdict" />
+      {inspection.refusal !== undefined && <ClipRefusal refusal={inspection.refusal} inspection={inspection} />}
+    </>
   );
 }

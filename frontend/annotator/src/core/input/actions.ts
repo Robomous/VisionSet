@@ -190,18 +190,55 @@ export const SAVE = "save";
 export const SAVE_AND_NEXT = "save-and-next";
 
 /**
- * Settle this frame as skipped and move on — Save-and-next's sibling.
+ * Step to the previous or the following frame of the job — `←` and `→`.
  *
- * `x`, a bare letter, on `c`'s and `v`'s terms: the canvas is not a text field,
- * and `isTextEntry` hands the chord back to any field that is. It is a host row
- * for `SAVE`'s reason and one more: a skip is a *progress* move, and progress is
- * not a concept this package has — a document knows shapes and a schema, never
- * whether somebody decided against labelling the picture.
- *
- * Unlike `SAVE_AND_NEXT` it takes an ordinary row in `DEFAULT_BINDINGS`, because
- * `x` is unclaimed.
+ * Host rows for `SAVE`'s reason: a frame is a host concept, and so is the save
+ * that has to land before the step. A host with nowhere to step answers `false`
+ * and the chord falls through. They replaced the `x` that skipped a frame: the
+ * editor has no Skip any more — excluding a frame is a decision taken in the
+ * job's review, where every frame is in view — and navigation became the way on.
  */
-export const SKIP_FRAME = "skip-frame";
+export const PREV_FRAME = "prev-frame";
+export const NEXT_FRAME = "next-frame";
+
+/**
+ * The frame dock's longer moves, host rows on `PREV_FRAME`'s terms — the same
+ * save-first step, answered `false` where there is nowhere to go, so the chord
+ * falls through: `shift+←` / `shift+→` leap ten frames, `Home` / `End`
+ * go to the first and the last.
+ */
+export const LEAP_BACK = "leap-back";
+export const LEAP_FORWARD = "leap-forward";
+export const FIRST_FRAME = "first-frame";
+export const LAST_FRAME = "last-frame";
+
+/** Open or close the frame dock's panel of the job's frames — `g`, a bare letter on `c`'s terms. */
+export const TOGGLE_FRAMES = "toggle-frames";
+
+/**
+ * Zoom about the stage's centre — `=` (and `+`, its shifted twin) in, `-` out.
+ * The adapter answers them, as it answers `RESET_ZOOM`: the zoom is its own.
+ */
+export const ZOOM_IN = "zoom-in";
+export const ZOOM_OUT = "zoom-out";
+
+/**
+ * Open the job's review — `r`, a bare letter on `c`'s and `v`'s terms. Where the
+ * frames still waiting on a decision are settled and the job is finished.
+ */
+export const OPEN_REVIEW = "open-review";
+
+/**
+ * Open or close the frame's tags — `t`. A tag has no canvas gesture, so its
+ * control is a host surface; this is the key that reaches it.
+ */
+export const TOGGLE_TAGS = "toggle-tags";
+
+/**
+ * Open or close the frame's information card — `i`: which frame this is, its
+ * hash, its labels and its picture's facts, and the contract it is judged by.
+ */
+export const TOGGLE_INFO = "toggle-info";
 
 /**
  * Arm or disarm the suggest tool — `s`, a bare letter on `c`'s, `v`'s and `x`'s

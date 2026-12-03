@@ -20,12 +20,14 @@ import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { JSX } from "react";
 
-import { answered, armed, detecting, refused, withChoice, withClass, withPoint } from "@visionset/annotator";
+import { IDENTITY_VIEWPORT, answered, armed, detecting, refused, withChoice, withClass, withPoint } from "@visionset/annotator";
 import type { Answer, Suggestion, SuggestionState } from "@visionset/annotator";
 import { TooltipProvider } from "@robomous/ui-core";
 
+import { CanvasSuggestionBars } from "./CanvasSuggestionBars";
 import { SuggestBar } from "./SuggestBar";
-import { usableConnection, type Connection } from "../data/inferenceQueries";
+import { usableConnection, usableDetectConnection, type Connection } from "../data/inferenceQueries";
+import { hiddenCount, hiddenLines, suggestModels } from "./suggestModels";
 import type {
   BrowserModelAcquisition,
   BrowserModelCatalogEntry,
@@ -76,12 +78,35 @@ function mount(overrides: Partial<Parameters<typeof SuggestBar>[0]> = {}): JSX.E
         heldClass="vehicle"
         blocker={null}
         refusal={null}
-        onAccept={vi.fn()}
         onDiscard={vi.fn()}
         {...overrides}
       />
     </TooltipProvider>
   );
+}
+
+/** The decisions on the proposal itself, at the identity view. */
+function bars(overrides: Partial<Parameters<typeof CanvasSuggestionBars>[0]> = {}): JSX.Element {
+  return (
+    <TooltipProvider>
+      <CanvasSuggestionBars
+        session={shown()}
+        view={IDENTITY_VIEWPORT}
+        focus={0}
+        onFocus={vi.fn()}
+        onAccept={vi.fn()}
+        onDiscard={vi.fn()}
+        onToggle={vi.fn()}
+        {...overrides}
+      />
+    </TooltipProvider>
+  );
+}
+
+/** Where it runs, chosen through its select: open it, then press the option. */
+async function chooseRunsOn(user: ReturnType<typeof userEvent.setup>, which: "server" | "browser"): Promise<void> {
+  await user.click(screen.getByTestId("suggest-target"));
+  await user.click(await screen.findByTestId(`suggest-target-${which}`));
 }
 
 /** The ⓘ's words, as its permanent description holds them. */
@@ -219,6 +244,38 @@ describe("which connection a click goes through", () => {
   });
 });
 
+describe("which models the bar's list offers", () => {
+  const SAM = connection("ready", { id: "c1" });
+  const LANES = connection("ready", { id: "c2", name: "lanes", produces: ["polyline"] });
+  const DINO = { ...aDetector("d1"), produces: ["bbox"] } as Connection;
+  const DINO_BASE = { ...aDetector("d2"), name: "dino base", produces: ["bbox"] } as Connection;
+  const TAGGER = connection("ready", { id: "t1", capabilities: ["classify" as never] });
+  const UNSET = connection("not_set_up", { id: "u1" });
+
+  it("lists only ready models that answer an ask and draw a shape the class holds", () => {
+    const listing = suggestModels([SAM, LANES, DINO, TAGGER, UNSET], ["bbox", "polygon"]);
+    expect(listing.outline.map((row) => row.id)).toEqual(["c1"]);
+    expect(listing.detect.map((row) => row.id)).toEqual(["d1"]);
+    expect(listing.hidden.notSetUp).toBe(1);
+    expect(listing.hidden.notAskable).toBe(1);
+    expect(listing.hidden.wrongShape.map((row) => row.id)).toEqual(["c2"]);
+    expect(hiddenCount(listing.hidden)).toBe(3);
+    expect(hiddenLines(listing.hidden, "vehicle")).toEqual([
+      "1 isn't set up yet: its weights are not on this machine.",
+      "1 answers a question the editor can't ask — not a click, not a class name.",
+      "1 only draws polylines, which “vehicle” can't hold.",
+    ]);
+  });
+
+  it("sends Detect all through the detector somebody picked, and falls back rather than blocking", () => {
+    expect(usableDetectConnection([SAM, DINO, DINO_BASE], ["bbox"], "d2").connection?.id).toBe("d2");
+    expect(usableDetectConnection([SAM, DINO, DINO_BASE], ["bbox"], "gone").connection?.id).toBe("d1");
+    // A pick that draws nothing this class holds is not used either.
+    const polygonOnly = usableDetectConnection([DINO, DINO_BASE], ["polygon"], "d2");
+    expect(polygonOnly).toEqual({ connection: null, blocker: "no-shape" });
+  });
+});
+
 describe("the no-connection reading (D6)", () => {
   it("says what is missing when nothing is configured, and offers the way out", async () => {
     const onConfigure = vi.fn();
@@ -294,13 +351,13 @@ describe("what the bar says while the tool is working", () => {
     expect(card.textContent).toContain(tip());
   });
 
-  it("is one row: no collapse control, because nothing floats over the picture", () => {
+  it("is one row with no collapse control, and does not repeat the decisions the canvas carries", () => {
     render(mount({ session: shown() }));
     expect(screen.queryByTestId("suggest-panel")).toBeNull();
     expect(screen.queryByTestId("suggest-panel-collapse")).toBeNull();
-    const bar = screen.getByTestId("suggest-bar");
-    expect(bar.contains(screen.getByTestId("suggest-accept"))).toBe(true);
-    expect(bar.contains(screen.getByTestId("suggest-discard"))).toBe(true);
+    // Accept and Discard are on the proposal (`CanvasSuggestionBars`), once.
+    expect(screen.queryByTestId("suggest-accept")).toBeNull();
+    expect(screen.queryByTestId("suggest-discard")).toBeNull();
   });
 
   it("says a request is in flight, in the async vocabulary and not a new spinner", () => {
@@ -319,6 +376,17 @@ describe("what the bar says while the tool is working", () => {
     expect(asking.status).toBe("asking");
     render(mount({ session: asking }));
     expect(screen.getByTestId("suggest-asking")).toBeTruthy();
+  });
+
+  it("leaves the wait to the picture, keeping a small spinner and the phrase for a screen reader", () => {
+    render(mount({ session: asked() }));
+    const phrase = screen.getByTestId("suggest-asking");
+    // Still the one live region's words…
+    expect(screen.getByTestId("suggest-status").getAttribute("role")).toBe("status");
+    expect(phrase.textContent).toBe("Looking at that…");
+    // …but not on the bar for the eye: the sweep and its chip say it on the canvas.
+    expect(phrase.querySelector(".sr-only")?.textContent).toBe("Looking at that…");
+    expect(phrase.querySelector("svg.animate-spin")).not.toBeNull();
   });
 
   it("explains a cold start only once the wait is long enough to be one", () => {
@@ -343,23 +411,40 @@ describe("what the bar says while the tool is working", () => {
     expect(screen.queryByTestId("suggest-shown")).toBeNull();
   });
 
-  it("offers accept again the moment the newer answer lands", () => {
+  it("keeps the held proposal's bar through a refine, refusing Accept until the answer lands", async () => {
+    const onAccept = vi.fn();
     const refining = withPoint(shown(), [140, 160], "positive");
-    const back = answered(refining, refining.serial, answerOf(proposal()));
-    render(mount({ session: back }));
+    const { rerender } = render(bars({ session: refining, onAccept }));
 
-    expect((screen.getByTestId("suggest-accept") as HTMLButtonElement).disabled).toBe(false);
+    const waiting = screen.getByTestId("suggest-accept");
+    expect(waiting.getAttribute("aria-disabled")).toBe("true");
+    expect(waiting.getAttribute("aria-label")).toBe("Accept — Waiting for the model…");
+    await userEvent.click(waiting);
+    expect(onAccept).not.toHaveBeenCalled();
+
+    rerender(bars({ session: answered(refining, refining.serial, answerOf(proposal())), onAccept }));
+    expect(screen.getByTestId("suggest-accept").getAttribute("aria-disabled")).toBeNull();
   });
 
-  it("offers accept and discard once something is showing, with their keys", async () => {
+  it("puts accept and discard on the proposal once something is showing, as icon buttons", async () => {
     const onAccept = vi.fn();
     const onDiscard = vi.fn();
-    render(mount({ session: shown(), onAccept, onDiscard }));
-
+    render(mount({ session: shown() }));
     expect(screen.getByTestId("suggest-shown")).toBeTruthy();
     expect(tip()).toBe("Click again to refine it — alt-click to take a part away.");
-    expect(screen.getByTestId("suggest-accept").textContent).toContain("↵");
-    expect(screen.getByTestId("suggest-discard").textContent).toContain("Esc");
+    cleanup();
+
+    render(bars({ onAccept, onDiscard }));
+    expect(screen.getByRole("toolbar", { name: "Review suggestion: vehicle 1" })).toBeTruthy();
+    // The confidence, tier-coloured, is the only text the bar carries.
+    expect(screen.getByTestId("suggest-review-score").textContent).toBe("90%");
+    expect(screen.getByTestId("suggest-review-score").getAttribute("data-tier")).toBe("high");
+    expect(screen.getByTestId("suggest-accept").textContent).toBe("");
+    expect(screen.getByTestId("suggest-accept").getAttribute("aria-label")).toBe("Accept");
+    expect(screen.getByTestId("suggest-discard").getAttribute("aria-label")).toBe("Discard");
+    // One proposal: no queue, no candidate to step to.
+    expect(screen.queryByTestId("suggest-queue-bar")).toBeNull();
+    expect(screen.queryByTestId("suggest-review-next")).toBeNull();
     await userEvent.click(screen.getByTestId("suggest-accept"));
     expect(onAccept).toHaveBeenCalledTimes(1);
     await userEvent.click(screen.getByTestId("suggest-discard"));
@@ -373,7 +458,9 @@ describe("what the bar says while the tool is working", () => {
     expect(screen.getByTestId("suggest-none")).toBeTruthy();
     expect(tip()).toContain("Click nearer the middle of the object");
     expect(screen.queryByTestId("suggest-accept")).toBeNull();
-    // The points can still be taken back from the bar, not only with the key.
+    // Nothing is on the canvas to decide about, so the points are taken back
+    // from the bar's Clear — not only with the key.
+    expect(screen.getByTestId("suggest-discard").textContent).toContain("Clear");
     await userEvent.click(screen.getByTestId("suggest-discard"));
     expect(onDiscard).toHaveBeenCalledTimes(1);
   });
@@ -431,7 +518,8 @@ describe("parked over a class that can hold nothing (#472)", () => {
         shape: { kinds: ["bbox", "polygon"], value: "bbox", onChoose: vi.fn() },
       }),
     );
-    expect(screen.queryByRole("radiogroup")).toBeNull();
+    expect(screen.queryByTestId("suggest-target")).toBeNull();
+    expect(screen.queryByTestId("suggest-shape")).toBeNull();
     expect(screen.queryByTestId("suggest-connection")).toBeNull();
   });
 });
@@ -502,20 +590,157 @@ describe("which connection a click goes through, in the bar", () => {
     expect(screen.queryByTestId("suggest-connection-select")).toBeNull();
   });
 
-  it("offers a picker once there is a choice, showing the model under each name", async () => {
+  it("offers a picker once there is a choice: names in a list, the highlighted one's facts beside it", async () => {
     const onChooseConnection = vi.fn();
+    const user = userEvent.setup();
     render(mount({ candidates: [SAM, OTHER], connectionId: "c2", onChooseConnection }));
 
     const trigger = screen.getByTestId("suggest-connection-select");
     expect(trigger.textContent).toContain("the big one");
+    expect(trigger.getAttribute("aria-label")).toBe("Model: the big one");
     expect(screen.queryByTestId("suggest-connection")).toBeNull();
 
-    await userEvent.click(trigger);
-    // Two connections onto the same weights are told apart by the model line.
-    const other = await screen.findByRole("option", { name: /the big one/ });
-    expect(other.textContent).toContain("facebook/sam2-hiera-large");
-    await userEvent.click(screen.getByRole("option", { name: /local sam/ }));
+    await user.click(trigger);
+    const list = await screen.findByTestId("suggest-model-list");
+    // Grouped by what each is asked, and the chosen one checked.
+    expect(list.textContent).toContain("Click to outline");
+    expect(screen.getByTestId("suggest-model-c2").getAttribute("data-checked")).toBe("true");
+    expect(screen.getByTestId("suggest-model-c1").getAttribute("data-checked")).toBe("false");
+    // The card follows the highlight, which opens on the model in use.
+    const card = screen.getByTestId("suggest-model-card");
+    expect(card.textContent).toContain("the big one");
+    expect(card.textContent).toContain("In use");
+    expect(card.textContent).toContain("facebook/sam2-hiera-large@main");
+    expect(card.textContent).toContain("fp16");
+    // A screen reader hears the same facts in the option itself.
+    expect(screen.getByTestId("suggest-model-c2").textContent).toContain("facebook/sam2-hiera-large");
+
+    await user.click(screen.getByTestId("suggest-model-c1"));
     expect(onChooseConnection).toHaveBeenCalledWith("c1");
+    expect(screen.queryByTestId("suggest-model-list")).toBeNull();
+  });
+
+  it("walks the list with the keyboard, the card following, and Enter chooses", async () => {
+    const onChooseConnection = vi.fn();
+    const user = userEvent.setup();
+    render(mount({ candidates: [SAM, OTHER], connectionId: "c1", onChooseConnection }));
+
+    screen.getByTestId("suggest-connection-select").focus();
+    await user.keyboard("{Enter}");
+    await screen.findByTestId("suggest-model-list");
+    expect(screen.getByTestId("suggest-model-card").textContent).toContain("local sam");
+    await user.keyboard("{ArrowDown}");
+    expect(screen.getByTestId("suggest-model-card").textContent).toContain("the big one");
+    await user.keyboard("{Enter}");
+    expect(onChooseConnection).toHaveBeenCalledWith("c2");
+  });
+
+  it("keeps the arrow keys inside the list, away from the editor's frame shortcuts", async () => {
+    const onKeyDown = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <div onKeyDown={onKeyDown}>
+        {mount({ candidates: [SAM, OTHER], connectionId: "c1", onChooseConnection: vi.fn() })}
+      </div>,
+    );
+    await user.click(screen.getByTestId("suggest-connection-select"));
+    await screen.findByTestId("suggest-model-list");
+    await user.keyboard("{ArrowDown}{ArrowRight}{ArrowLeft}");
+    expect(onKeyDown.mock.calls.filter(([event]) => String(event.key).startsWith("Arrow"))).toHaveLength(0);
+  });
+
+  it("closes on Escape and hands focus back to the trigger it was opened from with the keyboard", async () => {
+    const user = userEvent.setup();
+    render(mount({ candidates: [SAM, OTHER], connectionId: "c1", onChooseConnection: vi.fn(), onReturnFocus: vi.fn() }));
+    const trigger = screen.getByTestId("suggest-connection-select");
+    trigger.focus();
+    await user.keyboard("{Enter}");
+    await screen.findByTestId("suggest-model-list");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByTestId("suggest-model-list")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+  });
+
+  it("gives the canvas its keyboard back when a pointer opened it", async () => {
+    const onReturnFocus = vi.fn();
+    const user = userEvent.setup();
+    render(mount({ candidates: [SAM, OTHER], connectionId: "c1", onChooseConnection: vi.fn(), onReturnFocus }));
+    await user.click(screen.getByTestId("suggest-connection-select"));
+    await user.click(await screen.findByTestId("suggest-model-c2"));
+    await waitFor(() => expect(onReturnFocus).toHaveBeenCalled());
+  });
+
+  it("lists the detectors Detect all can ask, one pick per ask", async () => {
+    const onChooseConnection = vi.fn();
+    const onChooseDetector = vi.fn();
+    const user = userEvent.setup();
+    render(
+      mount({
+        candidates: [SAM],
+        connectionId: "c1",
+        onChooseConnection,
+        detectors: [aDetector("d1"), aDetector("d2")],
+        detectorId: "d2",
+        onChooseDetector,
+        detect: { blocker: null, onDetect: vi.fn() },
+      }),
+    );
+
+    // One outline model and two detectors are a choice, so the list is offered.
+    await user.click(screen.getByTestId("suggest-connection-select"));
+    const list = await screen.findByTestId("suggest-model-list");
+    expect(list.textContent).toContain("Detect all");
+    // Each ask's own pick carries the check.
+    expect(screen.getByTestId("suggest-model-c1").getAttribute("data-checked")).toBe("true");
+    expect(screen.getByTestId("suggest-model-d2").getAttribute("data-checked")).toBe("true");
+    expect(screen.getByTestId("suggest-model-d1").getAttribute("data-checked")).toBe("false");
+
+    await user.click(screen.getByTestId("suggest-model-d1"));
+    expect(onChooseDetector).toHaveBeenCalledWith("d1");
+    // A detector's pick is Detect all's, and never what a click goes through.
+    expect(onChooseConnection).not.toHaveBeenCalled();
+  });
+
+  it("names the chosen detector in the card behind the ⓘ", () => {
+    render(
+      mount({
+        candidates: [SAM],
+        connectionId: "c1",
+        onChooseConnection: vi.fn(),
+        detectors: [aDetector("d1"), { ...aDetector("d2"), name: "dino-mps" }],
+        detectorId: "d2",
+        onChooseDetector: vi.fn(),
+        detect: { blocker: null, onDetect: vi.fn() },
+      }),
+    );
+    expect(tip()).toContain("Detect all asks dino-mps for every “vehicle”");
+  });
+
+  it("says how many are not listed and why, and offers the way to set them up", async () => {
+    const onConfigure = vi.fn();
+    const user = userEvent.setup();
+    render(
+      mount({
+        candidates: [SAM, OTHER],
+        connectionId: "c1",
+        onChooseConnection: vi.fn(),
+        onConfigure,
+        hiddenModels: {
+          notSetUp: 2,
+          notAskable: 0,
+          wrongShape: [connection("ready", { id: "p1", produces: ["polyline"] })],
+        },
+      }),
+    );
+    await user.click(screen.getByTestId("suggest-connection-select"));
+    await screen.findByTestId("suggest-model-list");
+    expect(screen.getByTestId("suggest-models-unlisted").textContent).toBe("3 not listed");
+    const why = screen.getByTestId("suggest-models-unlisted-info");
+    const reasons = document.getElementById(why.getAttribute("aria-describedby") ?? "")?.textContent ?? "";
+    expect(reasons).toContain("2 aren't set up yet");
+    expect(reasons).toContain("1 only draws polylines, which “vehicle” can't hold.");
+    await user.click(screen.getByTestId("suggest-manage-models"));
+    expect(onConfigure).toHaveBeenCalledTimes(1);
   });
 
   it("names the active one rather than a dead control when the host cannot honour a choice", () => {
@@ -535,6 +760,8 @@ describe("which connection a click goes through, in the bar", () => {
       );
       expect(screen.queryByTestId("suggest-connection-select")).toBeNull();
       expect(screen.queryByTestId("suggest-connection")).toBeNull();
+      // Who answers is still named — as plain text, with nothing to press.
+      expect(screen.getByTestId("suggest-answering").textContent).toBe("local sam");
       view.unmount();
     }
   });
@@ -553,41 +780,83 @@ describe("which connection a click goes through, in the bar", () => {
 });
 
 describe("the shape it returns, for a class that admits both", () => {
-  it("offers box or polygon, on the preference the strip and the row already write", async () => {
+  it("offers box or polygon as a select, on the preference the strip and the row already write", async () => {
     const onChoose = vi.fn();
+    const user = userEvent.setup();
     render(mount({ shape: { kinds: ["bbox", "polygon"], value: "bbox", onChoose } }));
 
-    const group = screen.getByRole("radiogroup", { name: "Shape" });
-    expect(group).toBeTruthy();
-    expect(screen.getByTestId("suggest-shape-bbox").getAttribute("aria-checked")).toBe("true");
-    expect(screen.getByTestId("suggest-shape-polygon").getAttribute("aria-checked")).toBe("false");
+    const trigger = screen.getByTestId("suggest-shape");
+    expect(trigger.getAttribute("aria-label")).toBe("Shape");
+    expect(trigger.textContent).toContain("Box");
 
-    await userEvent.click(screen.getByTestId("suggest-shape-polygon"));
+    await user.click(trigger);
+    await user.click(await screen.findByTestId("suggest-shape-polygon"));
     expect(onChoose).toHaveBeenCalledWith("polygon");
   });
 
-  it("moves the choice with the arrow keys, one tab stop for the group", () => {
+  it("opens a listbox on the page's own surface, not a forced-dark menu, walked by the keyboard", async () => {
     const onChoose = vi.fn();
+    const user = userEvent.setup();
     render(mount({ shape: { kinds: ["bbox", "polygon"], value: "bbox", onChoose } }));
+    const trigger = screen.getByTestId("suggest-shape");
+    trigger.focus();
+    await user.keyboard("{Enter}");
 
-    expect(screen.getByTestId("suggest-shape-bbox").tabIndex).toBe(0);
-    expect(screen.getByTestId("suggest-shape-polygon").tabIndex).toBe(-1);
-    fireEvent.keyDown(screen.getByTestId("suggest-shape-bbox"), { key: "ArrowRight" });
+    const list = await screen.findByRole("listbox", { name: "Shape" });
+    // The theme it opens in is the page's: nothing in or around it forces `dark`.
+    expect(list.closest(".dark")).toBeNull();
+    // Opened on the chosen option, which says so.
+    const box = screen.getByTestId("suggest-shape-bbox");
+    expect(box.getAttribute("role")).toBe("option");
+    expect(box.getAttribute("aria-selected")).toBe("true");
+    await waitFor(() => expect(document.activeElement).toBe(box));
+
+    await user.keyboard("{ArrowDown}");
+    expect(document.activeElement).toBe(screen.getByTestId("suggest-shape-polygon"));
+    await user.keyboard("{Enter}");
     expect(onChoose).toHaveBeenCalledWith("polygon");
+    await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+    // Opened from the keyboard, so focus comes back to the trigger.
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+  });
+
+  it("closes on Escape without choosing, and its arrows never reach the frame shortcuts", async () => {
+    const onChoose = vi.fn();
+    const onKeyDown = vi.fn();
+    const user = userEvent.setup();
+    render(<div onKeyDown={onKeyDown}>{mount({ shape: { kinds: ["bbox", "polygon"], value: "bbox", onChoose } })}</div>);
+    await user.click(screen.getByTestId("suggest-shape"));
+    await screen.findByRole("listbox");
+    await user.keyboard("{ArrowDown}{ArrowUp}{Escape}");
+    await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+    expect(onChoose).not.toHaveBeenCalled();
+    expect(onKeyDown.mock.calls.filter(([event]) => String(event.key).startsWith("Arrow"))).toHaveLength(0);
+  });
+
+  it("comes after the class it is for", () => {
+    render(
+      mount({
+        shape: { kinds: ["bbox", "polygon"], value: "bbox", onChoose: vi.fn() },
+        classSlot: <span data-testid="held-class">vehicle</span>,
+      }),
+    );
+    const held = screen.getByTestId("held-class");
+    const shape = screen.getByTestId("suggest-shape");
+    expect(held.compareDocumentPosition(shape) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("offers nothing for a class with one shape — no choice is invented", () => {
     render(mount({ shape: { kinds: ["bbox"], value: "bbox", onChoose: vi.fn() } }));
-    expect(screen.queryByRole("radiogroup", { name: "Shape" })).toBeNull();
+    expect(screen.queryByTestId("suggest-shape")).toBeNull();
   });
 
   it("is absent while something is pending, like every other choice", () => {
     render(mount({ session: shown(), shape: { kinds: ["bbox", "polygon"], value: "bbox", onChoose: vi.fn() } }));
-    expect(screen.queryByRole("radiogroup", { name: "Shape" })).toBeNull();
+    expect(screen.queryByTestId("suggest-shape")).toBeNull();
   });
 });
 
-describe("Detail, inline in the bar", () => {
+describe("Detail, a chip that opens a card", () => {
   /** An answer declaring the parameters a polygon class gets. */
   function polygonAnswer(): Answer {
     return {
@@ -610,17 +879,24 @@ describe("Detail, inline in the bar", () => {
     return answered(session, session.serial, polygonAnswer());
   }
 
-  it("is there as soon as the answer declares it, with nothing to open first", () => {
+  /** Open the chip's card, and the slider's thumb in it. */
+  async function openDetail(): Promise<HTMLElement> {
+    await userEvent.click(screen.getByTestId("suggest-detail-chip"));
+    await screen.findByTestId("suggest-detail-card");
+    return screen.getByRole("slider");
+  }
+
+  it("is a chip on the bar as soon as the answer declares it, saying what it costs", () => {
     render(mount({ session: showingPolygon(), onTolerance: vi.fn() }));
     expect(screen.getByTestId("suggest-adjustments")).toBeTruthy();
-    expect(screen.getByTestId("suggest-detail")).toBeTruthy();
-    // The disclosure that used to stand between somebody and the slider is gone.
-    expect(screen.queryByTestId("suggest-adjust-open")).toBeNull();
+    const chip = screen.getByTestId("suggest-detail-chip");
+    expect(screen.getByTestId("suggest-detail-count").textContent).toBe("4 pts");
+    expect(chip.getAttribute("aria-label")).toBe("Detail: 4 points, 1.0 px");
   });
 
   it("renders exactly the parameters the server declared, and nothing else", () => {
     render(mount({ session: showingPolygon(), onTolerance: vi.fn() }));
-    expect(screen.getByTestId("suggest-detail")).toBeTruthy();
+    expect(screen.getByTestId("suggest-detail-chip")).toBeTruthy();
     // The two that were here and are not (#557). A control wired to nothing on
     // the ordinary mask is worse than no control.
     expect(screen.queryByTestId("suggest-fill-holes")).toBeNull();
@@ -635,7 +911,7 @@ describe("Detail, inline in the bar", () => {
     render(mount({ session: boxy, onTolerance: vi.fn() }));
 
     expect(screen.queryByTestId("suggest-adjustments")).toBeNull();
-    expect(screen.queryByTestId("suggest-detail")).toBeNull();
+    expect(screen.queryByTestId("suggest-detail-chip")).toBeNull();
   });
 
   it("renders nothing where the host cannot apply a tolerance", () => {
@@ -656,7 +932,7 @@ describe("Detail, inline in the bar", () => {
     render(mount({ session: unknown, onTolerance: vi.fn() }));
 
     expect(screen.queryByTestId("suggest-adjustments")).toBeNull();
-    expect(screen.queryByTestId("suggest-detail")).toBeNull();
+    expect(screen.queryByTestId("suggest-detail-chip")).toBeNull();
   });
 
   it("still offers the settings it does know beside one it does not", () => {
@@ -670,80 +946,82 @@ describe("Detail, inline in the bar", () => {
     render(mount({ session: mixed, onTolerance: vi.fn() }));
 
     expect(screen.getByTestId("suggest-adjustments")).toBeTruthy();
-    expect(screen.getByTestId("suggest-detail")).toBeTruthy();
+    expect(screen.getByTestId("suggest-detail-chip")).toBeTruthy();
   });
 
-  it("names the tolerance and what it costs in one label, beside the control", () => {
+  it("opens a card naming the count and the tolerance, with a preview of the outline's points", async () => {
+    render(mount({ session: showingPolygon(), onTolerance: vi.fn(), classColor: "#8b5cf6" }));
+    await openDetail();
+    expect(screen.getByTestId("suggest-detail-label").textContent).toBe("4 points · 1.0 px");
+    const preview = screen.getByTestId("suggest-detail-preview");
+    // One dot per vertex of the proposal, in the class colour over white.
+    expect(preview.querySelectorAll("circle")).toHaveLength(4);
+    expect(preview.querySelector("polygon")?.getAttribute("stroke")).toBe("#8b5cf6");
+    expect(screen.getByTestId("suggest-detail-card").textContent).toContain("Coarse");
+    expect(screen.getByTestId("suggest-detail-card").textContent).toContain("Fine");
+  });
+
+  it("steps on the editor's doubling ladder, from the package's coarsest to its finest", async () => {
     render(mount({ session: showingPolygon(), onTolerance: vi.fn() }));
-    expect(screen.getByTestId("suggest-detail-label").textContent).toBe("1.0 px · 4 pts");
+    const thumb = await openDetail();
+    // Seven stops, a doubling apart: 16 px (0) down to 0.25 px (6) — MAXIMUM_TOLERANCE
+    // to MINIMUM_TOLERANCE — and 1 px is the fifth.
+    expect(thumb.getAttribute("aria-valuemin")).toBe("0");
+    expect(thumb.getAttribute("aria-valuemax")).toBe("6");
+    expect(thumb.getAttribute("aria-valuenow")).toBe("4");
+    expect(thumb.getAttribute("aria-label")).toBe("Detail: 1.0 px, 4 points");
+    // One tick per stop, the bracket keys' own stops.
+    expect(screen.getByTestId("suggest-detail-card").querySelectorAll("span.w-px")).toHaveLength(7);
   });
 
-  it("puts the slider on a doubling track, at the tolerance the session is holding", () => {
-    render(mount({ session: showingPolygon(), onTolerance: vi.fn() }));
-    const slider = screen.getByTestId("suggest-detail") as HTMLInputElement;
-    expect(slider.value).toBe("0");
-    expect(slider.min).toBe("-2");
-    expect(slider.max).toBe("4");
-    expect(slider.step).toBe("0.25");
-  });
-
-  it("reports a tolerance through the door that needs no request", () => {
+  it("reports a tolerance through the door that needs no request, a doubling a step", async () => {
     const onTolerance = vi.fn();
     render(mount({ session: showingPolygon(), onTolerance }));
+    const thumb = await openDetail();
 
-    fireEvent.change(screen.getByTestId("suggest-detail"), { target: { value: "4" } });
-    expect(onTolerance).toHaveBeenCalledWith(16);
-    fireEvent.change(screen.getByTestId("suggest-detail"), { target: { value: "-2" } });
-    expect(onTolerance).toHaveBeenCalledWith(0.25);
-    fireEvent.change(screen.getByTestId("suggest-detail"), { target: { value: "-1" } });
-    expect(onTolerance).toHaveBeenCalledWith(0.5);
+    // Coarse is on the left, so ← makes it coarser and → finer.
+    fireEvent.keyDown(thumb, { key: "ArrowLeft" });
+    expect(onTolerance).toHaveBeenLastCalledWith(2);
+    fireEvent.keyDown(thumb, { key: "ArrowRight" });
+    expect(onTolerance).toHaveBeenLastCalledWith(0.5);
+    fireEvent.keyDown(thumb, { key: "Home" });
+    expect(onTolerance).toHaveBeenLastCalledWith(16);
+    fireEvent.keyDown(thumb, { key: "End" });
+    expect(onTolerance).toHaveBeenLastCalledWith(0.25);
   });
 
-  it("rounds a quarter step's tolerance to two decimals", () => {
-    const onTolerance = vi.fn();
-    render(mount({ session: showingPolygon(), onTolerance }));
-
-    fireEvent.change(screen.getByTestId("suggest-detail"), { target: { value: "0.25" } });
-    expect(onTolerance).toHaveBeenCalledWith(1.19);
-  });
-
-  it("lets a press on the slider through, because that press is the drag", () => {
-    // The defect this guards: `preventDefault` on the press cancelled a range
-    // input's own drag, leaving a control that looked alive and could only be
-    // moved with the brackets. The bar's focus guard skips the slider (#563).
-    render(mount({ session: showingPolygon(), onTolerance: vi.fn() }));
-    const press = fireEvent.mouseDown(screen.getByTestId("suggest-detail"));
-    expect(press).toBe(true);
+  it("keeps the arrow keys inside the card, away from the editor's frame shortcuts", async () => {
+    const onKeyDown = vi.fn();
+    render(
+      <div onKeyDown={onKeyDown}>{mount({ session: showingPolygon(), onTolerance: vi.fn() })}</div>,
+    );
+    const thumb = await openDetail();
+    fireEvent.keyDown(thumb, { key: "ArrowLeft" });
+    fireEvent.keyDown(thumb, { key: "ArrowRight" });
+    expect(onKeyDown.mock.calls.filter(([event]) => String(event.key).startsWith("Arrow"))).toHaveLength(0);
   });
 
   it("keeps a press on the bar's buttons from taking the canvas's keyboard", () => {
-    // The other half of the same guard: a button that took focus would switch
-    // `[`, `]`, `Esc` and `↵` off with nothing on screen to say why.
-    render(mount({ session: showingPolygon(), onTolerance: vi.fn() }));
+    // A button that took focus would switch `[`, `]`, `Esc` and `↵` off with
+    // nothing on screen to say why.
+    render(mount({ session: asked() }));
+    expect(fireEvent.mouseDown(screen.getByTestId("suggest-discard"))).toBe(false);
+    cleanup();
+    // …and the canvas's bars hold to the same rule.
+    render(bars({ session: showingPolygon() }));
     expect(fireEvent.mouseDown(screen.getByTestId("suggest-accept"))).toBe(false);
     expect(fireEvent.mouseDown(screen.getByTestId("suggest-discard"))).toBe(false);
   });
 
-  it("hands the keyboard back to the canvas when the drag ends", () => {
-    // The slider may hold focus while it is being dragged, but not after, or
-    // `[`, `]`, Esc and Enter stay dead with nothing to say why.
-    // The page hands the bar its view's focus; nothing here finds the view by name.
-    const root = document.createElement("div");
-    root.tabIndex = 0;
-    document.body.appendChild(root);
-
-    render(mount({ session: showingPolygon(), onTolerance: vi.fn(), onReturnFocus: () => root.focus() }));
-    const slider = screen.getByTestId("suggest-detail");
-    slider.focus();
-    expect(document.activeElement).toBe(slider);
-
-    fireEvent.change(slider, { target: { value: "1" } });
-    expect(document.activeElement).toBe(slider);
-
-    fireEvent.mouseUp(slider);
-    expect(document.activeElement).toBe(root);
-
-    root.remove();
+  it("hands the keyboard back to the canvas when a card the pointer opened closes", async () => {
+    const onReturnFocus = vi.fn();
+    const user = userEvent.setup();
+    render(mount({ session: showingPolygon(), onTolerance: vi.fn(), onReturnFocus }));
+    await user.click(screen.getByTestId("suggest-detail-chip"));
+    await screen.findByTestId("suggest-detail-card");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByTestId("suggest-detail-card")).toBeNull());
+    await waitFor(() => expect(onReturnFocus).toHaveBeenCalled());
   });
 
   it("keeps the control operable on an answer with nothing in it", () => {
@@ -759,7 +1037,7 @@ describe("Detail, inline in the bar", () => {
 
     expect(screen.getByTestId("suggest-none")).toBeTruthy();
     expect(screen.getByTestId("suggest-adjustments")).toBeTruthy();
-    expect(screen.getByTestId("suggest-detail")).toBeTruthy();
+    expect(screen.getByTestId("suggest-detail-chip")).toBeTruthy();
     expect(tip()).toContain("The Detail setting still applies");
   });
 
@@ -987,17 +1265,17 @@ describe("Browser, once a browser runtime is wired", () => {
     expect(await screen.findByTestId("suggest-device-remove-efficient-sam-ti")).toBeTruthy();
   });
 
-  it("renders no Browser control, and no Backend | Browser choice, when no runtime is wired at all", () => {
+  it("renders no browser control, and no choice of where it runs, when no runtime is wired at all", () => {
     render(mount());
 
     expect(screen.queryByTestId("suggest-device-section")).toBeNull();
-    expect(screen.queryByTestId("suggest-target-server")).toBeNull();
-    expect(screen.queryByTestId("suggest-target-browser")).toBeNull();
+    expect(screen.queryByTestId("suggest-target")).toBeNull();
     // The rest of the idle reading is exactly what it is with a runtime.
     expect(screen.getByTestId("suggest-idle")).toBeTruthy();
   });
 
-  it("shows the ready target as Ready, and offers Backend | Browser as one radio group", () => {
+  it("shows the ready target as Ready, and offers where it runs as one select, each option saying what it means", async () => {
+    const user = userEvent.setup();
     render(
       mount({
         browserTargets: [READY],
@@ -1007,13 +1285,18 @@ describe("Browser, once a browser runtime is wired", () => {
       }),
     );
 
-    const group = screen.getByRole("radiogroup", { name: "Where it runs" });
-    expect(group.contains(screen.getByTestId("suggest-target-server"))).toBe(true);
-    expect(screen.getByTestId("suggest-target-browser").getAttribute("aria-checked")).toBe("true");
-    expect(screen.getByRole("radio", { name: "Browser" })).toBeTruthy();
+    // An icon on the bar, named for the choice it holds.
+    const trigger = screen.getByTestId("suggest-target");
+    expect(trigger.getAttribute("aria-label")).toBe("Runs on: Browser");
+    expect(trigger.getAttribute("data-target")).toBe("browser");
     const section = screen.getByTestId("suggest-device-section");
     expect(section.textContent).toContain("EfficientSAM-Ti");
     expect(section.textContent).toContain("Ready");
+
+    await user.click(trigger);
+    const server = await screen.findByTestId("suggest-target-server");
+    expect(server.textContent).toContain("Runs on the VisionSet server");
+    expect(screen.getByTestId("suggest-target-browser").textContent).toContain("The picture and the clicks stay here");
   });
 
   it("switches to the server target when Backend is chosen", async () => {
@@ -1029,7 +1312,7 @@ describe("Browser, once a browser runtime is wired", () => {
       }),
     );
 
-    await user.click(screen.getByTestId("suggest-target-server"));
+    await chooseRunsOn(user, "server");
     expect(onChooseTarget).toHaveBeenCalledWith({ kind: "server", connectionId: "c1" });
   });
 
@@ -1045,7 +1328,7 @@ describe("Browser, once a browser runtime is wired", () => {
       }),
     );
 
-    await user.click(screen.getByTestId("suggest-target-browser"));
+    await chooseRunsOn(user, "browser");
     expect(onChooseTarget).toHaveBeenCalledWith({ kind: "browser", targetId: READY.id });
   });
 
@@ -1059,8 +1342,10 @@ describe("Browser, once a browser runtime is wired", () => {
         onChooseTarget: vi.fn(),
       }),
     );
-    expect(screen.queryByRole("radiogroup", { name: "Where it runs" })).toBeNull();
+    expect(screen.queryByTestId("suggest-target")).toBeNull();
     expect(screen.queryByTestId("suggest-device-section")).toBeNull();
+    // Who is answering stays named, as plain text.
+    expect(screen.getByTestId("suggest-answering").textContent).toBe("EfficientSAM-Ti");
   });
 
   it("offers a download for a model not yet acquired, and reports success", async () => {
@@ -1125,8 +1410,7 @@ describe("Browser, once a browser runtime is wired", () => {
       }),
     );
 
-    expect(screen.getByTestId("suggest-target-server")).toBeTruthy();
-    expect(screen.getByTestId("suggest-target-browser")).toBeTruthy();
+    expect(screen.getByTestId("suggest-target").getAttribute("data-target")).toBe("browser");
     const button = screen.getByTestId("suggest-device-acquire-efficient-sam-ti");
     expect(button).toHaveProperty("disabled", false);
 
@@ -1150,9 +1434,7 @@ describe("Browser, once a browser runtime is wired", () => {
     expect(screen.getByTestId("suggest-no-connections")).toBeTruthy();
     expect(screen.queryByTestId("suggest-connection")).toBeNull();
 
-    const local = screen.getByTestId("suggest-target-browser");
-    expect(local).toBeTruthy();
-    await user.click(local);
+    await chooseRunsOn(user, "browser");
     expect(onChooseTarget).toHaveBeenCalledWith({ kind: "browser", targetId: READY.id });
   });
 
@@ -1298,6 +1580,9 @@ describe("Detect all, and choosing among its candidates", () => {
     const reason = document.getElementById(button.getAttribute("aria-describedby") ?? "");
     expect(reason?.textContent).toContain("No ready detection model draws a shape this class can hold");
     expect(tip()).toContain("No ready detection model draws a shape this class can hold");
+    // Principle 9: the reason is said beside the control too, not only behind the ⓘ.
+    expect(reason?.classList.contains("sr-only")).toBe(false);
+    expect(reason?.querySelector("[aria-hidden='true']")?.textContent).toBe("No detector for this shape");
   });
 
   it("offers no Detect all over a proposal on screen", () => {
@@ -1310,7 +1595,6 @@ describe("Detect all, and choosing among its candidates", () => {
     const status = screen.getByTestId("suggest-status");
     expect(status.textContent).toBe("1 of 2 chosen");
     expect(status.contains(screen.getByTestId("suggest-chosen"))).toBe(true);
-    expect(screen.getByTestId("suggest-accept").textContent).toContain("Accept 1");
     expect(tip()).toContain("only the chosen ones are accepted");
   });
 
@@ -1330,23 +1614,58 @@ describe("Detect all, and choosing among its candidates", () => {
     expect(onToggleSuggestion).toHaveBeenCalledWith(0);
   });
 
-  it("keeps a point answer's Accept as it was, with no count and no list", () => {
+  it("keeps a point answer's bar to its count-free decisions, with no list", () => {
     render(mount({ session: shown(), onToggleSuggestion: vi.fn() }));
-    expect(screen.getByTestId("suggest-accept").textContent).toMatch(/^Accept↵?/);
-    expect(screen.getByTestId("suggest-accept").textContent).not.toMatch(/Accept \d/);
     expect(screen.queryByTestId("suggest-chosen")).toBeNull();
+    cleanup();
+    render(bars({ session: shown() }));
+    expect(screen.queryByTestId("suggest-review-toggle")).toBeNull();
+    expect(screen.queryByTestId("suggest-queue-bar")).toBeNull();
   });
 
-  it("disables Accept with its reason in the count's place when nothing is chosen", async () => {
+  it("reviews several candidates one at a time, and decides the set in the queue bar", async () => {
+    const onAccept = vi.fn();
+    const onDiscard = vi.fn();
+    const onToggle = vi.fn();
+    const onFocus = vi.fn();
+    render(bars({ session: withChoice(two(), 1, false), focus: 1, onAccept, onDiscard, onToggle, onFocus }));
+
+    // The queue: the count, then the set's two decisions.
+    const queue = screen.getByRole("toolbar", { name: "Detected candidates" });
+    expect(screen.getByTestId("suggest-queue-count").getAttribute("aria-label")).toBe("1 of 2 candidates chosen");
+    expect(screen.getByTestId("suggest-queue-count").textContent).toBe("1/2");
+    expect(queue.contains(screen.getByTestId("suggest-accept"))).toBe(true);
+    expect(screen.getByTestId("suggest-accept").getAttribute("aria-label")).toBe("Accept the chosen candidate");
+    await userEvent.click(screen.getByTestId("suggest-accept"));
+    expect(onAccept).toHaveBeenCalledTimes(1);
+    await userEvent.click(screen.getByTestId("suggest-discard"));
+    expect(onDiscard).toHaveBeenCalledTimes(1);
+
+    // The review bar on the one in focus: its score, its choice, and Next —
+    // and no Accept of its own, since accepting writes the whole chosen set.
+    const review = screen.getByTestId("suggest-review-bar");
+    expect(review.contains(screen.getByTestId("suggest-accept"))).toBe(false);
+    expect(screen.getByTestId("suggest-review-score").textContent).toBe("61%");
+    const toggle = screen.getByTestId("suggest-review-toggle");
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+    expect(toggle.getAttribute("aria-label")).toBe("Include vehicle 2");
+    await userEvent.click(toggle);
+    expect(onToggle).toHaveBeenCalledWith(1);
+    await userEvent.click(screen.getByTestId("suggest-review-next"));
+    expect(onFocus).toHaveBeenCalledWith(0);
+  });
+
+  it("refuses Accept with its reason when nothing is chosen, as the bar's count says", async () => {
     const onAccept = vi.fn();
     const none = withChoice(withChoice(two(), 0, false), 1, false);
-    render(mount({ session: none, onAccept, onToggleSuggestion: vi.fn() }));
+    render(mount({ session: none, onToggleSuggestion: vi.fn() }));
+    expect(screen.getByTestId("suggest-status").textContent).toContain("Choose a candidate to accept");
+    cleanup();
 
-    const accept = screen.getByTestId("suggest-accept") as HTMLButtonElement;
-    expect(accept.disabled).toBe(true);
-    const reason = document.getElementById(accept.getAttribute("aria-describedby") ?? "");
-    expect(reason?.textContent).toContain("Choose a candidate to accept");
-    expect(screen.getByTestId("suggest-chosen").contains(reason)).toBe(true);
+    render(bars({ session: none, onAccept }));
+    const accept = screen.getByTestId("suggest-accept");
+    expect(accept.getAttribute("aria-disabled")).toBe("true");
+    expect(accept.getAttribute("aria-label")).toBe("Accept 0 chosen — Nothing chosen to accept");
     await userEvent.click(accept);
     expect(onAccept).not.toHaveBeenCalled();
   });

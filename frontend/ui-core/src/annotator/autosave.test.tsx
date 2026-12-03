@@ -26,6 +26,7 @@ import { TooltipProvider } from "@robomous/ui-core";
 import { renderWithData } from "../testing/dataHarness";
 import { stubResizeObserver } from "../testing/resizeObserver.js";
 import { assetActions, assetWithheld, batchActions, jobActions } from "../testing/wire.fixtures.js";
+import { deleteRow } from "../testing/rowMenu";
 
 const PROJECT = "11111111-1111-4111-8111-111111111111";
 const BATCH = "22222222-2222-4222-8222-222222222222";
@@ -284,7 +285,7 @@ const user = userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms)
 async function open(readOnly = false): Promise<void> {
   renderWithData(mount(<AnnotationPage jobId={JOB} />));
   await screen.findByTestId("annotation-page");
-  await screen.findByTestId(readOnly ? "readonly-banner" : "object-delete-0");
+  await screen.findByTestId(readOnly ? "readonly-banner" : "object-menu-0");
 }
 
 /** Step the clock, letting React and the query layer catch up. */
@@ -298,13 +299,23 @@ function saveState(): string | null {
   return screen.getByTestId("save-state").getAttribute("data-state");
 }
 
+/** The pill before there is anything to say: present, idle, unannounced. */
+function expectQuiet(): void {
+  const pill = screen.getByTestId("save-state");
+  expect(pill.getAttribute("data-state")).toBe("idle");
+  expect(pill.getAttribute("aria-hidden")).toBe("true");
+  expect(pill.textContent).toBe("");
+}
+
 describe("autosave", () => {
   it("waits for the document to be still, then sends what changed", async () => {
     await open();
-    // Nothing to say on arrival: `Saved` claims a save, and none has happened (#1063).
-    expect(screen.queryByTestId("save-state")).toBeNull();
+    // Nothing to say on arrival: `All saved` claims a save, and none has happened
+    // (#1063). The pill is mounted — so the header does not shift when it speaks —
+    // but idle, hidden from the accessibility tree and announcing nothing.
+    expectQuiet();
 
-    await user.click(screen.getByTestId("object-delete-0"));
+    await deleteRow(user, 0);
     expect(saveState()).toBe("edited");
     await wait(AUTOSAVE_MS - 100);
     expect(writes).toEqual([]);
@@ -315,15 +326,15 @@ describe("autosave", () => {
     await waitFor(() => expect(saveState()).toBe("saved"));
     // The element's text is the current word alone; the others are drawn from
     // an attribute, so they share its width without being read.
-    expect(screen.getByTestId("save-state").textContent).toBe("Saved");
+    expect(screen.getByTestId("save-state").textContent).toBe("All saved");
   });
 
   it("restarts the wait on every change, so a run of edits is one save", async () => {
     await open();
 
-    await user.click(screen.getByTestId("object-delete-0"));
+    await deleteRow(user, 0);
     await wait(AUTOSAVE_MS - 400);
-    await user.click(screen.getByTestId("object-delete-0"));
+    await deleteRow(user, 0);
     await wait(AUTOSAVE_MS - 400);
     expect(writes).toEqual([]);
 
@@ -339,21 +350,21 @@ describe("autosave", () => {
     await open();
     hold = true;
 
-    await user.click(screen.getByTestId("object-delete-0"));
+    await deleteRow(user, 0);
     await wait(AUTOSAVE_MS + 50);
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(saveState()).toBe("saving");
 
     // The second edit, while the first save is still out.
-    await user.click(screen.getByTestId("object-delete-0"));
-    expect(screen.getByTestId("object-count").textContent).toBe("0 objects");
+    await deleteRow(user, 0);
+    expect(screen.getByTestId("object-count").textContent).toBe("0");
 
     await act(async () => {
       release();
     });
     // The save landed and its refetch answers `b` — still on the server.
     await wait(100);
-    expect(screen.getByTestId("object-count").textContent).toBe("0 objects");
+    expect(screen.getByTestId("object-count").textContent).toBe("0");
     expect(saveState()).toBe("edited");
 
     await wait(AUTOSAVE_MS + 50);
@@ -361,7 +372,7 @@ describe("autosave", () => {
     expect(new URL(writes[1]!.url).searchParams.getAll("id")).toEqual(["b"]);
     await waitFor(() => expect(saveState()).toBe("saved"));
     expect(stored).toEqual([]);
-    expect(screen.getByTestId("object-count").textContent).toBe("0 objects");
+    expect(screen.getByTestId("object-count").textContent).toBe("0");
   });
 
   it("stores a shape again under the server's id when an undo brings it back mid-save", async () => {
@@ -371,12 +382,12 @@ describe("autosave", () => {
     await open();
     hold = true;
 
-    await user.click(screen.getByTestId("object-delete-0"));
+    await deleteRow(user, 0);
     await wait(AUTOSAVE_MS + 50);
     await waitFor(() => expect(writes).toHaveLength(1));
 
     await user.click(screen.getByTestId("tool-undo"));
-    expect(screen.getByTestId("object-count").textContent).toBe("2 objects");
+    expect(screen.getByTestId("object-count").textContent).toBe("2");
     await act(async () => {
       release();
     });
@@ -385,7 +396,7 @@ describe("autosave", () => {
     await waitFor(() => expect(saveState()).toBe("saved"));
     expect(stored.map((row) => row.id).sort()).toEqual(["b", "server-1"]);
     // Nothing was lost locally either, and the history survived the save.
-    expect(screen.getByTestId("object-count").textContent).toBe("2 objects");
+    expect(screen.getByTestId("object-count").textContent).toBe("2");
     // The delete is still there to redo: a save no longer empties the history.
     expect(screen.getByTestId("tool-redo").getAttribute("aria-disabled")).toBeNull();
 
@@ -399,7 +410,7 @@ describe("autosave", () => {
     refuse = "ASSET_NOT_WRITABLE";
     await open();
 
-    await user.click(screen.getByTestId("object-delete-0"));
+    await deleteRow(user, 0);
     await wait(AUTOSAVE_MS + 50);
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(await screen.findByTestId("save-refusal")).toBeDefined();
@@ -409,14 +420,14 @@ describe("autosave", () => {
     await wait(AUTOSAVE_MS * 5);
     expect(writes).toHaveLength(1);
 
-    await user.click(screen.getByTestId("object-delete-0"));
+    await deleteRow(user, 0);
     await wait(AUTOSAVE_MS + 50);
     await waitFor(() => expect(writes).toHaveLength(2));
   });
 
   it("holds while a gesture is in flight on the canvas", async () => {
     await open();
-    await user.click(screen.getByTestId("object-delete-0"));
+    await deleteRow(user, 0);
 
     // A press that has not been released: the machine is mid-gesture.
     fireEvent.pointerDown(screen.getByTestId("annotator-pane"), {
@@ -445,7 +456,7 @@ describe("autosave", () => {
     /** An unsaved edit, then a proposal on screen over it. */
     async function editThenPropose(): Promise<void> {
       await open();
-      await user.click(screen.getByTestId("object-delete-0"));
+      await deleteRow(user, 0);
       await user.click(screen.getByTestId("tool-suggest"));
       await screen.findByTestId("suggest-idle");
       fireEvent.pointerDown(screen.getByTestId("annotator-pane"), {
@@ -493,7 +504,7 @@ describe("autosave", () => {
 
   it("saves at once on mod+s, without waiting", async () => {
     await open();
-    await user.click(screen.getByTestId("object-delete-0"));
+    await deleteRow(user, 0);
 
     screen.getByTestId("annotator-root").focus();
     await user.keyboard("{Control>}s{/Control}");
@@ -503,9 +514,9 @@ describe("autosave", () => {
 
   it("saves first and at once when the frame changes", async () => {
     await open();
-    await user.click(screen.getByTestId("object-delete-0"));
+    await deleteRow(user, 0);
 
-    await user.click(screen.getByTestId("save-and-next"));
+    await user.click(screen.getByTestId("next-asset"));
 
     await waitFor(() => expect(writes).toHaveLength(1));
     await waitFor(() =>
@@ -518,12 +529,12 @@ describe("autosave", () => {
     stored = [cuboid("a", 0), cuboid("b", 10)];
     await open();
 
-    await user.click(screen.getByTestId("object-delete-0"));
+    await deleteRow(user, 0);
     await wait(AUTOSAVE_MS + 50);
     await waitFor(() => expect(writes).toHaveLength(1));
     await waitFor(() => expect(saveState()).toBe("saved"));
 
-    await user.click(screen.getByTestId("object-delete-0"));
+    await deleteRow(user, 0);
     expect(saveState()).toBe("edited");
     await wait(AUTOSAVE_MS + 50);
     await waitFor(() => expect(writes).toHaveLength(2));
@@ -532,13 +543,13 @@ describe("autosave", () => {
     expect(stored).toEqual([]);
   });
 
-  it("on a scan, the island's undo and redo name the step they take", async () => {
+  it("on a scan, the context bar's undo and redo name the step they take", async () => {
     modality = "point_cloud";
     stored = [cuboid("a", 0), cuboid("b", 10)];
     await open();
     expect(screen.getByTestId("tool-undo").getAttribute("aria-label")).toBe("Nothing to undo");
 
-    await user.click(screen.getByTestId("object-delete-0"));
+    await deleteRow(user, 0);
     expect(screen.getByTestId("tool-undo").getAttribute("aria-label")).toBe("Undo delete");
     await user.click(screen.getByTestId("tool-undo"));
     expect(screen.getByTestId("tool-redo").getAttribute("aria-label")).toBe("Redo delete");
@@ -550,6 +561,6 @@ describe("autosave", () => {
 
     await wait(AUTOSAVE_MS * 3);
     expect(writes).toEqual([]);
-    expect(screen.queryByTestId("save-state")).toBeNull();
+    expectQuiet();
   });
 });

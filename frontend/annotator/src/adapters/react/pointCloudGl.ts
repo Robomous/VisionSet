@@ -8,10 +8,23 @@
 const POINTS_VERTEX = `#version 300 es
 uniform mat4 u_viewProjection;
 uniform float u_pointSize;
+uniform bool u_clip;
+uniform vec3 u_clipCenter;
+uniform mat3 u_clipAxes;
+uniform vec3 u_clipHalf;
 in vec3 a_position;
 in vec3 a_color;
 out vec3 v_color;
 void main() {
+  if (u_clip) {
+    vec3 local = (a_position - u_clipCenter) * u_clipAxes;
+    if (any(greaterThan(abs(local), u_clipHalf))) {
+      gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+      gl_PointSize = 0.0;
+      v_color = vec3(0.0);
+      return;
+    }
+  }
   gl_Position = u_viewProjection * vec4(a_position, 1.0);
   gl_PointSize = u_pointSize;
   v_color = a_color;
@@ -42,6 +55,16 @@ void main() {
 
 const POSITION = 0;
 const COLOR = 1;
+
+/**
+ * An oriented box the points are kept inside, relative to the uploaded positions'
+ * origin: its centre, its three unit axes, and its half extents along each.
+ */
+export interface GlClip {
+  readonly center: readonly [number, number, number];
+  readonly axes: readonly (readonly [number, number, number])[];
+  readonly half: readonly [number, number, number];
+}
 
 export interface GlLabel {
   readonly color: readonly [number, number, number];
@@ -114,7 +137,7 @@ export class PointCloudRenderer {
     this.lineRuns = runs;
   }
 
-  draw(viewProjection: Float32Array, width: number, height: number, pointSize: number, showLabels: boolean): void {
+  draw(viewProjection: Float32Array, width: number, height: number, pointSize: number, showLabels: boolean, clip: GlClip | null = null): void {
     const { gl } = this;
     gl.viewport(0, 0, width, height);
     gl.clearColor(0, 0, 0, 0);
@@ -125,6 +148,13 @@ export class PointCloudRenderer {
       gl.useProgram(this.pointsProgram);
       gl.uniformMatrix4fv(gl.getUniformLocation(this.pointsProgram, "u_viewProjection"), false, viewProjection);
       gl.uniform1f(gl.getUniformLocation(this.pointsProgram, "u_pointSize"), pointSize);
+      gl.uniform1i(gl.getUniformLocation(this.pointsProgram, "u_clip"), clip === null ? 0 : 1);
+      if (clip !== null) {
+        gl.uniform3f(gl.getUniformLocation(this.pointsProgram, "u_clipCenter"), ...clip.center);
+        // Column-major: each axis a column, so `position * axes` is the dot with each.
+        gl.uniformMatrix3fv(gl.getUniformLocation(this.pointsProgram, "u_clipAxes"), false, clip.axes.flat());
+        gl.uniform3f(gl.getUniformLocation(this.pointsProgram, "u_clipHalf"), ...clip.half);
+      }
       gl.bindVertexArray(this.pointsVao);
       gl.drawArrays(gl.POINTS, 0, this.pointCount);
     }

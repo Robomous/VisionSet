@@ -24,6 +24,7 @@
  */
 
 import { expect, test, type Page } from "@playwright/test";
+import { expectSection, openSection } from "./_sections";
 import { assetActions, batchActions, jobActions, projectDigest, type Wire } from "./_wire";
 
 const PROJECT = "11111111-1111-4111-8111-111111111111";
@@ -243,7 +244,7 @@ test("the old ingest URL opens Add images over the Overview, and closing it stay
   await expect(page).toHaveURL(new RegExp(`/projects/${PROJECT}/overview\\?add=images$`));
   const dialog = page.getByRole("dialog", { name: "Add images" });
   await expect(dialog).toBeVisible();
-  await expect(page.getByTestId("nav-overview")).toHaveAttribute("aria-current", "page");
+  await expectSection(page, "overview");
 
   await page.getByTestId("add-images-close").click();
   await expect(dialog).toHaveCount(0);
@@ -269,7 +270,7 @@ test("the annotator returns to its batch from a cold open, not into an empty his
   // that batch open — and the panel is really there, not just the address.
   await expect(page).toHaveURL(new RegExp(`/projects/${PROJECT}/overview\\?batch=${BATCH}$`));
   await expect(page.getByTestId("batch-sheet").getByRole("heading", { level: 2, name: "drive-01" })).toBeVisible();
-  await expect(page.getByTestId("nav-overview")).toHaveAttribute("aria-current", "page");
+  await expectSection(page, "overview");
 });
 
 test("the annotator's grid button stays in the editor and the URL does not move", async ({
@@ -314,7 +315,7 @@ test("a batch's old URL redirects to its panel on the Overview, and says which b
   await expect(panel.getByRole("heading", { level: 2, name: "drive-01" })).toBeVisible();
   // The Overview is lit and showing its batches: the batch is a thing on it, not a
   // place of its own — so there is no page to leave, and no gallery.
-  await expect(page.getByTestId("nav-overview")).toHaveAttribute("aria-current", "page");
+  await expectSection(page, "overview");
   await expect(page.getByTestId("overview-batches")).toBeVisible();
   await expect(page.getByTestId("back-link")).toHaveCount(0);
   await expect(page.getByTestId("gallery")).toHaveCount(0);
@@ -349,7 +350,7 @@ test("the dataset's old URL is the Dataset section itself", async ({ page }) => 
   await expect(page).toHaveURL(new RegExp(`/projects/${PROJECT}/dataset$`));
   await expect(page.getByTestId("dataset-screen")).toBeVisible();
   // And the navigation knows where it is.
-  await expect(page.getByTestId("nav-dataset")).toHaveAttribute("aria-current", "page");
+  await expectSection(page, "dataset");
 });
 
 test("a bookmarked ?tab=versions lands on Schema, with the history one press away", async ({
@@ -383,7 +384,7 @@ test("the old Batches section address, and ?tab=batches, land on the Overview", 
   // old links keep landing where the batches now are.
   await openCold(page, `/projects/${PROJECT}/batches`);
   await expect(page).toHaveURL(new RegExp(`/projects/${PROJECT}/overview$`));
-  await expect(page.getByTestId("nav-overview")).toHaveAttribute("aria-current", "page");
+  await expectSection(page, "overview");
   await expect(page.getByTestId("overview-batches")).toBeVisible();
   await expect(page.getByTestId("batches-screen")).toHaveCount(0);
 
@@ -399,10 +400,11 @@ test("the dataset is one press from every other section", async ({ page }) => {
   await openCold(page, `/projects/${PROJECT}`);
   await expect(page.getByTestId("project-screen")).toBeVisible();
 
-  for (const from of ["nav-overview", "nav-images", "nav-schema"]) {
-    await page.getByTestId(from).click();
-    await expect(page.getByTestId("nav-dataset")).toBeVisible();
+  // From the rail's project block, which is there on every section.
+  for (const from of ["overview", "images", "schema"] as const) {
+    await openSection(page, from);
+    await expectSection(page, from);
   }
-  await page.getByTestId("nav-dataset").click();
+  await openSection(page, "dataset");
   await expect(page.getByTestId("dataset-screen")).toBeVisible();
 });

@@ -33,6 +33,7 @@
  */
 
 import { expect, test, type Locator, type Page, type Request } from "@playwright/test";
+import { expectSection, openSection } from "./_sections";
 import { batchActions, jobActions, projectDigest, type Wire } from "./_wire";
 
 const PROJECT = "11111111-1111-4111-8111-111111111111";
@@ -395,7 +396,7 @@ test("the redirect replaces the old address, so Back does not bounce into it", a
   await page.goto(`/projects/${PROJECT}/images`);
   await page.getByTestId("token-input").fill("a-token");
   await page.getByTestId("token-submit").click();
-  await expect(page.getByTestId("nav-images")).toHaveAttribute("aria-current", "page");
+  await expectSection(page, "images");
 
   await page.goto(`/projects/${PROJECT}/batches/${BATCH}`);
   await expect(page).toHaveURL(new RegExp(`/projects/${PROJECT}/overview\\?batch=${BATCH}$`));
@@ -472,7 +473,7 @@ test("a section pressed once the panel is put away goes there, and the panel doe
 
   await page.getByTestId("batch-close").click();
   await expect(page.getByTestId("batch-sheet")).toHaveCount(0);
-  await page.getByTestId("nav-images").click();
+  await openSection(page, "images");
   await expect(page).toHaveURL(new RegExp(`/projects/${PROJECT}/images$`));
   await expect(page.getByTestId("batch-sheet")).toHaveCount(0);
 });

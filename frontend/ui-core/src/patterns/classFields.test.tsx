@@ -14,7 +14,7 @@
  * a control that only works for one keystroke fails here.
  */
 
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { useState, type JSX } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -99,9 +99,39 @@ function attributeOf(form: { latest: () => LabelClassBody }, index = 0): Attribu
   return form.latest().attributes![index]!;
 }
 
-/** Opens the colour popover: the palette and the custom picker live behind the field. */
+/** Opens the colour popover, on its palette. */
 async function openColour(): Promise<void> {
   await userEvent.click(screen.getByTestId("class-color-trigger-0"));
+}
+
+/** Opens the colour popover and goes on, through its rainbow, to the picker. */
+async function openPicker(): Promise<void> {
+  await openColour();
+  await userEvent.click(screen.getByTestId("class-color-custom-0"));
+}
+
+/** The rows the Drawn as list offers, as the ids they carry, in the order they stand. */
+function shapeOptions(slot = "0"): (string | null)[] {
+  return screen.queryAllByRole("option").filter((row) => row.getAttribute("data-testid")?.startsWith(`class-geometry-${slot}-`)).map((row) => row.getAttribute("data-testid"));
+}
+
+/** Opens the Drawn as list, as a person does: pressing the field. */
+async function openShapes(slot = "0"): Promise<HTMLElement> {
+  await userEvent.click(screen.getByTestId(`class-geometry-${slot}-input`));
+  return screen.findByRole("listbox");
+}
+
+/** Picks a shape from the list, opening it first when it is not open. */
+async function pickShape(geometry: string, slot = "0"): Promise<void> {
+  if (screen.queryByTestId(`class-geometry-${slot}-${geometry}`) === null) await openShapes(slot);
+  await userEvent.click(await screen.findByTestId(`class-geometry-${slot}-${geometry}`));
+}
+
+/** The chips on the Drawn as field: what the class is drawn as, by name. */
+function shapeChips(slot = "0"): (string | null)[] {
+  return within(screen.getByTestId(`class-geometry-${slot}`))
+    .queryAllByTestId(/-chip-/)
+    .map((chip) => chip.textContent);
 }
 
 /** Opens attribute `index`'s group onto its own rows; every group starts closed. */
@@ -129,8 +159,13 @@ describe("the inspector's colour", () => {
 
     await userEvent.click(trigger);
 
+    // It opens on the palette, the rainbow last; the picker is behind the rainbow.
     expect(screen.getByTestId("class-palette-0")).toBeTruthy();
+    expect(screen.queryByTestId("class-color-hex-0")).toBeNull();
+    await userEvent.click(screen.getByTestId("class-color-custom-0"));
     expect(screen.getByTestId("class-color-hex-0")).toBeTruthy();
+    // No eyedropper where the browser has none: left out, not disabled.
+    expect(screen.queryByTestId("class-color-eyedropper-0")).toBeNull();
     expect(screen.getByTestId("class-color-field-0").getAttribute("role")).toBe("slider");
     expect(screen.getByTestId("class-color-hue-0").getAttribute("role")).toBe("slider");
     // The old native picker is gone from the page, and nothing is declared to put back.
@@ -212,7 +247,7 @@ describe("the inspector's colour", () => {
   it("shows the derived colour in the open picker once \"Use the name’s colour\" clears a declared one", async () => {
     mountSheet(declaredWith({ color: "#E5484D" }));
 
-    await openColour();
+    await openPicker();
     const hex = screen.getByTestId("class-color-hex-0") as HTMLInputElement;
     expect(hex.value).toBe("E5484D");
 
@@ -225,7 +260,7 @@ describe("the inspector's colour", () => {
 
   it("declares what the saturation field chooses, from the keyboard", async () => {
     const form = mountSheet(declaredWith({ color: "#FF0000" }));
-    await openColour();
+    await openPicker();
     const field = screen.getByTestId("class-color-field-0");
     expect(field.getAttribute("aria-valuenow")).toBe("100");
 
@@ -241,7 +276,7 @@ describe("the inspector's colour", () => {
 
   it("declares what the hue strip chooses, from the keyboard", async () => {
     const form = mountSheet(declaredWith({ color: "#FF0000" }));
-    await openColour();
+    await openPicker();
     const hue = screen.getByTestId("class-color-hue-0");
     expect(hue.getAttribute("aria-valuenow")).toBe("0");
 
@@ -257,17 +292,37 @@ describe("the inspector's colour", () => {
   });
 });
 
+describe("the picker's eyedropper", () => {
+  it("is offered where the browser has one, and declares the colour it picks", async () => {
+    vi.stubGlobal(
+      "EyeDropper",
+      class {
+        open(): Promise<{ sRGBHex: string }> {
+          return Promise.resolve({ sRGBHex: "#00ff00" });
+        }
+      },
+    );
+    const form = mountSheet(declaredWith());
+    await openPicker();
+
+    await userEvent.click(screen.getByTestId("class-color-eyedropper-0"));
+
+    await waitFor(() => expect(form.latest().color).toBe("#00FF00"));
+    vi.unstubAllGlobals();
+  });
+});
+
 describe("the inspector's hex field", () => {
   it("shows the colour in force, without its #", async () => {
     mountSheet(declaredWith({ color: "#3e8ef7" }));
-    await openColour();
+    await openPicker();
 
     expect((screen.getByTestId("class-color-hex-0") as HTMLInputElement).value).toBe("3E8EF7");
   });
 
   it("writes nothing until six digits are typed, then declares that colour", async () => {
     const form = mountSheet(declaredWith());
-    await openColour();
+    await openPicker();
     const hex = screen.getByTestId("class-color-hex-0") as HTMLInputElement;
 
     await userEvent.clear(hex);
@@ -283,7 +338,7 @@ describe("the inspector's hex field", () => {
 
   it("takes a pasted colour with its #, and drops what is not hex", async () => {
     const form = mountSheet(declaredWith());
-    await openColour();
+    await openPicker();
     const hex = screen.getByTestId("class-color-hex-0");
 
     await userEvent.clear(hex);
@@ -295,7 +350,7 @@ describe("the inspector's hex field", () => {
 
   it("puts the colour in force back when left half-typed", async () => {
     const form = mountSheet(declaredWith({ color: "#3E8EF7" }));
-    await openColour();
+    await openPicker();
     const hex = screen.getByTestId("class-color-hex-0") as HTMLInputElement;
 
     await userEvent.clear(hex);
@@ -307,15 +362,20 @@ describe("the inspector's hex field", () => {
 
   it("marks the palette tile a typed colour matches, and none once it matches none", async () => {
     mountSheet(declaredWith());
-    await openColour();
+    await openPicker();
     const hex = screen.getByTestId("class-color-hex-0");
 
     await userEvent.clear(hex);
     await userEvent.type(hex, "7c3aed");
+    await userEvent.click(screen.getByTestId("class-color-back-0"));
     expect(screen.getByTestId("class-palette-0-7C3AED").getAttribute("data-state")).toBe("on");
 
-    await userEvent.clear(hex);
-    await userEvent.type(hex, "123456");
+    await userEvent.click(screen.getByTestId("class-color-custom-0"));
+    await userEvent.clear(screen.getByTestId("class-color-hex-0"));
+    await userEvent.type(screen.getByTestId("class-color-hex-0"), "123456");
+    await userEvent.click(screen.getByTestId("class-color-back-0"));
+    // Off the palette, the rainbow is the one ringed, and says the colour.
+    expect(screen.getByTestId("class-color-custom-0").getAttribute("aria-label")).toBe("Another colour: #123456");
     const chosen = CLASS_PALETTE.filter((color) => screen.getByTestId(`class-palette-0-${color.slice(1)}`).getAttribute("data-state") === "on");
     expect(chosen).toHaveLength(0);
   });
@@ -362,12 +422,18 @@ describe("the inspector's name, shortcut and shapes", () => {
     expect(screen.queryByText("Shortcut")).toBeNull();
   });
 
-  it("offers the nine shapes an annotation can carry, as icon buttons named for them", () => {
+  it("offers the nine shapes an annotation can carry, by name, in a list that opens from the field", async () => {
     mountSheet(declaredWith());
 
-    const group = screen.getByTestId("class-geometry-0");
-    const items = within(group).getAllByRole("button");
-    expect(items.map((item) => item.getAttribute("data-testid"))).toEqual([
+    const field = screen.getByTestId("class-geometry-0");
+    // Closed: the class's own shapes as chips, and no list.
+    expect(shapeChips()).toEqual(["Box"]);
+    expect(shapeOptions()).toEqual([]);
+    expect(screen.queryByTestId(/^geometry-category-/)).toBeNull();
+    expect(field.querySelector("svg:not([class*='lucide-x'])")).toBeNull();
+
+    await openShapes();
+    expect(shapeOptions()).toEqual([
       "class-geometry-0-bbox",
       "class-geometry-0-obb",
       "class-geometry-0-polygon",
@@ -378,59 +444,125 @@ describe("the inspector's name, shortcut and shapes", () => {
       "class-geometry-0-cuboid_3d",
       "class-geometry-0-polyline_3d",
     ]);
-    // Icon only: the word is the accessible name, never visible text.
-    expect(items.map((item) => item.getAttribute("aria-label"))).toEqual(["Box", "Rotated box", "Polygon", "Mask", "Keypoints", "Polyline", "Tag", "3D box", "3D polyline"]);
-    expect(items.map((item) => item.textContent)).toEqual(["", "", "", "", "", "", "", "", ""]);
-    expect(items.map((item) => item.getAttribute("aria-pressed"))).toEqual(["true", "false", "false", "false", "false", "false", "false", "false", "false"]);
-    expect(screen.queryByTestId(/^geometry-category-/)).toBeNull();
+    const options = screen.getAllByRole("option");
+    // The name first, then what the shape asks of the person drawing it.
+    expect(options.map((option) => option.querySelector("span > span")?.textContent)).toEqual(["Box", "Rotated box", "Polygon", "Mask", "Keypoints", "Polyline", "Tag", "3D box", "3D polyline"]);
+    expect(options.map((option) => option.getAttribute("aria-selected"))).toEqual(["true", "false", "false", "false", "false", "false", "false", "false", "false"]);
+    // No illustrations in the list either.
+    expect(screen.getByRole("listbox").querySelector("svg:not([class*='lucide-check'])")).toBeNull();
   });
 
-  it("names the chosen shapes beside the group, for the eye and not for a screen reader", async () => {
+  it("is labelled by Drawn as, and its field finds a shape by name", async () => {
+    mountSheet(declaredWith());
+
+    expect(screen.getByLabelText("Drawn as")).toBe(screen.getByTestId("class-geometry-0-input"));
+    await openShapes();
+    await userEvent.type(screen.getByTestId("class-geometry-0-input"), "poly");
+
+    expect(shapeOptions()).toEqual(["class-geometry-0-polygon", "class-geometry-0-polyline", "class-geometry-0-polyline_3d"]);
+
+    await userEvent.clear(screen.getByTestId("class-geometry-0-input"));
+    await userEvent.type(screen.getByTestId("class-geometry-0-input"), "zzz");
+    expect(shapeOptions()).toEqual([]);
+    expect(screen.getByText("No shape by that name")).toBeTruthy();
+  });
+
+  it("names the chosen shapes as chips, in the order the class declares them", async () => {
     mountSheet(declaredWith({ geometries: ["polygon"] }));
 
-    const names = screen.getByText("Polygon");
-    expect(names.getAttribute("aria-hidden")).toBe("true");
+    expect(shapeChips()).toEqual(["Polygon"]);
 
-    await userEvent.click(screen.getByTestId("class-geometry-0-bbox"));
-    // In the order the shapes are offered, whatever the order they were chosen in.
-    expect(screen.getByText("Box, Polygon").getAttribute("aria-hidden")).toBe("true");
+    await pickShape("bbox");
+    // The shapes it had keep their place; the one just picked follows.
+    expect(shapeChips()).toEqual(["Polygon", "Box"]);
   });
 
   it("adds a shape to the class rather than replacing the one it had", async () => {
     const form = mountSheet(declaredWith());
 
-    await userEvent.click(screen.getByTestId("class-geometry-0-polygon"));
+    await pickShape("polygon");
 
     expect(form.latest().geometries).toEqual(["bbox", "polygon"]);
-    expect(screen.getByTestId("class-geometry-0-polygon").getAttribute("aria-pressed")).toBe("true");
-    expect(screen.getByTestId("class-geometry-0-bbox").getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByTestId("class-geometry-0-polygon").getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByTestId("class-geometry-0-bbox").getAttribute("aria-selected")).toBe("true");
+    expect(shapeChips()).toEqual(["Box", "Polygon"]);
   });
 
   it("keeps shapes in the order they were first chosen", async () => {
     const form = mountSheet(declaredWith({ geometries: ["polygon"] }));
 
-    await userEvent.click(screen.getByTestId("class-geometry-0-bbox"));
+    await pickShape("bbox");
 
     expect(form.latest().geometries).toEqual(["polygon", "bbox"]);
   });
 
-  it("refuses to unpress the last shape, and says why rather than greying out", async () => {
+  it("takes a shape off from its chip, or by picking it again", async () => {
+    const form = mountSheet(declaredWith({ geometries: ["bbox", "polygon", "mask"] }));
+
+    await userEvent.click(within(screen.getByTestId("class-geometry-0-chip-polygon")).getByRole("button"));
+    expect(form.latest().geometries).toEqual(["bbox", "mask"]);
+    expect(shapeChips()).toEqual(["Box", "Mask"]);
+
+    await pickShape("bbox");
+    expect(form.latest().geometries).toEqual(["mask"]);
+  });
+
+  it("refuses to take off the last shape, and says why rather than greying out", async () => {
     const form = mountSheet(declaredWith({ geometries: ["bbox", "polygon"] }));
 
+    await openShapes();
     const box = screen.getByTestId("class-geometry-0-bbox");
     const polygon = screen.getByTestId("class-geometry-0-polygon");
     expect(box.hasAttribute("aria-disabled")).toBe(false);
+    expect(screen.getByTestId("class-geometry-0-chip-polygon").querySelector("[data-slot=combobox-chip-remove]")).not.toBeNull();
 
     await userEvent.click(box);
     expect(form.latest().geometries).toEqual(["polygon"]);
-    expect(box.getAttribute("aria-pressed")).toBe("false");
+    expect(box.getAttribute("aria-selected")).toBe("false");
+    // The reason is text in the row, readable without a pointer; the row is
+    // `aria-disabled` and not `disabled`, so the keyboard still reaches it.
     expect(polygon.getAttribute("aria-disabled")).toBe("true");
-    expect(polygon.getAttribute("title")).toBe("A class needs at least one shape");
-    expect(polygon.hasAttribute("disabled")).toBe(false);
+    expect(polygon.hasAttribute("data-disabled")).toBe(false);
+    expect(polygon.textContent).toContain("A class needs at least one shape");
+    expect(box.textContent).not.toContain("A class needs at least one shape");
+    // The last chip has no way to be taken off, and carries the same reason.
+    const chip = screen.getByTestId("class-geometry-0-chip-polygon");
+    expect(chip.querySelector("[data-slot=combobox-chip-remove]")).toBeNull();
+    expect(chip.getAttribute("title")).toBe("A class needs at least one shape");
 
     await userEvent.click(polygon);
     expect(form.latest().geometries).toEqual(["polygon"]);
-    expect(polygon.getAttribute("aria-pressed")).toBe("true");
+    expect(polygon.getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("does not let Backspace in the field take off the last shape", async () => {
+    const form = mountSheet(declaredWith({ geometries: ["bbox", "polygon"] }));
+
+    await userEvent.click(screen.getByTestId("class-geometry-0-input"));
+    await userEvent.keyboard("{Backspace}");
+    expect(form.latest().geometries).toEqual(["bbox"]);
+
+    await userEvent.keyboard("{Backspace}");
+    expect(form.latest().geometries).toEqual(["bbox"]);
+    expect(shapeChips()).toEqual(["Box"]);
+  });
+
+  it("picks a shape from the keyboard alone, and Escape closes the list without leaving the form", async () => {
+    const form = mountSheet(declaredWith());
+    const submitted = vi.fn((event: Event) => event.preventDefault());
+    document.querySelector("form")!.addEventListener("submit", submitted);
+
+    await userEvent.tab();
+    await userEvent.tab();
+    await userEvent.tab();
+    screen.getByTestId("class-geometry-0-input").focus();
+    await userEvent.keyboard("{ArrowDown}{ArrowDown}{Enter}");
+    expect(form.latest().geometries).toEqual(["bbox", "obb"]);
+    expect(submitted).not.toHaveBeenCalled();
+
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(screen.getByTestId("class-geometry-0-input")).toBe(document.activeElement);
   });
 
   it("renders the caller's note as the In use row, after the shapes and before the attributes", () => {
@@ -942,7 +1074,7 @@ describe("the inspector while disabled", () => {
 
     expect(screen.getByTestId("class-name-0")).toHaveProperty("disabled", true);
     expect(screen.getByTestId("class-color-trigger-0")).toHaveProperty("disabled", true);
-    expect(screen.getByTestId("class-geometry-0-bbox")).toHaveProperty("disabled", true);
+    expect(screen.getByTestId("class-geometry-0-input")).toHaveProperty("disabled", true);
     expect(screen.getByTestId("add-attribute-0")).toHaveProperty("disabled", true);
   });
 
@@ -972,13 +1104,18 @@ describe("the inspector while disabled", () => {
     expect(screen.getByTestId("attr-required-0-0")).toHaveProperty("disabled", true);
   });
 
-  it("does not write when a shape is pressed", async () => {
+  it("does not open the shapes, or write, when the field is pressed", async () => {
     const onChange = vi.fn();
-    render(<ClassFields offered={offeredGeometries()} layout="inspector" declared={declaredWith({ geometries: ["bbox"] })} slot="0" swatch="#888888" hotkey={null} disabled onChange={onChange} />);
+    render(<ClassFields offered={offeredGeometries()} layout="inspector" declared={declaredWith({ geometries: ["bbox", "polygon"] })} slot="0" swatch="#888888" hotkey={null} disabled onChange={onChange} />);
 
-    await userEvent.click(screen.getByTestId("class-geometry-0-polygon"));
+    await userEvent.click(screen.getByTestId("class-geometry-0-input"));
+    await userEvent.keyboard("{ArrowDown}{Enter}{Backspace}");
+    for (const chip of screen.getByTestId("class-geometry-0").querySelectorAll("[data-slot=combobox-chip-remove]")) await userEvent.click(chip);
 
+    expect(screen.queryByRole("listbox")).toBeNull();
     expect(onChange).not.toHaveBeenCalled();
+    // Still read: the chips say what the class is drawn as, locked.
+    expect(shapeChips()).toEqual(["Box", "Polygon"]);
   });
 });
 
@@ -1098,16 +1235,18 @@ describe("the stacked layout", () => {
 describe("the shapes on offer come from the server", () => {
   const failure = new ApiError({ code: "INTERNAL_ERROR", message: "The geometry catalog could not be read." }, { status: 500 });
 
+  /** The stacked layout's toggles, which are buttons that are always on the page. */
   function offeredIds(slot: string): (string | null)[] {
     return within(screen.getByTestId(`class-geometry-${slot}`))
       .getAllByRole("button")
       .map((item) => item.getAttribute("data-testid"));
   }
 
-  it("offers a geometry the server adds, in picker order, with no list edited here", () => {
+  it("offers a geometry the server adds, in picker order, with no list edited here", async () => {
     mountSheet(declaredWith(), { offered: offeredGeometries([...IMPLEMENTED_GEOMETRIES.filter((one) => one !== "keypoints"), "keypoints"]) });
 
-    expect(offeredIds("0")).toEqual([
+    await openShapes();
+    expect(shapeOptions()).toEqual([
       "class-geometry-0-bbox",
       "class-geometry-0-obb",
       "class-geometry-0-polygon",
@@ -1118,13 +1257,27 @@ describe("the shapes on offer come from the server", () => {
       "class-geometry-0-cuboid_3d",
       "class-geometry-0-polyline_3d",
     ]);
-    expect(screen.getByTestId("class-geometry-0-keypoints").getAttribute("title")).toBe("Keypoints · Named points");
+    expect(screen.getByTestId("class-geometry-0-keypoints").textContent).toBe("KeypointsNamed points");
   });
 
-  it("offers only what the server offers", () => {
+  it("offers only what the server offers", async () => {
     mountSheet(declaredWith(), { offered: offeredGeometries(["polygon", "bbox"]) });
 
-    expect(offeredIds("0")).toEqual(["class-geometry-0-bbox", "class-geometry-0-polygon"]);
+    await openShapes();
+    expect(shapeOptions()).toEqual(["class-geometry-0-bbox", "class-geometry-0-polygon"]);
+  });
+
+  it("still names a shape the class declares and the server no longer offers, and lets it come off", async () => {
+    const form = mountSheet(declaredWith({ geometries: ["polygon", "mask"] }), { offered: offeredGeometries(["bbox", "polygon"]) });
+
+    expect(shapeChips()).toEqual(["Polygon", "Mask"]);
+    await openShapes();
+    expect(shapeOptions()).toEqual(["class-geometry-0-bbox", "class-geometry-0-polygon"]);
+
+    await userEvent.click(screen.getByTestId("class-geometry-0-chip-mask").querySelector("[data-slot=combobox-chip-remove]")!);
+    expect(form.latest().geometries).toEqual(["polygon"]);
+    // And what stands last is the one offered, with the reason on its row.
+    expect(screen.getByTestId("class-geometry-0-polygon").textContent).toContain("A class needs at least one shape");
   });
 
   it("offers the server's set in the stacked layout too, grouped", () => {
@@ -1133,20 +1286,23 @@ describe("the shapes on offer come from the server", () => {
     expect(offeredIds("new")).toEqual(["class-geometry-new-bbox", "class-geometry-new-keypoints", "class-geometry-new-polyline"]);
   });
 
-  it("shows only the class's own shapes, disabled, while the set loads", () => {
+  it("shows only the class's own shapes, locked, while the set loads", async () => {
     mountSheet(declaredWith({ geometries: ["polygon"] }), { offered: { state: "loading" } });
 
-    expect(offeredIds("0")).toEqual(["class-geometry-0-polygon"]);
-    expect(screen.getByTestId("class-geometry-0-polygon")).toHaveProperty("disabled", true);
+    expect(shapeChips()).toEqual(["Polygon"]);
+    expect(screen.getByTestId("class-geometry-0-input")).toHaveProperty("disabled", true);
     expect(screen.getByTestId("class-geometry-0").getAttribute("aria-busy")).toBe("true");
     expect(screen.queryByTestId("class-geometry-0-error")).toBeNull();
+
+    await userEvent.click(screen.getByTestId("class-geometry-0-input"));
+    expect(screen.queryByRole("listbox")).toBeNull();
   });
 
-  it("says a failed read, keeps the picker disabled, and retries on request", async () => {
+  it("says a failed read, keeps the picker locked, and retries on request", async () => {
     const retry = vi.fn();
     const form = mountSheet(declaredWith(), { offered: { state: "failed", error: failure, retry } });
 
-    expect(screen.getByTestId("class-geometry-0-bbox")).toHaveProperty("disabled", true);
+    expect(screen.getByTestId("class-geometry-0-input")).toHaveProperty("disabled", true);
     const error = screen.getByTestId("class-geometry-0-error");
     expect(error.textContent).toContain("The geometry catalog could not be read. Try again to choose its shapes.");
 
@@ -1163,6 +1319,16 @@ describe("the shapes on offer come from the server", () => {
     expect(screen.getByTestId("class-geometry-new-polygon")).toHaveProperty("disabled", true);
     await userEvent.click(within(screen.getByTestId("class-geometry-new-error")).getByRole("button", { name: "Try again" }));
     expect(retry).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a published class's shapes", () => {
+  it("are read as chips named for them, in declared order, with no drawing", () => {
+    render(<ClassReadout declared={declaredWith({ geometries: ["polyline_3d", "bbox", "classification_tag"] })} index={0} />);
+
+    const shapes = screen.getByRole("list", { name: "Drawn as" });
+    expect(within(shapes).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["3D polyline", "Box", "Tag"]);
+    expect(shapes.querySelector("svg")).toBeNull();
   });
 });
 
@@ -1200,7 +1366,7 @@ describe("a keypoints class's spec", () => {
     const sheet = mountSheet(declaredWith({ geometries: ["keypoints"], keypoints: SPEC }));
 
     await userEvent.type(screen.getByTestId("class-name-0"), "s");
-    await userEvent.click(screen.getByTestId("class-geometry-0-bbox"));
+    await pickShape("bbox");
 
     expect(sheet.latest()).toMatchObject({ name: "vehicles", geometries: ["keypoints", "bbox"], keypoints: SPEC });
   });
@@ -1208,7 +1374,7 @@ describe("a keypoints class's spec", () => {
   it("is dropped with the keypoints geometry, and only with it", async () => {
     const sheet = mountSheet(declaredWith({ geometries: ["keypoints", "bbox"], keypoints: SPEC }));
 
-    await userEvent.click(screen.getByTestId("class-geometry-0-keypoints"));
+    await pickShape("keypoints");
 
     expect(sheet.latest()).toMatchObject({ geometries: ["bbox"], keypoints: null });
   });

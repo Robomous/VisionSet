@@ -49,11 +49,14 @@ afterEach(async () => {
  * (`ReferenceError: window is not defined`). So a test that left a toast active
  * unmounts, so the wait re-renders nothing a file's own teardown has already
  * taken a stub from, and then waits that timer out; one that did not pays nothing.
+ * A test that dismissed its own toast has armed the same timer with nothing left
+ * active, so a mounted `<Toaster />` counts as having spoken too.
  */
 const SONNER_UNMOUNT_MS = 200;
 
 afterEach(async () => {
-  const spoke = toast.getToasts().length > 0;
+  const mounted = typeof document !== "undefined" && document.querySelector("[data-sonner-toaster]") !== null;
+  const spoke = toast.getToasts().length > 0 || mounted;
   toast.dismiss();
   cleanup();
   if (spoke) await new Promise((resolve) => setTimeout(resolve, SONNER_UNMOUNT_MS + 50));

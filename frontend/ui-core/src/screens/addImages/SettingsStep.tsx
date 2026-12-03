@@ -1,11 +1,13 @@
 /**
  * Step 2, Frames & settings: what goes into the batch, and which batch.
  *
- * A clip is cut here — the timeline editor over its own frames, a typed rate,
- * a size — and the estimate is exact: the mirrored `ceil` arithmetic over the
- * merged selection, ported from the kernel, so the number shown is the number
- * the server will expect. Images and scans are already a registered source by
- * now, so all that is left to decide is where they land.
+ * The batch the files land in leads, for every kind. A clip is then cut here —
+ * the timeline editor over its own frames, a typed rate, a size — and the count
+ * it comes to is exact (the mirrored `ceil` arithmetic over the merged
+ * selection, ported from the kernel): it is said once, on the step's action,
+ * *Import N frames*, and not again in a line under the fields. Images and scans
+ * are already a registered source by now, so all that is left to decide is
+ * where they land.
  */
 
 import { Box, Image } from "lucide-react";
@@ -15,19 +17,31 @@ import { Badge, FieldError } from "@robomous/ui-core";
 import { refusalProse } from "../../data/refusals";
 import { formatCount } from "../../lib/format";
 import { ClipRangeTimeline } from "../ClipRangeTimeline";
-import { selectionSummary } from "../clipRanges";
 import { ScaleField } from "../ingestScale";
 import { RateField } from "./clipImport";
 import { flowNoun, sourceLabel } from "./ingestWords";
 import { IntoField } from "./IntoField";
 import type { AddImagesFlow } from "./useAddImagesFlow";
 
-export function SettingsStep({ flow }: { readonly flow: AddImagesFlow }): JSX.Element {
-  if (flow.kind === "video") return <ClipSettings flow={flow} />;
+/**
+ * `newOnly` is the new-project dialog's use: nothing is registered yet, the
+ * project has no batches, and the files land in a new draft batch on Create.
+ */
+export function SettingsStep({ flow, newOnly = false }: { readonly flow: AddImagesFlow; readonly newOnly?: boolean }): JSX.Element {
+  if (flow.kind === "video") return <ClipSettings flow={flow} newOnly={newOnly} />;
   const source = flow.source;
   const scans = flow.kind === "scans";
   return (
     <div className="flex flex-col gap-5">
+      {/* Where they go leads; what was uploaded follows. */}
+      <IntoField
+        projectId={flow.projectId}
+        target={flow.target}
+        onTarget={flow.setTarget}
+        suggestion={source === null ? flow.suggestedName : sourceLabel(source.name)}
+        noun={flowNoun(flow, 2)}
+        newOnly={newOnly}
+      />
       {source !== null && (
         <div className="flex items-center gap-3 rounded-xl border border-border p-3" data-testid="source-card">
           <span className="grid size-9 shrink-0 place-items-center rounded-md bg-muted">
@@ -52,24 +66,19 @@ export function SettingsStep({ flow }: { readonly flow: AddImagesFlow }): JSX.El
           )}
         </div>
       )}
-      <IntoField
-        projectId={flow.projectId}
-        target={flow.target}
-        onTarget={flow.setTarget}
-        suggestion={source === null ? "" : sourceLabel(source.name)}
-        noun={flowNoun(flow, 2)}
-      />
       {flow.run.start.isError && <FieldError data-testid="start-error">{refusalProse(flow.run.start.error)}</FieldError>}
     </div>
   );
 }
 
-function ClipSettings({ flow }: { readonly flow: AddImagesFlow }): JSX.Element {
+function ClipSettings({ flow, newOnly }: { readonly flow: AddImagesFlow; readonly newOnly: boolean }): JSX.Element {
   const { clip } = flow;
   const inspection = clip.inspection;
   if (inspection === null) return <p className="text-sm text-muted-foreground">Reading the clip…</p>;
   return (
     <div className="flex flex-col gap-5">
+      {/* Where the frames go leads, as it does for images and scans; the cut follows. */}
+      <IntoField projectId={flow.projectId} target={flow.target} onTarget={flow.setTarget} suggestion={flow.files[0]?.name ?? ""} noun="frames" newOnly={newOnly} />
       <ClipRangeTimeline
         src={clip.clipUrl}
         durationSeconds={inspection.durationSeconds}
@@ -85,17 +94,6 @@ function ClipSettings({ flow }: { readonly flow: AddImagesFlow }): JSX.Element {
           native={{ width: inspection.displayWidth, height: inspection.displayHeight }}
         />
       </div>
-      <p className="flex flex-wrap items-baseline gap-x-1.5 rounded-lg bg-muted/60 px-3 py-2 text-xs" data-testid="frame-total">
-        <span className="font-medium tabular-nums" data-testid="frames-estimate">
-          {clip.usableRate ? formatCount(clip.expected) : "—"}
-        </span>
-        <span className="text-muted-foreground">{clip.expected === 1 ? "frame" : "frames"} from</span>
-        <span className="tabular-nums" data-testid="selection-readout">
-          {selectionSummary(clip.ranges, clip.duration)}
-        </span>
-        {clip.usableRate && <span className="text-muted-foreground tabular-nums">at {clip.fps} fps</span>}
-      </p>
-      <IntoField projectId={flow.projectId} target={flow.target} onTarget={flow.setTarget} suggestion={flow.files[0]?.name ?? ""} noun="frames" />
     </div>
   );
 }

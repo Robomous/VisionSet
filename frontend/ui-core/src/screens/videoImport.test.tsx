@@ -623,9 +623,8 @@ describe("importing a clip", () => {
     fireEvent.pointerMove(track, { clientX: 100 });
     fireEvent.pointerUp(track, { clientX: 100 });
 
-    // [1, 5) at one frame per second is four grid points.
-    expect(screen.getByTestId("frames-estimate").textContent?.trim()).toContain("4");
-    expect(screen.getByTestId("selection-readout").textContent).toContain("0:01–0:05");
+    // [1, 5) at one frame per second is four grid points, said once, on the action.
+    expect(screen.getByTestId("start-video-import").textContent).toBe("Import 4 frames");
 
     await userEvent.click(screen.getByTestId("start-video-import"));
     await waitFor(() => expect(fake.release).not.toBeNull());
@@ -647,8 +646,6 @@ describe("importing a clip", () => {
 
     expect((screen.getByTestId("start-video-import") as HTMLButtonElement).disabled).toBe(true);
     // And nothing on the screen says `NaN` at somebody.
-    expect(screen.getByTestId("selection-readout").textContent).not.toContain("NaN");
-    expect(screen.getByTestId("frames-estimate").textContent).not.toContain("NaN");
     expect(screen.getByTestId("add-images").textContent).not.toContain("NaN");
   });
 
@@ -725,7 +722,7 @@ describe("importing a clip", () => {
 
     await userEvent.type(screen.getByTestId("extraction-fps"), "2");
     expect(button().disabled).toBe(false);
-    expect(screen.getByTestId("frames-estimate").textContent).toContain("20");
+    expect(screen.getByTestId("start-video-import").textContent).toBe("Import 20 frames");
   });
 });
 

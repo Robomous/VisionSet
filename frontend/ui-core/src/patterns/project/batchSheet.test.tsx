@@ -338,6 +338,8 @@ describe("the batch's panel", () => {
     expect(first.textContent).toContain("In progress");
     expect(first.textContent).toContain("ana");
     expect(first.textContent).toContain("12 of 24 · 50%");
+    // The count's box is sized for its widest reading, so a count still being read changes nothing about it.
+    expect(first.querySelector("[data-widest]")?.getAttribute("data-widest")).toBe("24 of 24 · 100%");
     // A finished job is read, not continued: the row says View and its name says done.
     expect(screen.getByTestId("batch-sheet-job-Job 3").textContent).toContain("Unassigned");
     await userEvent.click(screen.getByRole("button", { name: "View Job 3 in the editor, done" }));

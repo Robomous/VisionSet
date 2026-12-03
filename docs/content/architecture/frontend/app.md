@@ -14,9 +14,13 @@ session state machine above it: the four-state probe (`checking`, `session`,
 `token`, `none`) that asks `GET /session` once per mount, and the opaque
 authorization/data scope that state machine hands to `VisionSetDataProvider`.
 `src/shell/TokenGate.tsx` is
-the form that appears when the server will not sign the browser in on its own.
+the form that appears when the server will not sign the browser in on its own. It and
+Settings > Access ("Use a different token") verify a pasted token through one hook,
+`src/shell/useTokenCheck.ts`; `src/shell/useSettingsAccess.ts` translates the session into
+the `access` port `SettingsScreen` takes. The rail has no credential control.
 
-The workbench frame is the app's too: the rail, its two widths (`--spacing-rail` and
+The workbench frame is the app's too: the rail (`src/shell/Rail.tsx` — the workspace's
+destinations; a project's sections are its bar's tabs, drawn by `ui-core`), its two widths (`--spacing-rail` and
 `--spacing-rail-expanded` in `src/styles.css`) and its collapsed/expanded preference
 (`src/shell/railState.ts`, read once in a lazy initializer and written on toggle); the open-project tabs, whose list persists through
 `src/shell/openProjects.ts` and whose state the shell holds in `ProjectTabs.tsx`'s

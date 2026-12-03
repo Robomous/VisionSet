@@ -31,14 +31,14 @@
  * sentence under its row, and a stale report never stays under a failed one.
  */
 
-import { Cpu, Fingerprint, History, PackageCheck, ShieldCheck } from "lucide-react";
+import { ChevronRight, Cpu, Fingerprint, History, ListChecks, PackageCheck, ShieldCheck, Tags } from "lucide-react";
 import type { JSX } from "react";
 
-import { Button, FieldError } from "@robomous/ui-core";
+import { Button, FieldError, Skeleton } from "@robomous/ui-core";
 import { refusalProse } from "../../data/refusals";
 import { formatCount } from "../../lib/format";
 import { WarnTip } from "../../patterns/WarnTip";
-import { ClassRail } from "../../patterns/project/ClassRail";
+import { CLASS_RAIL_ROWS, ClassRail } from "../../patterns/project/ClassRail";
 import { saveBlob } from "../download";
 import { imbalanceNote } from "../imbalance";
 import { classRows } from "../overviewRows";
@@ -65,8 +65,64 @@ export interface VersionFactsProps {
 
 export function VersionFacts({ projectId, version, stats, parts, onOpenSection }: VersionFactsProps): JSX.Element {
   if (version.release !== null) return <ReleaseFacts projectId={projectId} release={version.release} parts={parts} onOpenSection={onOpenSection} />;
-  if (stats === undefined) return <p className="px-4 py-3 text-xs text-muted-foreground md:px-6">Reading the dataset…</p>;
+  if (stats === undefined) return <WorkingFactsSkeleton projectId={projectId} />;
   return <WorkingFacts projectId={projectId} stats={stats} onOpenSection={onOpenSection} />;
+}
+
+/**
+ * The working copy's facts while the trunk's counts are being read: the same
+ * three bands in the same boxes, so the numbers arriving move nothing. The
+ * classes band keeps the rail's own padding and row height, and as many legend
+ * rows as the active schema declares (the legend never draws more than
+ * `CLASS_RAIL_ROWS`, then Others); the Quality and Changes bands are the folded
+ * bands `Fold` draws, at their one height.
+ */
+export function WorkingFactsSkeleton({ projectId }: { readonly projectId: string }): JSX.Element {
+  const schema = useActiveSchema(projectId);
+  // Before the schema is read either, four is the usual project's.
+  const declared = schema.data?.classes.length ?? 4;
+  const rows = declared <= CLASS_RAIL_ROWS ? declared : CLASS_RAIL_ROWS + 1;
+  return (
+    <div aria-busy="true" className="flex flex-col divide-y divide-border/70" data-testid="dataset-stats-loading">
+      <span className="sr-only">Reading the dataset</span>
+      <div aria-hidden="true">
+        <div className="flex min-h-12 items-center gap-2.5 border-b border-border/70 px-4 py-2 md:px-6">
+          <Tags className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.75} />
+          <span className="text-sm font-semibold tracking-tight">Classes</span>
+        </div>
+        <div className="flex flex-col gap-3 px-4 pt-4 pb-3 md:px-6">
+          {/* The share bar and its readout, as `ClassShareBar` stacks them. */}
+          <div className="flex flex-col gap-2">
+            <Skeleton className="h-2 w-full rounded-[3px]" />
+            <div className="flex h-6 items-center">
+              <Skeleton className="h-4 w-2/3" />
+            </div>
+          </div>
+          {/* The legend's own grid, so the rows fall in the columns the real ones do. */}
+          <ol className="-mx-2 grid grid-cols-1 sm:grid-flow-col sm:grid-cols-2 sm:gap-x-6 xl:grid-flow-row xl:grid-cols-1" style={{ gridTemplateRows: `repeat(${Math.ceil(rows / 2)}, auto)` }}>
+            {Array.from({ length: rows }, (_, index) => (
+              <li key={index} className="flex h-7 items-center px-2">
+                <Skeleton className="h-3.5 w-full" />
+              </li>
+            ))}
+          </ol>
+        </div>
+      </div>
+      <SkeletonBand icon={ListChecks} title="Quality" />
+      <SkeletonBand icon={History} title="Changes" />
+    </div>
+  );
+}
+
+/** A folded `Fold` band with nothing to say yet. */
+function SkeletonBand({ icon: Glyph, title }: { readonly icon: typeof History; readonly title: string }): JSX.Element {
+  return (
+    <div aria-hidden="true" className="flex min-h-12 w-full items-center gap-2.5 px-4 py-2 md:px-6">
+      <Glyph className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.75} />
+      <span className="shrink-0 text-sm font-semibold tracking-tight">{title}</span>
+      <ChevronRight className="ml-auto size-4 shrink-0 text-muted-foreground" strokeWidth={1.75} />
+    </div>
+  );
 }
 
 /** What the working copy would teach a model: its classes, as the Overview draws them. */

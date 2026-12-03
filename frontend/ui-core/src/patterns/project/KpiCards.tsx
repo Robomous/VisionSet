@@ -184,13 +184,21 @@ function Cell({ card }: { readonly card: KpiCard }): JSX.Element {
   return card.details === undefined ? cell : <WithDetails details={card.details} cell={ref}>{cell}</WithDetails>;
 }
 
-/** The label row's end: a warning, what needs somebody, and the door's arrow. */
+/**
+ * The label row's end: a warning, what needs somebody, and the door's arrow.
+ *
+ * Each is a child of the row itself, never wrapped together, after a `flex-1`
+ * spacer: the arrow is the row's last child, so it holds the row's end, and the
+ * badge — which arrives with the batches' answer, after the first paint — takes
+ * its room from the spacer, so nothing already on the row moves for it.
+ */
 function LabelEnd({ card, door }: { readonly card: KpiCard; readonly door: boolean }): JSX.Element {
   return (
-    <span className="ml-auto flex shrink-0 items-center gap-1.5">
+    <>
+      <span aria-hidden="true" className="min-w-0 flex-1" />
       {card.warning !== undefined && (
         // Above the door's layer: the warning is its own target.
-        <span data-raised="" className="relative z-10 -my-1 flex">
+        <span data-raised="" className="relative z-10 -my-1 flex shrink-0">
           <WarnTip title={card.warning.title} size="sm" testId={card.warning["data-testid"]}>
             {card.warning.body}
           </WarnTip>
@@ -201,10 +209,10 @@ function LabelEnd({ card, door }: { readonly card: KpiCard; readonly door: boole
         <ArrowUpRight
           aria-hidden="true"
           strokeWidth={1.75}
-          className="size-3.5 opacity-0 group-has-[[data-door]:focus-visible]/kpi:opacity-100 group-has-[[data-door]:hover]/kpi:opacity-100"
+          className="size-3.5 shrink-0 opacity-0 group-has-[[data-door]:focus-visible]/kpi:opacity-100 group-has-[[data-door]:hover]/kpi:opacity-100"
         />
       )}
-    </span>
+    </>
   );
 }
 
@@ -331,7 +339,7 @@ function Attention({ attention }: { readonly attention: KpiAttention }): JSX.Ele
           className={cn(
             // Above the door's layer: the badge is its own target. Its 20px
             // face grows to a 32px hit area without moving the label row.
-            "relative z-10 inline-flex h-5 items-center gap-1 rounded-full px-1.5 text-[11px] font-medium tabular-nums outline-none transition-colors duration-150 ease-out after:absolute after:-inset-1.5 focus-visible:ring-2 focus-visible:ring-ring/50",
+            "relative z-10 inline-flex h-5 shrink-0 items-center gap-1 rounded-full px-1.5 text-[11px] font-medium tabular-nums outline-none transition-colors duration-150 ease-out after:absolute after:-inset-1.5 focus-visible:ring-2 focus-visible:ring-ring/50",
             tone.badge,
           )}
         >

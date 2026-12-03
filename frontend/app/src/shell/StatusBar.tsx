@@ -50,9 +50,11 @@ export function StatusBar(): JSX.Element {
       data-testid="status-bar"
       // `px-4 md:px-6` is `PaddedContent`'s gutter, so the bar's first word sits
       // on the page column's left edge at every width.
-      className="sticky bottom-0 z-20 flex h-7 shrink-0 items-center gap-4 border-t bg-sidebar px-4 text-xs text-muted-foreground tabular-nums md:px-6"
+      // One line at every width: a fact that wrapped grew past the bar's 28px and
+      // pushed its neighbours about as it arrived. What does not fit truncates.
+      className="sticky bottom-0 z-20 flex h-7 shrink-0 items-center gap-4 border-t bg-sidebar px-4 text-xs whitespace-nowrap text-muted-foreground tabular-nums md:px-6"
     >
-      <PageStatusOutlet />
+      <PageStatusOutlet className="overflow-hidden *:min-w-0 *:truncate" />
 
       <span className="ml-auto flex min-w-0 items-center gap-4">
         {!onModels && downloading.map((c) => <Download key={c.id} connection={c} />)}
@@ -61,7 +63,11 @@ export function StatusBar(): JSX.Element {
           <Link
             to="/models"
             data-testid="status-models"
-            className="rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            // The width of "10 of 10 models ready" held from the first frame, the words
+            // set to its right edge: "Models…" turning into the count changes what
+            // the slot says, never where the bar's other facts sit. Held from `sm`: on a
+            // phone the slot would outgrow the bar, so there it shrinks and truncates.
+            className="inline-block min-w-0 truncate rounded-sm text-right sm:min-w-[19ch] sm:shrink-0 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
           >
             {connections.isPending
               ? "Models…"

@@ -15,6 +15,15 @@
  * pressed stays where it was. The dock is capped and scrolls inside itself;
  * folding it hands its height to the facts.
  *
+ * ## The dock is one height, read or not
+ *
+ * An entry says what changed against the release before it, so not even the
+ * working copy's line is known until the releases are read — and neither is how
+ * many there are. So the list is always the cap's height: skeleton entries fill
+ * it while the releases are read, and the entries arrive inside it, a short
+ * history leaving room under its last entry rather than handing height back to
+ * the facts — which moved everything around the dock on every load.
+ *
  * ## The history reads as a changelog
  *
  * Each release's entry says what changed against the release before it — the
@@ -28,7 +37,7 @@
 import { History, ShieldAlert, ShieldCheck, Split, Tags } from "lucide-react";
 import type { JSX, ReactNode } from "react";
 
-import { cn } from "@robomous/ui-core";
+import { cn, Skeleton } from "@robomous/ui-core";
 import { formatCount } from "../../lib/format";
 import { useVerifyRelease, type Release } from "../queries";
 import { Fold } from "./Fold";
@@ -43,9 +52,11 @@ export interface VersionNavProps {
   readonly children?: ReactNode;
   /** The top region: the open version's facts. */
   readonly head?: ReactNode;
+  /** The releases are still being read: the list is placeholders, at the dock's capped height. */
+  readonly loading?: boolean;
 }
 
-export function VersionNav({ versions, open, onOpen, children, head }: VersionNavProps): JSX.Element {
+export function VersionNav({ versions, open, onOpen, children, head, loading = false }: VersionNavProps): JSX.Element {
   const opened = versions.find((one) => one.id === open);
   return (
     <nav aria-label="Releases" data-testid="version-nav" className="flex min-h-0 min-w-0 flex-col bg-background text-xs">
@@ -53,13 +64,34 @@ export function VersionNav({ versions, open, onOpen, children, head }: VersionNa
       {/* The dock: its own height, capped, scrolling inside itself — never pushed by the facts. */}
       <div className="shrink-0 border-t border-border/70" data-testid="releases-dock">
         <Fold id="releases" icon={History} title="Releases" answer={opened?.title} flush>
-          <div className="vs-scroll-fade-y max-h-[min(38dvh,18rem)] overflow-y-auto overscroll-contain">
-            <VersionEntries versions={versions} open={open} onOpen={onOpen} />
-          </div>
+          {loading ? (
+            <EntriesSkeleton />
+          ) : (
+            <div className="vs-scroll-fade-y h-[min(38dvh,18rem)] overflow-y-auto overscroll-contain">
+              <VersionEntries versions={versions} open={open} onOpen={onOpen} />
+            </div>
+          )}
         </Fold>
         {children}
       </div>
     </nav>
+  );
+}
+
+/** Entries not yet known: a title row and a note line each, filling the list's cap. */
+function EntriesSkeleton(): JSX.Element {
+  return (
+    <div aria-busy="true" className="h-[min(38dvh,18rem)] overflow-hidden" data-testid="releases-loading">
+      <span className="sr-only">Reading the releases</span>
+      <div aria-hidden="true">
+        {Array.from({ length: 4 }, (_, index) => (
+          <div key={index} className="flex flex-col gap-2 border-b border-border/70 py-3 pr-4 pl-2 md:pr-6 md:pl-4">
+            <Skeleton className="h-5 w-2/5" />
+            <Skeleton className="h-4 w-3/5" />
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }
 

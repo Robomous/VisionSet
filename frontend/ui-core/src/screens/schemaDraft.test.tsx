@@ -38,6 +38,7 @@ import { VisionSetDataProvider } from "../data/VisionSetDataProvider";
 import { Toaster, TooltipProvider } from "@robomous/ui-core";
 import { ProjectScreen } from "./ProjectScreen";
 import { harnessClient, renderWithData } from "../testing/dataHarness";
+import { geometryPage } from "../testing/geometries";
 import { stubResizeObserver } from "../testing/resizeObserver.js";
 
 const PROJECT = "11111111-1111-4111-8111-111111111111";
@@ -683,6 +684,8 @@ describe("saving twice with nothing edited in between", () => {
     const BOTH = { ...PEDESTRIAN, geometries: ["bbox", "polygon"] };
     handlers.push((request) => {
       const path = new URL(request.url).pathname;
+      // The shapes must be on offer for the list to open and the two picks to land.
+      if (request.method === "GET" && /\/geometries$/.test(path)) return { status: 200, body: geometryPage() };
       if (request.method === "GET" && /\/schema$/.test(path)) {
         schemaReads += 1;
         return { status: 200, body: { project_id: PROJECT, version: 1, classes: [BOTH] } };
@@ -696,6 +699,10 @@ describe("saving twice with nothing edited in between", () => {
 
     // Reach an order the active version does not have, changing nothing.
     await userEvent.click(screen.getByTestId("class-card-0"));
+    await waitFor(() => expect(screen.getByTestId("class-geometry-0-input")).toHaveProperty("disabled", false));
+    await userEvent.click(screen.getByTestId("class-geometry-0-input"));
+    // Off, then on again, from the list that stays open: the order is now polygon, box.
+    // Two real picks: the field is enabled, so neither is a press on a locked control.
     await userEvent.click(await screen.findByTestId("class-geometry-0-bbox"));
     await userEvent.click(screen.getByTestId("class-geometry-0-bbox"));
     // The dialog buffers, so the order only matters once it is saved.

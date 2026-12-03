@@ -43,6 +43,19 @@
  * medium text, and `data-icon` takes 2px off the padding on its side: an icon
  * carries air in its box that equal padding would read as extra.
  *
+ * ## Without tabs, it is the section's header
+ *
+ * A host that lists the sections itself hands `tabs: false` — the standalone
+ * app does: its rail's project block is where a project's sections live, so
+ * tabs here would say the same thing twice. The bar keeps everything else it
+ * owns and names the open section where the tabs were: the section's glyph and
+ * name, set as every page header is (`ListPage`'s), the line about the section,
+ * and its actions. The section's `h1` stays the section's own, so the visible
+ * name is hidden from assistive technology rather than read twice. The strip
+ * below `lg` becomes the same name and actions on one row above the content —
+ * no tab list, no tab panel. 48px either way, so the header's centre line does
+ * not move between a project's pages and the workspace's lists.
+ *
  * ## The rail it is not
  *
  * The rail is the workspace's top-level destinations on the `sidebar-*` tokens.
@@ -50,7 +63,7 @@
  * and a hairline, no `sidebar-*` token anywhere in it.
  */
 
-import { Database, Grid3x3, ImagePlus, Images, MoreHorizontal, Pencil, Tags, Trash2, type LucideIcon } from "lucide-react";
+import { ImagePlus, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import type { JSX, ReactNode } from "react";
 
 import { routed } from "./routed.js";
@@ -73,14 +86,9 @@ import {
 } from "@robomous/ui-core";
 
 import { formatCount } from "../lib/format";
-import { isProjectSection, type ProjectSection } from "./projectSections";
+import { isProjectSection, PROJECT_SECTION_LABELS, type ProjectSection } from "./projectSections";
 import { IconAction } from "./IconAction";
 import { SectionActionsOutlet } from "./SectionActions";
-
-interface SectionLabel {
-  readonly label: string;
-  readonly icon: LucideIcon;
-}
 
 /**
  * One tab of the bar. 13px, like the open-project tabs above: the bar is
@@ -97,21 +105,26 @@ const TAB =
 const TAB_FACE =
   "flex items-center gap-2 rounded-md px-1.5 py-1 -mx-1.5 group-focus-visible/tab:ring-2 group-focus-visible/tab:ring-ring";
 
-const SECTION_LABELS: Record<ProjectSection, SectionLabel> = {
-  overview: { label: "Overview", icon: Grid3x3 },
-  images: { label: "Assets", icon: Images },
-  schema: { label: "Classes", icon: Tags },
-  dataset: { label: "Dataset", icon: Database },
-};
-
 export interface ProjectNavProps {
   readonly layout: "bar" | "strip";
+  /**
+   * The sections as tabs (the default), or `false` when the host lists them
+   * itself and the bar names the open section instead. See the note above.
+   */
+  readonly tabs?: boolean;
   /**
    * How much each section holds, beside its name. Given whole or not at all:
    * the frame hands it over once every count has answered, so the tabs widen
    * once rather than three times as three queries land.
    */
   readonly counts?: Partial<Record<ProjectSection, number>>;
+  /**
+   * The sections whose count is on its way, while `counts` has not arrived: each
+   * holds a two-digit count's place, so the tabs are near their final width from
+   * the first frame instead of widening — and pushing the tabs after them — when
+   * the counts land.
+   */
+  readonly countsPending?: readonly ProjectSection[];
   /** One line about the open section, after the tabs — the section header, folded into the bar. */
   readonly meta?: ReactNode;
   /**
@@ -140,11 +153,75 @@ export interface ProjectNavProps {
 }
 
 export function ProjectNav(props: ProjectNavProps): JSX.Element {
+  if (props.tabs === false) return props.layout === "bar" ? <HeaderBar {...props} /> : <HeaderStrip {...props} />;
   return props.layout === "bar" ? <Bar {...props} /> : <Strip {...props} />;
 }
 
+/**
+ * The open section's glyph and name, as a page header sets its title: 14px
+ * semibold beside a muted 16px glyph. Hidden from assistive technology because
+ * the section's own `h1` already says it.
+ */
+function SectionTitle({ active }: { readonly active: ProjectSection | null }): JSX.Element | null {
+  if (active === null) return null;
+  const { label, icon: Icon } = PROJECT_SECTION_LABELS[active];
+  return (
+    <p aria-hidden="true" data-testid="section-title" className="flex shrink-0 items-center gap-2.5 text-sm font-semibold tracking-tight">
+      <Icon className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.75} />
+      {label}
+    </p>
+  );
+}
+
+/** The bar without tabs: the section's name, its one line, its actions — the page header of a project's section. */
+function HeaderBar(props: ProjectNavProps): JSX.Element {
+  const { active, meta } = props;
+  return (
+    <header data-testid="project-nav" className="flex h-12 shrink-0 items-center gap-4 border-b bg-background px-6">
+      <SectionTitle active={active} />
+      {meta !== undefined && meta !== null && meta !== "" ? (
+        <>
+          <span aria-hidden="true" className="h-4 w-px shrink-0 bg-border" />
+          <p
+            className="min-w-0 flex-1 truncate text-[13px] text-muted-foreground tabular-nums"
+            data-testid="section-meta"
+            {...(typeof meta === "string" ? { title: meta } : {})}
+          >
+            {meta}
+          </p>
+        </>
+      ) : (
+        <span className="flex-1" />
+      )}
+      <div className="flex shrink-0 items-center gap-2">
+        <SectionActionsOutlet />
+        <Cta {...props} />
+        <Overflow {...props} />
+      </div>
+    </header>
+  );
+}
+
+/** Below `lg` without tabs: the name and the actions on one row, the content under it. */
+function HeaderStrip(props: ProjectNavProps): JSX.Element {
+  return (
+    <div data-testid="project-strip" className="flex min-w-0 flex-col gap-4">
+      <div className="flex min-h-9 flex-wrap items-center gap-2">
+        <SectionTitle active={props.active} />
+        <div className="ml-auto flex items-center gap-2">
+          <SectionActionsOutlet />
+          <Cta {...props} />
+          <Overflow {...props} />
+        </div>
+      </div>
+      <div className="min-w-0">{props.children}</div>
+    </div>
+  );
+}
+
 function Bar(props: ProjectNavProps): JSX.Element {
-  const { sections, active, hrefFor, onNavigate, counts, meta, withheld } = props;
+  const { sections, active, hrefFor, onNavigate, counts, countsPending, meta, withheld } = props;
+  const pending = new Set(counts === undefined ? (countsPending ?? []) : []);
   return (
     <nav
       aria-label="Project"
@@ -155,7 +232,7 @@ function Bar(props: ProjectNavProps): JSX.Element {
     >
       <ul className="flex h-full shrink-0 items-stretch gap-5">
         {sections.map((section) => {
-          const { label: name, icon: Icon } = SECTION_LABELS[section];
+          const { label: name, icon: Icon } = PROJECT_SECTION_LABELS[section];
           const current = section === active;
           const shared = {
             "data-testid": `nav-${section}`,
@@ -166,7 +243,7 @@ function Bar(props: ProjectNavProps): JSX.Element {
             <span className={TAB_FACE}>
               <Icon className="size-4 shrink-0" strokeWidth={current ? 1.75 : 1.5} aria-hidden="true" />
               <SteadyLabel text={name} />
-              <Count value={counts?.[section]} />
+              <Count value={counts?.[section]} pending={pending.has(section)} />
             </span>
           );
           const reason = withheld?.[section];
@@ -251,8 +328,14 @@ function SteadyLabel({ text }: { readonly text: string }): JSX.Element {
   );
 }
 
-/** A section's size: quieter than its name, and digits that do not jostle as it changes. */
-function Count({ value }: { readonly value: number | undefined }): JSX.Element | null {
+/**
+ * A section's size: quieter than its name, and digits that do not jostle as it
+ * changes. On its way, a quiet bar two digits wide and a digit tall in its place.
+ */
+function Count({ value, pending = false }: { readonly value: number | undefined; readonly pending?: boolean }): JSX.Element | null {
+  if (value === undefined && pending) {
+    return <span aria-hidden="true" data-testid="nav-count-pending" className="inline-block h-[1em] w-[2ch] animate-pulse rounded-sm bg-muted text-xs tabular-nums motion-reduce:animate-none" />;
+  }
   if (value === undefined) return null;
   return <span className="text-xs text-muted-foreground tabular-nums">{formatCount(value)}</span>;
 }
@@ -267,6 +350,7 @@ function Count({ value }: { readonly value: number | undefined }): JSX.Element |
  */
 function Strip(props: ProjectNavProps): JSX.Element {
   const { sections, active, onNavigate, children } = props;
+  const pending = new Set(props.counts === undefined ? (props.countsPending ?? []) : []);
   return (
     <Tabs
       // A page that belongs to no section selects no tab; Radix takes the
@@ -289,7 +373,7 @@ function Strip(props: ProjectNavProps): JSX.Element {
       <div className="min-w-0 overflow-x-auto pb-1.5 -mb-1.5">
         <TabsList variant="line" className="w-full justify-start border-b">
           {sections.map((section) => {
-            const { label, icon: Icon } = SECTION_LABELS[section];
+            const { label, icon: Icon } = PROJECT_SECTION_LABELS[section];
             const reason = section === active ? undefined : props.withheld?.[section];
             const trigger = (
               <TabsTrigger
@@ -302,7 +386,7 @@ function Strip(props: ProjectNavProps): JSX.Element {
               >
                 <Icon className="size-4" strokeWidth={1.5} aria-hidden="true" />
                 {label}
-                <Count value={props.counts?.[section]} />
+                <Count value={props.counts?.[section]} pending={pending.has(section)} />
               </TabsTrigger>
             );
             return reason === undefined ? (

@@ -274,49 +274,84 @@ export function pendingPolygon(state: InteractionState): PendingPolygon | null {
 /**
  * How a proposal is told apart from a stored annotation.
  *
- * **Two signals, and never colour alone.** A suggestion is drawn in its class's
- * own colour — that is the point of it, since the class is what it will be
- * labelled — so hue cannot be what distinguishes it. Reduced opacity plus a
- * dashed stroke are both visible to somebody who cannot tell the two hues apart,
- * and the dash is the one that survives a screenshot at any zoom.
+ * **Several signals, and never colour alone.** A suggestion is drawn in its
+ * class's own colour — that is the point of it, since the class is what it will
+ * be labelled — so hue cannot be what distinguishes it. A dashed outline, a
+ * fainter fill than a stored shape's, and a tag in the popover's surface with ✦
+ * on it are each visible to somebody who cannot tell two hues apart, and the
+ * dash is the one that survives a screenshot at any zoom.
  *
- * The dash is deliberately **not** `TransientLayer`'s `"6 4"`: that one is a
- * rubber band the pointer is dragging, and this is a shape waiting to be
- * accepted. A longer dash at the same stroke width reads as a different kind of
- * provisional rather than as the same one.
+ * The dash is in **screen pixels**, like every stroke the transient layer draws,
+ * and deliberately not the rubber band's `6 4`: that one is a box the pointer is
+ * dragging, and this is a shape waiting to be accepted.
  */
-export const SUGGESTION_OPACITY = 0.6;
+export const SUGGESTION_DASH_PX = [5, 3] as const;
 
-/** The preview's stroke pattern — see `SUGGESTION_OPACITY`. */
-export const SUGGESTION_DASH = "10 6";
+/**
+ * A weak proposal — `confidenceTier` says `low` — reads weaker before anybody
+ * reads its number: a shorter dash at a lighter stroke. Still a dash rather than
+ * the let-go dots, because it is still going to be written on accept.
+ */
+export const WEAK_SUGGESTION_DASH_PX = [2.5, 3.5] as const;
+
+/** A weak proposal's stroke opacity while nothing points at it. */
+export const WEAK_SUGGESTION_OPACITY = 0.6;
+
+/** A proposal's interior: fainter than a stored shape's, stronger when it is the one in focus. */
+export const SUGGESTION_FILL_OPACITY = 0.06;
+export const FOCUSED_SUGGESTION_FILL_OPACITY = 0.14;
 
 /**
  * A proposal somebody has let go of: still on screen so it can be taken back,
  * and marked excluded by four signals rather than by strength alone — a dotted
- * outline, a hatch over it in black and white (so it reads on any photograph and
- * either theme, where the class colour can match the very thing under it), muted
- * vertices, and a label that says so in words. Opacity alone failed: over the
- * image a let-go outline read nearly as solid as a chosen one.
+ * outline, a hatch over it in white and the class colour (so it reads on a dark
+ * or a bright photograph, with no black anywhere on the drawing), the whole
+ * shape at half strength, and a tag that says so in words. Opacity alone
+ * failed: over the image a let-go outline read nearly as solid as a chosen one.
  */
 export const UNCHOSEN_SUGGESTION_OPACITY = 0.5;
 
-/** The let-go outline's pattern: dotted, so it is a different line, not a fainter one. */
-export const UNCHOSEN_SUGGESTION_DASH = "2 6";
+/** The let-go outline: true dots (a zero-length dash on a round cap), so it is a different line, not a fainter one. */
+export const UNCHOSEN_SUGGESTION_DASH_PX = [0.01, 4.5] as const;
 
-/** What a let-go shape's label adds after its class and confidence. */
+/** What a let-go shape's tag adds after its class and confidence. */
 export const UNCHOSEN_SUGGESTION_MARK = "left out";
+
+/** A dash pattern in screen pixels, as a `stroke-dasharray` at this zoom. */
+export function dashAt(pattern: readonly number[], zoom: number): string {
+  return pattern.map((length) => screenPx(length, zoom)).join(" ");
+}
+
+/**
+ * How sure a model was, in three words — the same three the review bar colours
+ * its number by. `null` for a model that reported no confidence.
+ */
+export type ConfidenceTier = "high" | "medium" | "low";
+
+export function confidenceTier(confidence: number | null): ConfidenceTier | null {
+  if (confidence === null) return null;
+  if (confidence >= 0.8) return "high";
+  if (confidence >= 0.5) return "medium";
+  return "low";
+}
 
 /** A pending suggestion, ready to draw. */
 export interface PaintedSuggestion {
   /** Never a tag or a path: the two kinds `SUGGESTIBLE_GEOMETRY_TYPES` names. */
   readonly geometry: BboxGeometry | PolygonGeometry;
   readonly color: string;
+  /** The class it will be written as. */
+  readonly labelClass: string;
+  /** The model's confidence, or `null` when it reported none. */
+  readonly confidence: number | null;
   /** The class, and the model's confidence when it reported one. */
   readonly label: string;
   /** The clicks that produced it, so the preview shows what it was asked. */
   readonly points: readonly PromptPoint[];
-  /** Whether accepting would write it. A let-go shape is drawn dimmed. */
+  /** Whether accepting would write it. A let-go shape is drawn excluded. */
   readonly chosen: boolean;
+  /** The candidate the host's review bar is on, drawn stronger than the rest. */
+  readonly focused: boolean;
 }
 
 /**
@@ -346,12 +381,15 @@ export interface PaintedSuggestion {
  *
  * **A list, because a detection answers with every instance it found.** Each is
  * drawn chosen or let go, and only the chosen ones are written on accept.
+ * `focused` is the index the host's review bar is on, if any — a view of the
+ * session the host keeps, never part of it, so it is passed in rather than read.
  * The label rides on each, because a reader looking at one shape should not have
  * to find another to learn what class it is.
  */
 export function paintSuggestions(
   state: SuggestionState,
   declared: LabelClass | undefined,
+  focused: number | null = null,
 ): readonly PaintedSuggestion[] {
   // A parked session has no class, so there is no colour to draw it in and
   // no label to write on it. It also cannot be `shown`, so this is the same kind
@@ -369,9 +407,12 @@ export function paintSuggestions(
     painted.push({
       geometry,
       color,
+      labelClass,
+      confidence: suggestion.confidence,
       label: chosen ? label : `${label} · ${UNCHOSEN_SUGGESTION_MARK}`,
       points: state.points,
       chosen,
+      focused: index === focused,
     });
   });
   return painted;
@@ -385,12 +426,12 @@ export function paintSuggestions(
  * have. A confidence outside `[0, 1]` cannot arrive — the kernel's
  * `PredictedRegion` refuses one — so nothing is clamped here.
  *
- * **One consumer today** — the live suggestion preview, through
- * `confidenceLabel`. Exported anyway, for the reason `classColor` is exported:
- * this is the spelling, and the surfaces that will show a confidence next are
- * outside this package. A second `Math.round` in `ui-core` would be the same
- * number disagreeing with itself across two screens, which is the defect the
- * shared helper exists to make impossible rather than merely unlikely.
+ * **Two consumers** — the live suggestion's tag, through `confidenceLabel`, and
+ * `ui-core`'s review bar riding the same proposal. Exported for that second one,
+ * for the reason `classColor` is exported: this is the spelling, and a second
+ * `Math.round` in `ui-core` would be the same number disagreeing with itself
+ * across two surfaces an inch apart, which is the defect the shared helper
+ * exists to make impossible rather than merely unlikely.
  *
  * The editor deliberately shows it nowhere else. A confidence helps somebody
  * decide whether to accept a proposal; once accepted, the shape is a label like
@@ -434,4 +475,113 @@ export function polylineRuns(geometry: PolylineGeometry): readonly PolylineRun[]
     }
   }
   return runs;
+}
+
+/**
+ * Dark or white ink — whichever reads on a solid fill of this colour.
+ *
+ * A class tag is the class colour, solid, with its name on it, and the schema
+ * may store any CSS colour: `#ff0000`, `#f00`, `rgb(255 0 0)`, or the `hsl()`
+ * `classColor` derives. WCAG's relative luminance decides, at 0.2 — a little
+ * past the point where white and near-black have equal contrast on the fill,
+ * because white on a mid colour reads as the colour's own and dark ink as a
+ * stamp on it — so an orange or a teal takes dark ink and a violet or a blue
+ * takes white. A colour
+ * that cannot be parsed takes white, which is right for every hue
+ * `classColor` derives at its 58% lightness except the yellows.
+ */
+export function inkOn(color: string): string {
+  const rgb = parseRgb(color.trim());
+  if (rgb === null) return WHITE_INK;
+  const linear = (channel: number): number => {
+    const c = channel / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  const luminance = 0.2126 * linear(rgb[0]) + 0.7152 * linear(rgb[1]) + 0.0722 * linear(rgb[2]);
+  return luminance > 0.2 ? DARK_INK : WHITE_INK;
+}
+
+/** The two inks a tag is written in. Near-black rather than black: it is text, and a pure black reads harsher than the fill around it. */
+export const DARK_INK = "#0a0a0a";
+export const WHITE_INK = "#ffffff";
+
+function parseRgb(color: string): readonly [number, number, number] | null {
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(color);
+  if (hex !== null) {
+    const digits = hex[1]!;
+    const full = digits.length === 3 ? [...digits].map((one) => one + one).join("") : digits;
+    return [0, 2, 4].map((at) => Number.parseInt(full.slice(at, at + 2), 16)) as unknown as readonly [number, number, number];
+  }
+  const numbers = /^(rgba?|hsla?)\(([^)]*)\)$/i.exec(color);
+  if (numbers === null) return null;
+  const parts = numbers[2]!.split(/[\s,/]+/).filter((one) => one !== "").map((one) => Number.parseFloat(one));
+  if (parts.length < 3 || parts.slice(0, 3).some((one) => !Number.isFinite(one))) return null;
+  const [a, b, c] = parts as [number, number, number];
+  if (numbers[1]!.toLowerCase().startsWith("rgb")) return [a, b, c];
+  return hslToRgb(a, b / 100, c / 100);
+}
+
+function hslToRgb(hue: number, saturation: number, lightness: number): readonly [number, number, number] {
+  const chroma = (1 - Math.abs(2 * lightness - 1)) * saturation;
+  const h = (((hue % 360) + 360) % 360) / 60;
+  const x = chroma * (1 - Math.abs((h % 2) - 1));
+  const [r, g, b] =
+    h < 1 ? [chroma, x, 0] : h < 2 ? [x, chroma, 0] : h < 3 ? [0, chroma, x] : h < 4 ? [0, x, chroma] : h < 5 ? [x, 0, chroma] : [chroma, 0, x];
+  const m = lightness - chroma / 2;
+  return [(r + m) * 255, (g + m) * 255, (b + m) * 255];
+}
+
+/**
+ * Each drawn object's number, by id: its place in the draw order among the
+ * annotations the canvas draws, from 1.
+ *
+ * The panel's own rule (`AnnotatorPanel` numbers its rows over
+ * `annotationsInDrawOrder` less the tags), here so the canvas's tag and the
+ * panel's row say the same "3" for the same object. Counted over the **whole**
+ * document — a hidden object keeps its number, so the ones after it do not
+ * renumber when somebody hides it.
+ */
+export function objectNumbers(document: AnnotationDocument): ReadonlyMap<string, number> {
+  const numbers = new Map<string, number>();
+  for (const annotation of annotationsInDrawOrder(document)) {
+    if (annotation.geometry.type === "classification_tag") continue;
+    numbers.set(annotation.id, numbers.size + 1);
+  }
+  return numbers;
+}
+
+/** An axis-aligned extent, in asset pixels. */
+export interface Extent {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** The extent of a set of points. */
+export function pointsExtent(points: readonly Point[]): Extent {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const [x, y] of points) {
+    minX = Math.min(minX, x);
+    minY = Math.min(minY, y);
+    maxX = Math.max(maxX, x);
+    maxY = Math.max(maxY, y);
+  }
+  if (!Number.isFinite(minX)) return { x: 0, y: 0, width: 0, height: 0 };
+  return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+}
+
+/**
+ * Where a shape's tag hangs: a box's top-left corner, or — for anything with
+ * vertices — the vertex nearest the top-left, so a tilted or irregular outline
+ * has its tag on a point of the outline rather than floating at a corner of its
+ * extent that nothing is drawn at.
+ */
+export function tagAnchor(points: readonly Point[]): Point {
+  let best: Point = points[0] ?? [0, 0];
+  for (const point of points) if (point[0] + point[1] < best[0] + best[1]) best = point;
+  return best;
 }

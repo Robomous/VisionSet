@@ -21,6 +21,8 @@ section or nav entry, or changes an entry point updates this block in the same p
                                    segment and a place on the page, named in the index column:
     appearance                       Appearance — the theme: System, Light or Dark (this browser)
     browser                          Layout and tips — Reset layout and Show dismissed tips again
+    access                           Access — which credential this browser uses; Use a different
+                                     token, and Sign out on a token (this browser)
                                      under Workspace, read-only:
     integrations                     Integrations — MLflow tracking status (GET /settings) and a
                                      link to Models, read-only
@@ -118,7 +120,8 @@ URL. An unknown section segment is a 404, because nothing ever linked to one; an
   `in_progress` when it opens it.
 - **Per-frame work happens in the annotator, not beside the batch.** The panel states a batch's
   facts and its jobs; it draws no frames. Looking at a job's frames, moving them through the
-  states and picking among them is the editor's (its frame gallery overlay), so a batch-wide
+  states and picking among them is the editor's (its frame dock's panel of frames, and its job review —
+  a dialog, not a route, where the undecided frames are settled and the job finished), so a batch-wide
   grid never sits beneath a per-job control with two scopes for the same frames.
 - **A correction batch is reached from the batch that needs correcting**, never from a "new
   batch" form: the panel's top bar offers it (*Correct*) on a `completed` batch, capability-gated, and the
@@ -313,7 +316,7 @@ instead, so the Overview never loses its way to it.
   across the top already names the project, so no eyebrow line carries the name or an
   active-version chip over the content. The schema version shows where it is used — in the
   Overview's *Annotations* card (`schema v4`), in the Classes section and its bar line, and
-  in the annotator's pinned badge. The description shows on Overview only, as its bar line.
+  in the annotator's frame information card. The description shows on Overview only, as its bar line.
 - **Below `lg` the same component becomes the tab strip.** The tab list sits on the left
   with the section's actions and the overflow on its right, the content in the panel
   beneath; the switch is a `matchMedia` answer, so one navigation is in
@@ -370,10 +373,11 @@ instead, so the Overview never loses its way to it.
   settings. Model connections carry no project id, so a project tab would state a scope the
   object does not have. Settings lists a project only once it is open as a tab, and only to
   edit its name and description or delete it, which the project's own overflow also offers.
-  A destination that belongs to one project does not qualify, however often it is visited.
-  The current entries: the mark, Projects, Models, the collapse toggle in the mark's row, and
-  Settings and account at the bottom — nothing else. The theme left the rail for Settings
-  (#1285), so a preference never needs a rail control of its own. The Models entry is named for the
+  A destination that belongs to one project does not qualify, however often it is visited:
+  a project's sections are its bar's tabs. The current entries: the mark, Projects, Models,
+  the collapse toggle in the mark's row, and Settings at the bottom — nothing else. The theme left the rail for Settings
+  (#1285), and so did the credential (Settings > Access): a preference or an account-like
+  control never needs a rail slot of its own. The Models entry is named for the
   noun it lists — the models a workspace can run — rather than for one use of them, and its
   route is `/models`; `/inference`, the address it had before, redirects there.
 - **Settings is one entry, one page, with its sections in the URL.** The rail links to
@@ -384,18 +388,32 @@ instead, so the Overview never loses its way to it.
   (`aria-current="location"`) and the address follows with `replace`, so it can be shared
   and Back leaves Settings rather than walking the scroll; a press on the index scrolls
   there. A section joins the page only when it has content; an unknown segment is a 404.
-  The sections are Appearance and Layout and tips under *This browser*, then Integrations,
+  The sections are Appearance, Layout and tips and Access under *This browser*, then Integrations,
   Server and About under *Workspace*, so a workspace fact is never read as a preference
   this browser keeps. Projects are not in Settings: `/settings/projects/:id` redirects to
   the project, whose menu edits its details.
-- **The rail collapses and expands**: 48px collapsed (`--spacing-rail`, the default), 208px
+- **The rail collapses and expands**: 56px collapsed (`--spacing-rail`, the default), 240px
   expanded (`--spacing-rail-expanded`), toggled with ⌘B / Ctrl+B or from the rail's top row,
   and remembered per browser (`app/src/shell/railState.ts`). Collapsed, the mark is the
   expand button — it turns into the panel icon under the pointer or focus; expanded, the
-  collapse button sits at the right end of the logo's row. Collapsed, every entry is an icon
-  whose label is its accessible name and its tooltip; expanded, the full logo and the labels
-  show and the tooltips go. Every icon sits in the same 40px-wide slot in both states and the
-  logo's mark at the same x, so expanding only adds labels.
+  collapse button — the same 32px square — sits at the right end of the logo's row, ending
+  where the rows end. Collapsed there are **no labels anywhere**: every entry is an icon whose
+  label is its accessible name and its tooltip (the toggle's tooltip also shows ⌘B). Expanded,
+  the full logo and the labels show, and the tooltips go. Every icon sits in the same 40px
+  slot centred at x = 28 in both states, the logo's mark on that axis, so expanding only adds
+  labels.
+- **The rail keeps to the frame's lines.** Rows are 36px on a 40px pitch inside an 8px inset
+  on both sides (the rail's edge is drawn outside its width), with hit areas grown to the
+  pitch. The first row is centred on y = 60 — the tab strip's 36px plus half of the 48px
+  header every page opens with — so the current destination sits on its page's title line.
+  Settings ends 6px above a 28px foot that carries
+  the status bar's hairline across the rail, as the mark's row carries the tab strip's: nothing
+  sits across either line.
+- **Current, inside and hovered never look alike.** Current (`aria-current="page"`): the
+  `sidebar-accent` surface, an inset ring, the medium weight and full ink — the ring and the
+  weight tell it apart without colour. Inside: Projects, while one of its projects is open,
+  keeps full ink and weight and drops the surface, because the "here" is the section lit in
+  the project bar's tabs. Hovered: the surface at 60%, no ring, no weight.
 - **The theme is chosen in Settings, and the screens only follow it.** Settings > Appearance
   offers System, Light and Dark as three radio tiles, each drawing a small preview of its
   theme. System follows `prefers-color-scheme`, light when the system says nothing, and keeps
@@ -405,9 +423,10 @@ instead, so the Overview never loses its way to it.
   the wrong theme first. A screen reads the theme only from `.dark` (`useTheme`) and never
   sets it: `SettingsScreen` takes the current choice from its host (`theme`) and hands a new
   one back (`onThemeChange`), so a host that mounts the screens keeps its own theme state.
-- **The change is instant.** A panel flipped many times a day is where motion costs more
-  than it tells, and animating the width would re-lay out the Overview's panel and the
-  tables beside it on every frame. The pages beside the rail reflow once, to the new width.
+- **The change is instant.** A panel flipped many times a day — by a chord as often as not —
+  is where motion costs more than it tells, and animating the width would re-lay out the
+  Overview's panel and the tables beside it on every frame. The labels do not fade in either.
+  The pages beside the rail reflow once, to the new width.
 
 ## The browser, and what belongs in the URL
 
@@ -418,9 +437,9 @@ instead, so the Overview never loses its way to it.
   `replace` is what stops Back from walking back through sections — or one picture at a
   time through an annotation session.
 - **A control that means "show me more of what I am already in" does not navigate.** The
-  annotation page's arrow means *up*: it exits to the batch, saving first. Its grid button
-  means *switch frames* — so it opens a gallery overlay inside the editor and the URL does
-  not move. Going up and looking at your own frames are different intentions, and only one
+  annotation page's arrow means *up*: it exits to the batch, saving first. The frame dock's grid button
+  means *switch frames* — so it opens the job's frames over the picture, inside the editor, and
+  the URL does not move. Going up and looking at your own frames are different intentions, and only one
   of them is a reason to leave. The overlay is a switcher and nothing else: no batch
   actions, no selection, no route change.
 - **Not everything selectable is a place.** A project's section is a path segment because

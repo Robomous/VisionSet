@@ -50,7 +50,17 @@ describe("scanKeyIntent", () => {
   it("reads ? as the shortcut list, however the layout reaches it", () => {
     expect(press("?", { shift: true })).toBe("help");
     expect(press("?")).toBe("help");
+    expect(press("i")).toBe("info");
+    expect(press("I", { shift: true })).toBe("info");
     expect(press("?", { ctrl: true, shift: true })).toBeNull();
+  });
+
+  it("reads the rail's tools and the framing key, in either case", () => {
+    expect(press("v")).toBe("select-tool");
+    expect(press("V", { shift: true })).toBe("select-tool");
+    expect(press("h")).toBe("orbit-tool");
+    expect(press("f")).toBe("frame-selection");
+    expect(press("v", { ctrl: true })).toBeNull();
   });
 
   it("answers exactly the chords its table lists", () => {

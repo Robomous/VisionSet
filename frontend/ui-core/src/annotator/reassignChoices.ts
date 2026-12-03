@@ -1,6 +1,6 @@
 /**
  * The class picker's rows as menu data — the one derivation every anchor draws:
- * the panel row's menu, the canvas tag button's, and the **Class** submenu of a
+ * the panel row's menu, the canvas object bar's class button, and the **Class** submenu of a
  * shape's right-click menu. Why the rows are what they are (refused classes
  * stay, a digit is always claimed, the chip only where the key works) is
  * `ReassignMenu.tsx`'s header.

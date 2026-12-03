@@ -25,6 +25,7 @@ import {
   zipEntry,
 } from "./_walk";
 import { emptyWorkspace } from "./_workspace";
+import { openSection } from "../e2e/_sections";
 
 const PROJECT = "curation";
 const BATCH = "curation-batch";
@@ -214,7 +215,7 @@ test("remove, promote back and correct after a release leaves the release as it 
     });
 
     await putAwayPanel(page);
-    await page.getByTestId("nav-dataset").click();
+    await openSection(page, "dataset");
     await expect(page.getByTestId(`open-${removed}`)).toBeVisible();
     await expect(page.getByTestId("version-working")).toContainText("3");
     expect(await labelsOf(request, dataset, removed)).toEqual(["crate"]);

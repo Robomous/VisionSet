@@ -895,6 +895,16 @@ describe("the cards as doors", () => {
     expect(labeled.textContent).toContain("—");
     // Another source has answered, so its neighbour shows a real value.
     expect(screen.getByTestId("kpi-images").textContent).toContain("48");
+    // Stacked, the rail waits for the table's rows: they would push it as they arrive.
+    expect(screen.getByTestId("overview-images").parentElement?.classList.contains("max-xl:hidden")).toBe(true);
+  });
+
+  it("draws the images rail once the batches have answered", async () => {
+    readinessOf({ stats: statsOf({ asset_count: 48 }), batches: [batchOf({ id: "a", name: "drive-01", state: "draft" })] });
+    renderWithData(<OverviewPanel projectId={PROJECT} />);
+
+    await screen.findByTestId("overview-batches");
+    expect(screen.getByTestId("overview-images").parentElement?.classList.contains("max-xl:hidden")).toBe(false);
   });
 
   it("says how many sources the images came from", async () => {

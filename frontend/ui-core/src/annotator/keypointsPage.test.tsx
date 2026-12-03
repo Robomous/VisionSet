@@ -14,6 +14,7 @@ import { AnnotationPage } from "./AnnotationPage";
 import { renderWithData } from "../testing/dataHarness";
 import { stubResizeObserver } from "../testing/resizeObserver.js";
 import { assetActions, batchActions, jobActions } from "../testing/wire.fixtures.js";
+import { deleteRow } from "../testing/rowMenu";
 
 const PROJECT = "11111111-1111-4111-8111-111111111111";
 const BATCH = "22222222-2222-4222-8222-222222222222";
@@ -168,11 +169,13 @@ const drawnGroups = (): string[] =>
   [...document.querySelectorAll("[data-keypoints-id]")].map((group) => group.getAttribute("data-keypoints-id") ?? "");
 
 describe("keypoints on the annotation page (#1158)", () => {
-  it("counts them in the stage's object total and the panel's", async () => {
+  it("counts them in the panel's objects region, one row each", async () => {
     renderWithData(mount(<AnnotationPage jobId={JOB} />));
 
-    await waitFor(() => expect(screen.getByTestId("object-total").textContent).toBe("4 objects"));
-    expect(screen.getByTestId("object-count").textContent).toBe("4 objects");
+    await waitFor(() => expect(screen.getByTestId("object-count").textContent).toBe("4"));
+    for (const index of [0, 1, 2, 3]) {
+      expect(screen.getByTestId(`object-row-${index}`)).toBeDefined();
+    }
     expect(screen.getByTestId("class-row-person")).toBeDefined();
     expect(drawnGroups()).toEqual(["kp-1", "kp-2", "kp-3"]);
   });
@@ -203,8 +206,8 @@ describe("keypoints on the annotation page (#1158)", () => {
     renderWithData(mount(<AnnotationPage jobId={JOB} />));
     await waitFor(() => expect(drawnGroups()).toHaveLength(3));
 
-    await userEvent.click(screen.getByTestId("object-delete-0"));
-    await userEvent.click(screen.getByTestId("save-and-next"));
+    await deleteRow(userEvent, 0);
+    await userEvent.click(screen.getByTestId("next-asset"));
 
     await waitFor(() => expect(sent.some((one) => one.method === "DELETE")).toBe(true));
     const writes = sent.filter((one) => one.method !== "GET" && one.path.endsWith("/annotations"));

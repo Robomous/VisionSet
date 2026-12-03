@@ -25,6 +25,9 @@
  * | `?` | `host toggle-help` | **v1** `?` → the help modal. |
  * | `v` | `activate-class null` | **v1** `v` → the select tool. |
  * | `x` | `host skip-frame` | **NEW.** The other frame-resolution verb; see below. |
+ * | `shift+←` `shift+→` `home` `end` | `host leap-back` … `last-frame` | **NEW.** The frame dock's longer moves, on the stepper's save-first path. |
+ * | `g` | `host toggle-frames` | **NEW.** The frame dock's panel of every frame. |
+ * | `=` `+` `-` | `host zoom-in` / `zoom-out` | **NEW.** The dock's zoom steps; the adapter answers them, as it answers `mod+0`. |
  *
  * `enter` is the one chord with **two** meanings, and only one of them is in this
  * table. The host's `save-and-next` uses `enter` too — which is already the ring
@@ -128,8 +131,19 @@ import {
   FOCUS_CLASS_FIELD,
   RESET_ZOOM,
   SAVE,
-  SKIP_FRAME,
+  NEXT_FRAME,
+  OPEN_REVIEW,
+  PREV_FRAME,
+  FIRST_FRAME,
+  LAST_FRAME,
+  LEAP_BACK,
+  LEAP_FORWARD,
+  TOGGLE_FRAMES,
+  ZOOM_IN,
+  ZOOM_OUT,
   TOGGLE_HELP,
+  TOGGLE_TAGS,
+  TOGGLE_INFO,
   COARSER_SUGGESTION,
   FINER_SUGGESTION,
   TOGGLE_HAND,
@@ -184,11 +198,27 @@ export const DEFAULT_BINDINGS: readonly Binding[] = [
   // rather than reaching this table at all.
   { chord: "c", action: { kind: "host", name: FOCUS_CLASS_FIELD } },
   { chord: "mod+s", action: { kind: "host", name: SAVE } },
-  // `x`, a bare letter on `c`'s and `v`'s terms. Skip and save-and-next are
-  // the two frame-resolution verbs, and the bar shows both chords on the buttons —
-  // so an unbound one would be a chip that lies. This is the half that fits in the
-  // table; its sibling rides `enter`, for the reason above.
-  { chord: "x", action: { kind: "host", name: SKIP_FRAME } },
+  // The arrows step between frames — the host saves first and answers `false`
+  // where there is nowhere to go. `r` opens the job's review and `t` the frame's
+  // tags, bare letters on `c`'s terms.
+  { chord: "arrowleft", action: { kind: "host", name: PREV_FRAME } },
+  { chord: "arrowright", action: { kind: "host", name: NEXT_FRAME } },
+  // The frame dock's longer moves, on the same save-first step: ten at a time
+  // with Shift held, and the two ends. None of the four had a meaning here.
+  { chord: "shift+arrowleft", action: { kind: "host", name: LEAP_BACK } },
+  { chord: "shift+arrowright", action: { kind: "host", name: LEAP_FORWARD } },
+  { chord: "home", action: { kind: "host", name: FIRST_FRAME } },
+  { chord: "end", action: { kind: "host", name: LAST_FRAME } },
+  // `g`, the dock's panel of every frame — a bare letter on `c`'s terms.
+  { chord: "g", action: { kind: "host", name: TOGGLE_FRAMES } },
+  // The zoom steps beside `mod+0`'s fit. Bare: the canvas is not a text field,
+  // and `+` is `=` with Shift on most layouts, so both spell zoom in.
+  { chord: "=", action: { kind: "host", name: ZOOM_IN } },
+  { chord: "+", action: { kind: "host", name: ZOOM_IN } },
+  { chord: "-", action: { kind: "host", name: ZOOM_OUT } },
+  { chord: "r", action: { kind: "host", name: OPEN_REVIEW } },
+  { chord: "t", action: { kind: "host", name: TOGGLE_TAGS } },
+  { chord: "i", action: { kind: "host", name: TOGGLE_INFO } },
   // `s`, one more bare letter. Not `mod+s`, which is `SAVE` — the two are
   // different chords and the fold never sees them collide. A host with no model
   // connection answers `false` and the chord falls through, which is what makes

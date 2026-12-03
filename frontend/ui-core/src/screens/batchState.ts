@@ -64,7 +64,7 @@ import type { AssetProgress } from "../annotator/jobQueries.js";
  * treatment (a `card` fill on a hairline) rather than a colour, so nothing can
  * paint a dot or a timeline cell with it.
  */
-export type StatusTone = "neutral" | "accent" | "success" | "warning" | "destructive";
+export type StatusTone = "neutral" | "accent" | "info" | "success" | "warning" | "destructive";
 
 /**
  * A tone as the whole class names that draw it. `@robomous/ui-core` no longer
@@ -74,6 +74,7 @@ export type StatusTone = "neutral" | "accent" | "success" | "warning" | "destruc
 export const TONE_FILL = {
   neutral: "bg-muted-foreground",
   accent: "bg-primary",
+  info: "bg-info",
   success: "bg-success",
   warning: "bg-warning",
   destructive: "bg-destructive",
@@ -82,6 +83,7 @@ export const TONE_FILL = {
 export const TONE_BORDER = {
   neutral: "border-border",
   accent: "border-primary",
+  info: "border-info",
   success: "border-success",
   warning: "border-warning",
   destructive: "border-destructive",
@@ -291,7 +293,8 @@ export function segmentCounts(counts: {
  *
  * `pre_labeled` is `ring`, the same shape `review_pending` wears for the same
  * reason: labels exist but nobody has committed to them, so the dot stays open
- * rather than filling in.
+ * rather than filling in. `progressDotClass` draws its ring dashed — a model's
+ * draft, the `drafted` glyph's dashes — so the two rings part without colour.
  */
 export type DotStyle = "filled" | "hollow" | "muted" | "ring";
 
@@ -332,14 +335,16 @@ export function progressDot(progress: AssetProgress | null | undefined): DotStyl
  * opposite to everybody who chose it. `unannotated` is neutral because nothing
  * has happened yet — a fresh batch is not a batch in trouble.
  *
- * `pre_labeled` is `accent`, not `warning`: `warning` is spoken for by
+ * `pre_labeled` is `info`, not `warning`: `warning` is spoken for by
  * `review_pending` alone, and a model's guess in an otherwise ordinary batch is
- * the healthy case rather than a problem — the same reasoning `in_annotation`
- * gets on the batch-state map above.
+ * the healthy case rather than a problem. Nor is it `accent`: `primary` is the
+ * product's near-black ink (near-white in dark) — the loudest mark on a panel
+ * of thumbnails — and DESIGN.md's *Progress* rule already gives a model's own
+ * work `info`.
  */
 export const PROGRESS_TONE: Record<string, StatusTone> = {
   unannotated: "neutral",
-  pre_labeled: "accent",
+  pre_labeled: "info",
   annotated: "success",
   review_pending: "warning",
   accepted: "success",
@@ -354,39 +359,78 @@ export function progressTone(progress: AssetProgress | null | undefined): Status
 /**
  * The dot, as the classes that draw it — border and fill, no geometry.
  *
- * The caller owns the size and the radius, because a dot on the annotator's
- * 44px bar and a dot on a frame-gallery tile are the same *status* at two scales. What
- * they may not own is the colour: that is what three private vocabularies were.
+ * The caller owns the size, the radius and the border's width (8px with a
+ * 1.5px border, so the dashed shape reads), because a dot on a frame tile and a
+ * dot in the frame's information card are the same *status* at two places.
+ * What they may not own is the colour: that is what three private vocabularies
+ * were.
  *
- * The shape decides outline-versus-solid and the tone decides which colour, so
- * neither channel needs a table of its own. `muted` and `hollow` are drawn in
- * surface colours rather than in `neutral`'s ink: they are the two states with
- * nothing to announce, and a grey dot as loud as a green one is a dot competing
- * for a glance it does not deserve.
+ * **Soft, never a solid saturated mark.** A frame's state sits beside its
+ * picture, and a full-strength green fill or a `primary` ring was the loudest
+ * thing on a panel of thumbnails. So the shape channel stays — hollow (nothing
+ * yet), dashed (a model's draft), ringed (waiting on a person), filled
+ * (settled), a muted fill (set aside) — and the tone is an outline at 45–70% of
+ * its token over the token's own `-surface`, or a fill at 35%. `muted` and
+ * `hollow` stay in `muted-foreground` tints: the two states with nothing to
+ * announce. The word rides beside the dot or in the accessible name.
  */
 export function progressDotClass(progress: AssetProgress | null | undefined): string {
-  const shape = progressDot(progress);
-  if (shape === "muted") return "border-border bg-stage";
-  if (shape === "hollow") return "border-border bg-transparent";
-  const tone = progressTone(progress);
-  return shape === "ring" ? `${TONE_BORDER[tone]} bg-transparent` : `${TONE_BORDER[tone]} ${TONE_FILL[tone]}`;
+  switch (progress ?? "unannotated") {
+    case "pre_labeled":
+      return "border-dashed border-info/70 bg-info-surface";
+    case "review_pending":
+      return "border-warning/70 bg-warning-surface";
+    case "annotated":
+    case "accepted":
+      return "border-success/55 bg-success/35";
+    case "skipped":
+      return "border-muted-foreground/25 bg-muted-foreground/25";
+    default:
+      return "border-muted-foreground/45 bg-transparent";
+  }
 }
 
 /**
- * A timeline cell's fill, from the same tones.
+ * A timeline cell's fill, from the same tones and as soft.
  *
- * The strip is a row of solid blocks a pixel apart, so the shape channel is not
- * available to it at all — a ring inside a 4px-tall cell is not a ring, it is a
- * smudge. `review_pending` is therefore a solid `warning` here where the card
- * draws it as a warning ring. The **token is the same**, and that is the claim:
- * a colour on the strip and a dot on a card can no longer come to mean different
- * things, which is what the monochrome ramp had already started to do.
+ * A strip of blocks a pixel apart has no room for the shape channel — a ring
+ * inside a 4px cell is a smudge — so `review_pending` is a fill here where the
+ * dot is a ring. The family and the strength are the dot's: a tint, never the
+ * full token, and `unannotated` is the strip's own `muted`.
  */
 export function progressCellClass(progress: AssetProgress | null | undefined): string {
-  const shape = progressDot(progress);
-  if (shape === "muted") return "bg-stage";
-  if (shape === "hollow") return "bg-muted";
-  return TONE_FILL[progressTone(progress)];
+  switch (progress ?? "unannotated") {
+    case "pre_labeled":
+      return "bg-info/40";
+    case "review_pending":
+      return "bg-warning/50";
+    case "annotated":
+    case "accepted":
+      return "bg-success/45";
+    case "skipped":
+      return "bg-muted-foreground/30";
+    default:
+      return "bg-muted";
+  }
+}
+
+/**
+ * The state's word on its tone's soft surface — `success` ink on
+ * `success-surface`, the pair the foundation holds at 4.5:1 in both themes — or
+ * `muted-foreground` on `muted` for the two states with nothing to announce.
+ * Never coloured text straight on the page, never a fill.
+ */
+export function progressChipClass(progress: AssetProgress | null | undefined): string {
+  switch (progressTone(progress)) {
+    case "info":
+      return "bg-info-surface text-info";
+    case "warning":
+      return "bg-warning-surface text-warning";
+    case "success":
+      return "bg-success-surface text-success";
+    default:
+      return "bg-muted text-muted-foreground";
+  }
 }
 
 /**

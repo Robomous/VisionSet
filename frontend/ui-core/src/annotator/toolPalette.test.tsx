@@ -108,16 +108,24 @@ describe("the tools a schema can reach", () => {
     expect(onActivateClass).toHaveBeenCalledWith("kerb");
   });
 
+  it("keeps every tool on the strip whichever class is held, so arming one never hides another", () => {
+    const schema = {
+      ...SCHEMA,
+      classes: [...SCHEMA.classes, { name: "crate", geometries: ["obb"], color: null, attributes: [] }],
+    } as unknown as Parameters<typeof toolChoices>[0];
+    for (const held of [null, "crate", ...SCHEMA.classes.map((one) => one.name)]) {
+      const { unmount } = render(mount({ schema, activeClass: held }));
+      for (const tool of ["select", "bbox", "polygon", "polyline", "obb"]) expect(screen.getByTestId(`tool-${tool}`)).toBeTruthy();
+      unmount();
+    }
+  });
+
   it("offers a rotated box as its own tool, after the box, and it activates its class", () => {
     const schema = {
       ...SCHEMA,
       classes: [...SCHEMA.classes, { name: "crate", geometries: ["obb"], color: null, attributes: [] }],
     } as unknown as Parameters<typeof toolChoices>[0];
     expect(toolChoices(schema).map((choice) => choice.tool)).toEqual(["select", "bbox", "polygon", "polyline", "obb"]);
-    expect(toolChoices(schema, "crate").map((choice) => [choice.tool, choice.label])).toEqual([
-      ["select", "Select"],
-      ["obb", "Rotated box"],
-    ]);
     const onActivateClass = vi.fn();
     render(mount({ schema, onActivateClass }));
     fireEvent.click(screen.getByTestId("tool-obb"));
@@ -215,13 +223,15 @@ describe("the tools a schema can reach", () => {
       ],
     } as typeof SCHEMA;
 
-    it("offers both of the held class's shapes and nothing else", () => {
-      render(mount({ schema: BOTH, activeClass: "sign", tool: "bbox" }));
+    it("offers both of the held class's shapes, and keeps the other classes' shapes, which arm their class", () => {
+      const onActivateClass = vi.fn();
+      render(mount({ schema: BOTH, activeClass: "sign", tool: "bbox", onActivateClass }));
 
       expect(screen.getByTestId("tool-bbox")).toBeTruthy();
       expect(screen.getByTestId("tool-polygon")).toBeTruthy();
-      // `kerb`'s shape is not something this class could draw.
-      expect(screen.queryByTestId("tool-polyline")).toBeNull();
+      // `kerb`'s shape stays on the strip; this class cannot draw it, so pressing it arms `kerb`.
+      fireEvent.click(screen.getByTestId("tool-polyline"));
+      expect(onActivateClass).toHaveBeenCalledWith("kerb");
     });
 
     it("changes only the tool when the held class already accepts the shape", () => {
@@ -603,10 +613,10 @@ describe("the hand is the one button here that is not about the schema (#576)", 
     expect(screen.getByTestId("tool-suggest").getAttribute("data-active")).toBe("true");
   });
 
-  it("is the last of the drawing tools, before the hand", () => {
-    // Order, asserted because it is the half a `getByTestId` cannot see. It was
-    // above the strip for a release, which read as a heading over the tools
-    // rather than as one of them.
+  it("is the last of the drawing tools, after the shapes, with the hand beside Select", () => {
+    // Order, asserted because it is the half a `getByTestId` cannot see. The rail
+    // reads as runs: moving about (Select, Hand), drawing (the shapes, then
+    // Suggest), and the foot.
     render(mount({ suggest: { active: false, onToggle: vi.fn() } }));
 
     const strip = screen.getByTestId("tool-palette");
@@ -614,8 +624,7 @@ describe("the hand is the one button here that is not about the schema (#576)", 
       node.getAttribute("data-testid"),
     );
 
-    expect(order.slice(0, 3)).toEqual(["tool-select", "tool-bbox", "tool-polygon"]);
-    expect(order.slice(-3)).toEqual(["tool-suggest", "tool-hand", "tool-help"]);
+    expect(order).toEqual(["tool-select", "tool-hand", "tool-bbox", "tool-polygon", "tool-polyline", "tool-suggest", "tool-help"]);
   });
 });
 
@@ -650,5 +659,84 @@ describe("a viewer gets the strip, carrying only what does not draw (#576)", () 
     ]) {
       expect(screen.queryByTestId(testId)).toBeNull();
     }
+  });
+});
+
+describe("the rail's runs and its lit tool", () => {
+  it("orders moving, drawing, the frame and the foot, with the shapes it cannot draw after Suggest", () => {
+    const pose = {
+      ...SCHEMA,
+      classes: [...SCHEMA.classes, { name: "walker", geometries: ["keypoints"], color: null, attributes: [] }],
+    } as unknown as Parameters<typeof toolChoices>[0];
+    render(
+      mount({
+        schema: pose,
+        layout: "rail",
+        suggest: { active: false, onToggle: vi.fn() },
+        tags: { open: false, onToggle: vi.fn() },
+        tracks: { open: false, onToggle: vi.fn() },
+        visibility: { allHidden: false, empty: false, onToggle: vi.fn() },
+      }),
+    );
+
+    const order = [...screen.getByTestId("tool-palette").querySelectorAll("[data-testid^='tool-']")].map((node) =>
+      node.getAttribute("data-testid"),
+    );
+    expect(order).toEqual([
+      "tool-select",
+      "tool-hand",
+      "tool-bbox",
+      "tool-polygon",
+      "tool-polyline",
+      "tool-suggest",
+      "tool-keypoints",
+      "tool-tags",
+      "tool-tracks",
+      "tool-visibility",
+      "tool-help",
+    ]);
+  });
+
+  it("marks the tool in hand with an edge as well as a tint, and an open popover with the tint alone", () => {
+    render(mount({ layout: "rail", tool: "bbox", activeClass: "vehicle", tags: { open: true, onToggle: vi.fn() } }));
+
+    expect(screen.getByTestId("tool-bbox").querySelector("[data-part='lit-edge']")).not.toBeNull();
+    expect(screen.getByTestId("tool-select").querySelector("[data-part='lit-edge']")).toBeNull();
+    expect(screen.getByTestId("tool-tags").getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByTestId("tool-tags").querySelector("[data-part='lit-edge']")).toBeNull();
+  });
+
+  it("moves the edge to the hand while it is up", () => {
+    render(mount({ layout: "rail", tool: "bbox", activeClass: "vehicle", hand: { active: true, onToggle: vi.fn() } }));
+
+    expect(screen.getByTestId("tool-hand").querySelector("[data-part='lit-edge']")).not.toBeNull();
+    expect(screen.getByTestId("tool-bbox").querySelector("[data-part='lit-edge']")).toBeNull();
+  });
+
+  it("gives the edge to Suggest while it is armed, and leaves the shape it asks for the tint alone", () => {
+    render(
+      mount({
+        layout: "rail",
+        tool: "bbox",
+        activeClass: "vehicle",
+        suggest: { active: true, onToggle: vi.fn(), unavailable: null },
+      }),
+    );
+
+    const edges = screen.getByTestId("tool-palette").querySelectorAll("[data-part='lit-edge']");
+    expect(edges).toHaveLength(1);
+    expect(screen.getByTestId("tool-suggest").contains(edges[0] ?? null)).toBe(true);
+    expect(screen.getByTestId("tool-bbox").getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("names a shape's key and the class it draws with in its tooltip", async () => {
+    const user = userEvent.setup();
+    render(mount({ layout: "rail" }));
+
+    await user.hover(screen.getByTestId("tool-polygon"));
+    const tip = await screen.findByRole("tooltip");
+    expect(tip.textContent).toContain("Polygon");
+    expect(tip.textContent).toContain("3");
+    expect(tip.textContent).toContain("Draws lane");
   });
 });

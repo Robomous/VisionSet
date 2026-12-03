@@ -1,9 +1,11 @@
 /**
  * The suggest tool's bar, in a real browser: it is the tool's own row over the
- * canvas (`tool-options`), not a card over the picture. What jsdom cannot say is
- * geometry and focus — that the row stays one row at the editor's minimum
- * viewport without widening the page, that its words drop while its controls
- * stay reachable, and that a press on it leaves the keyboard with the canvas.
+ * canvas (`tool-options`), not a card over the picture, and the decisions about
+ * a proposal are on the proposal (the review bar), not in that row a second
+ * time. What jsdom cannot say is geometry and focus — that the row stays one row
+ * at the editor's minimum viewport without widening the page, that its words
+ * drop while its controls stay reachable, that the review bar rides the
+ * proposal, and that a press on either leaves the keyboard with the canvas.
  */
 
 import { expect, test, type Page, type Request } from "@playwright/test";
@@ -46,14 +48,20 @@ async function barFits(page: Page): Promise<void> {
   await expect(bar).toHaveCSS("scrollbar-width", "none");
 }
 
-test("the suggest options live in the tool's bar, and nothing floats over the picture", async ({ page }) => {
+test("the suggest options live in the tool's bar, and the decisions ride the proposal", async ({ page }) => {
   await showProposal(page);
 
   const bar = page.getByTestId("tool-options");
   await expect(bar.getByTestId("suggest-bar")).toBeVisible();
   await expect(bar.getByTestId("suggest-shown")).toBeVisible();
-  await expect(bar.getByTestId("suggest-accept")).toBeVisible();
-  await expect(bar.getByTestId("suggest-discard")).toBeVisible();
+  // Once, and on the proposal: not in the tool's row a second time.
+  await expect(bar.getByTestId("suggest-accept")).toHaveCount(0);
+  const review = page.getByTestId("suggest-review-bar");
+  await expect(review.getByTestId("suggest-accept")).toBeVisible();
+  await expect(review.getByTestId("suggest-discard")).toBeVisible();
+  const shape = (await page.getByTestId("suggestion-shape").boundingBox())!;
+  const riding = (await review.boundingBox())!;
+  expect(riding.y + riding.height).toBeLessThan(shape.y);
   await expect(page.getByTestId("editor-notices").locator("[data-testid^='suggest-']")).toHaveCount(0);
   await expect(page.getByTestId("suggest-panel")).toHaveCount(0);
 });
@@ -70,33 +78,25 @@ test("with a proposal up, the bar is still one row at the minimum viewport", asy
   await barFits(page);
 });
 
-test("words drop at a narrow bar and the keys go with them, while every control keeps its name", async ({
-  page,
-}) => {
+test("words drop at a narrow bar, while every control keeps its name", async ({ page }) => {
   await showProposal(page);
-  // A wide bar carries the keys beside the decisions…
-  const acceptKey = page.getByTestId("suggest-accept").locator("[data-slot=kbd]");
-  await expect(acceptKey).toBeVisible();
-
-  // …and a narrow one drops them, keeping the decisions themselves.
   await page.setViewportSize(MINIMUM);
-  await expect(acceptKey).toBeHidden();
-  await expect(page.getByTestId("suggest-accept")).toHaveAccessibleName(/Accept/);
+  // The decisions are icon buttons at every width, named for what they do.
+  await expect(page.getByTestId("suggest-accept")).toHaveAccessibleName("Accept");
+  await expect(page.getByTestId("suggest-discard")).toHaveAccessibleName("Discard");
   // The tool's word leaves the eye and stays for a screen reader.
   await expect(page.getByTestId("active-tool")).toContainText("Suggest");
   await expect(page.getByTestId("active-tool").getByText("Suggest")).toHaveClass(/@max-\[48rem\]:sr-only/);
 });
 
-test("accept works from the bar at the minimum viewport", async ({ page }) => {
+test("accept works from the proposal's bar at the minimum viewport", async ({ page }) => {
   await page.setViewportSize(MINIMUM);
   await showProposal(page);
 
-  // Playwright scrolls the bar to the control if it sits past the visible edge,
-  // which is exactly what a person does with the row.
-  await page.getByTestId("suggest-accept").click();
+  await page.getByTestId("suggest-review-bar").getByTestId("suggest-accept").click();
 
   await expect(page.getByTestId("suggestion-shape")).toHaveCount(0);
-  await expect(page.getByTestId("object-count")).toHaveText("1 object");
+  await expect(page.getByTestId("object-count")).toHaveText("1");
   // Armed still, ready for the next object.
   await expect(page.getByTestId("suggest-idle")).toBeVisible();
 });
@@ -113,5 +113,5 @@ test("a press on the bar leaves the keyboard with the canvas", async ({ page }) 
   await page.mouse.click(canvas.x + canvas.width / 2, canvas.y + canvas.height / 2);
   await expect(page.getByTestId("suggestion-shape")).toBeVisible();
   await page.keyboard.press("Enter");
-  await expect(page.getByTestId("object-count")).toHaveText("1 object");
+  await expect(page.getByTestId("object-count")).toHaveText("1");
 });

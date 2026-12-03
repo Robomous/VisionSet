@@ -102,15 +102,14 @@ export function DatasetScreen({ projectId, onOpenSection }: DatasetScreenProps):
   const facts = (
     <section aria-label={`About ${version.title}`} data-testid="version-facts" className="shrink-0">
       {release === null ? (
-        stats.data !== undefined ? (
-          <VersionFacts projectId={projectId} version={version} stats={stats.data} parts={null} onOpenSection={onOpenSection} />
-        ) : (
-          // Loading and a failed read stand on the rail's inset; the panels draw their own.
+        stats.isError && stats.data === undefined ? (
+          // A failed read stands on the rail's inset, as a message.
           <div className="px-4 py-3 md:px-6">
-            <Async query={stats} loadingRows={3}>
-              {(counts) => <VersionFacts projectId={projectId} version={version} stats={counts} parts={null} onOpenSection={onOpenSection} />}
-            </Async>
+            <Async query={stats}>{(counts) => <VersionFacts projectId={projectId} version={version} stats={counts} parts={null} onOpenSection={onOpenSection} />}</Async>
           </div>
+        ) : (
+          // Loading draws the bands the facts will, so they arrive without moving anything.
+          <VersionFacts projectId={projectId} version={version} stats={stats.data} parts={null} onOpenSection={onOpenSection} />
         )
       ) : (
         <ExportForm key={release.id} projectId={projectId} releaseId={release.id} tag={release.tag} render={(parts) => <VersionFacts projectId={projectId} version={version} stats={stats.data} parts={parts} onOpenSection={onOpenSection} />} />
@@ -142,7 +141,7 @@ export function DatasetScreen({ projectId, onOpenSection }: DatasetScreenProps):
         <div className={cn("flex min-w-0 flex-col gap-px bg-border/70", FIT, FRAMED_BELOW_LG)}>
           <VersionKpis projectId={projectId} version={version} versions={versions} stats={stats.data} />
           <div className={WORK_ROW}>
-            <VersionNav versions={versions} open={version.id} onOpen={setOpened} head={facts}>
+            <VersionNav versions={versions} open={version.id} onOpen={setOpened} head={facts} loading={releases.isPending}>
               {footer}
             </VersionNav>
             <div className="flex min-h-0 min-w-0 flex-col bg-background lg:flex-row xl:col-span-3">

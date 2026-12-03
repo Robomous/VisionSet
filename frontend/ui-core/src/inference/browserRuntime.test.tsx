@@ -440,7 +440,8 @@ describe("executor selection never calls executorFor on an unready browser targe
     // This click sets `activeTarget` to `{kind: "browser", targetId: "efficient-sam-ti"}`
     // while `browserTargets` is still `[]` — the exact unready state that used to throw
     // during render. A throw here would fail this test on its own, uncaught.
-    await userEvent.click(screen.getByTestId("suggest-target-browser"));
+    await userEvent.click(screen.getByTestId("suggest-target"));
+    await userEvent.click(await screen.findByTestId("suggest-target-browser"));
     await screen.findByTestId("suggest-device-section");
     expect(screen.queryByTestId("suggest-bar")).not.toBeNull();
     // The user-facing outcome this whole guard exists for: the tab lands on the actual

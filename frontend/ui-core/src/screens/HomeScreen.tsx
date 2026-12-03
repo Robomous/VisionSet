@@ -54,7 +54,7 @@ import { formatCount, formatPercent, formatWhen } from "../lib/format";
 import { ErrorState } from "../patterns/AsyncStates";
 import { StatCard } from "../patterns/DataDisplay";
 import { Badge, Button, Skeleton } from "@robomous/ui-core";
-import { CreateProjectDialog } from "./ProjectsScreen";
+import { NewProjectDialog } from "./newProject/NewProjectDialog";
 import { AssetThumbnail } from "./AssetThumbnail";
 import {
   useHome,
@@ -102,7 +102,7 @@ export function HomeScreen({
 
   const page = home.data;
   const dialog = (
-    <CreateProjectDialog
+    <NewProjectDialog
       open={creating}
       onClose={() => setCreating(false)}
       onCreated={(projectId) => onOpenProject?.(projectId)}

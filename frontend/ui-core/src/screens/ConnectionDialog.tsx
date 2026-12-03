@@ -4,13 +4,11 @@
  *
  * ## The model is the decision, so the dialog opens on the list
  *
- * Where it runs is a segmented control in the dialog's header — *Local* or
- * *Remote* (an `http` connection) — and creating opens on the first, so the person
- * meets the models this installation can run before anything else. The kind is
- * a switch rather than a first step because the two forms share their name and
- * their footer, and a step that asks one question and then disappears is a
- * screen nobody needed. Editing does not render the switch at all: the kind is
- * not editable, and offering it would be offering something the server refuses.
+ * A new model runs **on this machine**: the dialog creates local connections
+ * only, and opens on the models this installation can run. A remote (`http`)
+ * connection is no longer offered here — the server and the CLI still keep
+ * them — and one that already exists is still edited in this dialog, on its
+ * endpoint form. The kind is never editable, so no form offers to change it.
  *
  * The local form is the catalog as a list of radios, under the headings of the
  * abilities it serves, then **Custom model…**, which reveals the free model id
@@ -57,8 +55,8 @@
  */
 
 import type { UseQueryResult } from "@tanstack/react-query";
-import { ArrowUpRight, Check, Cpu, Globe, PencilLine } from "lucide-react";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type JSX, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { ArrowUpRight, Check, PencilLine } from "lucide-react";
+import { useEffect, useId, useRef, useState, type FormEvent, type JSX, type KeyboardEvent, type ReactNode } from "react";
 
 import { asApiError } from "../data/errors";
 import {
@@ -95,11 +93,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@robomous/ui-core";
-import { morphHeight, type Flight } from "../lib/motion";
 import { ErrorState, LoadingState } from "../patterns/AsyncStates";
 import { focusQuietly } from "../patterns/iconFocus";
 import { InfoTip } from "../patterns/InfoTip";
-import { Segmented, type SegmentOption } from "../patterns/Segmented";
 import {
   CUSTOM_MODEL,
   DEVICES,
@@ -117,11 +113,6 @@ import {
 } from "./inferenceCatalog";
 import { bytes } from "./modelCopy";
 import { OriginLogo } from "./OriginLogo";
-
-const KIND_OPTIONS: readonly SegmentOption<ConnectionType>[] = [
-  { value: "local", label: "Local", icon: Cpu, testId: "kind-local" },
-  { value: "http", label: "Remote", icon: Globe, testId: "kind-http" },
-];
 
 /**
  * What each offered device is, for its info card. Keyed by the vocabulary, so a
@@ -229,7 +220,8 @@ function ConnectionForm({
   const connections = useConnections();
   const save = useSaveConnection(editing, onClose);
   const [start] = useState(() => startFrom(editing));
-  const [kind, setKind] = useState<ConnectionType>(start.kind);
+  // A new connection is local; an edit keeps the kind it was made with.
+  const kind: ConnectionType = start.kind;
   // The name somebody typed, or `null` while the form is still suggesting one
   // from the model. An edit starts on the stored name, which is a decision.
   const [ownName, setOwnName] = useState<string | null>(start.name);
@@ -250,7 +242,6 @@ function ConnectionForm({
   const [credentialEnv, setCredentialEnv] = useState(start.credentialEnv);
   const local = kind === "local";
   const model = useModelChoice({ editing, local, catalog, typedId });
-  const body = useKindMorph(kind);
 
   /**
    * Moving the device can strand the precision, so the precision moves with it.
@@ -286,20 +277,9 @@ function ConnectionForm({
 
   return (
     <>
-      <FormHeader
-        editing={editing}
-        kind={kind}
-        onKind={(next) => {
-          body.measure();
-          setKind(next);
-        }}
-        fixed={fixed !== undefined}
-      />
+      <FormHeader editing={editing} kind={kind} fixed={fixed !== undefined} />
       <form className="flex flex-col gap-4" onSubmit={submit}>
-        {/* What the kind swaps, as one box: it morphs from the height it had to
-            the one it has, so the dialog's frame grows or shrinks about its
-            centre instead of jumping. */}
-        <div ref={body.ref} className="flex flex-col gap-4" data-testid="connection-body">
+        <div className="flex flex-col gap-4" data-testid="connection-body">
         {local ? (
           <LocalFields
             fixed={fixed}
@@ -609,12 +589,10 @@ function useModelChoice({
 function FormHeader({
   editing,
   kind,
-  onKind,
   fixed,
 }: {
   readonly editing: Connection | undefined;
   readonly kind: ConnectionType;
-  readonly onKind: (next: ConnectionType) => void;
   /** Whether the model is a fact rather than a field. */
   readonly fixed: boolean;
 }): JSX.Element {
@@ -622,10 +600,6 @@ function FormHeader({
     <DialogHeader>
       <div className="flex flex-wrap items-center justify-between gap-3 pr-2">
         <DialogTitle>{editing === undefined ? "New model" : `Edit ${editing.name}`}</DialogTitle>
-        {/* The kind is not editable, so an edit is offered no switch at all. */}
-        {editing === undefined && (
-          <Segmented label="Where it runs" testId="connection-kind" value={kind} onChange={onKind} options={KIND_OPTIONS} />
-        )}
       </div>
       <DialogDescription>
         {kind === "http"
@@ -1399,41 +1373,4 @@ function DownloadSize({ modelId, revision }: { readonly modelId: string; readonl
       , fetched when you ask.
     </span>
   );
-}
-
-/**
- * The morph between the two kinds' fields: `measure` before the kind changes,
- * and the box travels from that height to its new one once the swap has
- * rendered (`morphHeight`).
- *
- * Only a press moves it — `measure` is called from the switch alone — so the
- * catalog arriving, a custom model's fields opening or an error appearing
- * change the height at once, as data does everywhere else. A press mid-flight
- * measures the box where the first flight had got to, and that flight is
- * cancelled before the next one reads its target, so the box turns around
- * from where it is.
- */
-function useKindMorph(kind: ConnectionType): { readonly ref: RefObject<HTMLDivElement | null>; readonly measure: () => void } {
-  const ref = useRef<HTMLDivElement>(null);
-  const from = useRef<number | null>(null);
-  const flight = useRef<Flight | null>(null);
-
-  useLayoutEffect(() => {
-    const box = ref.current;
-    const start = from.current;
-    from.current = null;
-    if (box === null || start === null) return;
-    flight.current?.cancel();
-    flight.current = morphHeight(box, start);
-  }, [kind]);
-
-  // A flight still running when the dialog closes is stopped with it.
-  useEffect(() => () => flight.current?.cancel(), []);
-
-  return {
-    ref,
-    measure: () => {
-      from.current = ref.current?.getBoundingClientRect().height ?? null;
-    },
-  };
 }

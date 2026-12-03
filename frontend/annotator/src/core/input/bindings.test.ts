@@ -29,7 +29,18 @@ import {
   FOCUS_CLASS_FIELD,
   RESET_ZOOM,
   SAVE,
-  SKIP_FRAME,
+  NEXT_FRAME,
+  OPEN_REVIEW,
+  PREV_FRAME,
+  FIRST_FRAME,
+  LAST_FRAME,
+  LEAP_BACK,
+  LEAP_FORWARD,
+  TOGGLE_FRAMES,
+  ZOOM_IN,
+  ZOOM_OUT,
+  TOGGLE_TAGS,
+  TOGGLE_INFO,
   TOGGLE_HELP,
   COARSER_SUGGESTION,
   FINER_SUGGESTION,
@@ -95,7 +106,30 @@ const DISPATCH: readonly DispatchRow[] = [
   // `enter` is deliberately absent from this pair: the flow verb's chord is
   // the ring close above, substituted by the adapter when nothing is being drawn,
   // so a second `enter` row here would shadow the commit.
-  { chord: "x", key: "x", action: { kind: "host", name: SKIP_FRAME } },
+  { chord: "arrowleft", key: "ArrowLeft", action: { kind: "host", name: PREV_FRAME } },
+  { chord: "arrowright", key: "ArrowRight", action: { kind: "host", name: NEXT_FRAME } },
+  {
+    chord: "shift+arrowleft",
+    key: "ArrowLeft",
+    held: { shiftKey: true },
+    action: { kind: "host", name: LEAP_BACK },
+  },
+  {
+    chord: "shift+arrowright",
+    key: "ArrowRight",
+    held: { shiftKey: true },
+    action: { kind: "host", name: LEAP_FORWARD },
+  },
+  { chord: "home", key: "Home", action: { kind: "host", name: FIRST_FRAME } },
+  { chord: "end", key: "End", action: { kind: "host", name: LAST_FRAME } },
+  { chord: "g", key: "g", action: { kind: "host", name: TOGGLE_FRAMES } },
+  { chord: "=", key: "=", action: { kind: "host", name: ZOOM_IN } },
+  // Shift+`=` on a US layout: the character already carries the Shift.
+  { chord: "+", key: "+", held: { shiftKey: true }, action: { kind: "host", name: ZOOM_IN } },
+  { chord: "-", key: "-", action: { kind: "host", name: ZOOM_OUT } },
+  { chord: "r", key: "r", action: { kind: "host", name: OPEN_REVIEW } },
+  { chord: "t", key: "t", action: { kind: "host", name: TOGGLE_TAGS } },
+  { chord: "i", key: "i", action: { kind: "host", name: TOGGLE_INFO } },
   // `enter` and `escape` are absent from this trio for `x`'s neighbour's
   // reason: accepting and discarding a suggestion are substitutions the adapter
   // makes over the two rows above, and a row here would shadow both.

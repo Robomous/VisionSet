@@ -113,7 +113,7 @@ test("a calibrated frame draws its 3D labels projected, occluded runs dashed", a
   await expect(page.getByTestId("overlay-3d-withheld")).toHaveCount(0);
 
   // Not an object: not counted, nothing to save.
-  await expect(page.getByTestId("object-total")).toHaveText("0 objects");
+  await expect(page.getByTestId("object-count")).toHaveText("0");
   await expectNothingToSave(page);
 });
 
@@ -127,7 +127,7 @@ test("a calibrated frame draws a cuboid as its twelve projected edges", async ({
   expect(u0).toBeCloseTo(320 - 1000 / 9, 3);
   expect(u1).toBeCloseTo(320 + 1000 / 9, 3);
   expect([v0, v1]).toEqual([240, 240]);
-  await expect(page.getByTestId("object-total")).toHaveText("0 objects");
+  await expect(page.getByTestId("object-count")).toHaveText("0");
   await expectNothingToSave(page);
 });
 
@@ -144,7 +144,7 @@ test("a save never sends the 3D labels it drew", async ({ page }) => {
 
 test("a frame with no calibration draws nothing and says why", async ({ page }) => {
   await openSeeded(page, { "asset-1": PINHOLE });
-  await page.getByTestId("save-and-next").click();
+  await page.getByTestId("next-asset").click();
   await expect(page).toHaveURL(/asset=asset-2/);
 
   const notice = page.getByTestId("overlay-3d-withheld");

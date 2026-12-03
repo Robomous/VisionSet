@@ -46,12 +46,11 @@ import {
   TooltipTrigger,
   cn,
 } from "@robomous/ui-core";
-import { formatGeometries } from "../data/geometryCategory";
 import { formatCount } from "../lib/format";
 import { BODY_ROW, ColumnHeader, ListGrid, type ListColumn } from "../patterns/ListPage";
 import { columnLines } from "../patterns/listColumns";
 import { usePagination } from "../patterns/pagination";
-import { ShapeGlyph } from "../patterns/ShapeGlyph";
+import { GeometryChips } from "../patterns/GeometryChips";
 import { TableFooter } from "../patterns/TablePager";
 import type { AttributeBody, LabelClassBody } from "./queries";
 import type { ClassChange } from "./schemaClassDiff";
@@ -133,7 +132,7 @@ export interface ClassTableProps {
 function classColumns(mode: "draft" | "read"): readonly ListColumn[] {
   return [
     { key: "class" },
-    { key: "shapes", width: "w-36" },
+    { key: "shapes", width: "w-40" },
     { key: "attributes", width: "w-44" },
     { key: "annotations", width: "w-40" },
     { key: "images", width: "w-24" },
@@ -314,7 +313,7 @@ function ClassRow({
   readonly onKeep?: () => void;
   readonly buttonRef: (element: HTMLButtonElement | null) => void;
 }): JSX.Element {
-  const { declared, index, swatch, mark } = row;
+  const { declared, index, mark } = row;
   const removed = mark === "removed" || index === null;
   const editable = mode === "draft";
   const name = declared.name === "" ? "New class" : declared.name;
@@ -349,7 +348,7 @@ function ClassRow({
       </td>
 
       <td>
-        <ClassShapes geometries={declared.geometries} swatch={swatch} faded={removed} />
+        <ClassShapes geometries={declared.geometries} faded={removed} />
       </td>
 
       <td>
@@ -385,24 +384,13 @@ function ClassRow({
   );
 }
 
-/** The shapes a class is drawn with, as glyphs in its own colour. */
-function ClassShapes({
-  geometries,
-  swatch,
-  faded,
-}: {
-  readonly geometries: ClassRowView["declared"]["geometries"];
-  readonly swatch: string;
-  readonly faded: boolean;
-}): JSX.Element {
-  return (
-    <span className={cn("flex items-center gap-0.5 overflow-hidden", faded && "opacity-50")} title={formatGeometries(geometries)}>
-      <span className="sr-only">{formatGeometries(geometries)}</span>
-      {geometries.map((geometry) => (
-        <ShapeGlyph key={geometry} geometry={geometry} color={swatch} className="h-5 w-7 shrink-0" />
-      ))}
-    </span>
-  );
+/**
+ * The shapes a class is drawn with, one chip each, named by the shape — see
+ * `GeometryChips`. They wrap in a narrow column rather than clip, so the cell
+ * is as tall as its chips ask and a row grows by whole lines.
+ */
+function ClassShapes({ geometries, faded }: { readonly geometries: ClassRowView["declared"]["geometries"]; readonly faded: boolean }): JSX.Element {
+  return <GeometryChips geometries={geometries} className={cn("py-1", faded && "opacity-50")} />;
 }
 
 /** The first cell of a draft row: the mark's dot, swatch, name, and a removed class's way back. */

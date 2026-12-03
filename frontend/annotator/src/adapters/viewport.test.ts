@@ -276,6 +276,21 @@ describe("fitting the whole asset into the window", () => {
     expect(fitted.zoom).toBeCloseTo(640 / 1280, 10);
   });
 
+  it("keeps a reserved band at the bottom clear, fitting and centring above it", () => {
+    // A 1280×720 asset in 1300×800 with 10px padding and a 60px band: the
+    // height left is 800 − 60 − 20 = 720, so the asset fits at 1 and sits
+    // centred in the 740px above the band — 10px from the top, 10px above it.
+    const fitted = fitToViewport(ASSET, 1300, 800, 10, 60);
+    expect(fitted.zoom).toBe(1);
+    expect(fitted.panY).toBeCloseTo(10, 10);
+    expect(fitted.panY + 720).toBeCloseTo(800 - 60 - 10, 10);
+  });
+
+  it("ignores a reserve that is not a positive number", () => {
+    expect(fitToViewport(ASSET, 640, 900, 0, -40)).toEqual(fitToViewport(ASSET, 640, 900));
+    expect(fitToViewport(ASSET, 640, 900, 0, Number.NaN)).toEqual(fitToViewport(ASSET, 640, 900));
+  });
+
   it("answers the identity for a window that has not been laid out yet", () => {
     expect(fitToViewport(ASSET, 0, 0)).toBe(IDENTITY_VIEWPORT);
     expect(fitToViewport(ASSET, 800, 0)).toBe(IDENTITY_VIEWPORT);

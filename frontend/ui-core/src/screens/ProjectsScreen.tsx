@@ -37,7 +37,7 @@
  */
 
 import { ArrowUpRight, CircleCheck, CircleCheckBig, CircleDashed, Clock, FolderOpen, Folders, Images, PackageCheck, Pencil, Plus, Tags, Trash2 } from "lucide-react";
-import { useRef, useState, type FormEvent, type JSX } from "react";
+import { useRef, useState, type JSX } from "react";
 
 import { Async } from "../data/Async";
 import { refusalProse } from "../data/refusals";
@@ -48,10 +48,6 @@ import {
   DialogDescription,
   DialogFooter,
   DialogTitle,
-  Input,
-  Textarea,
-  Label,
-  FieldDescription,
   FieldError,
   cn,
 } from "@robomous/ui-core";
@@ -70,7 +66,8 @@ import { TableFooter } from "../patterns/TablePager";
 import { AssetThumbnail, ThumbnailPlaceholder } from "./AssetThumbnail";
 import { ProjectDetailsDialog } from "./ProjectFrame";
 import { lastMoved, leftToAnnotate, orderedProjects, type Direction, type ProjectSortKey } from "./projectOrder";
-import { useCreateProject, useDeleteProject, useProjects, type Project, type ProjectListItem, type ProjectStage } from "./queries";
+import { NewProjectDialog } from "./newProject/NewProjectDialog";
+import { useDeleteProject, useProjects, type Project, type ProjectListItem, type ProjectStage } from "./queries";
 
 export interface ProjectsScreenProps {
   /** The app turns this into a route change. See the note above. */
@@ -311,7 +308,7 @@ export function ProjectsScreen({ onOpenProject }: ProjectsScreenProps): JSX.Elem
         )}
       </Async>
 
-      <CreateProjectDialog
+      <NewProjectDialog
         open={creating}
         onClose={() => setCreating(false)}
         onCreated={onOpenProject}
@@ -542,105 +539,6 @@ function Row({
 }
 
 
-
-/**
- * Exported so the workspace's Home can offer the same dialog.
- *
- * A first-run Home invites somebody to create their first project, and a filled
- * button that only *navigates* to the screen carrying the real one would be a
- * label promising an action it does not perform. One dialog, two callers, and
- * this screen's behaviour is unchanged.
- */
-export function CreateProjectDialog({
-  open,
-  onClose,
-  onCreated,
-}: {
-  readonly open: boolean;
-  readonly onClose: () => void;
-  /**
-   * Where a successful create lands.
-   *
-   * `onOpenProject`, handed straight through — the same callback a table row
-   * uses, so the routing stays in the app and this file still imports no router.
-   * A project is made in order to do something with it, so the list it was made
-   * from is never the destination.
-   */
-  readonly onCreated: (projectId: string) => void;
-}): JSX.Element {
-  const create = useCreateProject();
-  const [name, setName] = useState("");
-  const [description, setDescription] = useState("");
-
-  function submit(event: FormEvent): void {
-    event.preventDefault();
-    create.mutate(
-      // An empty description is `null`, not `""`: the field is nullable on the wire
-      // and a blank string would be a description that renders as nothing.
-      { name: name.trim(), description: description.trim() === "" ? null : description.trim() },
-      {
-        // `POST /projects` answers with the created `ProjectOut`, so the id is
-        // already here and nothing is fetched to find it. Only on success: a
-        // refusal leaves the dialog open with what was typed still in it.
-        onSuccess: (created) => {
-          setName("");
-          setDescription("");
-          onClose();
-          onCreated(created.id);
-        },
-      },
-    );
-  }
-
-  return (
-    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent data-testid="create-project-dialog">
-        <DialogTitle>New project</DialogTitle>
-        <DialogDescription>
-          Names are unique per workspace, case-insensitively.
-        </DialogDescription>
-        <form className="flex flex-col gap-3" onSubmit={submit}>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="project-name">Name</Label>
-            <Input
-              id="project-name"
-              data-testid="project-name"
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              autoFocus
-            />
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="project-description">Description</Label>
-            <Textarea
-              id="project-description"
-              data-testid="project-description"
-              value={description}
-              onChange={(event) => setDescription(event.target.value)}
-            />
-            <FieldDescription>Optional.</FieldDescription>
-          </div>
-          {create.isError && (
-            <FieldError data-testid="create-error">{refusal(create.error)}</FieldError>
-          )}
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              variant="default"
-              data-testid="create-submit"
-              disabled={name.trim() === "" || create.isPending}
-            >
-              {create.isPending ? "Creating…" : "Create"}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  );
-}
 
 function DeleteProjectDialog({
   project,

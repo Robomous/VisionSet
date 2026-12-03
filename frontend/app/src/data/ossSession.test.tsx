@@ -23,12 +23,12 @@
  */
 
 import { QueryClient, useQuery } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { JSX } from "react";
 
-import { useApiClient, useBrowserInferenceRuntime, Async, unwrap, checks } from "@visionset/ui-core";
+import { useApiClient, useBrowserInferenceRuntime, Async, unwrap, checks, type SettingsAccess } from "@visionset/ui-core";
 import { readToken, writeToken } from "./token";
 import { OssSessionProvider, useOssSession } from "./OssSession";
 
@@ -55,6 +55,7 @@ const HIGHWAY = {
   },
 };
 import { TokenGate } from "../shell/TokenGate";
+import { useSettingsAccess } from "../shell/useSettingsAccess";
 
 afterEach(() => {
   globalThis.sessionStorage.clear();
@@ -420,6 +421,93 @@ describe("the token form", () => {
     await waitFor(() => expect(screen.queryByTestId("projects")).not.toBeNull());
     expect(readToken()).toBe("good-token");
 
+    vi.unstubAllGlobals();
+  });
+});
+
+describe("what Settings → Access is given", () => {
+  /** The access the session offers, as the probe last saw it, and the session it came from. */
+  function mount(stub: ReturnType<typeof stubFetch>): { seen: () => SettingsAccess | undefined; held: () => string | null } {
+    vi.stubGlobal("fetch", stub.fetch);
+    let access: SettingsAccess | undefined;
+    let token: string | null = null;
+    function Probe(): null {
+      access = useSettingsAccess();
+      token = useOssSession().token;
+      return null;
+    }
+    render(
+      <OssSessionProvider baseUrl={API} makeQueryClient={silentClient}>
+        <TokenGate>
+          <Probe />
+        </TokenGate>
+      </OssSessionProvider>,
+    );
+    return { seen: () => access, held: () => token };
+  }
+
+  /** Ask the offered access to adopt a token, as Settings does, and answer what it said. */
+  async function adopt(view: ReturnType<typeof mount>, candidate: string): Promise<string | null> {
+    const access = view.seen();
+    if (access === undefined) throw new Error("no access is offered yet");
+    let said: string | null = "unset";
+    await act(async () => {
+      said = await access.adoptToken(candidate);
+    });
+    return said;
+  }
+
+  it("on a browser session names it and offers no sign out", async () => {
+    const view = mount(stubFetch([[200, { items: [], total: 0 }]], { session: true }));
+    await waitFor(() => expect(view.seen()?.credential).toBe("session"));
+    expect(view.seen()?.onSignOut).toBeUndefined();
+    vi.unstubAllGlobals();
+  });
+
+  it("on a token names it, and signing out forgets it", async () => {
+    writeToken("secret-token");
+    const view = mount(stubFetch([[200, { items: [], total: 0 }]]));
+    await waitFor(() => expect(view.seen()?.credential).toBe("token"));
+    act(() => view.seen()?.onSignOut?.());
+    expect(readToken()).toBeNull();
+    // Back at the gate: the first-entry form, which is the only place left to type one.
+    await waitFor(() => expect(screen.queryByTestId("token-input")).not.toBeNull());
+    vi.unstubAllGlobals();
+  });
+
+  it("adopts a different token only once the server accepts it", async () => {
+    const stub = stubFetch([[200, { items: [], total: 0 }]], { session: true });
+    const view = mount(stub);
+    await waitFor(() => expect(view.seen()?.credential).toBe("session"));
+    expect(await adopt(view, "new-token")).toBeNull();
+    // The probe carried the candidate as a bearer, and only then was it adopted.
+    expect(stub.calls.at(-1)?.headers.get("authorization")).toBe("Bearer new-token");
+    expect(readToken()).toBe("new-token");
+    expect(view.held()).toBe("new-token");
+    await waitFor(() => expect(view.seen()?.credential).toBe("token"));
+    vi.unstubAllGlobals();
+  });
+
+  it("refuses a rejected token in one sentence, and adopts nothing", async () => {
+    const view = mount(stubFetch([[401, { code: "UNAUTHORIZED", message: "Invalid or missing bearer token", detail: null }]], { session: true }));
+    await waitFor(() => expect(view.seen()?.credential).toBe("session"));
+    expect(await adopt(view, "bad")).toMatch(/^That token was refused/);
+    expect(readToken()).toBeNull();
+    expect(view.seen()?.credential).toBe("session");
+    vi.unstubAllGlobals();
+  });
+
+  it("tells a server that is not answering apart from a refused token", async () => {
+    const stub = stubFetch([[200, { items: [], total: 0 }]], { session: true });
+    const view = mount(stub);
+    await waitFor(() => expect(view.seen()?.credential).toBe("session"));
+    vi.stubGlobal("fetch", (input: Request | string) => {
+      const url = typeof input === "string" ? input : input.url;
+      if (url.endsWith("/projects")) return Promise.reject(new TypeError("Failed to fetch"));
+      return stub.fetch(input);
+    });
+    expect(await adopt(view, "anything")).toMatch(/Is `visionset server` running\?/);
+    expect(readToken()).toBeNull();
     vi.unstubAllGlobals();
   });
 });

@@ -841,7 +841,7 @@ describe("the recipe in a release's Export section", () => {
     renderWithData(<DatasetScreen projectId={PROJECT} />);
 
     const nav = await screen.findByTestId("version-nav");
-    expect(within(nav).getByTestId("version-working")).not.toBeNull();
+    expect(await within(nav).findByTestId("version-working")).not.toBeNull();
     await within(nav).findByTestId("version-v1");
     expect(screen.queryByTestId("recipe-shelf")).toBeNull();
     expect(screen.queryByTestId("recipe-list")).toBeNull();

@@ -38,6 +38,7 @@ const WORKSPACE_SETTINGS = {
 };
 
 const OPEN_PROJECTS_KEY = "visionset.open-projects";
+const RAIL_KEY = "visionset.rail";
 
 const PROJECT_BODY = {
   id: PROJECT,
@@ -223,6 +224,64 @@ describe("the project's addresses", () => {
       `/app/projects/${PROJECT}/schema`,
       `/app/projects/${PROJECT}/dataset`,
     ]);
+  });
+});
+
+describe("the rail and the project bar", () => {
+  const DATASET = "22222222-2222-4222-8222-222222222222";
+  let assets = 3;
+  beforeEach(() => {
+    writeToken("a-token");
+    assets = 3;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = input instanceof Request ? input : new Request(String(input), init);
+        const path = new URL(request.url).pathname;
+        const json = (body: unknown): Response =>
+          new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+        if (path.endsWith(`/projects/${PROJECT}`)) return json(PROJECT_BODY);
+        if (path.endsWith(`/projects/${PROJECT}/stats`)) return json({ ...PROJECT_STATS, asset_count: assets });
+        // What the tabs' counts read: the classes in force, the dataset and its stats.
+        if (path.endsWith(`/projects/${PROJECT}/schema`)) {
+          return json({ project_id: PROJECT, version: 2, classes: [{ name: "car", geometries: ["bbox"], color: null, attributes: [] }] });
+        }
+        if (path.endsWith(`/projects/${PROJECT}/dataset`)) return json({ id: DATASET, project_id: PROJECT, name: "trunk", description: null });
+        if (path.endsWith(`/datasets/${DATASET}/stats`)) {
+          return json({ dataset_id: DATASET, asset_count: 2, annotated_asset_count: 2, annotation_count: 5, classes: [] });
+        }
+        return new Response(JSON.stringify({ detail: "stub" }), { status: 404 });
+      }),
+    );
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    localStorage.removeItem(RAIL_KEY);
+    localStorage.removeItem(OPEN_PROJECTS_KEY);
+  });
+
+  it("lists a project's sections as the project bar's tabs, never in the rail, with Projects lit as the place you are inside", async () => {
+    localStorage.setItem(RAIL_KEY, "expanded");
+    open(`/projects/${PROJECT}/images`);
+    const nav = await screen.findByRole("navigation", { name: "Project" });
+    expect(within(nav).getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
+      `/projects/${PROJECT}/overview`,
+      `/projects/${PROJECT}/images`,
+      `/projects/${PROJECT}/schema`,
+      `/projects/${PROJECT}/dataset`,
+    ]);
+    expect(screen.getByTestId("nav-images").getAttribute("aria-current")).toBe("page");
+    // The rail holds the workspace's destinations only.
+    const rail = screen.getByTestId("app-rail");
+    expect(within(rail).getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(["/projects", "/models", "/settings"]);
+    expect(screen.getByTestId("rail-projects").getAttribute("aria-current")).toBeNull();
+    expect(screen.getByTestId("rail-projects").getAttribute("data-state")).toBe("inside");
+  });
+
+  it("does not light Projects as inside off a project's routes", async () => {
+    open("/models");
+    await screen.findByTestId("models-screen");
+    expect(screen.getByTestId("rail-projects").getAttribute("data-state")).toBeNull();
   });
 });
 

@@ -75,6 +75,46 @@ export function writeOpenProjects(ids: readonly string[]): void {
   }
 }
 
+const NAMES_KEY = "visionset.open-project-names";
+
+/**
+ * Each open tab's name as it was last read, so a reload draws the tab at its
+ * real width from the first frame instead of a fixed skeleton the name then
+ * replaces — a skeleton that pushed every tab after it, and the `+`, sideways
+ * on every load. Only a stand-in until the project answers: the server's name
+ * replaces it, and a renamed project is drawn under its new name from then on.
+ */
+function readNames(store: Storage): Record<string, string> {
+  try {
+    const parsed: unknown = JSON.parse(store.getItem(NAMES_KEY) ?? "{}");
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    return Object.fromEntries(Object.entries(parsed).filter((entry): entry is [string, string] => typeof entry[1] === "string"));
+  } catch {
+    return {};
+  }
+}
+
+/** The name `id`'s tab was last drawn with, if this browser remembers one. */
+export function readTabName(id: string): string | undefined {
+  const store = storage();
+  return store === null ? undefined : readNames(store)[id];
+}
+
+/** Remember `id`'s name, keeping only the tabs that are still open. */
+export function rememberTabName(id: string, name: string): void {
+  const store = storage();
+  if (store === null) return;
+  const names = readNames(store);
+  if (names[id] === name) return;
+  const open = new Set([...readOpenProjects(), id]);
+  const kept = Object.fromEntries(Object.entries({ ...names, [id]: name }).filter(([key]) => open.has(key)));
+  try {
+    store.setItem(NAMES_KEY, JSON.stringify(kept));
+  } catch {
+    // A stand-in name is not worth failing a render over.
+  }
+}
+
 /** The list with `id` opened at the end, or unchanged when it is already open. */
 export function withOpened(ids: readonly string[], id: string): readonly string[] {
   return ids.includes(id) ? ids : normalizeOpenProjects([...ids, id]);

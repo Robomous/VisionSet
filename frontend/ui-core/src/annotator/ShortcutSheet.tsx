@@ -58,10 +58,20 @@ import {
   RESET_ZOOM,
   SAVE,
   SCAN_KEY_BINDINGS,
-  SAVE_AND_NEXT,
-  SKIP_FRAME,
+  NEXT_FRAME,
+  OPEN_REVIEW,
+  PREV_FRAME,
+  FIRST_FRAME,
+  LAST_FRAME,
+  LEAP_BACK,
+  LEAP_FORWARD,
+  TOGGLE_FRAMES,
+  ZOOM_IN,
+  ZOOM_OUT,
   TOGGLE_HAND,
   TOGGLE_HELP,
+  TOGGLE_TAGS,
+  TOGGLE_INFO,
   type Action,
   type ActionKind,
   type Registry,
@@ -86,12 +96,10 @@ const PHRASES: Readonly<Record<ActionKind, (action: Action) => string>> = {
       : action.event.type === "cancel"
         ? "Cancel the gesture in progress"
         : action.event.type === "commit"
-          ? // Both meanings of `enter`, because the sheet reads the registry and
-            // the registry holds only one of them: the adapter substitutes
-            // `save-and-next` when nothing is being drawn. A row that
-            // named the ring close alone would be right about the table and
-            // wrong about the key.
-            "Finish the shape being drawn — or, with nothing in progress, save and go to the next frame"
+          ? // The ring close, and nothing else: with nothing in progress the
+            // adapter's substitution reaches a host that no longer answers it —
+            // the way on is the arrows, not `enter`.
+            "Finish the shape being drawn"
           : "Take back the last polygon point",
   undo: () => "Undo",
   redo: () => "Redo",
@@ -116,8 +124,18 @@ function hostPhrase(name: string): string {
   if (name === TOGGLE_HELP) return "Show or hide this sheet";
   if (name === FOCUS_CLASS_FIELD) return "Jump to the class picker";
   if (name === SAVE) return "Save now, and stay on this frame";
-  if (name === SAVE_AND_NEXT) return "Save and go to the next frame";
-  if (name === SKIP_FRAME) return "Skip this frame and go to the next";
+  if (name === PREV_FRAME) return "Save and go to the previous frame";
+  if (name === NEXT_FRAME) return "Save and go to the following frame";
+  if (name === LEAP_BACK) return "Save and go ten frames back";
+  if (name === LEAP_FORWARD) return "Save and go ten frames on";
+  if (name === FIRST_FRAME) return "Save and go to the job's first frame";
+  if (name === LAST_FRAME) return "Save and go to the job's last frame";
+  if (name === TOGGLE_FRAMES) return "Show or hide the job's frames";
+  if (name === ZOOM_IN) return "Zoom in";
+  if (name === ZOOM_OUT) return "Zoom out";
+  if (name === OPEN_REVIEW) return "Review the job — settle what is left and finish it";
+  if (name === TOGGLE_TAGS) return "Open or close the frame's tags";
+  if (name === TOGGLE_INFO) return "Open or close the frame's information";
   if (name === TOGGLE_HAND) return "Turn the hand on or off — with it on, any drag pans";
   return name;
 }
@@ -273,17 +291,21 @@ const SCAN_PHRASES: Readonly<Record<ScanKeyIntent, string>> = {
   undo: "Undo",
   redo: "Redo",
   save: "Save now, and stay on this scan",
-  delete: "In Edit, delete the selected label",
-  cancel: "In Edit, cancel the label being drawn — or, with nothing in progress, clear the selection",
-  commit: "In Edit, finish a polyline, or a cuboid's height",
+  delete: "Delete the selected label",
+  cancel: "Cancel the label being drawn — or, with nothing in progress, clear the selection",
+  commit: "Finish a polyline, or a cuboid's width or height",
   help: "Show or hide this sheet",
+  info: "Open or close the scan's information",
+  "select-tool": "Select: adjust a label, a left drag editing",
+  "orbit-tool": "Orbit: look round the scan, a left drag orbiting",
+  "frame-selection": "Bring the selected label into view",
 };
 
 const SCAN_GESTURES: readonly GestureRow[] = [
-  { gesture: "Drag", means: "Orbits the view. In Edit, draws or adjusts a label" },
-  { gesture: "Right-drag", means: "Pans the view. In Edit, orbits it" },
-  { gesture: "Middle-drag", means: "Pans the view, in either mode" },
-  { gesture: "Shift-drag", means: "Pans the view. In Edit, Shift and right-drag pans" },
+  { gesture: "Drag", means: "With Orbit, orbits the view. With any other tool, draws or adjusts a label" },
+  { gesture: "Right-drag", means: "With Orbit, pans the view. With any other tool, orbits it" },
+  { gesture: "Middle-drag", means: "Pans the view, with any tool" },
+  { gesture: "Shift-drag", means: "With Orbit, pans the view. With any other tool, Shift and right-drag pans" },
   { gesture: "Scroll", means: "Zooms the view" },
 ];
 
@@ -331,7 +353,8 @@ export function ScanShortcutSheet({ open, onOpenChange }: ScanShortcutSheetProps
 
         <h3 className="mt-2 text-base font-semibold">Move the view</h3>
         <p className="text-xs text-muted-foreground" data-testid="shortcut-scan-view-keys">
-          With the view focused, the arrow keys orbit, plus and minus zoom, and 0 resets the view.
+          With the view focused, the arrow keys orbit, plus and minus zoom, and 0 resets the view. The
+          digit row arms the scan&rsquo;s classes, as in the Classes list: digit N draws the Nth.
         </p>
         <Gestures testId="shortcut-scan-gesture-rows" caption="With the pointer" rows={SCAN_GESTURES} />
       </DialogContent>

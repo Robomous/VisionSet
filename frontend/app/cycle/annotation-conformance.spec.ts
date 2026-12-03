@@ -23,9 +23,17 @@ import path from "node:path";
 
 import {
   COORDINATE_SLACK,
+  closeInfo,
+  closeReview,
   drag,
+  expectPinnedSchema,
   focusCanvas,
   frameOf,
+  openInfo,
+  openReview,
+  openReviewAll,
+  reviewMove,
+  reviewTile,
   saveNow,
   vertices,
   zoomWheel,
@@ -35,9 +43,11 @@ import {
 import {
   activate,
   attemptPublish as attemptPublishIn,
+  closeTags,
   images,
   openBatch,
   openProject,
+  openTags,
   publishInUi as publishIn,
   putAwayPanel,
   token,
@@ -201,7 +211,7 @@ async function expectAngle(page: Page, angle: number): Promise<void> {
 
 async function saved(page: Page): Promise<void> {
   await saveNow(page);
-  await expect(page.getByTestId("save-state")).toContainText("Saved");
+  await expect(page.getByTestId("save-state")).toContainText("All saved");
 }
 
 function corners({ cx, cy, width, height, angle }: Omit<Obb, "type">): [number, number][] {
@@ -238,7 +248,7 @@ test("a rotated box, a review that is refused, a confirmed model label and a ref
   const { project, job } = await seed(request);
   await page.goto(`./jobs/${job}`);
   await expect(page.getByTestId("annotation-page")).toBeVisible();
-  await expect(page.getByTestId("asset-position")).toContainText("1/3");
+  await expect(page.getByTestId("asset-position")).toContainText("Frame 1 of 3");
 
   let first = "";
   let second = "";
@@ -266,7 +276,7 @@ test("a rotated box, a review that is refused, a confirmed model label and a ref
     await saved(page);
     await page.reload();
     await expect(page.getByTestId("annotation-page")).toBeVisible();
-    await expect(page.getByTestId("object-total")).toHaveText("1 object");
+    await expect(page.getByTestId("object-count")).toHaveText("1");
     await expectAngle(page, TURN);
 
     const [only] = await stored(request, job, first);
@@ -281,51 +291,54 @@ test("a rotated box, a review that is refused, a confirmed model label and a ref
   });
 
   await test.step("a frame submitted for review is returned, editable and unchanged, then accepted", async () => {
-    await page.getByTestId("save-and-next").click();
-    await expect(page.getByTestId("asset-position")).toContainText("2/3");
+    await page.getByTestId("next-asset").click();
+    await expect(page.getByTestId("asset-position")).toContainText("Frame 2 of 3");
     second = await assetOf(page);
     const frame = await frameOf(page, ASSET);
     await drawCrate(page, frame);
     await saved(page);
 
-    // Every review move settles the frame and advances, so each one is followed back.
-    await page.getByTestId("submit-for-review").click();
-    await expect(page.getByTestId("asset-position")).toContainText("3/3");
+    // The review moves are the job review's tiles: pressing one saves the frame
+    // first and does not leave it, so each step stays on frame 2.
+    await openReviewAll(page);
+    await reviewMove(page, second, "submit_for_review").click();
+    await expect(reviewTile(page, second)).toHaveAttribute("data-progress", "review_pending");
     await expect.poll(async () => (await progress(request, job))["review_pending"]).toBe(1);
-    await page.getByTestId("prev-asset").click();
-    await expect(page.getByTestId("asset-position")).toContainText("2/3");
+    await closeReview(page);
+    await expect(page.getByTestId("asset-position")).toContainText("Frame 2 of 3");
     await expect(page.getByTestId("asset-progress")).toHaveAttribute("data-progress", "review_pending");
     await expect(page.getByTestId("tool-obb")).toHaveCount(0);
 
-    await page.getByTestId("more-actions").click();
-    await page.getByTestId("return-to-annotator").click();
-    await expect(page.getByTestId("asset-position")).toContainText("3/3");
+    await openReviewAll(page);
+    await reviewMove(page, second, "return_to_annotator").click();
+    await expect(reviewTile(page, second)).toHaveAttribute("data-progress", "annotated");
     await expect.poll(async () => (await progress(request, job))["review_pending"]).toBe(0);
-    await page.getByTestId("prev-asset").click();
-    await expect(page.getByTestId("asset-position")).toContainText("2/3");
+    await closeReview(page);
+    await expect(page.getByTestId("asset-position")).toContainText("Frame 2 of 3");
     await expect(page.getByTestId("asset-progress")).toHaveAttribute("data-progress", "annotated");
-    await expect(page.getByTestId("object-total")).toHaveText("1 object");
+    await expect(page.getByTestId("object-count")).toHaveText("1");
     expect(await stored(request, job, second)).toHaveLength(1);
 
     // Editable again: a second box can be drawn beside the first and is saved.
     await page.getByTestId("class-row-crate-name").click();
     await focusCanvas(page);
     await drag(page, frame.at(20, 20), frame.at(70, 60));
-    await expect(page.getByTestId("object-total")).toHaveText("2 objects");
+    await expect(page.getByTestId("object-count")).toHaveText("2");
     await saved(page);
     expect(await stored(request, job, second)).toHaveLength(2);
 
-    await page.getByTestId("submit-for-review").click();
-    await expect(page.getByTestId("asset-position")).toContainText("3/3");
-    await page.getByTestId("prev-asset").click();
-    await expect(page.getByTestId("asset-progress")).toHaveAttribute("data-progress", "review_pending");
-    await page.getByTestId("accept").click();
-    await expect(page.getByTestId("asset-position")).toContainText("3/3");
+    await openReviewAll(page);
+    await reviewMove(page, second, "submit_for_review").click();
+    await expect(reviewTile(page, second)).toHaveAttribute("data-progress", "review_pending");
+    await reviewMove(page, second, "accept").click();
+    await expect(reviewTile(page, second)).toHaveAttribute("data-progress", "accepted");
+    await closeReview(page);
     await expect.poll(async () => (await progress(request, job))["accepted"]).toBe(1);
   });
 
   await test.step("complete the batch, with a model's label on its last frame", async () => {
-    await expect(page.getByTestId("asset-position")).toContainText("3/3");
+    await page.getByTestId("next-asset").click();
+    await expect(page.getByTestId("asset-position")).toContainText("Frame 3 of 3");
     third = await assetOf(page);
     const written = await request.post(`/jobs/${job}/annotations`, {
       headers: headers(),
@@ -377,7 +390,10 @@ test("a rotated box, a review that is refused, a confirmed model label and a ref
     await page.goto(`./jobs/${fix}?asset=${third}`);
     await expect(page.getByTestId("annotation-page")).toBeVisible();
     await expect(page.getByTestId("asset-progress")).toHaveAttribute("data-progress", "pre_labeled");
+    // Said in the frame's information card, which stays shut until asked.
+    await openInfo(page);
     await expect(page.getByTestId("from-model")).toHaveText("1 from the model");
+    await closeInfo(page);
     await expect.poll(async () => (await progress(request, fix))["pre_labeled"]).toBe(1);
 
     await page.getByTestId("confirm").click();
@@ -394,6 +410,16 @@ test("a rotated box, a review that is refused, a confirmed model label and a ref
     const frame = await frameOf(page, ASSET);
     await drawCrate(page, frame, NEEDS_CONDITION, 2);
 
+    // The row says what is missing; its form (the edit button opens it beside the panel)
+    // offers the select, takes the keyboard, and gives it back on Escape.
+    await expect(page.getByTestId("object-missing-1")).toHaveAttribute("aria-label", "Needs a value: condition");
+    await page.getByTestId("object-attributes-1").click();
+    await expect(page.getByTestId("object-attributes-form")).toBeVisible();
+    await expect(page.getByTestId("object-attributes-1-condition-clean")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("object-attributes-form")).toHaveCount(0);
+    await expect(page.getByTestId("object-attributes-1")).toBeFocused();
+
     await saveNow(page);
     const refusal = page.getByTestId("save-refusal");
     await expect(refusal).toBeVisible();
@@ -406,7 +432,7 @@ test("a rotated box, a review that is refused, a confirmed model label and a ref
 
     await page.goto(`./jobs/${fix}?asset=${third}`);
     await expect(page.getByTestId("annotation-page")).toBeVisible();
-    await expect(page.getByTestId("object-total")).toHaveText("1 object");
+    await expect(page.getByTestId("object-count")).toHaveText("1");
   });
 
   await test.step("complete the correction and add it to the dataset", async () => {
@@ -685,7 +711,7 @@ test("a polygon and a polyline are drawn, reloaded, released and exported, and a
   const { project, job } = await seed(request, OUTLINE_CLASSES, 2);
   await page.goto(`./jobs/${job}`);
   await expect(page.getByTestId("annotation-page")).toBeVisible();
-  await expect(page.getByTestId("asset-position")).toContainText("1/2");
+  await expect(page.getByTestId("asset-position")).toContainText("Frame 1 of 2");
 
   let outlined = "";
   let laned = "";
@@ -698,11 +724,11 @@ test("a polygon and a polyline are drawn, reloaded, released and exported, and a
     const frame = await frameOf(page, ASSET);
     await clickShape(page, frame, "region", REGION);
     await expect(page.getByTestId("tool-polygon")).toHaveAttribute("data-active", "true");
-    await expect(page.getByTestId("object-total")).toHaveText("1 object");
+    await expect(page.getByTestId("object-count")).toHaveText("1");
     await saved(page);
 
     await reloaded(page);
-    await expect(page.getByTestId("object-total")).toHaveText("1 object");
+    await expect(page.getByTestId("object-count")).toHaveText("1");
     await expect(page.locator("[data-annotation-id] polygon")).toHaveCount(1);
     const [only] = await stored<Labelled>(request, job, outlined);
     expect(only.label_class).toBe("region");
@@ -711,16 +737,16 @@ test("a polygon and a polyline are drawn, reloaded, released and exported, and a
   });
 
   await test.step("draw a polyline, save, reload, and its points are stored in the order clicked", async () => {
-    await page.getByTestId("save-and-next").click();
-    await expect(page.getByTestId("asset-position")).toContainText("2/2");
+    await page.getByTestId("next-asset").click();
+    await expect(page.getByTestId("asset-position")).toContainText("Frame 2 of 2");
     laned = await assetOf(page);
     const frame = await frameOf(page, ASSET);
     await clickShape(page, frame, "lane", LANE);
-    await expect(page.getByTestId("object-total")).toHaveText("1 object");
+    await expect(page.getByTestId("object-count")).toHaveText("1");
     await saved(page);
 
     await reloaded(page);
-    await expect(page.getByTestId("object-total")).toHaveText("1 object");
+    await expect(page.getByTestId("object-count")).toHaveText("1");
     await expect(page.locator("[data-annotation-id] polyline")).toHaveCount(1);
     await expect(page.locator("[data-annotation-id] polyline")).toHaveAttribute("fill", "none");
     const [only] = await stored<Labelled>(request, job, laned);
@@ -772,10 +798,10 @@ test("a polygon and a polyline are drawn, reloaded, released and exported, and a
 
     await page.goto(`./jobs/${jobs.items[0].id}?asset=${outlined}`);
     await expect(page.getByTestId("annotation-page")).toBeVisible();
-    await expect(page.getByTestId("object-total")).toHaveText("1 object");
+    await expect(page.getByTestId("object-count")).toHaveText("1");
     const frame = await frameOf(page, ASSET);
     await clickShape(page, frame, "region", SECOND_REGION);
-    await expect(page.getByTestId("object-total")).toHaveText("2 objects");
+    await expect(page.getByTestId("object-count")).toHaveText("2");
     await saved(page);
 
     await completeInUi(page, CORRECTION, true);
@@ -864,24 +890,28 @@ test("a mixed frame — box, rotated box, polygon, polyline and tag — saves, r
   await test.step("draw every drawable geometry and assign the tag", async () => {
     const frame = await frameOf(page, ASSET);
     await dragShape(page, frame, "box", MIXED.box.from, MIXED.box.to);
-    await expect(page.getByTestId("object-total")).toHaveText("1 object");
+    await expect(page.getByTestId("object-count")).toHaveText("1");
     await dragShape(page, frame, "crate", MIXED.crate.from, MIXED.crate.to);
-    await expect(page.getByTestId("object-total")).toHaveText("2 objects");
+    await expect(page.getByTestId("object-count")).toHaveText("2");
     await clickShape(page, frame, "region", MIXED.region);
-    await expect(page.getByTestId("object-total")).toHaveText("3 objects");
+    await expect(page.getByTestId("object-count")).toHaveText("3");
     await clickShape(page, frame, "lane", MIXED.lane);
-    await expect(page.getByTestId("object-total")).toHaveText("4 objects");
+    await expect(page.getByTestId("object-count")).toHaveText("4");
+    await openTags(page);
     await page.getByTestId("tag-chip-daytime").click();
     await expect(page.getByTestId("tag-chip-daytime")).toHaveAttribute("data-active", "true");
+    await closeTags(page);
     await saved(page);
     expectMixed(await stored<Labelled>(request, job, asset));
   });
 
   await test.step("a reload brings every one of them back from the server", async () => {
     await reloaded(page);
-    await expect(page.getByTestId("object-total")).toHaveText("4 objects");
+    await expect(page.getByTestId("object-count")).toHaveText("4");
+    await openTags(page);
     await expect(page.getByTestId("tag-count")).toHaveText("1 assigned");
     await expect(page.getByTestId("tag-chip-daytime")).toHaveAttribute("data-active", "true");
+    await closeTags(page);
     const layer = page.getByTestId("annotation-layer");
     await expect(layer.locator("[data-obb-angle]")).toHaveCount(1);
     // The rotated box is drawn as a `<polygon>` too, so the outline is the second one.
@@ -957,32 +987,35 @@ test("a frame reviewed as empty is released as a negative, and a skipped one is 
     labelled = await assetOf(page);
     const frame = await frameOf(page, ASSET);
     await dragShape(page, frame, "crate", [40, 40], [120, 100]);
-    await expect(page.getByTestId("object-total")).toHaveText("1 object");
+    await expect(page.getByTestId("object-count")).toHaveText("1");
     await saved(page);
-    await page.getByTestId("save-and-next").click();
-    await expect(page.getByTestId("asset-position")).toContainText("2/3");
+    await page.getByTestId("next-asset").click();
+    await expect(page.getByTestId("asset-position")).toContainText("Frame 2 of 3");
   });
 
-  await test.step("skip the second, and the browser says it will not reach the dataset", async () => {
+  await test.step("exclude the second, and the browser says it will not reach the dataset", async () => {
     skipped = await assetOf(page);
-    await page.getByTestId("skip").click();
-    await expect(page.getByTestId("asset-position")).toContainText("3/3");
+    // There is no Skip beside the picture: a frame is excluded from the job's review, on
+    // its tile, and the move leaves the person on the frame it was made on.
+    await openReview(page);
+    await reviewTile(page, skipped).getByTestId("review-skip").click();
     await expect.poll(async () => (await progress(request, job))["skipped"]).toBe(1);
-    await page.getByTestId("prev-asset").click();
-    await expect(page.getByTestId("asset-position")).toContainText("2/3");
+    await closeReview(page);
+    await expect(page.getByTestId("asset-position")).toContainText("Frame 2 of 3");
     await expect(page.getByTestId("asset-progress")).toHaveAttribute("data-progress", "skipped");
+    await expect(page.getByTestId("skipped-notice")).toContainText("is excluded");
     await expect(page.getByTestId("skipped-notice")).toContainText("will not reach the dataset");
-    await expect(page.getByTestId("unskip")).toBeVisible();
-    await page.getByTestId("save-and-next").click();
-    await expect(page.getByTestId("asset-position")).toContainText("3/3");
+    await expect(page.getByTestId("unskip")).toHaveText("Include again");
+    await page.getByTestId("next-asset").click();
+    await expect(page.getByTestId("asset-position")).toContainText("Frame 3 of 3");
   });
 
   await test.step("the third is reviewed and holds nothing: annotated, empty, and not skipped", async () => {
     empty = await assetOf(page);
     await expect(page.getByTestId("asset-progress")).toHaveAttribute("data-progress", "unannotated");
-    await expect(page.getByTestId("object-total")).toHaveText("0 objects");
+    await expect(page.getByTestId("object-count")).toHaveText("0");
     // The annotator has no control that records "reviewed, nothing here" (#1313): its frame verbs
-    // are Skip and the review moves, and none of them reaches `unannotated -> annotated`. The
+    // are Exclude (in the review) and the review moves, and none of them reaches `unannotated -> annotated`. The
     // kernel's mark is the only door, so the decision is recorded through it.
     const marked = await request.put(`/jobs/${job}/assets/${empty}/progress`, {
       headers: headers(),
@@ -991,9 +1024,9 @@ test("a frame reviewed as empty is released as a negative, and a skipped one is 
     expect(marked.ok(), `PUT progress answered ${marked.status()}`).toBe(true);
 
     await reloaded(page);
-    await expect(page.getByTestId("asset-position")).toContainText("3/3");
+    await expect(page.getByTestId("asset-position")).toContainText("Frame 3 of 3");
     await expect(page.getByTestId("asset-progress")).toHaveAttribute("data-progress", "annotated");
-    await expect(page.getByTestId("object-total")).toHaveText("0 objects");
+    await expect(page.getByTestId("object-count")).toHaveText("0");
     await expect(page.getByTestId("skipped-notice")).toHaveCount(0);
     await page.getByTestId("prev-asset").click();
     await expect(page.getByTestId("asset-progress")).toHaveAttribute("data-progress", "skipped");
@@ -1073,7 +1106,7 @@ test("schema versions published from the browser: a labelled class cannot be rem
   await test.step("a box under version 1", async () => {
     await page.goto(`./jobs/${job}`);
     await expect(page.getByTestId("annotation-page")).toBeVisible();
-    await expect(page.getByTestId("pinned-schema")).toHaveText("v1");
+    await expectPinnedSchema(page, 1);
     first = await assetOf(page);
     const frame = await frameOf(page, ASSET);
     await dragShape(page, frame, "crate", [40, 40], [120, 100]);
@@ -1112,10 +1145,10 @@ test("schema versions published from the browser: a labelled class cannot be rem
   await test.step("the new class is drawable, and each label keeps the version it was judged against", async () => {
     await page.goto(`./jobs/${job}?asset=${first}`);
     await expect(page.getByTestId("annotation-page")).toBeVisible();
-    await expect(page.getByTestId("pinned-schema")).toHaveText("v2");
-    await expect(page.getByTestId("object-total")).toHaveText("1 object");
-    await page.getByTestId("save-and-next").click();
-    await expect(page.getByTestId("asset-position")).toContainText("2/2");
+    await expectPinnedSchema(page, 2);
+    await expect(page.getByTestId("object-count")).toHaveText("1");
+    await page.getByTestId("next-asset").click();
+    await expect(page.getByTestId("asset-position")).toContainText("Frame 2 of 2");
     second = await assetOf(page);
     const frame = await frameOf(page, ASSET);
     await dragShape(page, frame, "pallet", [150, 60], [260, 160]);
@@ -1145,10 +1178,13 @@ test("schema versions published from the browser: a labelled class cannot be rem
   await test.step("the batch still offers the removed class, and a label written with it is stored under 2", async () => {
     await page.goto(`./jobs/${job}?asset=${second}`);
     await expect(page.getByTestId("annotation-page")).toBeVisible();
-    await expect(page.getByTestId("pinned-schema")).toHaveText("v2");
+    // Pinned to 2 with 3 active: the footer says the project has moved on. Asserted
+    // as such, because "not behind" only ever held while the active version was
+    // still loading.
+    await expectPinnedSchema(page, 2, { behind: true });
     const frame = await frameOf(page, ASSET);
     await dragShape(page, frame, "spare", [20, 160], [80, 220]);
-    await expect(page.getByTestId("object-total")).toHaveText("2 objects");
+    await expect(page.getByTestId("object-count")).toHaveText("2");
     await saved(page);
     const written = byClass(await stored<Labelled>(request, job, second), "spare");
     expect(written.schema_version).toBe(2);
@@ -1252,7 +1288,7 @@ test("zoomed and panned, a rotated box and a polyline are drawn and edited at th
     ];
     await expectInPane(page, frame, [...corners, [ZOOMED.cx + MOVE[0], ZOOMED.cy + MOVE[1]]]);
     await dragShape(page, frame, "crate", corners[0], corners[1]);
-    await expect(page.getByTestId("object-total")).toHaveText("1 object");
+    await expect(page.getByTestId("object-count")).toHaveText("1");
   });
 
   await test.step("pan again and move the box by dragging its body", async () => {
@@ -1261,14 +1297,14 @@ test("zoomed and panned, a rotated box and a polyline are drawn and edited at th
     await focusCanvas(page);
     await page.keyboard.press("v");
     await drag(page, frame.at(ZOOMED.cx, ZOOMED.cy), frame.at(ZOOMED.cx + MOVE[0], ZOOMED.cy + MOVE[1]));
-    await expect(page.getByTestId("object-total")).toHaveText("1 object");
+    await expect(page.getByTestId("object-count")).toHaveText("1");
   });
 
   await test.step("pan to the lane's corner, draw it, and drag its middle point", async () => {
     let frame = await pan(page, { x: -160, y: -80 });
     await expectInPane(page, frame, [...ZOOMED_LANE, BENT]);
     await clickShape(page, frame, "lane", ZOOMED_LANE);
-    await expect(page.getByTestId("object-total")).toHaveText("2 objects");
+    await expect(page.getByTestId("object-count")).toHaveText("2");
     frame = await frameOf(page, ASSET);
     await focusCanvas(page);
     await page.keyboard.press("v");
@@ -1280,7 +1316,7 @@ test("zoomed and panned, a rotated box and a polyline are drawn and edited at th
 
   await test.step("a reload, at the fitted zoom, shows the same stored coordinates", async () => {
     await reloaded(page);
-    await expect(page.getByTestId("object-total")).toHaveText("2 objects");
+    await expect(page.getByTestId("object-count")).toHaveText("2");
     await expect(page.getByTestId("annotation-layer").locator("[data-obb-angle]")).toHaveCount(1);
     await expect(page.locator("[data-annotation-id] polyline")).toHaveCount(1);
     await expectStored();
@@ -1336,7 +1372,7 @@ test("keyboard-only: a class is chosen, a shape pasted, deleted, undone, redone,
   await expect(page.getByTestId("annotation-page")).toBeVisible();
   const first = await assetOf(page);
   const frame = await frameOf(page, ASSET);
-  const total = page.getByTestId("object-total");
+  const total = page.getByTestId("object-count");
 
   await test.step("digits choose the class and v the select tool", async () => {
     await focusCanvas(page);
@@ -1356,11 +1392,11 @@ test("keyboard-only: a class is chosen, a shape pasted, deleted, undone, redone,
     await page.keyboard.press("2");
     await expect(page.getByTestId("class-row-pallet")).toHaveAttribute("data-selected", "true");
     await drag(page, frame.at(BOX.x, BOX.y), frame.at(BOX.x + BOX.width, BOX.y + BOX.height));
-    await expect(total).toHaveText("1 object");
+    await expect(total).toHaveText("1");
     await page.keyboard.press("v");
     await page.keyboard.press("ControlOrMeta+c");
     await page.keyboard.press("ControlOrMeta+v");
-    await expect(total).toHaveText("2 objects");
+    await expect(total).toHaveText("2");
     await saved(page);
 
     const rows = await stored<Boxed>(request, job, first);
@@ -1373,11 +1409,11 @@ test("keyboard-only: a class is chosen, a shape pasted, deleted, undone, redone,
   await test.step("Delete, undo and redo act on the selection and the stored state follows the save", async () => {
     await focusCanvas(page);
     await page.keyboard.press("Delete");
-    await expect(total).toHaveText("1 object");
+    await expect(total).toHaveText("1");
     await page.keyboard.press("ControlOrMeta+z");
-    await expect(total).toHaveText("2 objects");
+    await expect(total).toHaveText("2");
     await page.keyboard.press("ControlOrMeta+Shift+z");
-    await expect(total).toHaveText("1 object");
+    await expect(total).toHaveText("1");
     expect(await stored(request, job, first)).toHaveLength(2);
     await saved(page);
     const [kept] = await stored<Boxed>(request, job, first);
@@ -1386,25 +1422,32 @@ test("keyboard-only: a class is chosen, a shape pasted, deleted, undone, redone,
   });
 
   await test.step("the class of a drawn object is changed from the keyboard", async () => {
-    await page.getByTestId("object-reclass-0").focus();
+    // The row's ⋯ opens its menu; Class ▸ opens on → and the class is an item in it.
+    await page.getByTestId("object-menu-0").focus();
     await page.keyboard.press("Enter");
+    await page.getByTestId("object-reclass-0").focus();
+    await page.keyboard.press("ArrowRight");
     await page.getByRole("menuitem", { name: /crate/ }).first().focus();
     await page.keyboard.press("Enter");
-    await expect(page.getByTestId("object-reclass-0")).toContainText("crate");
+    await expect(page.getByTestId("object-class-0")).toContainText("crate");
     await expect(page.getByRole("menu")).toHaveCount(0);
-    await expect(page.getByTestId("object-reclass-0")).toBeFocused();
+    await expect(page.getByTestId("object-menu-0")).toBeFocused();
     await saved(page);
     expect((await stored<Boxed>(request, job, first)).map((row) => row.label_class)).toEqual(["crate"]);
   });
 
-  await test.step("Enter moves to the next frame and the previous one is reached by focusing its button", async () => {
+  await test.step("→ moves to the next frame, saving first, and the previous one is reached by focusing its button", async () => {
+    // Enter used to be the key for this and does nothing with nothing drawn now: the
+    // stepping key is the arrow, and the dock's `›` and `‹` are the same save-first move.
     await focusCanvas(page);
     await page.keyboard.press("Enter");
-    await expect(page.getByTestId("asset-position")).toContainText("2/3");
+    await expect(page.getByTestId("asset-position")).toContainText("Frame 1 of 3");
+    await page.keyboard.press("ArrowRight");
+    await expect(page.getByTestId("asset-position")).toContainText("Frame 2 of 3");
     await page.getByTestId("prev-asset").focus();
     await page.keyboard.press("Enter");
-    await expect(page.getByTestId("asset-position")).toContainText("1/3");
-    await expect(total).toHaveText("1 object");
+    await expect(page.getByTestId("asset-position")).toContainText("Frame 1 of 3");
+    await expect(total).toHaveText("1");
   });
 
   await test.step("Tab leaves the canvas, reaches the frame controls and every stop shows where focus is", async () => {
@@ -1417,7 +1460,10 @@ test("keyboard-only: a class is chosen, a shape pasted, deleted, undone, redone,
       const sample = () =>
         page.evaluate(() => {
           const element = document.activeElement as HTMLElement;
-          const style = getComputedStyle(element);
+          // A filter field draws its ring on the label around it (`focus-within`), the one
+          // pattern where the focused element is not the one that shows the indicator.
+          const ringed = element.matches("input") ? (element.closest("label") ?? element) : element;
+          const style = getComputedStyle(ringed);
           return {
             id: element.getAttribute("data-testid") ?? "",
             body: element === document.body,
@@ -1445,7 +1491,7 @@ test("keyboard-only: a class is chosen, a shape pasted, deleted, undone, redone,
     expect(bare, "stops that show no focus indicator").toEqual([]);
     expect(cycled, "Tab came back round to the canvas").toBe(true);
     expect([...reached]).toEqual(
-      expect.arrayContaining(["class-row-crate-name", "object-delete-0", "tool-undo", "open-gallery", "save-and-next"]),
+      expect.arrayContaining(["class-row-crate", "object-menu-0", "tool-undo", "open-gallery", "next-asset"]),
     );
 
     await page.keyboard.press("Shift+Tab");
@@ -1453,7 +1499,7 @@ test("keyboard-only: a class is chosen, a shape pasted, deleted, undone, redone,
   });
 });
 
-test("destructive moves as they stand: a shape and a skip are instant and undoable, no asset can be removed here, a batch delete asks", async ({
+test("destructive moves as they stand: a shape and an exclusion are instant and undoable, no asset can be removed here, a batch delete asks", async ({
   page,
   request,
 }) => {
@@ -1463,49 +1509,67 @@ test("destructive moves as they stand: a shape and a skip are instant and undoab
   await expect(page.getByTestId("annotation-page")).toBeVisible();
   const first = await assetOf(page);
   const frame = await frameOf(page, ASSET);
-  const total = page.getByTestId("object-total");
+  const total = page.getByTestId("object-count");
 
   await test.step("the trash on an object deletes at once, with no dialog, and undo brings it back", async () => {
     await drawBoxAt(page, frame, "crate");
     await drawBoxAt(page, frame, "pallet", { x: 180, y: 40, width: 100, height: 80 });
-    await expect(total).toHaveText("2 objects");
+    await expect(total).toHaveText("2");
     await saved(page);
     expect(await stored(request, job, first)).toHaveLength(2);
 
+    await page.getByTestId("object-menu-0").click();
     await page.getByTestId("object-delete-0").click();
-    await expect(total).toHaveText("1 object");
+    await expect(total).toHaveText("1");
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(page.getByRole("alertdialog")).toHaveCount(0);
     await expect(page.getByTestId("tool-undo")).not.toHaveAttribute("aria-disabled", "true");
 
     await page.getByTestId("tool-undo").click();
-    await expect(total).toHaveText("2 objects");
+    await expect(total).toHaveText("2");
     expect(await stored(request, job, first)).toHaveLength(2);
 
+    await page.getByTestId("object-menu-0").click();
     await page.getByTestId("object-delete-0").click();
-    await expect(total).toHaveText("1 object");
+    await expect(total).toHaveText("1");
     await saved(page);
     expect((await stored<Boxed>(request, job, first)).map((row) => row.label_class)).toEqual(["pallet"]);
     await page.reload();
-    await expect(total).toHaveText("1 object");
+    await expect(total).toHaveText("1");
   });
 
-  await test.step("skipping a frame is instant, asks nothing, and Un-skip puts it back", async () => {
-    await page.getByTestId("skip").click();
-    await expect(page.getByRole("dialog")).toHaveCount(0);
+  await test.step("excluding a frame is instant, asks nothing, and Include again puts it back", async () => {
+    // Excluded from the review, on the frame's tile. The review is the only dialog there is:
+    // the move itself asks for no confirmation, and it stays on the frame it was made on.
+    await openReview(page);
+    // The review opens on the frames that still need a decision, and this one is labelled
+    // and settled, so it is shown under All.
+    await page.getByTestId("review-filter-all").click();
+    await reviewTile(page, first).getByTestId("review-skip").click();
+    await expect(page.locator('[role="dialog"]:not([data-testid="job-review"])')).toHaveCount(0);
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
     await expect.poll(async () => (await progress(request, job))["skipped"]).toBe(1);
-    await page.getByTestId("prev-asset").click();
-    await expect(page.getByTestId("asset-position")).toContainText("1/3");
+    await closeReview(page);
+    await expect(page.getByTestId("asset-position")).toContainText("Frame 1 of 3");
+    await expect(page.getByTestId("skipped-notice")).toContainText("is excluded");
     await page.getByTestId("unskip").click();
     await expect.poll(async () => (await progress(request, job))["skipped"]).toBe(0);
   });
 
   await test.step("no control on the frame removes an asset, and the kernel refuses it once the batch is approved", async () => {
+    // An object's delete is an entry in its row's menu, and it removes the object —
+    // nothing on the frame, at rest or in that menu, removes the asset.
     const buttons = await page.getByRole("button", { name: /remove|delete|discard/i }).evaluateAll((all) =>
       all.map((one) => one.getAttribute("aria-label") ?? one.textContent ?? ""),
     );
-    expect(buttons.length).toBeGreaterThan(0);
-    for (const name of buttons) expect(name).toMatch(/^Delete object \d+$/);
+    expect(buttons).toEqual([]);
+    await page.getByTestId("object-menu-0").click();
+    // `evaluateAll` reads whatever is in the DOM at that instant and does not wait, so
+    // the menu must be up first — otherwise a slow open reads as an empty menu.
+    await expect(page.getByTestId("object-delete-0")).toBeVisible();
+    const entries = await page.getByRole("menuitem").evaluateAll((all) => all.map((one) => one.textContent ?? ""));
+    expect(entries.filter((name) => /remove|delete|discard/i.test(name))).toEqual([expect.stringMatching(/^Delete/)]);
+    await page.keyboard.press("Escape");
 
     const refused = await refusal(
       await request.delete(`/batches/${batch}/assets`, { headers: headers(), params: { id: first } }),
@@ -1555,7 +1619,7 @@ test("a refused save and a closed batch: the user is told, nothing stored change
   await expect(page.getByTestId("annotation-page")).toBeVisible();
   const first = await assetOf(page);
   const frame = await frameOf(page, ASSET);
-  const total = page.getByTestId("object-total");
+  const total = page.getByTestId("object-count");
 
   await test.step("the kernel refuses what the pinned schema does not describe, and the UI offers no way to draw it", async () => {
     await expect(page.getByTestId("tool-polygon")).toHaveCount(0);
@@ -1577,7 +1641,7 @@ test("a refused save and a closed batch: the user is told, nothing stored change
 
   await test.step("a frame settled elsewhere refuses the open editor's save and keeps the stored truth", async () => {
     await drawBoxAt(page, frame, "crate");
-    await expect(total).toHaveText("1 object");
+    await expect(total).toHaveText("1");
     await saved(page);
 
     const settled = await request.put(`/jobs/${job}/assets/${first}/progress`, {
@@ -1605,7 +1669,7 @@ test("a refused save and a closed batch: the user is told, nothing stored change
     expect((await stored<Boxed>(request, job, first)).map((row) => row.label_class)).toEqual(["crate"]);
     await page.reload();
     await expect(page.getByTestId("annotation-page")).toBeVisible();
-    await expect(total).toHaveText("1 object");
+    await expect(total).toHaveText("1");
     await expect(page.getByTestId("readonly-banner")).toBeVisible();
   });
 
@@ -1627,14 +1691,22 @@ test("a refused save and a closed batch: the user is told, nothing stored change
     await expect(banner).toContainText("completed");
     await expect(page.getByTestId("tool-bbox")).toHaveCount(0);
     await expect(page.getByTestId("tool-undo")).toHaveCount(0);
-    await expect(page.getByTestId("object-delete-0")).toBeDisabled();
+    // Absent from the row's menu, not greyed: the banner states the mode once.
+    const rowMenu = page.getByTestId("object-menu-0");
+    await rowMenu.click();
+    await expect(page.getByTestId("object-delete-0")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    // The menu hands focus back to its button once it has finished leaving; moving
+    // focus to the canvas any earlier loses that race.
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    await expect(rowMenu).toBeFocused();
 
     await focusCanvas(page);
     await drag(page, frame.at(200, 150), frame.at(300, 220));
     await page.keyboard.press("ControlOrMeta+a");
     await page.keyboard.press("Delete");
-    await expect(total).toHaveText("1 object");
-    await expect(page.getByTestId("save-state")).toHaveCount(0);
+    await expect(total).toHaveText("1");
+    await expect(page.getByTestId("save-state")).toHaveAttribute("data-state", "idle");
 
     const attempts = {
       add: await refusal(await request.post(`/jobs/${job}/annotations`, { headers: headers(), data: [boxPayload(first, "crate")] })),
@@ -1675,7 +1747,11 @@ test("a tag-only schema: tags are assigned in the browser, reload, release and e
   const { project, job } = await seed(request, TAG_CLASSES, 2);
   await page.goto(`./jobs/${job}`);
   await expect(page.getByTestId("annotation-page")).toBeVisible();
+  // The tags are the rail's popover now, not a section of the panel: opened to read them,
+  // closed before anything behind its scrim is pressed.
+  await openTags(page);
   await expect(page.getByTestId("tag-count")).toHaveText("0 assigned");
+  await closeTags(page);
   let both = "";
   let one = "";
   let v1: Release | null = null;
@@ -1683,18 +1759,22 @@ test("a tag-only schema: tags are assigned in the browser, reload, release and e
 
   await test.step("two tags on the first frame and one on the second are stored as whole-image labels", async () => {
     both = await assetOf(page);
+    await openTags(page);
     await page.getByTestId("tag-chip-daytime").click();
     await page.getByTestId("tag-chip-indoor").click();
     await expect(page.getByTestId("tag-count")).toHaveText("2 assigned");
-    await expect(page.getByTestId("object-total")).toHaveText("0 objects");
+    await expect(page.getByTestId("object-count")).toHaveText("0");
+    await closeTags(page);
     await saved(page);
     expect(await tagNames(request, job, both)).toEqual(["daytime", "indoor"]);
 
-    await page.getByTestId("save-and-next").click();
-    await expect(page.getByTestId("asset-position")).toContainText("2/2");
+    await page.getByTestId("next-asset").click();
+    await expect(page.getByTestId("asset-position")).toContainText("Frame 2 of 2");
     one = await assetOf(page);
+    await openTags(page);
     await expect(page.getByTestId("tag-count")).toHaveText("0 assigned");
     await page.getByTestId("tag-chip-daytime").click();
+    await closeTags(page);
     await saved(page);
     expect(await tagNames(request, job, one)).toEqual(["daytime"]);
     expect(await progress(request, job)).toMatchObject({ annotated: 2, unannotated: 0 });
@@ -1702,12 +1782,16 @@ test("a tag-only schema: tags are assigned in the browser, reload, release and e
 
   await test.step("a reload brings the same tags back, each frame with its own", async () => {
     await reloaded(page);
+    await openTags(page);
     await expect(page.getByTestId("tag-count")).toHaveText("1 assigned");
     await expect(page.getByTestId("tag-chip-daytime")).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByTestId("tag-chip-indoor")).toHaveAttribute("aria-pressed", "false");
+    await closeTags(page);
     await page.getByTestId("prev-asset").click();
+    await openTags(page);
     await expect(page.getByTestId("tag-count")).toHaveText("2 assigned");
     await expect(page.getByTestId("tag-chip-indoor")).toHaveAttribute("aria-pressed", "true");
+    await closeTags(page);
   });
 
   await test.step("released, COCO is refused because it would write none of the tags, and CVAT writes all three", async () => {
@@ -1765,9 +1849,11 @@ test("a tag-only schema: tags are assigned in the browser, reload, release and e
 
     await page.goto(`./jobs/${jobs.items[0].id}?asset=${both}`);
     await expect(page.getByTestId("annotation-page")).toBeVisible();
+    await openTags(page);
     await expect(page.getByTestId("tag-count")).toHaveText("2 assigned");
     await page.getByTestId("tag-chip-indoor").click();
     await expect(page.getByTestId("tag-chip-indoor")).toHaveAttribute("aria-pressed", "false");
+    await closeTags(page);
     await saved(page);
     expect(await tagNames(request, jobs.items[0].id, both)).toEqual(["daytime"]);
 
@@ -1814,7 +1900,7 @@ test("refused moves in the browser: completing with a frame unjudged, a repeated
   )).items.map((one) => one.id).find((id) => id !== labelled) as string;
   const frame = await frameOf(page, ASSET);
   await drawBoxAt(page, frame, "crate");
-  await expect(page.getByTestId("object-total")).toHaveText("1 object");
+  await expect(page.getByTestId("object-count")).toHaveText("1");
   await saved(page);
 
   await test.step("a batch with a frame nobody judged offers no Complete, says why, and the API refuses the same move", async () => {
@@ -1887,7 +1973,7 @@ test("refused moves in the browser: completing with a frame unjudged, a repeated
     await page.goto(`./jobs/${jobs.items[0].id}?asset=${labelled}`);
     await expect(page.getByTestId("annotation-page")).toBeVisible();
     await drawBoxAt(page, await frameOf(page, ASSET), "pallet", { x: 180, y: 40, width: 100, height: 80 });
-    await expect(page.getByTestId("object-total")).toHaveText("2 objects");
+    await expect(page.getByTestId("object-count")).toHaveText("2");
     await saved(page);
 
     await attemptPublish(page, "v2");
@@ -1931,49 +2017,61 @@ test("accessible names and states: class rows, tag chips, review moves and the d
   await expect(page.getByTestId("annotation-page")).toBeVisible();
   const frame = await frameOf(page, ASSET);
 
-  await test.step("a class row is a named group whose name button is current only once chosen", async () => {
-    const row = page.getByRole("group", { name: "crate", exact: true });
-    await expect(row).toBeVisible();
-    const choose = row.getByRole("button", { name: "crate", exact: true });
-    await expect(choose).not.toHaveAttribute("aria-current", "true");
-    await expect(row.getByRole("button", { pressed: true })).toHaveCount(0);
-    await choose.click();
-    await expect(choose).toHaveAttribute("aria-current", "true");
-    await expect(row.getByRole("button", { pressed: true })).toHaveCount(1);
-    await expect(page.getByRole("group", { name: "daytime", exact: true })).toHaveCount(0);
+  await test.step("a class row is one named button, current only once chosen, and a tag class has no row", async () => {
+    // The row is a single button now (hotkey, swatch, name) rather than a group holding the
+    // name button beside shape chips, so the row itself is what carries `aria-current`.
+    const row = page.getByRole("button", { name: /crate/ }).filter({ has: page.getByTestId("class-row-crate-name") });
+    await expect(row).toHaveCount(1);
+    await expect(row).not.toHaveAttribute("aria-current", "true");
+    await row.click();
+    await expect(row).toHaveAttribute("aria-current", "true");
+    await expect(page.getByTestId("class-row-daytime")).toHaveCount(0);
   });
 
-  await test.step("a tag chip is a named toggle button that reports its state", async () => {
-    const chip = page.getByRole("button", { name: /^daytime/ });
+  await test.step("a tag chip is a named toggle button in the rail's tags popover that reports its state", async () => {
+    await openTags(page);
+    const popover = page.getByRole("dialog", { name: "Frame tags" });
+    await expect(popover).toBeVisible();
+    const chip = popover.getByRole("button", { name: /^daytime/ });
     await expect(chip).toHaveAttribute("aria-pressed", "false");
     await chip.click();
     await expect(chip).toHaveAttribute("aria-pressed", "true");
     await chip.click();
     await expect(chip).toHaveAttribute("aria-pressed", "false");
+    await closeTags(page);
   });
 
-  await test.step("a drawn object is a named row with a named delete control", async () => {
+  await test.step("a drawn object is a named row with a named menu holding its delete", async () => {
     await drawBoxAt(page, frame, "crate");
     await expect(page.getByRole("button", { name: "Select object 1, crate" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Delete object 1" })).toBeVisible();
+    const actions = page.getByRole("button", { name: "Actions for object 1" });
+    await actions.click();
+    await expect(page.getByRole("menuitem", { name: /^Delete/ })).toBeVisible();
+    await page.keyboard.press("Escape");
+    // Escape closes the menu and hands focus back to the button that opened it, once the
+    // menu has finished leaving. Moving focus to the canvas any earlier loses that race.
+    await expect(page.getByRole("menuitem", { name: /^Delete/ })).toHaveCount(0);
+    await expect(actions).toBeFocused();
     await saved(page);
   });
 
-  await test.step("the review moves are named buttons and a menu item, and Escape closes the menu with focus kept", async () => {
-    await page.getByRole("button", { name: /submit for review/i }).click();
-    await expect(page.getByTestId("asset-position")).toContainText("2/2");
-    await page.getByTestId("prev-asset").click();
-    await expect(page.getByTestId("asset-progress")).toHaveAttribute("data-progress", "review_pending");
-    await expect(page.getByRole("button", { name: /submit for review/i })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: /^accept/i })).toBeVisible();
+  await test.step("the review moves are named buttons in the job review, and Escape closes it with focus back on the canvas", async () => {
+    const current = await assetOf(page);
+    await openReviewAll(page);
+    const dialog = page.getByRole("dialog", { name: "Review job" });
+    await expect(dialog).toBeVisible();
+    const tile = reviewTile(page, current);
+    await tile.getByRole("button", { name: /submit for review/i }).click();
+    await expect(tile).toHaveAttribute("data-progress", "review_pending");
+    // It stays on the frame it settled: nothing advances.
+    await expect(page.getByTestId("asset-position")).toContainText("Frame 1 of 2");
+    await expect(tile.getByRole("button", { name: /submit for review/i })).toHaveCount(0);
+    await expect(tile.getByRole("button", { name: /^accept/i })).toBeVisible();
+    await expect(tile.getByRole("button", { name: /return to annotator/i })).toBeVisible();
 
-    const more = page.getByRole("button", { name: "More actions" });
-    await more.click();
-    await expect(page.getByRole("menu")).toBeVisible();
-    await expect(page.getByRole("menuitem", { name: "Return to annotator" })).toBeVisible();
     await page.keyboard.press("Escape");
-    await expect(page.getByRole("menu")).toHaveCount(0);
-    await expect(more).toBeFocused();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByTestId("annotator-root")).toBeFocused();
     await expect(page.getByTestId("asset-progress")).toHaveAttribute("data-progress", "review_pending");
   });
 

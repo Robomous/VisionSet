@@ -58,7 +58,7 @@ path no file backs; [`api.md`](api.md#where-the-ui-lives) describes the server-s
 fallback that answers it.
 
 The shell is the workbench: a collapsible rail (the logo, Projects, Models, the collapse
-toggle, Settings, sign out — 48px collapsed by default, 208px expanded), the open-project tabs across the top, the status bar along the bottom — the rules
+toggle, the open project's sections while one is open, Settings — 56px collapsed by default, 240px expanded), the open-project tabs across the top, the status bar along the bottom — the rules
 are in [`ui/navigation.md`](ui/navigation.md#the-workbench-frame). Anything richer growing on the rail is what the thin-app audit exists to catch - a
 capability in `app/` is one the future enterprise UI cannot reuse. `Models` joined by
 the decision recorded on #421 (2026-08-08), as *Inference* until the page was renamed for
@@ -253,6 +253,30 @@ the product-wide status families — `In review` (warning, with the frames waiti
 `Not released`, `Not started` and `No assets` (neutral). The stage is the kernel's
 description of where a project is, never a capability: nothing on the page is gated on it,
 and the screen derives none of it from batch states.
+
+### New project, and why the browser never makes an empty one
+
+*New project* (the list's header, and Home's first-run invitation) opens one dialog that asks
+five required steps listed down its side, each a 24px marker on the muted surface — a check once
+done, a dashed ring on the current step, the number on a step ahead — joined by a hairline,
+with the step's name and what it asks (its answer, once done) beside it: **Details** (the name, unique ignoring case, and an
+optional description), **Classes** (at least one; the colour, *Drawn as* and attributes are the
+Classes page's own fields, the step opens on one empty row so every column is on screen from
+the start, and what each column means is in its header's info card), **Assets** (Add images' upload step: images, a folder, scans with
+their frame, or a clip this browser can cut), **Batch** (the new batch's name, and for a clip
+the frames to keep — Add images' settings step), and **Review**. Continue stays off until the
+step has what it needs, with the reason beside it, so nobody reaches an Overview with nothing
+on it. A reached step is one press away from its marker.
+
+Nothing is written until **Create project**. Then the writes run in the lifecycle's order:
+`POST /projects`, the classes as schema version 1 (`provenance: curated`), the upload (or the
+clip's import, cut in this browser), and the ingest that fills a **draft** batch — which waits
+for a person to review and approve it; nothing here approves it. A write that fails is said on
+its row with Try again from that write, never a second project; once the project exists it can
+be opened as it stands. The writes are drawn as an activity card: the write under way, *Step n
+of m* and the time so far, then a folding *Activity* list — a filled check and its time per
+write done, a spinner on the one running, a dashed circle on those to come, each with a line of
+what it holds. When the batch lands, the dialog says so and *Open* is the one press left. The API, CLI and MCP still create an empty project; only the browser asks for all five.
 
 ### The project view, and the one screen whose section is in the URL
 
@@ -947,8 +971,8 @@ id while the shape, its undo history and its selection keep their own.
 
 **The page saves on its own.** Once the document has been still for 1.2s, whatever
 differs from the server is sent. Navigating saves first and at once - `‹`, Next, the
-gallery, back and the review moves all wait for it - and `⌘S` saves now. There is no
-Save button: the bar's save state says where the work is (`Edited`, `Saving`, `Saved`, or
+gallery, back and the review's moves all wait for it - and `⌘S` saves now. There is no
+Save button: the bar's save state says where the work is (`Edited`, `Saving`, `All saved`, or
 `Not saved` after a refusal), and the refusal itself is a sentence in the stage's notice
 column. A read-only frame never saves; no dirty state is possible there.
 
@@ -984,8 +1008,8 @@ The "In review" state could only be populated through the API or MCP,
 and `accepted` - the one state that records that a human checked the work - was
 unreachable by any sequence of clicks.
 
-The annotator's toolbar carries all three, each drawn from the frame's own
-`allowed_actions`:
+The annotator's job review carries all three, as moves on a frame's tile, each drawn from the
+frame's own `allowed_actions` (the editor's bar and header carry none):
 
 - **Submit for review** on an `annotated` frame (`submit_for_review`);
 - **Return to annotator** on one in review (`return_to_annotator`) - named for the
@@ -993,7 +1017,7 @@ The annotator's toolbar carries all three, each drawn from the frame's own
   "back to annotated" describes the table, "return to annotator" describes what is
   being done;
 - **Accept** on one in review (`accept`), which is the only origin that edge has.
-  Offering Accept on an `annotated` frame - which the toolbar used to do - was
+  Offering Accept on an `annotated` frame - which the editor's bar used to do - was
   offering a refusal, and a silent one.
 
 **There is one screen, not two.** Which controls appear is the frame's state, so
@@ -1101,19 +1125,19 @@ excludes `skipped`.
 rather than merely un-offered: `WRITABLE_PROGRESS` gates all three annotation
 writes and a skipped asset answers `AssetNotWritable` (409 `ASSET_NOT_WRITABLE`)
  - see [jobs.md](jobs.md). Everything below still stands and is now the *good*
-path rather than the only guard: Un-skip first, then label. The batch asset's
+path rather than the only guard: Include again first, then label. The batch asset's
 `allowed_actions` declares `annotate` exactly when the write will be accepted, so
 the page reads that rather than deriving it.
 
 The page closes that with the **explicit** move rather than an implicit one. The
-asset's own progress is always on the bar, and on a skipped asset `Skip` is replaced
-by **Un-skip**, which sends `unannotated` and stays on the asset - settling advances
-because you are finished with it, reversing does not because you have just come back
-to it. Automatic-on-save was rejected: it would overwrite a recorded decision without
+asset's own progress is the first line of its information card, and an excluded (skipped) asset's notice
+carries **Include again**, which sends `unannotated` and stays on the asset - reversing does
+not advance, because you have just come back to it. Excluding happens in the job's review,
+where it does not advance either: a frame is excluded while its neighbours are in view. Automatic-on-save was rejected: it would overwrite a recorded decision without
 asking, and a decision is somebody's action here the same way `confirm=`,
 `allow_destructive=` and `allow_lossy` are one layer down. A prompt was rejected too
  - a modal in the middle of the annotation loop interrupts the one gesture the page
-exists for, and it leaves a user who only wants to un-skip with nothing to press.
+exists for, and it leaves a user who only wants to include the frame again with nothing to press.
 What the automatic reading was right about is that `Save` must never look inert; it
 does not, because a notice beside the canvas says why the counter stayed put.
 
@@ -1143,7 +1167,7 @@ field the two chords are still the browser's.
 **Accept** calls the existing progress endpoint with `accepted`, and is enabled only
 where `ASSET_PROGRESS_TRANSITIONS` allows the move - offering it on an untouched
 asset would be offering a refusal. It is **not** loosened to cover a skipped asset:
-the way to reach `annotated` from `skipped` is to un-skip and annotate, which is
+the way to reach `annotated` from `skipped` is to include the frame again and annotate, which is
 what the machine says. The zoom `−`/`%`/`+` and fit drive
 `AnnotatorCanvas`'s new `viewRef` handle, whose `fit` is the same implementation
 `mod+0` reaches, which is why that chord stays intercepted rather than forwarded.
@@ -1211,17 +1235,25 @@ answer to a question the editor should not have asked. The bar tells that case
 apart from having nothing configured and from having nothing downloaded, because
 each is a different thing to go and do.
 
-Where more than one connection can answer, the bar carries a picker naming the
-model under each, and the choice is remembered **per project** - it is a
+Where more than one model can answer, the bar carries the **model list**: a
+searchable list grouped by what each model is asked - *Click to outline* for the
+connections a click can go through, *Detect all* for the detectors - with the
+highlighted model's card beside it (what it is, what it draws, where it runs, which
+weights, where they come from), following ↑/↓. A pick is that ask's alone: choosing
+a detector changes what *Detect all* asks, never what a click goes through. Only
+models that are ready, answer one of the two asks and draw a shape the held class
+holds are listed; the rest are counted - *N not listed* - with an ⓘ saying why and
+*Manage models* beside it. Both choices are remembered **per project** - a
 preference about this browser, so it survives leaving the editor and does not
-become a workspace setting that everybody annotating shares. With one candidate
-there is no control at all, only the name of what is answering. The picker - like
-the Backend | Browser choice and the shape - is drawn only while nothing is pending:
-changing which model answers while a proposal is on screen would leave a shape
-nothing in the bar explains.
+become a workspace setting that everybody annotating shares; one that is gone or no
+longer fits falls back to the first that does. With one model there is no control
+at all, only the name of what is answering. The list - like where it runs and the
+shape - is drawn only while nothing is pending: changing which model answers while
+a proposal is on screen would leave a shape nothing in the bar explains. While a
+request is out, the model's name stays in the bar as plain text.
 
-**Backend, or Browser.** The bar's `Backend | Browser` choice is where a click goes.
-**Backend** is the connection described above. **Browser** runs a smaller segmentation model
+**Backend, or Browser.** The bar's first control, an icon opening a short list, is where a
+click goes. **Backend** is the connection described above. **Browser** runs a smaller segmentation model
 in this browser, which answers without the picture or the click leaving the machine
 and without a connection being configured at all - useful where the workspace has no
 model that can answer a click, or where the server is slow to reach.
@@ -1263,29 +1295,37 @@ Every click sends **all** the points placed so far - the route is stateless - an
 the answer replaces the preview. The first click on a frame is the slow one,
 because the model reads the whole image once; refining after it is quick.
 
-**A wait says so in the bar, and nowhere else.** It reads `Looking at that…` on the
-same frame the request leaves. Past a second and a half - long enough that this is
-plausibly the first click on the frame - an ⓘ appears beside it whose card explains
-why that one is slow.
+**A wait is shown over what the model is reading.** On the same frame the request
+leaves, a band of light sweeps a region of the picture - a neighbourhood of the
+click, the shape already proposed when refining, the whole frame for *Detect all* -
+and a chip beside it - placed where it covers no shape's name tag and no bar on the
+picture - says `Looking at that…` (`Detecting every “car”…` for a
+detection). Past a second and a half - long enough that this is plausibly the first
+click on the frame - the chip says `Still looking…` and why that one is slow, and an
+ⓘ in the bar says the same. The bar keeps a small spinner and the answering model's
+name; the phrase is still its live status, so a screen reader hears it once. Under
+reduced motion the region holds still and the words stay.
 
-Nothing appears at the cursor or the click point. A ring and a busy cursor used to,
-and both were taken away: sitting on the picture beside the pointer, they read as
-the machine having seized rather than as work in progress, and they were in the way
-of the thing being looked at.
+Nothing appears at the cursor. A ring at the click point and a busy cursor used to,
+and both were taken away: sitting beside the pointer, they read as the machine
+having seized rather than as work in progress. The sweep covers the region being
+read rather than marking the hand, and it takes no clicks.
 
 Refining while an answer is still out is fine and is the ordinary way to work: the
 shape already on screen stays drawn, so you keep the best answer so far while the
-next one is fetched. The bar goes back to `Looking at that…` for the duration,
-which is why `Accept` is not offered until the newer shape arrives. `Esc` takes the
+next one is fetched. The sweep reads that shape's box for the duration,
+and the proposal's own Accept refuses its press (*Waiting for the model…*) until
+the newer shape arrives. `Esc` takes the
 whole thing back at once. A refusal replaces it with `Suggestion refused`, and the
 server's own words - which carry the remedy - are the ⓘ's card, verbatim, and the
 button's description for a screen reader; so nothing is ever left saying a request is
 out when it is over.
 
 **The proposal is not an annotation until it is accepted.** It is drawn faintly
-with a dashed outline - solid is what an accepted annotation gets - carries its
-class and the model's confidence beside it, and is in neither the document nor the
-undo history. `Esc` is its undo. Switching class, switching frames or leaving the
+with a dashed outline - solid is what an accepted annotation gets - carries a tag
+with ✦, its class and the model's confidence on its corner, and is in neither the
+document nor the undo history. Its decisions ride it: a small bar over it holds the
+confidence, **Accept** (`↵`) and **Discard** (`Esc`), as icon buttons. `Esc` is its undo. Switching class, switching frames or leaving the
 page discards it, and nothing is written.
 
 **Its vertices are drawn the whole time it is up**, which is what makes the tolerance
@@ -1294,25 +1334,27 @@ shows its vertices only while it is selected; a proposal is not selected and sho
 them anyway, because choosing how far the polygon may drift from the mask is
 exactly a question about where the points are.
 
-**The shape can be adjusted before it is accepted**, from the Detail slider in the
-same bar - never a panel over the picture, which would cover the thing being
-adjusted. It sits inline beside the proposal's state, with nothing to open first.
+**The shape can be adjusted before it is accepted**, from **Detail** in the same
+bar - a chip, `Detail · 23 pts`, saying what the outline costs, that opens a small
+card under it rather than a panel over the picture.
 
 One setting, and whether it appears is the server's answer rather than the
-editor's guess (`docs/content/inference.md`). **Detail** is a slider on a
-doubling track over the tolerance, from `0.25` px to `16` px, defaulting to
-`1.0`, with a label beside it naming the value and what it costs,
-`2.0 px · 23 pts`. `[` doubles it and `]` halves it from the keyboard.
-Either way it costs no request at all: the answer carried the outline it was
-reduced from, and the editor re-simplifies it here, so the shape and its
-vertices move under a held key. On a small object a coarse tolerance can leave
-nothing to show; step finer and the shape comes back.
+editor's guess (`docs/content/inference.md`). The card names the count and the
+tolerance (`23 points · 2.0 px`), previews the outline's points, and holds a
+stepped slider from *Coarse* to *Fine* with a tick at each stop. The stops are the
+editor's own doubling ladder over the tolerance - `16` px down to `0.25` px,
+defaulting to `1.0` - the same stops `[` (doubles it) and `]` (halves it) walk
+from the keyboard without opening anything, so the chip and the thumb follow every
+bracket press. Either way it costs no request at all: the answer carried the
+outline it was reduced from, and the editor re-simplifies it here, so the shape,
+its vertices, the chip's count and the preview move together. On a small object a
+coarse tolerance can leave nothing to show; step finer and the shape comes back.
 
-The slider hands focus back to the canvas the moment a drag ends, and none of the
-bar's buttons takes it on press, so `[`, `]`, `Esc` and `↵` keep working. Tab still reaches it, for driving it from the
-keyboard on purpose.
+Closing the card gives the canvas its keyboard back when the pointer opened it, and
+none of the bar's buttons takes the focus on press, so `[`, `]`, `Esc` and `↵` keep
+working. Opened from the keyboard, the card returns focus to the chip.
 
-On a class that stores a box the slider does not appear at all, because the
+On a class that stores a box Detail does not appear at all, because the
 tolerance changes an outline and a box has none. The editor does not know that;
 the answer says so, by naming no settings.
 
@@ -1335,22 +1377,28 @@ splits into several proposals.
 state, *Detect all* asks a text-detection model connection - one declaring
 `text_detect` - for every instance of the held class on this image, by the
 class's name (`POST /inference/detect`, `docs/content/inference.md`). It runs on
-Backend only: there is no detector in the browser, so on Browser the button is not
-there, and nothing asked on Browser is ever sent to the server instead. Without a
-ready detection connection that draws a shape the class holds, the button is
-disabled and its description says which is missing. A box-only model answers
-boxes, even for a class that also takes polygons.
+Backend only: there is no detector in the browser, so in the browser the button is
+not there, and nothing asked there is ever sent to the server instead. Where
+several detectors fit, it asks the one picked in the model list. Without a ready
+detection connection that draws a shape the class holds, the button is disabled,
+says why in a few words beside it, and its description says which is missing. A
+box-only model answers boxes, even for a class that also takes polygons.
 
 Every candidate starts chosen, each with its own confidence, and the bar's state
 reads as one count, `N of M chosen`, a button that opens the list of candidates.
-Click a candidate on the picture, or untick it in that list, to leave it out; it
-stays on screen so it can be taken back, drawn as excluded - a dotted outline, a
-black-and-white hatch instead of its fill, muted vertices, and `left out` after
-its label. In a detection a click only chooses: a click on no candidate places no
-point. `Accept N` names how many it will write; with none chosen it is disabled and
-the count's place says why (`Choose a candidate to accept`, or `None chosen` where
-the bar is narrow), and `↵` writes nothing and does not move to the next frame -
-nor does `↵` while an answer is still out. `Esc` discards every candidate. A
+While several are up, a small queue bar at the top of the picture shows ✦ and the
+count chosen of found, with **Accept the chosen** (`↵`) and **Discard all** (`Esc`);
+a review bar rides the candidate in focus with its confidence, **Include / Leave
+out** and **Next**. Click a candidate on the picture, use its review bar, or untick
+it in the list, to leave it out; it stays on screen so it can be taken back, drawn
+as excluded - a dotted outline, a white and class-colour hatch instead of its fill,
+the whole shape at half strength with muted vertices, and `left out` on its tag. In
+a detection a click only chooses (and moves the review bar there): a click on no
+candidate places no point. The queue's Accept names how many it will write; with
+none chosen it refuses its press and says why, the count's place in the bar says
+it too (`Choose a candidate to accept`, or `None chosen` where the bar is narrow),
+and `↵` writes nothing and does not move to the next frame - nor does `↵` while an
+answer is still out. `Esc` discards every candidate. A
 detection carries no outline to reduce, so Detail does not appear for it.
 
 **Accepting is one action and one undo.** `Accept` writes the chosen shapes and a
@@ -1377,7 +1425,9 @@ frame settles the same way.
 
 **The tool is offered only for a class that can hold the answer.** The proposal
 comes back as a polygon for a polygon class and as the shape's bounding box for a
-box class; a schema whose classes are tag-only or lane-only gets no button at all,
+box class; for a class that holds both, a Box / Polygon list after the class in
+the bar says which a click asks for - the same preference the tool strip and the
+class row's shape chips write. A schema whose classes are tag-only or lane-only gets no button at all,
 because there is no kind the answer could be expressed in. That is the *project*
 answered; the parked state above is the same question asked of the class you are
 holding, and it dims the button rather than removing it because the answer changes
@@ -1552,7 +1602,7 @@ instead of the jobs silently vanishing - an empty list and a failed one look ide
 naive `undefined`-or-zero-items check, and only one of them means there is nothing to open.
 
 **Frames are not curated in bulk in the browser.** A batch has no frame grid, no bulk progress
-moves and no draft-membership editing; per-frame work - labeling, skipping, un-skipping,
+moves and no draft-membership editing; per-frame work - labeling, excluding, including again,
 submitting for review, accepting, confirming a model's labels - happens in the annotator, one
 frame at a time, and a draft's membership is edited through the API and MCP only
 ([batches.md](batches.md#membership-is-editable-in-draft-and-nowhere-else)).
@@ -1824,11 +1874,15 @@ with an arbitrary stretch of time in the middle (`useClipImport`). See
 #### Step 1, Upload: the selection read back, then sent
 
 A dropzone takes files or a folder (*Choose files*, *Choose a folder*, or a drop anywhere on the
-step, which replaces the selection). What was chosen is read back before anything is sent, as
-**one card per selection**: its line heads it with the count and the size and the ✕ that clears
-it, over the pictures themselves (the first seventeen, then a count), the scans by name, or - for
-a clip - the decoder's own reading of it: name, duration · size on screen · bytes, the container,
-codec and source rate, and whether *this browser* can decode it. Images and scans are named here
+step, which replaces the selection). What was chosen is read back before anything is sent,
+**preview first and with no card around it**: the media leads at the column's full width - the
+clip itself, playable; the pictures as a mosaic, the first at twice the size and four beside it,
+the last saying how many more; the scans by name - with the ✕ that clears it over its corner, then
+one caption: what was chosen, its size and facts on one line (for a clip, the decoder's own
+reading: duration · size on screen · bytes · container · codec · source rate), and *Choose again*.
+Whether *this browser* can decode a clip is a dot and words under it, and why that matters - it is
+decoded here and never uploaded - is in its info card. The new-project dialog's Assets step is this
+same view. Images and scans are named here
 (*Source name*, suggesting the first file's stem, because without one the server names the source
 - and the batch after it - by the upload's content digest), and scans state their **coordinate
 frame** here too, with no default: it rides on the registration itself, and the server cannot read
@@ -1875,11 +1929,12 @@ a range, and a click scrubs the player - inside a selected range it previews, pl
 moment and stopping where the range ends. Beside it, **Frames per second** is a typed number (any
 positive one; a blank or a zero withholds the import, with the reason under the field), and
 **Size** is a select of percentages per side, 10% to 100% in fives, each option saying the
-resolution it stores. The estimate under them is exact - the mirrored `ceil` arithmetic over the
-merged selection, ported from the kernel - so the number on *Import N frames* is the number the
-server will expect.
+resolution it stores. The count they come to is exact - the mirrored `ceil` arithmetic over the
+merged selection, ported from the kernel - and it is said once, on the action, *Import N frames*,
+the number the server will expect; no line under the fields repeats it.
 
-**Into** is the same for all three kinds: a select of **New batch** (then its name, defaulting to
+**Into** leads the step and is the same for all three kinds (in the new-project dialog, where the
+project has no batches yet, it is the batch name alone): a select of **New batch** (then its name, defaulting to
 the source's or the clip's) or one of the project's **draft** batches. Which drafts may take more is
 read off the wire, never off `state`: a draft not declaring `edit_membership` is listed and
 withheld with its reason, and a batch that declares it is offered whatever its state reads. A bad
@@ -1984,9 +2039,10 @@ composed top to bottom as:
    prose, never as a code.
 3. **The table** (`ListGrid`), one row per class in hotkey order, 44px rows, each column headed by
    an icon and a word: **Class** - its colour, its name (*New class* while it has none) and how
-   many attributes, inline and muted; **Shapes** - a glyph for each shape it may be drawn with,
-   drawn the way the annotator draws it (a box with its corner handles, a polygon or line with its
-   vertices - hollow, as on the canvas - and a tag as a pill), in the class's colour;
+   many attributes, inline and muted; **Shapes** - one small chip for each shape it may be
+   drawn with, named for it (*Box*, *Rotated box*, *Polygon*, *Tag*, *3D box*), wrapping onto a
+   second line in a narrow column rather than clipping; a published version's class reads the same
+   under **Drawn as**. (The version history's marks still draw each shape as the annotator does.)
    **Attributes** - by name, with *\** on the required ones, truncated, the whole list with each
    one's kind in a tooltip, or a dash;
    **Annotations** - the count, right-aligned, beside a thin bar in the class's colour measured
@@ -2012,23 +2068,37 @@ attribute without a name - so an error never moves the rows below it.
 The body is an **inspector**: one row per property, its label in a left column and its value in the
 right, so the labels share one edge and the values another. **Name**. **Colour**, shown as its
 swatch and hex (with *from the name* while none is declared); pressing it opens the twelve colours of
-the class palette and, under them, a custom picker - saturation and brightness on a field, hue on a
-strip (both also move with the arrow keys), and the hex it comes to, typed or pasted and only taken
-once it is a whole six-digit colour - and **Use the name's colour** goes back to the derived one.
+the class palette as round swatches and, last, a rainbow swatch that turns the popover into the
+picker (← goes back; the popover's height follows the view) - saturation and brightness on a square,
+hue on a strip (both also move with the arrow keys), an eyedropper where the browser has one (left
+out elsewhere), and the colour written as Hex, RGB or HSL, typed or pasted in any of the three and
+only taken once it is a whole colour. A colour off the palette rings the rainbow, with the colour in
+its middle. There is no opacity: the canvas sets its own transparency on every shape and chip. The
+new-project dialog's class rows use the same popover. **Use the name's colour** goes back to the
+derived one.
 **Shortcut**, the class's place in the list, picked as a number, each naming the class whose place it
 takes; the first nine places are the annotator's hotkeys 1 to 9, and the row says which key picks
 the class or whose place it would take. A class's position is part of the published version, so
-moving it is an unsaved change like any other. **Drawn as**, a segmented row of the shapes the
-server offers, as the annotator draws them - box, rotated box, polygon, mask, keypoints, polyline and
-tag for images, 3D box and 3D polyline for point-cloud scans - their names said under it; a class may
+moving it is an unsaved change like any other. **Drawn as**, the shapes the class is drawn with as chips in one field, each with its own remove
+(Backspace in the field takes the last one back); pressing the field opens a list of the shapes the
+server offers - box, rotated box, polygon, mask, keypoints, polyline and tag for images, 3D box and
+3D polyline for point-cloud scans - each with a line on what it asks of the person drawing it, and
+typing narrows it by name. Picking one adds it and picking a chosen one takes it off. A class may
 accept several, image and scan shapes together (each label is checked against its own asset when it
-is written), and the last one that is on cannot be switched off, and says why. A class with a
+is written), and the last one standing cannot be taken off: its chip has no remove and its row in
+the list says why, in words (*A class needs at least one shape*). The field is locked, with its
+chips still readable, while the offered set loads or fails to read (a failed read says so, with a
+retry) and while a save is in flight; the keyboard reaches all of it, and Escape puts the list away
+without closing the panel. A class with a
 keypoint spec shows it read-only under **Drawn as**: **Keypoints**, its point names in order, and
 **Skeleton**, each edge as a pair of names; a keypoints class without one says so. The spec is
-written over the API, and every edit here carries it through unchanged. When editing, **In use** says what an edit costs. A
-class that is not used yet changes freely (*Not used yet, so any change here is free.*). A class in
-use, counted as its labels on its frames, cannot be removed, and cannot lose a shape its labels are
-drawn as, until those labels are cleared.
+written over the API, and every edit here carries it through unchanged. When editing, **In use** says what an edit costs: the fact on a line - a class's labels and the
+frames they are on (*4,372 labels on 5 frames*), or *Not used yet* - and under it what follows,
+as a note with an icon in the tone of its meaning. A class that is not used yet changes freely
+(an *info* note: *Any change here is free.*). A class in use cannot be removed, and cannot lose a
+shape its labels are drawn as, until those labels are cleared (a *warning* note: *Removing the
+class, or a shape its labels use, waits until they are cleared.*). Neither is an error: nothing has
+failed, and a refusal, when the server makes one, is said on the panel's status line.
 
 **Attributes** follow, with their count, each a group: a row with its name and what it asks
 (*Choice of 3 · required*), marked *new* when the active version does not have it, which opens -
@@ -2383,9 +2453,16 @@ whatever was pasted and letting the first screen fail would put the error on a
 project list, which then reports a problem about projects when the real problem is
 the credential.
 
-In the rail, that same asymmetry is one word: the sign-out control reads **"Use a
-token"** during a session, because it cannot delete a cookie it cannot read - it
-stops using it here, and a reload signs you back in.
+The form is the **first entry** only: it is what a browser holding no credential sees,
+and on your own machine it is never seen. Once a credential is held, managing it is
+**Settings > Access** (under *This browser*), not a control on the rail. Access says which
+credential this browser is using - *Browser session* or *Token*, never the secret - and
+offers **Use a different token**, an inline form that verifies exactly as the gate's does
+(both ask the app's `useTokenCheck`), and, on a token, **Sign out**, which forgets it and
+returns the browser to the form. On a browser session *Sign out* is not offered, because a
+page cannot delete a cookie it cannot read. `SettingsScreen` takes this as an optional
+`access` prop (`credential`, `adoptToken`, `onSignOut`) from its host and leaves the section
+out when none is given; it never holds or checks a credential itself.
 
 Refusals are told apart by what to do next, not by status: a 401 says the token was
 refused (mistyped, revoked, or minted for a different workspace - the API answers
@@ -2462,7 +2539,7 @@ and suggest target: those are choices made where they take effect, not leftovers
 Integrations, Server and About sit under **Workspace** in the index, apart from the two
 sections kept in this browser; the info card beside that name says once that they are
 read-only, set where the server starts, and that a change takes a restart (*This
-browser*'s says that nothing there reaches the server). Integrations and Server read
+browser*'s says that nothing there is saved on the server). Integrations and Server read
 `GET /settings` (`useWorkspaceSettings`), the object `visionset settings --json` and the
 MCP tool publish too, and show it as fields: nothing on either section is an input. A
 loading read draws skeleton rows and a failed one the error state, as every other read

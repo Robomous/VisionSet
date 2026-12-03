@@ -21,38 +21,28 @@
  * `--host 0.0.0.0` server, or a deployment that has turned sessions off. The form
  * below is for that case, and only for it.
  *
+ * ## First entry only
+ *
+ * The form is what a browser holding **no credential** sees, and nothing else
+ * leads here. Once a credential is held — a session or a token — managing it is
+ * Settings → Access: *Use a different token* and, on a token, *Sign out*, which
+ * forgets the token and returns the browser to this form. The rail carries no
+ * such control.
+ *
  * ## The token is verified before it is adopted
  *
- * Storing whatever was pasted and letting the first screen fail would be simpler
- * and is wrong: the failure lands on a project list, which then shows an error
- * about projects when the real problem is the credential. So the form spends one
- * request — `GET /projects`, the cheapest authenticated route the contract has —
- * and only calls `signIn` when it comes back 200.
- *
- * The request is made with a **throwaway client** rather than through the session,
- * because adopting the credential is precisely what is being decided. That also
- * keeps the query cache clean: a rejected token never lands an entry in it.
- *
- * ## Every refusal reads the same, because the API means it to
- *
- * The API answers one identical 401 for a missing, malformed, unknown or revoked
- * token — a body that distinguished them would be an oracle for which credentials
- * exist. The form does not try to be more helpful than the contract allows: one
- * sentence, and a pointer at the command that mints one. The *other* failures are
- * worth telling apart, and are: a server that is not running (`NETWORK_ERROR`) is
- * the most likely failure of all on a local-first tool, and saying "check the
- * token" to somebody who has not started `visionset server` sends them the wrong way
- * for ten minutes.
+ * Exactly as Settings → Access does it, because both ask `useTokenCheck`: one
+ * request with a throwaway client, `signIn` only on a 200, and one sentence for
+ * every refusal. The reasons are written there, once.
  */
 
 import { Key } from "lucide-react";
 import { useEffect, useState, type FormEvent, type JSX, type ReactNode } from "react";
 
 import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Input, Label, FieldDescription, FieldError } from "@robomous/ui-core";
-import { asApiError, checks, NETWORK_ERROR, refusalProse, unwrap } from "@visionset/ui-core";
 import { useOssSession } from "../data/OssSession";
-import { createOssDataClient } from "../data/ossClient";
 import { BrandLogo } from "./Brand";
+import { useTokenCheck } from "./useTokenCheck";
 
 export interface TokenGateProps {
   /** Rendered once a credential is held. */
@@ -85,7 +75,7 @@ export function TokenGate({ children }: TokenGateProps): JSX.Element {
 }
 
 export function TokenForm(): JSX.Element {
-  const { baseUrl, signIn } = useOssSession();
+  const checkToken = useTokenCheck();
   const [value, setValue] = useState("");
   const [failure, setFailure] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
@@ -97,22 +87,8 @@ export function TokenForm(): JSX.Element {
 
     setChecking(true);
     setFailure(null);
-    try {
-      const probe = createOssDataClient({ baseUrl, token: candidate });
-      // The cheapest authenticated route in the contract. The answer is thrown
-      // away — only its status is the question. There is deliberately no `limit`:
-      // `docs/content/api.md` gives paging parameters to exactly one collection, the batch
-      // asset listing, and this one does not have them.
-      // Checked like every other read, even though the answer is discarded: a server
-      // that cannot answer `/projects` in the contract's shape is not one to sign into,
-      // and an exemption here would be a hole the wiring gate has to allowlist forever.
-      unwrap(await probe.GET("/projects", {}), checks.checkListProjects);
-      signIn(candidate);
-    } catch (cause) {
-      setFailure(refusalOf(cause));
-    } finally {
-      setChecking(false);
-    }
+    setFailure(await checkToken(candidate));
+    setChecking(false);
   }
 
   return (
@@ -165,27 +141,4 @@ export function TokenForm(): JSX.Element {
       </Card>
     </div>
   );
-}
-
-/**
- * What to tell somebody whose token did not work.
- *
- * Three cases, and the split is by **what they should do next** rather than by
- * status — the same rule `MediaError` follows in the kernel.
- */
-function refusalOf(cause: unknown): string {
-  const failure = asApiError(cause);
-  if (failure.isUnauthorized) {
-    return "That token was refused. It may be mistyped, revoked, or minted for a different workspace.";
-  }
-  if (failure.code === NETWORK_ERROR) {
-    return "No answer from the server. Is `visionset server` running?";
-  }
-  // Everything else through the shared vocabulary. The two branches above stay
-  // local because they are about *this* screen — a token being refused and a
-  // server not answering are the sign-in screen's own two failures, and the
-  // generic sentences would be worse. That is the same division the approve
-  // dialog makes: one vocabulary, and a screen may say something more specific
-  // where it genuinely knows more.
-  return refusalProse(cause);
 }

@@ -108,18 +108,61 @@ export const CUBOID_EDGES: readonly (readonly [number, number])[] = [1, 2, 4].fl
     .map((corner) => [corner, corner | bit] as const),
 );
 
-/** A cuboid's drawable edges in pixels: each edge clipped like a two-point path. */
+/**
+ * A cuboid's drawable edges in pixels: each edge clipped like a two-point path.
+ *
+ * An edge the box hides from the camera — both faces it joins turned away —
+ * comes back with both ends `OCCLUDED`, so a renderer draws it the way it draws
+ * any occluded stretch of a path: dashed. That is the same fact the visibility
+ * field records for a lane behind a car, said about the box's own back, and it
+ * is what lets a wireframe read as a solid rather than as twelve equal lines.
+ */
 export function projectCuboid3D(
   geometry: Cuboid3DGeometry,
   calibration: Calibration,
 ): readonly PolylineGeometry[] {
   const corners = cuboidCorners(geometry);
-  return CUBOID_EDGES.flatMap(([from, to]) =>
+  const hidden = cuboidHiddenEdges(corners);
+  return CUBOID_EDGES.flatMap(([from, to], index) =>
     projectPolyline3D(
-      { type: "polyline_3d", points: [corners[from], corners[to]], visibility: undefined },
+      {
+        type: "polyline_3d",
+        points: [corners[from], corners[to]],
+        visibility: hidden[index] === true ? [VERTEX_VISIBILITY.OCCLUDED, VERTEX_VISIBILITY.OCCLUDED] : undefined,
+      },
       calibration,
     ),
   );
+}
+
+/**
+ * For each of `CUBOID_EDGES`, whether the box hides it from a camera at the
+ * origin: true when both faces that meet along it face away.
+ *
+ * A face faces the camera when its outward normal points back at the origin —
+ * `dot(normal, centre) < 0` — and for a box the outward normal is the face's
+ * centre less the box's. An edge belongs to the two faces that fix its other two
+ * axes, which is one bit each in `cuboidCorners`' numbering.
+ */
+export function cuboidHiddenEdges(corners: readonly Point3D[]): readonly boolean[] {
+  const mean = (points: readonly Point3D[]): Point3D => {
+    const sum = points.reduce<[number, number, number]>(
+      (total, point) => [total[0] + point[0], total[1] + point[1], total[2] + point[2]],
+      [0, 0, 0],
+    );
+    return [sum[0] / points.length, sum[1] / points.length, sum[2] / points.length];
+  };
+  const centre = mean(corners);
+  const facing = (bit: number, set: boolean): boolean => {
+    const face = mean(corners.filter((_, index) => ((index & bit) !== 0) === set));
+    const normal: Point3D = [face[0] - centre[0], face[1] - centre[1], face[2] - centre[2]];
+    return normal[0] * face[0] + normal[1] * face[1] + normal[2] * face[2] < 0;
+  };
+  return CUBOID_EDGES.map(([from, to]) => {
+    const along = from ^ to;
+    const others = [1, 2, 4].filter((bit) => bit !== along);
+    return others.every((bit) => !facing(bit, (from & bit) !== 0));
+  });
 }
 
 /** A pixel for one sensor-frame point, or `null` when it cannot be drawn. */

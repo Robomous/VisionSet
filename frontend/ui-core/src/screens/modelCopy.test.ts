@@ -11,6 +11,7 @@ import {
   OPTION_LABELS,
   STATE_LABELS,
   capabilityProse,
+  familyLabel,
   kindLabel,
   originLabel,
 } from "./modelCopy";
@@ -44,4 +45,13 @@ it("names where a model runs and whether it is ready in the same words everywher
     ["point_suggest", "Point prompts"],
     ["text_detect", "Text prompts"],
   ]);
+});
+
+it("names a catalog family as people write it, and makes an unknown one readable", () => {
+  expect(familyLabel("sam2_video")).toBe("SAM 2");
+  expect(familyLabel("grounding-dino")).toBe("Grounding DINO");
+  expect(familyLabel("sam")).toBe("SAM");
+  // Never the raw id, and never a prototype member.
+  expect(familyLabel("depth_anything-v2")).toBe("Depth Anything V2");
+  expect(familyLabel("constructor")).toBe("Constructor");
 });

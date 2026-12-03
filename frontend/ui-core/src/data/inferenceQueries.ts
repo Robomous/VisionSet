@@ -718,16 +718,28 @@ export interface UsableDetectConnection {
 }
 
 /**
- * The first ready text-detection connection that draws a shape this class
- * admits, with `usableConnection`'s order of refusals ahead of the shape one.
+ * The ready text-detection connection Detect all goes through for this class,
+ * with `usableConnection`'s order of refusals ahead of the shape one.
+ *
+ * `preferredId` is the detector somebody picked in the suggest bar's model list,
+ * and like the outline model's it is a preference and never a constraint: one
+ * that is gone, not ready, or draws nothing this class holds falls back to the
+ * first that fits rather than blocking Detect all.
  */
 export function usableDetectConnection(
   connections: readonly Connection[] | undefined,
   kinds: readonly GeometryType[],
+  preferredId?: string | null,
 ): UsableDetectConnection {
   const usable = usableConnection(connections, null, DETECT_CAPABILITY);
   if (usable.blocker !== null) return { connection: null, blocker: usable.blocker };
-  const admitted = new Set(kinds);
-  const fits = usable.candidates.find((row) => row.produces.some((kind) => admitted.has(kind)));
+  const fitting = usable.candidates.filter((row) => drawsAny(row, kinds));
+  const fits = fitting.find((row) => row.id === preferredId) ?? fitting[0];
   return fits === undefined ? { connection: null, blocker: "no-shape" } : { connection: fits, blocker: null };
+}
+
+/** Whether a connection draws at least one of the kinds a class holds. */
+export function drawsAny(connection: Connection, kinds: readonly GeometryType[]): boolean {
+  const admitted = new Set(kinds);
+  return connection.produces.some((kind) => admitted.has(kind));
 }

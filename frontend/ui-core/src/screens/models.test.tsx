@@ -275,22 +275,6 @@ function catalogHangs(): void {
   handlers.push(providersOnly(() => NEVER));
 }
 
-/**
- * A catalog answer the test releases by hand.
- *
- * The only way to write the sequence that leaked a model between openings: the
- * dialog has to be discarded while the request is in flight, and the answer has
- * to land after it.
- */
-function catalogOnCue(): () => void {
-  let release = (): void => undefined;
-  const served = new Promise<Answer>((settle) => {
-    release = () => settle({ status: 200, body: SERVED });
-  });
-  handlers.push(providersOnly(() => served));
-  return release;
-}
-
 /** A handler that answers the providers route and passes everything else on. */
 function providersOnly(
   answer: () => Answer | Promise<Answer> | typeof NEVER,
@@ -1557,11 +1541,6 @@ async function openNew(): Promise<HTMLElement> {
   return screen.findByTestId("connection-dialog");
 }
 
-/** Flip where the model runs, with the switch in the dialog's header. */
-async function runOn(kind: "local" | "http"): Promise<void> {
-  await userEvent.click(await screen.findByTestId(`kind-${kind}`));
-}
-
 /** A row of the model list, by the offer it names (or `custom`). */
 function modelRow(modelId: string): HTMLElement {
   return screen.getByTestId(`model-option-${modelId}`);
@@ -1591,41 +1570,18 @@ async function infoCard(testId: string): Promise<HTMLElement> {
   return screen.findByTestId(`${testId}-card`);
 }
 
-it("opens on a connection that runs here, with where it runs one switch away", async () => {
-  // The two-step "choose a kind" screen is gone: the model is the decision, so
-  // the dialog opens on the catalog, and the kind is a switch in its header.
+it("opens on a connection that runs here, and offers no remote one", async () => {
+  // The model is the decision, so the dialog opens on the catalog; a new model
+  // runs on this machine, so there is no switch to a remote endpoint.
   listing([]);
   catalog();
   renderModels();
   await openNew();
-  const kind = screen.getByTestId("connection-kind");
-  expect(within(kind).getByRole("radio", { name: "Local" }).getAttribute("aria-checked")).toBe("true");
-  expect(within(kind).getByRole("radio", { name: "Remote" }).getAttribute("aria-checked")).toBe("false");
+  expect(screen.queryByTestId("connection-kind")).toBeNull();
+  expect(screen.queryByTestId("kind-http")).toBeNull();
+  expect(screen.queryByTestId("connection-endpoint")).toBeNull();
   expect(screen.getByTestId("connection-name")).not.toBeNull();
   await chosen(SAM_BASE_PLUS);
-});
-
-it("switches where the model runs without closing the dialog, and carries no offer across", async () => {
-  listing([]);
-  catalog();
-  sizeIs(1_200_000_000);
-  renderModels();
-  await openNew();
-  await chosen(SAM_BASE_PLUS);
-
-  await runOn("http");
-  expect(screen.getByTestId("connection-dialog")).not.toBeNull();
-  expect(screen.queryByTestId("connection-model")).toBeNull();
-  expect(await screen.findByTestId("connection-endpoint")).not.toBeNull();
-  // The offer chosen for this machine is not what an endpoint runs: the remote
-  // form's model id is whatever somebody types, and nothing was typed.
-  expect(value(screen.getByTestId("connection-custom-model"))).toBe("");
-  expect(value(screen.getByTestId("connection-revision"))).toBe("");
-  expect(screen.getByText("VisionSet calls the endpoint; it never downloads or runs these weights.")).not.toBeNull();
-
-  await runOn("local");
-  await chosen(SAM_BASE_PLUS);
-  expect(screen.queryByTestId("connection-endpoint")).toBeNull();
 });
 
 it("pins the offered revision rather than asking anybody to type one", async () => {
@@ -1697,62 +1653,13 @@ it("keeps the local form usable when the size cannot be read, quoting the refusa
   expect((screen.getByTestId("connection-submit") as HTMLButtonElement).disabled).toBe(false);
 });
 
-it("asks for no size at all for a remote connection", async () => {
-  listing([]);
-  // A catalog that never answers, so the local side seeds no model whose size
-  // would be asked for: every size request below would be the remote form's.
-  catalogHangs();
-  renderModels();
-  await openNew();
-  await runOn("http");
-  await screen.findByTestId("connection-endpoint");
-  await userEvent.type(screen.getByTestId("connection-custom-model"), "some/model");
-  await userEvent.type(screen.getByTestId("connection-revision"), "abc123");
-  expect(sent.some((one) => one.url.includes("download-size"))).toBe(false);
-});
-
-it("sends only the fields the chosen kind carries", async () => {
-  listing([]);
-  catalog();
-  handlers.push((request) => {
-    if (request.method !== "POST" || !request.url.endsWith("/inference/connections")) return;
-    return { status: 201, body: connection() };
-  });
-  sizeIs(1_200_000_000);
-  renderModels();
-  await openNew();
-  // On a local offer first, so the driver it records is in the form's state
-  // when the kind flips: an endpoint must not inherit it.
-  await chosen(SAM_BASE_PLUS);
-  await runOn("http");
-  await userEvent.type(await screen.findByTestId("connection-name"), "remote");
-  await userEvent.type(screen.getByTestId("connection-custom-model"), "some/model");
-  await userEvent.type(screen.getByTestId("connection-revision"), "abc123");
-  await userEvent.type(screen.getByTestId("connection-endpoint"), "https://example.invalid");
-  await userEvent.type(screen.getByTestId("connection-credential-env"), "ACME_TOKEN");
-  await userEvent.click(screen.getByTestId("connection-submit"));
-  await waitFor(() =>
-    expect(sent.filter((one) => one.method === "POST").length).toBeGreaterThan(0),
-  );
-  const posted = sent.find((one) => one.method === "POST");
-  const body = JSON.parse(await posted!.clone().text()) as Record<string, unknown>;
-  // The domain refuses an http connection carrying a device, so a form that sent
-  // everything it held would turn a field somebody switched away from into a 422.
-  expect(body.connection_type).toBe("http");
-  expect(body.device).toBeNull();
-  expect(body.precision).toBeNull();
-  expect(body.provider_id).toBeNull();
-  expect(body.model_id).toBe("some/model");
-  expect(body.endpoint_url).toBe("https://example.invalid");
-  expect(body.credential_env).toBe("ACME_TOKEN");
-});
-
 it("says the credential field takes a variable's name and never the secret", async () => {
-  listing([]);
+  // A remote connection made elsewhere (the CLI, the API) is still edited here.
+  listing([connection({ name: "remote-seg", connection_type: "http", device: null, precision: null, endpoint_url: "https://models.example/predict", setup_state: "ready", allowed_actions: ["test_endpoint", "update", "delete"] })]);
   catalog();
   renderModels();
-  await openNew();
-  await runOn("http");
+  const sheet = await openSheet("remote-seg");
+  await userEvent.click(within(sheet).getByTestId("action-edit"));
   await screen.findByTestId("connection-credential-env");
   // Said once, in the field's info card rather than under it.
   expect(screen.getByRole("button", { name: "About the credential variable" })).not.toBeNull();
@@ -1774,13 +1681,12 @@ it("keeps what was typed when a create is refused", async () => {
     status: 409,
     body: { code: "ENTITY_ALREADY_EXISTS", message: "That name is taken." },
   });
+  sizeIs(1_200_000_000);
   renderModels();
   await openNew();
-  await runOn("http");
-  await userEvent.type(await screen.findByTestId("connection-name"), "remote");
-  await userEvent.type(screen.getByTestId("connection-custom-model"), "some/model");
-  await userEvent.type(screen.getByTestId("connection-revision"), "abc123");
-  await userEvent.type(screen.getByTestId("connection-endpoint"), "https://example.invalid");
+  await chosen(SAM_BASE_PLUS);
+  await userEvent.clear(screen.getByTestId("connection-name"));
+  await userEvent.type(screen.getByTestId("connection-name"), "remote");
   await userEvent.click(screen.getByTestId("connection-submit"));
   expect((await screen.findByTestId("connection-error")).textContent).toContain("That name is taken.");
   expect(value(screen.getByTestId("connection-name"))).toBe("remote");
@@ -1798,13 +1704,12 @@ it("says which connection name is taken, in its stored casing, not as an identif
       message: "an inference connection named 'Remote' already exists",
     },
   });
+  sizeIs(1_200_000_000);
   renderModels();
   await openNew();
-  await runOn("http");
-  await userEvent.type(await screen.findByTestId("connection-name"), "remote");
-  await userEvent.type(screen.getByTestId("connection-custom-model"), "some/model");
-  await userEvent.type(screen.getByTestId("connection-revision"), "abc123");
-  await userEvent.type(screen.getByTestId("connection-endpoint"), "https://example.invalid");
+  await chosen(SAM_BASE_PLUS);
+  await userEvent.clear(screen.getByTestId("connection-name"));
+  await userEvent.type(screen.getByTestId("connection-name"), "remote");
   await userEvent.click(screen.getByTestId("connection-submit"));
   const shown = await screen.findByTestId("connection-error");
   expect(shown.textContent).toContain("an inference connection named 'Remote' already exists");
@@ -1829,16 +1734,6 @@ it("names a new connection after its model until somebody types a name", async (
   await userEvent.type(screen.getByTestId("connection-name"), "my-detector");
   await pickModel(SAM3);
   expect(value(screen.getByTestId("connection-name"))).toBe("my-detector");
-});
-
-it("follows a typed model id on a remote connection too", async () => {
-  listing([]);
-  catalog();
-  renderModels();
-  await openNew();
-  await runOn("http");
-  await userEvent.type(await screen.findByTestId("connection-custom-model"), "Acme/Vision-Widget");
-  expect(value(screen.getByTestId("connection-name"))).toBe("vision-widget");
 });
 
 it("says a name another model already has before Create, and holds Create until it is free", async () => {
@@ -1959,29 +1854,6 @@ it("invites an installation with nothing to offer, rather than showing an empty 
   const empty = await screen.findByTestId("catalog-empty");
   expect(empty.textContent).toContain("driver");
   expect(screen.getByTestId("connection-custom-model")).not.toBeNull();
-});
-
-it("opens a reused dialog on nothing a discarded session left behind", async () => {
-  // A local session abandoned while the catalog was still in flight, and the
-  // answer landing after it. The form that opens next is a different connection
-  // and a remote one: it names whatever somebody else's endpoint runs, so a model
-  // id it did not ask for is one nobody typed and nothing on screen explains.
-  listing([]);
-  const serve = catalogOnCue();
-  renderModels();
-
-  await openNew();
-  await screen.findByTestId("catalog-loading");
-  await userEvent.keyboard("{Escape}");
-  await waitFor(() => expect(screen.queryByTestId("connection-dialog")).toBeNull());
-
-  serve();
-
-  await openNew();
-  await runOn("http");
-
-  expect(value(await screen.findByTestId("connection-custom-model"))).toBe("");
-  expect(value(screen.getByTestId("connection-revision"))).toBe("");
 });
 
 it("lands a successful retry on the offers it just read", async () => {

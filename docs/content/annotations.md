@@ -695,16 +695,16 @@ These are the stable behaviour, checked end to end by
 - **Keyboard.** A class is chosen with its digit and `v` returns to select. The first shape of a
   frame needs the pointer, and a shape is moved with the pointer; there is no keyboard way to draw
   the first one or to nudge one. Copy, paste, Delete, undo, redo and a reclass from the object
-  panel are all reachable from the keyboard. `Enter` goes to the next frame; the previous frame is
-  its button, which is focusable. Tab is never trapped: it leaves the canvas, reaches the
-  class rows, object controls, undo, gallery and save-and-next with a visible focus indicator, and
-  comes back round.
-- **Deleting a shape and skipping a frame are instant.** Neither asks for confirmation; both are
-  undoable (a skip by Un-skip), which is the reason for the missing dialog. `delete` has no
+  panel are all reachable from the keyboard. `←` / `→` step between frames, saving first, and
+  the panel head's `‹` / `›` are focusable buttons that do the same. Tab is never trapped: it leaves
+  the canvas, reaches the class rows, object controls, undo, the gallery and the stepper with a
+  visible focus indicator, and comes back round.
+- **Deleting a shape and excluding a frame are instant.** Neither asks for confirmation; both are
+  undoable (an exclusion by Include again), which is the reason for the missing dialog. `delete` has no
   `confirm=` at the SDK either (above).
 - **No annotator control removes an asset.** Membership is edited while the batch is a `draft`;
   after approval `DELETE /batches/{id}/assets` is 409 `BATCH_NOT_EDITABLE`, and the way to exclude
-  a frame is Skip. Deleting a whole batch is a separate, confirmed act: `DELETE /batches/{id}`
+  a frame is the job review's Exclude (the `skip` move). Deleting a whole batch is a separate, confirmed act: `DELETE /batches/{id}`
   without `?confirm=true` is 409 `CONFIRMATION_REQUIRED`, and the browser asks first.
 - **Masks and keypoints are import- and SDK-authored.** The editor stores and draws them but has
   no tool to create or move either (see [the tool strip](ui/annotator.md#the-tool-strip)).
@@ -720,7 +720,7 @@ thing that turns one into a store call.
 | chord | action | lineage |
 | --- | --- | --- |
 | `escape` | cancel whatever is in flight | v1 |
-| `enter` | commit whatever is in flight (closes a polygon at ≥3 points); the host's save-and-next when nothing is | v1 |
+| `enter` | commit whatever is in flight (closes a polygon at ≥3 points); nothing when nothing is | v1 |
 | `delete` | delete the selected annotations | v1 |
 | `backspace` | take back the last polygon point (while drawing; silent otherwise) | **#129** - v1 spelled it as a right-click |
 | `mod+z` | undo | **new** - v1 has no undo at all |
@@ -735,7 +735,10 @@ thing that turns one into a store call.
 | `1`-`9` | the schema's first nine classes, in authored order | **new** |
 | `c` | focus the class filter | **new** |
 | `mod+s` | save now | **new** |
-| `x` | skip the frame (un-skip on a skipped one) | v1 |
+| `arrowleft` / `arrowright` | ask the host for the previous / following frame (saving first) | **new** - replaced `x`, the editor's Skip |
+| `r` | ask the host for the job's review | **new** |
+| `t` | ask the host for the frame's tags | **new** |
+| `i` | ask the host to open or close the frame's information | **new** |
 | `s` | toggle Suggest, where the host has a model connection | **new** |
 | `[` / `]` | coarser or finer suggestion, while one is showing | **new** |
 
@@ -1275,11 +1278,11 @@ with equality rather than as a ceiling.
 
 | claim | number |
 | --- | --- |
-| the committed layer is one `<g>` per annotation | 220 groups, 660 elements: 200 `rect`, 20 `polygon`, 220 `text` |
+| the committed layer is one `<g>` per annotation | 220 groups, 440 elements: 200 `rect`, 20 `polygon`, no `text` — names are tags, in their own HTML layer |
 | a drag's moves cost the committed layer nothing | **0** mutations across the moves, at 4 moves and at 60 |
 | ...and the whole gesture is a constant | **3** records: removal, re-insertion, hover fill |
 | a pan touches neither render layer | **0** and **0**; one style write per move on the stage `<div>` |
-| one wheel notch touches no annotation | **0** records, and **6** on the stage |
+| one wheel notch touches no annotation | **0** records, and **4** on the stage |
 | drawing a box reaches the committed layer once | **1** |
 
 That wheel row read **880** - four attributes on each of 220 shapes - until #131. Every
@@ -1288,10 +1291,15 @@ stroke width, label size and label lift went through `screenPx(…, zoom)`, so t
 rendering); `zoom` was therefore an input to every shape, `AnnotationLayer`'s `memo`
 correctly failed to bail out, and the whole document was rewritten on every notch.
 
-Those four sizes are now CSS custom properties published once by the stage
+Those sizes are now CSS custom properties published once by the stage
 (`stageScreenSizes` in `Shapes.tsx`), which inherit, so the per-shape attributes no longer
-mention the zoom and a notch costs six style writes on one element instead of `4 × n`.
-Pan, drag and zoom are now all O(1) in the document.
+mention the zoom and a notch costs four style writes on one element instead of `4 × n`: the
+transform, the two stroke widths and `--vs-tag-scale`, which draws every shape's tag at
+screen size from an asset-pixel anchor. The tags' *layout* does depend on the zoom, so it is
+run at the zoom rounded down to a step of √2 (`layoutZoom` in `tagLayout.ts`): a notch
+inside a step writes nothing to the tags, and a step crossed rewrites only the tags whose
+placement changed — 17–33 records on the bench scene past 1×, 740–810 at the crowded
+first steps out of the fit. Pan and drag are O(1) in the document.
 
 **`vector-effect="non-scaling-stroke"`, which #131 proposed, does nothing here**, and that
 was measured rather than reasoned about. It compensates for transforms up to the *SVG

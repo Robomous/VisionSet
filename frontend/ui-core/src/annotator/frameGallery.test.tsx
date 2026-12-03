@@ -27,7 +27,7 @@ import type { JSX, ReactNode } from "react";
 
 import { AnnotationPage } from "./AnnotationPage";
 import { TooltipProvider } from "@robomous/ui-core";
-import { TONE_BORDER, TONE_FILL } from "../screens/batchState";
+import { progressDotClass } from "../screens/batchState";
 import { renderWithData } from "../testing/dataHarness";
 import { stubResizeObserver } from "../testing/resizeObserver.js";
 import { assetActions, assetWithheld, batchActions, jobActions } from "../testing/wire.fixtures.js";
@@ -230,26 +230,30 @@ describe("what the gallery shows", () => {
     }
   });
 
-  it("colours the dots from #391's shared vocabulary", async () => {
+  it("draws the dots softly from #391's shared vocabulary, with the word beside them", async () => {
     const { modal } = await openGallery();
 
     const tones = ["neutral", "success", "warning", "success", "neutral"];
     for (const [index, tone] of tones.entries()) {
       const tile = within(modal).getByTestId(`frame-${assetId(index)}`);
       expect(tile.getAttribute("data-tone")).toBe(tone);
+      // The drawn class, not only the declared tone — an attribute agreeing with
+      // a map the dot no longer reads is a test of the map alone.
+      expect(tile.innerHTML).toContain(progressDotClass(FRAMES[index]));
     }
-    // The drawn class, not only the declared tone — an attribute agreeing with a
-    // map the dot no longer reads is a test of the map alone.
-    expect(within(modal).getByTestId(`frame-${assetId(1)}`).innerHTML).toContain(TONE_FILL.success);
-    expect(within(modal).getByTestId(`frame-${assetId(2)}`).innerHTML).toContain(TONE_BORDER.warning);
+    // Soft: never a solid token fill, never the product's ink.
+    expect(modal.innerHTML).not.toMatch(/(^|[\s"])bg-(success|warning|primary)(?=[\s"])/);
+    // The word is on the tile, not only in its name.
+    expect(within(modal).getByTestId(`frame-${assetId(2)}`).textContent).toContain("in review");
   });
 
-  it("marks the frame that is on screen", async () => {
+  it("marks the frame that is on screen with a soft ring, not a fill", async () => {
     const { modal } = await openGallery();
 
     const current = within(modal).getByTestId(`frame-${assetId(0)}`);
     expect(current.getAttribute("aria-current")).toBe("true");
-    expect(current.className).toContain("border-primary");
+    expect(current.innerHTML).toContain("ring-foreground/25");
+    expect(current.className).not.toContain("bg-primary");
     expect(within(modal).getByTestId(`frame-${assetId(1)}`).getAttribute("aria-current")).toBeNull();
   });
 
@@ -269,8 +273,11 @@ describe("what the gallery shows", () => {
     }
 
     // And the stronger form, which a list of names could never be: **every**
-    // control in the overlay is a frame, a filter, or the close button. A batch
-    // action arriving under a name nobody thought to forbid still fails here.
+    // control in the panel is a frame, a filter, or the way on to the job's
+    // review (a switch to another surface, which holds the moves — the panel
+    // holds none). It shuts on a press outside or Escape, so it has no close
+    // button. A batch action arriving under a name nobody thought to forbid
+    // still fails here.
     //
     // A name grep would not have: the first draft asserted no button matched
     // `/skip/i`, and the tile for a *skipped* frame carries that word in its
@@ -282,9 +289,11 @@ describe("what the gallery shows", () => {
           ? "frame"
           : (button.getAttribute("data-testid")?.startsWith("frame-segment-") ?? false)
             ? "filter"
-            : (button.getAttribute("aria-label") ?? button.textContent?.trim() ?? "other"),
+            : button.getAttribute("data-testid") === "gallery-review"
+              ? "review"
+              : (button.getAttribute("aria-label") ?? button.textContent?.trim() ?? "other"),
       );
-    expect(new Set(kinds)).toEqual(new Set(["frame", "filter", "Close"]));
+    expect(new Set(kinds)).toEqual(new Set(["frame", "filter", "review"]));
   });
 });
 
@@ -296,11 +305,24 @@ describe("the segmented filter", () => {
     // so the counts are tallied over the frames it is holding — through
     // `inSegment`, which is the batch view's own predicate rather than a second
     // spelling of the grouping.
-    expect(within(modal).getByTestId("frame-segment-all").textContent).toContain("All (5)");
-    expect(within(modal).getByTestId("frame-segment-unannotated").textContent).toContain("(1)");
-    expect(within(modal).getByTestId("frame-segment-review").textContent).toContain("In review (1)");
+    expect(within(modal).getByTestId("frame-segment-all").textContent).toBe("All5");
+    // *To do* is the panel's word for the unannotated segment.
+    expect(within(modal).getByTestId("frame-segment-unannotated").textContent).toBe("To do1");
+    expect(within(modal).getByTestId("frame-segment-review").textContent).toBe("In review1");
     // annotated + accepted + skipped, the grouping `segmentOf` already declares.
-    expect(within(modal).getByTestId("frame-segment-done").textContent).toContain("Done (3)");
+    expect(within(modal).getByTestId("frame-segment-done").textContent).toBe("Done3");
+    expect(within(modal).getByTestId("frame-settled").textContent).toBe("3 of 5 settled");
+  });
+
+  it("marks the chosen segment by pressing it, never by inverting it", async () => {
+    const { modal } = await openGallery();
+
+    const all = within(modal).getByTestId("frame-segment-all");
+    expect(all.getAttribute("aria-pressed")).toBe("true");
+    expect(all.className).not.toMatch(/bg-(primary|foreground)\b/);
+    await userEvent.click(within(modal).getByTestId("frame-segment-done"));
+    expect(within(modal).getByTestId("frame-segment-done").getAttribute("aria-pressed")).toBe("true");
+    expect(all.getAttribute("aria-pressed")).toBe("false");
   });
 
   it("narrows the grid without renumbering the frames", async () => {
@@ -325,7 +347,7 @@ describe("choosing a frame", () => {
     await userEvent.click(within(modal).getByTestId(`frame-${assetId(3)}`));
 
     await waitFor(() =>
-      expect(screen.getByTestId("asset-position").textContent).toContain("4/5"),
+      expect(screen.getByTestId("asset-position").textContent).toBe("Frame 4 of 5"),
     );
     // And the overlay is gone: it did its job.
     expect(screen.queryByTestId("frame-gallery")).toBeNull();
@@ -340,8 +362,17 @@ describe("choosing a frame", () => {
     await userEvent.keyboard("{ArrowRight}{ArrowRight}{Enter}");
 
     await waitFor(() =>
-      expect(screen.getByTestId("asset-position").textContent).toContain("3/5"),
+      expect(screen.getByTestId("asset-position").textContent).toBe("Frame 3 of 5"),
     );
+  });
+
+  it("hands over to the job's review from its own button, closing itself", async () => {
+    const { modal } = await openGallery();
+
+    await userEvent.click(within(modal).getByTestId("gallery-review"));
+
+    await screen.findByTestId("job-review");
+    expect(screen.queryByTestId("frame-gallery")).toBeNull();
   });
 
   it("closes on Escape with nothing touched", async () => {
@@ -350,7 +381,7 @@ describe("choosing a frame", () => {
     await userEvent.keyboard("{Escape}");
 
     await waitFor(() => expect(screen.queryByTestId("frame-gallery")).toBeNull());
-    expect(screen.getByTestId("asset-position").textContent).toContain("1/5");
+    expect(screen.getByTestId("asset-position").textContent).toBe("Frame 1 of 5");
     expect(leave).not.toHaveBeenCalled();
     expect(sent.filter((request) => request.method !== "GET")).toEqual([]);
   });

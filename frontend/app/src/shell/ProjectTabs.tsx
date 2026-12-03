@@ -41,7 +41,6 @@
 import { ChevronDown, Plus, X } from "lucide-react";
 import {
   asApiError,
-  classColor,
   cn,
   DropdownMenu,
   DropdownMenuContent,
@@ -66,7 +65,8 @@ import {
 } from "react";
 import { Link, useLocation, useMatch, useNavigate } from "react-router";
 
-import { foldTabs, neighbourOf, readOpenProjects, withOpened, writeOpenProjects } from "./openProjects";
+import { ProjectGlyph } from "./ProjectGlyph";
+import { foldTabs, neighbourOf, readOpenProjects, readTabName, rememberTabName, withOpened, writeOpenProjects } from "./openProjects";
 
 interface OpenProjects {
   readonly open: readonly string[];
@@ -244,6 +244,9 @@ function Tab({
 }): JSX.Element {
   const project = useProject(id);
   const name = project.data?.name;
+  useEffect(() => {
+    if (name !== undefined) rememberTabName(id, name);
+  }, [id, name]);
   return (
     <li
       data-testid={`open-tab-${id}`}
@@ -302,7 +305,12 @@ function MeasuredTab({ id, onGone }: { readonly id: string; readonly onGone: () 
   );
 }
 
-function TabLabel({ id, name, pending }: { readonly id: string; readonly name: string | undefined; readonly pending: boolean }): JSX.Element {
+function TabLabel({ id, name: read, pending }: { readonly id: string; readonly name: string | undefined; readonly pending: boolean }): JSX.Element {
+  // While the project loads, the name this tab was last drawn with: the tab is
+  // its real width from the first frame, and nothing beside it moves when the
+  // answer lands. The skeleton is only for a tab this browser has never named.
+  const [remembered] = useState(() => readTabName(id));
+  const name = read ?? (pending ? remembered : undefined);
   return (
     <>
       <ProjectGlyph name={name ?? id} />
@@ -388,19 +396,6 @@ function FoldedTab({ id, onPick, onClose }: { readonly id: string; readonly onPi
         <X className="size-3" strokeWidth={1.75} aria-hidden="true" />
       </button>
     </DropdownMenuItem>
-  );
-}
-
-/** A project's initial on a hue hashed from its name with `classColor`, so a project keeps its colour. */
-function ProjectGlyph({ name }: { readonly name: string }): JSX.Element {
-  return (
-    <span
-      aria-hidden="true"
-      className="grid size-3.5 shrink-0 place-items-center rounded-[3px] text-[8px] leading-none font-semibold text-white"
-      style={{ background: classColor(undefined, name) }}
-    >
-      {name.slice(0, 1).toUpperCase()}
-    </span>
   );
 }
 

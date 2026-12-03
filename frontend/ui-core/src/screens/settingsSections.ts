@@ -4,7 +4,7 @@
  * place on the one page; a section joins this list only when it has content,
  * so the index never points at nothing.
  */
-export type SettingsSection = "appearance" | "browser" | "integrations" | "server" | "about";
+export type SettingsSection = "appearance" | "browser" | "access" | "integrations" | "server" | "about";
 
 /** Whose a setting is: this browser's, or the workspace's (read-only here). */
 export type SettingsScope = "browser" | "workspace";
@@ -17,7 +17,7 @@ export interface SettingsNavGroup {
 }
 
 export const SETTINGS_NAV_GROUPS: readonly SettingsNavGroup[] = [
-  { scope: "browser", label: "This browser", sections: ["appearance", "browser"] },
+  { scope: "browser", label: "This browser", sections: ["appearance", "browser", "access"] },
   { scope: "workspace", label: "Workspace", sections: ["integrations", "server", "about"] },
 ];
 

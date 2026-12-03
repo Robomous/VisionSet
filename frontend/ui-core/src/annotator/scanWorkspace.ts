@@ -1,23 +1,27 @@
 /**
  * The scan editor on the annotation page: the scan's own store beside the image
- * store, the Edit mode, the cuboid and polyline tools and their classes, and the
- * save plan for the scan's 3D labels.
+ * store, the rail's tools — Orbit, the view mode, and Select, Cuboid and 3D
+ * polyline, which edit — the classes the drawing tools draw as, and the save plan
+ * for the scan's 3D labels.
  *
  * On the annotation page the store is the frame's (`FrameSession`), built once
  * and kept across autosaves, and the plan is read against the session's record
  * of the server and the ids it minted. Without a session — a test, a host with
  * no autosave — the hook builds its own store per asset and rebuilds it on
  * `loaded`, so a save lands the server's ids and the history starts again. Editing is derived,
- * never mirrored: a scan whose source declares no frame, or a frame that turns
- * read-only under somebody, drops out of Edit on the render that learns it.
+ * never mirrored: it is any tool but Orbit, on a scan that can be edited. A scan
+ * whose source declares no frame, or a frame that turns read-only under somebody,
+ * falls back to Orbit on the render that learns it.
  */
 
 import {
   AnnotatorStore,
   documentCommand,
   removeScanAnnotations,
+  replaceScanAnnotation,
   scanDocumentFromWire,
   scanEditability,
+  type AnnotationSchema,
   type GeometryType,
   type LabelClass,
   type PointSample,
@@ -39,8 +43,9 @@ export interface ScanWorkspaceAsset {
   readonly source_id: string | null;
 }
 
-export type ScanToolKind = "select" | "cuboid" | "polyline";
-export type ScanDrawKind = Exclude<ScanToolKind, "select">;
+/** Orbit is the view mode — a left drag orbits; the others hand the left button to the editor. */
+export type ScanToolKind = "orbit" | "select" | "cuboid" | "polyline";
+export type ScanDrawKind = Exclude<ScanToolKind, "orbit" | "select">;
 
 export interface ScanWorkspace {
   readonly store: AnnotatorStore<ScanDocument>;
@@ -48,12 +53,19 @@ export interface ScanWorkspace {
   readonly editability: ScanEditability;
   /** Whether the source has answered; until then nothing is said about the frame. */
   readonly frameKnown: boolean;
-  /** Why Edit cannot be turned on, or `null` when it can. */
+  /** Why the editing tools cannot be used, or `null` when they can. */
   readonly editBlocked: string | null;
+  /** Any tool but Orbit, on a scan that can be edited. */
   readonly editing: boolean;
-  readonly setEditing: (on: boolean) => void;
+  /** The tool in hand: Orbit wherever the editing tools are blocked. */
   readonly toolKind: ScanToolKind;
   readonly setToolKind: (tool: ScanToolKind) => void;
+  /** Arm the drawing tool a class is drawn with, drawing that class. */
+  readonly armClass: (labelClass: string) => void;
+  /** The class the armed drawing tool draws, or `null` with Orbit or Select. */
+  readonly drawClass: string | null;
+  /** Move a label to another class, as one undo step. */
+  readonly reassign: (id: string, labelClass: string) => void;
   /** The classes a cuboid may be drawn as: those that declare `cuboid_3d`. */
   readonly cuboidClasses: readonly LabelClass[];
   readonly cuboidClass: string | null;
@@ -93,13 +105,22 @@ const EMPTY_PLAN: SavePlan<ScanAnnotation> = { created: [], updated: [], deleted
 export const FRAME_UNDECLARED_REASON =
   "This scan's source declares no frame, so its labels cannot be edited. Declare the frame on the source to edit them.";
 export const READ_ONLY_REASON = "This scan is open for viewing only, so its labels cannot be edited.";
-export const SOURCE_LOADING_REASON = "Reading this scan's source for its frame — Edit opens once it answers.";
+export const SOURCE_LOADING_REASON = "Reading this scan's source for its frame — the editing tools open once it answers.";
 export const SOURCE_FAILED_REASON =
   "This scan's source could not be read, so its frame is unknown and its labels cannot be edited until it is.";
 export const NO_CUBOID_CLASS_REASON = "No class in this schema accepts a 3D cuboid.";
 export const NO_POLYLINE_CLASS_REASON = "No class in this schema accepts a 3D polyline.";
 
 const NO_CLASSES: readonly LabelClass[] = [];
+
+/**
+ * The schema a scan's classes region and digits read: only the classes a scan
+ * can draw — a 3D cuboid or a 3D polyline — in their authored order, so digit N
+ * arms the Nth of them, the way it arms the Nth drawable class on a picture.
+ */
+export function scanSchemaOf(schema: AnnotationSchema): AnnotationSchema {
+  return { ...schema, classes: schema.classes.filter((one) => one.geometries.includes("cuboid_3d") || one.geometries.includes("polyline_3d")) };
+}
 
 /** The classes declaring `geometry`, and the one a tool draws as: the pick while it is declared, else the first. */
 function useDrawClass(
@@ -176,8 +197,6 @@ export function useScanWorkspace({
         : editability.editable
           ? null
           : FRAME_UNDECLARED_REASON;
-  const [wantsEditing, setEditing] = useState(false);
-  const editing = wantsEditing && editBlocked === null && editability.editable;
 
   const cuboid = useDrawClass(store, "cuboid_3d");
   const polyline = useDrawClass(store, "polyline_3d");
@@ -188,13 +207,35 @@ export function useScanWorkspace({
     }),
     [cuboid.labelClass, polyline.labelClass],
   );
-  const [pickedTool, setToolKind] = useState<ScanToolKind>("select");
-  const drawBlocked = pickedTool === "select" ? null : toolBlocked[pickedTool];
-  const toolKind: ScanToolKind = drawBlocked === null ? pickedTool : "select";
+  // The view mode by default: a scan opens to be looked at, a left drag orbiting it.
+  const [pickedTool, setToolKind] = useState<ScanToolKind>("orbit");
+  const writable = editBlocked === null && editability.editable;
+  const drawBlocked = pickedTool === "cuboid" || pickedTool === "polyline" ? toolBlocked[pickedTool] : null;
+  const toolKind: ScanToolKind = !writable ? "orbit" : drawBlocked === null ? pickedTool : "select";
+  const editing = toolKind !== "orbit";
   const drawClass = toolKind === "cuboid" ? cuboid.labelClass : toolKind === "polyline" ? polyline.labelClass : null;
   const tool = useMemo<ScanTool>(
-    () => (toolKind === "select" || drawClass === null ? { kind: "select" } : { kind: toolKind, labelClass: drawClass }),
+    () =>
+      (toolKind === "cuboid" || toolKind === "polyline") && drawClass !== null
+        ? { kind: toolKind, labelClass: drawClass }
+        : { kind: "select" },
     [toolKind, drawClass],
+  );
+  const { setLabelClass: setCuboidClass } = cuboid;
+  const { setLabelClass: setPolylineClass } = polyline;
+  const armClass = useCallback(
+    (labelClass: string): void => {
+      const declared = store?.document.schema.classes.find((one) => one.name === labelClass);
+      if (declared === undefined) return;
+      if (declared.geometries.includes("cuboid_3d")) {
+        setCuboidClass(labelClass);
+        setToolKind("cuboid");
+      } else if (declared.geometries.includes("polyline_3d")) {
+        setPolylineClass(labelClass);
+        setToolKind("polyline");
+      }
+    },
+    [store, setCuboidClass, setPolylineClass],
   );
 
   const [groundHeight, setGroundHeight] = useState(0);
@@ -213,6 +254,21 @@ export function useScanWorkspace({
   const plan = useMemo(
     () => (snapshot === null ? EMPTY_PLAN : planScanSave(snapshot.document, server, minted)),
     [snapshot, server, minted],
+  );
+
+  const reassign = useCallback(
+    (id: string, labelClass: string): void => {
+      const annotation = store?.document.annotations.get(id);
+      // The same class is the identity, and an identity command still drops a staged drag.
+      if (store === null || annotation === undefined || annotation.label_class === labelClass) return;
+      store.execute(
+        documentCommand<ScanDocument>(`change class to ${labelClass}`, (document) => {
+          const now = document.annotations.get(id);
+          return now === undefined ? document : replaceScanAnnotation(document, { ...now, label_class: labelClass });
+        }),
+      );
+    },
+    [store],
   );
 
   const remove = useCallback(
@@ -234,9 +290,11 @@ export function useScanWorkspace({
     frameKnown,
     editBlocked,
     editing,
-    setEditing,
     toolKind,
     setToolKind,
+    armClass,
+    drawClass,
+    reassign,
     cuboidClasses: cuboid.classes,
     cuboidClass: cuboid.labelClass,
     setCuboidClass: cuboid.setLabelClass,

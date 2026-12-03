@@ -275,52 +275,80 @@ export async function expectNothingToSave(page: Page): Promise<void> {
 }
 
 /**
- * Assert the frame's progress, which is a dot **and its word** on the picture's
- * status tag.
+ * Assert the frame's progress, which is a dot **and its word** in the first line of
+ * the frame's information card (`openInfo` to read it).
  *
- * A badge carrying the word competes with the workflow actions for the bar's
- * right-hand side, and a dot with the word in a tooltip puts it somewhere it will
- * not be read. It is prose,
- * beside the save state, and `data-progress` is still the machine-readable half.
- * `DESIGN.md`'s "status is never colour alone" is why both exist.
+ * It is read off `data-progress`, the machine-readable half, so the card may stay
+ * shut: the node is mounted either way, and the assertion is about what the frame
+ * *is*, not about the card showing it. `DESIGN.md`'s "status is never colour alone"
+ * is why the word exists beside it.
  */
 export async function expectProgress(page: Page, progress: string): Promise<void> {
   await expect(page.getByTestId("asset-progress")).toHaveAttribute("data-progress", progress);
 }
 
 /**
- * Open the bar's overflow menu, where the actions that are not about *this* frame
- * live — return-to-annotator and the shortcut sheet.
+ * Open the frame's information card: the ⓘ on the stage's corner grows, in place,
+ * into the card whose first line is "Frame n of m · <state>" and whose body holds
+ * the hash, the labels, the picture's facts and the pinned schema.
  *
- * Radix closes the menu on select, so a scenario pressing two of these opens it
- * twice. That is the product's behaviour and not a harness quirk.
- *
- * The menu is waited for rather than assumed, so a menu that does not open fails
- * here — as "the menu did not open" — rather than three lines later as a missing
- * item.
+ * While it is shut those nodes (`asset-progress`, `asset-identity`, `from-model`,
+ * `frame-info-schema`) stay mounted but are `inert` and faded, so a scenario that
+ * reads what they *say* opens it first. Opening takes no focus, so the canvas keeps
+ * the keyboard.
  */
-export async function openOverflow(page: Page): Promise<void> {
-  await page.getByTestId("more-actions").click();
-  await expect(page.getByRole("menu")).toBeVisible();
+export async function openInfo(page: Page): Promise<void> {
+  const trigger = page.getByTestId("frame-info-trigger");
+  if ((await trigger.getAttribute("aria-expanded")) !== "true") await trigger.click();
+  await expect(trigger).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByTestId("asset-progress")).toBeVisible();
+}
+
+/** Close the information card with its own button, and assert it has shut. */
+export async function closeInfo(page: Page): Promise<void> {
+  const trigger = page.getByTestId("frame-info-trigger");
+  if ((await trigger.getAttribute("aria-expanded")) === "true") await trigger.click();
+  await expect(trigger).toHaveAttribute("aria-expanded", "false");
 }
 
 /**
- * Escape out of the overflow menu, and assert it has actually left.
- *
- * The wait is the assertion that `Escape` closed the menu at all, and it is on the
- * menu leaving the DOM rather than on a clock — per
- * `tests/scripts/e2e_discipline.test.mjs`.
- *
- * It is not a workaround for a surface that leaves slowly. The menu has no exit
- * animation, deliberately, so there is no window in which it is still mounted and
- * swallowing the next press — `DESIGN.md`'s *Motion* argues why, and
- * `annotate.spec.ts` presses the trigger straight after an `Escape` to keep it
- * true. A scenario that wants to reopen the menu immediately should do exactly
- * that rather than reach for this.
+ * Assert which schema version the batch is pinned to, as the information card's
+ * footer says it ("v1 pinned", and "· v2 is active" when the project has moved on).
+ * The card is opened to read it and shut again.
  */
-export async function closeOverflow(page: Page): Promise<void> {
-  await page.keyboard.press("Escape");
-  await expect(page.getByRole("menu")).toHaveCount(0);
+export async function expectPinnedSchema(page: Page, version: number, options: { readonly behind?: boolean } = {}): Promise<void> {
+  await openInfo(page);
+  const footer = page.getByTestId("frame-info-schema");
+  await expect(footer).toContainText(`v${version}`);
+  await expect(footer).toContainText("pinned");
+  await expect(footer).toHaveAttribute("data-behind", options.behind === true ? "true" : "false");
+  await closeInfo(page);
+}
+
+/**
+ * Open the sequence's tracks: the rail's `tool-tracks` button (a scan's bar holds
+ * the same button) opens `tracks-popover`, which holds the Tracks region
+ * (`track-region`, `track-start`, `track-count`, …). The region left the panel for
+ * it, so a scenario that reads or presses anything of a track opens it first.
+ *
+ * It is a popover over a scrim that takes the outside press: a step that goes on to
+ * click anything else on the page closes it first (`closeTracks`), and stepping to
+ * another frame leaves it shut, so a walk along a track opens it again (idempotent
+ * here).
+ */
+export async function openTracks(page: Page): Promise<void> {
+  const popover = page.getByTestId("tracks-popover");
+  if ((await popover.count()) === 0) await page.getByTestId("tool-tracks").click();
+  await expect(popover).toBeVisible();
+}
+
+/**
+ * Escape out of the tracks popover if it is open, and assert it has left. Its
+ * scrim covers the page, so a scenario closes it before pressing anything outside it.
+ */
+export async function closeTracks(page: Page): Promise<void> {
+  if ((await page.getByTestId("tracks-popover").count()) > 0) await page.keyboard.press("Escape");
+  await expect(page.getByTestId("tracks-popover")).toHaveCount(0);
 }
 
 /**
@@ -351,4 +379,56 @@ export async function paneCentre(page: Page): Promise<Point> {
   const box = await page.getByTestId("annotator-pane").boundingBox();
   if (box === null) throw new Error("annotator-pane has no bounding box");
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
+
+/**
+ * Open the job's review, from the keyboard, and return the dialog.
+ *
+ * `r` and not the context bar's `Review job`: that button renders on the last
+ * frame only, while the key opens the review on any frame, which is what a scenario
+ * about excluding a frame (or finishing the job) wants. The canvas holds the focus
+ * first, for the reason `focusCanvas` gives.
+ */
+export async function openReview(page: Page): Promise<Locator> {
+  await focusCanvas(page);
+  await page.keyboard.press("r");
+  const review = page.getByTestId("job-review");
+  await expect(review).toBeVisible();
+  return review;
+}
+
+/**
+ * Open the review on its "All" filter, so a settled frame's tile is on screen too.
+ * The dialog opens on the frames waiting for a decision, and forgets the filter on
+ * close.
+ */
+export async function openReviewAll(page: Page): Promise<Locator> {
+  const review = await openReview(page);
+  await page.getByTestId("review-filter-all").click();
+  return review;
+}
+
+/** A review move on one tile: `review-${action}` for the wire's action name. */
+export function reviewMove(
+  page: Page,
+  assetId: string,
+  action: "confirm" | "skip" | "restore" | "submit_for_review" | "accept" | "return_to_annotator",
+): Locator {
+  return reviewTile(page, assetId).getByTestId(`review-${action}`);
+}
+
+/**
+ * One frame's tile in the open review. Its moves (`review-confirm`, `review-skip`,
+ * `review-restore`, `review-submit_for_review`, `review-accept`,
+ * `review-return_to_annotator`) repeat on every tile, so a scenario reaches them
+ * through it.
+ */
+export function reviewTile(page: Page, assetId: string): Locator {
+  return page.getByTestId("job-review").getByTestId(`review-${assetId}`);
+}
+
+/** Escape out of the review, and assert it has left. */
+export async function closeReview(page: Page): Promise<void> {
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("job-review")).toHaveCount(0);
 }

@@ -27,14 +27,12 @@ import { withheldSections, type ProjectSection } from "../patterns/projectSectio
 import { ProjectShell, type ProjectNavData } from "../patterns/ProjectShell";
 import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle, FieldDescription, FieldError, Input, Label, Textarea } from "@robomous/ui-core";
 import {
-  useActiveSchema,
-  useDatasetStats,
   useDeleteProject,
-  useProjectDataset,
   useProject,
   useProjectStats,
   useUpdateProject,
 } from "./queries";
+import { PROJECT_COUNTED_SECTIONS, useProjectSectionCounts } from "./sectionCounts";
 import type { FormEvent } from "react";
 
 export interface ProjectFrameProps {
@@ -66,6 +64,12 @@ export interface ProjectFrameProps {
   /** The section lays itself out across the whole pane (`ProjectShell`'s `bleed`). */
   readonly bleed?: boolean;
   /**
+   * The sections as tabs in the bar (the default), or `false` when the host lists
+   * them itself — the standalone app does, in its rail's project block — and the
+   * bar names the open section instead. See `ProjectNav`.
+   */
+  readonly sectionTabs?: boolean;
+  /**
    * The project list, for the one way on when the project is not on record.
    * Absent, that page offers no button rather than a dead one.
    */
@@ -82,17 +86,18 @@ export function ProjectFrame({
   cta,
   onDeleted,
   bleed = false,
+  sectionTabs = true,
   meta,
   toProjects,
   children,
 }: ProjectFrameProps): JSX.Element {
   const project = useProject(projectId);
-  const counts = useSectionCounts(projectId);
+  const counts = useProjectSectionCounts(projectId);
   const withheld = withheldSections(useProjectStats(projectId).data?.asset_count);
   const [renaming, setRenaming] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
-  const nav = navData({ sections, active, onNavigate, counts, withheld, meta, cta, hrefFor }, () => setRenaming(true), () => setDeleting(true));
+  const nav = { ...navData({ sections, active, onNavigate, counts, withheld, meta, cta, hrefFor }, () => setRenaming(true), () => setDeleting(true)), tabs: sectionTabs };
   const saved = project.data;
 
 
@@ -177,7 +182,8 @@ function navData(
     sections,
     active,
     onNavigate,
-    ...(counts === undefined ? {} : { counts }),
+    // Until every count has answered, the three counted sections hold their place.
+    ...(counts === undefined ? { countsPending: PROJECT_COUNTED_SECTIONS } : { counts }),
     withheld,
     ...(meta === undefined ? {} : { meta }),
     ...(cta?.ingest === undefined ? {} : { ingest: cta.ingest }),
@@ -185,35 +191,6 @@ function navData(
     ...(cta?.onIngest === undefined ? {} : { onIngest: cta.onIngest }),
     onRename,
     onDelete,
-  };
-}
-
-/**
- * What each section holds, for the tabs: the project's images, its active
- * classes, and the images in its dataset.
- *
- * Every route inside the frame reads it, so the tabs are the same width on every page of the project. It is handed
- * over whole once each count has answered (or failed, which leaves that one
- * out), so the tabs widen once instead of once per query. All three queries
- * are ones the Overview already runs, under the same keys.
- */
-function useSectionCounts(projectId: string): Partial<Record<ProjectSection, number>> | undefined {
-  const stats = useProjectStats(projectId);
-  const schema = useActiveSchema(projectId);
-  const dataset = useProjectDataset(projectId);
-  const trunk = useDatasetStats(dataset.data?.id);
-  const settled = (query: { isPending: boolean }): boolean => !query.isPending;
-  const datasetSettled = dataset.isError || settled(trunk);
-  if (!settled(stats) || !settled(schema) || !datasetSettled) return undefined;
-  return {
-    ...(stats.data === undefined ? {} : { images: stats.data.asset_count }),
-    // A project with no schema yet has no classes; any other failure says nothing.
-    ...(schema.data !== undefined
-      ? { schema: schema.data.classes.length }
-      : asApiError(schema.error).code === "SCHEMA_NOT_FOUND"
-        ? { schema: 0 }
-        : {}),
-    ...(trunk.data === undefined ? {} : { dataset: trunk.data.asset_count }),
   };
 }
 

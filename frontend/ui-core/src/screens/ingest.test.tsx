@@ -473,8 +473,9 @@ describe("the selection panel", () => {
     await choose(Array.from({ length: 20 }, (_, at) => pick(`p${at}.png`, "image/png")));
 
     // Recognition, not inventory: seventeen pictures, and the rest as a count.
-    expect(screen.getAllByTestId("selection-thumb")).toHaveLength(17);
-    expect(screen.getByTestId("selection-more").textContent).toBe("+3");
+    // A mosaic of five — the first at twice the size — and the last says how many more.
+    expect(screen.getAllByTestId("selection-thumb")).toHaveLength(5);
+    expect(screen.getByTestId("selection-more").textContent).toBe("+15");
     expect(screen.getByTestId("chosen").textContent).toBe("20 images");
   });
 

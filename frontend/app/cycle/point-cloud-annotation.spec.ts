@@ -284,12 +284,12 @@ test("a cuboid drawn on a scan is stored as drawn, as human work, and is there a
   const writes = recordWrites(page, opened.job);
   const view = await openEditor(page, opened);
 
-  await page.getByTestId("scan-edit-toggle").click();
+  // The rail's Cuboid: any tool but Orbit edits, a left drag drawing.
+  await page.getByTestId("tool-cuboid").click();
   await expect(view).toHaveAttribute("data-editing", "on");
-  await page.getByTestId("scan-tool-cuboid").click();
   await expect(page.getByTestId("scan-cuboid-class")).toContainText("vehicle");
   await drawCuboid(page, view);
-  await expect(page.getByTestId("object-count")).toHaveText("1 object");
+  await expect(page.getByTestId("object-count")).toHaveText("1");
   await saveNow(page);
 
   const drawn = lastCuboid(writes);
@@ -302,7 +302,7 @@ test("a cuboid drawn on a scan is stored as drawn, as human work, and is there a
 
   await page.reload();
   await signIn(page);
-  await expect(page.getByTestId("object-count")).toHaveText("1 object");
+  await expect(page.getByTestId("object-count")).toHaveText("1");
   await expect(page.getByTestId("point-cloud-canvas")).toHaveAttribute("data-label-count", "1");
   expect(await storedLabels(request, opened)).toEqual(labels);
 });
@@ -357,12 +357,11 @@ test("an imported cuboid moved and resized in the editor stays an import with it
 
   const writes = recordWrites(page, opened.job);
   const view = await openEditor(page, opened);
-  await expect(page.getByTestId("object-count")).toHaveText("1 object");
-  await page.getByTestId("scan-edit-toggle").click();
+  await expect(page.getByTestId("object-count")).toHaveText("1");
+  await page.getByTestId("tool-select").click();
   await expect(view).toHaveAttribute("data-editing", "on");
   await page.getByTestId("object-select-0").click();
   await expect(page.getByTestId("scan-handles")).toBeVisible();
-  await page.getByTestId("scan-tool-select").click();
 
   // A press on the body, between the top handle and the nearer side's, moves the box along the ground.
   const top = await handleAt(page, "top");
@@ -371,11 +370,17 @@ test("an imported cuboid moved and resized in the editor stays an import with it
   const moved = await handleAt(page, "top");
   expect(Math.hypot(moved[0] - top[0], moved[1] - top[1])).toBeGreaterThan(30);
 
-  // The front face, pulled out in the top-down view, lengthens the box.
+  // The front face, pulled out in the box's close-up from above, lengthens the box.
+  // The close-up looks down the box's heading, so its front is up the pane.
+  await page.getByTestId("scan-display").click();
+  await page.getByTestId("scan-close-ups-toggle").click();
+  await page.keyboard.press("Escape");
   const topDown = page.getByTestId("scan-top-down-canvas");
+  await expect(topDown).toBeVisible();
+  const length = Number(await page.getByTestId("scan-fit-length").inputValue());
   const front = await handleAt(page, "front", "scan-top");
-  await dragIn(page, topDown, front, [front[0] + 50, front[1]]);
-  expect((await handleAt(page, "front", "scan-top"))[0] - front[0]).toBeGreaterThan(30);
+  await dragIn(page, topDown, front, [front[0], front[1] - 40]);
+  await expect.poll(async () => Number(await page.getByTestId("scan-fit-length").inputValue())).toBeGreaterThan(length + 0.3);
   await saveNow(page);
 
   const edited = lastCuboid(writes);
@@ -392,7 +397,7 @@ test("an imported cuboid moved and resized in the editor stays an import with it
 
   await page.reload();
   await signIn(page);
-  await expect(page.getByTestId("object-count")).toHaveText("1 object");
+  await expect(page.getByTestId("object-count")).toHaveText("1");
   expect(await storedLabels(request, opened)).toEqual(labels);
 });
 
@@ -422,10 +427,9 @@ test("a cuboid drawn on a thinned view is stored in scan coordinates and leaves 
   expect(viewed).toBeLessThan(total);
   await expect(page.getByText(`${viewed.toLocaleString("en-US")} of ${total.toLocaleString("en-US")} points`)).toBeVisible();
 
-  await page.getByTestId("scan-edit-toggle").click();
-  await page.getByTestId("scan-tool-cuboid").click();
+  await page.getByTestId("tool-cuboid").click();
   await drawCuboid(page, view);
-  await expect(page.getByTestId("object-count")).toHaveText("1 object");
+  await expect(page.getByTestId("object-count")).toHaveText("1");
   await saveNow(page);
 
   const drawn = lastCuboid(writes);
