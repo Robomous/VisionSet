@@ -256,6 +256,22 @@ def test_the_listing_uses_the_envelope_like_every_other_collection(
                 "provider_id": "acme",
                 "families": {"acme_seg": "point_suggest"},
                 "runtime": {"acme_seg": ok},
+                "offers": {
+                    "acme_seg": [
+                        {
+                            "task": "detect",
+                            "prompt": "point_suggest",
+                            "produces": ["bbox"],
+                            "modality": "image",
+                        },
+                        {
+                            "task": "segment",
+                            "prompt": "point_suggest",
+                            "produces": ["polygon"],
+                            "modality": "image",
+                        },
+                    ]
+                },
                 "curated": [
                     {
                         # Repeated on the entry as well as on the provider that

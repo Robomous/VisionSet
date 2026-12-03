@@ -50,7 +50,9 @@ from visionset.kernel.domain import (
     PredictedRegion,
     PredictionRequest,
     PredictionTarget,
+    ServedCapability,
     ServedFamily,
+    Task,
     TextPrompt,
     WeightsCache,
 )
@@ -324,7 +326,13 @@ def _labels_in(raw: dict[str, Any]) -> list[str]:
 
 
 _DETECTS: Final = ServedFamily(
-    capability=ModelCapability.TEXT_DETECT, produces=frozenset({GeometryType.BBOX})
+    offers=(
+        ServedCapability(
+            task=Task.DETECT,
+            prompt=ModelCapability.TEXT_DETECT,
+            produces=frozenset({GeometryType.BBOX}),
+        ),
+    )
 )
 
 DINO_FAMILIES: Final[Mapping[str, ServedFamily]] = {

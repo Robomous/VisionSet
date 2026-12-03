@@ -29,6 +29,7 @@ from dataclasses import dataclass, field
 from typing import Final
 from uuid import UUID
 
+from visionset.inference.families import WORDS
 from visionset.inference.prelabel import (
     DEFAULT_MINIMUM_CONFIDENCE,
     RegionDrop,
@@ -46,8 +47,10 @@ from visionset.kernel.domain import (
     PredictionRequest,
     PredictionTarget,
     TextPrompt,
+    compatible_offers,
     media_type_of,
     require_image,
+    shapes_of,
 )
 from visionset.kernel.domain.geometry import (
     MaskGeometry,
@@ -214,7 +217,8 @@ def detect(
     runner = resolved.get(connection, workspace_root=workspace.root)
     if not isinstance(runner, ModelProvider):
         raise UnsupportedPrompt(unsupported_prompt_message(connection.name))
-    produces = resolved.served(connection, workspace_root=workspace.root).produces
+    declared = resolved.served(connection, workspace_root=workspace.root)
+    produces = shapes_of(compatible_offers(declared, WORDS))
     admits = frozenset(allowed) & produces
     if not admits:
         raise GeometryNotProduced(

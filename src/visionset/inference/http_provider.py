@@ -13,12 +13,16 @@ trailing slash matters, which is the whole reason it is one URL. Both carry
 ``credential_env`` — the value is read from this process's environment at call
 time and is never stored.
 
-**The family an http connection records is the capability the endpoint
-declared, verbatim.** A local connection's family is the ``model_type`` its
-config declares, read literally; this is the same rule against a different
-declaration. So :data:`HTTP_FAMILIES` is keyed by capability name, and an
-endpoint declaring something this build does not know is refused when it is
-asked rather than recorded and then refused on every request.
+**The family an http connection records is what the endpoint declared.** A
+local connection's family is the ``model_type`` its config declares, read
+literally; this is the same rule against a different declaration. An endpoint
+declaring one ``capability`` records that name, and :data:`HTTP_FAMILIES` adapts
+it to offers exactly as every single-prompt declaration is adapted. An endpoint
+declaring ``offers`` — ``[{"task", "prompt", "produces"}, ...]`` — records them in
+the canonical spelling :func:`offers_family` writes, which the same mapping reads
+back. Anything this build does not know — a task, a prompt, a shape, a pairing
+outside the task table — is refused when it is asked rather than recorded and
+then refused on every request.
 
 **The wrong prompt kind is refused here, before any request is made** (on the
 first iteration, as the local adapters do — ``predict`` and ``segment`` are
@@ -55,13 +59,14 @@ from urllib.parse import urlsplit
 from uuid import UUID
 
 from PIL import Image
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from visionset.kernel.domain import (
     ALLOWED_HOSTS_ENV_VAR,
     CREDENTIAL_ENVS_ENV_VAR,
     AssetPrediction,
     AssetSegmentation,
+    CompatibilityQuestion,
     CuratedModel,
     Geometry,
     GeometryType,
@@ -72,16 +77,20 @@ from visionset.kernel.domain import (
     PredictionRequest,
     PredictionTarget,
     SegmentedMask,
+    ServedCapability,
     ServedFamily,
     TextPrompt,
     address_problem,
+    compatible_offers,
     credential_env_problem,
     endpoint_host_allowed,
     endpoint_host_problem,
     endpoint_url_problem,
     parse_allowed_hosts,
     parse_credential_envs,
+    shapes_of,
 )
+from visionset.kernel.domain.offers import canonical_offers
 from visionset.kernel.errors import (
     InferenceConnectionNotRunnable,
     InferenceEndpointUnavailable,
@@ -100,9 +109,9 @@ MAX_RESPONSE_BYTES: Final = 64 * 1024 * 1024
 # a 4K mask PNG is well under a megabyte, so this bounds a misbehaving
 # endpoint, not a real answer.
 
-# The decoder accepts the domain's whole geometry union, and a box and an outline
-# are what the endpoint contract documents an answer arriving as.
-HTTP_FAMILIES: Final[Mapping[str, ServedFamily]] = {
+# A box and an outline are what the endpoint contract documents a single-capability
+# answer arriving as.
+_SINGLE_CAPABILITY: Final[Mapping[str, ServedFamily]] = {
     ModelCapability.POINT_SUGGEST.value: ServedFamily(
         capability=ModelCapability.POINT_SUGGEST,
         produces=frozenset({GeometryType.POLYGON, GeometryType.BBOX}),
@@ -113,19 +122,86 @@ HTTP_FAMILIES: Final[Mapping[str, ServedFamily]] = {
     ),
 }
 
+_ANSWERABLE: Final = frozenset({ModelCapability.POINT_SUGGEST, ModelCapability.TEXT_DETECT})
+"""The prompts this driver has a runner for. A prompt kind the kernel gains is
+refused here until a runner answers it."""
+
+
+def offers_family(offers: tuple[ServedCapability, ...]) -> str:
+    """The family an endpoint declaring these offers records: one canonical spelling.
+
+    ``detect/text_detect:bbox;segment/point_suggest:mask`` — every offer, in the
+    kernel's order, so one declaration always records one string.
+    """
+    return ";".join(
+        f"{offer.task.value}/{offer.prompt.value}:"
+        + ",".join(sorted(shape.value for shape in offer.produces))
+        for offer in canonical_offers(offers)
+    )
+
+
+def _read_offers_family(family: str) -> ServedFamily | None:
+    try:
+        offers = []
+        for spelled in family.split(";"):
+            key, _, shapes = spelled.partition(":")
+            task, _, prompt = key.partition("/")
+            offers.append(
+                ServedCapability.model_validate(
+                    {"task": task, "prompt": prompt, "produces": shapes.split(",")}
+                )
+            )
+        declared = ServedFamily(offers=tuple(offers))
+    except ValueError:
+        return None
+    if offers_family(declared.offers) != family or not set(declared.prompts) <= _ANSWERABLE:
+        return None
+    return declared
+
+
+class _HttpFamilies(Mapping[str, ServedFamily]):
+    """The single-capability families by name, and any offer set by its canonical spelling.
+
+    Iterates only the former: an offer set is served when an endpoint declares it,
+    and a listing has no endpoint to ask.
+    """
+
+    def __getitem__(self, family: str) -> ServedFamily:
+        declared = _SINGLE_CAPABILITY.get(family) or _read_offers_family(family)
+        if declared is None:
+            raise KeyError(family)
+        return declared
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(_SINGLE_CAPABILITY)
+
+    def __len__(self) -> int:
+        return len(_SINGLE_CAPABILITY)
+
+
+HTTP_FAMILIES: Final[Mapping[str, ServedFamily]] = _HttpFamilies()
+
 
 @dataclass(frozen=True, slots=True)
 class EndpointAnswer:
     """What an endpoint said about itself, as it said it."""
 
     model_ref: str
-    capability: str
+    capability: str | None
+    offers: tuple[object, ...] | None = None
 
 
 class _Description(BaseModel):
     model_config = ConfigDict(extra="ignore")
     model_ref: str = Field(min_length=1)
-    capability: str = Field(min_length=1)
+    capability: str | None = Field(default=None, min_length=1)
+    offers: tuple[object, ...] | None = Field(default=None, min_length=1)
+
+    @model_validator(mode="after")
+    def _declares_something(self) -> _Description:
+        if self.capability is None and self.offers is None:
+            raise ValueError("capability or offers: the endpoint must say what it answers")
+        return self
 
 
 class _RemoteRegion(BaseModel):
@@ -361,9 +437,59 @@ def describe(connection: InferenceConnection) -> EndpointAnswer:
         raise InferenceEndpointUnavailable(
             f"endpoint {_shown(url)} described itself in a shape this build cannot read — "
             "it must answer "
-            f'{{"model_ref": …, "capability": …}} ({_first_reason(exc)})'
+            f'{{"model_ref": …, "capability": …}} or {{"model_ref": …, "offers": […]}} '
+            f"({_first_reason(exc)})"
         ) from exc
-    return EndpointAnswer(model_ref=described.model_ref, capability=described.capability)
+    return EndpointAnswer(
+        model_ref=described.model_ref, capability=described.capability, offers=described.offers
+    )
+
+
+def negotiated_family(answer: EndpointAnswer, *, url: str) -> str:
+    """The family a connection records for what its endpoint declared, or why none.
+
+    A single ``capability`` is recorded by name. ``offers`` are validated whole
+    against the kernel's vocabulary and task table and recorded canonically; a
+    ``capability`` sent beside them, for older builds, must be one of their prompts.
+
+    Raises:
+        InferenceEndpointUnavailable: the declaration names a task, prompt, shape
+            or pairing this build does not serve, or contradicts itself.
+    """
+    shown = _shown(url)
+    if answer.offers is None:
+        assert answer.capability is not None
+        if answer.capability not in _SINGLE_CAPABILITY:
+            raise InferenceEndpointUnavailable(
+                f"endpoint {shown} declares it answers {answer.capability!r}, which this build "
+                f"does not know; it knows {', '.join(sorted(_SINGLE_CAPABILITY))}"
+            )
+        return answer.capability
+    try:
+        declared = ServedFamily(
+            offers=tuple(ServedCapability.model_validate(raw) for raw in answer.offers)
+        )
+    except ValidationError as exc:
+        raise InferenceEndpointUnavailable(
+            f"endpoint {shown} declares an offer this build cannot serve "
+            f"({_first_reason(exc)}); nothing was recorded"
+        ) from exc
+    unanswerable = sorted(prompt.value for prompt in set(declared.prompts) - _ANSWERABLE)
+    if unanswerable:
+        raise InferenceEndpointUnavailable(
+            f"endpoint {shown} declares offers prompted with {', '.join(unanswerable)}, which "
+            "this build cannot send to an endpoint; nothing was recorded"
+        )
+    if answer.capability is not None and answer.capability not in declared.prompts:
+        raise InferenceEndpointUnavailable(
+            f"endpoint {shown} declares capability {answer.capability!r} and offers prompted "
+            f"only with {', '.join(prompt.value for prompt in declared.prompts)}; an endpoint "
+            "declaring both must agree with itself"
+        )
+    for legacy, family in _SINGLE_CAPABILITY.items():
+        if family == declared:
+            return legacy
+    return offers_family(declared.offers)
 
 
 def _payload(request: PredictionRequest) -> dict[str, Any]:
@@ -453,6 +579,15 @@ def _in_target_order(
 class RemoteDetector(_Remote):
     """``ModelProvider`` over an endpoint that answers words with regions."""
 
+    def __init__(
+        self,
+        connection: InferenceConnection,
+        *,
+        answers_in: frozenset[GeometryType] = frozenset({GeometryType.BBOX, GeometryType.POLYGON}),
+    ) -> None:
+        super().__init__(connection)
+        self._answers_in = answers_in
+
     def predict(self, request: PredictionRequest) -> Iterator[AssetPrediction]:
         if not isinstance(request.prompt, TextPrompt):
             raise UnsupportedPrompt(
@@ -469,6 +604,12 @@ class RemoteDetector(_Remote):
                     f"endpoint {_shown(url)} answered a prediction this build cannot read "
                     f"({_first_reason(exc)})"
                 ) from exc
+            stray = sorted({r.geometry.type.value for r in remote.regions} - set(self._answers_in))
+            if stray:
+                raise InferenceEndpointUnavailable(
+                    f"endpoint {_shown(url)} answered words with {', '.join(stray)}, which it "
+                    f"did not declare; it declared {_listed(self._answers_in)}"
+                )
             parsed.append(
                 AssetPrediction(
                     asset_id=remote.asset_id,
@@ -522,6 +663,14 @@ class RemoteSegmenter(_Remote):
         yield from _in_target_order(url, request.targets, parsed, lambda one: one.asset_id)
 
 
+class RemoteModel(RemoteSegmenter, RemoteDetector):
+    """Both ports over one endpoint that declared offers for words and for points."""
+
+
+def _listed(shapes: frozenset[GeometryType]) -> str:
+    return ", ".join(sorted(shape.value for shape in shapes))
+
+
 def _size_of(target: PredictionTarget) -> tuple[int, int]:
     with Image.open(BytesIO(target.content)) as image:
         return image.size
@@ -565,11 +714,19 @@ class HttpProvider:
         self, connection: InferenceConnection, *, family: str, workspace_root: Path
     ) -> RemoteSegmenter | RemoteDetector:
         declared = HTTP_FAMILIES.get(family)
-        capability = None if declared is None else declared.capability
-        if capability is ModelCapability.POINT_SUGGEST:
-            return RemoteSegmenter(connection)
-        if capability is ModelCapability.TEXT_DETECT:
-            return RemoteDetector(connection)
+        if declared is not None:
+            words = shapes_of(
+                compatible_offers(
+                    declared, CompatibilityQuestion(prompt=ModelCapability.TEXT_DETECT)
+                )
+            )
+            prompts = set(declared.prompts)
+            if prompts == {ModelCapability.POINT_SUGGEST}:
+                return RemoteSegmenter(connection)
+            if prompts == {ModelCapability.TEXT_DETECT}:
+                return RemoteDetector(connection, answers_in=words)
+            if prompts == _ANSWERABLE:
+                return RemoteModel(connection, answers_in=words)
         raise InferenceConnectionNotRunnable(
             f"provider {HTTP_PROVIDER_ID!r} was asked to build for {family!r}, which it does not "
             f"serve; it serves {', '.join(sorted(HTTP_FAMILIES))}"
@@ -588,19 +745,14 @@ def ask_endpoint(workspace: WorkspaceService, connection_id: UUID) -> InferenceC
         InferenceConnectionNotFound: no such connection.
         InferenceConnectionNotTestable: it has no endpoint to ask.
         InferenceEndpointUnavailable: the endpoint did not answer the contract,
-            or declared a capability this build does not know.
+            or declared a capability or offer this build does not serve.
     """
     connections = InferenceConnectionService(workspace)
     connection = connections.require_endpoint_testable(connection_id)
     answer = describe(connection)
-    if answer.capability not in HTTP_FAMILIES:
-        raise InferenceEndpointUnavailable(
-            f"endpoint {_shown(connection.endpoint_url or '')} declares it answers "
-            f"{answer.capability!r}, which "
-            f"this build does not know; it knows {', '.join(sorted(HTTP_FAMILIES))}"
-        )
+    family = negotiated_family(answer, url=connection.endpoint_url or "")
     return connections.record_endpoint_answer(
         connection.id,
-        model_family=answer.capability,
+        model_family=family,
         provider_id=connection.provider_id or HTTP_PROVIDER_ID,
     )

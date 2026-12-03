@@ -5575,6 +5575,8 @@ export interface components {
             model_revision: string;
             /** Name */
             name: string;
+            /** Offers */
+            offers?: components["schemas"]["OfferOut"][];
             origin: components["schemas"]["ModelOrigin"];
             precision: components["schemas"]["Precision"] | null;
             /** Produces */
@@ -7004,6 +7006,24 @@ export interface components {
             track_id: string;
         };
         /**
+         * OfferOut
+         * @description One question a model answers: a task, the prompt it is asked with, its shapes.
+         *
+         *     Indivisible: a model offering boxes for words and masks for a point does not
+         *     answer boxes for a point, so a client filters on offers whole and never pairs
+         *     a task from one with a prompt or a shape from another.
+         */
+        OfferOut: {
+            /** Modality */
+            modality: string;
+            /** Produces */
+            produces: components["schemas"]["GeometryType"][];
+            /** Prompt */
+            prompt: string;
+            /** Task */
+            task: string;
+        };
+        /**
          * ParameterKind
          * @description The JSON type an augmentation parameter takes.
          * @enum {string}
@@ -7950,6 +7970,10 @@ export interface components {
             /** Families */
             families: {
                 [key: string]: string;
+            };
+            /** Offers */
+            offers?: {
+                [key: string]: components["schemas"]["OfferOut"][];
             };
             /** Provider Id */
             provider_id: string;

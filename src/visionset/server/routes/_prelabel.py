@@ -103,7 +103,7 @@ def selected_produces(
         GeometryNotProduced: the selection names a shape the model does not produce.
     """
     return effective_produces(
-        produces_of(connection.model_family),
+        produces_of(connection.model_family, prompt=ModelCapability.TEXT_DETECT),
         None if geometries is None else frozenset(geometries),
     )
 

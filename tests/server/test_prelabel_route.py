@@ -23,7 +23,8 @@ from tests.server._jobs import InlineDispatcher, ManualDispatcher
 
 from visionset.inference import PreLabelOutcome
 from visionset.inference import weights as weights_module
-from visionset.inference.registry import capabilities, registered, served
+from visionset.inference.families import produces_of
+from visionset.inference.registry import capabilities, registered
 from visionset.jobs import prelabel as prelabel_handler
 from visionset.kernel.domain import DownloadSize, GeometryType, ModelCapability
 from visionset.server.routes import _prelabel as prelabel_routes
@@ -59,9 +60,9 @@ FETCHED_BYTES = 4_000_000_000
 #: declares — what a selection is checked against, read off the registry so a
 #: driver that starts producing a second shape is covered without an edit here.
 TEXT_DETECT_FAMILIES: list[tuple[str, frozenset[GeometryType]]] = sorted(
-    (family, served(registered().providers)[family].produces)
-    for family, capability in capabilities(registered().providers).items()
-    if capability is ModelCapability.TEXT_DETECT
+    (family, produces_of(family, prompt=ModelCapability.TEXT_DETECT))
+    for family, prompts in capabilities(registered().providers).items()
+    if ModelCapability.TEXT_DETECT in prompts
 )
 
 

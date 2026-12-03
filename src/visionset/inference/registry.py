@@ -165,9 +165,23 @@ def served(providers: Mapping[str, Provider]) -> Mapping[str, ServedFamily]:
     return {family: declared for family, declared in seen.items() if family not in contested}
 
 
-def capabilities(providers: Mapping[str, Provider]) -> Mapping[str, ModelCapability]:
-    """Which prompt each served family takes — :func:`served`, read for one axis."""
-    return {family: declared.capability for family, declared in served(providers).items()}
+def capabilities(providers: Mapping[str, Provider]) -> Mapping[str, tuple[ModelCapability, ...]]:
+    """Which prompts each served family takes — :func:`served`, read for one axis."""
+    return {family: declared.prompts for family, declared in served(providers).items()}
+
+
+def declared(providers: Mapping[str, Provider], family: str) -> ServedFamily | None:
+    """What installed drivers declare for that one family, or ``None``.
+
+    Asked of each driver rather than read from :func:`served`, because a driver's
+    ``families`` may answer a name its listing does not enumerate: the ``http``
+    driver serves whatever offer set an endpoint negotiated. Contested and unknown
+    families are ``None``, on :func:`served`'s terms.
+    """
+    found = {
+        one for provider in providers.values() if (one := provider.families.get(family)) is not None
+    }
+    return next(iter(found)) if len(found) == 1 else None
 
 
 def families_served(providers: Mapping[str, Provider]) -> frozenset[str]:

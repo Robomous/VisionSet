@@ -794,10 +794,19 @@ class CuratedModel(TypedDict):
 
 
 @closed
+class Offer(TypedDict):
+    task: str
+    prompt: str
+    produces: list[str]
+    modality: str
+
+
+@closed
 class Provider(TypedDict):
     provider_id: str
     families: dict[str, str]
     runtime: dict[str, RuntimeDecision]
+    offers: dict[str, list[Offer]]
     curated: list[CuratedModel]
 
 
@@ -1287,6 +1296,7 @@ class Connection(TypedDict):
     allowed_actions: list[str]
     capabilities: list[str]
     produces: list[str]
+    offers: list[Offer]
     download: WeightDownload | None
     integrity_check: IntegrityCheck | None
     weights_cache: WeightsCache | None

@@ -43,6 +43,7 @@ from visionset.inference import (
     served_for,
 )
 from visionset.jobs.inline import Surface, pre_label_observer
+from visionset.kernel.domain import shapes_of
 from visionset.kernel.services import (
     InferenceConnectionService,
     ProjectService,
@@ -158,7 +159,7 @@ def project_pre_label(
         connection_id = InferenceConnectionService(service).resolve(connection).id
         declared = served_for(service, connection_id)
         geometries = geometry_selection(geometry)
-        produces = effective_produces(declared.produces, geometries)
+        produces = effective_produces(shapes_of(declared.offers), geometries)
         selected = select_pre_labelable(service, resolved.id, produces, batch)
         ran = pre_label_selection(
             service,

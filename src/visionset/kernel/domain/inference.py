@@ -166,15 +166,6 @@ class ServedFamily(BaseModel):
         """Every prompt some offer is asked with, each once."""
         return tuple(dict.fromkeys(offer.prompt for offer in self.offers))
 
-    @property
-    def capability(self) -> ModelCapability:
-        (only,) = self.prompts
-        return only
-
-    @property
-    def produces(self) -> frozenset[GeometryType]:
-        return frozenset(shape for offer in self.offers for shape in offer.produces)
-
 
 class Precision(StrEnum):
     """The numeric precision a local connection asks its weights to be loaded in.
