@@ -169,8 +169,9 @@ cache.
 
 - A **plan describes execution exactly.** `PreLabelPlan` and a new single-asset proposal plan are
   built from the same resolved offers the run uses, so the plan cannot promise what the run
-  refuses. Unsupported task, prompt, geometry, runtime or admission fails in the kernel **before a
-  model is loaded and before any write**.
+  refuses. An unsupported task, prompt or geometry fails **before a model is loaded and before
+  any write**, and runtime and device refusals are raised before any build. Admission is not a
+  refusal for a connection that already exists.
 - A **proposal is not an annotation.** Predictions are ephemeral values until a person or an agent
   accepts selected ones; acceptance is one atomic write at the schema version the batch is pinned
   to, `provenance=model`, with model reference, confidence and the prompt recorded. A reviewed
@@ -192,7 +193,7 @@ cache.
   and the run with the same selection ask under the same prompt kind, tasks and per-class shapes.
   Runtime and device refusals are raised there too, before any build: `ProviderPool.served`
   resolves the connection through the driver's own `require()` and `admit()`. What a run does
-  not consult is `assess`'s admission policy, by design: admission decides what may be curated
+  not consult is the admission verdict, by design: admission decides what may be curated
   and offered, and is not a refusal for a connection a person has already set up. Task, prompt,
   geometry, job, asset, schema and per-class selection are all refused before a runner is built.
 - **Two more prompt kinds.** `class_list` (names from the model's own closed class list) and
