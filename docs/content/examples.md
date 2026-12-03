@@ -90,8 +90,9 @@ Driving one cycle three ways is what makes the differences legible, and they are
 - **Only MCP has to scale its coordinates.** `get_asset_image` sends a preview capped at 256
   pixels on its long edge while annotation geometry is always in the asset's own pixels, so an
   agent measures in one frame and writes in another. No other surface shows an image at all.
-- **Only the CLI writes no labels.** Drawing a box is an application's job, not a terminal's, so
-  its release honestly reports `annotation_count: 0`.
+- **The CLI's cycle walk writes no labels.** `job mark` records progress only, so a release from
+  a walk that only marks honestly reports `annotation_count: 0`; `visionset annotation` writes
+  the labels from a JSON payload.
 
 ---
 
@@ -470,7 +471,7 @@ checks ran.
 ## Each task's path
 
 The example authors every label through the SDK. The other routes column names where a person
-does the same work. The CLI writes no labels on any task.
+does the same work. The CLI authors labels with `visionset annotation` and `pre-label`.
 
 | Task | Media | Other routes for authoring | Pre-processing in the example | Exports read | Consumer and depth |
 | --- | --- | --- | --- | --- | --- |

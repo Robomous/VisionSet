@@ -699,7 +699,7 @@ forgotten.
 input schema, which is the best guidance an agent gets, and their own validators refuse malformed
 input without anything being restated. The exception is a model with a field the service
 overwrites - `Annotation.schema_version` - where a required input whose value is discarded would
-be a lie, so `mcp/annotations.py` defines the two input models that omit it.
+be a lie, so `wire/inputs.py` defines the two input models that omit it, shared with the CLI.
 
 **Publish through `visionset.wire`**, never `model_dump()`. The projections there are shared with
 the CLI and gated key-for-key against the REST wire models by

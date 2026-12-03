@@ -356,14 +356,13 @@ WEATHER = {"name": "weather", "geometries": ["classification_tag"], "color": "#0
 def _labeled_release(
     root: Path, tmp_path: Path, tag: str = "v1.0", *, lane: bool = False, tagged: bool = False
 ) -> tuple[str, Path]:
-    """A release that actually holds labels, which the CLI alone cannot produce.
+    """A release that actually holds labels, written through the kernel.
 
     ``visionset job mark --progress annotated`` records that somebody labeled an
-    asset while the CLI writes no labels — the wart ``docs/content/jobs.md`` states out
-    loud — so every release built purely through this surface carries
+    asset and writes no label, so a release built only with ``mark`` carries
     ``annotation_count: 0``, and a report over it is compatible with *any* format
-    however narrow. Writing one box through the kernel is what gives the
-    compatibility refusal something to exclude.
+    however narrow. Writing one box is what gives the compatibility refusal
+    something to exclude.
     """
     classes = [
         *SCHEMA_DOCUMENT["classes"],

@@ -697,6 +697,26 @@ class Cli(Surface):
         code, body = self._run("job", "confirm-pre-labeled", str(self.world.job_id), *threshold)
         return self._fold(code, body, lambda found: _confirmation_fields(found, self.names))
 
+    def annotation_add(self, items: list[dict[str, Any]]) -> Outcome:
+        document = self.scratch / "annotations.json"
+        document.write_text(
+            json.dumps(
+                [
+                    {
+                        "asset_id": str(self._asset(item["asset"])),
+                        "label_class": item["label_class"],
+                        "geometry": item["geometry"],
+                        "attributes": item["attributes"],
+                        "provenance": "human",
+                    }
+                    for item in items
+                ]
+            ),
+            encoding="utf-8",
+        )
+        code, body = self._run("annotation", "add", str(self.world.job_id), str(document))
+        return self._fold(code, body, lambda found: _annotation_fields(found["items"], self.names))
+
     def release_publish(self, tag: str) -> Outcome:
         code, body = self._run("release", "publish", "--tag", tag, "--project", PROJECT)
         return self._fold(code, body, _release_fields)

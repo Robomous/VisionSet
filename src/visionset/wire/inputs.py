@@ -1,0 +1,114 @@
+# usage: from visionset.wire.inputs import AnnotationEdit, AnnotationInput
+"""The annotation payloads a surface accepts: what a label is when it is *sent*.
+
+Shared by the CLI and MCP, which both take a list of these and hand the domain
+models to ``AnnotationService``. ``schema_version`` is absent from both: the
+service overwrites it with the version the batch pinned, and a required field
+whose value is discarded is a lie in the input schema. ``AnnotationCreate`` omits
+it on the REST wire for the same reason, and the geometry is the domain's own union.
+"""
+
+from __future__ import annotations
+
+from uuid import UUID, uuid4
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from visionset.kernel.domain import Annotation, AttributeValue, Geometry, Provenance
+
+__all__ = ["AnnotationEdit", "AnnotationInput"]
+
+
+class AnnotationInput(BaseModel):
+    """One label to write. ``schema_version`` is absent: the batch's pin is stamped in."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    asset_id: UUID = Field(description="The asset this label is on. Must belong to the job.")
+    label_class: str = Field(description="A class name the batch's pinned schema declares.")
+    geometry: Geometry = Field(
+        description=(
+            "The shape, in the asset's own pixel coordinates — never normalized — "
+            "or, for polyline_3d and cuboid_3d, metres in its camera's sensor frame on "
+            "an image, or, on a point-cloud scan, the source's declared frame in the "
+            "scan's own units. A scan "
+            "takes only polyline_3d, cuboid_3d and classification_tag. "
+            "Its 'type' field is required and selects the variant. A polyline's "
+            "optional 'visibility' is one integer per point (0 unlabeled, 1 occluded, "
+            "2 visible); omit it when unknown. An obb is 'cx', 'cy' (its centre), "
+            "'width', 'height' and 'angle' in radians, and is stored canonical. "
+            "A mask is 'size' [height, width], equal to the asset's, and 'counts', "
+            "the COCO compressed RLE string (column-major), stored canonical. "
+            "Keypoints are 'points' in order with the polyline's optional "
+            "'visibility'; when the class declares a keypoint spec, send exactly one "
+            "point per name, in the spec's order."
+        )
+    )
+    attributes: dict[str, AttributeValue] = Field(
+        default_factory=dict,
+        description="Values keyed by the attribute names the class declares.",
+    )
+    provenance: Provenance = Field(
+        description="Who produced it. Use 'model' for anything you inferred."
+    )
+    model_ref: str | None = Field(
+        default=None,
+        description="Which model produced it. Required when provenance is 'model'.",
+    )
+    confidence: float | None = Field(
+        default=None, ge=0.0, le=1.0, description="Optional confidence between 0 and 1."
+    )
+
+    def to_domain(self) -> Annotation:
+        """The domain model, with a placeholder version the service replaces."""
+        return Annotation(
+            asset_id=self.asset_id,
+            label_class=self.label_class,
+            # Any value ≥ 1 does; `AnnotationService` stamps the batch's pin over
+            # it before anything is stored. `1` is what the REST body passes for
+            # the same reason.
+            schema_version=1,
+            geometry=self.geometry,
+            attributes=self.attributes,
+            provenance=self.provenance,
+            model_ref=self.model_ref,
+            confidence=self.confidence,
+        )
+
+
+class AnnotationEdit(BaseModel):
+    """One label to replace, addressed by id. ``asset_id`` is absent: the stored one wins."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID = Field(description="The annotation to replace, by id.")
+    label_class: str = Field(description="A class name the batch's pinned schema declares.")
+    geometry: Geometry = Field(
+        description=(
+            "The replacement shape, in the asset's own pixel coordinates. It replaces "
+            "the stored geometry whole: a polyline's 'visibility' left out is cleared."
+        )
+    )
+    attributes: dict[str, AttributeValue] = Field(default_factory=dict)
+    provenance: Provenance = Field(
+        description="Must equal the stored annotation's provenance; an edit cannot change it."
+    )
+    model_ref: str | None = Field(default=None)
+    confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+
+    def to_domain(self) -> Annotation:
+        """The domain model. Both the version and the asset are replaced by the service."""
+        return Annotation(
+            id=self.id,
+            # The service overwrites this with the *stored* annotation's asset,
+            # which is the rule that stops an update moving a label to another
+            # image. A throwaway id is the honest way to say it is not an input.
+            asset_id=uuid4(),
+            label_class=self.label_class,
+            schema_version=1,
+            geometry=self.geometry,
+            attributes=self.attributes,
+            provenance=self.provenance,
+            model_ref=self.model_ref,
+            confidence=self.confidence,
+        )

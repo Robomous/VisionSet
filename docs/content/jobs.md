@@ -387,7 +387,7 @@ visionset job complete "$JOB"
 Each is one `JobService` call, save `pre-label`, which calls shared inference inline because a
 terminal has no dispatcher to claim a queued run - `visionset batch pre-label`'s pattern, one
 level down, and the one command here that writes labels rather than recording that somebody
-else did. `next` and `mark` are what make the lifecycle drivable from a script
+else did ([`visionset annotation`](cli.md#visionset-annotation) writes them from a payload). `next` and `mark` are what make the lifecycle drivable from a script
 at all - a batch cannot be completed until every asset has settled, and nothing else settles one.
 `job next` offers only untouched assets, so the ids of `pre_labeled`, `skipped` or
 `review_pending` ones come from `batch assets --progress`. `job confirm-pre-labeled` settles every
@@ -396,12 +396,9 @@ at all - a batch cannot be completed until every asset has settled, and nothing 
 `--json` the `PreLabelConfirmation` document.
 `JobService.mark`'s own docstring invites the second by name.
 
-**Say the wart out loud: `--progress annotated` records that somebody labeled an asset, and no
-command here but `pre-label` writes a label.** Geometry comes from a canvas or a model, not from
-typing. A release published
-off a batch driven entirely this way carries `annotation_count: 0`, and its manifest honestly says
-so. These commands exist because the *lifecycle* must be reachable from a terminal, not because this
-is how labelling is meant to happen.
+**`--progress annotated` records that somebody labeled an asset and writes no label.** Labels come
+from `pre-label`, `inference accept` or `visionset annotation`. A release published off a batch driven only with
+`mark` carries `annotation_count: 0`, and its manifest honestly says so.
 
 `--progress` offers only the states `mark` can land, read off `MARK_TRANSITIONS`, and its help
 lists the legal moves from each state off the same table, so `accepted` is shown reachable only from

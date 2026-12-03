@@ -148,20 +148,20 @@ SCENARIOS: Final = (
         NO_CLI,
         refusal="INVALID_NAME",
     ),
-    Scenario("annotation-valid", "open", "annotation_add", {"items": [_label()]}, NO_CLI),
+    Scenario("annotation-valid", "open", "annotation_add", {"items": [_label()]}, ALL),
     Scenario(
         "annotation-two-assets",
         "open",
         "annotation_add",
         {"items": [_label(0), _label(1)]},
-        NO_CLI,
+        ALL,
     ),
     Scenario(
         "annotation-unknown-class",
         "open",
         "annotation_add",
         {"items": [_label(label_class="boat")]},
-        NO_CLI,
+        ALL,
         refusal="LABEL_CLASS_NOT_IN_SCHEMA",
     ),
     Scenario(
@@ -173,7 +173,7 @@ SCENARIOS: Final = (
                 _label(geometry={"type": "polygon", "points": [[1.0, 1.0], [9.0, 1.0], [5.0, 8.0]]})
             ]
         },
-        NO_CLI,
+        ALL,
         refusal="DISALLOWED_GEOMETRY",
     ),
     Scenario(
@@ -181,7 +181,7 @@ SCENARIOS: Final = (
         "open",
         "annotation_add",
         {"items": [_label(attributes={})]},
-        NO_CLI,
+        ALL,
         refusal="MISSING_REQUIRED_ATTRIBUTE",
     ),
     Scenario(
@@ -189,7 +189,7 @@ SCENARIOS: Final = (
         "open",
         "annotation_add",
         {"items": [_label(0), _label(1, label_class="boat")]},
-        NO_CLI,
+        ALL,
         refusal="LABEL_CLASS_NOT_IN_SCHEMA",
     ),
     Scenario(
@@ -559,12 +559,6 @@ NOT_OFFERED: Final[dict[tuple[str, str], Gap]] = {
         "the CLI opens batches by ingest; creating one directly is an API and MCP step",
         "batches.md",
         "There is no `batch create`",
-    ),
-    ("annotation_add", "cli"): Gap(
-        lambda: _cli_has("annotat"),
-        "drawing a label is an interactive judgement; the CLI records progress only",
-        "surfaces.md",
-        "The CLI cannot create, edit or delete annotations.",
     ),
     ("cancel_job", "cli"): Gap(
         lambda: _cli_has("cancel"),

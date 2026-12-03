@@ -185,7 +185,7 @@ def test_publish_freezes_the_trunk(root: Path, tmp_path: Path) -> None:
 
 def test_a_release_of_a_cli_driven_batch_carries_no_annotations(root: Path, tmp_path: Path) -> None:
     # Said out loud rather than hidden: ``job mark --progress annotated`` records
-    # that somebody labeled an asset, and the CLI writes no labels. The manifest
+    # that somebody labeled an asset and writes no label. The manifest
     # is honest about it.
     name = promoted_project(root, tmp_path)
     assert payload(root, "release", "publish", "--tag", "v1.0", "-p", name)["annotation_count"] == 0

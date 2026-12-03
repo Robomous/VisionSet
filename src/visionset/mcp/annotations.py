@@ -1,7 +1,7 @@
 # usage: from visionset.mcp import annotations
 """Annotation tools: the writes that make an agent an annotator rather than an operator.
 
-**Two input models, and they are the only ones in this package.** Everywhere else
+**Two input models, in ``visionset.wire.inputs`` and shared with the CLI.** Everywhere else
 a domain model goes straight into the signature; ``Annotation`` cannot, because
 it requires ``schema_version`` and the service *overwrites* whatever it is given
 with the version its batch pinned. A required field whose value is discarded is a
@@ -30,117 +30,21 @@ from ``confirm``, and the exemption is written down in the error's own docstring
 from __future__ import annotations
 
 from typing import Annotated
-from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict, Field, with_config
+from pydantic import ConfigDict, Field, with_config
 from typing_extensions import TypedDict
 
 from visionset import wire
-from visionset.kernel.domain import Annotation, AttributeValue, Geometry, Provenance
 from visionset.kernel.services import AnnotationService
 from visionset.mcp._autostart import autostarted
 from visionset.mcp._errors import from_arguments
 from visionset.mcp._resolve import identifier
 from visionset.mcp._workspace import opened_workspace
 from visionset.wire import shapes
+from visionset.wire.inputs import AnnotationEdit, AnnotationInput
 
 JobRef = Annotated[str, Field(description="The annotation job the write belongs to, by id.")]
 """Module-level for the ``inspect.signature`` reason."""
-
-
-class AnnotationInput(BaseModel):
-    """One label to write. ``schema_version`` is absent: the batch's pin is stamped in."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    asset_id: UUID = Field(description="The asset this label is on. Must belong to the job.")
-    label_class: str = Field(description="A class name the batch's pinned schema declares.")
-    geometry: Geometry = Field(
-        description=(
-            "The shape, in the asset's own pixel coordinates — never normalized — "
-            "or, for polyline_3d and cuboid_3d, metres in its camera's sensor frame on "
-            "an image, or, on a point-cloud scan, the source's declared frame in the "
-            "scan's own units. A scan "
-            "takes only polyline_3d, cuboid_3d and classification_tag. "
-            "Its 'type' field is required and selects the variant. A polyline's "
-            "optional 'visibility' is one integer per point (0 unlabeled, 1 occluded, "
-            "2 visible); omit it when unknown. An obb is 'cx', 'cy' (its centre), "
-            "'width', 'height' and 'angle' in radians, and is stored canonical. "
-            "A mask is 'size' [height, width], equal to the asset's, and 'counts', "
-            "the COCO compressed RLE string (column-major), stored canonical. "
-            "Keypoints are 'points' in order with the polyline's optional "
-            "'visibility'; when the class declares a keypoint spec, send exactly one "
-            "point per name, in the spec's order."
-        )
-    )
-    attributes: dict[str, AttributeValue] = Field(
-        default_factory=dict,
-        description="Values keyed by the attribute names the class declares.",
-    )
-    provenance: Provenance = Field(
-        description="Who produced it. Use 'model' for anything you inferred."
-    )
-    model_ref: str | None = Field(
-        default=None,
-        description="Which model produced it. Required when provenance is 'model'.",
-    )
-    confidence: float | None = Field(
-        default=None, ge=0.0, le=1.0, description="Optional confidence between 0 and 1."
-    )
-
-    def to_domain(self) -> Annotation:
-        """The domain model, with a placeholder version the service replaces."""
-        return Annotation(
-            asset_id=self.asset_id,
-            label_class=self.label_class,
-            # Any value ≥ 1 does; `AnnotationService` stamps the batch's pin over
-            # it before anything is stored. `1` is what the REST body passes for
-            # the same reason.
-            schema_version=1,
-            geometry=self.geometry,
-            attributes=self.attributes,
-            provenance=self.provenance,
-            model_ref=self.model_ref,
-            confidence=self.confidence,
-        )
-
-
-class AnnotationEdit(BaseModel):
-    """One label to replace, addressed by id. ``asset_id`` is absent: the stored one wins."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    id: UUID = Field(description="The annotation to replace, by id.")
-    label_class: str = Field(description="A class name the batch's pinned schema declares.")
-    geometry: Geometry = Field(
-        description=(
-            "The replacement shape, in the asset's own pixel coordinates. It replaces "
-            "the stored geometry whole: a polyline's 'visibility' left out is cleared."
-        )
-    )
-    attributes: dict[str, AttributeValue] = Field(default_factory=dict)
-    provenance: Provenance = Field(
-        description="Must equal the stored annotation's provenance; an edit cannot change it."
-    )
-    model_ref: str | None = Field(default=None)
-    confidence: float | None = Field(default=None, ge=0.0, le=1.0)
-
-    def to_domain(self) -> Annotation:
-        """The domain model. Both the version and the asset are replaced by the service."""
-        return Annotation(
-            id=self.id,
-            # The service overwrites this with the *stored* annotation's asset,
-            # which is the rule that stops an update moving a label to another
-            # image. A throwaway id is the honest way to say it is not an input.
-            asset_id=uuid4(),
-            label_class=self.label_class,
-            schema_version=1,
-            geometry=self.geometry,
-            attributes=self.attributes,
-            provenance=self.provenance,
-            model_ref=self.model_ref,
-            confidence=self.confidence,
-        )
 
 
 closed = with_config(ConfigDict(extra="forbid"))
@@ -154,8 +58,7 @@ class AnnotationsWritten(TypedDict):
 
 
 @closed
-class AnnotationsDeleted(TypedDict):
-    deleted: int
+class AnnotationsDeleted(shapes.AnnotationsDeleted):
     job_started: bool
 
 

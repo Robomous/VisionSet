@@ -12,11 +12,9 @@ outstanding without this module rebuilding the job-to-asset join the API does
 server-side.
 
 **Say the wart out loud.** ``--progress annotated`` records that somebody labeled
-an asset, and the CLI writes no labels — geometry comes from a canvas or a model,
-not from typing. A release published off a batch driven this way carries
-``annotation_count: 0``, and that is what its manifest honestly says. The command
-exists because the *lifecycle* has to be reachable from a script, not because it
-is how labelling is meant to happen.
+an asset and writes no label; labels come from ``pre-label`` or ``visionset
+annotation``. A release published off a batch driven only with ``mark`` carries
+``annotation_count: 0``, and that is what its manifest honestly says.
 
 Ids only, for jobs and assets both: neither has a name, and both ids come off the
 previous command's stdout.
