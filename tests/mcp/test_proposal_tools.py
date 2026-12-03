@@ -63,7 +63,9 @@ def test_a_proposal_is_written_nowhere_until_it_is_accepted_and_accepted_once(
 
     (written,) = first["written"]
     assert (written["id"], written["provenance"]) == (proposed["proposals"][0]["id"], "model")
-    assert again == {"written": [], "already_accepted": 1}
+    assert first["job_started"] is True
+    assert again == {"written": [], "already_accepted": 1, "job_started": False}
+    assert payload(call("get_job", job_id=job_id))["state"] == "in_progress"
     assert [one["id"] for one in _stored(job_id, asset_id)] == [written["id"]]
 
 

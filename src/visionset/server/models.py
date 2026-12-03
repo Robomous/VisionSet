@@ -2995,6 +2995,12 @@ class ProposalBody(BaseModel):
     #: Echoed from the proposal so it can be sent back whole; not part of what is checked.
     label: str | None = None
 
+    @model_validator(mode="after")
+    def _the_domain_accepts_it(self) -> Self:
+        # Parsing-time construction, for the reason in ``AttributeBody``.
+        self.to_domain()
+        return self
+
     def to_domain(self) -> Proposal:
         return Proposal(
             id=self.id,

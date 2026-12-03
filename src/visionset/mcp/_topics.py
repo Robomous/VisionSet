@@ -156,7 +156,9 @@ an untouched asset at `pre_labeled`; `reviewed` means a person looked, and the a
 lands `annotated`. A stored label is never replaced, and a label a person reviewed
 is never touched. An edited proposal is refused (`PROPOSAL_MISMATCH`); one made
 against pixels, a schema pin or a model revision that has since changed is refused
-(`PROPOSAL_STALE`) - propose again. Accepting twice stores once.
+(`PROPOSAL_STALE`) - propose again. Accepting twice stores once while the label is
+stored; one a person deleted is written again. Set `reviewed` only when the person
+explicitly accepted the proposals, never on your own judgment.
 
 ## Refusals
 

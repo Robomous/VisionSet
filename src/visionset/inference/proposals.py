@@ -84,9 +84,9 @@ def propose(
 ) -> ProposalSet:
     """What the connection's model proposes for one asset of a job, written nowhere.
 
-    The refusals come in a pre-label run's order — the connection and its
-    offers first, before a runner is built, then the job and its batch, then
-    the schema — and the plan is the one that run would use. ``class_geometries``
+    Every refusal but the runner's own comes before a runner is built: the
+    connection and its offers, then the job, the asset, the schema and
+    ``class_geometries``. The plan is the one a pre-label run would use. ``class_geometries``
     narrows named classes to some of their shapes; the rest keep every shape the
     run writes.
 
@@ -120,18 +120,18 @@ def propose(
         OutputSelection(task=task, prompt=prompt, geometries=geometries),
         connection_name=connection.name,
     )
-    runner = resolved.get(connection, workspace_root=workspace.root)
-    if not isinstance(runner, ModelProvider):
-        raise UnsupportedPrompt(unsupported_prompt_message(connection.name))
-
     job, batch = JobService(workspace).require_pre_labelable(job_id)
     if asset_id not in job.progress:
         raise AssetNotInJob(f"asset {asset_id} is not in job {job.id}; propose for one it carries")
     schema = require_detectable_schema(workspace, batch, offers.produces)
     plan = plan_for(schema, offers, class_geometries)
-
     ingest = IngestService(workspace)
     asset = require_image(ingest.asset(batch.project_id, asset_id))
+
+    # Built last: every refusal above is answered without loading a model.
+    runner = resolved.get(connection, workspace_root=workspace.root)
+    if not isinstance(runner, ModelProvider):
+        raise UnsupportedPrompt(unsupported_prompt_message(connection.name))
     with ingest.open_content(asset) as handle:
         content = handle.read()
     request = PredictionRequest(
@@ -165,7 +165,7 @@ def propose(
 
     classes = class_by_answer({name: name for name in plan.asked})
     admits = {one.name: one.geometries for one in plan.class_geometries}
-    proposals: list[Proposal] = []
+    proposals: dict[UUID, Proposal] = {}
     discarded = out_of_bounds = 0
     for region in answer.regions:
         if region.confidence < minimum_confidence:
@@ -177,23 +177,24 @@ def propose(
         if not geometry_intersects_asset(region.geometry, width=asset.width, height=asset.height):
             out_of_bounds += 1
             continue
-        proposals.append(
+        identity = proposal_id(
+            origin, label_class=label_class, confidence=region.confidence, geometry=region.geometry
+        )
+        # Two identical regions would be one stored annotation under one id, so
+        # they are proposed once.
+        proposals.setdefault(
+            identity,
             Proposal(
-                id=proposal_id(
-                    origin,
-                    label_class=label_class,
-                    confidence=region.confidence,
-                    geometry=region.geometry,
-                ),
+                id=identity,
                 label_class=label_class,
                 confidence=region.confidence,
                 geometry=region.geometry,
                 label=region.label,
-            )
+            ),
         )
     return ProposalSet(
         origin=origin,
-        proposals=tuple(proposals),
+        proposals=tuple(proposals.values()),
         plan=plan,
         regions_discarded=discarded,
         regions_out_of_bounds=out_of_bounds,

@@ -39,7 +39,7 @@ from visionset.inference import (
     planned,
     propose,
 )
-from visionset.kernel.domain import AcceptIntent, Proposal, ProposalOrigin
+from visionset.kernel.domain import AcceptIntent, GeometryType, Proposal, ProposalOrigin
 from visionset.kernel.services import InferenceConnectionService, ProposalService
 
 _COLUMNS = ("ID", "CLASS", "LABEL", "CONFIDENCE", "SHAPE")
@@ -82,6 +82,14 @@ def inference_propose(
     geometry: GeometryOption = None,
     task: TaskOption = None,
     prompt: PromptOption = None,
+    class_geometry: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--class-geometry",
+            help="Narrow one class to some of its shapes, as CLASS=SHAPE[,SHAPE]; repeat "
+            "for several classes. Classes not named keep every shape the run writes.",
+        ),
+    ] = None,
     minimum_confidence: Annotated[
         float,
         typer.Option(
@@ -109,6 +117,7 @@ def inference_propose(
             task=named_task(task),
             prompt=named_prompt(prompt),
             geometries=geometry_selection(geometry),
+            class_geometries=_class_geometries(class_geometry),
             minimum_confidence=minimum_confidence,
         )
     if json_out:
@@ -147,8 +156,10 @@ def inference_accept(
         bool,
         typer.Option(
             "--reviewed",
-            help="A person looked and accepts them: the asset lands annotated. Without it "
-            "they enter an untouched asset as pre_labeled, as a pre-label run writes.",
+            help="A person looked at these proposals and accepts them: the asset lands "
+            "annotated. Only that person may pass it, never a script or agent on its own "
+            "authority; it writes nothing an annotation write could not. Without it they "
+            "enter an untouched asset as pre_labeled, as a pre-label run writes.",
         ),
     ] = False,
     json_out: JsonOption = False,
@@ -157,7 +168,9 @@ def inference_accept(
     """Store proposals from `inference propose`, all or none. Never replaces a stored label.
 
     An edited proposal is refused, and so is one made against pixels, a schema pin
-    or a model revision that has since changed. Accepting twice stores once.
+    or a model revision that has since changed. A proposal still stored is not
+    written again; one a person deleted is. Without `--reviewed` the asset must be
+    untouched, so adding more proposals to an asset already accepted into is refused.
     """
     origin, proposals = _read(source)
     if only is not None:
@@ -196,3 +209,18 @@ def _read(source: str) -> tuple[ProposalOrigin, list[Proposal]]:
     except ValidationError as exc:
         raise typer.BadParameter(validation_summary(exc)) from exc
     return origin, proposals
+
+
+def _class_geometries(values: list[str] | None) -> dict[str, frozenset[GeometryType]] | None:
+    if values is None:
+        return None
+    chosen: dict[str, frozenset[GeometryType]] = {}
+    for value in values:
+        name, sep, shapes = value.partition("=")
+        if not sep or not name or not shapes:
+            raise typer.BadParameter(f"{value!r} is not CLASS=SHAPE[,SHAPE]")
+        try:
+            chosen[name] = frozenset(GeometryType(one) for one in shapes.split(","))
+        except ValueError as exc:
+            raise typer.BadParameter(f"{value!r} names an unknown shape: {exc}") from exc
+    return chosen

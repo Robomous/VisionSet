@@ -219,6 +219,7 @@ quietly marked as being worked on.
 either. Auto-start records that somebody is working the job, and a model's unattended pass is
 nobody working it: the labels land `pre_labeled` for a person to take over, so a job pre-labeled
 and not yet opened is still `pending`, and the first annotation write starts it as it always did.
+`accept_proposals` does start one: an agent choosing proposals for an asset is working the job.
 
 `complete_job` starts a job too, which is not redundant: a correction batch cut over
 already-labeled assets opens fully settled (see [batches.md](batches.md)), so its job can be
@@ -545,8 +546,10 @@ unchanged and writes them in one unit of work - `intent: unreviewed` (the defaul
 untouched asset at `pre_labeled`, `reviewed` is a person's acceptance and lands `annotated`. A
 stored label is never replaced, an edited proposal is `PROPOSAL_MISMATCH`, one made against
 pixels, a pin or a model revision that has since changed is `PROPOSAL_STALE`, and accepting twice
-stores once (`already_accepted`). To change a proposal before keeping it, write it with
-`add_annotations`.
+stores once (`already_accepted`) while the label is stored. Like the other writes it starts a
+pending job and reports `job_started`. An agent sets `reviewed` only when the person explicitly
+accepted the proposals. To change a proposal before keeping it, write it with `add_annotations`.
+The other edges are in [proposing before writing](batches.md#proposing-before-writing).
 
 There is therefore no ingest polling, and no `resume_ingest`. If a call is cut off part way, call
 `ingest` again - registration is idempotent on the directory, content addressing means the

@@ -92,3 +92,19 @@ def test_plan_names_the_prompt_and_refuses_a_task_the_model_does_not_answer(
     )
     assert refused.exit_code == 1
     assert json.loads(refused.stdout)["error"]["code"] == "UNSUPPORTED_TASK"
+
+
+def test_propose_narrows_a_class_to_some_of_its_shapes(root: Path, tmp_path: Path) -> None:
+    _, job, asset = _opened(root, tmp_path)
+
+    narrowed = payload(
+        root, "inference", "propose", job, asset, "multi", "--class-geometry", "sign=bbox"
+    )
+    refused = run(
+        root, "inference", "propose", job, asset, "multi", "--class-geometry", "sign=polygon"
+    )
+    malformed = run(root, "inference", "propose", job, asset, "multi", "--class-geometry", "sign")
+
+    assert narrowed["plan"]["class_geometries"] == [{"name": "sign", "geometries": ["bbox"]}]
+    assert refused.exit_code == 1
+    assert malformed.exit_code == 2
