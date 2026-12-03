@@ -701,9 +701,9 @@ def catalog_decision(
     always supported here; everything else is :func:`decide` without a device.
     """
     from visionset.inference.http_provider import HTTP_PROVIDER_ID
-    from visionset.inference.stub_provider import STUB_FAMILY
+    from visionset.inference.stub_provider import STUB_FAMILIES
 
-    if provider_id == HTTP_PROVIDER_ID or family == STUB_FAMILY:
+    if provider_id == HTTP_PROVIDER_ID or family in STUB_FAMILIES:
         return RuntimeDecision(supported=True, tier=profile.tier)
     return decide(
         capability=capability,

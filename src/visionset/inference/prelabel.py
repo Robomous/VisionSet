@@ -830,23 +830,14 @@ def pre_label(
     ingest = IngestService(workspace)
 
     considered = labeled = written = skipped = discarded = out_of_bounds = replaced = 0
+    stopped_early = False
     model_ref: str | None = None
     for asset_id, replacing in targets:
-        # Between assets, which is the only place stopping is honest: the last
-        # asset is committed and the next has not been touched.
+        # Between assets: the last asset is committed and the next has not been
+        # touched.
         if should_stop is not None and should_stop():
-            return PreLabelOutcome(
-                considered,
-                labeled,
-                written,
-                model_ref,
-                stopped_early=True,
-                assets_skipped=skipped,
-                regions_discarded=discarded,
-                regions_out_of_bounds=out_of_bounds,
-                annotations_replaced=replaced,
-                assets_protected=protected,
-            )
+            stopped_early = True
+            break
 
         asset = ingest.asset(batch.project_id, asset_id)
         if asset.modality != "image":
@@ -927,6 +918,7 @@ def pre_label(
         labeled,
         written,
         model_ref,
+        stopped_early=stopped_early,
         assets_skipped=skipped,
         regions_discarded=discarded,
         regions_out_of_bounds=out_of_bounds,

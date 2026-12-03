@@ -1,0 +1,462 @@
+"""Task-aware runs and one-image proposals: one plan, early refusals, atomic acceptance."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from pathlib import Path
+from uuid import UUID
+
+import pytest
+from tests.inference.test_prelabel import (
+    LANE,
+    POST,
+    SIGN,
+    FakeProviderPool,
+    Fixture,
+)
+
+from visionset.inference import (
+    STUB_MODEL_ID,
+    STUB_MULTI_REVISION,
+    planned,
+    pre_label,
+    pre_label_recorded,
+    propose,
+)
+from visionset.inference.providers import ProviderPool
+from visionset.inference.weights import fetch_weights
+from visionset.kernel import (
+    AssetNotWritable,
+    InvalidAnnotation,
+    ProposalMismatch,
+    ProposalStale,
+    UnsupportedPrompt,
+    UnsupportedTask,
+)
+from visionset.kernel.domain import (
+    PRE_LABEL_PROMPT_KEY,
+    PRE_LABEL_TASK_KEY,
+    AcceptIntent,
+    AssetProgress,
+    BboxGeometry,
+    ClassListPrompt,
+    ConnectionType,
+    GeometryType,
+    InferenceConnection,
+    LabelClass,
+    ModelCapability,
+    PredictedRegion,
+    Proposal,
+    ServedCapability,
+    ServedFamily,
+    Task,
+    TextPrompt,
+    pre_label_job_payload,
+    proposal_id,
+)
+from visionset.kernel.services import ProposalService
+
+CLOSED_SET = ServedFamily(
+    offers=(
+        ServedCapability(
+            task=Task.DETECT,
+            prompt=ModelCapability.CLASS_LIST,
+            produces=frozenset({GeometryType.BBOX}),
+        ),
+        ServedCapability(
+            task=Task.SEGMENT,
+            prompt=ModelCapability.POINT_SUGGEST,
+            produces=frozenset({GeometryType.POLYGON}),
+        ),
+    )
+)
+"""Boxes for a closed class list, polygons for a point: two questions that never cross."""
+
+
+class OfferedPool(FakeProviderPool):
+    """A scripted pool declaring ``family``, counting every runner it builds."""
+
+    def __init__(self, family: ServedFamily, **kwargs: object) -> None:
+        super().__init__(**kwargs)  # type: ignore[arg-type]
+        self.family = family
+        self.built = 0
+        self.requests: list[object] = []
+
+    def get(self, connection: InferenceConnection, *, workspace_root: Path) -> object:
+        self.built += 1
+        return super().get(connection, workspace_root=workspace_root)
+
+    def served(self, connection: InferenceConnection, *, workspace_root: Path) -> ServedFamily:
+        return self.family
+
+
+@pytest.fixture
+def prelabel_fixture(tmp_path: Path) -> Iterator[Fixture]:
+    fixture = Fixture(tmp_path)
+    yield fixture
+    fixture.close()
+
+
+@pytest.fixture
+def closed_set(tmp_path: Path) -> Iterator[Fixture]:
+    fixture = Fixture(
+        tmp_path,
+        "closed-set",
+        regions=(
+            PredictedRegion(
+                label="Post", confidence=0.8, geometry=BboxGeometry(x=1, y=2, width=3, height=4)
+            ),
+            PredictedRegion(
+                label="giraffe", confidence=0.9, geometry=BboxGeometry(x=1, y=2, width=3, height=4)
+            ),
+        ),
+    )
+    fixture.pool = OfferedPool(CLOSED_SET, regions=fixture.pool.regions)
+    yield fixture
+    fixture.close()
+
+
+def _pool(fixture: Fixture) -> OfferedPool:
+    assert isinstance(fixture.pool, OfferedPool)
+    return fixture.pool
+
+
+# --- what is refused before anything loads -------------------------------------
+
+
+@pytest.mark.parametrize("task", [Task.POSE, Task.DEPTH])
+def test_a_task_the_model_does_not_answer_is_refused_before_a_runner_is_built(
+    closed_set: Fixture, task: Task
+) -> None:
+    common = {"connection_id": closed_set.connection.id, "task": task, "pool": closed_set.pool}
+    with pytest.raises(UnsupportedTask):
+        pre_label_recorded(closed_set.workspace, job_id=closed_set.job_id, **common)  # type: ignore[arg-type]
+    with pytest.raises(UnsupportedTask):
+        propose(
+            closed_set.workspace,
+            job_id=closed_set.job_id,
+            asset_id=closed_set.assets[0],
+            **common,  # type: ignore[arg-type]
+        )
+
+    assert _pool(closed_set).built == 0
+    assert closed_set.workspace.job_queue.list() == []
+    assert all(not closed_set.annotations_on(asset) for asset in closed_set.assets)
+
+
+def test_a_point_prompt_is_refused_for_a_schema_prompted_run(closed_set: Fixture) -> None:
+    with pytest.raises(UnsupportedPrompt):
+        planned(
+            closed_set.workspace,
+            batch_id=closed_set.batch.id,
+            connection_id=closed_set.connection.id,
+            prompt=ModelCapability.POINT_SUGGEST,
+            pool=closed_set.pool,  # type: ignore[arg-type]
+        )
+    assert _pool(closed_set).built == 0
+
+
+# --- the plan is the run ---------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("task", "kind"), [(None, None), (Task.DETECT, None), (None, ModelCapability.CLASS_LIST)]
+)
+def test_the_plan_read_ahead_is_the_plan_the_run_asks_under(
+    closed_set: Fixture, task: Task | None, kind: ModelCapability | None
+) -> None:
+    ahead = planned(
+        closed_set.workspace,
+        batch_id=closed_set.batch.id,
+        connection_id=closed_set.connection.id,
+        task=task,
+        prompt=kind,
+        pool=closed_set.pool,  # type: ignore[arg-type]
+    )
+    announced = []
+    pre_label(
+        closed_set.workspace,
+        job_id=closed_set.job_id,
+        connection_id=closed_set.connection.id,
+        task=task,
+        prompt=kind,
+        on_plan=announced.append,
+        pool=closed_set.pool,  # type: ignore[arg-type]
+    )
+
+    assert announced == [ahead]
+    assert ahead.prompt is ModelCapability.CLASS_LIST
+    assert ahead.tasks == (Task.DETECT,)
+    assert [(one.name, one.geometries) for one in ahead.class_geometries] == [
+        ("post", frozenset({GeometryType.BBOX}))
+    ]
+    assert closed_set.pool.last_prompt == ClassListPrompt(classes=ahead.asked)
+
+
+def test_a_closed_set_answer_maps_case_insensitively_and_drops_and_counts_the_unknown(
+    closed_set: Fixture,
+) -> None:
+    outcome = pre_label(
+        closed_set.workspace,
+        job_id=closed_set.job_id,
+        connection_id=closed_set.connection.id,
+        pool=closed_set.pool,  # type: ignore[arg-type]
+    )
+
+    written = closed_set.annotations_on(closed_set.assets[0])
+    assert [(one.label_class, one.model_ref, one.confidence) for one in written] == [
+        ("post", "acme/detector@abc123", 0.8)
+    ]
+    assert outcome.regions_discarded == len(closed_set.assets)
+
+
+def test_the_legacy_text_run_sends_the_request_it_always_sent(
+    prelabel_fixture: Fixture,
+) -> None:
+    sent = []
+
+    class Recording(FakeProviderPool):
+        def get(self, connection: InferenceConnection, *, workspace_root: Path) -> object:
+            runner = super().get(connection, workspace_root=workspace_root)
+            predict = runner.predict  # type: ignore[attr-defined]
+
+            def recording(request: object) -> object:
+                sent.append(request)
+                return predict(request)
+
+            runner.predict = recording  # type: ignore[attr-defined]
+            return runner
+
+    pool = Recording()
+    pre_label(
+        prelabel_fixture.workspace,
+        job_id=prelabel_fixture.job_id,
+        connection_id=prelabel_fixture.connection.id,
+        pool=pool,  # type: ignore[arg-type]
+    )
+
+    assert sent
+    for request in sent:
+        dumped = request.model_dump(mode="json")  # type: ignore[attr-defined]
+        assert dumped["prompt"] == TextPrompt(phrases=("post",)).model_dump(mode="json")
+        assert (dumped["task"], dumped["geometries"]) == (None, None)
+
+
+def test_a_launch_naming_no_task_or_prompt_carries_the_payload_it_always_did() -> None:
+    ids = (UUID(int=1), UUID(int=2), UUID(int=3))
+    legacy = pre_label_job_payload(*ids, 0.35, False, None)
+    named = pre_label_job_payload(
+        *ids, 0.35, False, None, task=Task.DETECT, prompt=ModelCapability.CLASS_LIST
+    )
+
+    assert PRE_LABEL_TASK_KEY not in legacy and PRE_LABEL_PROMPT_KEY not in legacy
+    assert (named[PRE_LABEL_TASK_KEY], named[PRE_LABEL_PROMPT_KEY]) == ("detect", "class_list")
+
+
+# --- proposing writes nothing ---------------------------------------------------
+
+
+def test_proposing_writes_nothing_and_says_what_it_was_made_against(closed_set: Fixture) -> None:
+    asset = closed_set.assets[0]
+    proposed = propose(
+        closed_set.workspace,
+        job_id=closed_set.job_id,
+        asset_id=asset,
+        connection_id=closed_set.connection.id,
+        pool=closed_set.pool,  # type: ignore[arg-type]
+    )
+
+    assert [(one.label_class, one.label) for one in proposed.proposals] == [("post", "Post")]
+    assert proposed.regions_discarded == 1
+    assert (proposed.origin.schema_version, proposed.origin.model_revision) == (1, "abc123")
+    assert proposed.origin.prompt is ModelCapability.CLASS_LIST
+    assert not closed_set.annotations_on(asset)
+    assert closed_set.job().progress[asset] is AssetProgress.UNANNOTATED
+
+
+def _proposed(fixture: Fixture, asset: UUID | None = None):  # type: ignore[no-untyped-def]
+    return propose(
+        fixture.workspace,
+        job_id=fixture.job_id,
+        asset_id=asset or fixture.assets[0],
+        connection_id=fixture.connection.id,
+        pool=fixture.pool,  # type: ignore[arg-type]
+    )
+
+
+def test_an_unreviewed_acceptance_enters_pre_labeled_once(closed_set: Fixture) -> None:
+    proposed = _proposed(closed_set)
+    service = ProposalService(closed_set.workspace)
+
+    first = service.accept(closed_set.job_id, proposed.origin, proposed.proposals)
+    again = service.accept(closed_set.job_id, proposed.origin, proposed.proposals)
+
+    stored = closed_set.annotations_on(closed_set.assets[0])
+    assert [one.id for one in first.written] == [one.id for one in proposed.proposals]
+    assert [(one.provenance, one.model_ref) for one in stored] == [
+        ("model", "acme/detector@abc123")
+    ]
+    assert closed_set.job().progress[closed_set.assets[0]] is AssetProgress.PRE_LABELED
+    assert (again.written, again.already_accepted) == ((), 1)
+
+
+def test_a_reviewed_acceptance_lands_annotated(closed_set: Fixture) -> None:
+    proposed = _proposed(closed_set)
+    ProposalService(closed_set.workspace).accept(
+        closed_set.job_id, proposed.origin, proposed.proposals, intent=AcceptIntent.REVIEWED
+    )
+    assert closed_set.job().progress[closed_set.assets[0]] is AssetProgress.ANNOTATED
+
+
+def test_a_person_s_label_is_never_replaced(closed_set: Fixture) -> None:
+    asset = closed_set.assets[0]
+    proposed = _proposed(closed_set)
+    closed_set.label_by_hand(asset)
+    (by_hand,) = closed_set.annotations_on(asset)
+    service = ProposalService(closed_set.workspace)
+
+    with pytest.raises(AssetNotWritable):
+        service.accept(closed_set.job_id, proposed.origin, proposed.proposals)
+    assert closed_set.annotations_on(asset) == [by_hand]
+
+    service.accept(
+        closed_set.job_id, proposed.origin, proposed.proposals, intent=AcceptIntent.REVIEWED
+    )
+    assert by_hand in closed_set.annotations_on(asset)
+    assert len(closed_set.annotations_on(asset)) == 2
+
+
+def test_an_edited_proposal_is_not_recognised_and_nothing_is_written(closed_set: Fixture) -> None:
+    proposed = _proposed(closed_set)
+    (one,) = proposed.proposals
+    moved = one.model_copy(update={"geometry": BboxGeometry(x=9, y=9, width=3, height=4)})
+
+    with pytest.raises(ProposalMismatch):
+        ProposalService(closed_set.workspace).accept(closed_set.job_id, proposed.origin, [moved])
+    assert not closed_set.annotations_on(closed_set.assets[0])
+
+
+def test_an_acceptance_is_all_or_nothing(closed_set: Fixture) -> None:
+    proposed = _proposed(closed_set)
+    geometry = BboxGeometry(x=1, y=2, width=3, height=4)
+    unwritable = Proposal(
+        id=proposal_id(proposed.origin, label_class="lane", confidence=0.9, geometry=geometry),
+        label_class="lane",
+        confidence=0.9,
+        geometry=geometry,
+    )
+
+    with pytest.raises(InvalidAnnotation):
+        ProposalService(closed_set.workspace).accept(
+            closed_set.job_id, proposed.origin, [*proposed.proposals, unwritable]
+        )
+    assert not closed_set.annotations_on(closed_set.assets[0])
+    assert closed_set.job().progress[closed_set.assets[0]] is AssetProgress.UNANNOTATED
+
+
+def test_a_proposal_from_another_model_revision_is_stale(closed_set: Fixture) -> None:
+    proposed = _proposed(closed_set)
+    with closed_set.workspace.unit_of_work() as uow:
+        uow.inference_connections.update(
+            closed_set.connection.model_copy(update={"model_revision": "def456"})
+        )
+
+    with pytest.raises(ProposalStale):
+        ProposalService(closed_set.workspace).accept(
+            closed_set.job_id, proposed.origin, proposed.proposals
+        )
+    assert not closed_set.annotations_on(closed_set.assets[0])
+
+
+def test_a_proposal_for_other_pixels_is_stale(closed_set: Fixture) -> None:
+    proposed = _proposed(closed_set)
+    _real_pixels(closed_set)
+
+    with pytest.raises(ProposalStale):
+        ProposalService(closed_set.workspace).accept(
+            closed_set.job_id, proposed.origin, proposed.proposals
+        )
+
+
+def test_a_proposal_against_an_earlier_pin_is_stale(closed_set: Fixture) -> None:
+    proposed = _proposed(closed_set)
+    closed_set.schemas.create_version(
+        closed_set.project.id, [SIGN, POST, LANE, LabelClass(name="pole", geometries=("bbox",))]
+    )
+    closed_set.batches.repin(closed_set.batch.id)
+
+    with pytest.raises(ProposalStale):
+        ProposalService(closed_set.workspace).accept(
+            closed_set.job_id, proposed.origin, proposed.proposals
+        )
+
+
+# --- the multi-task stand-in, end to end ----------------------------------------
+
+
+def test_the_multi_task_stand_in_answers_each_question_in_its_own_shape(tmp_path: Path) -> None:
+    fixture = Fixture(
+        tmp_path,
+        "multi",
+        classes=(
+            LabelClass(name="car", geometries=(GeometryType.BBOX,)),
+            LabelClass(name="weather", geometries=(GeometryType.CLASSIFICATION_TAG,)),
+            LabelClass(name="scene", geometries=(GeometryType.CLASSIFICATION_TAG,)),
+        ),
+        asset_size=(60, 48),
+    )
+    try:
+        stub = fixture.connections.create(
+            "multi",
+            connection_type=ConnectionType.LOCAL,
+            model_id=STUB_MODEL_ID,
+            model_revision=STUB_MULTI_REVISION,
+            device="cpu",
+            precision="fp32",
+        )
+        fetch_weights(fixture.workspace, stub.id)
+        pool = ProviderPool()
+        _real_pixels(fixture)
+
+        boxes = propose(
+            fixture.workspace,
+            job_id=fixture.job_id,
+            asset_id=fixture.assets[0],
+            connection_id=stub.id,
+            pool=pool,
+        )
+        tags = propose(
+            fixture.workspace,
+            job_id=fixture.job_id,
+            asset_id=fixture.assets[0],
+            connection_id=stub.id,
+            task=Task.CLASSIFY,
+            pool=pool,
+        )
+
+        assert [(one.label_class, one.geometry.type) for one in boxes.proposals] == [
+            ("car", GeometryType.BBOX)
+        ]
+        assert (tags.plan.prompt, tags.plan.asked) == (
+            ModelCapability.UNPROMPTED,
+            ("weather", "scene"),
+        )
+        assert tags.regions_discarded == 1
+    finally:
+        fixture.close()
+
+
+def _real_pixels(fixture: Fixture) -> None:
+    """Swap each asset's placeholder bytes for a real PNG the stand-in can open."""
+    from io import BytesIO
+
+    from PIL import Image
+
+    with fixture.workspace.unit_of_work() as uow:
+        for index, asset_id in enumerate(fixture.assets):
+            buffer = BytesIO()
+            Image.new("RGB", (60, 48), (index, 0, 0)).save(buffer, format="PNG")
+            content_hash = fixture.workspace.blob_store.put(BytesIO(buffer.getvalue()))
+            asset = uow.assets.get(asset_id)
+            assert asset is not None
+            uow.assets.update(asset.model_copy(update={"content_hash": content_hash}))

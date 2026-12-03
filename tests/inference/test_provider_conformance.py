@@ -49,6 +49,7 @@ from visionset.kernel.domain import (
     AssetPrediction,
     AssetSegmentation,
     BboxGeometry,
+    ClassListPrompt,
     CompatibilityQuestion,
     ConnectionSetupState,
     ConnectionType,
@@ -57,10 +58,12 @@ from visionset.kernel.domain import (
     GeometryType,
     InferenceConnection,
     ModelCapability,
+    NoPrompt,
     PointPrompt,
     PredictedRegion,
     PredictionRequest,
     PredictionTarget,
+    Prompt,
     SegmentedMask,
     ServedCapability,
     ServedFamily,
@@ -113,15 +116,19 @@ DETECTS: Final = ServedFamily(
 subjects of the shape rules rather than exempt from them."""
 
 
-PROMPTS: Mapping[ModelCapability, PointPrompt | TextPrompt] = {
+PROMPTS: Mapping[ModelCapability, Prompt] = {
     ModelCapability.POINT_SUGGEST: PointPrompt(positive=((30.0, 24.0),)),
     ModelCapability.TEXT_DETECT: TextPrompt(phrases=("cat",)),
+    ModelCapability.CLASS_LIST: ClassListPrompt(classes=("cat",)),
+    ModelCapability.UNPROMPTED: NoPrompt(),
 }
 """What each capability is asked with, and the whole of what this suite can ask."""
 
 PORT_FOR: Mapping[ModelCapability, type] = {
     ModelCapability.POINT_SUGGEST: PointSegmenter,
     ModelCapability.TEXT_DETECT: ModelProvider,
+    ModelCapability.CLASS_LIST: ModelProvider,
+    ModelCapability.UNPROMPTED: ModelProvider,
 }
 """Which runner port a declared capability implies.
 
@@ -132,6 +139,8 @@ request in the wrong vocabulary — a confident sentence about some other model.
 SAYS_IT_TAKES: Mapping[ModelCapability, str] = {
     ModelCapability.POINT_SUGGEST: "point prompts",
     ModelCapability.TEXT_DETECT: "text prompts",
+    ModelCapability.CLASS_LIST: "a class list",
+    ModelCapability.UNPROMPTED: "from nothing",
 }
 """The words a refusal must contain to have named what the runner *does* take.
 
@@ -156,7 +165,7 @@ def is_a_commit(revision: str) -> bool:
 
 def wrongly_asked(
     prompts: tuple[ModelCapability, ...],
-) -> tuple[PointPrompt | TextPrompt, ...]:
+) -> tuple[Prompt, ...]:
     """Every prompt this suite knows that a runner answering only ``prompts`` must refuse.
 
     Derived by exclusion rather than written as a swap, so a third capability
@@ -190,9 +199,7 @@ def a_local_connection(*, model_id: str = "some/model", ready: bool) -> Inferenc
     )
 
 
-def a_request(
-    tmp_path: Path, *, prompt: PointPrompt | TextPrompt, targets: int = 1
-) -> PredictionRequest:
+def a_request(tmp_path: Path, *, prompt: Prompt, targets: int = 1) -> PredictionRequest:
     """A request over real PNG bytes, because a runner opens them."""
     content = write_image(tmp_path / "conformance.png", size=(60, 48)).read_bytes()
     return PredictionRequest(
@@ -204,9 +211,7 @@ def a_request(
     )
 
 
-def asking(
-    runner: object, prompt: PointPrompt | TextPrompt
-) -> Callable[[PredictionRequest], Iterator[object]]:
+def asking(runner: object, prompt: Prompt) -> Callable[[PredictionRequest], Iterator[object]]:
     """The method of that runner's ports a caller holding ``prompt`` would call.
 
     A caller narrows with ``isinstance`` because that is what a union of two
