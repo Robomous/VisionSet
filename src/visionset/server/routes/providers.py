@@ -20,8 +20,9 @@ Handlers are ``def``, not ``async def``, for the reason ``projects.py`` gives.
 
 from __future__ import annotations
 
+from visionset.inference import runtime
 from visionset.server.dependencies import ProvidersDep, protected_router
-from visionset.server.models import ProviderOut, ProviderPage
+from visionset.server.inference_models import ProviderOut, ProviderPage, RuntimeProfileOut
 
 router = protected_router(prefix="/inference/providers", tags=["inference"])
 
@@ -50,13 +51,23 @@ def list_providers(providers: ProvidersDep) -> ProviderPage:
     number frozen into a catalog would be a second answer to a question already
     answered accurately.
 
+    `runtime` is this machine's local inference runtime: platform, Python,
+    installed package versions, a `tier` (`modern`, `legacy`, `unsupported` or
+    `absent`), the devices a local connection may name, and why. Every family and
+    every curated entry carries its own `runtime` decision: `supported`, and when
+    false the `code` and `reason` a local run of it would be refused with — before
+    any download. A refused entry is still offered: an http connection, the
+    in-browser model and manual labeling do not depend on this runtime.
+
     Empty when nothing is installed, which is an answer rather than a failure.
     """
     installed = providers.values()
+    profile = runtime.listed()
     return ProviderPage(
         items=sorted(
-            (ProviderOut.of(provider) for provider in installed),
+            (ProviderOut.of(provider, profile) for provider in installed),
             key=lambda out: out.provider_id,
         ),
         total=len(installed),
+        runtime=RuntimeProfileOut.of(profile),
     )

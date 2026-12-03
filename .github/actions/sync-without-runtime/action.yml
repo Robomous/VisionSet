@@ -1,0 +1,40 @@
+name: Sync without the inference runtime
+description: >-
+  `uv sync --locked` minus the local-inference runtime (torch, torchvision, transformers,
+  accelerate, huggingface-hub and what only they need), and the same exclusion for every later
+  uv call in the job. This is the without-runtime half of the inference matrix and the way a
+  job that never loads a model avoids several gigabytes of CUDA wheels.
+
+inputs:
+  sync-args:
+    description: Further arguments for `uv sync`, such as `--extra mlflow`.
+    required: false
+    default: ""
+
+# The excluded set is derived from uv.lock (runtime_closure.py) rather than listed: a package the
+# runtime stops (or starts) needing moves with the lock instead of drifting here. The runtime
+# roots are the only names written down, and tests/architecture/test_optional_runtime.py holds
+# them to `visionset.inference.MODULES`.
+runs:
+  using: composite
+  steps:
+    - name: uv sync --locked, runtime excluded
+      shell: bash
+      env:
+        SYNC_ARGS: ${{ inputs.sync-args }}
+      run: |
+        python3 "$GITHUB_ACTION_PATH/runtime_closure.py" uv.lock >"$RUNNER_TEMP/runtime-closure.txt"
+        args=()
+        overrides="$RUNNER_TEMP/without-runtime-overrides.txt"
+        : >"$overrides"
+        while read -r name; do
+          echo "$name; python_version < '0'" >>"$overrides"
+        done < <(python3 "$GITHUB_ACTION_PATH/runtime_closure.py" --roots)
+        while read -r name; do args+=(--no-install-package "$name"); done <"$RUNNER_TEMP/runtime-closure.txt"
+        # SYNC_ARGS is word-split on purpose: it is a flag list written in this repository.
+        # shellcheck disable=SC2086
+        uv sync --locked "${args[@]}" $SYNC_ARGS
+        # A later `uv run` would otherwise sync the runtime back in, and a clean venv a test
+        # builds from the wheel would install it.
+        echo "UV_NO_SYNC=1" >>"$GITHUB_ENV"
+        echo "UV_OVERRIDE=$overrides" >>"$GITHUB_ENV"

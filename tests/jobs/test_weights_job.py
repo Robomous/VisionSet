@@ -99,6 +99,7 @@ def fetched(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[str]:
         return tmp_path / "snapshot"
 
     monkeypatch.setattr(weights_module, "download", _download)
+    monkeypatch.setattr(weights_module, "require", lambda: None)
     return seen
 
 
@@ -226,6 +227,7 @@ def test_a_second_run_verifies_and_settles_rather_than_failing(
         "download",
         lambda connection, *, on_bytes=None: (calls.append(connection.model_id), tmp_path)[1],
     )
+    monkeypatch.setattr(weights_module, "require", lambda: None)
     connection_id = only_connection(root)
     first = run(root, payload_for(connection_id), Reporter())
 
@@ -272,6 +274,7 @@ def test_a_failure_leaves_the_connection_where_it_was(
         raise OSError("the disk filled")
 
     monkeypatch.setattr(weights_module, "download", _explode)
+    monkeypatch.setattr(weights_module, "require", lambda: None)
     with pytest.raises(OSError, match="the disk filled"):
         run(root, payload_for(only_connection(root)), Reporter())
     assert setup_state(root) is ConnectionSetupState.NOT_SET_UP

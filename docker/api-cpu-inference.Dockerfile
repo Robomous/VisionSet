@@ -1,9 +1,10 @@
-# The dev stack's api image, CPU-inference variant; used only by
-# docker/compose.cpu-inference.yaml. Dev only.
+# The dev stack's api image, explicitly CPU; used only by docker/compose.cpu-inference.yaml.
+# Dev only.
 #
-# docker/api.Dockerfile's layering plus one install step: the local-inference extra with
-# the CPU build of torch (~250 MB instead of the CUDA base the GPU variant starts from).
-# A divergence from that file is a bug here, not a variant.
+# Since the runtime became part of the distribution, docker/api.Dockerfile is CPU by default
+# and builds the same image; this file survives so the overlay keeps its name and the
+# profile stays explicit when the default's build argument is changed. A divergence from
+# that file is a bug here, not a variant.
 FROM ghcr.io/astral-sh/uv:python3.12-trixie-slim
 
 # Same venv path as docker/api.Dockerfile, so the two images are interchangeable.
@@ -15,43 +16,19 @@ ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
 WORKDIR /workspace
 
 COPY pyproject.toml uv.lock ./
+COPY docker/install-runtime.sh .github/actions/sync-without-runtime/runtime_closure.py /tmp/
 
 # One extra from uv.lock to add, e.g. `mlflow` (docker/compose.mlflow.yaml); none by default.
 ARG VISIONSET_EXTRA=""
 
-RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --no-install-project ${VISIONSET_EXTRA:+--extra "$VISIONSET_EXTRA"}
-
-# The install below must stay after `uv sync`, which prunes anything the lockfile does not
-# name — and the extra is not in the lock.
-#
 # Two interpreters live here and only /opt/venv/bin/python ever serves a request (uvicorn's
 # shebang). `uv pip install --system` and a bare `pip` both land in /usr/local, loudly
-# successful and invisible to the server. So assert the target before installing.
-RUN set -eu; \
-    interpreter="$(sed -n '1s|^#!||p' "$(command -v uvicorn)")"; \
-    echo "api-cpu-inference: the server's interpreter is ${interpreter}"; \
-    [ "${interpreter}" = "/opt/venv/bin/python" ]
-
-# From the CPU index, not the lockfile: PyPI's linux torch is the CUDA build. The versions
-# restate uv.lock's and must stay in step with it; torchvision pins torch exactly, so those
-# two move as a pair.
-#
-# `unsafe-best-match` because `first-index` takes every package the CPU index mirrors
-# (numpy, tqdm, …) at whatever copy it holds, silently off the lock's versions. The CPU
-# torch still wins: `2.13.0+cpu` sorts above PyPI's `2.13.0`, and the check below proves it.
+# successful and invisible to the server, which is why install-runtime.sh targets the venv.
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv pip install --python /opt/venv/bin/python \
-      --extra-index-url https://download.pytorch.org/whl/cpu \
-      --index-strategy unsafe-best-match \
-      "torch==2.13.0" \
-      "torchvision==0.28.0" \
-      "transformers==5.14.1" \
-      "accelerate==1.14.0" \
-      "huggingface-hub==1.26.0"
+    sh /tmp/install-runtime.sh cpu
 
 # Resolved off PATH, the way the server's boot resolves uvicorn.
-RUN python -c "import sys, torch, torchvision, transformers, accelerate, huggingface_hub; \
+RUN python -c "import sys, torch; \
 print('api-cpu-inference:', sys.executable, 'torch', torch.__version__); \
 assert sys.executable == '/opt/venv/bin/python', sys.executable; \
 assert torch.__version__.endswith('+cpu'), torch.__version__"

@@ -7,6 +7,7 @@ is `tests/kernel/test_inference_connections.py`'s subject.
 
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
@@ -15,12 +16,15 @@ import pytest
 from fastapi.testclient import TestClient
 from tests.fixtures.endpoint import closed_port, serving_endpoint
 from tests.fixtures.local_inference import without_the_extra
+from tests.fixtures.runtime_profiles import MODERN_VERSIONS, profile
 from tests.server._api import api_client
 from tests.server._jobs import InlineDispatcher, ManualDispatcher
 
+from visionset.inference import runtime
 from visionset.inference import weights as weights_module
 from visionset.inference.integrity import IntegrityReport
 from visionset.inference.registry import registered, served
+from visionset.inference.runtime import RuntimeProfile
 from visionset.jobs import integrity as job_module
 from visionset.kernel.domain import (
     BackgroundJobState,
@@ -87,6 +91,7 @@ def fetched(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[str]:
         return tmp_path / "snapshot"
 
     monkeypatch.setattr(weights_module, "download", _download)
+    monkeypatch.setattr(weights_module, "require", lambda: None)
     return seen
 
 
@@ -692,6 +697,7 @@ def test_a_failed_download_leaves_the_connection_not_set_up(
         raise OSError("the disk filled")
 
     monkeypatch.setattr(weights_module, "download", _explode)
+    monkeypatch.setattr(weights_module, "require", lambda: None)
     with api_client(tmp_path / "ws", dispatcher=InlineDispatcher()) as client:
         made = created(client, LOCAL)
         job = client.post(f"/inference/connections/{made['id']}/download").json()
@@ -725,6 +731,7 @@ def test_running_the_download_twice_is_a_verified_no_op(
         "download",
         lambda connection, *, on_bytes=None: calls.append(connection.model_id),
     )
+    monkeypatch.setattr(weights_module, "require", lambda: None)
     with api_client(tmp_path / "ws", dispatcher=InlineDispatcher()) as client:
         made = created(client, LOCAL)
         client.post(f"/inference/connections/{made['id']}/download")
@@ -775,7 +782,7 @@ def test_a_missing_local_runtime_refuses_with_the_install_command(client: TestCl
     assert response.status_code == 500, response.text
     body = response.json()
     assert body["code"] == "LOCAL_INFERENCE_UNAVAILABLE"
-    assert 'pip install "visionset[local-inference]"' in body["message"]
+    assert "pip install --upgrade visionset" in body["message"]
 
 
 def test_a_refused_download_creates_no_job(client: TestClient, runtime_present: None) -> None:
@@ -960,6 +967,25 @@ def test_the_download_size_is_answered_from_the_listing(
     assert listing == [("facebook/sam2-hiera-base-plus", "main")]
 
 
+def test_a_revision_without_safetensors_is_refused_by_the_size_route_with_the_security_code(
+    client: TestClient, listing: list[tuple[str, str | None]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pickled = [SimpleNamespace(rfilename="pytorch_model.bin", size=10)]
+    hub = weights_module.imported("huggingface_hub")
+    monkeypatch.setattr(
+        hub, "model_info", staticmethod(lambda *_, **__: SimpleNamespace(siblings=pickled))
+    )
+    response = client.get(
+        "/inference/download-size", params={"model_id": "acme/pickled", "model_revision": "r1"}
+    )
+    body = response.json()
+    assert body["code"] == "INFERENCE_SECURITY_RESTRICTED", response.text
+    assert (body["detail"]["reason"], body["detail"]["model"]) == (
+        "safetensors_required",
+        "acme/pickled",
+    )
+
+
 def test_the_size_route_names_no_connection(
     client: TestClient, listing: list[tuple[str, str | None]]
 ) -> None:
@@ -1010,7 +1036,7 @@ def test_a_size_without_the_runtime_carries_the_install_command(client: TestClie
     assert response.status_code == 500, response.text
     body = response.json()
     assert body["code"] == "LOCAL_INFERENCE_UNAVAILABLE"
-    assert 'pip install "visionset[local-inference]"' in body["message"]
+    assert "pip install --upgrade visionset" in body["message"]
 
 
 # --- what its model can be asked for ------------------------------------------
@@ -1237,6 +1263,7 @@ def test_a_settled_download_stays_on_the_row_with_its_reason(
         raise OSError("the disk filled")
 
     monkeypatch.setattr(weights_module, "download", _explode)
+    monkeypatch.setattr(weights_module, "require", lambda: None)
     with api_client(tmp_path / "ws", dispatcher=InlineDispatcher()) as client:
         made = created(client, LOCAL)
         client.post(f"/inference/connections/{made['id']}/download")
@@ -1829,3 +1856,84 @@ def test_a_cache_nobody_here_can_read_is_null_rather_than_a_guess(
 
     monkeypatch.setattr(weights_module.HuggingFaceWeights, "inventory", _cannot)
     assert client.post("/inference/connections", json=LOCAL).json()["weights_cache"] is None
+
+
+@pytest.mark.usefixtures("legacy_runtime")
+def test_a_refused_runtime_is_a_500_with_its_code_reason_and_details(client: TestClient) -> None:
+    made = created(client, LOCAL)
+    response = client.post(f"/inference/connections/{made['id']}/download")
+    assert response.status_code == 500, response.text
+    body = response.json()
+    assert body["code"] == "INFERENCE_SECURITY_RESTRICTED"
+    assert "CVE-2025-32434" in body["message"]
+    assert body["detail"]["platform"] == "darwin"
+    assert body["detail"]["reason"] == "torch_older_than_2_10"
+    jobs = client.get("/background-jobs").json()
+    assert jobs["total"] == 0
+
+
+@pytest.mark.parametrize(
+    ("installed", "code", "reason"),
+    [
+        (profile(versions={}), "LOCAL_INFERENCE_UNAVAILABLE", "runtime_absent"),
+        (
+            profile("Linux", "armv7l", versions={**MODERN_VERSIONS, "transformers": "4.57.6"}),
+            "UNSUPPORTED_PLATFORM",
+            "platform_not_published",
+        ),
+        (
+            profile(versions={**MODERN_VERSIONS, "transformers": "4.57.6"}),
+            "UNSUPPORTED_RUNTIME_VERSION",
+            "runtime_version_unsupported",
+        ),
+        (
+            profile(versions={**MODERN_VERSIONS, "accelerate": None}),
+            "BROKEN_RUNTIME_DEPENDENCY",
+            "runtime_broken",
+        ),
+        (
+            profile(versions={**MODERN_VERSIONS, "torch": "2.5.1"}),
+            "INFERENCE_SECURITY_RESTRICTED",
+            "torch_older_than_2_10",
+        ),
+        (
+            profile(versions={**MODERN_VERSIONS, "torch": "2.9.1"}),
+            "INFERENCE_SECURITY_RESTRICTED",
+            "torch_older_than_2_10",
+        ),
+        (
+            profile(versions={**MODERN_VERSIONS, "torch": "2.14.1"}),
+            "INFERENCE_SECURITY_RESTRICTED",
+            "torch_load_advisory",
+        ),
+        (
+            profile(versions={**MODERN_VERSIONS, "transformers": "5.16.1"}),
+            "INFERENCE_SECURITY_RESTRICTED",
+            "transformers_older_than_5_17",
+        ),
+    ],
+)
+def test_each_runtime_tier_refuses_a_download_with_its_own_code(
+    client: TestClient, installed: RuntimeProfile, code: str, reason: str
+) -> None:
+    made = created(client, LOCAL)
+    runtime.install(installed)
+    try:
+        response = client.post(f"/inference/connections/{made['id']}/download")
+    finally:
+        runtime.reset()
+    assert response.status_code == 500, response.text
+    body = response.json()
+    assert (body["code"], body["detail"]["reason"]) == (code, reason)
+    assert client.get("/background-jobs").json()["total"] == 0
+
+
+@pytest.mark.usefixtures("legacy_runtime")
+def test_the_provider_listing_carries_the_runtime_and_each_decision(client: TestClient) -> None:
+    listing = client.get("/inference/providers").json()
+    assert listing["runtime"]["tier"] == "legacy"
+    assert listing["runtime"]["platform_label"] == "macOS Intel (x86_64)"
+    by_id = {item["provider_id"]: item for item in listing["items"]}
+    for entry in by_id["sam"]["curated"]:
+        assert entry["runtime"]["code"] == "INFERENCE_SECURITY_RESTRICTED"
+    assert all(decision["supported"] for decision in by_id["http"]["runtime"].values())

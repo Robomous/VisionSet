@@ -62,7 +62,10 @@ visionset server                         # API at http://127.0.0.1:8000, app at 
 ```
 
 Open `http://127.0.0.1:8000/app`. The [tutorial](docs/content/tutorial.md) takes you from source
-images to a YOLO export. The examples and feature descriptions follow `main`. See the
+images to a YOLO export. The install includes the local inference runtime wherever a supported
+stack exists (Linux, Windows x86-64 and macOS Apple Silicon; about 3 GB to download on Linux x86_64), and no
+weights are downloaded until you ask. Other platforms get the base product and a typed refusal for
+local models; see the [installation guide](docs/content/install.md#running-a-model-on-this-machine). The examples and feature descriptions follow `main`. See the
 [installation guide](docs/content/install.md) to build a wheel from the current checkout.
 
 To connect an MCP client to a workspace, add this configuration:
@@ -99,8 +102,8 @@ Then ask the agent in plain language, for example:
 MCP ingests a folder of images or one video file; a video needs FFmpeg 6.1 or newer on the machine
 running VisionSet (see [docs/content/ingest.md](docs/content/ingest.md)). Pre-labeling needs an inference
 connection to a text-capable model, which may download weights, and the model's labels are
-reviewed by a person in the browser before release. Running a model locally is not supported on macOS
-Intel (x86_64). See the [MCP walkthrough](docs/content/mcp-walkthrough.md).
+reviewed by a person in the browser before release. Running a model locally is refused on machines with no
+supported runtime, such as macOS Intel (x86_64); an HTTP connection still works there. See the [MCP walkthrough](docs/content/mcp-walkthrough.md).
 
 Replace `<version>` with a published release, such as `0.1.0`. Skills are `/visionset:<name>`
 in Claude Code and `$visionset:<name>` in Codex, and appear in `gemini extensions list` in Gemini.
@@ -173,7 +176,7 @@ src/visionset/          Single Python distribution (one wheel, one import namesp
                         `PreprocessingDriver` port (entry-point group `visionset.preprocessing`)
   tracking/             Optional MLflow experiment tracking (the `mlflow` extra)
   jobs/                 Handlers for work that outlives a request: ingest, export, weights
-  inference/            Where a model connection becomes a running model (optional runtime)
+  inference/            Where a model connection becomes a running model (runtime loaded lazily)
   _static/              Compiled UI bundle lands here at build time (ships in the wheel)
 frontend/
   annotator/            @visionset/annotator — headless annotation engine (no React in core/)
@@ -264,7 +267,7 @@ only shape VisionSet has. Put it elsewhere with `VISIONSET_DATA=/path docker com
 bind mount, so `down -v` does not take your data with it. Model weights are not data: the api
 keeps them in its standard Hugging Face cache on the `hf-cache` volume, outside the workspace, which
 `down -v` does delete; they are fetched again on the next set-up. Point `VISIONSET_HF_CACHE` in
-`docker/.env` at a host directory to use that instead ([details](docs/content/inference.md#running-a-model-here-needs-the-local-inference-extra)).
+`docker/.env` at a host directory to use that instead ([details](docs/content/inference.md#running-a-model-here)).
 
 The containers run as you rather than as root, so everything they write there — and every
 `__pycache__` and generated page elsewhere in the checkout — belongs to the account that started
@@ -321,7 +324,7 @@ which names the evidence behind each one and is the authoritative list.
 **Stable:** bounding-box detection, instance segmentation with polygons, keypoints and
 pose, classification, and video tracking, each with an export that an independent reader loads in
 CI. On the platform side: Linux, Chromium, browser video import with WebCodecs, and local
-inference on CPU (with stand-in models; see below). See the [tutorial](docs/content/tutorial.md) and
+inference on CPU (with stand-in models; see below). Real CUDA, `mps` and Windows runs are listed per platform in the [support matrix](docs/content/support-matrix.md#local-inference-by-platform). See the [tutorial](docs/content/tutorial.md) and
 [releases](docs/content/releases.md) for the workflow.
 
 **Conditional (limited), unverified or unsupported:**

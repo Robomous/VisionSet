@@ -756,6 +756,73 @@ def repack_installed(site_packages: Path, names: set[str], out: Path) -> None:
         write_wheel(target, files, dist_info.name)
 
 
+def runtime_roots() -> list[str]:
+    """The inference runtime's root packages, as the CI action that leaves them out names them."""
+    script = _support.REPO / ".github" / "actions" / "sync-without-runtime" / "runtime_closure.py"
+    listed = subprocess.run(
+        [sys.executable, "-I", str(script), "--roots"],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    ).stdout
+    return listed.split()
+
+
+def without_requirements(wheel: Path, dropped: set[str]) -> None:
+    """Rewrite `wheel` in place with no `Requires-Dist` naming a distribution in `dropped`."""
+    with zipfile.ZipFile(wheel) as archive:
+        files = {
+            name: archive.read(name) for name in archive.namelist() if not name.endswith("/RECORD")
+        }
+    dist_info = next(name.split("/")[0] for name in files if name.endswith(".dist-info/METADATA"))
+    lines = files[f"{dist_info}/METADATA"].decode("utf-8").splitlines(keepends=True)
+    kept = [
+        line
+        for line in lines
+        if not (
+            (required := re.match(r"Requires-Dist: *([A-Za-z0-9][A-Za-z0-9._-]*)", line))
+            and _normal(required.group(1)) in dropped
+        )
+    ]
+    files[f"{dist_info}/METADATA"] = "".join(kept).encode("utf-8")
+    wheel.unlink()
+    write_wheel(wheel, files, dist_info)
+
+
+def repository_wheelhouse(site_packages: Path, out: Path, env: Mapping[str, str]) -> None:
+    """This checkout's wheel and its locked dependencies, for pip to install with no index.
+
+    The inference runtime is left out of both, so the plugin installs the repository wheel the
+    way CI's `sync-without-runtime` environment holds it: the wheels come from that environment,
+    which carries no torch to repack, and a full one would spend minutes copying gigabytes of
+    CUDA libraries no plugin test loads. A real plugin install is unaffected and still pulls the
+    runtime; the `wheel` CI job installs the built wheel with it.
+    """
+    uv = shutil.which("uv")
+    assert uv is not None
+    build = [uv, "build", "--wheel", "--out-dir", str(out), str(_support.REPO)]
+    subprocess.run(build, env=env, capture_output=True, check=True, timeout=300)
+    roots = runtime_roots()
+    for wheel in out.glob("visionset-*.whl"):
+        without_requirements(wheel, {_normal(root) for root in roots})
+    exported = subprocess.run(
+        [uv, "export", "--frozen", "--no-dev", "--no-hashes", "--no-emit-project"]
+        + [flag for root in roots for flag in ("--prune", root)],
+        env=env,
+        cwd=_support.REPO,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=120,
+    ).stdout
+    names = {
+        _normal(match.group(1))
+        for match in re.finditer(r"^([A-Za-z0-9][A-Za-z0-9._-]*)==", exported, re.M)
+    }
+    repack_installed(site_packages, names, out)
+
+
 @unittest.skipIf(os.name == "nt", "POSIX processes and paths")
 class RepositoryWheelTest(unittest.TestCase):
     """The real distribution, built from this checkout, installed with every dependency offline."""
@@ -772,22 +839,7 @@ class RepositoryWheelTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as scratch:
             ws = Workspace(Path(scratch))
             env = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"}
-            build = [uv, "build", "--wheel", "--out-dir", str(ws.wheels), str(_support.REPO)]
-            subprocess.run(build, env=env, capture_output=True, check=True, timeout=300)
-            exported = subprocess.run(
-                [uv, "export", "--frozen", "--no-dev", "--no-hashes", "--no-emit-project"],
-                env=env,
-                cwd=_support.REPO,
-                capture_output=True,
-                text=True,
-                check=True,
-                timeout=120,
-            ).stdout
-            names = {
-                _normal(match.group(1))
-                for match in re.finditer(r"^([A-Za-z0-9][A-Za-z0-9._-]*)==", exported, re.M)
-            }
-            repack_installed(site, names, ws.wheels)
+            repository_wheelhouse(site, ws.wheels, env)
             result, runner = ws.bootstrap(
                 bundle.compatibility, python=str(python), install_timeout=600
             )

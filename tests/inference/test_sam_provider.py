@@ -427,6 +427,7 @@ def test_each_family_loads_through_its_own_classes(
     no single-image click can be expressed to and the failure would surface inside
     a call rather than in a refusal.
     """
+    require_local_inference()
     recorder = _Recorder()
     recorder.load(a_provider(family), monkeypatch)
     assert recorder.asked == expected
@@ -440,6 +441,7 @@ def test_a_load_never_reaches_the_network(monkeypatch: pytest.MonkeyPatch) -> No
     rule as thoroughly as the model doing it, and it is the easier of the two to
     leave out when a row is added.
     """
+    require_local_inference()
     recorder = _Recorder()
     recorder.load(a_provider("sam3_video"), monkeypatch)
     assert [one.options["local_files_only"] for one in recorder.loaded] == [True, True]
@@ -568,6 +570,7 @@ def test_a_load_that_runs_out_of_memory_is_refused_with_a_remedy(
     lazy — so a person meets it mid-suggestion and needs the sentence the forward
     would have given.
     """
+    require_local_inference()
     torch = StubTorch()
     transformers = SimpleNamespace(AutoProcessor=_StarvedClass, Sam2Model=_StarvedClass)
     monkeypatch.setattr(
@@ -595,6 +598,7 @@ def test_moving_a_loaded_model_onto_a_full_device_is_refused_with_a_remedy(
     that actually reaches `model.to(device)`, the call `_load`'s docstring names
     as the largest single allocation a connection ever makes.
     """
+    require_local_inference()
     torch = StubTorch()
     transformers = SimpleNamespace(AutoProcessor=_HeavyClass, Sam2Model=_HeavyClass)
     monkeypatch.setattr(

@@ -36,9 +36,10 @@ from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any, Final
 
+from visionset.inference.checkpoints import fetched
 from visionset.inference.digests import PublishedDigest, as_entry, from_entry
 from visionset.inference.hub_cache import metadata_dir
-from visionset.kernel.errors import LocalInferenceUnavailable
+from visionset.kernel.errors import RuntimeRefusal
 
 _logger: Final = logging.getLogger(__name__)
 
@@ -77,7 +78,7 @@ def snapshot_lock(
     """
     try:
         target = lock_path(model_id, revision)
-    except LocalInferenceUnavailable:
+    except RuntimeRefusal:
         # No Hub library, so no Hub cache for this run to share.
         yield
         return
@@ -165,19 +166,21 @@ def recorded_damage(model_id: str, revision: str) -> tuple[PublishedDigest, ...]
 
     An unreadable record is logged and read as no verdict, the stance the digest
     records take: advisory local data never decides on its own that weights are bad.
+    A file no load reads (``checkpoints.fetched``) is not damage that stands.
     """
     try:
         target = verdict_path(model_id, revision)
-    except LocalInferenceUnavailable:
+    except RuntimeRefusal:
         return ()
     raw = _read(target)
     if raw is None or raw.get("status") != DAMAGED:
         return ()
     try:
-        return tuple(from_entry(one) for one in raw["files"])
+        files = tuple(from_entry(one) for one in raw["files"])
     except (KeyError, TypeError, ValueError) as exc:
         _logger.warning("ignoring the malformed damage verdict for %s: %s", model_id, exc)
         return ()
+    return tuple(one for one in files if fetched(one.path))
 
 
 def standing_damage_message(

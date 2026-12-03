@@ -313,7 +313,7 @@ Hugging Face above.
   key material (`.pem`, `.key`, `.p12`, `.pfx`), workspace data, tests or source maps.
 - **Scans.** `.github/workflows/security-scans.yml` runs on every pull request, on pushes to `main`,
   weekly, on a published release and on demand:
-  - `pip-audit` over the locked Python set (the wheel's dependencies and every optional extra), with
+  - `pip-audit` over the locked Python set (the wheel's dependencies, which include the inference runtime, and every optional extra), with
     environment markers removed so a package pinned only for another Python or platform is still
     audited, and a check that every pin was audited rather than skipped;
   - `pnpm audit --prod` once over the whole pnpm workspace: the three published packages, the app the
@@ -387,7 +387,7 @@ with an owner; S3 findings are tracked.
 | The recorded model digest is taken, at download time, from the hub that serves the file | S3 | maintainers, [#1320](https://github.com/Robomous/VisionSet/issues/1320) |
 | The source distribution ships the whole repository tree (tests, CI workflows, docker files, lockfiles, docs, frontend source) because the sdist excludes only `/agent-plugins` (`[tool.hatch.build.targets.sdist]`). It carries no secret and no workspace data (`workspace-data/` holds only a `.gitkeep`); the wheel holds only `visionset/` and its `dist-info` | S3 | maintainers, [#1320](https://github.com/Robomous/VisionSet/issues/1320) |
 | The four npm packages (`@visionset/annotator`, `@visionset/media`, `@visionset/browser-inference`, `@visionset/ui-core`) ship source maps with `sourcesContent` and relative pnpm `node_modules` paths; no home-directory path of a developer is in them. Accepted for an open-source project | S3 | maintainers, [#1320](https://github.com/Robomous/VisionSet/issues/1320) |
-| Twelve licence exceptions and six reviewed secret-scan false positives are carried in `security/exceptions.toml`, each with an expiry: the NVIDIA CUDA libraries the optional `local-inference` extra pulls in on Linux are proprietary, `fsspec` declares no licence and nine packages declare only the generic "BSD License" classifier; the six secret-scan entries are gitleaks `generic-api-key` hits in history (test fixtures with made-up tokens, a `TokenRow` mapping entry, and this file's own quoted reason text), checked by hand | S3 | maintainers, [#1333](https://github.com/Robomous/VisionSet/issues/1333) |
+| Twelve licence exceptions and six reviewed secret-scan false positives are carried in `security/exceptions.toml`, each with an expiry: the NVIDIA CUDA libraries the inference runtime pulls in on Linux are proprietary, `fsspec` declares no licence and nine packages declare only the generic "BSD License" classifier; the six secret-scan entries are gitleaks `generic-api-key` hits in history (test fixtures with made-up tokens, a `TokenRow` mapping entry, and this file's own quoted reason text), checked by hand | S3 | maintainers, [#1333](https://github.com/Robomous/VisionSet/issues/1333) |
 | Time-of-check to time-of-use gaps remain: a format reader resolves a path and checks it against the source, and the reader or the import later opens it by name, so a link swapped in between by a local writer to the source directory is not caught. Closing it needs descriptor-based opens through every reader, the importer contract and the media copy, plus a per-platform check of what the descriptor names, so it is not done | S3 | maintainers, [#1320](https://github.com/Robomous/VisionSet/issues/1320) |
 | A source directory that changes during an import or ingest is read as it is at each moment: a file added, removed or replaced mid-run is seen or missed, and nothing takes a snapshot first. Each file is still checked against the source when it is reached | S3 | maintainers, [#1320](https://github.com/Robomous/VisionSet/issues/1320) |
 | Staged uploads under `uploads/<digest>/` are never deleted, by the decision in [workspaces.md](workspaces.md); only the `.staging-` and `.parts-` directories a killed request leaves are removed, at the next server start once 24 hours old | S3 | maintainers, [#1320](https://github.com/Robomous/VisionSet/issues/1320) |
@@ -420,8 +420,9 @@ artifacts. The threat models behind them are [#1308](https://github.com/Robomous
 - The wheel built from that commit has 331 files at `5f646277` (330 before the export budget): `visionset/` (325) and its `dist-info` (6); the new file is `kernel/domain/export_budget.py`. It
   has no `.map` file, tests, fixtures, `.env`, key material, workspace data or personal path. Two
   bundled browser files contain `/home/web_user`, the Emscripten default home, not a developer path.
-- `METADATA` declares `Apache-2.0`. The `local-inference` and `mlflow` extras are not required by
-  default.
+- `METADATA` declares `Apache-2.0`. The `mlflow` extra is not required by
+  default; the `local-inference` extra is an empty alias, and the inference runtime is a default
+  dependency on the platforms that publish one.
 - In a clean virtual environment with only the wheel installed, `python -I` imports `visionset`,
   `visionset.cli`, `visionset.server`, `visionset.mcp`, `visionset.formats` and
   `visionset.inference`, and none of `torch`, `torchvision`, `transformers`, `accelerate`,

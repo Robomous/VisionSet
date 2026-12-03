@@ -286,7 +286,7 @@ annotation write already did. There is no `get_track`; every write answers the w
 | | |
 | --- | --- |
 | `list_inference_connections` | Every configured connection, with setup state and actions. |
-| `list_providers` | The installed inference drivers and the checkpoints each offers by name, to pick a `provider_id` and a pinned model from. |
+| `list_providers` | The installed inference drivers and the checkpoints each offers by name, to pick a `provider_id` and a pinned model from, plus this machine's runtime profile and whether each model can run here, with the reason when it cannot. |
 | `model_download_size` | What fetching a model would cost, before anything fetches it. |
 | `create_inference_connection` | Configure one. Downloads nothing, contacts nothing. |
 | `download_connection_weights` | Fetch a local connection's weights; `repair: true` re-fetches damaged files only. Synchronous, sending progress notifications in bytes. |

@@ -1,8 +1,8 @@
 # Development stack only — the release artifact is the pip package.
 #
-#   docker compose -f docker/compose.yaml up                                               # base
-#   docker compose -f docker/compose.yaml -f docker/compose.gpu.yaml up --build            # + GPU inference
-#   docker compose -f docker/compose.yaml -f docker/compose.cpu-inference.yaml up --build  # + CPU inference
+#   docker compose -f docker/compose.yaml up                                               # CPU inference included
+#   docker compose -f docker/compose.yaml -f docker/compose.gpu.yaml up --build            # GPU inference instead
+#   docker compose -f docker/compose.yaml -f docker/compose.cpu-inference.yaml up --build  # CPU, named explicitly
 #   docker compose -f docker/compose.yaml --profile postgres up                            # unused extras
 #   docker compose -f docker/compose.yaml -f docker/compose.mlflow.yaml --profile mlflow up --build  # + MLflow
 #

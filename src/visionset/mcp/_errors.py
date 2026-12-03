@@ -63,6 +63,8 @@ from visionset.kernel import (
     EmptyRelease,
     ExportDestinationNotEmpty,
     ImportNotConsented,
+    InferenceDeviceUnavailable,
+    InferenceSecurityRestricted,
     JobNotComplete,
     LossyExportNotConsented,
     ModelNotFound,
@@ -172,6 +174,17 @@ _HINTS: Final[dict[type[BaseException], str]] = {
         "what would be dropped, then re-run `import_dataset` with `consent_lossy` "
         "naming each kind you accept."
     ),
+    # The runtime refusals carry their structure in `detail`; what an agent can do
+    # differs by which one it is.
+    InferenceDeviceUnavailable: (
+        "Call `update_inference_connection` with a `device` from `detail.available_devices` "
+        "and `precision` `fp32` unless that device is cuda, or run the connection on a "
+        "machine that has the device it names."
+    ),
+    InferenceSecurityRestricted: (
+        "No local model can run on this machine. Use an http inference connection "
+        "(`create_inference_connection` with an endpoint), or label manually."
+    ),
     ModelNotFound: (
         "Check the model id and revision with `model_download_size` before creating "
         "or downloading a connection; a private repository needs HF_TOKEN on the server."
@@ -224,6 +237,21 @@ def _spoken_here(message: str) -> str:
     return message
 
 
+_SAFETENSORS_HINT: Final = (
+    "This model revision is refused, not the machine: other local models can still run. "
+    "Choose a revision that publishes `model.safetensors` (`model_download_size` checks one), "
+    "a different model, an http inference connection, or label manually."
+)
+
+
+def _hint(exc: BaseException) -> str | None:
+    if isinstance(exc, InferenceSecurityRestricted) and (exc.details or {}).get("reason") == (
+        "safetensors_required"
+    ):
+        return _SAFETENSORS_HINT
+    return _walk(_HINTS, exc)
+
+
 def _walk(table: dict[type[BaseException], str], exc: BaseException) -> str | None:
     for cls in type(exc).__mro__:
         found = table.get(cls)
@@ -258,7 +286,7 @@ def _envelope(exc: VisionSetError) -> Refusal:
         "error": {
             "message": _spoken_here(str(exc)),
             "retry_with": _walk(RETRY_WITH, exc),
-            "hint": _walk(_HINTS, exc),
+            "hint": _hint(exc),
             # Which item of a sequence the caller passed is at fault. Set by
             # `AnnotationService`'s `_blaming` and unrecoverable at the boundary:
             # the write is all-or-nothing, so nothing landed and there is no

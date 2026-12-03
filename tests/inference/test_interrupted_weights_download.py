@@ -58,7 +58,9 @@ class TransferringHub(FakeHub):
         self.interrupt: str | None = None
         self.transfers = 0
 
-    def snapshot_download(self, *, repo_id: str, revision: str, cache_dir: str) -> str:
+    def snapshot_download(
+        self, *, repo_id: str, revision: str, cache_dir: str, ignore_patterns: list[str]
+    ) -> str:
         root = Path(cache_dir)
         snapshot = _snapshot(root, repo_id, COMMIT)
         blobs = snapshot.parent.parent / "blobs"
@@ -95,6 +97,7 @@ def hub(monkeypatch: pytest.MonkeyPatch) -> TransferringHub:
     made = TransferringHub()
     monkeypatch.setattr(weights_module, "imported", lambda _name: made)
     monkeypatch.setattr(integrity_module, "imported", lambda _name: made)
+    monkeypatch.setattr(weights_module, "require", lambda: None)
     monkeypatch.setattr(weights_module, "family_of", lambda *_, **__: "sam2")
     monkeypatch.setattr(
         weights_module,

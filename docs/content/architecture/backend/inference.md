@@ -79,37 +79,91 @@ kernel, and the kernel may not import this package or address the model cache th
 answer lives in. So `with_families` fills a row in on the first read of it, from
 files already on the disk, once - a row that has an answer is never asked again,
 including when the answer is "the config declared nothing". A build without the
-optional runtime records nothing rather than recording that it found nothing,
+runtime records nothing rather than recording that it found nothing,
 because a build that cannot look has not looked.
 
 ## Importing this package imports nothing heavy
 
 Every reference to torch, transformers, accelerate and huggingface_hub is inside a
-function. A base install starts a server, runs a worker and imports this module
-with the optional runtime absent, and
+function. The runtime is a default dependency of the distribution
+([the decision](../decisions/local-inference-ships-by-default-and-is-assessed-before-it-runs.md)),
+but it is still never loaded until a local model is asked for: a server starts, a worker spawns and this module
+imports without it, and
 [`tests/architecture/test_optional_runtime.py`](../../../../tests/architecture/test_optional_runtime.py)
 proves it in a fresh interpreter.
 
 **That proof needs an environment where the libraries are actually installed.**
 On a machine without them, "importing the product left torch out of `sys.modules`"
-is true whatever the code does, so the assertion passes and says nothing. CI's
-`inference-smoke` job is where it means something: it installs the extra from the
-lockfile and runs this file among the rest of the inference surface. The two
-halves of that matrix, and the environment variable that keeps the with-runtime
-half honest, are described in
+is true whatever the code does, so the assertion passes and says nothing. Only
+`inference-smoke` runs it with the runtime installed; CI's `python` job syncs without it (the
+`sync-without-runtime` action) to prove the product works on a machine that lacks it. The two halves of that matrix, and the
+environment variable that keeps the with-runtime half honest, are described in
 [CONTRIBUTING](../../../../CONTRIBUTING.md#the-two-halves-of-the-inference-matrix).
 
-The optional **extra** is `local-inference` - an extra rather than a dependency
-group, because a group is for developing this repository and this is something a
-user installs. `_extra.py` names what it brings and turns a missing one into a
-sentence carrying the install command.
+The `local-inference` extra still exists, as an empty alias so the command older
+releases printed keeps working. Nothing requires it and nothing reads it back.
+`_extra.py` turns a missing runtime into a sentence carrying the reinstall command.
+
+## The runtime compatibility gate
+
+A default install reaches machines the runtime was never measured on, so "is it
+installed" is not the question. `runtime.py` answers the question that matters -
+*may this model, for this task, on this device, run on this machine?* - in one place,
+and every caller asks it before it does anything that costs.
+
+```mermaid
+flowchart TD
+    Req["a local request
+suggest, pre-label, download, size"]
+    Tier{"require(): tier is modern?
+platform, importable, torch 2.10+
+not 2.14.x, transformers 5.17+"}
+    Dev{"admit(): requested
+device present?"}
+    Safe{"revision publishes
+safetensors weights?"}
+    Go["download, load or enqueue"]
+    Refuse["typed refusal with details
+nothing downloaded, loaded or enqueued"]
+
+    Req --> Tier
+    Tier -->|no| Refuse
+    Tier -->|yes| Dev
+    Dev -->|no| Refuse
+    Dev -->|yes| Safe
+    Safe -->|no| Refuse
+    Safe -->|yes| Go
+```
+
+- **The profile reads metadata, not modules.** Versions come from `importlib.metadata`, so
+  building one imports nothing heavy; the array library is imported only to ask which devices
+  exist. The platform is the interpreter's, so an x86_64 Python under Rosetta is profiled as an
+  Intel Mac and the message says so.
+- **Four tiers, one runnable.** `modern` (torch 2.10 or newer, not 2.14.x, with transformers 5.17 or newer) runs
+  models. `legacy` is the torch 2.2 / transformers 4.57 stack: recognized so the refusal can name it,
+  and refused. `absent` is no torch; `unsupported` is anything else, with the reason.
+- **Each refusal is a kernel error with a code.** `LOCAL_INFERENCE_UNAVAILABLE` (a supported
+  platform whose runtime is missing) was already there; five are new: `UNSUPPORTED_PLATFORM`, `UNSUPPORTED_RUNTIME_VERSION`, `BROKEN_RUNTIME_DEPENDENCY`,
+  `INFERENCE_SECURITY_RESTRICTED` (by tier, and for a revision with no safetensors weights) and
+  `INFERENCE_DEVICE_UNAVAILABLE` (device). A prompt a model cannot take stays `UNSUPPORTED_PROMPT`; a
+  refusal for a family that does not answer a task waits for the multi-task adapter work. All carry the same structured details: platform,
+  architecture, Python, runtime versions, available devices, model, revision, task, device,
+  reason, alternatives. Their messages are published because the message is the remedy; see
+  [error codes](../../error-codes.md).
+- **The same answer, listed.** REST `GET /inference/providers`, `visionset inference providers`
+  and MCP `list_providers` return the profile and, per family and per curated model, the decision
+  a local run would get, so a client sees a refusal before it asks.
+- **No fallback.** A requested `cuda` or `mps` that is absent is refused; the CPU is chosen only
+  when the connection says `cpu`.
+- **Why not the kernel.** The kernel keeps only the error types. Compatibility needs package
+  metadata and a registry of installed drivers, and it must not import a framework.
 
 ## Where it sits
 
 `visionset.inference` may not import `visionset.server`, `visionset.cli`,
 `visionset.mcp` or `visionset.jobs`. The last is not tidiness: the download
 handler imports *this*, so the reverse would close a cycle - and would put the
-optional runtime back on the path a worker takes at spawn.
+heavy runtime back on the path a worker takes at spawn.
 
 The port itself is held to a narrower rule by
 [`tests/architecture/test_model_provider_port.py`](../../../../tests/architecture/test_model_provider_port.py):

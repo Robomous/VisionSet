@@ -61,6 +61,7 @@ python:
   # and `scripts/licence_audit.py`, which `tests/scripts` holds to their contract.
   - "security/**"
   - ".github/workflows/ci.yml"
+  - ".github/actions/**"
   - ".github/path-filters.yml"
 
 # Documentation that tests read: `README.md` and `docs/content/**`. Their content cannot
@@ -138,6 +139,7 @@ docker:
   # The two suites the built image runs against itself.
   - "tests/packaging/**"
   - "tests/formats/**"
+  - ".github/actions/sync-without-runtime/runtime_closure.py"
   - ".github/workflows/ci.yml"
   - ".github/path-filters.yml"
 
@@ -218,6 +220,7 @@ dependencies:
   - "docs/**"
   - "docker/**"
   - ".github/workflows/**"
+  - ".github/actions/**"
   - ".github/path-filters.yml"
 
 # Tracked paths that no job reads, declared so the coverage checker can tell

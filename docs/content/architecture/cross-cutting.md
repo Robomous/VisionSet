@@ -59,6 +59,13 @@ decoder the OSS distribution now depends on. Its runtime counterpart,
 interpreter it imports the whole distribution and asserts no decoder module is loaded and no
 decoder program is started, however the name was assembled.
 
+The local model runtime is the opposite case: a default dependency of the one distribution
+wherever a supported stack exists, never an extra. It is kept honest by a compatibility decision
+made once in `visionset.inference`, not in the kernel and not per surface: a request is assessed
+and refused with a typed error before any download, load or enqueue
+([the decision](decisions/local-inference-ships-by-default-and-is-assessed-before-it-runs.md),
+[the flow](backend/inference.md#the-runtime-compatibility-gate)).
+
 > Reusable VisionSet packages declare ports; the standalone application and other
 > hosts supply adapters.
 

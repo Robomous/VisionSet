@@ -174,13 +174,18 @@ def pre_label_job(
     new batch rather than reopened. A pinned schema with no class the selected
     shapes can be written as is 409 `SCHEMA_HAS_NO_DETECTABLE_CLASS`.
 
-    Two failures are about this installation rather than about the request, and
-    answer 500 carrying the message that says which: a machine without the
-    optional local runtime is `LOCAL_INFERENCE_UNAVAILABLE` and carries the
-    exact command that installs it, and a workspace whose records no longer
-    hold together — a batch pinned to a schema version that is not stored — is
-    `WORKSPACE_CORRUPT`. Neither is worth resending unchanged: there is no
-    state here a caller can change, so the remedy is the one the message names.
+    These failures are about this installation rather than about the request, and answer 500
+    carrying the message that says which: a machine without the optional local runtime is
+    `LOCAL_INFERENCE_UNAVAILABLE` and carries the exact command that installs it, and a
+    workspace whose records no longer hold together — a batch pinned to a schema version that is
+    not stored — is `WORKSPACE_CORRUPT`. A machine whose local runtime cannot run a model
+    answers 500 with the code naming why — `UNSUPPORTED_PLATFORM`,
+    `UNSUPPORTED_RUNTIME_VERSION`, `BROKEN_RUNTIME_DEPENDENCY` or
+    `INFERENCE_SECURITY_RESTRICTED`
+    (an advisory, or no safetensors) — and a connection naming a device
+    this machine lacks answers 500 `INFERENCE_DEVICE_UNAVAILABLE` rather than running on the
+    CPU. Each carries the platform and runtime in `detail`. None is worth resending unchanged:
+    there is no state here a caller can change, so the remedy is the one the message names.
 
     **Asking twice joins the run already in flight rather than starting a second
     one.** A request arriving while this job has a pre-labeling run queued or

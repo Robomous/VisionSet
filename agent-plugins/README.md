@@ -217,10 +217,17 @@ planted in the project directory is never imported.
 | 5 | `runtime/bundle.json` is damaged; reinstall the plugin |
 | other | The server's own status, 128 plus the signal number when a signal ended it |
 
+The runtime is the normal `visionset` distribution, which includes local inference where the
+platform supports it. A first build downloads about 3 GB and uses about 5.5 GB on Linux x86_64
+(CUDA wheels) and about 130 MB on Apple-silicon macOS, so the install deadline is 1800 s and
+the lock wait 2400 s. The plugin adds no compatibility logic: a platform the runtime does not
+support gets typed refusals from the server (`list_providers` reports them), and the skills tell
+the agent to report them rather than work around them. Weights are never downloaded by a build.
+
 Run `python3 -I <plugin root>/runtime/launch.py --prepare` once to build the runtime ahead of
 time. A first build can take longer than a client waits. A normal start gives up on its own
-after the launcher's start deadline (2010 s), stopping its pip, and Codex waits up to the
-2100 s the declaration asks for, which the generator derives from that deadline. Claude Code
+after the launcher's start deadline (2910 s), stopping its pip, and Codex waits up to the
+3000 s the declaration asks for, which the generator derives from that deadline. Claude Code
 waits `MCP_TIMEOUT` milliseconds (30000 by default), which only the user can raise. A terminal
 has no `CLAUDE_PLUGIN_DATA`, so a `--prepare` build there is reused by Claude Code only when
 `VISIONSET_PLUGIN_DATA` names the same directory in the terminal and in Claude Code's

@@ -70,6 +70,7 @@ from uuid import UUID
 # sibling that owns the verification descriptor, and imports nothing from here.
 from visionset.formats.matrix import Evidence, FormatMatrix, MatrixRow
 from visionset.inference import PreLabelPlan, capabilities_of, produces_of
+from visionset.inference.runtime import RuntimeDecision, RuntimeProfile, catalog_decision
 from visionset.kernel.domain import (
     Annotation,
     AnnotationJob,
@@ -1187,12 +1188,47 @@ def format_matrix(value: FormatMatrix) -> shapes.FormatMatrix:
     }
 
 
-def provider(value: Provider) -> shapes.Provider:
-    """One installed inference driver: its families, and the checkpoints it offers by name."""
+def runtime_decision(value: RuntimeDecision) -> shapes.RuntimeDecision:
+    """Whether a model may run on this machine's local runtime, and if not why."""
+    return {"supported": value.supported, "code": value.code, "reason": value.reason}
+
+
+def runtime_profile(value: RuntimeProfile) -> shapes.RuntimeProfile:
+    """This machine's local inference runtime: platform, versions, tier and devices."""
+    return {
+        "tier": value.tier,
+        "platform": value.system,
+        "architecture": value.machine,
+        "platform_label": value.label,
+        "python": value.python_version,
+        "implementation": value.implementation,
+        "versions": dict(value.versions),
+        "devices": None if value.devices is None else list(value.devices),
+        "reasons": [{"code": one.code, "message": one.message} for one in value.reasons],
+    }
+
+
+def provider(value: Provider, profile: RuntimeProfile) -> shapes.Provider:
+    """One installed inference driver: its families, and the checkpoints it offers by name.
+
+    Each family and each curated checkpoint carries the runtime's decision for it
+    on this machine, so a client can say why a model cannot run before offering it.
+    """
     return {
         "provider_id": value.provider_id,
         "families": {
             family: declared.capability.value for family, declared in sorted(value.families.items())
+        },
+        "runtime": {
+            family: runtime_decision(
+                catalog_decision(
+                    value.provider_id,
+                    family,
+                    profile=profile,
+                    capability=declared.capability.value,
+                )
+            )
+            for family, declared in sorted(value.families.items())
         },
         "curated": [
             {
@@ -1204,11 +1240,29 @@ def provider(value: Provider) -> shapes.Provider:
                 "hint": entry.hint,
                 "access_note": entry.access_note,
                 "access_url": entry.access_url,
+                "runtime": runtime_decision(
+                    catalog_decision(
+                        value.provider_id,
+                        entry.family,
+                        profile=profile,
+                        capability=value.families[entry.family].capability.value,
+                        model_id=entry.model_id,
+                        revision=entry.model_revision,
+                    )
+                ),
             }
             for entry in value.curated
             if entry.family in value.families
         ],
     }
+
+
+def provider_listing(
+    providers: Mapping[str, Provider], profile: RuntimeProfile
+) -> shapes.ProviderListing:
+    """Every installed driver, sorted by id, beside this machine's runtime profile."""
+    items = [provider(providers[provider_id], profile) for provider_id in sorted(providers)]
+    return {"items": items, "total": len(items), "runtime": runtime_profile(profile)}
 
 
 def preprocessing_hints(value: PreprocessingHints) -> shapes.PreprocessingHints:

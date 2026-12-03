@@ -15,10 +15,11 @@ intention of running a model at all.
 side: it imports the whole product in a fresh interpreter and fails if any of
 them is in ``sys.modules`` afterwards.
 
-**The message is the remedy.** ``LocalInferenceUnavailable`` states the rule —
-an error that merely says "unavailable" has told an operator nothing — so the
-refusal carries the exact command, and the command is spelled once, here,
-because the kernel deliberately does not know what the extra is called.
+**The decision is the runtime layer's.** Whether the runtime is absent,
+broken, the wrong versions or unpublished for this platform is answered by
+:mod:`visionset.inference.runtime`; this module only keeps the imports lazy and
+names what the base import graph must stay clear of. The runtime is a default
+dependency now, and ``local-inference`` survives only as an empty alias extra.
 """
 
 from __future__ import annotations
@@ -27,15 +28,12 @@ from importlib import import_module
 from types import ModuleType
 from typing import Final
 
-from visionset.kernel.errors import LocalInferenceUnavailable
+from visionset.inference import runtime
 
 EXTRA: Final = "local-inference"
-"""The canonical spelling. Not ``autolabel``, which it supersedes, and not
-``local_inference``: an extra is named the way it is typed."""
+"""The alias extra older releases and documents name. It installs nothing extra."""
 
-INSTALL_COMMAND: Final = f'pip install "visionset[{EXTRA}]"'
-"""What to run. Quoted, because a bare ``visionset[local-inference]`` is a glob
-in every shell somebody is likely to be holding."""
+INSTALL_COMMAND: Final = runtime.INSTALL_COMMAND
 
 MODULES: Final[tuple[str, ...]] = (
     "torch",
@@ -65,34 +63,39 @@ def imported(name: str) -> ModuleType:
 
     A plain ``ImportError`` escaping this package would reach a route as a 500
     with no code and a traceback naming a library the caller never asked for.
-    This is the same translation ``InferenceConnectionService._built`` does for
-    pydantic, one layer out.
 
     Raises:
-        LocalInferenceUnavailable: the module is not installed. The message
-            carries :data:`INSTALL_COMMAND`.
+        LocalInferenceUnavailable: the module is not installed.
+        UnsupportedPlatform: it is not installed, and no runtime is published here.
+        BrokenRuntimeDependency: it is installed and failed to import.
+        InferenceSecurityRestricted: the torch that imported is older than 2.10 or is
+            2.14.x, whatever the metadata says.
+        UnsupportedRuntimeVersion: the torch that imported is not a supported one.
     """
     try:
-        return import_module(name)
+        module = import_module(name)
     except ImportError as exc:
-        raise LocalInferenceUnavailable(
-            f"running a model locally needs the {EXTRA!r} extra, and {name!r} is not "
-            f"installed here. Install it with: {INSTALL_COMMAND}"
-        ) from exc
+        raise runtime.import_refusal(name, exc) from exc
+    if name == "torch":
+        refusal = runtime.loaded_refusal(module)
+        if refusal is not None:
+            raise refusal
+    return module
 
 
 def require() -> None:
-    """Refuse now if the runtime is absent, so nothing else has to check.
+    """Refuse now if this runtime can run nothing, so nothing else has to check.
 
     Called by a surface *before* it commits to work — the route before it
-    enqueues, the command before it opens anything — on ``export_release``'s
-    rule that a refusal a request can make is a refusal the request makes.
-    Discovering a missing install inside a worker would put an install command
-    on a failed row somebody has to go and find.
+    enqueues, the command before it opens anything. Whether the connection's
+    device is here is :func:`visionset.inference.runtime.admit`'s finer question.
 
     Raises:
-        LocalInferenceUnavailable: the optional runtime is not installed, with
-            the command that installs it.
+        LocalInferenceUnavailable: no runtime is installed, on a platform that has one.
+        UnsupportedPlatform: no runtime is published for this platform.
+        UnsupportedRuntimeVersion: the installed versions are not a supported combination.
+        BrokenRuntimeDependency: a runtime package is missing beside the others.
+        InferenceSecurityRestricted: the installed torch or transformers carries a
+            model-loading advisory.
     """
-    for name in MODULES:
-        imported(name)
+    runtime.tier_decision(runtime.current()).raise_if_refused()

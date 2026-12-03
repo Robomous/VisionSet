@@ -336,7 +336,9 @@ def stubbed(tmp_path: Path) -> tuple[Path, Path, dict[str, str]]:
     (bin_dir / "cp").write_text(STUB_CP)
     (bin_dir / "cp").chmod(0o755)
 
-    env = dict(os.environ)
+    # A CI job that syncs without the inference runtime exports UV_NO_SYNC for every step;
+    # inherited here it would answer for the script under test.
+    env = {k: v for k, v in os.environ.items() if k != "UV_NO_SYNC"}
     env["PATH"] = f"{bin_dir}{os.pathsep}{env['PATH']}"
     env["STUB_STATE"] = str(state)
     env["REAL_CP"] = shutil.which("cp", path=os.environ["PATH"]) or "/bin/cp"

@@ -34,6 +34,7 @@ from enum import StrEnum
 from pathlib import Path, PurePosixPath
 from typing import Any, Final
 
+from visionset.inference.checkpoints import fetched
 from visionset.kernel.domain import COMMIT_PATTERN
 from visionset.kernel.errors import LocalInferenceUnavailable
 
@@ -76,15 +77,20 @@ class DigestRecord:
 
 
 def listed_digests(info: Any, model_id: str, model_revision: str) -> tuple[PublishedDigest, ...]:
-    """Every file's digest out of a ``model_info(files_metadata=True)`` answer.
+    """Every fetched file's digest out of a ``model_info(files_metadata=True)`` answer.
 
-    A file with neither digest kind is refused rather than skipped: passing over it
-    would report "intact" about a snapshot nobody checked.
+    Only files a download fetches (``checkpoints.fetched``). A file with neither
+    digest kind is refused rather than skipped: passing over it would report
+    "intact" about a snapshot nobody checked.
 
     Raises:
         LocalInferenceUnavailable: the listing is empty or did not digest every file.
     """
-    files = tuple(getattr(info, "siblings", None) or ())
+    files = tuple(
+        one
+        for one in getattr(info, "siblings", None) or ()
+        if fetched(str(getattr(one, "rfilename", "")))
+    )
     if not files:
         raise LocalInferenceUnavailable(
             f"the hub listed no files for {model_id} at {model_revision}, so there is "
@@ -172,7 +178,9 @@ def _read(target: Path) -> DigestRecord | None:
         return None
     try:
         commit = raw["commit"]
-        files = tuple(from_entry(one) for one in raw["files"])
+        files = tuple(
+            entry for entry in (from_entry(one) for one in raw["files"]) if fetched(entry.path)
+        )
     except (KeyError, TypeError, ValueError) as exc:
         _logger.warning("ignoring the malformed digest record %s: %s", target, exc)
         return None

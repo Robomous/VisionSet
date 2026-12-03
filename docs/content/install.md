@@ -58,25 +58,121 @@ none of it. See [server-side video ingest](ingest.md#server-side-video-ingest).
 
 ## Running a model on this machine
 
-For a `local` inference connection, install the `local-inference` extra in the same environment
-as VisionSet. For example, to install the published release with local inference in an active Python
-environment:
+The inference runtime for a `local` connection is part of the same `visionset` install, so
+`uv tool install visionset` or `python -m pip install visionset` is all there is: no extra to name.
+It brings PyTorch and Transformers where a supported stack exists (CPython on Linux x86_64 and
+aarch64, Windows AMD64 and macOS on Apple Silicon) and is skipped elsewhere. Nothing installs at
+startup and no weights come with it.
+
+Plan for the size. On Linux x86_64 the PyPI torch wheel bundles CUDA: about a 3 GB download and
+5.5 GB installed. On Windows PyPI's torch is CPU-only (about 127 MB), and a CUDA build needs the
+PyTorch package index, which a plain `pip install visionset` does not select
+([CUDA on Windows](#cuda-on-windows)). On macOS the resolver may choose an older torch than on
+Linux (2.11.0 on macOS older than 14, where the newest torch has no wheel), and Apple Silicon runs
+on `mps`. macOS Intel (x86_64), Windows on ARM
+and PyPy get the base product: the install succeeds without the runtime, local inference is refused
+with a typed error, and manual labeling, the SDK, REST, CLI and MCP operations that need no model,
+HTTP connections and the in-browser model all work.
+
+The runtime requires torch 2.10 or newer (2.14.x excluded) and transformers 5.17 or newer; the
+reasons are in [the floors](inference.md#checked-before-anything-costs). A machine whose newest
+torch wheel is older than that cannot install the runtime.
+
+**The install fails, rather than skipping the runtime, on platforms that match the markers but
+have no torch wheel:** musl-based Linux on x86_64 and aarch64, Linux with glibc older than 2.28
+(x86_64 included, now that the torch floor is 2.10; an older torch used to resolve there), and
+32-bit CPython on a 64-bit Windows kernel. A marker cannot name these, so `pip install visionset`
+there stops with no matching distribution for `torch`. Windows ARM64, macOS Intel, PyPy, other CPU
+architectures and Python older than 3.11 are excluded by their markers and get the base product.
+Free-threaded CPython is not on this list: the resolver finds a torch wheel for it. On the
+platforms that do fail, with uv, install without the runtime by overriding its packages out of the
+resolution:
 
 ```bash
-python -m pip install 'visionset[local-inference]'
+printf "%s; python_version < '0'\n" torch torchvision transformers accelerate huggingface-hub > without-runtime.txt
+uv pip install --override without-runtime.txt visionset
 ```
 
-This installs the inference runtime, including PyTorch and Transformers. It is not supported on macOS
-Intel (x86_64), where PyTorch has no wheel; use an HTTP connection there. Use
-`visionset inference download CONNECTION` to fetch the weights for a configured connection. Weights go to
+That gives the base product and the typed refusal for a local model. It was checked on glibc Linux
+x86_64 with the override standing in for a missing wheel, not on musl or on the other affected
+platforms themselves; `pip` has no equivalent flag, so there is no supported `pip` command for
+these platforms. See
+[the platform table](support-matrix.md#local-inference-by-platform) for what is verified, and
+[why an older PyTorch is not shipped for Intel Macs](architecture/decisions/local-inference-ships-by-default-and-is-assessed-before-it-runs.md#the-legacy-runtime-was-investigated-and-is-not-shipped).
+
+### CUDA on Windows
+
+PyPI's Windows torch and torchvision are CPU-only, so a plain `pip install visionset` runs models
+on the CPU. To use an NVIDIA GPU, keep one VisionSet distribution and install torch and
+torchvision from a PyTorch CUDA index first, in the same virtual environment, then install
+VisionSet, which reuses them: its `torch>=2.10` requirement accepts a local version such as
+`2.15.0+cu132`.
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130
+pip install visionset
+```
+
+Install torchvision from the same index as torch: a torchvision installed afterwards from PyPI is
+the CPU build. Pick the flavor (`cu130` above) your driver supports: CUDA 13.x builds need an
+NVIDIA driver 580 or newer, and CUDA 12.x builds run on a driver 525 or newer under CUDA
+minor-version compatibility, with some features limited. Which flavors carry which torch version
+changes; the pip example pins the flavor, so `pip` takes the newest torch that flavor has.
+
+A one-shot `pip install visionset --extra-index-url https://download.pytorch.org/whl/cu132` picks
+the CUDA build only for the flavor that carries the newest torch (`cu132` when this was
+written). The other flavors lack that version, so pip silently installs the CPU torch from PyPI.
+Prefer the two steps above.
+
+With uv, the backend option redirects only torch and its companions and leaves every other
+package on PyPI:
+
+```powershell
+uv venv --python 3.12
+.\.venv\Scripts\Activate.ps1
+uv pip install visionset --torch-backend cu130    # or: --torch-backend auto
+uv tool install visionset --torch-backend cu130   # or: auto
+```
+
+`auto` reads the installed driver and falls back to the CPU build without a GPU. Whether
+`uv tool upgrade` keeps the chosen backend is not verified. A CUDA torch wheel is about 2 GB.
+
+Check the result with `visionset inference providers` (its devices line should list `cuda`) and
+`python -c "import torch; print(torch.cuda.is_available())"`.
+
+This recipe was checked by resolving the installs against the real package indexes. It was not
+run on Windows hardware, so it is unverified there. If you already manage torch yourself, for
+example in a conda environment or an existing virtual environment, an installed torch that meets
+the floors is reused; an older one is upgraded by pip, or refused at runtime when something stops
+the upgrade.
+
+### Licences of the CUDA libraries
+
+On Linux, `pip install visionset` also installs PyTorch's CUDA runtime wheels
+(`nvidia-*`, `cuda-toolkit`) from PyPI. They are NVIDIA proprietary software under NVIDIA's own
+licence terms, shipped inside each wheel, which you accept by installing them. VisionSet does not
+bundle or redistribute them: its wheel and source distribution contain none, and pip fetches them
+from PyPI straight to your machine. VisionSet publishes no Docker image; the Docker files in
+the repository are for development and build locally. A package's licence field is its own claim,
+and the metadata and the file inside a wheel do not always agree, so read the licence file in the
+wheel you install. This is not legal advice.
+
+`pip install "visionset[local-inference]"`, the command older releases printed, still works as an
+empty alias. To restore a damaged runtime, run `python -m pip install --upgrade visionset`.
+
+Use `visionset inference download CONNECTION` to fetch the weights for a configured connection. Weights go to
 the standard Hugging Face cache of the user running VisionSet (`HF_HUB_CACHE`, `HF_HOME`, or
 `~/.cache/huggingface`), never into the workspace, so every workspace on the machine shares one copy
 and a second workspace pinned to the same model sets up without downloading it again. See
 [inference](inference.md) for model configuration, browser inference, and HTTP connections.
 
-Without the extra, everything outside suggesting, pre-labeling and downloading weights still works,
-including labeling by hand; see [what the extra gates](inference.md#running-a-model-here-needs-the-local-inference-extra),
-which also gives its approximate size and the Docker override files for NVIDIA and CPU hosts.
+Before any download, load or job, VisionSet checks this machine's runtime and refuses with a typed
+error if it cannot run the model ([what is checked](inference.md#checked-before-anything-costs));
+`visionset inference providers` shows the verdict for each curated model. Everything outside
+suggesting, pre-labeling and downloading weights works regardless, including labeling by hand.
 Only the download needs the network: once the weights are in the cache, loads read it and do not
 reach the hub, and a connection can be set up offline from a complete snapshot already cached
 ([fetching weights](inference.md#fetching-weights)). A copied or restored workspace carries its

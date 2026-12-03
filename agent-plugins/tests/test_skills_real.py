@@ -541,6 +541,7 @@ class SkillWorkflowTest(unittest.TestCase):
                     "list_asset_annotations", job_id=state["job"], asset_id=sign["asset_id"]
                 ),
                 "dataset_stats": lambda: self.use("dataset_stats", project=project),
+                "list_providers": lambda: self.use("list_providers"),
                 "list_releases": lambda: self.use("list_releases", project=project),
                 "verify_release": lambda: self.use("verify_release", project=project, tag=release),
                 "list_export_targets": lambda: self.use("list_export_targets"),

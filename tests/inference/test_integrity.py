@@ -298,11 +298,25 @@ def test_a_digest_reports_the_bytes_it_read(hub: FakeHub, cached: Path) -> None:
 
 def test_a_file_the_hub_will_not_digest_is_refused_rather_than_skipped(hub: FakeHub) -> None:
     """Skipping one file would report "intact" about a snapshot nobody checked."""
-    naked = FakeSibling("mystery.bin", b"x", lfs=False)
+    naked = FakeSibling("mystery.json", b"x", lfs=False)
     naked.blob_id = None
-    hub.files["mystery.bin"] = naked
+    hub.files["mystery.json"] = naked
     with pytest.raises(WeightsUnverifiable, match="no digest"):
         published_digests("acme/sam", COMMIT)
+
+
+def test_a_file_in_a_format_never_fetched_is_neither_expected_nor_read(
+    hub: FakeHub, cached: Path
+) -> None:
+    """A pickle checkpoint beside the safetensors is not downloaded, so a check
+    neither demands a digest for it nor reads it."""
+    naked = FakeSibling("pytorch_model.bin", b"x", lfs=False)
+    naked.blob_id = None
+    hub.files["pytorch_model.bin"] = naked
+    assert {one.path for one in published_digests("acme/sam", COMMIT)} == {
+        "model.safetensors",
+        "config.json",
+    }
 
 
 # --- the intact path ----------------------------------------------------------

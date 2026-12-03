@@ -39,6 +39,7 @@ from visionset.inference import (
     download_size,
     fetch_weights,
     registered,
+    runtime,
     weights_cache_of,
 )
 from visionset.jobs import weights as weights_job
@@ -58,7 +59,7 @@ inference_app = typer.Typer(
     no_args_is_help=True,
 )
 
-_PROVIDER_COLUMNS: Final = ("PROVIDER", "FAMILIES", "MODEL", "HINT")
+_PROVIDER_COLUMNS: Final = ("PROVIDER", "FAMILIES", "MODEL", "RUNTIME", "HINT")
 _SHORT_REVISION: Final = 12
 _GATED: Final = "[gated] "
 
@@ -275,35 +276,64 @@ def inference_size(
 
 def _provider_rows(
     providers: list[shapes.Provider],
-) -> list[tuple[str, str, str, str]]:
+) -> list[tuple[str, str, str, str, str]]:
     """One row per curated model; a driver that curates nothing still gets its own row."""
-    rows: list[tuple[str, str, str, str]] = []
+    rows: list[tuple[str, str, str, str, str]] = []
     for one in providers:
         families = ", ".join(f"{name}->{kind}" for name, kind in one["families"].items())
         if not one["curated"]:
-            rows.append((one["provider_id"], families, "-", ""))
+            rows.append((one["provider_id"], families, "-", "-", ""))
         for entry in one["curated"]:
             gate = _GATED if entry["access_note"] else ""
             model = f"{entry['model_id']}@{entry['model_revision'][:_SHORT_REVISION]}"
-            rows.append((one["provider_id"], families, model, f"{gate}{entry['hint']}"))
+            verdict = entry["runtime"]
+            runtime = "ok" if verdict["supported"] else str(verdict["code"])
+            rows.append((one["provider_id"], families, model, runtime, f"{gate}{entry['hint']}"))
     return rows
+
+
+def _runtime_summary(listing: shapes.ProviderListing) -> list[str]:
+    """What this machine's runtime is, and why any curated model cannot run on it."""
+    profile = listing["runtime"]
+    versions = ", ".join(
+        f"{name} {found}" for name, found in profile["versions"].items() if found is not None
+    )
+    devices = ", ".join(profile["devices"] or []) or "not probed"
+    lines = [
+        f"Local runtime: {profile['tier']} on {profile['platform_label']}, "
+        f"Python {profile['python']} ({versions or 'nothing installed'}); devices: {devices}"
+    ]
+    lines.extend(reason["message"] for reason in profile["reasons"])
+    for item in listing["items"]:
+        for entry in item["curated"]:
+            verdict = entry["runtime"]
+            if not verdict["supported"] and verdict["code"] not in {
+                reason["code"] for reason in profile["reasons"]
+            }:
+                lines.append(f"{entry['model_id']}: {verdict['reason']}")
+    return lines
 
 
 @inference_app.command("providers")
 def inference_providers(json_out: JsonOption = False) -> None:
-    """The installed drivers, and the models each offers by name.
+    """The installed drivers, the models each offers by name, and whether each runs here.
 
     A ``provider_id`` here is what ``create --provider`` takes, and a model and
     revision shown are a pinned pair ``create`` accepts as given. Curation guides
     and never restricts: any model id stays typeable. Installing a driver
     downloads nothing, and no workspace is opened.
+
+    The RUNTIME column is ``ok`` or the code a local run of that model would be
+    refused with on this machine; the reasons, and this machine's runtime profile,
+    are printed on stderr. ``--json`` carries both under ``runtime``.
     """
-    installed = registered().providers
-    items = [wire.provider(installed[provider_id]) for provider_id in sorted(installed)]
+    listing = wire.provider_listing(registered().providers, runtime.listed())
     if json_out:
-        document(wire.page(items))
+        document(listing)
         return
-    table(_PROVIDER_COLUMNS, _provider_rows(items))
+    table(_PROVIDER_COLUMNS, _provider_rows(listing["items"]))
+    for line in _runtime_summary(listing):
+        typer.echo(line, err=True)
 
 
 @inference_app.command("download")

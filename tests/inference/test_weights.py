@@ -125,6 +125,7 @@ def fetched(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[str]:
         return tmp_path / "snapshot"
 
     monkeypatch.setattr(weights_module, "download", _download)
+    monkeypatch.setattr(weights_module, "require", lambda: None)
     monkeypatch.setattr(weights_module, "family_of", lambda *_, **__: DOWNLOADED_FAMILY)
     return seen
 
@@ -159,13 +160,21 @@ class _RecordingHub:
 
     def __init__(self) -> None:
         self.caches: list[str] = []
+        self.ignored: list[list[str]] = []
 
-    def snapshot_download(self, *, repo_id: str, revision: str, cache_dir: str) -> str:
+    def snapshot_download(
+        self, *, repo_id: str, revision: str, cache_dir: str, ignore_patterns: list[str]
+    ) -> str:
         self.caches.append(cache_dir)
+        self.ignored.append(ignore_patterns)
         return str(Path(cache_dir) / "snapshot")
 
     def model_info(self, *_: object, **__: object) -> object:
         raise RuntimeError("no listing here")
+
+    @staticmethod
+    def try_to_load_from_cache(**_: object) -> None:
+        return None
 
 
 def test_every_workspace_downloads_into_the_one_hub_cache(
@@ -175,6 +184,7 @@ def test_every_workspace_downloads_into_the_one_hub_cache(
     and neither workspace grows a weights directory or a link into the cache."""
     hub = _RecordingHub()
     monkeypatch.setattr(weights_module, "imported", lambda _name: hub)
+    monkeypatch.setattr(weights_module, "require", lambda: None)
     monkeypatch.setattr(weights_module, "family_of", lambda *_, **__: DOWNLOADED_FAMILY)
     roots = []
     for name in ("first", "second"):
@@ -307,6 +317,7 @@ def test_a_failed_download_leaves_the_connection_exactly_where_it_was(
         raise OSError("the disk filled")
 
     monkeypatch.setattr(weights_module, "download", _explode)
+    monkeypatch.setattr(weights_module, "require", lambda: None)
     made = a_local(connections)
 
     with pytest.raises(OSError, match="the disk filled"):
@@ -584,7 +595,7 @@ def test_a_missing_hub_client_names_the_install_command(tmp_path: Path) -> None:
     )
     with pytest.raises(LocalInferenceUnavailable) as raised:
         download(made)
-    assert 'pip install "visionset[local-inference]"' in str(raised.value)
+    assert "pip install --upgrade visionset" in str(raised.value)
 
 
 def test_a_download_failure_arrives_in_the_kernels_vocabulary(
@@ -790,8 +801,12 @@ class _DigestingHub:
     def snapshot_download(*, cache_dir: str, **_: object) -> str:
         return str(Path(cache_dir) / "snapshot")
 
+    @staticmethod
+    def try_to_load_from_cache(**_: object) -> None:
+        return None
+
     @classmethod
-    def model_info(cls, model_id: str, *, revision: str, files_metadata: bool) -> object:
+    def model_info(cls, model_id: str, *, revision: str, files_metadata: bool = False) -> object:
         if cls.fail is not None:
             raise cls.fail
         assert files_metadata
@@ -1080,6 +1095,7 @@ def test_a_sample_above_the_total_is_held_at_it(
         return Path("snapshot")
 
     monkeypatch.setattr(weights_module, "download", _overshoots)
+    monkeypatch.setattr(weights_module, "require", lambda: None)
     said: list[tuple[int, int | None]] = []
 
     fetch_weights(workspace, a_local(connections).id, on_bytes=lambda *pair: said.append(pair))

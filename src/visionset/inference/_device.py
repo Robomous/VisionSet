@@ -14,13 +14,12 @@ lives here. The two are deliberately separate: a device nothing could ever
 address is refused when it is written down, and a device this particular machine
 does not have is answered at the moment of the call.
 
-**Falling back is the answer, not refusing.** A connection asking for a device
-this machine does not offer runs on the CPU and says so at WARNING. Refusing
-would make a workspace configured on a workstation unusable on a laptop, which is
-worse than being slow; staying silent would make it fifty times slower for no
-visible reason, which is worse than being loud. The same rule covers every
-device, so ``mps`` on a machine without Metal behaves exactly as ``cuda`` on a
-machine without an NVIDIA GPU.
+**An absent device is refused, never replaced.** A connection asking for a
+device this machine does not offer raises ``InferenceDeviceUnavailable``: a
+silent run on the CPU is fifty times slower than the one configured, and the
+remedy — editing the connection's device — is the caller's to choose. The
+runtime layer refuses the same thing before any download or load; this is the
+same rule holding at the moment of the call.
 
 **``torch`` is passed in rather than imported**, for the reason the whole package
 defers its heavy imports — and with the side benefit that a stub proves every
@@ -29,38 +28,35 @@ branch of this on a machine that has neither GPU.
 
 from __future__ import annotations
 
-import logging
 import os
 from functools import cache
 from typing import Any, Final
 
 from visionset.inference import _fp16
-from visionset.kernel.domain import CPU, CUDA, MPS
-
-_logger: Final = logging.getLogger(__name__)
-
-CPU_FALLBACK_WARNING: Final = (
-    "inference connection %r asks for device %r, which this machine does not offer; "
-    "running on the CPU in full precision instead"
-)
-"""Said out loud, once, at WARNING. A fallback that happens silently is a
-fifty-times-slower run somebody spends an afternoon not understanding — the
-~115 ms an image the detector is measured at is a GPU figure."""
+from visionset.kernel.domain import CUDA, MPS
 
 MPS_FALLBACK_VARIABLE: Final = "PYTORCH_ENABLE_MPS_FALLBACK"
 """What lets an operator Metal has not implemented run on the CPU instead of raising.
 
-Set to ``1`` in :mod:`visionset.inference`'s own module body, because the array
-library reads it while it initialises rather than when an operator is reached, so
-by the time a device has been resolved it is already too late to set. It is set
-here as well for a caller that reached an adapter without importing the package
-around it, and both are :func:`os.environ.setdefault`, so an operator who set it
-to ``0`` deliberately keeps that answer.
+torch reads it once, while it registers its Metal backend at ``import torch``:
+unset or ``"0"`` makes such an operator raise, and any other value makes it copy
+its inputs to the CPU, run there, copy the result back and warn once per
+operator. The device of the run does not change: the model and its tensors stay
+on ``mps``. Selecting a device the machine lacks is a separate question, refused
+by :func:`resolved` and never answered with the CPU.
+
+So it is set in :mod:`visionset.inference`'s module body, the one place certain
+to run before this package imports torch, and only with
+:func:`os.environ.setdefault`: an operator who exported it, ``0`` included, keeps
+that answer, which is the whole of its configuration. Kept because nothing has
+shown the shipped models' forward passes are free of such operators on every
+supported torch; no test here proves they need it either, and none can without
+Apple Silicon. Run with the variable set to ``0`` there before removing it.
 """
 
 
 def enable_mps_fallback() -> None:
-    """Ask for unimplemented operators to run on the CPU rather than raise.
+    """Ask for unimplemented Metal operators to run on the CPU, unless already answered.
 
     Free on every machine that has no Metal at all, which is why it is set
     unconditionally at import and needs no availability check of its own.
@@ -80,13 +76,17 @@ def resolved(
     ``float16`` arithmetic on a CPU is slower than the float32 it was avoiding.
     The kernel's ``precisions_for`` refuses the pairing before it is ever stored;
     this is the same rule holding for a row written before it did.
+
+    Raises:
+        InferenceDeviceUnavailable: that device is not on this machine.
     """
     wanted = device.strip()
     if not _present(torch, wanted):
-        _logger.warning(CPU_FALLBACK_WARNING, connection_name, wanted)
-        return CPU, False
-    if wanted == MPS:
-        enable_mps_fallback()
+        from visionset.inference import runtime
+
+        raise runtime.device_refusal(
+            wanted, offered=runtime.offered(torch), connection_name=connection_name
+        )
     return wanted, wanted.startswith(CUDA) and _fp16.wants_half(precision)
 
 

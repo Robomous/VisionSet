@@ -339,6 +339,7 @@ def downloadable(
         return tmp_path / f"{SENSITIVE}-cache"
 
     monkeypatch.setattr(weights_module, "download", download)
+    monkeypatch.setattr(weights_module, "require", lambda: None)
     monkeypatch.setattr(weights_module, "family_of", lambda *_, **__: "sam2")
     monkeypatch.setattr(
         weights_module,

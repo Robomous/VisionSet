@@ -56,8 +56,8 @@ def local(
         connection_type=ConnectionType.LOCAL,
         model_id="some/model",
         model_revision="abc123",
-        device="cuda",
-        precision="fp16",
+        device="cpu",
+        precision="fp32",
         setup_state=setup_state,
     )
 
@@ -77,7 +77,7 @@ def test_a_ready_connection_without_the_runtime_names_the_install_command(
     """
     with pytest.raises(LocalInferenceUnavailable) as raised:
         provider_for(local(ConnectionSetupState.READY), workspace_root=tmp_path)
-    assert 'pip install "visionset[local-inference]"' in str(raised.value)
+    assert "pip install --upgrade visionset" in str(raised.value)
 
 
 def test_a_ready_local_connection_resolves_to_a_provider(
@@ -334,6 +334,7 @@ def test_a_load_that_runs_out_of_memory_is_refused_with_a_remedy(
     driver beside it that answers an incident id is the inconsistency this whole
     change exists to remove.
     """
+    require_local_inference()
     transformers = SimpleNamespace(
         AutoProcessor=_StarvedClass, AutoModelForZeroShotObjectDetection=_StarvedClass
     )
@@ -358,6 +359,7 @@ def test_moving_a_loaded_model_onto_a_full_device_is_refused_with_a_remedy(
     that actually reaches `model.to(device)`, the call `_load`'s docstring names
     as the largest single allocation a connection ever makes.
     """
+    require_local_inference()
     transformers = SimpleNamespace(
         AutoProcessor=_HeavyClass, AutoModelForZeroShotObjectDetection=_HeavyClass
     )

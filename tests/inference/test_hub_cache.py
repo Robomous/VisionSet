@@ -11,6 +11,7 @@ from __future__ import annotations
 import importlib
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -39,12 +40,16 @@ def a_snapshot(cache: Path, commit: str, declaring: str) -> Path:
     snapshot.mkdir(parents=True, exist_ok=True)
     config = json.dumps({"model_type": declaring})
     (snapshot / "config.json").write_text(config)
+    (snapshot / "model.safetensors").write_bytes(b"\0" * 8)
     (repository / "trees").mkdir(exist_ok=True)
     (repository / "trees" / f"{commit}.json").write_text(
         json.dumps(
             {
                 "format_version": 1,
-                "files": {"config.json": {"size": len(config), "blob_id": "0" * 40}},
+                "files": {
+                    "config.json": {"size": len(config), "blob_id": "0" * 40},
+                    "model.safetensors": {"size": 8, "blob_id": "1" * 40},
+                },
             }
         )
     )
@@ -99,7 +104,7 @@ def test_digest_records_live_outside_the_hub_cache_and_are_keyed_by_it(
 @without_the_extra
 def test_without_the_library_there_is_no_cache_to_name(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(hub_cache_module, "imported", _extra.imported)
-    with pytest.raises(LocalInferenceUnavailable, match="local-inference"):
+    with pytest.raises(LocalInferenceUnavailable, match=re.escape(_extra.INSTALL_COMMAND)):
         hub_cache_dir()
 
 

@@ -34,6 +34,7 @@ from PIL import Image
 
 from visionset.inference import _device, _fp16, _memory
 from visionset.inference._extra import imported
+from visionset.inference.availability import require_safetensors_snapshot
 from visionset.inference.hub_cache import hub_cache_dir
 from visionset.inference.nms import DEFAULT_IOU_THRESHOLD, suppressed
 from visionset.inference.weights import HuggingFaceWeights, not_cached
@@ -286,12 +287,14 @@ class LocalTransformersProvider:
             # Weights only; nothing here executes code that arrived with them.
             "local_files_only": True,
         }
+        require_safetensors_snapshot(self._model_id, self._model_revision)
         try:
             with _memory.translated(torch, device=device, model_ref=self.model_ref):
                 processor = transformers.AutoProcessor.from_pretrained(self._model_id, **common)
                 model = transformers.AutoModelForZeroShotObjectDetection.from_pretrained(
                     self._model_id,
                     dtype=torch.float16 if half else torch.float32,
+                    use_safetensors=True,
                     **common,
                 )
                 return processor, model.to(device).eval(), device, half

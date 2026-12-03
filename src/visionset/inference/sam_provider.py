@@ -48,6 +48,7 @@ from PIL import Image
 
 from visionset.inference import _device, _fp16, _memory
 from visionset.inference._extra import imported
+from visionset.inference.availability import require_safetensors_snapshot
 from visionset.inference.cache import DEFAULT_EMBEDDING_CAPACITY, BoundedCache, KeyedLocks
 from visionset.inference.hub_cache import hub_cache_dir
 from visionset.inference.weights import HuggingFaceWeights, not_cached
@@ -511,6 +512,7 @@ class LocalSamProvider:
             "local_files_only": True,
         }
         processor_class, model_class = _CLASSES[self._family]
+        require_safetensors_snapshot(self._model_id, self._model_revision)
         try:
             with _memory.translated(torch, device=device, model_ref=self.model_ref):
                 processor = getattr(transformers, processor_class).from_pretrained(
@@ -519,6 +521,7 @@ class LocalSamProvider:
                 model = getattr(transformers, model_class).from_pretrained(
                     self._model_id,
                     dtype=torch.float16 if half else torch.float32,
+                    use_safetensors=True,
                     **common,
                 )
                 return processor, model.to(device).eval(), device, half

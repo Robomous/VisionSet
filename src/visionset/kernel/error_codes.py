@@ -123,6 +123,11 @@ ERROR_CODES: Final[Mapping[type[errors.VisionSetError], str]] = {
     errors.KeypointCountMismatch: "KEYPOINT_COUNT_MISMATCH",
     errors.LabelClassNotInSchema: "LABEL_CLASS_NOT_IN_SCHEMA",
     errors.LocalInferenceUnavailable: "LOCAL_INFERENCE_UNAVAILABLE",
+    errors.BrokenRuntimeDependency: "BROKEN_RUNTIME_DEPENDENCY",
+    errors.InferenceDeviceUnavailable: "INFERENCE_DEVICE_UNAVAILABLE",
+    errors.InferenceSecurityRestricted: "INFERENCE_SECURITY_RESTRICTED",
+    errors.UnsupportedPlatform: "UNSUPPORTED_PLATFORM",
+    errors.UnsupportedRuntimeVersion: "UNSUPPORTED_RUNTIME_VERSION",
     errors.LossyExportNotConsented: "LOSSY_EXPORT_NOT_CONSENTED",
     errors.MediaError: "MEDIA_ERROR",
     errors.ModelNotFound: "MODEL_NOT_FOUND",
@@ -245,6 +250,8 @@ def error_detail(exc: BaseException) -> dict[str, Any] | None:
     type comes back: ``kernel/errors.py`` may not import a domain model, so those
     fields are typed ``object | None`` there.
     """
+    if isinstance(exc, errors.RuntimeRefusal) and exc.details is not None:
+        return dict(exc.details)
     if isinstance(exc, errors.MediaError):
         # ``reason`` only. ``name`` is a path from a directory the operator
         # pointed at, and publishing it hands out server filesystem layout.

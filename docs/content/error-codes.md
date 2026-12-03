@@ -16,7 +16,7 @@ tables the surfaces use, so it cannot drift from what they answer.
 The framework's own codes - `VALIDATION_ERROR`, `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `UNAUTHORIZED`
 and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md](api.md).
 
-146 codes, alphabetical.
+151 codes, alphabetical.
 
 | Code | Status | Meaning | Remedy | Retry with |
 | --- | --- | --- | --- | --- |
@@ -41,6 +41,7 @@ and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md
 | `BATCH_NOT_EDITABLE` | 409 | Membership was changed on a batch that is no longer a draft. |  |  |
 | `BATCH_NOT_FOUND` | 404 | No batch with that id lives in this workspace. |  |  |
 | `BATCH_NOT_IN_ANNOTATION` | 409 | Work was attempted on a job whose batch is not open for annotation. |  |  |
+| `BROKEN_RUNTIME_DEPENDENCY` | 500 | The inference runtime is installed but broken: a package is missing beside the others, reports a version that cannot be read, or fails to import. |  |  |
 | `CALIBRATION_IN_USE` | 409 | A calibration or scan frame that labels are read against cannot change this way. |  |  |
 | `CALIBRATION_MISSING` | 409 | A 3D label was written or published for an asset with nothing to read it against. |  |  |
 | `CALIBRATION_NOT_APPLICABLE` | 409 | A camera calibration was stated for something that has no camera intrinsics. |  |  |
@@ -83,8 +84,10 @@ and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md
 | `INFERENCE_CONNECTION_NOT_RUNNABLE` | 500 | Nothing in this build can run a connection of that kind. |  |  |
 | `INFERENCE_CONNECTION_NOT_SET_UP` | 409 | A connection was asked to predict before it was set up. | Run `visionset inference download <connection>` for a local connection, or `visionset inference test-endpoint <connection>` for an http one. |  |
 | `INFERENCE_CONNECTION_NOT_TESTABLE` | 409 | This connection has no endpoint to ask. |  |  |
+| `INFERENCE_DEVICE_UNAVAILABLE` | 500 | The device a connection explicitly asks for is not present on this machine. | Call `update_inference_connection` with a `device` from `detail.available_devices` and `precision` `fp32` unless that device is cuda, or run the connection on a machine that has the device it names. |  |
 | `INFERENCE_ENDPOINT_UNAVAILABLE` | 502 | An ``http`` connection's endpoint did not answer the contract. |  |  |
 | `INFERENCE_OUT_OF_MEMORY` | 500 | The device ran out of memory part-way through running a model. |  |  |
+| `INFERENCE_SECURITY_RESTRICTED` | 500 | A published security advisory stands against loading this model here. | No local model can run on this machine. Use an http inference connection (`create_inference_connection` with an endpoint), or label manually. |  |
 | `INGEST_JOB_NOT_FOUND` | 404 | No ingest job with that id lives in this workspace. |  |  |
 | `INVALID_ANNOTATION` | 422 | An annotation does not satisfy the schema version its batch pinned. |  |  |
 | `INVALID_ATTRIBUTE_VALUE` | 422 | An attribute value is the wrong type, or outside a ``select``'s options. |  |  |
@@ -98,7 +101,7 @@ and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md
 | `JOB_NOT_FOUND` | 404 | No annotation job with that id lives in this workspace. |  |  |
 | `KEYPOINT_COUNT_MISMATCH` | 422 | A keypoints annotation does not carry one point per keypoint its class names. |  |  |
 | `LABEL_CLASS_NOT_IN_SCHEMA` | 422 | The annotation names a class the pinned version does not declare. |  |  |
-| `LOCAL_INFERENCE_UNAVAILABLE` | 500 | Running a model locally needs the optional runtime, and it is absent. |  |  |
+| `LOCAL_INFERENCE_UNAVAILABLE` | 500 | Running a model locally needs the inference runtime, and it is absent. |  |  |
 | `LOSSY_EXPORT_NOT_CONSENTED` | 409 | The chosen format cannot carry everything this release holds. | Call `check_export` with the same release and format to see exactly which classes would be dropped and how many annotations that is, then re-run `export_release` with `allow_lossy=true` to accept the loss. | `allow_lossy` |
 | `MEDIA_ERROR` | 422 | A media file could not be turned into an asset, and this says which one. |  |  |
 | `MISSING_REQUIRED_ATTRIBUTE` | 422 | The class asks for an attribute value the annotation does not carry. |  |  |
@@ -146,7 +149,9 @@ and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md
 | `UNSERIALIZABLE_MANIFEST` | 409 | A manifest holds a value canonical JSON cannot express. |  |  |
 | `UNSUPPORTED_GEOMETRY` | 422 | A class was bound to a ``GeometryType`` that has no implementation. |  |  |
 | `UNSUPPORTED_MEDIA` | 422 | The bytes are not something VisionSet accepts, and never will be as they are. |  |  |
+| `UNSUPPORTED_PLATFORM` | 500 | This machine's platform has no supported local inference runtime. |  |  |
 | `UNSUPPORTED_PROMPT` | 422 | The provider was asked in a way this model does not answer. |  |  |
+| `UNSUPPORTED_RUNTIME_VERSION` | 500 | The installed inference runtime is a combination VisionSet does not support. |  |  |
 | `UPLOAD_TOO_LARGE` | 413 | An upload holds more bytes than one part or one request may. |  |  |
 | `VIDEO_DECODER_UNAVAILABLE` | 500 | A server-side video ingest needs a system video decoder, and none is usable here. |  |  |
 | `VIDEO_DECODE_FAILED` | 422 | The decoder accepted the clip and then failed while drawing its frames. |  |  |

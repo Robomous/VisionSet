@@ -47,9 +47,8 @@ from visionset.kernel.domain import BackgroundJobSpec, PointPrompt
 from visionset.kernel.services import InferenceConnectionService
 from visionset.server.dependencies import RunnerDep, WorkspaceDep, protected_router
 from visionset.server.errors import documented
-from visionset.server.models import (
+from visionset.server.inference_models import (
     AppliedParameters,
-    BackgroundJobOut,
     ConnectionCreate,
     ConnectionOut,
     ConnectionPage,
@@ -61,6 +60,7 @@ from visionset.server.models import (
     SuggestionOut,
     SuggestRequest,
 )
+from visionset.server.models import BackgroundJobOut
 from visionset.server.routes._prelabel import text_detect_connection
 
 router = protected_router(prefix="/inference/connections", tags=["inference"])
@@ -474,15 +474,19 @@ def suggest_region(workspace: WorkspaceDep, body: SuggestRequest) -> SuggestionO
     connection whose endpoint does not answer the contract is 502
     `INFERENCE_ENDPOINT_UNAVAILABLE`.
 
-    Three failures are about this installation rather than about the request,
-    and answer 500 carrying the message that says which: a connection of a kind
-    this build ships no adapter for is `INFERENCE_CONNECTION_NOT_RUNNABLE`, a
-    machine without the optional local runtime is `LOCAL_INFERENCE_UNAVAILABLE`
-    and carries the command that installs it, and a model that will not fit the
-    device it was asked to run on is `INFERENCE_OUT_OF_MEMORY`. None of the
-    three is worth resending unchanged: there is no state here to change, so the
-    remedy is the one the message names — an install, a different device, a
-    smaller model, or a build that ships the adapter.
+    These failures are about this installation rather than about the request, and answer 500
+    carrying the message that says which: a connection of a kind this build ships no adapter for
+    is `INFERENCE_CONNECTION_NOT_RUNNABLE`, a machine without the optional local runtime is
+    `LOCAL_INFERENCE_UNAVAILABLE` and carries the command that installs it, and a model that
+    will not fit the device it was asked to run on is `INFERENCE_OUT_OF_MEMORY`. A machine whose
+    local runtime cannot run a model answers 500 with the code naming why —
+    `UNSUPPORTED_PLATFORM`, `UNSUPPORTED_RUNTIME_VERSION`, `BROKEN_RUNTIME_DEPENDENCY` or
+    `INFERENCE_SECURITY_RESTRICTED`
+    (an advisory, or no safetensors) — and a connection naming a device
+    this machine lacks answers 500 `INFERENCE_DEVICE_UNAVAILABLE` rather than running on the
+    CPU. Each carries the platform and runtime in `detail`. None is worth resending unchanged:
+    there is no state here to change, so the remedy is the one the message names — an install, a
+    different device, a smaller model, or a build that ships the adapter.
     """
     prompt = PointPrompt(
         positive=tuple((point.x, point.y) for point in body.positive),
@@ -535,17 +539,21 @@ def detect_instances(workspace: WorkspaceDep, body: DetectRequest) -> DetectionO
     nothing outside this answer. Overlapping candidates are not merged: overlap
     alone does not make two answers one object.
 
-    An empty `candidates` is a successful answer. Refusals: an unknown project,
-    asset or connection is 404 — `PROJECT_NOT_FOUND`, `ASSET_NOT_FOUND` or
-    `INFERENCE_CONNECTION_NOT_FOUND`; a connection whose weights or endpoint are not
-    set up is 409 `INFERENCE_CONNECTION_NOT_SET_UP`; a connection whose model
-    answers places rather than words is 422 `UNSUPPORTED_PROMPT`; a model that
-    answers in no shape `allowed_geometries` names is 422
-    `GEOMETRY_NOT_PRODUCED`; a point-cloud asset is 422 `UNSUPPORTED_MEDIA`; an
-    `http` endpoint that does not answer the contract is 502
-    `INFERENCE_ENDPOINT_UNAVAILABLE`. Failures about this installation answer 500
-    with the message that names the remedy: `INFERENCE_CONNECTION_NOT_RUNNABLE`,
-    `LOCAL_INFERENCE_UNAVAILABLE` and `INFERENCE_OUT_OF_MEMORY`.
+    An empty `candidates` is a successful answer. Refusals: an unknown project, asset or
+    connection is 404 — `PROJECT_NOT_FOUND`, `ASSET_NOT_FOUND` or
+    `INFERENCE_CONNECTION_NOT_FOUND`; a connection whose weights or endpoint are not set up is
+    409 `INFERENCE_CONNECTION_NOT_SET_UP`; a connection whose model answers places rather than
+    words is 422 `UNSUPPORTED_PROMPT`; a model that answers in no shape `allowed_geometries`
+    names is 422 `GEOMETRY_NOT_PRODUCED`; a point-cloud asset is 422 `UNSUPPORTED_MEDIA`; an
+    `http` endpoint that does not answer the contract is 502 `INFERENCE_ENDPOINT_UNAVAILABLE`.
+    Failures about this installation answer 500 with the message that names the remedy:
+    `INFERENCE_CONNECTION_NOT_RUNNABLE`, `LOCAL_INFERENCE_UNAVAILABLE` and
+    `INFERENCE_OUT_OF_MEMORY`. A machine whose local runtime cannot run a model answers 500 with
+    the code naming why — `UNSUPPORTED_PLATFORM`, `UNSUPPORTED_RUNTIME_VERSION`,
+    `BROKEN_RUNTIME_DEPENDENCY` or `INFERENCE_SECURITY_RESTRICTED`
+    (an advisory, or no safetensors) — and
+    a connection naming a device this machine lacks answers 500 `INFERENCE_DEVICE_UNAVAILABLE`
+    rather than running on the CPU. Each carries the platform and runtime in `detail`.
     """
     text_detect_connection(workspace, body.connection_id)
     answer = detect(

@@ -3316,6 +3316,9 @@
           "provider_id": {
             "title": "Provider Id",
             "type": "string"
+          },
+          "runtime": {
+            "$ref": "#/components/schemas/RuntimeDecisionOut"
           }
         },
         "required": [
@@ -3326,7 +3329,8 @@
           "capability",
           "hint",
           "access_note",
-          "access_url"
+          "access_url",
+          "runtime"
         ],
         "title": "CuratedModelOut",
         "type": "object"
@@ -7589,18 +7593,26 @@
           "provider_id": {
             "title": "Provider Id",
             "type": "string"
+          },
+          "runtime": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/RuntimeDecisionOut"
+            },
+            "title": "Runtime",
+            "type": "object"
           }
         },
         "required": [
           "provider_id",
           "families",
+          "runtime",
           "curated"
         ],
         "title": "ProviderOut",
         "type": "object"
       },
       "ProviderPage": {
-        "description": "A page of installed inference drivers.",
+        "description": "A page of installed inference drivers, and this machine's local runtime.",
         "properties": {
           "items": {
             "items": {
@@ -7609,6 +7621,9 @@
             "title": "Items",
             "type": "array"
           },
+          "runtime": {
+            "$ref": "#/components/schemas/RuntimeProfileOut"
+          },
           "total": {
             "title": "Total",
             "type": "integer"
@@ -7616,7 +7631,8 @@
         },
         "required": [
           "items",
-          "total"
+          "total",
+          "runtime"
         ],
         "title": "ProviderPage",
         "type": "object"
@@ -8561,6 +8577,140 @@
           "thumbnail_hash"
         ],
         "title": "ResumeTargetOut",
+        "type": "object"
+      },
+      "RuntimeDecisionOut": {
+        "description": "Whether a model may run on this machine's local runtime, and if not why.",
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "supported": {
+            "title": "Supported",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "supported",
+          "code",
+          "reason"
+        ],
+        "title": "RuntimeDecisionOut",
+        "type": "object"
+      },
+      "RuntimeProfileOut": {
+        "description": "This machine's local inference runtime.\n\n`tier` is `modern`, `legacy`, `unsupported` or `absent`, read from installed\npackage metadata without loading the runtime; only `modern` runs a model, and\n`reasons` says why any other tier does not. `devices` is what a local\nconnection may name here, or `null` until a local run in this process has\nprobed them: a listing never loads the runtime to find out.",
+        "properties": {
+          "architecture": {
+            "title": "Architecture",
+            "type": "string"
+          },
+          "devices": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Devices"
+          },
+          "implementation": {
+            "title": "Implementation",
+            "type": "string"
+          },
+          "platform": {
+            "title": "Platform",
+            "type": "string"
+          },
+          "platform_label": {
+            "title": "Platform Label",
+            "type": "string"
+          },
+          "python": {
+            "title": "Python",
+            "type": "string"
+          },
+          "reasons": {
+            "items": {
+              "$ref": "#/components/schemas/RuntimeReasonOut"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "tier": {
+            "title": "Tier",
+            "type": "string"
+          },
+          "versions": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Versions",
+            "type": "object"
+          }
+        },
+        "required": [
+          "tier",
+          "platform",
+          "architecture",
+          "platform_label",
+          "python",
+          "implementation",
+          "versions",
+          "devices",
+          "reasons"
+        ],
+        "title": "RuntimeProfileOut",
+        "type": "object"
+      },
+      "RuntimeReasonOut": {
+        "description": "Why the runtime is in its tier: a refusal code and its sentence.",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "RuntimeReasonOut",
         "type": "object"
       },
       "SampledDrawOut": {
@@ -12252,7 +12402,7 @@
     },
     "/batches/{batch_id}/pre-label": {
       "get": {
-        "description": "The classes a run would ask this connection's model for, and the shapes it would write.\n\nA run's prompt is the batch's pinned schema narrowed to the classes the\nmodel can answer \u2014 a class is asked for when it admits a shape the run\nwrites and demands no attribute a prediction cannot supply \u2014 and that\nnarrowing is invisible once the run has finished. Read this before\nlaunching to say which classes are in the prompt and which are not, with\nthe reason beside each, and which shapes a run will write: `produces` is\nthe model's declared shapes, so a schema of polygon classes is askable of a\nmodel that answers polygons and refused for one that answers boxes.\n\n`connection_id` is required because the plan is a property of the schema\n**and** the model: the same schema yields a different prompt for a detector\nand for a segmenter. `geometries` is the launch's own restriction, read\nhere first: pass the shapes a launch would name and `produces` is that\nselection, with every class only those shapes cannot hold moved to\n`excluded_classes`. Omitted, the plan is for every shape the model produces.\n\nRefused on the same terms the launch uses, in the same order, so reading\nthe plan and then launching gets one set of answers: an unknown connection\nis 404 `INFERENCE_CONNECTION_NOT_FOUND`; a connection not set up yet is 409\n`INFERENCE_CONNECTION_NOT_SET_UP`; one whose model answers places rather\nthan words is 422 `UNSUPPORTED_PROMPT`; a `geometries` naming a shape the\nmodel does not produce is 422 `GEOMETRY_NOT_PRODUCED`; an unknown batch is\n404 `BATCH_NOT_FOUND`; a batch that is not `in_annotation` is 409\n`BATCH_NOT_IN_ANNOTATION`; a pinned schema with no class the selected shapes\ncan be written as is 409 `SCHEMA_HAS_NO_DETECTABLE_CLASS`. A machine\nwithout the optional local runtime answers 500 `LOCAL_INFERENCE_UNAVAILABLE`\nwith the install command, and a batch open for annotation but pinning no\nschema version is a broken invariant and answers 500 `WORKSPACE_CORRUPT`.",
+        "description": "The classes a run would ask this connection's model for, and the shapes it would write.\n\nA run's prompt is the batch's pinned schema narrowed to the classes the\nmodel can answer \u2014 a class is asked for when it admits a shape the run\nwrites and demands no attribute a prediction cannot supply \u2014 and that\nnarrowing is invisible once the run has finished. Read this before\nlaunching to say which classes are in the prompt and which are not, with\nthe reason beside each, and which shapes a run will write: `produces` is\nthe model's declared shapes, so a schema of polygon classes is askable of a\nmodel that answers polygons and refused for one that answers boxes.\n\n`connection_id` is required because the plan is a property of the schema\n**and** the model: the same schema yields a different prompt for a detector\nand for a segmenter. `geometries` is the launch's own restriction, read\nhere first: pass the shapes a launch would name and `produces` is that\nselection, with every class only those shapes cannot hold moved to\n`excluded_classes`. Omitted, the plan is for every shape the model produces.\n\nRefused on the same terms the launch uses, in the same order, so reading the plan and then\nlaunching gets one set of answers: an unknown connection is 404\n`INFERENCE_CONNECTION_NOT_FOUND`; a connection not set up yet is 409\n`INFERENCE_CONNECTION_NOT_SET_UP`; one whose model answers places rather than words is 422\n`UNSUPPORTED_PROMPT`; a `geometries` naming a shape the model does not produce is 422\n`GEOMETRY_NOT_PRODUCED`; an unknown batch is 404 `BATCH_NOT_FOUND`; a batch that is not\n`in_annotation` is 409 `BATCH_NOT_IN_ANNOTATION`; a pinned schema with no class the selected\nshapes can be written as is 409 `SCHEMA_HAS_NO_DETECTABLE_CLASS`. A machine without the\noptional local runtime answers 500 `LOCAL_INFERENCE_UNAVAILABLE` with the install command,\nand a batch open for annotation but pinning no schema version is a broken invariant and\nanswers 500 `WORKSPACE_CORRUPT`. A machine whose local runtime cannot run a model answers\n500 with the code naming why \u2014 `UNSUPPORTED_PLATFORM`, `UNSUPPORTED_RUNTIME_VERSION`,\n`BROKEN_RUNTIME_DEPENDENCY` or `INFERENCE_SECURITY_RESTRICTED`\n(an advisory, or no safetensors) \u2014 and\na connection naming a device this machine lacks answers 500 `INFERENCE_DEVICE_UNAVAILABLE`\nrather than running on the CPU. Each carries the platform and runtime in `detail`.",
         "operationId": "pre_label_plan",
         "parameters": [
           {
@@ -12380,7 +12530,7 @@
         ]
       },
       "post": {
-        "description": "Ask a model to label every untouched asset in this batch, and answer at once.\n\n**One row per open job, and the job is the unit.** This launch fans out over\nthe batch's jobs that are still open and queues for each the same\n`annotation.pre_label` row `POST /jobs/{job_id}/pre-label` queues, or joins\nthe one already queued or running for that job (`joined`). A finished job is\npassed over, so a batch whose every job is complete answers an empty page.\nEach row is polled, cancelled and remembered per job:\n`GET /background-jobs/{id}` for progress counted in that job's assets,\n`JobOut.pre_label_run` afterwards. Nothing here reports one total across\njobs, because nothing here is one run.\n\nThe `pre_label` action. Labels land at `pre_labeled`, never at `annotated`:\nnobody judged them, so they arrive editable and correctable rather than\nclaiming to be somebody's work \u2014 and, being unjudged, they never reach the\nDataset until a person has taken them over.\n\n**Only assets nothing has touched \u2014 which is stronger than reading\n`unannotated`.** An asset already `pre_labeled`, annotated, skipped,\nawaiting review or accepted is passed over, and so is an `unannotated` one\nthat still carries annotations from an earlier round that was skipped and\nthen restored: that sequence deletes no labels, so progress alone does not\nprove an asset untouched. A run never writes over what a person did in this\njob, and never writes twice over what a model did \u2014 a plain second run\nextends an earlier one onto whatever is still untouched.\n`replace_model_labels` widens it to every frame still `pre_labeled` and\nsupersedes those labels with this run's answer, one frame per transaction;\na frame anyone edited, confirmed or skipped in this job is never touched,\nnor is one in the dataset or confirmed in another batch, open or completed\n(`assets_protected` counts them), and a frame the model now finds nothing on\nreturns to `unannotated`. A\nreplacing request arriving while a run is in flight joins that run,\nwhichever flag it carries.\n\n**The batch's pinned schema is the prompt, narrowed to what this run\nwrites.** The model is asked for each class the schema declares that admits\none of the shapes the run writes and demands no attribute a prediction\ncannot supply; an answer naming one of those classes, matched\ncase-insensitively, is written under the schema's own spelling, and an\nanswer naming none of them is discarded. A schema with no such class has\nnowhere for a prediction to land and is refused \u2014 so the same schema is\naskable of a model that answers polygons and refused for one that answers\nboxes. `GET` this path with the same `connection_id` (and the same\n`geometries`) to read the narrowing before launching.\n\n**What the run writes is every shape the model produces, unless\n`geometries` says which.** A model declaring both a box and a polygon\nwrites both for every region it answers with \u2014 the kernel writes one\nannotation per emitted region and pairs nothing \u2014 and `geometries` filters\nthat to the shapes named: a region in any other shape is discarded and\ncounted in `regions_discarded`. The selection is per run, not per class,\nand it is kept on the queued row, so a run claimed later executes what was\nasked.\n\n**202, not 200.** A job is hundreds of forward passes, so this follows the\nlaunch-and-poll contract the export and weight-download routes use: poll `GET\n/background-jobs/{id}` for each row until `state` is `succeeded`, then\nre-read the batch's assets. Progress on a row is counted in assets. There is\nno `Location` header, because there is no single row for it to name.\n\n**Everything a caller can be told now is told now**, and no refusal creates a\nrow \u2014 so a caller holding a row's id holds one that will run. These refusals\nare about the request, and the caller can act on each. They are checked in\nthis order, and it is the order `pre_label` itself checks in, so a request\nwrong about the connection and the batch both always names the connection:\na connection not set up yet is 409 `INFERENCE_CONNECTION_NOT_SET_UP` \u2014 its\nweights not here, or its endpoint not yet asked what it answers; a\nconnection whose model answers places rather than words is 422\n`UNSUPPORTED_PROMPT`; a `geometries` naming a shape the model does not\nproduce is 422 `GEOMETRY_NOT_PRODUCED`; a batch that is not `in_annotation`\nis 409 `BATCH_NOT_IN_ANNOTATION`; a pinned schema with no class the\nselected shapes can be written as is 409 `SCHEMA_HAS_NO_DETECTABLE_CLASS`.\n\nTwo failures are about this installation rather than about the request, and\nanswer 500 carrying the message that says which: a machine without the\noptional local runtime is `LOCAL_INFERENCE_UNAVAILABLE` and carries the\nexact command that installs it, and a workspace whose records no longer\nhold together \u2014 a batch pinned to a schema version that is not stored \u2014 is\n`WORKSPACE_CORRUPT`. Neither is worth resending unchanged: there is no\nstate here a caller can change, so the remedy is the one the message names.\n\n**Asking twice joins the runs already in flight rather than starting second\nones.** A request arriving while a job here has a pre-labeling run queued or\nrunning is answered with that run's row and `joined` true, so a double-click\nand a second tab watch one run per job instead of paying for the same\ninference twice.",
+        "description": "Ask a model to label every untouched asset in this batch, and answer at once.\n\n**One row per open job, and the job is the unit.** This launch fans out over\nthe batch's jobs that are still open and queues for each the same\n`annotation.pre_label` row `POST /jobs/{job_id}/pre-label` queues, or joins\nthe one already queued or running for that job (`joined`). A finished job is\npassed over, so a batch whose every job is complete answers an empty page.\nEach row is polled, cancelled and remembered per job:\n`GET /background-jobs/{id}` for progress counted in that job's assets,\n`JobOut.pre_label_run` afterwards. Nothing here reports one total across\njobs, because nothing here is one run.\n\nThe `pre_label` action. Labels land at `pre_labeled`, never at `annotated`:\nnobody judged them, so they arrive editable and correctable rather than\nclaiming to be somebody's work \u2014 and, being unjudged, they never reach the\nDataset until a person has taken them over.\n\n**Only assets nothing has touched \u2014 which is stronger than reading\n`unannotated`.** An asset already `pre_labeled`, annotated, skipped,\nawaiting review or accepted is passed over, and so is an `unannotated` one\nthat still carries annotations from an earlier round that was skipped and\nthen restored: that sequence deletes no labels, so progress alone does not\nprove an asset untouched. A run never writes over what a person did in this\njob, and never writes twice over what a model did \u2014 a plain second run\nextends an earlier one onto whatever is still untouched.\n`replace_model_labels` widens it to every frame still `pre_labeled` and\nsupersedes those labels with this run's answer, one frame per transaction;\na frame anyone edited, confirmed or skipped in this job is never touched,\nnor is one in the dataset or confirmed in another batch, open or completed\n(`assets_protected` counts them), and a frame the model now finds nothing on\nreturns to `unannotated`. A\nreplacing request arriving while a run is in flight joins that run,\nwhichever flag it carries.\n\n**The batch's pinned schema is the prompt, narrowed to what this run\nwrites.** The model is asked for each class the schema declares that admits\none of the shapes the run writes and demands no attribute a prediction\ncannot supply; an answer naming one of those classes, matched\ncase-insensitively, is written under the schema's own spelling, and an\nanswer naming none of them is discarded. A schema with no such class has\nnowhere for a prediction to land and is refused \u2014 so the same schema is\naskable of a model that answers polygons and refused for one that answers\nboxes. `GET` this path with the same `connection_id` (and the same\n`geometries`) to read the narrowing before launching.\n\n**What the run writes is every shape the model produces, unless\n`geometries` says which.** A model declaring both a box and a polygon\nwrites both for every region it answers with \u2014 the kernel writes one\nannotation per emitted region and pairs nothing \u2014 and `geometries` filters\nthat to the shapes named: a region in any other shape is discarded and\ncounted in `regions_discarded`. The selection is per run, not per class,\nand it is kept on the queued row, so a run claimed later executes what was\nasked.\n\n**202, not 200.** A job is hundreds of forward passes, so this follows the\nlaunch-and-poll contract the export and weight-download routes use: poll `GET\n/background-jobs/{id}` for each row until `state` is `succeeded`, then\nre-read the batch's assets. Progress on a row is counted in assets. There is\nno `Location` header, because there is no single row for it to name.\n\n**Everything a caller can be told now is told now**, and no refusal creates a\nrow \u2014 so a caller holding a row's id holds one that will run. These refusals\nare about the request, and the caller can act on each. They are checked in\nthis order, and it is the order `pre_label` itself checks in, so a request\nwrong about the connection and the batch both always names the connection:\na connection not set up yet is 409 `INFERENCE_CONNECTION_NOT_SET_UP` \u2014 its\nweights not here, or its endpoint not yet asked what it answers; a\nconnection whose model answers places rather than words is 422\n`UNSUPPORTED_PROMPT`; a `geometries` naming a shape the model does not\nproduce is 422 `GEOMETRY_NOT_PRODUCED`; a batch that is not `in_annotation`\nis 409 `BATCH_NOT_IN_ANNOTATION`; a pinned schema with no class the\nselected shapes can be written as is 409 `SCHEMA_HAS_NO_DETECTABLE_CLASS`.\n\nThese failures are about this installation rather than about the request, and answer 500\ncarrying the message that says which: a machine without the optional local runtime is\n`LOCAL_INFERENCE_UNAVAILABLE` and carries the exact command that installs it, and a\nworkspace whose records no longer hold together \u2014 a batch pinned to a schema version that is\nnot stored \u2014 is `WORKSPACE_CORRUPT`. A machine whose local runtime cannot run a model\nanswers 500 with the code naming why \u2014 `UNSUPPORTED_PLATFORM`,\n`UNSUPPORTED_RUNTIME_VERSION`, `BROKEN_RUNTIME_DEPENDENCY` or\n`INFERENCE_SECURITY_RESTRICTED`\n(an advisory, or no safetensors) \u2014 and a connection naming a device\nthis machine lacks answers 500 `INFERENCE_DEVICE_UNAVAILABLE` rather than running on the\nCPU. Each carries the platform and runtime in `detail`. None is worth resending unchanged:\nthere is no state here a caller can change, so the remedy is the one the message names.\n\n**Asking twice joins the runs already in flight rather than starting second\nones.** A request arriving while a job here has a pre-labeling run queued or\nrunning is answered with that run's row and `joined` true, so a double-click\nand a second tab watch one run per job instead of paying for the same\ninference twice.",
         "operationId": "pre_label_batch",
         "parameters": [
           {
@@ -14854,7 +15004,7 @@
     },
     "/inference/detect": {
       "post": {
-        "description": "Propose every instance of one class on one image, through a text-detection connection.\n\nThe deliberate plural beside `/inference/suggest`: a point prompt is about\none object, and this asks a `text_detect` model, in words, for all of them.\nOne asset, one class, one phrase \u2014 the class's own name unless `phrase` is\nsent.\n\n**Nothing is written and nothing is remembered.** Accepting a candidate is a\nlater, ordinary annotation write carrying `provenance: model`, this\nresponse's `model_ref`, and that candidate's own `confidence`.\n\n**A candidate is a region the class can hold.** Its label must name the\nphrase asked for, its shape must be one of `allowed_geometries` that the model\ndeclares, it must overlap the asset, and it must score at least\n`minimum_confidence`. Every other region is dropped and counted in\n`discarded` by reason, never relabeled or redrawn in another shape. A model\nthat answers in boxes answers boxes, whatever else the class admits.\n\n**Order and limit.** Confidence descending, then top, then left. At most\n`limit` candidates (100); the least confident past it are counted as\n`over_limit`. Each candidate's `id` is its position, `c0` first, and means\nnothing outside this answer. Overlapping candidates are not merged: overlap\nalone does not make two answers one object.\n\nAn empty `candidates` is a successful answer. Refusals: an unknown project,\nasset or connection is 404 \u2014 `PROJECT_NOT_FOUND`, `ASSET_NOT_FOUND` or\n`INFERENCE_CONNECTION_NOT_FOUND`; a connection whose weights or endpoint are not\nset up is 409 `INFERENCE_CONNECTION_NOT_SET_UP`; a connection whose model\nanswers places rather than words is 422 `UNSUPPORTED_PROMPT`; a model that\nanswers in no shape `allowed_geometries` names is 422\n`GEOMETRY_NOT_PRODUCED`; a point-cloud asset is 422 `UNSUPPORTED_MEDIA`; an\n`http` endpoint that does not answer the contract is 502\n`INFERENCE_ENDPOINT_UNAVAILABLE`. Failures about this installation answer 500\nwith the message that names the remedy: `INFERENCE_CONNECTION_NOT_RUNNABLE`,\n`LOCAL_INFERENCE_UNAVAILABLE` and `INFERENCE_OUT_OF_MEMORY`.",
+        "description": "Propose every instance of one class on one image, through a text-detection connection.\n\nThe deliberate plural beside `/inference/suggest`: a point prompt is about\none object, and this asks a `text_detect` model, in words, for all of them.\nOne asset, one class, one phrase \u2014 the class's own name unless `phrase` is\nsent.\n\n**Nothing is written and nothing is remembered.** Accepting a candidate is a\nlater, ordinary annotation write carrying `provenance: model`, this\nresponse's `model_ref`, and that candidate's own `confidence`.\n\n**A candidate is a region the class can hold.** Its label must name the\nphrase asked for, its shape must be one of `allowed_geometries` that the model\ndeclares, it must overlap the asset, and it must score at least\n`minimum_confidence`. Every other region is dropped and counted in\n`discarded` by reason, never relabeled or redrawn in another shape. A model\nthat answers in boxes answers boxes, whatever else the class admits.\n\n**Order and limit.** Confidence descending, then top, then left. At most\n`limit` candidates (100); the least confident past it are counted as\n`over_limit`. Each candidate's `id` is its position, `c0` first, and means\nnothing outside this answer. Overlapping candidates are not merged: overlap\nalone does not make two answers one object.\n\nAn empty `candidates` is a successful answer. Refusals: an unknown project, asset or\nconnection is 404 \u2014 `PROJECT_NOT_FOUND`, `ASSET_NOT_FOUND` or\n`INFERENCE_CONNECTION_NOT_FOUND`; a connection whose weights or endpoint are not set up is\n409 `INFERENCE_CONNECTION_NOT_SET_UP`; a connection whose model answers places rather than\nwords is 422 `UNSUPPORTED_PROMPT`; a model that answers in no shape `allowed_geometries`\nnames is 422 `GEOMETRY_NOT_PRODUCED`; a point-cloud asset is 422 `UNSUPPORTED_MEDIA`; an\n`http` endpoint that does not answer the contract is 502 `INFERENCE_ENDPOINT_UNAVAILABLE`.\nFailures about this installation answer 500 with the message that names the remedy:\n`INFERENCE_CONNECTION_NOT_RUNNABLE`, `LOCAL_INFERENCE_UNAVAILABLE` and\n`INFERENCE_OUT_OF_MEMORY`. A machine whose local runtime cannot run a model answers 500 with\nthe code naming why \u2014 `UNSUPPORTED_PLATFORM`, `UNSUPPORTED_RUNTIME_VERSION`,\n`BROKEN_RUNTIME_DEPENDENCY` or `INFERENCE_SECURITY_RESTRICTED`\n(an advisory, or no safetensors) \u2014 and\na connection naming a device this machine lacks answers 500 `INFERENCE_DEVICE_UNAVAILABLE`\nrather than running on the CPU. Each carries the platform and runtime in `detail`.",
         "operationId": "detect_instances",
         "requestBody": {
           "content": {
@@ -15048,7 +15198,7 @@
     },
     "/inference/providers": {
       "get": {
-        "description": "Every inference driver installed on this server, and what each offers.\n\n`families` maps a model type \u2014 the `model_type` a checkpoint's own config\ndeclares \u2014 onto what a model of that type can be asked for. It is the same\nvocabulary `capabilities` uses on a connection, and it answers a different\nquestion: this says what *could* run here, that says what one configured\nconnection's weights turned out to be.\n\n`curated` is the checkpoints a driver offers by name, in the order it\ndeclared them, and each entry's `capability` is a member of that same\nvocabulary \u2014 the one its family resolves to, through the driver that\ndeclared both. Filter on it rather than switching on it: the vocabulary is\nopen, so an entry may name an ability this client was never compiled\nagainst. Curation guides and never restricts: any model id remains typeable\nat any revision, and an empty list is an ordinary answer from a driver that\nruns whatever it is pointed at.\n\nA curated entry carries **no size**. What a download costs is\n`GET /inference/download-size`, read live for the exact pair, because a\nnumber frozen into a catalog would be a second answer to a question already\nanswered accurately.\n\nEmpty when nothing is installed, which is an answer rather than a failure.",
+        "description": "Every inference driver installed on this server, and what each offers.\n\n`families` maps a model type \u2014 the `model_type` a checkpoint's own config\ndeclares \u2014 onto what a model of that type can be asked for. It is the same\nvocabulary `capabilities` uses on a connection, and it answers a different\nquestion: this says what *could* run here, that says what one configured\nconnection's weights turned out to be.\n\n`curated` is the checkpoints a driver offers by name, in the order it\ndeclared them, and each entry's `capability` is a member of that same\nvocabulary \u2014 the one its family resolves to, through the driver that\ndeclared both. Filter on it rather than switching on it: the vocabulary is\nopen, so an entry may name an ability this client was never compiled\nagainst. Curation guides and never restricts: any model id remains typeable\nat any revision, and an empty list is an ordinary answer from a driver that\nruns whatever it is pointed at.\n\nA curated entry carries **no size**. What a download costs is\n`GET /inference/download-size`, read live for the exact pair, because a\nnumber frozen into a catalog would be a second answer to a question already\nanswered accurately.\n\n`runtime` is this machine's local inference runtime: platform, Python,\ninstalled package versions, a `tier` (`modern`, `legacy`, `unsupported` or\n`absent`), the devices a local connection may name, and why. Every family and\nevery curated entry carries its own `runtime` decision: `supported`, and when\nfalse the `code` and `reason` a local run of it would be refused with \u2014 before\nany download. A refused entry is still offered: an http connection, the\nin-browser model and manual labeling do not depend on this runtime.\n\nEmpty when nothing is installed, which is an answer rather than a failure.",
         "operationId": "list_providers",
         "responses": {
           "200": {
@@ -15115,7 +15265,7 @@
     },
     "/inference/suggest": {
       "post": {
-        "description": "Propose a shape for the thing under those points.\n\nThe server side of the editor's suggest gesture. One asset, one prompt set,\none answer \u2014 batch prediction is a separate path and is not this one.\n\n**Nothing is written and nothing is remembered.** A suggestion is a proposal:\naccepting it is a later, ordinary annotation write carrying `provenance:\nmodel`, this response's `model_ref`, and its `confidence`. Discarding it\ncosts a request that already finished. The only thing that outlives the call\nis a cached image embedding, which is an optimisation rather than a record \u2014\nso the same points sent twice answer the same way, and a restart changes\nnothing but the latency of the first click.\n\n**The first click on an asset is the slow one.** A segmenter reads the whole\nimage once and then answers any number of clicks from that reading almost for\nfree, which is what makes refining by adding points practical. Sending the\naccumulated points \u2014 rather than a diff \u2014 is what keeps this stateless.\n\n**`allowed_geometries` is bounded by the caller's schema, and chosen within\nit.** The answer is produced in one of the kinds named or not at all: naming\npolygon gets the outline of the piece under the click, naming only box gets\none box over every piece the mask kept, and naming neither gets no regions.\nAnswering in a kind the schema would refuse would produce a suggestion that\ncannot be accepted, so every kind sent must be one the active class admits.\n\nWhich of them to send is the caller's decision, and it matters because **this\nroute prefers the polygon whenever both are named**. A client whose user is\nholding a box tool over a class that also accepts polygons sends `[\"bbox\"]`\nalone; sending both would answer past the tool they are holding, and nothing\non their screen would have said so.\n\n**`tolerance` is the one setting, and it does not reach the model.** It is a\ndistance in the asset's pixels: every point of the traced outline lies within\nit of the polygon returned. Optional, defaulting to `1.0`; refused outside\n`[0.25, 16]` rather than clamped. Closing the small gaps in a mask and\ndropping its noise specks still happen, at fixed defaults nobody asks for.\n\n**`parameters` says which settings apply here**, for the kind of shape this\nrequest will come back in. It is empty for a box class \u2014 the tolerance shapes an\noutline and a box has none \u2014 which is how a client is told to render no\nadjustments at all. It is present even when there is nothing to propose, so\nsomebody who adjusted their way into an empty answer can adjust their way\nback out. A client renders what this names and works none of it out itself.\n\n**`contour` on each region is the outline the shape was reduced from.** It is\nwhat lets a client re-run the tolerance locally rather than asking again, and it\nis the *same* points this route reduced \u2014 simplification is not nested, so a\nclient starting from anything else could not be held to the same answer. A\nbox carries none, because there is nothing it was reduced from.\n\n**Every point must be on the asset**, positive and negative alike \u2014 `x` in\n`[0, width]` and `y` in `[0, height]`, both ends included, in the asset's own\npixel frame. One point off the picture refuses the whole request with 422\n`PROMPT_POINT_OUT_OF_BOUNDS` rather than being dropped, because a gesture\nwith a point removed is a different gesture. Nothing is clamped: a\ncoordinate outside the frame is not a place on the image, and answering\nabout the nearest edge instead would return a mask, and a confidence, for a\nquestion nobody asked. A point-cloud asset has no pixel frame to click in,\nand is refused with 422 `UNSUPPORTED_MEDIA`.\n\nAn empty `regions` is a successful answer with nothing to propose. These\nrefusals are about the request, and the caller can act on each: an unknown\nproject, asset or connection is 404 \u2014 `PROJECT_NOT_FOUND`, `ASSET_NOT_FOUND`\nor `INFERENCE_CONNECTION_NOT_FOUND`; a connection whose weights are not here\nyet is 409 `INFERENCE_CONNECTION_NOT_SET_UP` and names what to do; a\nconnection whose model answers words rather than places is 422\n`UNSUPPORTED_PROMPT`, as is a prompt point off the asset; an `http`\nconnection whose endpoint does not answer the contract is 502\n`INFERENCE_ENDPOINT_UNAVAILABLE`.\n\nThree failures are about this installation rather than about the request,\nand answer 500 carrying the message that says which: a connection of a kind\nthis build ships no adapter for is `INFERENCE_CONNECTION_NOT_RUNNABLE`, a\nmachine without the optional local runtime is `LOCAL_INFERENCE_UNAVAILABLE`\nand carries the command that installs it, and a model that will not fit the\ndevice it was asked to run on is `INFERENCE_OUT_OF_MEMORY`. None of the\nthree is worth resending unchanged: there is no state here to change, so the\nremedy is the one the message names \u2014 an install, a different device, a\nsmaller model, or a build that ships the adapter.",
+        "description": "Propose a shape for the thing under those points.\n\nThe server side of the editor's suggest gesture. One asset, one prompt set,\none answer \u2014 batch prediction is a separate path and is not this one.\n\n**Nothing is written and nothing is remembered.** A suggestion is a proposal:\naccepting it is a later, ordinary annotation write carrying `provenance:\nmodel`, this response's `model_ref`, and its `confidence`. Discarding it\ncosts a request that already finished. The only thing that outlives the call\nis a cached image embedding, which is an optimisation rather than a record \u2014\nso the same points sent twice answer the same way, and a restart changes\nnothing but the latency of the first click.\n\n**The first click on an asset is the slow one.** A segmenter reads the whole\nimage once and then answers any number of clicks from that reading almost for\nfree, which is what makes refining by adding points practical. Sending the\naccumulated points \u2014 rather than a diff \u2014 is what keeps this stateless.\n\n**`allowed_geometries` is bounded by the caller's schema, and chosen within\nit.** The answer is produced in one of the kinds named or not at all: naming\npolygon gets the outline of the piece under the click, naming only box gets\none box over every piece the mask kept, and naming neither gets no regions.\nAnswering in a kind the schema would refuse would produce a suggestion that\ncannot be accepted, so every kind sent must be one the active class admits.\n\nWhich of them to send is the caller's decision, and it matters because **this\nroute prefers the polygon whenever both are named**. A client whose user is\nholding a box tool over a class that also accepts polygons sends `[\"bbox\"]`\nalone; sending both would answer past the tool they are holding, and nothing\non their screen would have said so.\n\n**`tolerance` is the one setting, and it does not reach the model.** It is a\ndistance in the asset's pixels: every point of the traced outline lies within\nit of the polygon returned. Optional, defaulting to `1.0`; refused outside\n`[0.25, 16]` rather than clamped. Closing the small gaps in a mask and\ndropping its noise specks still happen, at fixed defaults nobody asks for.\n\n**`parameters` says which settings apply here**, for the kind of shape this\nrequest will come back in. It is empty for a box class \u2014 the tolerance shapes an\noutline and a box has none \u2014 which is how a client is told to render no\nadjustments at all. It is present even when there is nothing to propose, so\nsomebody who adjusted their way into an empty answer can adjust their way\nback out. A client renders what this names and works none of it out itself.\n\n**`contour` on each region is the outline the shape was reduced from.** It is\nwhat lets a client re-run the tolerance locally rather than asking again, and it\nis the *same* points this route reduced \u2014 simplification is not nested, so a\nclient starting from anything else could not be held to the same answer. A\nbox carries none, because there is nothing it was reduced from.\n\n**Every point must be on the asset**, positive and negative alike \u2014 `x` in\n`[0, width]` and `y` in `[0, height]`, both ends included, in the asset's own\npixel frame. One point off the picture refuses the whole request with 422\n`PROMPT_POINT_OUT_OF_BOUNDS` rather than being dropped, because a gesture\nwith a point removed is a different gesture. Nothing is clamped: a\ncoordinate outside the frame is not a place on the image, and answering\nabout the nearest edge instead would return a mask, and a confidence, for a\nquestion nobody asked. A point-cloud asset has no pixel frame to click in,\nand is refused with 422 `UNSUPPORTED_MEDIA`.\n\nAn empty `regions` is a successful answer with nothing to propose. These\nrefusals are about the request, and the caller can act on each: an unknown\nproject, asset or connection is 404 \u2014 `PROJECT_NOT_FOUND`, `ASSET_NOT_FOUND`\nor `INFERENCE_CONNECTION_NOT_FOUND`; a connection whose weights are not here\nyet is 409 `INFERENCE_CONNECTION_NOT_SET_UP` and names what to do; a\nconnection whose model answers words rather than places is 422\n`UNSUPPORTED_PROMPT`, as is a prompt point off the asset; an `http`\nconnection whose endpoint does not answer the contract is 502\n`INFERENCE_ENDPOINT_UNAVAILABLE`.\n\nThese failures are about this installation rather than about the request, and answer 500\ncarrying the message that says which: a connection of a kind this build ships no adapter for\nis `INFERENCE_CONNECTION_NOT_RUNNABLE`, a machine without the optional local runtime is\n`LOCAL_INFERENCE_UNAVAILABLE` and carries the command that installs it, and a model that\nwill not fit the device it was asked to run on is `INFERENCE_OUT_OF_MEMORY`. A machine whose\nlocal runtime cannot run a model answers 500 with the code naming why \u2014\n`UNSUPPORTED_PLATFORM`, `UNSUPPORTED_RUNTIME_VERSION`, `BROKEN_RUNTIME_DEPENDENCY` or\n`INFERENCE_SECURITY_RESTRICTED`\n(an advisory, or no safetensors) \u2014 and a connection naming a device\nthis machine lacks answers 500 `INFERENCE_DEVICE_UNAVAILABLE` rather than running on the\nCPU. Each carries the platform and runtime in `detail`. None is worth resending unchanged:\nthere is no state here to change, so the remedy is the one the message names \u2014 an install, a\ndifferent device, a smaller model, or a build that ships the adapter.",
         "operationId": "suggest_region",
         "requestBody": {
           "content": {
@@ -16462,7 +16612,7 @@
     },
     "/jobs/{job_id}/pre-label": {
       "post": {
-        "description": "Ask a model to label every untouched asset in this job, and answer at once.\n\nThe `pre_label` action. Labels land at `pre_labeled`, never at `annotated`:\nnobody judged them, so they arrive editable and correctable rather than\nclaiming to be somebody's work \u2014 and, being unjudged, they never reach the\nDataset until a person has taken them over.\n\n**Only assets nothing has touched \u2014 which is stronger than reading\n`unannotated`.** An asset already `pre_labeled`, annotated, skipped,\nawaiting review or accepted is passed over, and so is an `unannotated` one\nthat still carries annotations from an earlier round that was skipped and\nthen restored: that sequence deletes no labels, so progress alone does not\nprove an asset untouched. A run never writes over what a person did in this\njob, and never writes twice over what a model did \u2014 a plain second run\nextends an earlier one onto whatever is still untouched.\n`replace_model_labels` widens it to every frame still `pre_labeled` and\nsupersedes those labels with this run's answer, one frame per transaction;\na frame anyone edited, confirmed or skipped in this job is never touched,\nnor is one in the dataset or confirmed in another batch, open or completed\n(`assets_protected` counts them), and a frame the model now finds nothing on\nreturns to `unannotated`. A\nreplacing request arriving while a run is in flight joins that run,\nwhichever flag it carries.\n\n**The batch's pinned schema is the prompt, narrowed to what this run\nwrites.** The model is asked for each class the schema declares that admits\none of the shapes the run writes and demands no attribute a prediction\ncannot supply; an answer naming one of those classes, matched\ncase-insensitively, is written under the schema's own spelling, and an\nanswer naming none of them is discarded. A schema with no such class has\nnowhere for a prediction to land and is refused \u2014 so the same schema is\naskable of a model that answers polygons and refused for one that answers\nboxes. `GET /batches/{batch_id}/pre-label` with the same `connection_id`\n(and the same `geometries`) reads the narrowing before launching.\n\n**What the run writes is every shape the model produces, unless\n`geometries` says which.** A model declaring both a box and a polygon\nwrites both for every region it answers with \u2014 the kernel writes one\nannotation per emitted region and pairs nothing \u2014 and `geometries` filters\nthat to the shapes named: a region in any other shape is discarded and\ncounted in `regions_discarded`. The selection is per run, not per class,\nand it is kept on the queued row, so a run claimed later executes what was\nasked.\n\n**202, not 200.** A job is hundreds of forward passes, so this follows the\nlaunch-and-poll contract the export and weight-download routes use: poll `GET\n/background-jobs/{id}` \u2014 the `Location` header names it \u2014 until `state` is\n`succeeded`, then re-read the job's assets. Progress on the row is counted\nin assets, and `JobOut.pre_label_run` remembers the same row afterwards.\n\n**Everything a caller can be told now is told now**, and no refusal creates a\njob \u2014 so a caller holding a job id holds one that will run. These refusals\nare about the request, and the caller can act on each. They are checked in\nthis order, and it is the order `pre_label` itself checks in, so a request\nwrong about the connection and the job both always names the connection:\nan unknown connection is 404 `INFERENCE_CONNECTION_NOT_FOUND`; a\nconnection not set up yet is 409 `INFERENCE_CONNECTION_NOT_SET_UP` \u2014 its\nweights not here, or its endpoint not yet asked what it answers; a\nconnection whose model answers places rather than words is 422\n`UNSUPPORTED_PROMPT`; a `geometries` naming a shape the model does not\nproduce is 422 `GEOMETRY_NOT_PRODUCED`. An unknown job is 404\n`JOB_NOT_FOUND`; a job whose batch is not `in_annotation` is 409\n`BATCH_NOT_IN_ANNOTATION`; a job already `completed` is 409 `JOB_FINISHED`,\nand there is no remedy on this route \u2014 settled work is corrected through a\nnew batch rather than reopened. A pinned schema with no class the selected\nshapes can be written as is 409 `SCHEMA_HAS_NO_DETECTABLE_CLASS`.\n\nTwo failures are about this installation rather than about the request, and\nanswer 500 carrying the message that says which: a machine without the\noptional local runtime is `LOCAL_INFERENCE_UNAVAILABLE` and carries the\nexact command that installs it, and a workspace whose records no longer\nhold together \u2014 a batch pinned to a schema version that is not stored \u2014 is\n`WORKSPACE_CORRUPT`. Neither is worth resending unchanged: there is no\nstate here a caller can change, so the remedy is the one the message names.\n\n**Asking twice joins the run already in flight rather than starting a second\none.** A request arriving while this job has a pre-labeling run queued or\nrunning is answered with that run's id, so a double-click and a second tab\nwatch one run instead of paying for the same inference twice \u2014 and so does\n`POST /batches/{batch_id}/pre-label`, whose fan-out reaches this same job.",
+        "description": "Ask a model to label every untouched asset in this job, and answer at once.\n\nThe `pre_label` action. Labels land at `pre_labeled`, never at `annotated`:\nnobody judged them, so they arrive editable and correctable rather than\nclaiming to be somebody's work \u2014 and, being unjudged, they never reach the\nDataset until a person has taken them over.\n\n**Only assets nothing has touched \u2014 which is stronger than reading\n`unannotated`.** An asset already `pre_labeled`, annotated, skipped,\nawaiting review or accepted is passed over, and so is an `unannotated` one\nthat still carries annotations from an earlier round that was skipped and\nthen restored: that sequence deletes no labels, so progress alone does not\nprove an asset untouched. A run never writes over what a person did in this\njob, and never writes twice over what a model did \u2014 a plain second run\nextends an earlier one onto whatever is still untouched.\n`replace_model_labels` widens it to every frame still `pre_labeled` and\nsupersedes those labels with this run's answer, one frame per transaction;\na frame anyone edited, confirmed or skipped in this job is never touched,\nnor is one in the dataset or confirmed in another batch, open or completed\n(`assets_protected` counts them), and a frame the model now finds nothing on\nreturns to `unannotated`. A\nreplacing request arriving while a run is in flight joins that run,\nwhichever flag it carries.\n\n**The batch's pinned schema is the prompt, narrowed to what this run\nwrites.** The model is asked for each class the schema declares that admits\none of the shapes the run writes and demands no attribute a prediction\ncannot supply; an answer naming one of those classes, matched\ncase-insensitively, is written under the schema's own spelling, and an\nanswer naming none of them is discarded. A schema with no such class has\nnowhere for a prediction to land and is refused \u2014 so the same schema is\naskable of a model that answers polygons and refused for one that answers\nboxes. `GET /batches/{batch_id}/pre-label` with the same `connection_id`\n(and the same `geometries`) reads the narrowing before launching.\n\n**What the run writes is every shape the model produces, unless\n`geometries` says which.** A model declaring both a box and a polygon\nwrites both for every region it answers with \u2014 the kernel writes one\nannotation per emitted region and pairs nothing \u2014 and `geometries` filters\nthat to the shapes named: a region in any other shape is discarded and\ncounted in `regions_discarded`. The selection is per run, not per class,\nand it is kept on the queued row, so a run claimed later executes what was\nasked.\n\n**202, not 200.** A job is hundreds of forward passes, so this follows the\nlaunch-and-poll contract the export and weight-download routes use: poll `GET\n/background-jobs/{id}` \u2014 the `Location` header names it \u2014 until `state` is\n`succeeded`, then re-read the job's assets. Progress on the row is counted\nin assets, and `JobOut.pre_label_run` remembers the same row afterwards.\n\n**Everything a caller can be told now is told now**, and no refusal creates a\njob \u2014 so a caller holding a job id holds one that will run. These refusals\nare about the request, and the caller can act on each. They are checked in\nthis order, and it is the order `pre_label` itself checks in, so a request\nwrong about the connection and the job both always names the connection:\nan unknown connection is 404 `INFERENCE_CONNECTION_NOT_FOUND`; a\nconnection not set up yet is 409 `INFERENCE_CONNECTION_NOT_SET_UP` \u2014 its\nweights not here, or its endpoint not yet asked what it answers; a\nconnection whose model answers places rather than words is 422\n`UNSUPPORTED_PROMPT`; a `geometries` naming a shape the model does not\nproduce is 422 `GEOMETRY_NOT_PRODUCED`. An unknown job is 404\n`JOB_NOT_FOUND`; a job whose batch is not `in_annotation` is 409\n`BATCH_NOT_IN_ANNOTATION`; a job already `completed` is 409 `JOB_FINISHED`,\nand there is no remedy on this route \u2014 settled work is corrected through a\nnew batch rather than reopened. A pinned schema with no class the selected\nshapes can be written as is 409 `SCHEMA_HAS_NO_DETECTABLE_CLASS`.\n\nThese failures are about this installation rather than about the request, and answer 500\ncarrying the message that says which: a machine without the optional local runtime is\n`LOCAL_INFERENCE_UNAVAILABLE` and carries the exact command that installs it, and a\nworkspace whose records no longer hold together \u2014 a batch pinned to a schema version that is\nnot stored \u2014 is `WORKSPACE_CORRUPT`. A machine whose local runtime cannot run a model\nanswers 500 with the code naming why \u2014 `UNSUPPORTED_PLATFORM`,\n`UNSUPPORTED_RUNTIME_VERSION`, `BROKEN_RUNTIME_DEPENDENCY` or\n`INFERENCE_SECURITY_RESTRICTED`\n(an advisory, or no safetensors) \u2014 and a connection naming a device\nthis machine lacks answers 500 `INFERENCE_DEVICE_UNAVAILABLE` rather than running on the\nCPU. Each carries the platform and runtime in `detail`. None is worth resending unchanged:\nthere is no state here a caller can change, so the remedy is the one the message names.\n\n**Asking twice joins the run already in flight rather than starting a second\none.** A request arriving while this job has a pre-labeling run queued or\nrunning is answered with that run's id, so a double-click and a second tab\nwatch one run instead of paying for the same inference twice \u2014 and so does\n`POST /batches/{batch_id}/pre-label`, whose fan-out reaches this same job.",
         "operationId": "pre_label_job",
         "parameters": [
           {

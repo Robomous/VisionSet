@@ -42,7 +42,9 @@ cannot be invented at a call site and the CLI and MCP publish the same one.
 | --- | --- |
 | [`main.py`](../../../../src/visionset/server/main.py) | `create_app()`, the static bundle mount, the SPA deep-link fallback |
 | [`routes/`](../../../../src/visionset/server/routes/) | one module per resource - projects, schemas, sources, ingest, video imports, video ingests, batches, jobs, annotations, assets, datasets, releases, formats and export targets, preprocessing recipes, background jobs, inference, tracks, geometries, the composed home summary, the provider listing, the read-only process settings - plus `_prelabel.py`, the shared pre-label launch logic, which carries no router |
-| [`models.py`](../../../../src/visionset/server/models.py) | the pydantic request and response models `openapi.json` is generated from |
+| [`models.py`](../../../../src/visionset/server/models.py) | the pydantic request and response models `openapi.json` is generated from, except the inference ones |
+| [`inference_models.py`](../../../../src/visionset/server/inference_models.py) | the inference wire models: providers, connections, suggestions, detections and the runtime profile. Split out of `models.py` so the inference contract grows on its own; the pre-label wire models are due to move here when #1490 to #1492 land, and `models.py` can become a package later |
+| [`page.py`](../../../../src/visionset/server/page.py) | the `Page` envelope every collection answers with, shared by both wire-model modules |
 | [`errors.py`](../../../../src/visionset/server/errors.py) | `ERROR_RULES` - every domain error's status, with its code from the kernel |
 | [`dependencies.py`](../../../../src/visionset/server/dependencies.py) | which workspace a request serves, and the bearer-token gate |
 | [`session.py`](../../../../src/visionset/server/session.py) | the cookie the server issues to the page it served |

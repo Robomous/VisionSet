@@ -70,10 +70,11 @@ CLAUDE_DATA_ENV = "CLAUDE_PLUGIN_DATA"
 APP_DIR = "visionset-agent-plugin"
 MIN_PYTHON = (3, 11)
 NEWEST_MINOR = 14
-INSTALL_TIMEOUT = 900.0
+# The default install pulls the inference runtime: about 3 GB of wheels on Linux x86_64.
+INSTALL_TIMEOUT = 1800.0
 VALIDATION_TIMEOUT = 60.0
 # A waiter outlasts a whole build: the install deadline plus every probe around it.
-LOCK_TIMEOUT = 1500.0
+LOCK_TIMEOUT = 2400.0
 LOCK_POLL = 0.1
 RETRY_DELAY = 5.0
 PIP_OUTPUT_CAP = 8 * 1024 * 1024

@@ -755,6 +755,32 @@ class FormatMatrix(TypedDict):
 
 
 @closed
+class RuntimeDecision(TypedDict):
+    supported: bool
+    code: str | None
+    reason: str | None
+
+
+@closed
+class RuntimeReason(TypedDict):
+    code: str
+    message: str
+
+
+@closed
+class RuntimeProfile(TypedDict):
+    tier: str
+    platform: str
+    architecture: str
+    platform_label: str
+    python: str
+    implementation: str
+    versions: dict[str, str | None]
+    devices: list[str] | None
+    reasons: list[RuntimeReason]
+
+
+@closed
 class CuratedModel(TypedDict):
     provider_id: str
     model_id: str
@@ -764,13 +790,22 @@ class CuratedModel(TypedDict):
     hint: str | None
     access_note: str | None
     access_url: str | None
+    runtime: RuntimeDecision
 
 
 @closed
 class Provider(TypedDict):
     provider_id: str
     families: dict[str, str]
+    runtime: dict[str, RuntimeDecision]
     curated: list[CuratedModel]
+
+
+@closed
+class ProviderListing(TypedDict):
+    items: list[Provider]
+    total: int
+    runtime: RuntimeProfile
 
 
 @closed

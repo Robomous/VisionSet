@@ -23,7 +23,7 @@ from fastapi import APIRouter, Depends
 from tests.server._openapi import assert_every_operation_is_protected, operations
 from tests.server._probe import probe_app
 
-from visionset.server import models
+from visionset.server import inference_models, models
 from visionset.server.dependencies import require_token
 from visionset.server.main import app, create_app
 
@@ -212,9 +212,10 @@ def request_schemas(spec: dict[str, Any]) -> dict[str, dict[str, Any]]:
     Enums and scalars are excluded because `additionalProperties` says nothing
     about them, and so are the bodies FastAPI *synthesises* for multipart routes
     — `Body_register_image_source` and its sibling are built from a handler's
-    parameters rather than declared in ``server/models.py``, so there is no
-    ``model_config`` to put the rule on. Membership is decided by asking that
-    module, so a model added there is covered the day it is added.
+    parameters rather than declared in ``server/models.py`` or
+    ``server/inference_models.py``, so there is no ``model_config`` to put the
+    rule on. Membership is decided by asking those modules, so a model added
+    there is covered the day it is added.
     """
     schemas = spec["components"]["schemas"]
 
@@ -237,7 +238,8 @@ def request_schemas(spec: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return {
         name: schemas[name]
         for name in sorted(reachable)
-        if schemas[name].get("type") == "object" and hasattr(models, name)
+        if schemas[name].get("type") == "object"
+        and any(hasattr(module, name) for module in (models, inference_models))
     }
 
 

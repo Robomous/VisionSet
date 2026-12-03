@@ -53,6 +53,7 @@ const PROVIDERS = {
     {
       provider_id: "grounding-dino",
       families: { "grounding-dino": "text_detect", "mm-grounding-dino": "text_detect" },
+      runtime: {},
       curated: [
         {
           provider_id: "grounding-dino",
@@ -63,6 +64,7 @@ const PROVIDERS = {
           hint: "tiny — fastest, comfortable on a CPU",
           access_note: null,
           access_url: null,
+          runtime: { supported: true, code: null, reason: null },
         },
         {
           provider_id: "grounding-dino",
@@ -73,6 +75,7 @@ const PROVIDERS = {
           hint: "base — more accurate, wants a GPU",
           access_note: null,
           access_url: null,
+          runtime: { supported: true, code: null, reason: null },
         },
       ],
     },
@@ -83,6 +86,7 @@ const PROVIDERS = {
         sam2_video: "point_suggest",
         sam3_video: "point_suggest",
       },
+      runtime: {},
       curated: [
         {
           provider_id: "sam",
@@ -93,6 +97,7 @@ const PROVIDERS = {
           hint: "tiny — fastest, comfortable on a CPU",
           access_note: null,
           access_url: null,
+          runtime: { supported: true, code: null, reason: null },
         },
         {
           provider_id: "sam",
@@ -103,6 +108,7 @@ const PROVIDERS = {
           hint: "small — a little more accurate, still light",
           access_note: null,
           access_url: null,
+          runtime: { supported: true, code: null, reason: null },
         },
         {
           provider_id: "sam",
@@ -113,6 +119,7 @@ const PROVIDERS = {
           hint: "base-plus — the balanced default",
           access_note: null,
           access_url: null,
+          runtime: { supported: true, code: null, reason: null },
         },
         {
           provider_id: "sam",
@@ -123,6 +130,7 @@ const PROVIDERS = {
           hint: "large — the most accurate, wants a GPU",
           access_note: null,
           access_url: null,
+          runtime: { supported: true, code: null, reason: null },
         },
         {
           provider_id: "sam",
@@ -135,6 +143,7 @@ const PROVIDERS = {
             "Meta publishes these weights under the SAM License and grants access by " +
             "request. Ask for it, then set HF_TOKEN before downloading.",
           access_url: "https://huggingface.co/facebook/sam3",
+          runtime: { supported: true, code: null, reason: null },
         },
       ],
     },
@@ -145,9 +154,11 @@ const PROVIDERS = {
       // a question the server was never asked.
       provider_id: "stub",
       families: { visionset_stub: "point_suggest" },
+      runtime: {},
       curated: [],
     },
   ],
+  runtime: { tier: "modern", platform: "linux", architecture: "x86_64", platform_label: "Linux (x86_64)", python: "3.12.4", implementation: "cpython", versions: {}, devices: ["cpu"], reasons: [] },
   total: 3,
 } satisfies Wire["ProviderPage"];
 
@@ -556,6 +567,7 @@ test("a model the installation offers is chosen and becomes a connection", async
           {
             provider_id: "acme",
             families: { acme_widget: "point_suggest" },
+            runtime: {},
             curated: [
               {
                 provider_id: "acme",
@@ -566,10 +578,12 @@ test("a model the installation offers is chosen and becomes a connection", async
                 hint: "a model no shipped driver curates",
                 access_note: null,
                 access_url: null,
+                runtime: { supported: true, code: null, reason: null },
               },
             ],
           },
         ],
+        runtime: { tier: "modern", platform: "linux", architecture: "x86_64", platform_label: "Linux (x86_64)", python: "3.12.4", implementation: "cpython", versions: {}, devices: ["cpu"], reasons: [] },
         total: 1,
       } satisfies Wire["ProviderPage"],
     }),

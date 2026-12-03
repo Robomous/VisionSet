@@ -448,7 +448,23 @@ export async function serveVisualApi(page: Page, options: VisualOptions = {}): P
       });
     }
     if (path.startsWith("/inference/providers")) {
-      return route.fulfill({ json: { items: [], total: 0 } as unknown as Wire["ProviderPage"] });
+      return route.fulfill({
+        json: {
+          items: [],
+          total: 0,
+          runtime: {
+            tier: "modern",
+            platform: "linux",
+            architecture: "x86_64",
+            platform_label: "Linux (x86_64)",
+            python: "3.12.4",
+            implementation: "cpython",
+            versions: {},
+            devices: null,
+            reasons: [],
+          },
+        } satisfies Wire["ProviderPage"],
+      });
     }
 
     if (path === `/jobs/${VISUAL.job}`) {

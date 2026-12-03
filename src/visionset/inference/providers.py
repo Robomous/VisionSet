@@ -54,6 +54,7 @@ from visionset.inference.cache import DEFAULT_PROVIDER_CAPACITY, BoundedCache, K
 from visionset.inference.families import family_of
 from visionset.inference.http_provider import HTTP_PROVIDER_ID
 from visionset.inference.registry import families_served, recorded, registered, serving
+from visionset.inference.runtime import admit
 from visionset.inference.snapshot_guard import (
     recorded_damage,
     standing_damage_message,
@@ -69,7 +70,7 @@ from visionset.kernel.domain import (
 from visionset.kernel.errors import (
     InferenceConnectionNotRunnable,
     InferenceConnectionNotSetUp,
-    LocalInferenceUnavailable,
+    RuntimeRefusal,
     WeightsDamaged,
 )
 from visionset.kernel.ports import Provider, Runner
@@ -211,7 +212,7 @@ def _verdict_of(connection: InferenceConnection) -> tuple[int, int] | None:
         return None
     try:
         return verdict_stamp(connection.model_id, connection.model_revision)
-    except LocalInferenceUnavailable:
+    except RuntimeRefusal:
         return None
 
 
@@ -247,6 +248,12 @@ def resolve(connection: InferenceConnection, *, workspace_root: Path) -> tuple[P
         InferenceConnectionNotRunnable: the recorded driver is not installed,
             or does not serve what the model (or the endpoint) declares.
         LocalInferenceUnavailable: the optional runtime is not installed.
+        UnsupportedPlatform: no inference runtime is published for this platform.
+        UnsupportedRuntimeVersion: the installed versions are not a supported pair.
+        BrokenRuntimeDependency: a runtime package is missing or will not import.
+        InferenceSecurityRestricted: the runtime carries a model-loading advisory, or
+            the cached snapshot holds no safetensors weights.
+        InferenceDeviceUnavailable: the connection's device is not on this machine.
         WeightsDamaged: an integrity verdict stands against the cached snapshot.
     """
     match connection.connection_type:
@@ -314,6 +321,7 @@ def _local(connection: InferenceConnection, *, workspace_root: Path) -> tuple[Pr
                 )
             )
         family = family_of(connection)
+        admit(connection)
     driver = driver_for(connection, family=family, drivers=drivers)
     return driver, family
 

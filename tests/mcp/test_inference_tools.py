@@ -84,6 +84,7 @@ def fetched(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[str]:
         return tmp_path / "snapshot"
 
     monkeypatch.setattr(weights_module, "download", _download)
+    monkeypatch.setattr(weights_module, "require", lambda: None)
     monkeypatch.setattr(
         weights_module,
         "download_size",
@@ -101,7 +102,9 @@ def fetched(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[str]:
 
 
 def test_list_providers_publishes_the_curated_catalog(root: Path) -> None:
-    items = payload(call("list_providers"))["items"]
+    listing = payload(call("list_providers"))
+    assert listing["runtime"]["tier"] in {"modern", "legacy", "unsupported", "absent"}
+    items = listing["items"]
     by_id = {row["provider_id"]: row for row in items}
     assert items == sorted(items, key=lambda row: row["provider_id"])
     curated = [entry for row in items for entry in row["curated"]]
@@ -118,7 +121,9 @@ def test_list_providers_publishes_the_curated_catalog(root: Path) -> None:
             "hint",
             "access_note",
             "access_url",
+            "runtime",
         }
+        assert set(entry["runtime"]) == {"supported", "code", "reason"}
         assert entry["capability"] == by_id[entry["provider_id"]]["families"][entry["family"]]
 
 
@@ -295,6 +300,7 @@ def test_bytes_sampled_on_a_thread_of_the_download_s_own_reach_the_client(
         return tmp_path / "snapshot"
 
     monkeypatch.setattr(weights_module, "download", _download)
+    monkeypatch.setattr(weights_module, "require", lambda: None)
     payload(call("create_inference_connection", **LOCAL))
     monkeypatch.setattr(_progress, "INTERVAL", 0.0)
 
@@ -329,7 +335,7 @@ def test_a_missing_local_runtime_refuses_with_the_install_command(root: Path) ->
     """Unstubbed: the `ImportError` deep inside a package becomes one envelope."""
     payload(call("create_inference_connection", **LOCAL))
     refusal = error(call("download_connection_weights", connection="local-gd"))
-    assert 'pip install "visionset[local-inference]"' in refusal["message"]
+    assert "pip install --upgrade visionset" in refusal["message"]
 
 
 # --- size, the one tool here that reads no workspace --------------------------
@@ -376,7 +382,7 @@ def test_the_size_tool_reads_a_listing_and_downloads_nothing(
 def test_a_size_without_the_runtime_refuses_with_the_install_command() -> None:
     weights_module.known_sizes().clear()
     refusal = error(call("model_download_size", model_id="some/model", model_revision="abc123"))
-    assert 'pip install "visionset[local-inference]"' in refusal["message"]
+    assert "pip install --upgrade visionset" in refusal["message"]
 
 
 # --- check integrity ----------------------------------------------------------
@@ -613,3 +619,26 @@ def test_the_tools_publish_what_the_shared_cache_holds(
     assert created["weights_cache"] == DAMAGED_WIRE
     (row,) = payload(call("list_inference_connections"))["items"]
     assert row["weights_cache"] == DAMAGED_WIRE
+
+
+@pytest.mark.usefixtures("legacy_runtime")
+def test_a_refused_runtime_is_an_ordinary_result_with_code_and_details(root: Path) -> None:
+    payload(call("create_inference_connection", **LOCAL))
+    refusal = error(call("download_connection_weights", connection="local-gd"))
+    assert refusal["code"] == "INFERENCE_SECURITY_RESTRICTED"
+    assert refusal["detail"]["platform"] == "darwin"
+    assert refusal["detail"]["reason"] == "torch_older_than_2_10"
+    assert refusal["hint"]
+
+
+def test_the_device_refusal_hint_names_precision_an_fp16_connection_needs(root: Path) -> None:
+    from visionset.kernel.errors import InferenceDeviceUnavailable
+    from visionset.mcp._errors import _HINTS
+
+    payload(call("create_inference_connection", **{**LOCAL, "device": "cuda", "precision": "fp16"}))
+    alone = call("update_inference_connection", connection="local-gd", device="cpu")
+    assert "error" in (alone.structured_content or {})
+    assert "`precision` `fp32`" in _HINTS[InferenceDeviceUnavailable]
+    payload(
+        call("update_inference_connection", connection="local-gd", device="cpu", precision="fp32")
+    )

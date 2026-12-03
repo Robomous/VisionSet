@@ -194,6 +194,12 @@ def detect(
         InferenceConnectionNotRunnable: nothing in this build runs that kind of
             connection, or that model type.
         LocalInferenceUnavailable: the optional runtime is not installed.
+        UnsupportedPlatform: no inference runtime is published for this platform.
+        UnsupportedRuntimeVersion: the installed versions are not a supported pair.
+        BrokenRuntimeDependency: a runtime package is missing or will not import.
+        InferenceSecurityRestricted: the runtime carries a model-loading advisory, or
+            the cached snapshot holds no safetensors weights.
+        InferenceDeviceUnavailable: the connection's device is not on this machine.
         InferenceOutOfMemory: the device ran out of memory loading or running the model.
         UnsupportedPrompt: that connection's model answers places, not words.
         GeometryNotProduced: the model answers in no shape ``allowed`` names.

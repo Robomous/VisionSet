@@ -27,9 +27,10 @@ revision is written. Any other branch name cannot be told apart from a tag witho
 model's source, so it is not refused. A row stored before the check still loads.
 
 A `local` connection requires `device` and `precision`, and an `http` one requires `endpoint_url`.
-Each kind refuses the other kind's fields. Whether a valid device such as `cuda` is present on this
-machine is not checked when the connection is written: that is a fact about the machine when the
-model runs, and the run falls back to the CPU if the device is absent.
+Each kind refuses the other kind's fields. Whether a valid device such as `cuda` is present on this machine is not checked when the
+connection is written: that is a fact about the machine when the model runs. At that moment a
+device the connection names and the machine lacks is **refused** as `INFERENCE_DEVICE_UNAVAILABLE`,
+before anything downloads or loads; nothing falls back to the CPU on your behalf.
 
 ```python
 from visionset.kernel.domain import ConnectionType
@@ -81,41 +82,121 @@ send, and a new origin arrives with a release. Like the kind, it is not editable
 because it is a fact about the weights and the weights are what a connection is. The Models page
 marks each row by it (see [The Models page](#the-models-page)).
 
-## Running a model here needs the `local-inference` extra
+## Running a model here
 
 Both auto-labeling modes - suggesting a shape from a click, and pre-labeling a job from its
-batch's pinned schema (text-detect models only) - are always present. What is optional is the runtime that executes a model
-*on this machine*:
+batch's pinned schema (text-detect models only) - are always present. The runtime that executes a
+model *on this machine* is part of the one `visionset` distribution:
 
 ```bash
-pip install "visionset[local-inference]"
+pip install visionset          # or: uv tool install visionset
 ```
 
-It brings torch, torchvision, transformers, accelerate and huggingface_hub - roughly two
-gigabytes, most of it CUDA - which is why it is not in the base install. Without it you can create a local connection,
-list it, edit it and see exactly what it is configured for. What you cannot do is fetch its weights
-or ask it to predict, and both refusals print the command above rather than saying "unavailable".
+On a machine with a supported stack that brings torch, torchvision, transformers, accelerate and
+huggingface_hub. Nothing installs at startup, no weights arrive with it, and nothing imports the
+runtime until a local model is asked for. The `local-inference` extra older releases printed still
+resolves (`pip install "visionset[local-inference]"`), as an empty alias that adds nothing.
+MLflow is the one optional extra left. The decision is recorded in
+[Local inference ships by default and is assessed before it runs](architecture/decisions/local-inference-ships-by-default-and-is-assessed-before-it-runs.md).
 
-**macOS on Intel (x86_64) cannot run local models.** PyPI publishes torch wheels for macOS on Apple
-Silicon only, so the extra cannot be installed on an Intel Mac. Serve the model from another machine
-and connect to it over [HTTP](#serving-a-model-over-http-the-endpoint-contract).
+**Size.** On Linux x86_64 the PyPI torch wheel bundles CUDA: about a 3 GB download and 5.5 GB
+installed, measured. A Windows install gets PyPI's CPU-only torch (about 127 MB); a CUDA build
+there needs the PyTorch package index, which a plain `pip install visionset` does not select, so
+install torch and torchvision from that index first
+([install](install.md#cuda-on-windows)). macOS on Apple Silicon runs on Metal (`mps`) with the
+ordinary wheel, and the resolver may pick an older torch there than on Linux because of the macOS
+wheel target. The Linux CUDA libraries are NVIDIA's own proprietary packages, installed by your
+own `pip`; see [Licences of the CUDA libraries](install.md#licences-of-the-cuda-libraries).
 
-Everything else works without the extra, a network or a GPU: importing, labeling by hand, review,
-promotion, release and export. The server, CLI and MCP start and import without the runtime
-(`tests/architecture/test_optional_runtime.py`), and only suggesting, pre-labeling and downloading
-weights reach it and refuse with `LOCAL_INFERENCE_UNAVAILABLE` when it is absent
-(`tests/inference/test_runtime_gate.py` tests the gate itself).
+**Which machines get it.** The runtime is published and installed on CPython on Linux (x86_64 and
+aarch64), Windows (AMD64) and macOS on Apple Silicon (arm64). On macOS Intel (x86_64), Windows on
+ARM and PyPy the install is the base product, and a local model is refused with a typed error
+rather than failing mid-run. On musl-based Linux (Alpine), aarch64 Linux with glibc older than
+2.28 and 32-bit Python on a 64-bit Windows the markers match but no torch wheel exists, so
+`pip install visionset` itself fails; a marker cannot name those platforms. With uv, an override
+that removes the runtime packages installs the base product
+([install](install.md#running-a-model-on-this-machine)).
+[The support matrix](support-matrix.md#local-inference-by-platform) lists each platform with
+what was and was not verified.
 
-The action stays **offered** on a machine that lacks the extra, deliberately. Whether this
-installation has torch is not a fact about your connection, and a control that quietly vanished
-would leave the install command with nowhere to be shown.
+### Checked before anything costs
 
-Working inside the Docker dev stack instead? Its default api image does not carry the extra at
-all, so it refuses exactly as above. Two override files add it:
+Every local action - a suggestion, a pre-label launch, a weights download, a size query - asks
+this machine's runtime first and refuses *before* a download, a model load or a job is enqueued.
+A modern runtime is torch 2.10 or newer (2.14.x excluded) with transformers 5.17 or newer. The
+checks run in two steps: the runtime tier first (`require()`), then the requested device
+(`admit()`). A third, on the weights, refuses a revision that publishes no safetensors file. The
+refusals, each with
+structured details (platform, Python, package versions, available devices, model, task, reason
+and alternatives), are:
+
+| Code | What is wrong | What to do |
+| --- | --- | --- |
+| `LOCAL_INFERENCE_UNAVAILABLE` | A supported platform with no runtime installed | `pip install --upgrade visionset` |
+| `UNSUPPORTED_PLATFORM` | No runtime is published for this OS, architecture or Python | Use a supported machine, an http connection, the in-browser model or label by hand |
+| `UNSUPPORTED_RUNTIME_VERSION` | torch and transformers are not a supported pair | Reinstall VisionSet |
+| `BROKEN_RUNTIME_DEPENDENCY` | A runtime package is missing, will not import or has an incompatible version | Reinstall VisionSet |
+| `INFERENCE_SECURITY_RESTRICTED` | torch or transformers older than the security floor, or a model revision with no safetensors weights (`details.reason` is `safetensors_required`) | No local model runs on an old runtime: use another machine, an http connection or the browser model. For a revision without safetensors, choose another model or revision |
+| `INFERENCE_DEVICE_UNAVAILABLE` | The connection names a device this machine lacks | Choose a device from `available_devices`, or run elsewhere |
+
+**An older runtime is refused, on purpose.** macOS Intel can only reach torch 2.2.2. A stack of
+torch 2.2.2 and transformers 4.57.6 was investigated: it resolves on Python 3.11 and 3.12 and runs
+SAM 1 on the CPU, but `pip-audit` lists 24 torch and 9 transformers advisory entries against it,
+including CVE-2025-32434 (`torch.load` runs code even with `weights_only=True`, fixed in torch 2.6)
+and CVE-2026-24747 (a `weights_only` bypass, fixed in 2.10), safetensors-only loading does not make
+the installed runtime safe, and it was never validated on Intel hardware. It is not shipped, and
+any torch below 2.10 is refused as `INFERENCE_SECURITY_RESTRICTED`.
+
+**The floors.** The runtime requires torch 2.10 or newer, excluding 2.14.x, and transformers 5.17
+or newer (`pyproject.toml` also floors torchvision 0.25, huggingface-hub 1.5 and accelerate 1.1).
+Each bound answers a published advisory:
+
+| Bound | Advisory |
+| --- | --- |
+| torch 2.10 | CVE-2026-24747, a heap corruption in the `weights_only` unpickler; the same floor covers CVE-2025-32434 (fixed in 2.6) |
+| torch not 2.14.x | GHSA-v32g-mr63-3j83, the same unpickler reads arbitrary text files; fixed in 2.15.0 |
+| transformers 5.3 and 5.5 | CVE-2026-4372 (below 5.3) and CVE-2026-5241 (below 5.5), code execution through a model config |
+| transformers 5.10 | CVE-2026-9856 (below 5.10), arbitrary file write through `save_pretrained` |
+| transformers 5.17 | CVE-2026-80047, the first release carrying its fix |
+
+accelerate has CVE-2026-69112, which has no fixed release; it is not reachable, because VisionSet
+never calls `load_checkpoint_in_model`.
+
+**Safetensors weights only.** transformers falls back to `torch.load` for a repository that
+publishes only pickle-based weights, and the model id is whatever the connection names, so
+VisionSet closes that path: a download excludes `*.bin`, `*.pt`, `*.pth`, `*.pkl`, `*.ckpt`,
+`*.onnx` and the other non-safetensors formats listed in `src/visionset/inference/checkpoints.py`,
+every load passes `use_safetensors=True`, and a revision whose listing has no `model.safetensors`
+or `model.safetensors.index.json` is refused with `INFERENCE_SECURITY_RESTRICTED`
+(`details.reason` `safetensors_required`) before anything is downloaded. No `torch.load` path
+remains on a model load.
+
+**Apple Silicon.** VisionSet sets `PYTORCH_ENABLE_MPS_FALLBACK=1` when it is imported, only if it
+is unset. torch reads it once, at `import torch`. With it, an operator Metal has not implemented
+runs on the CPU inside a run that stays on `mps`, and torch warns once per operator. Export
+`PYTORCH_ENABLE_MPS_FALLBACK=0` before starting to make such an operator raise instead. Naming a
+device the machine lacks is never answered with the CPU: it is refused as
+`INFERENCE_DEVICE_UNAVAILABLE`. None of this is verified on Apple Silicon hardware.
+
+**What the list tells you first.** `GET /inference/providers`, `visionset inference providers`
+and the MCP tool `list_providers` report this machine's runtime profile - platform, Python,
+package versions, tier and devices - and, per family and per curated model, whether a local run
+is supported here and the reason when it is not, so a client can show a refusal before it asks.
+
+Everything else works whatever the runtime says: importing, labeling by hand, review, promotion,
+release, export, http connections and the in-browser model. The server, CLI and MCP start and
+import without loading the runtime (`tests/architecture/test_optional_runtime.py`).
+
+The action stays **offered** on a machine that cannot run it, deliberately. Whether this
+installation has a runtime is not a fact about your connection, and a control that quietly
+vanished would leave the reason with nowhere to be shown.
+
+Working inside the Docker dev stack instead? Its default api image carries the CPU runtime. Two
+override files select the flavor explicitly:
 
 ```bash
 docker compose -f docker/compose.yaml -f docker/compose.gpu.yaml up --build            # the host's NVIDIA GPU
-docker compose -f docker/compose.yaml -f docker/compose.cpu-inference.yaml up --build  # the CPU, anywhere
+docker compose -f docker/compose.yaml -f docker/compose.cpu-inference.yaml up --build  # the CPU, named explicitly
 ```
 
 The first needs the NVIDIA Container Toolkit on the host; the second needs nothing beyond Docker.
@@ -169,14 +250,12 @@ It takes a model and a revision rather than a connection, because the moment the
 is usually the moment before a connection exists; the same call answers for a connection that
 already has one.
 
-**Every file in the revision is counted**, because fetching takes the whole snapshot. A repository
-publishing two serialisations of the same tensors really does cost both, and a figure counting one
-of them would understate what lands on your disk. A revision the listing cannot fully size is
-refused rather than estimated.
-
-`facebook/sam3` is the live example of that and the largest entry in the curated list: it publishes
-its weights as both a checkpoint and safetensors, so about 6.9 GB arrives to install a model of
-about 3.4 GB. The number shown is the one that describes your disk.
+**Only the files that are fetched are counted.** A download takes the safetensors weights and the
+configuration, and skips every other weight format (`*.bin`, `*.pt`, `*.onnx` and the rest of
+`NOT_FETCHED` in `src/visionset/inference/checkpoints.py`). A repository that publishes the same
+tensors as both a pickle checkpoint and safetensors costs the safetensors file only, and the size
+shown is what lands on your disk. A revision the listing cannot fully size is refused rather than
+estimated, and a revision with no safetensors weights is refused before any size is quoted.
 
 **What is already here is not a download.** The answer also says how much of that revision the
 shared Hugging Face cache on this machine already holds (`cached_bytes`, read from the disk on
@@ -186,8 +265,9 @@ the browser then says setting it up downloads nothing rather than showing the mo
 Where the library's own cached listing of that commit (`trees/<commit>.json`, written by every
 snapshot download) sizes every file, the size is read from it with no network at all.
 
-It needs the `local-inference` extra, because the size is read with the same client that would do
-the fetching. Without it you get `LOCAL_INFERENCE_UNAVAILABLE` and the install command.
+It needs the inference runtime, because the size is read with the same client that would do
+the fetching. On a machine that cannot have one you get the runtime's typed refusal, before any request
+reaches the hub.
 
 ## Fetching weights
 
@@ -533,19 +613,21 @@ A local connection names the device it runs on, and there are three to name.
 | `cuda` | An NVIDIA GPU. A machine with more than one addresses the rest as `cuda:1`, `cuda:2` and so on | `fp16` or `fp32` |
 | `mps` | Apple Silicon's GPU, on an M-series Mac. There is only ever one of it | `fp32` |
 
-**On Apple Silicon nothing needs configuring beyond choosing the device.** The `local-inference`
-extra is the same one everybody installs, the macOS (Apple Silicon) wheels it brings carry Metal support already,
+**On Apple Silicon nothing needs configuring beyond choosing the device.** The runtime is the one
+everybody installs, the macOS (Apple Silicon) wheels it brings carry Metal support already,
 and there is no second package index, no environment variable and no build flag. Create the
 connection with `mps` and it runs on the GPU.
 
-**A device this machine does not offer falls back to the CPU**, in full precision, with a warning
-in the log naming the connection and the device it asked for. The same rule covers all three, so
-`mps` on a machine with no Metal behaves exactly as `cuda` on a machine with no NVIDIA GPU. It is a
-fallback rather than a preference - a workspace configured on a workstation should still open on a
-laptop - but it is slower by a large factor, which is why it is said out loud rather than silently
-done.
+**A device this machine does not offer is refused**, as `INFERENCE_DEVICE_UNAVAILABLE`, before
+anything downloads or loads. The same rule covers all three, so `mps` on a machine with no Metal
+behaves exactly as `cuda` on a machine with no NVIDIA GPU. The refusal lists the devices the
+machine does have (`available_devices`), and the remedy is to edit the connection to one of them.
+Earlier releases ran on the CPU in full precision and logged a warning; that fallback is gone,
+because a connection that quietly ran many times slower, at a different precision, produced
+results that looked right and were not the configuration anyone chose. A workspace configured on a
+workstation will therefore refuse on a laptop until its connection names a device the laptop has.
 
-**A device that is there and full is a different answer.** Falling back covers a device this
+**A device that is there and full is a different answer.** The refusal above covers a device this
 machine does not have; it cannot cover one that exists and does not have the memory for the model
 you chose, which is what a large checkpoint on a small GPU runs into. That surfaces as
 `INFERENCE_OUT_OF_MEMORY` at the moment of the run - the load is lazy, so the first prediction is
@@ -580,11 +662,12 @@ accepted and then resolved onto the CPU, so the connection described a run that 
 A device is in the vocabulary when the adapters can honour it, which is why `mps` is in it and
 `gpu` and `auto` are not.
 
-**What the fallback is and is not.** Asking for a device the machine does not offer falls back to the
-CPU in `fp32`, with the warning above in the log. So a connection that says `cuda` does not prove a
-GPU ran; the log does. An ordinal past the last GPU (`cuda:3` on a two-GPU machine) is a device the
-machine does not offer, so it falls back the same way. Running out of memory is the documented resource error, above. The choice and the fallback are tested against a stub torch; see [Tested and not
-tested](#tested-and-not-tested).
+**There is no fallback.** Asking for a device the machine does not offer is refused as
+`INFERENCE_DEVICE_UNAVAILABLE`, so a connection that runs and says `cuda` means a GPU ran. An
+ordinal past the last GPU (`cuda:3` on a two-GPU machine) is a device the machine does not offer,
+and is refused the same way, naming the devices it does have. Running out of memory is the
+documented resource error, above. The refusal is tested against a stub torch; see
+[Tested and not tested](#tested-and-not-tested).
 
 ## Which driver serves the model
 
@@ -1151,8 +1234,8 @@ move, no pre-label state: the batch pre-label write path is not reached.
 
 **It runs on the server.** The connection is checked the way a pre-label launch checks it: it
 must be set up (`INFERENCE_CONNECTION_NOT_SET_UP`), declare `text_detect`
-(`UNSUPPORTED_PROMPT` otherwise), and, for a local model, have the `local-inference` extra
-(`LOCAL_INFERENCE_UNAVAILABLE`). An unknown project, asset or connection is 404, a point-cloud asset
+(`UNSUPPORTED_PROMPT` otherwise), and, for a local model, pass the runtime assessment
+(one of the runtime refusals above). An unknown project, asset or connection is 404, a point-cloud asset
 is `UNSUPPORTED_MEDIA`, and an `http` endpoint outside the contract is
 `INFERENCE_ENDPOINT_UNAVAILABLE`. No browser-side detector exists, and a request made on the
 editor's Local target is never sent here in its place.
@@ -1169,8 +1252,8 @@ nothing, and no dataset should contain its output.
 It exists so the path between a click and a shape can be exercised without weights. Set one up as
 a custom-model local connection and the suggest tool works end to end - the form, the download
 action, the connection's lifecycle, the request, the mask pipeline and the editor - which is what
-you want when you are asking *is my setup working, or is it the model?*. It also needs neither the
-`local-inference` extra nor a network, so it answers on a base install where nothing else can.
+you want when you are asking *is my setup working, or is it the model?*. It also needs neither a network nor the heavy runtime, so it answers on a base install where
+nothing else can.
 
 It is deliberately absent from the model list. Nobody choosing a model should be offered a
 segmenter that cannot segment; typing the id is the whole of how you reach it.
@@ -1225,7 +1308,7 @@ what that run did not cover; see [Real inference, on demand](#real-inference-on-
 | SlimSAM (`sam`) | point suggest | cpu | Adapter against a stand-in; the real processor and a randomly initialised checkpoint written and read back by the real loader (`test_real_tensors.py`) | In CI, any forward pass. On demand: verified on one synthetic image and its transpose; output quality on photographs is not measured |
 | SAM 2.1, SAM 3 | point suggest | cpu | Each family loads through its own class table against a stand-in (`test_sam_provider.py`, `test_families.py`) | In CI, any forward pass and SAM 3's gated download. On demand: SAM 2.1 verified as SlimSAM is; SAM 3 as recorded below |
 | Grounding DINO | text detect | cpu | Adapter against a stub processor and model (`test_provider.py`, `test_nms.py`); the detect orchestration against a stand-in provider (`test_detections.py`) | In CI, any forward pass. On demand: the pipeline and coordinate mapping on the synthetic fixture, and one CC0 photograph and its transpose; detection quality is not measured |
-| SlimSAM, SAM 2.1, SAM 3, Grounding DINO | either | cuda, mps | CPU fallback, device vocabulary and fp16 gating against a stub torch (`test_device.py`) | On demand, each ran in fp32 on two CUDA GPUs, as `cuda` and `cuda:1`. Still unverified: fp16, `mps`, out-of-memory text from a real device |
+| SlimSAM, SAM 2.1, SAM 3, Grounding DINO | either | cuda, mps | Device refusal (no CPU fallback), device vocabulary and fp16 gating against a stub torch (`test_device.py`) | On demand, each ran in fp32 on two CUDA GPUs, as `cuda` and `cuda:1`. Still unverified: fp16, `mps`, out-of-memory text from a real device |
 | Remote HTTP | point suggest, text detect | remote | Contract, host policy, credential handling and error text against a loopback server (`test_http_provider.py`, `tests/security/test_inference_credentials_never_logged.py`) | Any real hosted endpoint |
 | Browser EfficientSAM-Ti | point suggest | browser | Worker protocol against a fake channel; the built worker running a generated single-node graph in Chromium (`browser-inference-e2e`) | In CI, the real graphs: their specs skip when `model-artifacts/` is absent, and CI does not build it; the editor scenarios in `browserSuggestion.spec.ts` skip likewise. On demand: both specs ran against the real graphs; WebGPU did not, because the test browser had no adapter |
 | Browser MobileSAM, EfficientViT-SAM-L0 | point suggest | browser | Each model's definition and arithmetic against its own unit tests (`mobileSam.test.ts`, `efficientVitSam.test.ts`) | The real graphs: no admission, so the app cannot download them, and no CI job builds or runs them |
@@ -1264,9 +1347,9 @@ model with the versions, device, revision, commands, timings and metrics. Secret
 ```bash
 bash scripts/build_dist.sh
 uv venv --python 3.12 /path/to/venv
-uv export --locked --no-emit-project --no-dev --extra local-inference --no-hashes -o constraints.txt
+uv export --locked --no-emit-project --no-dev --no-hashes -o constraints.txt
 bash scripts/cooldown.sh uv pip install --python /path/to/venv -c constraints.txt \
-    "dist/visionset-0.0.1b6-py3-none-any.whl[local-inference]"
+    "dist/visionset-0.0.1b6-py3-none-any.whl"
 TMPDIR=/a/disk/with/4GB python scripts/verify_real_inference.py \
     --out evidence --devices cpu,cuda,cuda:1 --wheel dist/visionset-0.0.1b6-py3-none-any.whl \
     --detection-image fixture
@@ -1319,7 +1402,8 @@ and lies inside the image. The script does not measure detection quality.
 `aa45e1be` wheel failed on its first suggestion with torch's `AcceleratorError: CUDA error: invalid
 device ordinal`. That is fixed: device resolution now counts the GPUs, so with the `2ea6ee7a` wheel
 the same connection logged the fallback warning, ran on the CPU and passed. `cuda:1` still ran on
-its GPU.
+its GPU. That CPU fallback has since been removed: the same connection is now refused as
+`INFERENCE_DEVICE_UNAVAILABLE`.
 
 **The browser graphs are pinned by hash, not rebuilt identically.** A fresh `export.py` with the
 locked `browser-models` group (torch 2.15.0, onnx 1.23.2) wrote graphs of the same sizes as the
@@ -1399,9 +1483,9 @@ value - the model, the device, the precision - the card says the current one.
   what creating it commits to: that it downloads nothing, what fetching the chosen pair would
   cost, read while you are still deciding, and - for a gated entry - that access has to be
   requested first, with a link to the page where it is, so the requirement is read while the
-  model is being chosen rather than met as a refused download later. If this machine has no
-  `local-inference` extra the size cannot be read, and the form says so, in the server's own
-  words, with the install command. **It stays usable**: creating a connection downloads nothing,
+  model is being chosen rather than met as a refused download later. If this machine's runtime cannot
+  read it the size is not shown, and the form says why, in the server's own
+  words. **It stays usable**: creating a connection downloads nothing,
   so not knowing the size is information rather than a barrier.
 - **Remote**, when an existing one is edited, asks for the endpoint URL, the model id and revision the endpoint runs and,
   optionally, the **Credential variable** - the name of an environment variable holding the
@@ -1478,7 +1562,7 @@ ability. What a press says - a run, a failure and its remedy, the endpoint's ans
 a strip between the bar and the page.
 
 A local connection that is not set up says in its **Weights** row what fetching them would cost -
-*1.9 GB to download across 10 files*, less whatever the shared cache already holds - the same size
+*N GB to download across M files*, less whatever the shared cache already holds - the same size
 read the form shows before a confirm, asked only while there is something to fetch, and offers
 **Download weights**, which launches the background job described above. Where the cache already
 holds the whole snapshot the row says so and the button is **Set up from the shared cache**, which
@@ -1489,8 +1573,8 @@ the server, so closing the sheet or leaving the page does not stop it; the state
 when the job finishes, without a reload. A connection that is already ready offers two checks
 instead - **Check for missing files**, which is the same request re-run, and **Check files are
 undamaged**, which reads every byte - each tooltip saying what its check proves; the table above
-is what separates them. A machine without the extra still shows the controls, and the size line or
-the press answers with the install command - a control that vanished would take the remedy with
+is what separates them. A machine that cannot run a model still shows the controls, and the size line or
+the press answers with the runtime's refusal - a control that vanished would take the remedy with
 it. While either run is under way every other control over the files is withheld - still
 focusable, its tooltip saying why - and the running one names what is happening, for the reason above: they act on one cache, and the run is read off the
 connection, so a tab that started nothing shows it too. An HTTP connection offers **Test
@@ -1569,14 +1653,15 @@ workspace, compared without regard to case, so `local` and `Local` cannot name t
 | `INVALID_NAME` | 422 | The name is blank once stripped |
 | `UNSUPPORTED_PROMPT` | 422 | The model does not answer that way of asking |
 | `PROMPT_POINT_OUT_OF_BOUNDS` | 422 | A suggest point falls outside the asset; the message names the coordinate and the size |
-| `LOCAL_INFERENCE_UNAVAILABLE` | 500 | The `local-inference` extra is not installed; the message carries the command |
+| `LOCAL_INFERENCE_UNAVAILABLE` | 500 | A supported platform whose inference runtime is not installed; the message carries the reinstall command |
+| `UNSUPPORTED_PLATFORM` · `UNSUPPORTED_RUNTIME_VERSION` · `BROKEN_RUNTIME_DEPENDENCY` · `INFERENCE_SECURITY_RESTRICTED` · `INFERENCE_DEVICE_UNAVAILABLE` | 500 | The runtime assessment refused before any download, load or job; see [Running a model here](#checked-before-anything-costs). Each carries structured details |
 | `INFERENCE_CONNECTION_NOT_RUNNABLE` | 500 | Nothing installed here runs that connection - a model family no installed driver serves; a recorded provider that is not installed here; or one that does not serve the family the downloaded config declares. The message names what is served or installed instead |
 | `INFERENCE_OUT_OF_MEMORY` | 500 | The device ran out of memory loading or running the model; the message names the device and what to do about it |
 | `INFERENCE_ENDPOINT_UNAVAILABLE` | 502 | The endpoint named by an `http` connection could not be reached, did not answer in time, or answered outside the contract - or the environment variable the connection names for its credential is not set where VisionSet runs, or the [host policy](#which-hosts-an-endpoint-may-be) refuses the endpoint or the variable, each refused before anything is sent; the message names it and what happened |
 
 The 5xx rows are conditions of the *machine* or of the *other end* rather than of the request.
-`LOCAL_INFERENCE_UNAVAILABLE` and `INFERENCE_CONNECTION_NOT_RUNNABLE` never succeed until
-somebody installs something; `INFERENCE_OUT_OF_MEMORY` can succeed on a retry, but only after you
+The runtime refusals and `INFERENCE_CONNECTION_NOT_RUNNABLE` never succeed until
+somebody changes the machine, the connection or the install; `INFERENCE_OUT_OF_MEMORY` can succeed on a retry, but only after you
 free the device or choose a smaller model; `INFERENCE_ENDPOINT_UNAVAILABLE` is a 502 because this
-program and the request were fine and the upstream did not answer. All four expose their
+program and the request were fine and the upstream did not answer. Every one of them exposes its own
 message, because the message is the remedy.

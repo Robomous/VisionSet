@@ -13,7 +13,6 @@ import contextlib
 import json
 import os
 import queue
-import re
 import shutil
 import signal
 import subprocess
@@ -32,11 +31,10 @@ import launcher
 from bootstrap import DATA_ENV, cached_prefixes
 from discover import OVERRIDE_ENV, Host, load_bundle
 from test_bootstrap_real import (
-    _normal,
     alive,
     pip_installing,
     processes_using,
-    repack_installed,
+    repository_wheelhouse,
     stalling_index,
     wait_for,
 )
@@ -115,26 +113,9 @@ def offline_runtime_env(root: Path, site: Path) -> dict[str, str]:
     The environment returned gives the launcher a private home and data root under `root` and
     points pip at the wheel directory with the index switched off.
     """
-    uv = shutil.which("uv")
-    assert uv is not None
     wheels = root / "wheels"
     env = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"}
-    build = [uv, "build", "--wheel", "--out-dir", str(wheels), str(_support.REPO)]
-    subprocess.run(build, env=env, capture_output=True, check=True, timeout=300)
-    exported = subprocess.run(
-        [uv, "export", "--frozen", "--no-dev", "--no-hashes", "--no-emit-project"],
-        env=env,
-        cwd=_support.REPO,
-        capture_output=True,
-        text=True,
-        check=True,
-        timeout=120,
-    ).stdout
-    names = {
-        _normal(match.group(1))
-        for match in re.finditer(r"^([A-Za-z0-9][A-Za-z0-9._-]*)==", exported, re.M)
-    }
-    repack_installed(site, names, wheels)
+    repository_wheelhouse(site, wheels, env)
     home = root / "home"
     home.mkdir()
     return {

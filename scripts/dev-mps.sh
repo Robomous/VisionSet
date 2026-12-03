@@ -14,8 +14,8 @@
 #
 # Idempotent: every step checks before it acts, so it is the one command to run each time.
 #   1. host      Apple Silicon macOS, with uv, pnpm and node on PATH
-#   2. python    a uv env outside the repo (Python 3.12 like the api image), `uv sync --locked
-#                --extra local-inference` — the lockfile decides, so the dependency cool-down holds
+#   2. python    a uv env outside the repo (Python 3.12 like the api image), `uv sync --locked`
+#                (the inference runtime is a default dependency) — the lockfile decides, so the dependency cool-down holds
 #   3. metal     torch must report `mps` available; without it nothing below is worth starting
 #   4. frontend  `pnpm install --frozen-lockfile`
 #   5. docker    refuses while the compose api runs: both would write the same SQLite file
@@ -64,14 +64,14 @@ cd "$root"
 
 # 1. host ---------------------------------------------------------------------------------
 [ "$(uname -s)" = "Darwin" ] && [ "$(uname -m)" = "arm64" ] \
-  || die "this is for Apple Silicon macOS; elsewhere use docker/compose.cpu-inference.yaml or compose.gpu.yaml"
+  || die "this is for Apple Silicon macOS; elsewhere use docker/compose.yaml (CPU inference) or add compose.gpu.yaml"
 for tool in uv pnpm node; do
   command -v "$tool" >/dev/null 2>&1 || die "'$tool' is not on PATH"
 done
 
 # 2. python -------------------------------------------------------------------------------
 say "python environment ($venv)"
-UV_PROJECT_ENVIRONMENT="$venv" uv sync --locked --python 3.12 --extra local-inference --quiet \
+UV_PROJECT_ENVIRONMENT="$venv" uv sync --locked --python 3.12 --quiet \
   || die "uv sync --locked failed (a stale uv.lock is fixed with scripts/cooldown.sh, never by dropping --locked)"
 export PATH="$venv/bin:$PATH"
 
@@ -79,7 +79,7 @@ export PATH="$venv/bin:$PATH"
 if python -c 'import sys, torch; sys.exit(0 if torch.backends.mps.is_available() else 1)' 2>/dev/null; then
   say "metal: torch $(python -c 'import torch; print(torch.__version__)') reports mps available"
 else
-  die "torch does not see Metal (mps) in $venv — a connection on 'mps' would fall back to the CPU"
+  die "torch does not see Metal (mps) in $venv — a connection on 'mps' will be refused rather than run on the CPU"
 fi
 
 # 4. frontend -----------------------------------------------------------------------------

@@ -21,6 +21,7 @@ from visionset.inference import (
     with_families,
 )
 from visionset.inference import require as require_local_inference
+from visionset.inference.runtime import admit
 from visionset.jobs.prelabel import JOB_TYPE as pre_label_job_type
 from visionset.jobs.prelabel import payload_for as pre_label_payload_for
 from visionset.kernel.domain import (
@@ -71,11 +72,17 @@ def text_detect_connection(workspace: WorkspaceDep, connection_id: UUID) -> Infe
         UnsupportedPrompt: its model answers places rather than words.
         LocalInferenceUnavailable: a local connection on a machine without the
             optional runtime.
+        UnsupportedPlatform: no inference runtime is published for this platform.
+        UnsupportedRuntimeVersion: the installed versions are not a supported pair.
+        BrokenRuntimeDependency: a runtime package is missing or will not import.
+        InferenceSecurityRestricted: the installed runtime carries a model-loading advisory.
+        InferenceDeviceUnavailable: a local connection whose device is not here.
     """
     connection = InferenceConnectionService(workspace).get(connection_id)
     (connection,) = with_families(workspace, [connection])
     if connection.connection_type is ConnectionType.LOCAL and connection.model_id != STUB_MODEL_ID:
         require_local_inference()
+        admit(connection)
     if connection.setup_state is not ConnectionSetupState.READY or not connection.model_family:
         raise InferenceConnectionNotSetUp(not_set_up_message(connection))
     if ModelCapability.TEXT_DETECT not in capabilities_of(connection.model_family):
