@@ -7,7 +7,7 @@ does not say what the verdict claims.
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 from pydantic import ValidationError
@@ -18,6 +18,7 @@ from visionset.kernel.domain import (
     CuratedModel,
     Evidence,
     EvidenceVerdict,
+    Relicense,
     admission_verdict,
     license_verdict,
 )
@@ -204,3 +205,31 @@ def test_a_curated_entry_is_judged_at_its_own_revision() -> None:
         evidence=stale,
     )
     assert entry.admission.state is AdmissionState.PENDING
+
+
+def relicensed(license: str = "Apache-2.0") -> Relicense:
+    return Relicense(source="https://example.org/README", revision=REVISION, license=license)
+
+
+def test_a_restrictive_base_model_is_admitted_only_through_a_relicensing_marker() -> None:
+    """The base model's licence stays recorded; the verdict turns on the marker."""
+    restricted = item("permitted", license="CC-BY-NC-4.0")
+    assert state(evidence(base_model=(restricted,))) is AdmissionState.DENIED
+    marked = restricted.model_copy(update={"relicensed_by": relicensed()})
+    assert state(evidence(base_model=(marked,))) is AdmissionState.ADMITTED
+
+
+def test_a_relicensing_marker_to_a_restrictive_licence_admits_nothing() -> None:
+    marked = item("permitted", license="CC-BY-NC-4.0", relicensed_by=relicensed("CC-BY-NC-4.0"))
+    assert state(evidence(base_model=(marked,))) is AdmissionState.DENIED
+
+
+@pytest.mark.parametrize("axis", [axis for axis in AXES if axis != "base_model"])
+def test_a_relicensing_marker_is_honoured_on_the_base_model_axis_only(axis: str) -> None:
+    marked = item("permitted", license="CC-BY-NC-4.0", relicensed_by=relicensed())
+    assert state(evidence(**{axis: (marked,)})) is AdmissionState.DENIED
+
+
+def test_evidence_cannot_be_verified_in_the_future() -> None:
+    with pytest.raises(ValidationError, match="future date"):
+        item(verified_on=date.today() + timedelta(days=1))

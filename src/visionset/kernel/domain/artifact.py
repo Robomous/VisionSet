@@ -10,6 +10,7 @@ derived from.
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Hashable, Iterable
 from enum import StrEnum
 from pathlib import PurePosixPath
@@ -21,7 +22,8 @@ from visionset.kernel.domain.admission import AdmissionEvidence, AdmissionVerdic
 from visionset.kernel.domain.export_target import Task
 from visionset.kernel.domain.inference import COMMIT_PATTERN, MOVING_REVISIONS, ModelCapability
 
-SHA256_PATTERN: Final = re.compile(r"^[0-9a-f]{64}$")
+SHA256_PATTERN: Final = re.compile(r"[0-9a-f]{64}")
+"""Matched with ``fullmatch``, so a trailing newline is not a digest."""
 
 ARTIFACT_SUFFIXES: Final = frozenset({".safetensors", ".onnx", ".json", ".txt", ".model"})
 """What a manifest may list: weights in a format that loads no code, and data files.
@@ -54,9 +56,17 @@ class ArtifactFile(BaseModel):
     @field_validator("path")
     @classmethod
     def _is_a_listed_kind_inside_the_root(cls, value: str) -> str:
-        parts = PurePosixPath(value).parts
-        if not value or "\\" in value or value.startswith("/") or ".." in parts or "." in parts:
-            raise ValueError(f"a file path is relative to the artifact root, not {value!r}")
+        value = unicodedata.normalize("NFC", value)
+        if (
+            not value
+            or value != str(PurePosixPath(value))
+            or value.startswith("/")
+            or ".." in PurePosixPath(value).parts
+            or any(char in "\\:" or unicodedata.category(char).startswith("C") for char in value)
+        ):
+            raise ValueError(
+                f"a file path is a normalised path relative to the artifact root, not {value!r}"
+            )
         if PurePosixPath(value).suffix.lower() not in ARTIFACT_SUFFIXES:
             raise ValueError(
                 f"{value!r} is not a kind of file a manifest may list: weights are "
@@ -68,13 +78,13 @@ class ArtifactFile(BaseModel):
     @field_validator("sha256")
     @classmethod
     def _is_a_whole_digest(cls, value: str) -> str:
-        if not SHA256_PATTERN.match(value):
+        if not SHA256_PATTERN.fullmatch(value):
             raise ValueError("sha256 is 64 lower-case hexadecimal characters")
         return value
 
 
 def _commit(value: str, field: str) -> str:
-    if not COMMIT_PATTERN.match(value):
+    if not COMMIT_PATTERN.fullmatch(value):
         moving = " (a branch)" if value.strip().lower() in MOVING_REVISIONS else ""
         raise ValueError(
             f"{field} must be a whole 40-character commit hash, not {value!r}{moving}; "
@@ -177,7 +187,7 @@ class ConversionProvenance(BaseModel):
     @field_validator("checkpoint_sha256")
     @classmethod
     def _is_a_whole_digest(cls, value: str) -> str:
-        if not SHA256_PATTERN.match(value):
+        if not SHA256_PATTERN.fullmatch(value):
             raise ValueError("checkpoint_sha256 is 64 lower-case hexadecimal characters")
         return value
 
@@ -201,7 +211,11 @@ class OnnxSpec(BaseModel):
 
 def content_revision(files: Iterable[ArtifactFile]) -> str:
     """An ONNX artifact's revision: the first twelve hex digits of each file's
-    SHA-256, in listed order. It cannot name different bytes."""
+    SHA-256, in listed order.
+
+    A name, not a guarantee: integrity rests on the full digests in
+    :attr:`ArtifactManifest.files`, which every download is checked against.
+    """
     return "-".join(file.sha256[:_ONNX_DIGEST_PREFIX] for file in files)
 
 
@@ -258,9 +272,9 @@ class ArtifactManifest(BaseModel):
         _commit(self.revision, "revision")
         if self.source.revision != self.revision:
             raise ValueError("a checkpoint's source revision is its own revision")
-        if self.onnx is not None or any(path.endswith(".onnx") for path in paths):
+        if self.onnx is not None or any(_suffix(path) == ".onnx" for path in paths):
             raise ValueError("a checkpoint manifest lists no ONNX graph")
-        if not any(path.endswith(".safetensors") for path in paths):
+        if not any(_suffix(path) == ".safetensors" for path in paths):
             raise ValueError("a checkpoint manifest lists its safetensors weights")
 
     def _is_an_onnx_conversion(self, paths: list[str]) -> None:
@@ -274,11 +288,15 @@ class ArtifactManifest(BaseModel):
             )
         graphs = [graph.file for graph in self.onnx.graphs]
         _distinct(graphs, "graph")
-        onnx_files = sorted(path for path in paths if path.endswith(".onnx"))
+        onnx_files = sorted(path for path in paths if _suffix(path) == ".onnx")
         if sorted(graphs) != onnx_files:
             raise ValueError("every .onnx file has exactly one graph signature, and no other does")
-        if any(path.endswith(".safetensors") for path in paths):
+        if any(_suffix(path) == ".safetensors" for path in paths):
             raise ValueError("an ONNX manifest lists the converted graphs, not the checkpoint")
+
+
+def _suffix(path: str) -> str:
+    return PurePosixPath(path).suffix.lower()
 
 
 def _distinct(values: Iterable[Hashable], what: str) -> None:
@@ -298,4 +316,4 @@ def require_distinct_identities(model_ids: Iterable[str]) -> None:
     Raises:
         ValueError: a model id appears more than once.
     """
-    _distinct(model_ids, "model identity")
+    _distinct((model_id.casefold() for model_id in model_ids), "model identity")

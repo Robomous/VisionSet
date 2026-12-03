@@ -13,7 +13,7 @@ from datetime import date
 from enum import StrEnum
 from typing import Final
 
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class AdmissionState(StrEnum):
@@ -110,6 +110,22 @@ def license_verdict(license: str | None) -> EvidenceVerdict:
     return max(verdicts, key=_SEVERITY.__getitem__)
 
 
+class Relicense(BaseModel):
+    """A base model's licensor granting a model derived from it under other terms.
+
+    The base model's own licence stays recorded on the evidence item; this marker
+    is the separate, cited statement that the licensor released the derived
+    weights under :attr:`license`. It is honoured on the ``base_model`` axis only,
+    and only when :attr:`license` is itself permissive.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    source: str = Field(min_length=1)
+    revision: str = Field(min_length=1)
+    license: str = Field(min_length=1)
+
+
 class Evidence(BaseModel):
     """One source read on one day at one revision, and what it was found to say."""
 
@@ -125,12 +141,21 @@ class Evidence(BaseModel):
     #: has none. Required for a licence axis to count as permitted.
     license: str | None = None
     note: str | None = None
+    #: The base model's licensor relicensing the derived weights; see :class:`Relicense`.
+    relicensed_by: Relicense | None = None
 
     @field_validator("source", "revision", "license", "note")
     @classmethod
     def _is_not_blank(cls, value: str | None) -> str | None:
         if value is not None and not value.strip():
             raise ValueError("an evidence field that is given must not be blank")
+        return value
+
+    @field_validator("verified_on")
+    @classmethod
+    def _is_not_in_the_future(cls, value: date) -> date:
+        if value > date.today():
+            raise ValueError(f"evidence cannot have been verified on {value}, a future date")
         return value
 
 
@@ -171,8 +196,11 @@ class AdmissionEvidence(BaseModel):
 
 def _item_verdict(axis: str, item: Evidence, revision: str) -> EvidenceVerdict:
     found = item.verdict
-    if axis in LICENSE_AXES or item.license is not None:
-        found = max(found, license_verdict(item.license), key=_SEVERITY.__getitem__)
+    license = item.license
+    if axis == "base_model" and item.relicensed_by is not None:
+        license = item.relicensed_by.license
+    if axis in LICENSE_AXES or license is not None:
+        found = max(found, license_verdict(license), key=_SEVERITY.__getitem__)
     if axis == "weights_license" and item.revision != revision:
         found = max(found, EvidenceVerdict.UNKNOWN, key=_SEVERITY.__getitem__)
     return found

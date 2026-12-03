@@ -217,3 +217,51 @@ def test_one_model_identity_is_listed_once() -> None:
     require_distinct_identities(["a/x", "a/y"])
     with pytest.raises(ValueError, match="duplicate model identity"):
         require_distinct_identities(["a/x", "a/y", "a/x"])
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "./model.safetensors",
+        "weights//model.safetensors",
+        "weights/model.safetensors/",
+        "C:model.safetensors",
+        "model\x00.safetensors",
+        "model\n.safetensors",
+    ],
+)
+def test_a_path_that_is_not_its_own_normal_form_is_refused(path: str) -> None:
+    with pytest.raises(ValidationError, match="normalised path"):
+        ArtifactFile(path=path, size=1, sha256=SHA)
+
+
+def test_a_path_is_kept_in_nfc() -> None:
+    decomposed = "café.json"
+    assert ArtifactFile(path=decomposed, size=1, sha256=SHA).path == "café.json"
+
+
+def test_a_trailing_newline_is_not_part_of_a_digest_or_a_commit() -> None:
+    with pytest.raises(ValidationError, match="64 lower-case"):
+        ArtifactFile(path="model.safetensors", size=1, sha256=SHA + "\n")
+    with pytest.raises(ValidationError, match="40-character commit"):
+        ArtifactManifest.model_validate(checkpoint(revision=COMMIT + "\n"))
+
+
+def test_a_suffix_is_recognised_whatever_its_case() -> None:
+    graph = {"path": "graph.ONNX", "size": 1, "sha256": "c" * 64}
+    with pytest.raises(ValidationError, match="no ONNX graph"):
+        ArtifactManifest.model_validate(checkpoint(files=[*checkpoint()["files"], graph]))
+    files = [*onnx()["files"], graph]
+    revision = content_revision(ArtifactFile.model_validate(f) for f in files)
+    with pytest.raises(ValidationError, match="graph signature"):
+        ArtifactManifest.model_validate(onnx(files=files, revision=revision))
+    weights = {"path": "w.SAFETENSORS", "size": 1, "sha256": "d" * 64}
+    files = [*onnx()["files"], weights]
+    revision = content_revision(ArtifactFile.model_validate(f) for f in files)
+    with pytest.raises(ValidationError, match="not the checkpoint"):
+        ArtifactManifest.model_validate(onnx(files=files, revision=revision))
+
+
+def test_a_model_identity_differing_only_in_case_is_the_same_identity() -> None:
+    with pytest.raises(ValueError, match="duplicate model identity"):
+        require_distinct_identities(["Org/Model", "org/model"])

@@ -127,3 +127,66 @@ def test_runtime_licence_evidence_names_the_versions_that_are_locked() -> None:
     for manifest in browser_manifests().values():
         for item in manifest.evidence.runtime_dependencies:
             assert item.revision == web, "re-read onnxruntime-web's licence and update"
+
+
+#: Entries that shipped before the admission policy, kept so no configured
+#: connection changes, with the verdict each was reviewed to. Nothing is added
+#: here: a new curated entry is admitted, or it is not curated.
+NOT_ADMITTED_BEFORE_THE_POLICY: dict[tuple[str, str], AdmissionState] = {
+    ("Zigeng/SlimSAM-uniform-77", "79c09c1ce6b4ae51f00634ed171d9b8e888f6911"): (
+        AdmissionState.PENDING
+    ),
+    ("IDEA-Research/grounding-dino-tiny", "a2bb814dd30d776dcf7e30523b00659f4f141c71"): (
+        AdmissionState.PENDING
+    ),
+    ("IDEA-Research/grounding-dino-base", "12bdfa3120f3e7ec7b434d90674b3396eccf88eb"): (
+        AdmissionState.PENDING
+    ),
+    ("facebook/sam3", "3c879f39826c281e95690f02c7821c4de09afae7"): AdmissionState.DENIED,
+}
+
+
+@pytest.mark.parametrize("entry", ENTRIES, ids=lambda entry: entry.model_id)
+def test_an_entry_is_curated_only_once_its_evidence_admits_it(entry: CuratedModel) -> None:
+    key = (entry.model_id, entry.model_revision)
+    expected = NOT_ADMITTED_BEFORE_THE_POLICY.get(key, AdmissionState.ADMITTED)
+    assert entry.admission.state is expected, (
+        f"{entry.model_id} at {entry.model_revision} is {entry.admission.state.value} "
+        f"({entry.admission.reason}); only an admitted checkpoint is added to a curated list"
+    )
+
+
+def test_the_exception_list_names_only_shipped_entries() -> None:
+    shipped = {(entry.model_id, entry.model_revision) for entry in ENTRIES}
+    assert NOT_ADMITTED_BEFORE_THE_POLICY.keys() <= shipped
+
+
+def test_no_browser_manifest_is_denied() -> None:
+    for browser_id, manifest in browser_manifests().items():
+        assert manifest.admission.state is not AdmissionState.DENIED, (
+            f"{browser_id} is denied ({manifest.admission.reason}) and must not be offered"
+        )
+
+
+def test_sam2_is_admitted_through_the_relicensing_marker_not_by_omission() -> None:
+    """The base model's CC BY-NC 4.0 is recorded; without the marker it denies."""
+    entry = next(e for e in ENTRIES if e.model_id == "facebook/sam2.1-hiera-base-plus")
+    assert entry.evidence is not None
+    hiera = [item for item in entry.evidence.base_model if item.license == "CC-BY-NC-4.0"]
+    assert hiera and all(item.relicensed_by is not None for item in hiera)
+    unmarked = tuple(
+        item.model_copy(update={"relicensed_by": None}) for item in entry.evidence.base_model
+    )
+    stripped = entry.model_copy(
+        update={"evidence": entry.evidence.model_copy(update={"base_model": unmarked})}
+    )
+    assert stripped.admission.state is AdmissionState.DENIED
+
+
+def test_the_browser_manifest_type_names_the_kernel_fields() -> None:
+    """The TypeScript interface and the kernel model share their field names."""
+    source = ADMISSION_CATALOG.read_text()
+    block = source[source.index("export interface ArtifactManifest {") :]
+    block = block[: block.index("\n}\n")]
+    declared = set(re.findall(r"^  readonly (\w+):", block, re.M))
+    assert declared == set(ArtifactManifest.model_fields)

@@ -12,25 +12,35 @@ from __future__ import annotations
 from datetime import date
 from typing import Final
 
-from visionset.kernel.domain import AdmissionEvidence, Evidence, EvidenceVerdict
+from visionset.kernel.domain import AdmissionEvidence, Evidence, EvidenceVerdict, Relicense
 
 VERIFIED_ON: Final = date(2026, 12, 3)
 
 _PERMITTED: Final = EvidenceVerdict.PERMITTED
 
 
-def _pypi(name: str, version: str, license: str) -> Evidence:
+_DIRECT_ONLY: Final = (
+    "; a direct dependency only - the transitive set (accelerator wheels such as NVIDIA's "
+    "CUDA libraries, Pillow, numpy) is not evaluated, an open limitation awaiting a "
+    "maintainer decision"
+)
+
+
+def _pypi(name: str, version: str, license: str, stated: str | None = None) -> Evidence:
+    """``stated`` is what the metadata says where it is not an SPDX id; ``license``
+    is then the SPDX normalisation of it."""
+    said = "" if stated is None else f", normalised from '{stated}'"
     return Evidence(
         source=f"https://pypi.org/project/{name}/{version}/",
         revision=version,
         verified_on=VERIFIED_ON,
         verdict=_PERMITTED,
         license=license,
-        note="the license metadata of the version uv.lock pins",
+        note=f"the license metadata of the version uv.lock pins{said}{_DIRECT_ONLY}",
     )
 
 
-TRANSFORMERS: Final = _pypi("transformers", "5.24.1", "Apache-2.0")
+TRANSFORMERS: Final = _pypi("transformers", "5.24.1", "Apache-2.0", "Apache 2.0 License")
 
 RUNTIME: Final[tuple[Evidence, ...]] = (
     TRANSFORMERS,
@@ -40,11 +50,18 @@ RUNTIME: Final[tuple[Evidence, ...]] = (
         "Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND BSD-2-Clause AND BSD-3-Clause "
         "AND BSL-1.0 AND ISC AND MIT AND Zlib",
     ),
-    _pypi("safetensors", "0.8.0", "Apache-2.0"),
+    _pypi(
+        "safetensors",
+        "0.8.0",
+        "Apache-2.0",
+        "License :: OSI Approved :: Apache Software License",
+    ),
     _pypi("huggingface-hub", "2.5.0", "Apache-2.0"),
 )
 
-TOKENIZERS: Final = _pypi("tokenizers", "0.23.3", "Apache-2.0")
+TOKENIZERS: Final = _pypi(
+    "tokenizers", "0.23.3", "Apache-2.0", "License :: OSI Approved :: Apache Software License"
+)
 
 FETCHED_BY_THE_USER: Final = Evidence(
     source="docs/content/architecture/backend/inference.md#four-rules-for-curating-one",
@@ -106,10 +123,11 @@ def _read(
 
 
 _SAM2_PAPER: Final = "https://arxiv.org/abs/2408.00714v2"
+_SAM2_COMMIT: Final = "393ae336a752d26e68fb9a586e3d4ac14ff1e3c5"
 _SAM2_README: Final = (
-    "https://github.com/facebookresearch/sam2/blob/393ae336a752d26e68fb9a586e3d4ac14ff1e3c5/"
-    "README.md#license"
+    f"https://github.com/facebookresearch/sam2/blob/{_SAM2_COMMIT}/README.md#license"
 )
+_HIERA: Final = "b12b842542ee5c757fcfec8c41f6b56fcbe89b65"
 
 
 def sam2(model_id: str, revision: str) -> AdmissionEvidence:
@@ -124,6 +142,24 @@ def sam2(model_id: str, revision: str) -> AdmissionEvidence:
                 _PERMITTED,
                 "the image encoder is initialised from MAE pre-trained Hiera, by the same "
                 "publisher",
+            ),
+            Evidence(
+                source=f"https://github.com/facebookresearch/hiera/blob/{_HIERA}/README.md#license",
+                revision=_HIERA,
+                verified_on=VERIFIED_ON,
+                verdict=_PERMITTED,
+                license="CC-BY-NC-4.0",
+                note=(
+                    "Hiera's model-zoo weights are CC BY-NC 4.0 (LICENSE.models); Meta, their "
+                    "licensor, releases the SAM 2 checkpoints initialised from them under "
+                    "Apache-2.0. That the relicensing clears the non-commercial term for SAM 2 "
+                    "is a legal judgement: maintainer to confirm"
+                ),
+                relicensed_by=Relicense(
+                    source=_SAM2_README,
+                    revision=_SAM2_COMMIT,
+                    license="Apache-2.0",
+                ),
             ),
         ),
         training_data=(

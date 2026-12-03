@@ -798,7 +798,7 @@ class CuratedModel(BaseModel):
     def _is_a_commit(cls, value: str) -> str:
         """Blankness is covered here rather than above: an empty revision and a
         branch name are the same mistake, so they get one sentence."""
-        if not COMMIT_PATTERN.match(value):
+        if not COMMIT_PATTERN.fullmatch(value):
             raise ValueError(
                 f"model_revision must be a whole 40-character commit hash, not {value!r}; "
                 "a branch or a tag moves, so an entry pinned to one would describe "

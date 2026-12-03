@@ -323,6 +323,9 @@ what may run: a connection to any of these keeps working whatever its verdict.
 Revisions are shortened to eight characters; the connection carries the full commit hash. A
 licence on the hub covers the weights; the adapter that runs them is VisionSet's own. The
 admission column is not yet shown in the connection form, which lists every entry above.
+SAM 2.1's admission rests on two points a maintainer is to confirm: Meta relicensing a model
+built on its CC BY-NC 4.0 Hiera weights, and a runtime check that covers direct libraries only,
+not the CUDA wheels, Pillow or numpy beneath them.
 
 **A failure changes nothing.** The connection is marked ready as the last step, after every file is
 present - so a download that dies partway leaves it exactly as it was, at `not_set_up`, with the

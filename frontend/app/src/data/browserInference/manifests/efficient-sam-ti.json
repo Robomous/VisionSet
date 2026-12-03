@@ -187,13 +187,13 @@
         "verified_on": "2026-12-03",
         "verdict": "permitted",
         "license": "MIT",
-        "note": "the license field of the version frontend/browser-inference/package.json pins"
+        "note": "the license field of the version frontend/browser-inference/package.json pins; a direct dependency only - its transitive set is not evaluated"
       }
     ],
     "redistribution": [
       {
         "source": "frontend/app/src/data/browserInference/manifest.ts",
-        "revision": "54dd653ac7117d2175dbc7794cf15b330ecc7fef",
+        "revision": "b3b47963c63e3b6e6b5ed1a385d6f005065954a8",
         "verified_on": "2026-12-03",
         "verdict": "unknown",
         "note": "the ONNX conversion is served from the project's model host, so redistribution rests on the weights licence, which is not stated"

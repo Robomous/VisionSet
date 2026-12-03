@@ -20,6 +20,7 @@ export interface ArtifactManifest {
     readonly dtype: string;
     readonly execution_providers: readonly string[];
   } | null;
+  readonly evidence: Readonly<Record<string, readonly { readonly verdict: "permitted" | "restricted" | "unknown" }[]>>;
   readonly curated: boolean;
 }
 
@@ -109,6 +110,23 @@ export const EFFICIENT_SAM_TI_ADMISSION: BrowserModelAdmission = Object.freeze({
   ] as const,
 } satisfies BrowserModelAdmission);
 
-export const ADMITTED_BROWSER_MODELS: readonly BrowserModelAdmission[] = Object.freeze([
-  EFFICIENT_SAM_TI_ADMISSION,
-]);
+/**
+ * Whether any recorded evidence states a restriction, which denies the model.
+ *
+ * Only what is recorded: the full verdict also classifies each licence, and the
+ * Python suite derives it for every manifest and refuses one that is denied. A
+ * pending model stays offered, for an explicit download only.
+ */
+export function recordsARestriction(manifest: ArtifactManifest): boolean {
+  return Object.values(manifest.evidence).some((items) => items.some((item) => item.verdict === "restricted"));
+}
+
+export function offerable(
+  entries: readonly { readonly admission: BrowserModelAdmission; readonly manifest: ArtifactManifest }[],
+): readonly BrowserModelAdmission[] {
+  return entries.filter(({ manifest }) => !recordsARestriction(manifest)).map(({ admission }) => admission);
+}
+
+export const ADMITTED_BROWSER_MODELS: readonly BrowserModelAdmission[] = Object.freeze(
+  offerable([{ admission: EFFICIENT_SAM_TI_ADMISSION, manifest: EFFICIENT_SAM_TI_MANIFEST }]),
+);

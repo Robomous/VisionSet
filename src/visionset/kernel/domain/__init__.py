@@ -15,6 +15,7 @@ from visionset.kernel.domain.admission import (
     AdmissionVerdict,
     Evidence,
     EvidenceVerdict,
+    Relicense,
     admission_verdict,
     license_verdict,
 )
@@ -1192,6 +1193,7 @@ __all__ = [
     "Evidence",
     "EvidenceVerdict",
     "PERMISSIVE_LICENSES",
+    "Relicense",
     "admission_verdict",
     "license_verdict",
     "AdapterRef",
