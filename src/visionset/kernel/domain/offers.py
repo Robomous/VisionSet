@@ -50,7 +50,7 @@ class ModelCapability(OpenVocabulary):
 
 
 OfferKey = tuple[Task, ModelCapability]
-"""What a checkpoint narrowing names: a task and the prompt it is asked with."""
+"""What identifies an offer within a family: a task and the prompt it is asked with."""
 
 TASK_GEOMETRIES: Final[Mapping[Task, frozenset[GeometryType]]] = {
     Task.DETECT: frozenset({GeometryType.BBOX}),
@@ -137,7 +137,7 @@ def canonical_offers(offers: Iterable[ServedCapability]) -> tuple[ServedCapabili
     """Offers in one order, each ``(task, prompt)`` once.
 
     Raises:
-        ValueError: two offers share a key, which would make a narrowing ambiguous.
+        ValueError: two offers share a key, so the family would answer one question twice.
     """
     ordered = tuple(sorted(offers, key=lambda one: (one.task.value, one.prompt.value)))
     keys = [one.key for one in ordered]

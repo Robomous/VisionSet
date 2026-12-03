@@ -10,18 +10,13 @@ from pydantic import ValidationError
 
 from visionset.kernel.domain import (
     TASK_GEOMETRIES,
-    AdmissionState,
-    AdmissionVerdict,
     CompatibilityQuestion,
-    CompatibilityReason,
     GeometryType,
     ModelCapability,
-    OfferKey,
     ServedCapability,
     ServedFamily,
     Task,
     compatible_offers,
-    resolve_compatibility,
     shapes_of,
 )
 from visionset.kernel.domain.offers import LEGACY_TASK_OF
@@ -96,9 +91,8 @@ def test_an_offer_exists_exactly_where_the_table_pairs_its_task_and_shape(
 
 def test_depth_is_never_offered() -> None:
     assert Task.DEPTH not in TASK_GEOMETRIES
-    report = resolve_compatibility(MULTI_TASK, CompatibilityQuestion(task=Task.DEPTH))
-    assert report.reasons == (CompatibilityReason.TASK_NOT_OFFERABLE,)
-    assert not report.compatible
+    depth = CompatibilityQuestion(task=Task.DEPTH)
+    assert all(compatible_offers(family, depth) == () for family in families(2))
 
 
 @pytest.mark.parametrize(
@@ -202,19 +196,6 @@ def test_no_family_implies_a_tuple_it_did_not_declare() -> None:
 
 
 @pytest.mark.parametrize(
-    "narrowing",
-    [frozenset(), frozenset({(D, TEXT)}), frozenset({(S, POINT), (D, POINT)}), None],
-    ids=named,
-)
-def test_narrowing_only_removes(narrowing: frozenset[OfferKey] | None) -> None:
-    for family in families(2):
-        for question in QUESTIONS:
-            narrowed = compatible_offers(family, question, narrowing=narrowing)
-            assert set(narrowed) <= set(compatible_offers(family, question))
-            assert narrowing is None or {one.key for one in narrowed} <= narrowing
-
-
-@pytest.mark.parametrize(
     ("task", "prompt", "shape"),
     [(D, POINT, BBOX), (S, TEXT, MASK), (D, TEXT, MASK), (S, POINT, BBOX)],
 )
@@ -255,47 +236,19 @@ def test_each_task_list_names_a_multi_task_checkpoint_once() -> None:
     assert all(not names for task, names in lists.items() if task not in (D, S))
 
 
-# --- the report -----------------------------------------------------------------
-
-
 @pytest.mark.parametrize(
-    ("family", "question", "narrowing", "reason"),
+    "question",
     [
-        (MULTI_TASK, CompatibilityQuestion(task=Task.DEPTH), None, "task_not_offerable"),
-        (
-            MULTI_TASK,
-            CompatibilityQuestion(task=D, geometries=frozenset({MASK})),
-            None,
-            "geometry_not_for_task",
-        ),
-        (None, CompatibilityQuestion(task=D), None, "undeclared"),
-        (MULTI_TASK, CompatibilityQuestion(task=D, prompt=POINT), None, "no_matching_offer"),
-        (MULTI_TASK, CompatibilityQuestion(task=D), frozenset({(S, POINT)}), "narrowed_out"),
+        CompatibilityQuestion(task=D, geometries=frozenset({MASK})),
+        CompatibilityQuestion(task=S, geometries=frozenset({BBOX})),
+        CompatibilityQuestion(task=D, prompt=POINT),
     ],
+    ids=["shape-not-for-task", "segment-boxes", "undeclared-pair"],
 )
-def test_every_refusal_names_one_reason(
-    family: ServedFamily | None,
+def test_a_question_no_declared_offer_holds_is_answered_by_nothing(
     question: CompatibilityQuestion,
-    narrowing: frozenset[OfferKey] | None,
-    reason: str,
 ) -> None:
-    report = resolve_compatibility(family, question, narrowing=narrowing)
-
-    assert report.offers == ()
-    assert report.reasons == (CompatibilityReason(reason),)
-
-
-def test_admission_travels_beside_the_offers_and_decides_none_of_them() -> None:
-    denied = AdmissionVerdict(state=AdmissionState.DENIED, reason="weights licence")
-
-    report = resolve_compatibility(MULTI_TASK, CompatibilityQuestion(task=D), admission=denied)
-
-    assert report.compatible and report.tasks == {D}
-    assert report.admission == denied
-    assert report.runtime is None and report.weights is None
-    assert resolve_compatibility(MULTI_TASK, CompatibilityQuestion()).admission.state is (
-        AdmissionState.UNREVIEWED
-    )
+    assert compatible_offers(MULTI_TASK, question) == ()
 
 
 def test_the_task_table_is_the_one_the_provider_guide_publishes() -> None:
