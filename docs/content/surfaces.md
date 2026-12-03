@@ -34,6 +34,8 @@ offers ranges at one rate and no exact counts. See [Ingest](ingest.md#server-sid
 | Tracks across frame occurrences in a sequence | The annotator's Tracks popover | `.../occurrences`, `.../tracks`, writes under `/jobs/{id}/tracks` | `track ...` | `list_frame_occurrences`, `list_asset_occurrences`, `*_track`, `*_tracks`, `get_track_status` |
 | Camera calibration of a source or an asset | - | `GET/PUT/DELETE .../calibration` | `calibration show/set/clear` | `get_calibration`, `set_calibration`, `clear_calibration` |
 | Pre-label with a model | yes | yes | `batch pre-label`, `job pre-label` | `pre_label_batch`, `pre_label_job` |
+| Choose the task and prompt kind a run asks with, and read its plan first | no | `task`, `prompt` on the pre-label routes and `GET /batches/{id}/pre-label` | `--task`, `--prompt`; `inference plan` | `task`, `prompt`; `get_pre_label_plan` |
+| Propose labels for one asset without writing, then accept some | no | `POST /jobs/{id}/assets/{asset_id}/proposals`, `.../proposals/accept` | `inference propose`, `inference accept` | `propose_annotations`, `accept_proposals` |
 | Suggest a shape from a click | yes | `POST /inference/suggest` | **no** | **no** |
 | Detect every instance of a class | yes | `POST /inference/detect` | **no** | **no** |
 | Download a model's weights | yes | `POST /inference/connections/{id}/download` | `inference download` | `download_connection_weights` |

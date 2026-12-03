@@ -750,9 +750,11 @@ pre-label plan reports, before any batch narrows it to what one schema can take.
 | --- | --- | --- |
 | `point_suggest` | Give me the thing under these points | [suggesting a shape from a click](#suggesting-a-shape-from-a-click), below |
 | `text_detect` | Find everything these words name | [pre-labeling a job](batches.md#pre-labeling) |
+| `class_list` | Find these, out of the classes the model was trained on | [pre-labeling a job](batches.md#pre-labeling), [proposals](batches.md#proposing-before-writing) |
+| `unprompted` | Answer about the whole image, asked nothing | [pre-labeling a job](batches.md#pre-labeling), [proposals](batches.md#proposing-before-writing) |
 
-**The vocabulary is closed and the set of models answering to it is not.** These two are the
-whole of what a connection can declare, and each exists because a surface renders it. Which
+**The vocabulary is closed and the set of models answering to it is not.** These four are the
+whole of what a connection can declare, and each exists because a surface consumes it. Which
 *model families* answer to them belongs to this installation rather than to this release: a
 driver declares the families it serves, what each may be asked for and the shapes it answers in,
 and drivers are found
@@ -1297,7 +1299,10 @@ editor's preview, and an agent labels through pre-labeling and the annotation to
 ## The built-in stand-in, and what it is for
 
 One model id is served without downloading anything: `visionset/stub-segmenter`, at any revision.
-It answers a point prompt with a square centred on the click. It is not a model, it predicts
+It answers a point prompt with a square centred on the click. At revision `multitask` it is a
+multi-task stand-in instead: boxes for `car`, `person` and `sign` when asked with a class list,
+one whole-image `car` tag when asked nothing, and the same square for a click - so the task and
+prompt choices of a pre-label run and of proposals can be exercised without a real model. It is not a model, it predicts
 nothing, and no dataset should contain its output.
 
 It exists so the path between a click and a shape can be exercised without weights. Set one up as
