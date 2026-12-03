@@ -80,6 +80,7 @@ def _setup_is_faked(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(inference_routes, "require_local_inference", lambda: None)
     monkeypatch.setattr(prelabel_routes, "require_local_inference", lambda: None)
     monkeypatch.setattr(weights_module, "download", lambda connection, *, on_bytes=None: None)
+    monkeypatch.setattr(weights_module, "require", lambda: None)
     monkeypatch.setattr(
         weights_module,
         "download_size",

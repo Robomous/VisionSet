@@ -91,6 +91,7 @@ def fetched(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[str]:
         return tmp_path / "snapshot"
 
     monkeypatch.setattr(weights_module, "download", _download)
+    monkeypatch.setattr(weights_module, "require", lambda: None)
     return seen
 
 
@@ -696,6 +697,7 @@ def test_a_failed_download_leaves_the_connection_not_set_up(
         raise OSError("the disk filled")
 
     monkeypatch.setattr(weights_module, "download", _explode)
+    monkeypatch.setattr(weights_module, "require", lambda: None)
     with api_client(tmp_path / "ws", dispatcher=InlineDispatcher()) as client:
         made = created(client, LOCAL)
         job = client.post(f"/inference/connections/{made['id']}/download").json()
@@ -729,6 +731,7 @@ def test_running_the_download_twice_is_a_verified_no_op(
         "download",
         lambda connection, *, on_bytes=None: calls.append(connection.model_id),
     )
+    monkeypatch.setattr(weights_module, "require", lambda: None)
     with api_client(tmp_path / "ws", dispatcher=InlineDispatcher()) as client:
         made = created(client, LOCAL)
         client.post(f"/inference/connections/{made['id']}/download")
@@ -1260,6 +1263,7 @@ def test_a_settled_download_stays_on_the_row_with_its_reason(
         raise OSError("the disk filled")
 
     monkeypatch.setattr(weights_module, "download", _explode)
+    monkeypatch.setattr(weights_module, "require", lambda: None)
     with api_client(tmp_path / "ws", dispatcher=InlineDispatcher()) as client:
         made = created(client, LOCAL)
         client.post(f"/inference/connections/{made['id']}/download")

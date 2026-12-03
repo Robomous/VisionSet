@@ -51,8 +51,8 @@ ASSET_HEIGHT = 24
 def downloadable(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Let a connection genuinely reach ``ready`` without a network or the extra.
 
-    The two seams ``test_inference`` already uses: the route's install check, and
-    the one function that would touch the network. Everything between them —
+    The seams ``test_inference`` already uses: the install checks of the route and
+    of the download, and the one function that would touch the network. Everything between them —
     the gate, the ordering, the write that records the connection ready — is the
     shipped code, so a connection that says it is ready here got there the way a
     real one does. Without this the helper below would quietly leave every
@@ -61,6 +61,7 @@ def downloadable(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """
     monkeypatch.setattr(inference_routes, "require_local_inference", lambda: None)
     monkeypatch.setattr(weights_module, "download", lambda connection, *, on_bytes=None: tmp_path)
+    monkeypatch.setattr(weights_module, "require", lambda: None)
     # The third seam, and the same rule: reading a published size is a hub
     # request, so leaving it real would reach the network on a machine carrying
     # the extra and quietly not on one without it.

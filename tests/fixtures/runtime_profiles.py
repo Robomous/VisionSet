@@ -5,12 +5,12 @@ from __future__ import annotations
 
 import sys
 from collections.abc import Iterator, Mapping
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
 import pytest
 
-from visionset.inference import runtime
-from visionset.inference.runtime import RuntimeProfile
+if TYPE_CHECKING:
+    from visionset.inference.runtime import RuntimeProfile
 
 MODERN_VERSIONS: Final[Mapping[str, str]] = {
     "torch": "2.15.0",
@@ -42,6 +42,8 @@ def profile(
     devices: tuple[str, ...] | None = ("cpu",),
     translated: bool = False,
 ) -> RuntimeProfile:
+    from visionset.inference import runtime
+
     return runtime.profile_of(
         system=system,
         machine=machine,
@@ -56,6 +58,8 @@ def profile(
 @pytest.fixture()
 def legacy_runtime() -> Iterator[RuntimeProfile]:
     """This process answers as an Intel Mac carrying the last runtime published for it."""
+    from visionset.inference import runtime
+
     installed = profile("Darwin", "x86_64", versions=LEGACY_VERSIONS)
     runtime.install(installed)
     try:
@@ -67,6 +71,8 @@ def legacy_runtime() -> Iterator[RuntimeProfile]:
 @pytest.fixture()
 def modern_runtime() -> Iterator[RuntimeProfile]:
     """This process answers as a Linux machine carrying the supported runtime."""
+    from visionset.inference import runtime
+
     installed = profile()
     runtime.install(installed)
     try:
@@ -88,6 +94,7 @@ def unpublished_platform(monkeypatch: pytest.MonkeyPatch) -> Iterator[RuntimePro
     """
     from importlib.metadata import PackageNotFoundError
 
+    from visionset.inference import runtime
     from visionset.inference._extra import MODULES
 
     for name in (*MODULES, "huggingface_hub.constants"):

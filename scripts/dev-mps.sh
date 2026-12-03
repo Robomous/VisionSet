@@ -79,7 +79,7 @@ export PATH="$venv/bin:$PATH"
 if python -c 'import sys, torch; sys.exit(0 if torch.backends.mps.is_available() else 1)' 2>/dev/null; then
   say "metal: torch $(python -c 'import torch; print(torch.__version__)') reports mps available"
 else
-  die "torch does not see Metal (mps) in $venv — a connection on 'mps' would fall back to the CPU"
+  die "torch does not see Metal (mps) in $venv — a connection on 'mps' will be refused rather than run on the CPU"
 fi
 
 # 4. frontend -----------------------------------------------------------------------------

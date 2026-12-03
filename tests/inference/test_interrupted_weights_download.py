@@ -97,6 +97,7 @@ def hub(monkeypatch: pytest.MonkeyPatch) -> TransferringHub:
     made = TransferringHub()
     monkeypatch.setattr(weights_module, "imported", lambda _name: made)
     monkeypatch.setattr(integrity_module, "imported", lambda _name: made)
+    monkeypatch.setattr(weights_module, "require", lambda: None)
     monkeypatch.setattr(weights_module, "family_of", lambda *_, **__: "sam2")
     monkeypatch.setattr(
         weights_module,

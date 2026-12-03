@@ -295,6 +295,7 @@ def fetched(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[str]:
         return tmp_path / "snapshot"
 
     monkeypatch.setattr(weights_module, "download", _download)
+    monkeypatch.setattr(weights_module, "require", lambda: None)
     # The size is a hub metadata call, and a fixture that left it real would put
     # a network request behind every one of these — on a machine with the extra
     # installed, and not otherwise, which is the worst kind of intermittent.

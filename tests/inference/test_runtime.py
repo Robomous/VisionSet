@@ -212,7 +212,10 @@ def test_a_partial_or_unreadable_runtime_is_broken(versions: dict[str, str | Non
         runtime.decide(profile=profile(versions=versions)).raise_if_refused()
 
 
-def test_an_installed_module_that_will_not_import_is_broken() -> None:
+def test_an_installed_module_that_will_not_import_is_broken(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(runtime, "version", lambda _name: MODERN_VERSIONS["torch"])
     refusal = runtime.import_refusal("torch", ImportError("libc10.so"))
     assert isinstance(refusal, BrokenRuntimeDependency)
 

@@ -162,6 +162,7 @@ def test_a_revision_publishing_only_pickle_weights_is_refused_before_any_file_is
 ) -> None:
     hub = _ListingHub(("config.json", "pytorch_model.bin", "MODEL_CARD.md"))
     monkeypatch.setattr(weights_module, "imported", lambda _name: hub)
+    monkeypatch.setattr(weights_module, "require", lambda: None)
     known_sizes().clear()
     connections = InferenceConnectionService(workspace)
     made = connections.create(
@@ -403,6 +404,7 @@ def _load_with(module: Any, provider: Any, monkeypatch: pytest.MonkeyPatch) -> _
 def test_every_model_load_asks_for_safetensors_only(
     module: Any, provider: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    require_local_inference()
     recorder = _load_with(module, provider, monkeypatch)
     model_calls = [opts for name, opts in recorder.calls if "Processor" not in name]
     assert model_calls

@@ -11,6 +11,7 @@ from __future__ import annotations
 import importlib
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -103,7 +104,7 @@ def test_digest_records_live_outside_the_hub_cache_and_are_keyed_by_it(
 @without_the_extra
 def test_without_the_library_there_is_no_cache_to_name(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(hub_cache_module, "imported", _extra.imported)
-    with pytest.raises(LocalInferenceUnavailable, match="local-inference"):
+    with pytest.raises(LocalInferenceUnavailable, match=re.escape(_extra.INSTALL_COMMAND)):
         hub_cache_dir()
 
 

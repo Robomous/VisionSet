@@ -84,6 +84,7 @@ def fetched(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[str]:
         return tmp_path / "snapshot"
 
     monkeypatch.setattr(weights_module, "download", _download)
+    monkeypatch.setattr(weights_module, "require", lambda: None)
     monkeypatch.setattr(
         weights_module,
         "download_size",
@@ -299,6 +300,7 @@ def test_bytes_sampled_on_a_thread_of_the_download_s_own_reach_the_client(
         return tmp_path / "snapshot"
 
     monkeypatch.setattr(weights_module, "download", _download)
+    monkeypatch.setattr(weights_module, "require", lambda: None)
     payload(call("create_inference_connection", **LOCAL))
     monkeypatch.setattr(_progress, "INTERVAL", 0.0)
 

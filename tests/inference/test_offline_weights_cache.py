@@ -9,6 +9,7 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
+from tests.fixtures.local_inference import require_local_inference
 from tests.inference.stubs import PNG, StubTorch
 
 from visionset.inference import sam_provider, transformers_provider
@@ -121,6 +122,7 @@ def test_an_empty_cache_is_one_actionable_sentence_with_no_credential(
     cache: _Cache,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    require_local_inference()
     monkeypatch.setattr(module, "imported", lambda lib: StubTorch() if lib == "torch" else cache)
     with pytest.raises(VisionSetError) as refused:
         _ask(make())
@@ -138,6 +140,7 @@ def test_the_same_provider_loads_once_the_weights_arrive(
     cache: _Cache,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    require_local_inference()
     monkeypatch.setattr(module, "imported", lambda lib: StubTorch() if lib == "torch" else cache)
     provider = make()
     with pytest.raises(VisionSetError):
@@ -154,6 +157,7 @@ def test_a_permission_error_is_not_relabelled_as_a_missing_download(
     cache: _Cache,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    require_local_inference()
     monkeypatch.setattr(module, "imported", lambda lib: StubTorch() if lib == "torch" else cache)
     cache.failure = PermissionError(13, "Permission denied")
     with pytest.raises(PermissionError):
@@ -168,6 +172,7 @@ def test_the_operating_systems_reason_is_kept_when_there_is_one(
     cache: _Cache,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    require_local_inference()
     monkeypatch.setattr(module, "imported", lambda lib: StubTorch() if lib == "torch" else cache)
     cache.failure = FileNotFoundError(2, "No such file or directory")
     with pytest.raises(VisionSetError) as refused:

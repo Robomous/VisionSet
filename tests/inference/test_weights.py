@@ -125,6 +125,7 @@ def fetched(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[str]:
         return tmp_path / "snapshot"
 
     monkeypatch.setattr(weights_module, "download", _download)
+    monkeypatch.setattr(weights_module, "require", lambda: None)
     monkeypatch.setattr(weights_module, "family_of", lambda *_, **__: DOWNLOADED_FAMILY)
     return seen
 
@@ -183,6 +184,7 @@ def test_every_workspace_downloads_into_the_one_hub_cache(
     and neither workspace grows a weights directory or a link into the cache."""
     hub = _RecordingHub()
     monkeypatch.setattr(weights_module, "imported", lambda _name: hub)
+    monkeypatch.setattr(weights_module, "require", lambda: None)
     monkeypatch.setattr(weights_module, "family_of", lambda *_, **__: DOWNLOADED_FAMILY)
     roots = []
     for name in ("first", "second"):
@@ -315,6 +317,7 @@ def test_a_failed_download_leaves_the_connection_exactly_where_it_was(
         raise OSError("the disk filled")
 
     monkeypatch.setattr(weights_module, "download", _explode)
+    monkeypatch.setattr(weights_module, "require", lambda: None)
     made = a_local(connections)
 
     with pytest.raises(OSError, match="the disk filled"):
@@ -1092,6 +1095,7 @@ def test_a_sample_above_the_total_is_held_at_it(
         return Path("snapshot")
 
     monkeypatch.setattr(weights_module, "download", _overshoots)
+    monkeypatch.setattr(weights_module, "require", lambda: None)
     said: list[tuple[int, int | None]] = []
 
     fetch_weights(workspace, a_local(connections).id, on_bytes=lambda *pair: said.append(pair))

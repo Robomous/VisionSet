@@ -82,12 +82,14 @@ def _local_setup_is_faked(monkeypatch: pytest.MonkeyPatch) -> None:
 
     Three seams, all of them already this suite's precedent in
     `tests/server/test_inference.py`: the install check on both routes that make
-    one — the weight download and pre-labeling itself — the transfer, and the
-    size lookup a create form reads before anybody commits to a download.
+    one — the weight download and pre-labeling itself — and the download's own
+    runtime check, the transfer, and the size lookup a create form reads before
+    anybody commits to a download.
     """
     monkeypatch.setattr(inference_routes, "require_local_inference", lambda: None)
     monkeypatch.setattr(prelabel_routes, "require_local_inference", lambda: None)
     monkeypatch.setattr(weights_module, "download", lambda connection, *, on_bytes=None: None)
+    monkeypatch.setattr(weights_module, "require", lambda: None)
     monkeypatch.setattr(
         weights_module,
         "download_size",
@@ -352,6 +354,7 @@ def test_asking_twice_joins_the_run_already_in_flight(
         monkeypatch.setattr(inference_routes, "require_local_inference", lambda: None)
         monkeypatch.setattr(prelabel_routes, "require_local_inference", lambda: None)
         monkeypatch.setattr(weights_module, "download", lambda connection, *, on_bytes=None: None)
+        monkeypatch.setattr(weights_module, "require", lambda: None)
         monkeypatch.setattr(
             weights_module,
             "download_size",
