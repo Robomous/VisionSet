@@ -48,8 +48,13 @@ from visionset.kernel.domain.admission import (
     admission_verdict,
 )
 from visionset.kernel.domain.job import BackgroundJob, BackgroundJobState
+from visionset.kernel.domain.offers import (
+    ModelCapability,
+    ServedCapability,
+    canonical_offers,
+    legacy_offers,
+)
 from visionset.kernel.domain.schema import GeometryType
-from visionset.kernel.domain.vocabulary import OpenVocabulary
 
 
 class ConnectionType(StrEnum):
@@ -84,27 +89,6 @@ class ConnectionSetupState(StrEnum):
     READY = "ready"
 
 
-# A vocabulary of its own because neither of the other two answers the question.
-# `ConnectionType` says where a model runs and `ConnectionSetupState` says whether
-# its weights arrived; both are silent about whether this model answers the
-# question a caller is about to put to it. A tool offered without that check is a
-# tool that works by being lucky, and the editor shipped exactly that: it picked
-# the first `ready` connection, sent point prompts to a text-prompted detector,
-# and let the server refuse them one click at a time.
-#
-# **The prompt, not the answer.** A region comes back either way, so naming the
-# output would collapse the two members and lose the only distinction that decides
-# whether a request can be made at all.
-#
-# Declared here and **mapped to model families outside**: which `model_type`
-# values a build can serve is a fact about which drivers are installed, and the
-# kernel has no view of that. Each driver declares its own families and the
-# capability each one takes.
-#
-# The reasoning is a comment because this enum is *published*: FastAPI copies a
-# docstring verbatim into `openapi.json`, where RST markup ships as literal
-# backticks and internal rationale ships as API documentation. The docstring is
-# the sentence a client should read, on `ConnectionAction`'s terms.
 class ModelOrigin(StrEnum):
     """Where a connection's weights come from — who published them, not who runs them.
 
@@ -136,29 +120,50 @@ def default_origin(connection_type: ConnectionType) -> ModelOrigin:
     )
 
 
-class ModelCapability(OpenVocabulary):
-    """What a connection's model can be asked for: the kind of prompt it takes."""
-
-    #: Give me the thing under these points.
-    POINT_SUGGEST = "point_suggest"
-    #: Find everything these words name.
-    TEXT_DETECT = "text_detect"
-
-
 class ServedFamily(BaseModel):
-    """What a driver declares about one family: what it takes, and the shapes it answers in.
+    """What a driver declares about one family: the questions it answers, as tuples.
 
-    Prompt kind and output geometry are independent axes — a model that takes
-    words may answer with boxes or with masks — and a declaration carrying only
-    the first left every consumer to assume the second. ``produces`` is declared
-    over ``GeometryType``, every name the domain can address, so a class is
-    askable when it admits any shape the model produces.
+    Each offer is one indivisible ``(task, prompt, produces, modality)``; nothing
+    is ever paired across two of them. ``ServedFamily(capability=..., produces=...)``
+    is the single-prompt declaration every driver wrote before offers existed. It
+    stays valid and is normalised on construction by partitioning ``produces`` by
+    task, so no shape is added and none is lost.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    capability: ModelCapability
-    produces: frozenset[GeometryType] = Field(min_length=1)
+    offers: tuple[ServedCapability, ...] = Field(min_length=1)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _adapt_a_single_prompt_declaration(cls, data: object) -> object:
+        if not isinstance(data, dict) or not ({"capability", "produces"} & data.keys()):
+            return data
+        if "offers" in data:
+            raise ValueError("declare offers, or a capability with what it produces, not both")
+        rest = {key: value for key, value in data.items() if key not in ("capability", "produces")}
+        capability = ModelCapability(str(data.get("capability")))
+        produces = data.get("produces") or ()
+        return {**rest, "offers": legacy_offers(capability, produces)}
+
+    @field_validator("offers")
+    @classmethod
+    def _in_one_order(cls, offers: tuple[ServedCapability, ...]) -> tuple[ServedCapability, ...]:
+        return canonical_offers(offers)
+
+    @property
+    def prompts(self) -> tuple[ModelCapability, ...]:
+        """Every prompt some offer is asked with, each once."""
+        return tuple(dict.fromkeys(offer.prompt for offer in self.offers))
+
+    @property
+    def capability(self) -> ModelCapability:
+        (only,) = self.prompts
+        return only
+
+    @property
+    def produces(self) -> frozenset[GeometryType]:
+        return frozenset(shape for offer in self.offers for shape in offer.produces)
 
 
 class Precision(StrEnum):
