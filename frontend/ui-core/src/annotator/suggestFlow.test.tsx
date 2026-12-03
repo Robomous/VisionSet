@@ -1247,6 +1247,22 @@ describe("when there is nothing to suggest through (D6)", () => {
     expect(onConfigureInference).toHaveBeenCalledTimes(1);
   });
 
+  it("sends no click through a model whose point offer draws a shape the class cannot hold", async () => {
+    connections = [
+      connectionRow("ready", {
+        capabilities: ["text_detect", "point_suggest"],
+        produces: ["bbox", "mask"],
+        offers: [
+          { task: "detect", prompt: "text_detect", produces: ["bbox"], modality: "image" },
+          { task: "segment", prompt: "point_suggest", produces: ["mask"], modality: "image" },
+        ],
+      }),
+    ];
+    await open();
+    await arm();
+    await screen.findByTestId("suggest-not-capable");
+  });
+
   it("tells an undownloaded connection apart from no connection", async () => {
     connections = [connectionRow("not_set_up")];
     await open();

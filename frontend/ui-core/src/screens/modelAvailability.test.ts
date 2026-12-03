@@ -1,12 +1,16 @@
 import { describe, expect, it } from "vitest";
 
 import type { Connection, CuratedEntry } from "../data/inferenceQueries";
+import { modelsFor } from "../data/modelOffers";
+import { entriesOf } from "./inferenceCatalog";
+import fixture from "../testing/serverOffers.fixture.json";
 import { withOffers } from "../testing/offers";
 import { unavailableFor, unavailableProse } from "./modelAvailability";
 import { preLabelModels, schemaGeometries } from "./preLabelModels";
 
 function row(overrides: Record<string, unknown> = {}): Connection {
   return withOffers({
+    connection_type: "local",
     id: "c1",
     name: "dino",
     model_id: "acme/dino",
@@ -28,7 +32,7 @@ describe("unavailableFor", () => {
   });
 
   it("names what a model serves when none of its offers answers, even before it is set up", () => {
-    const sam = row({ capabilities: ["point_suggest"], produces: ["polygon"], setup_state: "not_set_up" });
+    const sam = row({ capabilities: ["point_suggest"], produces: ["polygon"] });
     const reason = unavailableFor(sam, [ASK], []);
     expect(reason).toEqual({ why: "wrong-offer", serves: sam.offers });
     expect(unavailableProse(reason!)).toBe("Not for this. It answers: Segment from a click.");
@@ -77,5 +81,46 @@ describe("preLabelModels", () => {
 
   it("asks nothing of the shapes while the schema is unread", () => {
     expect(preLabelModels([detector, polygonOnly], undefined, []).candidates).toHaveLength(2);
+  });
+});
+
+describe("a payload serialized by the real server (stub and sam drivers, python script over visionset.server ConnectionOut and ProviderOut)", () => {
+  const entries = entriesOf(fixture.providers as never);
+  const [stub, unset] = fixture.connections as unknown as Connection[];
+
+  it("lists a ready stub under both tasks of a point prompt, once each", () => {
+    expect(modelsFor([stub!], { task: "detect", prompt: "point_suggest" })).toHaveLength(1);
+    expect(modelsFor([stub!], { task: "segment" })).toHaveLength(1);
+    expect(modelsFor([stub!], { prompt: "text_detect" })).toHaveLength(0);
+  });
+
+  it("says what a not-set-up sam serves, from its catalog entry, under a words ask", () => {
+    expect(unset!.offers).toEqual([]);
+    const reason = unavailableFor(unset!, [{ prompt: "text_detect", geometries: ["bbox"] }], entries);
+    expect(reason?.why).toBe("wrong-offer");
+    expect(unavailableProse(reason!)).toContain("Segment from a click");
+  });
+
+  it("points a not-set-up sam at its download under a point ask", () => {
+    const reason = unavailableFor(unset!, [{ prompt: "point_suggest" }], entries);
+    expect(reason).toEqual({ why: "not-set-up", canDownload: true });
+  });
+});
+
+describe("weights and connection kind", () => {
+  it("reads a ready row with damaged weights as damaged, pointing at the check only when the wire allows it", () => {
+    const damaged = row({ weights_cache: { status: "damaged" }, allowed_actions: ["check_integrity"] });
+    expect(unavailableProse(unavailableFor(damaged, [ASK], [])!)).toBe(
+      "Damaged in the shared cache. Check them from Models, which can repair them.",
+    );
+    expect(unavailableProse(unavailableFor(row({ weights_cache: { status: "missing" } }), [ASK], [])!)).toBe(
+      "Not in the shared cache.",
+    );
+  });
+
+  it("applies the local runtime refusal to local connections only", () => {
+    const entry = { model_id: "acme/dino", model_revision: "r1", offers: [], runtime: { supported: false, code: "X", reason: "No torch." } } as never;
+    const remote = row({ connection_type: "http", setup_state: "not_set_up" });
+    expect(unavailableFor(remote, [ASK], [entry])?.why).toBe("not-set-up");
   });
 });

@@ -8,8 +8,8 @@
  * runtime — stays in the select, disabled, with the reason.
  */
 
-import { DETECT_CAPABILITY, isUsable, type Connection, type CuratedEntry } from "../data/inferenceQueries";
-import { modelsFor, offersOf, shapesOf, type ModelQuestion } from "../data/modelOffers";
+import { DETECT_CAPABILITY, isUsable, type Connection } from "../data/inferenceQueries";
+import { modelsFor, offersOf, shapesOf, type ModelQuestion, type OfferedEntry } from "../data/modelOffers";
 import type { GeometryType, SchemaVersion } from "./queries";
 import { unavailableFor, type Unavailable } from "./modelAvailability";
 
@@ -29,7 +29,7 @@ export function schemaGeometries(schema: SchemaVersion | undefined): readonly st
 export function preLabelModels(
   connections: readonly Connection[],
   geometries: readonly string[] | undefined,
-  catalog: readonly CuratedEntry[],
+  catalog: readonly OfferedEntry[],
 ): PreLabelModels {
   const question: ModelQuestion = { prompt: DETECT_CAPABILITY, ...(geometries === undefined ? {} : { geometries }) };
   const candidates = modelsFor(connections, question).filter(isUsable);

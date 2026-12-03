@@ -1244,10 +1244,7 @@ function Workspace({
   const [preferredConnection, setPreferredConnection] = useState<string | null>(() =>
     readPref(preferredConnectionKey(projectId)),
   );
-  const { connection: firstUsable, candidates: pointCandidates, blocker: serverBlocker } = usableConnection(
-    connections.data?.items,
-    preferredConnection,
-  );
+  const { blocker: usableBlocker } = usableConnection(connections.data?.items, preferredConnection);
   /**
    * The installation's catalog, read for the model list's card — only once
    * somebody has opened that list, so arming the tool costs no extra request.
@@ -1260,14 +1257,14 @@ function Workspace({
   /*
     The bar's list: only what is ready, answers the ask, and draws a shape this
     class holds (`suggestModels`). A click goes through the remembered model when
-    the list has it, else the list's first — and only where the list is empty
-    (every point model draws something else) does it fall back to the first
-    point model at all, so the tool still answers rather than going dark.
+    the list has it, else the list's first. Where the list is empty — every point
+    model draws something this class cannot hold — there is no model to click
+    through, and the tool says so instead of sending a click that would be refused.
   */
   const listing = suggestModels(connections.data?.items, sessionKinds, catalog);
-  const candidates = listing.outline.length > 0 ? listing.outline : pointCandidates;
-  const connection =
-    candidates.find((row) => row.id === preferredConnection) ?? candidates[0] ?? firstUsable;
+  const candidates = listing.outline;
+  const connection = candidates.find((row) => row.id === preferredConnection) ?? candidates[0];
+  const serverBlocker = usableBlocker === null && candidates.length === 0 ? "not-capable" : usableBlocker;
   const serverExecutor = useServerSuggestionExecutor(connection?.id ?? null);
   /**
    * Which detector Detect all asks, when more than one fits — picked in the same

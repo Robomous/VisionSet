@@ -14,7 +14,13 @@ export function offersFrom(capabilities: readonly string[], produces: readonly s
   });
 }
 
-/** A connection stub with the offers its capabilities and shapes mean, unless it declares its own. */
-export function withOffers<T extends { capabilities: readonly string[]; produces: readonly string[]; offers?: unknown }>(row: T): T {
-  return row.offers === undefined ? { ...row, offers: offersFrom(row.capabilities, row.produces) } : row;
+/**
+ * A connection stub with the offers the server would send: the server reads a model's
+ * family, and so its offers, only once the connection is ready, so a row that is not
+ * set up declares none.
+ */
+export function withOffers<T extends { capabilities: readonly string[]; produces: readonly string[]; setup_state?: string; offers?: unknown }>(row: T): T {
+  if (row.offers !== undefined) return row;
+  const ready = row.setup_state === undefined || row.setup_state === "ready";
+  return { ...row, offers: ready ? offersFrom(row.capabilities, row.produces) : [] };
 }

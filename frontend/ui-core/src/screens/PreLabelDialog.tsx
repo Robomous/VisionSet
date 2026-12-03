@@ -477,11 +477,18 @@ export function PreLabelSettings({
             <UnavailableModels unavailable={unavailable} />
           </>
         ) : (
+          <>
+          {unavailable.length > 0 && (
+            <p id="prelabel-unavailable-summary" className="sr-only">
+              {unavailable.map(({ connection, reason }) => `${connection.name} is not available. ${unavailableProse(reason)}`).join(" ")}
+            </p>
+          )}
           <Select value={activeId} onValueChange={onConnectionChange} disabled={disabled}>
             <SelectTrigger
               id="prelabel-model"
               data-testid="prelabel-model"
               multiline
+              {...(unavailable.length > 0 ? { "aria-describedby": "prelabel-unavailable-summary" } : {})}
             >
               <SelectValue />
             </SelectTrigger>
@@ -504,6 +511,7 @@ export function PreLabelSettings({
               ))}
             </SelectContent>
           </Select>
+          </>
         )}
       </div>
 
