@@ -152,6 +152,8 @@ from visionset.inference.sam_provider import LocalSamProvider, SamProvider
 from visionset.inference.stub_provider import (
     STUB_FAMILY,
     STUB_MODEL_ID,
+    STUB_MULTI_FAMILY,
+    STUB_MULTI_REVISION,
     StubProvider,
     StubSegmenter,
 )
@@ -253,6 +255,8 @@ __all__ = [
     "Piece",
     "Shaped",
     "STUB_FAMILY",
+    "STUB_MULTI_FAMILY",
+    "STUB_MULTI_REVISION",
     "STUB_MODEL_ID",
     "StubSegmenter",
     "Suggestion",
