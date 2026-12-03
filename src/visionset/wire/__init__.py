@@ -689,6 +689,12 @@ def pre_label_plan(value: PreLabelPlan) -> shapes.PreLabelPlan:
             {"name": one.name, "reasons": [reason.value for reason in one.reasons]}
             for one in value.excluded
         ],
+        "prompt": value.prompt.value,
+        "tasks": [task.value for task in value.tasks],
+        "class_geometries": [
+            {"name": one.name, "geometries": sorted(shape.value for shape in one.geometries)}
+            for one in value.class_geometries
+        ],
     }
 
 

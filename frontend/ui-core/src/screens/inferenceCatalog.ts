@@ -110,6 +110,8 @@ export function precisionOn(device: string, current: Precision): Precision {
 const CAPABILITY_GROUP: Record<KnownMembers["ModelCapability"], string> = {
   point_suggest: "Segment — click to mask",
   text_detect: "Detect — describe in text",
+  class_list: "Detect — from the model's own classes",
+  unprompted: "Answer — no prompt needed",
 };
 
 /** One heading in the select, and the offers under it. */

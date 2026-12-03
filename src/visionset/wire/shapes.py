@@ -370,11 +370,20 @@ class ExcludedClass(TypedDict):
 
 
 @closed
+class ClassGeometry(TypedDict):
+    name: str
+    geometries: list[str]
+
+
+@closed
 class PreLabelPlan(TypedDict):
     schema_version: int
     asked_classes: list[str]
     produces: list[str]
     excluded_classes: list[ExcludedClass]
+    prompt: str
+    tasks: list[str]
+    class_geometries: list[ClassGeometry]
 
 
 @closed

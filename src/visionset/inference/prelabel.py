@@ -587,6 +587,38 @@ def resolve_offers(
     )
 
 
+def named_task(value: str | None) -> Task | None:
+    """A caller's task, as spelled on a surface, or the refusal naming it.
+
+    Raises:
+        UnsupportedTask: no such task.
+    """
+    if value is None:
+        return None
+    try:
+        return Task(value)
+    except ValueError:
+        known = ", ".join(task.value for task in TASK_GEOMETRIES)
+        raise UnsupportedTask(f"{value!r} is not a task; ask for one of {known}") from None
+
+
+def named_prompt(value: str | None) -> ModelCapability | None:
+    """A caller's prompt kind, as spelled on a surface, or the refusal naming it.
+
+    Raises:
+        UnsupportedPrompt: no such prompt kind.
+    """
+    if value is None:
+        return None
+    try:
+        return ModelCapability(value)
+    except ValueError:
+        known = ", ".join(kind.value for kind in SCHEMA_PROMPTS)
+        raise UnsupportedPrompt(
+            f"{value!r} is not a prompt kind; ask with one of {known}"
+        ) from None
+
+
 def prompt_for(kind: ModelCapability, asked: tuple[str, ...]) -> Prompt:
     """The request prompt a schema-prompted run sends: the asked classes, as ``kind`` says."""
     if kind is ModelCapability.CLASS_LIST:
