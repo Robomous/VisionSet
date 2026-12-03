@@ -720,7 +720,7 @@ def test_the_operator_list_of_credential_variables_holds_at_call_time(
 # --- test_endpoint: negotiating offers -------------------------------------------
 
 TWO_OFFERS: list[dict[str, Any]] = [
-    {"task": "segment", "prompt": "point_suggest", "produces": ["mask"]},
+    {"task": "segment", "prompt": "text_detect", "produces": ["mask"]},
     {"task": "detect", "prompt": "text_detect", "produces": ["bbox"]},
 ]
 
@@ -739,18 +739,18 @@ def asked(workspace: WorkspaceService, body: dict[str, Any]) -> InferenceConnect
         return ask_endpoint(workspace, made.id)
 
 
-def test_an_endpoint_declaring_several_offers_records_them_and_runs_both_ports(
+def test_an_endpoint_declaring_several_offers_under_one_prompt_records_them(
     workspace: WorkspaceService, tmp_path: Path
 ) -> None:
     answered = asked(workspace, {"offers": TWO_OFFERS})
 
-    assert answered.model_family == "detect/text_detect:bbox;segment/point_suggest:mask"
+    assert answered.model_family == "detect/text_detect:bbox;segment/text_detect:mask"
     assert offers_of(answered.model_family) == (
         ServedCapability(task=Task.DETECT, prompt=TEXT, produces=frozenset({GeometryType.BBOX})),
-        ServedCapability(task=Task.SEGMENT, prompt=POINT, produces=frozenset({GeometryType.MASK})),
+        ServedCapability(task=Task.SEGMENT, prompt=TEXT, produces=frozenset({GeometryType.MASK})),
     )
     runner = ProviderPool().get(answered, workspace_root=tmp_path)
-    assert isinstance(runner, ModelProvider) and isinstance(runner, PointSegmenter)
+    assert isinstance(runner, ModelProvider) and not isinstance(runner, PointSegmenter)
 
 
 def test_offers_equal_to_a_single_capability_record_its_name(
@@ -784,6 +784,27 @@ def test_offers_equal_to_a_single_capability_record_its_name(
         ({"offers": [TWO_OFFERS[1], {**TWO_OFFERS[1], "produces": ["bbox"]}]}, "once"),
         ({"offers": []}, "offers"),
         ({"capability": "point_suggest", "offers": [TWO_OFFERS[1]]}, "agree"),
+        (
+            {
+                "offers": [
+                    {"task": "detect", "prompt": "text_detect", "produces": ["bbox"]},
+                    {"task": "segment", "prompt": "point_suggest", "produces": ["polygon"]},
+                ]
+            },
+            "several prompts",
+        ),
+        (
+            {"offers": [{"task": "segment", "prompt": "point_suggest", "produces": ["mask"]}]},
+            "cannot be turned into",
+        ),
+        (
+            {"offers": [{"task": "pose", "prompt": "text_detect", "produces": ["keypoints"]}]},
+            "cannot be turned into",
+        ),
+        (
+            {"offers": [{"task": "semantic", "prompt": "text_detect", "produces": ["mask"]}]},
+            "cannot be turned into",
+        ),
     ],
     ids=[
         "unknown task",
@@ -794,6 +815,10 @@ def test_offers_equal_to_a_single_capability_record_its_name(
         "duplicate",
         "empty",
         "contradiction",
+        "two prompts",
+        "point mask",
+        "pose",
+        "semantic",
     ],
 )
 def test_an_offer_this_build_cannot_serve_is_refused_and_nothing_is_recorded(
@@ -813,6 +838,8 @@ def test_an_offer_this_build_cannot_serve_is_refused_and_nothing_is_recorded(
         "detect/text_detect:bbox,mask",
         "detect/telepathy:bbox",
         "detect/text_detect",
+        "detect/text_detect:bbox;segment/point_suggest:polygon",
+        "segment/point_suggest:mask",
         "",
     ],
 )
@@ -826,3 +853,78 @@ def test_a_detector_answering_in_a_shape_it_did_not_declare_is_refused(tmp_path:
         runner = RemoteDetector(hosted(endpoint.url), answers_in=frozenset({GeometryType.POLYGON}))
         with pytest.raises(InferenceEndpointUnavailable, match="did not declare"):
             list(runner.predict(a_request(tmp_path, WORDS)))
+
+
+def test_offers_under_one_prompt_are_served_exactly_as_the_runner_can_deliver() -> None:
+    assert {
+        POINT: {Task.DETECT: {GeometryType.BBOX}, Task.SEGMENT: {GeometryType.POLYGON}},
+        TEXT: {
+            Task.DETECT: {GeometryType.BBOX},
+            Task.SEGMENT: {GeometryType.POLYGON, GeometryType.MASK},
+            Task.OBB: {GeometryType.OBB},
+        },
+    } == http_provider.DELIVERABLE
+
+
+def obb_answer(request: PredictionRequest) -> dict[str, Any]:
+    return {
+        "answers": [
+            {
+                "asset_id": str(target.asset_id),
+                "model_ref": "m",
+                "regions": [
+                    {
+                        "label": "cat",
+                        "confidence": 0.9,
+                        "geometry": {
+                            "type": "obb",
+                            "cx": 5,
+                            "cy": 5,
+                            "width": 2,
+                            "height": 2,
+                            "angle": 0,
+                        },
+                    }
+                ],
+            }
+            for target in request.targets
+        ]
+    }
+
+
+def test_a_single_capability_endpoint_answering_an_undeclared_shape_still_answers(
+    tmp_path: Path,
+) -> None:
+    """The region reaches the run, which drops and counts it; the call never fails."""
+    with serving_endpoint(capability="text_detect") as endpoint:
+        runner = HttpProvider().build(
+            hosted(endpoint.url), family="text_detect", workspace_root=tmp_path
+        )
+        request = a_request(tmp_path, WORDS)
+        endpoint.predict_body = obb_answer(request)
+        assert isinstance(runner, ModelProvider)
+        (answer,) = list(runner.predict(request))
+
+    assert [region.geometry.type for region in answer.regions] == [GeometryType.OBB]
+
+
+@pytest.mark.parametrize(
+    ("declared", "refused"),
+    [("detect/text_detect:bbox", True), ("obb/text_detect:obb", False)],
+)
+def test_an_endpoint_that_declared_offers_is_held_to_them(
+    tmp_path: Path, declared: str, refused: bool
+) -> None:
+    with serving_endpoint(capability="text_detect") as endpoint:
+        runner = HttpProvider().build(
+            hosted(endpoint.url), family=declared, workspace_root=tmp_path
+        )
+        request = a_request(tmp_path, WORDS)
+        endpoint.predict_body = obb_answer(request)
+        assert isinstance(runner, ModelProvider)
+        if refused:
+            with pytest.raises(InferenceEndpointUnavailable, match="did not declare"):
+                list(runner.predict(request))
+        else:
+            (answer,) = list(runner.predict(request))
+            assert answer.regions[0].geometry.type is GeometryType.OBB

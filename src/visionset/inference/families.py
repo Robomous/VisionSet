@@ -57,9 +57,11 @@ WORDS: Final = CompatibilityQuestion(prompt=ModelCapability.TEXT_DETECT)
 def legacy_capability(declared: ServedFamily) -> ModelCapability:
     """The one prompt a single-capability field publishes for a family.
 
-    A family's first prompt in the kernel's order, which for every family a
-    single ``capability`` could describe is its only one. A family offering
-    several is published whole beside it, in ``offers``.
+    For a single-prompt family it is that prompt. A family offering several has
+    no honest single answer; this names the prompt of its first offer in the
+    kernel's canonical order — offers sorted by task, then prompt, so for example
+    a ``detect`` offer's prompt before a ``segment`` one's — and the family is
+    published whole beside it, in ``offers``, which is what a client must read.
     """
     return declared.prompts[0]
 

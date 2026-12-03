@@ -107,7 +107,9 @@ already existed: `model_family`, which for a local connection is the config's
 `model_type` and for an `http` connection is what the endpoint declared - a
 capability name as before, or the canonical spelling of a negotiated offer set,
 which the `http` driver reads back. Every row written before offers existed reads
-as it did.
+as it did. The runtime verdict is the listing's (`device_checked` false): probing a
+device imports the runtime, so device presence stays a refusal at run time. An
+`admission` verdict may be passed in; it defaults to `unreviewed`.
 
 ## The family is recorded, not only resolved
 

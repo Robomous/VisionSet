@@ -412,9 +412,10 @@ outcome: `pre_label_job` returns it under `plan`, and `pre_label_batch` returns 
 per job each carrying its own, so an agent that asked for nothing it expected never needs a second
 call.
 
-**What a run writes is every shape the model produces, unless the request says which.** A model
-declares the shapes it answers in (`ConnectionOut.produces`); a model declaring both a box and a
-polygon answers one of each for every region it finds, and the run writes one annotation per
+**What a run writes is every shape the model answers words in, unless the request says which.** A
+model declares its offers (`ConnectionOut.offers`), and a run reads the shapes of the offers asked
+with words (`text_detect`) - for every model this build serves, the same list `ConnectionOut.produces`
+shows; a model declaring both a box and a polygon answers one of each for every region it finds, and the run writes one annotation per
 emitted region with no pairing between them, so such a run writes both shapes for every detection.
 `geometries` - the request field on both launches, the `?geometries=` query on the plan, the MCP
 parameter, and a repeatable `--geometry` at a terminal - narrows that to the shapes named: a region

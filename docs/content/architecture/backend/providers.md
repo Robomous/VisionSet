@@ -78,13 +78,21 @@ task's row, an empty `produces`, any modality but `image`, and two offers of one
 `(task, prompt)` pair - merge their shapes instead. Offers are kept in one canonical order, so two
 drivers declaring the same offers in a different order declare the same family.
 
+`ServedFamily` keeps two read-only **legacy accessors** for code written before offers:
+`capability` is the prompt of a single-prompt family and raises `ValueError` for a family asked
+with several, and `produces` is the union of every offer's shapes. Neither may be paired with the
+other or with `prompts` - that is the cross product offers exist to refuse. Read `offers` and
+`prompts`.
+
 **The single-prompt declaration stays valid.** `ServedFamily(capability=..., produces=...)` is
 what every driver wrote before offers existed, and it is adapted on construction rather than
 migrated: `produces` is partitioned by task - `bbox` to `detect`; `polygon` and `mask` to
 `segment`; `obb`, `keypoints` and `classification_tag` to their own task - all under the one
 prompt. Nothing is added and nothing lost, so `{bbox, polygon}` becomes one `detect` and one
 `segment` offer. A shape no task answers in (`polyline`, `cuboid_3d`, `polyline_3d`) fails the
-declaration rather than being dropped. There is no contract version bump: the change is additive
+declaration rather than being dropped, so the adapter is lossless only for the shapes some task
+answers in. A plugin whose declaration fails while it loads is skipped by discovery with the
+reason, like a plugin pinned to another VisionSet; every other driver still loads. There is no contract version bump: the change is additive
 and your `visionset` requirement pin remains the compatibility mechanism.
 
 What ships today, as offers:
@@ -96,7 +104,7 @@ What ships today, as offers:
 | `stub` | `visionset_stub` | `(segment, point_suggest, {polygon})`, `(detect, point_suggest, {bbox})` |
 | `http` | `point_suggest` | `(detect, point_suggest, {bbox})`, `(segment, point_suggest, {polygon})` |
 | `http` | `text_detect` | `(detect, text_detect, {bbox})`, `(segment, text_detect, {polygon})` |
-| `http` | a negotiated offer set | whatever the endpoint declared, validated against the table |
+| `http` | a negotiated offer set | whatever the endpoint declared under one prompt, within what that prompt can deliver |
 
 A point-prompted `detect` offer is the box around the mask the click selected - the same answer
 `masks.py` has always turned into either shape.
@@ -142,11 +150,31 @@ names, because the family an `http` connection records is what its endpoint decl
 answering
 `{"model_ref", "capability"}` records that name and is adapted like any single-prompt declaration;
 one answering `{"model_ref", "offers": [{"task", "prompt", "produces"}, ...]}` records the offers
-in one canonical spelling (`detect/text_detect:bbox;segment/point_suggest:mask`), which the
-driver's `families` mapping reads back without listing it. An unknown task, prompt, shape, pairing,
-duplicate pair, or a `capability` sent beside offers that do not include it **fails closed**: the
+in one canonical spelling (`detect/text_detect:bbox;segment/text_detect:mask`), which the
+driver's `families` mapping reads back without listing it. Two further limits apply to an
+endpoint, and to no other driver:
+
+- **One prompt per endpoint, until clients read offers.** A connection still publishes
+  `capabilities` and `produces` beside `offers`, and those are unions: for one prompt they mean
+  exactly what they always meant, and across two they would read as pairs nobody declared. So an
+  endpoint may declare several offers under one prompt - differing in task or shape - and is
+  refused if its offers span two. The rule lifts when clients read `offers`; a driver's own
+  families are unaffected.
+- **Only what an answer can become here.** A point is answered with a mask this build turns into
+  an outline or its box, so a `point_suggest` offer is `(detect, {bbox})` or
+  `(segment, {polygon})`. Words are answered in the domain's geometry JSON, so a `text_detect`
+  offer is `(detect, {bbox})`, `(segment, {polygon, mask})` or `(obb, {obb})`. Anything else -
+  keypoints and tags need schema structure an endpoint cannot see - is refused.
+
+An unknown task, prompt, shape, pairing, duplicate pair, offers across two prompts, an offer
+outside those, or a `capability` sent beside offers that do not include it **fails closed**: the
 endpoint is refused with `InferenceEndpointUnavailable` naming what was wrong, and nothing is
-recorded. Offers identical to a single-capability family record that family's name. It declares no
+recorded. Offers identical to a single-capability family record that family's name.
+
+**Strictness follows the declaration.** A runner for an endpoint that declared offers refuses an
+answer in a shape its `text_detect` offers did not name. A single-`capability` endpoint's regions
+pass through as they always did, and one whose shape the run cannot write is dropped and counted
+(`incompatible_geometry`) by the pre-label run, never failing the call. It declares no
 `WeightsSource`, and builds a runner that speaks the endpoint contract in
 [`docs/content/inference.md`](../../inference.md#serving-a-model-over-http-the-endpoint-contract).
 The driver checks the endpoint's host against the host policy in
@@ -302,6 +330,9 @@ contract-speaking endpoint for that.
 The suite also carries a multi-task double, `TwoTask` - boxes for words, masks for a point - as
 the proof that disjoint offers never combine: no cross-product question is answered, and its one
 checkpoint appears exactly once in each task list it is offered for.
+
+The wire's `offers` field is **optional in the published schema on purpose**: a client built
+before it existed, and every hand-built test stub, keeps validating. The server always sends it.
 
 **Run it against your own driver by installing your driver, not by injecting a fake.** The suite
 derives its subjects from the entry-point group, so a real distribution is picked up

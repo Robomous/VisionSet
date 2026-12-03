@@ -163,8 +163,33 @@ class ServedFamily(BaseModel):
 
     @property
     def prompts(self) -> tuple[ModelCapability, ...]:
-        """Every prompt some offer is asked with, each once."""
+        """Every prompt some offer is asked with, each once, in the offers' order."""
         return tuple(dict.fromkeys(offer.prompt for offer in self.offers))
+
+    @property
+    def capability(self) -> ModelCapability:
+        """Legacy accessor: the one prompt of a single-prompt family. Read ``prompts``.
+
+        Raises:
+            ValueError: the family is asked with more than one prompt, so no single
+                capability describes it.
+        """
+        if len(self.prompts) != 1:
+            raise ValueError(
+                "this family is asked with "
+                f"{', '.join(prompt.value for prompt in self.prompts)}; "
+                "read prompts or offers, not capability"
+            )
+        return self.prompts[0]
+
+    @property
+    def produces(self) -> frozenset[GeometryType]:
+        """Legacy accessor: every shape some offer answers in, across all of them.
+
+        Never pair it with ``prompts``: that is the cross product offers exist to
+        refuse. Read ``offers``, or ``compatible_offers`` for one question.
+        """
+        return frozenset(shape for offer in self.offers for shape in offer.produces)
 
 
 class Precision(StrEnum):

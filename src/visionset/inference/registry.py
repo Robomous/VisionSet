@@ -88,6 +88,10 @@ def installed(entries: Iterable[Registration] | None = None) -> Discovery:
     Keyed by what the plugin calls itself rather than by its entry-point name:
     those are two strings and only this one is the contract. ``entries`` is
     injectable so a test needs no installed distribution.
+
+    A registration that raises while loading or constructing — an offer outside the
+    task table fails at declaration — is skipped with the reason, as an incompatible
+    pin is, so one broken plugin cannot take every other driver down with it.
     """
     found: dict[str, Provider] = {}
     skipped: list[Skipped] = []
@@ -96,7 +100,19 @@ def installed(entries: Iterable[Registration] | None = None) -> Discovery:
         if refusal is not None:
             skipped.append(Skipped(name=entry.name, reason=refusal))
             continue
-        plugin = entry.load()()
+        try:
+            plugin = entry.load()()
+        except Exception as exc:  # noqa: BLE001 — a third party's import or declaration
+            first = str(exc).strip().splitlines()[0] if str(exc).strip() else ""
+            skipped.append(
+                Skipped(
+                    name=entry.name,
+                    reason=f"it failed to load ({type(exc).__name__}"
+                    + (f": {first}" if first else "")
+                    + "); a declaration this build refuses, or an import that broke",
+                )
+            )
+            continue
         if isinstance(plugin, Provider):
             found[plugin.provider_id] = plugin
     return Discovery(providers=found, skipped=tuple(skipped))
