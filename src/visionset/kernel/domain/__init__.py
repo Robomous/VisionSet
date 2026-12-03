@@ -117,6 +117,18 @@ from visionset.kernel.domain.capabilities import (
     connection_actions,
     job_actions,
 )
+from visionset.kernel.domain.compatibility import (
+    TASK_GEOMETRIES,
+    CompatibilityQuestion,
+    CompatibilityReason,
+    CompatibilityReport,
+    OfferKey,
+    RuntimeVerdict,
+    ServedCapability,
+    compatible_offers,
+    resolve_compatibility,
+    shapes_of,
+)
 from visionset.kernel.domain.dataset import (
     ClassCount,
     Dataset,
@@ -267,7 +279,6 @@ from visionset.kernel.domain.inference import (
     DownloadSize,
     InferenceConnection,
     IntegrityCheck,
-    ModelCapability,
     ModelOrigin,
     Precision,
     PreLabelRun,
@@ -324,6 +335,7 @@ from visionset.kernel.domain.media import (
 )
 from visionset.kernel.domain.names import derived_name, normalize_name, normalize_release_tag
 from visionset.kernel.domain.occurrence import FrameOccurrence
+from visionset.kernel.domain.offers import ModelCapability
 from visionset.kernel.domain.partition import (
     BySegments,
     BySize,
@@ -1211,6 +1223,16 @@ __all__ = [
     "ModelCapability",
     "ModelOrigin",
     "ServedFamily",
+    "ServedCapability",
+    "OfferKey",
+    "TASK_GEOMETRIES",
+    "CompatibilityQuestion",
+    "CompatibilityReason",
+    "CompatibilityReport",
+    "RuntimeVerdict",
+    "compatible_offers",
+    "resolve_compatibility",
+    "shapes_of",
     "MembershipChange",
     "OrphanGuard",
     "Partition",
