@@ -2095,8 +2095,8 @@ function NarrowingChanges({ diff }: { readonly diff: SchemaDiff | null }): JSX.E
   if (narrowing.length === 0) return null;
   return (
     <ul className="flex flex-col gap-1 text-xs text-muted-foreground">
-      {narrowing.map((change, index) => (
-        <li key={index} data-testid="narrowing-change">
+      {narrowing.map((change) => (
+        <li key={`${change.label_class}\u0000${change.attribute ?? ""}\u0000${change.detail}`} data-testid="narrowing-change">
           {change.detail}
         </li>
       ))}

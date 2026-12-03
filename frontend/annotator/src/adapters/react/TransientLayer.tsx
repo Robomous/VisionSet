@@ -174,8 +174,8 @@ export function TransientLayer({
         />
       )}
 
-      {suggestions.map((one, index) => (
-        <SuggestedShape key={index} suggestion={one} zoom={zoom} />
+      {suggestions.map((one) => (
+        <SuggestedShape key={suggestionKey(one)} suggestion={one} zoom={zoom} />
       ))}
 
       {promptPoints !== undefined && promptPoints.length > 0 && (
@@ -540,4 +540,17 @@ function HotTarget({
     );
   }
   return null;
+}
+
+/**
+ * A proposal's identity in the session: what it is written as and where it lies.
+ * Two candidates of one answer never share a class and an outline.
+ */
+function suggestionKey(suggestion: PaintedSuggestion): string {
+  const { geometry } = suggestion;
+  const where =
+    geometry.type === "bbox"
+      ? `${geometry.x},${geometry.y},${geometry.width},${geometry.height}`
+      : geometry.points.map((point) => point.join(",")).join(" ");
+  return `${suggestion.labelClass}|${geometry.type}|${where}`;
 }

@@ -267,10 +267,8 @@ export function AddClassDialog({
     name === "" ? undefined : active?.classes.find((entry) => sameName(entry.name, name));
   const inSession = name !== "" && session.some((entry) => sameName(entry.name, name));
   /** What this form would add to that class. Empty when it asks for nothing new. */
-  const widening =
-    existing === undefined
-      ? []
-      : declared.geometries.filter((geometry) => !existing.geometries.includes(geometry));
+  const held = new Set(existing?.geometries ?? []);
+  const widening = existing === undefined ? [] : declared.geometries.filter((geometry) => !held.has(geometry));
   const taken = inSession || (existing !== undefined && widening.length === 0);
 
   /**

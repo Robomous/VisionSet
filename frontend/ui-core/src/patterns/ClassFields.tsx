@@ -195,6 +195,29 @@ function StackedFields({
   );
 }
 
+/**
+ * A React key per row of a list whose rows have no identity of their own — an
+ * attribute's name is the field being typed into, and a blank or duplicate name is
+ * legal mid-edit — so keying by position would hand a removed row's open or focus
+ * state to the one that slid into its place. The keys travel with the rows:
+ * appended on `add`, dropped on `remove`, untouched by an edit. `next` only ever
+ * grows, so a key is never reused; positions this list never saw (the caller
+ * replaced the whole list: discard, reset) are derived from `next`, so they are
+ * stable across renders and cannot collide with a key handed out.
+ */
+function useRowKeys(length: number): { readonly keys: readonly number[]; readonly add: () => void; readonly remove: (index: number) => void } {
+  const [ids, setIds] = useState<{ readonly keys: readonly number[]; readonly next: number }>(() => ({
+    keys: Array.from({ length }, (_, at) => at),
+    next: length,
+  }));
+  const keys = Array.from({ length }, (_, at) => ids.keys[at] ?? ids.next + at);
+  return {
+    keys,
+    add: () => setIds({ keys: [...keys, ids.next + keys.length], next: ids.next + keys.length + 1 }),
+    remove: (index) => setIds({ keys: keys.filter((_, i) => i !== index), next: ids.next + keys.length }),
+  };
+}
+
 function Attributes({
   attributes,
   classIndex,
@@ -206,6 +229,7 @@ function Attributes({
   readonly disabled: boolean;
   readonly onChange: (next: AttributeBody[]) => void;
 }): JSX.Element {
+  const rows = useRowKeys(attributes.length);
   return (
     <div className="flex flex-col gap-2 rounded-lg border border-border bg-muted p-3">
       <div className="flex items-center justify-between">
@@ -215,9 +239,10 @@ function Attributes({
           size="sm"
           data-testid={`add-attribute-${classIndex}`}
           disabled={disabled}
-          onClick={() =>
-            onChange([...attributes, { name: "", kind: "string", required: false, default: null }])
-          }
+          onClick={() => {
+            onChange([...attributes, { name: "", kind: "string", required: false, default: null }]);
+            rows.add();
+          }}
         >
           <Plus className="size-4" aria-hidden="true" />
           Add
@@ -229,7 +254,7 @@ function Attributes({
         </p>
       ) : (
         attributes.map((attribute, index) => (
-          <div key={index} className="grid items-end gap-2 @sm:grid-cols-2 @2xl:grid-cols-4">
+          <div key={rows.keys[index]} className="grid items-end gap-2 @sm:grid-cols-2 @2xl:grid-cols-4">
             <div className="flex flex-col gap-1">
               <Label htmlFor={`attr-name-${classIndex}-${index}`} className="text-xs">
                 Name
@@ -334,7 +359,10 @@ function Attributes({
                 aria-label={`Remove attribute ${index + 1}`}
                 data-testid={`remove-attribute-${classIndex}-${index}`}
                 disabled={disabled}
-                onClick={() => onChange(attributes.filter((_, i) => i !== index))}
+                onClick={() => {
+                  onChange(attributes.filter((_, i) => i !== index));
+                  rows.remove(index);
+                }}
               >
                 <Trash2 aria-hidden="true" />
               </Button>
@@ -389,6 +417,7 @@ function GeometryGroup({
   readonly onChange: (next: LabelClassBody) => void;
 }): JSX.Element {
   const group = new Set(geometries);
+  const declaredSet = new Set(declared.geometries);
   const inGroup = declared.geometries.filter((geometry) => group.has(geometry));
   const elsewhere = declared.geometries.filter((geometry) => !group.has(geometry));
   return (
@@ -407,7 +436,7 @@ function GeometryGroup({
       }}
     >
       {geometries.map((geometry) => {
-        const checked = declared.geometries.includes(geometry);
+        const checked = declaredSet.has(geometry);
         const last = checked && declared.geometries.length === 1;
         return (
           <ToggleGroupItem
@@ -741,20 +770,8 @@ export function AttributeGroups({
   const [open, setOpen] = useState<number | null>(null);
   // The group just added: it opens, takes focus and scrolls itself into view.
   const [added, setAdded] = useState<number | null>(null);
-  // Each group's React key. An attribute has no identity of its own — its name is
-  // the field being typed into, and a blank or duplicate name is legal mid-edit —
-  // and keying by position would hand a removed group's open/focus state to the
-  // one that slid into its place. So the keys travel with the groups: appended on
-  // add, dropped on remove, untouched by an edit. `next` only ever grows, so a key
-  // is never reused.
-  const [ids, setIds] = useState<{ readonly keys: readonly number[]; readonly next: number }>(() => ({
-    keys: attributes.map((_, at) => at),
-    next: attributes.length,
-  }));
-  // The caller may replace the whole list (discard, reset). Keys for positions this
-  // component never saw are derived from `next`, so they are stable across renders
-  // and cannot collide with a key it handed out.
-  const keys = attributes.map((_, at) => ids.keys[at] ?? ids.next + at);
+  const rows = useRowKeys(attributes.length);
+  const { keys } = rows;
   const before = previous?.attributes ?? [];
   return (
     <section className="flex flex-col border-t" aria-labelledby={`attributes-${slot}`}>
@@ -772,7 +789,7 @@ export function AttributeGroups({
           disabled={disabled}
           onClick={() => {
             onChange([...attributes, BLANK_ATTRIBUTE]);
-            setIds({ keys: [...keys, ids.next + keys.length], next: ids.next + keys.length + 1 });
+            rows.add();
             setOpen(attributes.length);
             setAdded(attributes.length);
           }}
@@ -806,7 +823,7 @@ export function AttributeGroups({
                 onChange={(next) => onChange(replace(attributes, index, next))}
                 onRemove={() => {
                   onChange(attributes.filter((_, i) => i !== index));
-                  setIds({ keys: keys.filter((_, i) => i !== index), next: ids.next + keys.length });
+                  rows.remove(index);
                   setOpen(null);
                   setAdded(null);
                 }}
