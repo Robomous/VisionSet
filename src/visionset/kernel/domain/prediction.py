@@ -24,8 +24,10 @@ question, not the port's: throughput was measured *decreasing* with batch size o
 mixed-size images, so a caller on that profile sends one at a time, and one that
 later measures otherwise sends more without any port change.
 
-**Two ways to ask, and neither is a model's API.** A prompt is either words
-(:class:`TextPrompt`) or a place on the image (:class:`PointPrompt`). That split
+**Four ways to ask, and none is a model's API.** A prompt is words
+(:class:`TextPrompt`), a place on the image (:class:`PointPrompt`), names from
+the model's own closed class list (:class:`ClassListPrompt`), or nothing at all
+(:class:`NoPrompt`). That split
 is about how a person expresses what they want, not about how any particular
 architecture accepts it — the model-specific knobs (score thresholds per head,
 tokenizer settings) stay in the adapter, and the only tuning the port carries is
@@ -35,12 +37,16 @@ A provider that cannot serve a prompt kind refuses it; it does not guess.
 
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from collections.abc import Mapping
+from typing import Annotated, Final, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from visionset.kernel.domain.export_target import Task
 from visionset.kernel.domain.geometry import Geometry
+from visionset.kernel.domain.offers import ModelCapability
+from visionset.kernel.domain.schema import GeometryType
 from visionset.kernel.errors import PromptPointOutOfBounds
 
 
@@ -137,13 +143,52 @@ def require_points_on_asset(prompt: PointPrompt, *, width: int | None, height: i
                 )
 
 
-Prompt = Annotated[TextPrompt | PointPrompt, Field(discriminator="kind")]
+class ClassListPrompt(BaseModel):
+    """Find these, out of the closed list of classes the model was trained on.
+
+    Unlike :class:`TextPrompt` the names are not free words a model reads: a
+    closed-set model answers only in its own vocabulary, and a name it does not
+    know is simply never answered. ``classes`` narrows what it reports, and its
+    answers come back under the model's spelling, mapped onto a schema exactly as
+    a phrase is.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    kind: Literal["classes"] = "classes"
+    classes: tuple[str, ...] = Field(min_length=1)
+
+
+class NoPrompt(BaseModel):
+    """Ask nothing: the model answers about the whole image on its own terms."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    kind: Literal["none"] = "none"
+
+
+Prompt = Annotated[
+    TextPrompt | PointPrompt | ClassListPrompt | NoPrompt, Field(discriminator="kind")
+]
 """How a caller says what it is looking for.
 
 Discriminated on ``kind`` for the reason ``Geometry`` is discriminated on
-``type``: a third way of asking arrives as one model plus one name in this union,
-and no existing payload stops parsing.
+``type``: a further way of asking arrives as one model plus one name in this
+union, and no existing payload stops parsing.
 """
+
+PROMPT_CAPABILITY: Final[Mapping[str, ModelCapability]] = {
+    "text": ModelCapability.TEXT_DETECT,
+    "points": ModelCapability.POINT_SUGGEST,
+    "classes": ModelCapability.CLASS_LIST,
+    "none": ModelCapability.UNPROMPTED,
+}
+"""Which declared prompt kind each request prompt is: the one bridge between the two."""
+
+
+def capability_of(prompt: TextPrompt | PointPrompt | ClassListPrompt | NoPrompt) -> ModelCapability:
+    """The ``ModelCapability`` an offer must declare to be asked with this prompt."""
+    return PROMPT_CAPABILITY[prompt.kind]
 
 
 class PredictionRequest(BaseModel):
@@ -165,6 +210,13 @@ class PredictionRequest(BaseModel):
     #: purpose — a caller that could set them would be configuring a model
     #: through a port that is supposed to hide which model it is.
     minimum_confidence: float = Field(default=0.0, ge=0.0, le=1.0)
+    #: The task the caller chose among the model's offers. ``None`` asks what a
+    #: request always asked: whatever the prompt kind answers.
+    task: Task | None = None
+    #: The shapes the caller will keep. ``None`` keeps every shape the chosen
+    #: offers produce. A provider may answer in fewer; it never needs to answer
+    #: in more, since anything else is discarded before a write.
+    geometries: frozenset[GeometryType] | None = Field(default=None, min_length=1)
 
 
 class PredictedRegion(BaseModel):
