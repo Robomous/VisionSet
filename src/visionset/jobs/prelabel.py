@@ -36,8 +36,12 @@ from visionset.kernel.domain import (
     PRE_LABEL_CONFIDENCE_KEY,
     PRE_LABEL_GEOMETRIES_KEY,
     PRE_LABEL_JOB_TYPE,
+    PRE_LABEL_PROMPT_KEY,
     PRE_LABEL_REPLACE_KEY,
+    PRE_LABEL_TASK_KEY,
     GeometryType,
+    ModelCapability,
+    Task,
     pre_label_job_payload,
 )
 from visionset.kernel.ports import ProgressReporter
@@ -60,10 +64,20 @@ def payload_for(
     minimum_confidence: float,
     replace_model_labels: bool = False,
     geometries: AbstractSet[GeometryType] | None = None,
+    *,
+    task: Task | None = None,
+    prompt: ModelCapability | None = None,
 ) -> dict[str, JsonValue]:
     """The payload this handler expects, built where the type is known."""
     return pre_label_job_payload(
-        job_id, batch_id, connection_id, minimum_confidence, replace_model_labels, geometries
+        job_id,
+        batch_id,
+        connection_id,
+        minimum_confidence,
+        replace_model_labels,
+        geometries,
+        task=task,
+        prompt=prompt,
     )
 
 
@@ -109,7 +123,9 @@ def run(
 
     **It writes the shapes the launch selected.** ``geometries`` in the payload
     narrows the run to those of the model's shapes; absent, or a row enqueued
-    before the key existed, it writes every shape the model produces.
+    before the key existed, it writes every shape the model produces. ``task``
+    and ``prompt``, when the launch named them, choose among the model's offers;
+    absent, the run asks what it always asked.
     """
     if reporter.is_cancelled():
         return {}
@@ -130,6 +146,13 @@ def run(
         if not isinstance(selected, list)
         else frozenset(GeometryType(str(shape)) for shape in selected)
     )
+    named_task = payload.get(PRE_LABEL_TASK_KEY)
+    named_prompt = payload.get(PRE_LABEL_PROMPT_KEY)
+    chosen: dict[str, Task | ModelCapability] = {}
+    if named_task is not None:
+        chosen["task"] = Task(str(named_task))
+    if named_prompt is not None:
+        chosen["prompt"] = ModelCapability(str(named_prompt))
     # Never a ``with``: the handle belongs to the worker and outlives this task.
     # See ``jobs/context.py``.
     workspace = workspace_for(workspace_root)
@@ -140,6 +163,7 @@ def run(
         minimum_confidence=minimum_confidence,
         replace_model_labels=replace_model_labels,
         geometries=geometries,
+        **chosen,  # type: ignore[arg-type]
         on_progress=lambda done, total: reporter.report(processed=done, total=total),
         should_stop=reporter.is_cancelled,
     )
