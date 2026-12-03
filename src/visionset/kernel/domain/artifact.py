@@ -20,7 +20,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from visionset.kernel.domain.admission import AdmissionEvidence, AdmissionVerdict, admission_verdict
 from visionset.kernel.domain.export_target import Task
-from visionset.kernel.domain.inference import COMMIT_PATTERN, MOVING_REVISIONS, ModelCapability
+from visionset.kernel.domain.inference import COMMIT_PATTERN, MOVING_REVISIONS
+from visionset.kernel.domain.offers import ModelCapability
 
 SHA256_PATTERN: Final = re.compile(r"[0-9a-f]{64}")
 """Matched with ``fullmatch``, so a trailing newline is not a digest."""
