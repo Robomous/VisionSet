@@ -47,6 +47,7 @@ from visionset.kernel.domain.admission import (
     AdmissionVerdict,
     admission_verdict,
 )
+from visionset.kernel.domain.export_target import Task
 from visionset.kernel.domain.job import BackgroundJob, BackgroundJobState
 from visionset.kernel.domain.offers import (
     ModelCapability,
@@ -885,6 +886,12 @@ PRE_LABEL_REPLACE_KEY: Final = "replace_model_labels"
 PRE_LABEL_GEOMETRIES_KEY: Final = "geometries"
 """Which of the model's shapes a run writes, inside its payload. ``None`` is every one."""
 
+PRE_LABEL_TASK_KEY: Final = "task"
+"""The task a run was asked for, inside its payload. Absent when the launch named none."""
+
+PRE_LABEL_PROMPT_KEY: Final = "prompt"
+"""The prompt kind a run was asked with, inside its payload. Absent when the launch named none."""
+
 
 def pre_label_job_payload(
     job_id: UUID,
@@ -893,14 +900,19 @@ def pre_label_job_payload(
     minimum_confidence: float,
     replace_model_labels: bool = False,
     geometries: AbstractSet[GeometryType] | None = None,
+    *,
+    task: Task | None = None,
+    prompt: ModelCapability | None = None,
 ) -> dict[str, JsonValue]:
     """The payload a pre-labeling job carries. Built here, read here.
 
-    Six facts and no more: which annotation job, which batch it is a segment
-    of, which connection answers, the floor the run applies, whether it may
-    supersede its own earlier labels, and which of the model's shapes it
-    writes. The batch is carried beside the job so a batch listing can find
-    its runs without a join; the job is the unit the run is over.
+    Which annotation job, which batch it is a segment of, which connection
+    answers, the floor the run applies, whether it may supersede its own earlier
+    labels, and which of the model's shapes it writes — and, only when the
+    launch named them, the task and the prompt kind it chose, so a row launched
+    without either is the row it always was. The batch is carried beside the job
+    so a batch listing can find its runs without a join; the job is the unit the
+    run is over.
     """
     selected: JsonValue = (
         None if geometries is None else [shape.value for shape in sorted(geometries)]
@@ -912,6 +924,8 @@ def pre_label_job_payload(
         PRE_LABEL_CONFIDENCE_KEY: minimum_confidence,
         PRE_LABEL_REPLACE_KEY: replace_model_labels,
         PRE_LABEL_GEOMETRIES_KEY: selected,
+        **({} if task is None else {PRE_LABEL_TASK_KEY: task.value}),
+        **({} if prompt is None else {PRE_LABEL_PROMPT_KEY: prompt.value}),
     }
 
 
