@@ -116,7 +116,7 @@ const CAPABILITY_GROUP: Record<KnownMembers["ModelCapability"], string> = {
 };
 
 /** One heading in the select, and the offers under it. */
-export interface CatalogGroup<T extends CuratedEntry = CuratedEntry> {
+export interface CatalogGroup<T extends OfferedEntry = OfferedEntry> {
   /** The capability value the group holds. */
   readonly key: string;
   readonly label: string;
@@ -153,11 +153,12 @@ export function entriesOf(providers: readonly InstalledProvider[]): readonly Off
  * installed driver may name one — and hiding it would hide a model the
  * installation can actually run.
  */
-export function groupsOf<T extends CuratedEntry>(entries: readonly T[]): readonly CatalogGroup<T>[] {
+export function groupsOf<T extends OfferedEntry>(entries: readonly T[]): readonly CatalogGroup<T>[] {
   const held = new Map<string, T[]>();
   for (const entry of entries) {
-    const bucket = held.get(entry.capability);
-    if (bucket === undefined) held.set(entry.capability, [entry]);
+    const prompt = entry.offers?.[0]?.prompt ?? entry.capability;
+    const bucket = held.get(prompt);
+    if (bucket === undefined) held.set(prompt, [entry]);
     else bucket.push(entry);
   }
 

@@ -24,9 +24,8 @@ import {
   SUGGEST_CAPABILITY,
   isUsable,
   type Connection,
-  type CuratedEntry,
-} from "../data/inferenceQueries";
-import { modelsFor, type ModelQuestion } from "../data/modelOffers";
+  } from "../data/inferenceQueries";
+import { modelsFor, type ModelQuestion, type OfferedEntry } from "../data/modelOffers";
 import { DEVICE_LABEL } from "../screens/inferenceCatalog";
 import { unavailableFor, type Unavailable } from "../screens/modelAvailability";
 import { bytes, kindLabel } from "../screens/modelCopy";
@@ -46,7 +45,7 @@ export interface SuggestModels {
   readonly unavailable: readonly UnavailableModel[];
 }
 
-const NO_CATALOG: readonly CuratedEntry[] = [];
+const NO_CATALOG: readonly OfferedEntry[] = [];
 
 /** The questions the editor asks of a model for a class that holds `kinds`. */
 export function suggestQuestions(kinds: readonly SuggestibleGeometryType[]): {
@@ -70,7 +69,7 @@ export function suggestQuestions(kinds: readonly SuggestibleGeometryType[]): {
 export function suggestModels(
   connections: readonly Connection[] | undefined,
   kinds: readonly SuggestibleGeometryType[],
-  catalog: readonly CuratedEntry[] = NO_CATALOG,
+  catalog: readonly OfferedEntry[] = NO_CATALOG,
 ): SuggestModels {
   if (connections === undefined) return { outline: [], detect: [], unavailable: [] };
   const questions = suggestQuestions(kinds);

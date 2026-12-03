@@ -35,7 +35,7 @@
 
 import { expect, test, type Page } from "@playwright/test";
 
-import type { Wire } from "./_wire";
+import { offersFor, type Wire } from "./_wire";
 
 const CONNECTION = "22222222-2222-4222-8222-222222222222";
 const JOB = "44444444-4444-4444-8444-444444444444";
@@ -212,7 +212,7 @@ function connection(
         : ["download_weights", "update", "update_model", "delete"],
     capabilities,
     produces: capabilities.length === 0 ? [] : ["bbox", "polygon"],
-    offers: capabilities.map((prompt) => ({ task: "segment", prompt, produces: ["polygon"], modality: "image" })),
+    offers: setup === "ready" ? offersFor(capabilities, capabilities.length === 0 ? [] : ["bbox", "polygon"]) : [],
     download:
       download === null ? null : { job_id: JOB, error: null, error_code: null, ...download },
     integrity_check:
@@ -319,6 +319,7 @@ test("the page is a grid of cards, and a dropdown narrows it to the ability a ca
   // id, named by the origin's plain word.
   await expect(card.getByTestId("connection-origin")).toHaveAttribute("aria-label", "Hugging Face");
   await expect(card.getByTestId("ability-label")).toHaveText([
+    "Detect from a click",
     "Segment from a click",
   ]);
   await expect(card.getByTestId("connection-source")).toHaveText("Local · cuda · fp16");
@@ -330,21 +331,23 @@ test("the page is a grid of cards, and a dropdown narrows it to the ability a ca
   await expect(page.getByTestId("models-screen").getByTestId("models-ready")).toHaveCount(0);
   await expect(page.getByTestId("models-screen").getByTestId("table-pager-range")).toHaveText("1–2 of 2 models");
 
-  // Two prompts on the page, so Prompt is offered — and nothing else is,
-  // because the two rows agree on origin, kind and state. With one property
-  // the Filter menu opens straight on its values.
+  // Two tasks and two prompts on the page, so Task and Prompt are offered — and
+  // nothing else is, because the two rows agree on origin, kind and state.
   await expect(page.getByTestId("model-filter-menu")).toBeVisible();
   await page.getByTestId("model-filter-menu").click();
-  await expect(page.getByTestId("filter-capability-all")).toBeVisible();
-  await expect(page.getByTestId("filter-capability")).toHaveCount(0);
+  await expect(page.getByTestId("filter-task")).toBeVisible();
   await expect(page.getByTestId("filter-origin")).toHaveCount(0);
+  await page.getByTestId("filter-capability").click();
   await page.getByRole("option", { name: "Text prompts" }).click();
   await expect(grid.getByTestId("connection-grounding-dino")).toBeVisible();
   await expect(grid.getByTestId("connection-sam2-local")).toHaveCount(0);
   await expect(page.getByTestId("table-pager-range")).toHaveText("1 model · filtered from 2");
   // One filter applies, said on the tool; its menu's Clear puts the list back.
   await expect(page.getByTestId("model-filter-menu")).toHaveAccessibleName("Filter, 1 applied");
-  await page.getByTestId("model-filter-menu").click();
+  // With several properties the menu stays open on the one just chosen.
+  if (!(await page.getByTestId("model-filter-menu-clear").isVisible())) {
+    await page.getByTestId("model-filter-menu").click();
+  }
   await page.getByTestId("model-filter-menu-clear").click();
   await expect(grid.getByTestId("connection-sam2-local")).toBeVisible();
   await expect(page.getByTestId("table-pager-range")).toHaveText("1–2 of 2 models");
@@ -480,7 +483,7 @@ test("an http connection is asked what it answers, and moves under it", async ({
       ...hosted,
       capabilities: ["point_suggest"],
       produces: ["bbox", "polygon"],
-      offers: [{ task: "segment", prompt: "point_suggest", produces: ["polygon"], modality: "image" }],
+      offers: offersFor(["point_suggest"], ["bbox", "polygon"]),
       provider_id: "http",
     };
     return route.fulfill({ status: 200, json: hosted });
@@ -498,6 +501,7 @@ test("an http connection is asked what it answers, and moves under it", async ({
   await page.getByTestId("action-test-endpoint").click();
   await expect(page.getByTestId("test-endpoint-ok")).toHaveText("The endpoint answered.");
   await expect(card.getByTestId("ability-label")).toHaveText([
+    "Detect from a click",
     "Segment from a click",
   ]);
 });

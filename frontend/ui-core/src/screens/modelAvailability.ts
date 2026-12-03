@@ -8,35 +8,57 @@
  * person who knows they installed it is told what to do about it.
  */
 
-import { isUsable, type Connection, type CuratedEntry } from "../data/inferenceQueries";
-import { modelsFor, offersOf, type ModelQuestion, type Offer } from "../data/modelOffers";
+import { isUsable, type Connection } from "../data/inferenceQueries";
+import { modelsFor, offersOf, type ModelQuestion, type Offer, type OfferedEntry } from "../data/modelOffers";
 import { entryFor } from "./inferenceCatalog";
-import { offerLabel } from "./modelCopy";
+import { CACHE_LABELS, offerLabel } from "./modelCopy";
+
+type CacheStatus = NonNullable<Connection["weights_cache"]>["status"];
 
 export type Unavailable =
   | { readonly why: "wrong-offer"; readonly serves: readonly Offer[] }
   | { readonly why: "runtime"; readonly message: string }
+  | {
+      readonly why: "weights";
+      readonly status: CacheStatus;
+      readonly action: "check_integrity" | "download_weights" | null;
+    }
   | { readonly why: "not-set-up"; readonly canDownload: boolean };
 
 /**
  * The reason a connection cannot answer any of `questions`, or `null` when it can.
  *
- * A model whose offers answer none of them is named for what it serves instead —
+ * What a model answers is its own offers, or — for a connection the server has
+ * not read yet, which declares none until it is ready — its catalog entry's. A
+ * model answering none of the questions is named for what it serves instead:
  * setting it up would change nothing. Otherwise the machine's runtime refusal
- * where the catalog reports one, then a model that is not set up.
+ * (local models only), the state of its weights, then a model not set up.
  */
 export function unavailableFor(
   connection: Connection,
   questions: readonly ModelQuestion[],
-  entries: readonly CuratedEntry[],
+  entries: readonly OfferedEntry[],
 ): Unavailable | null {
-  const offers = offersOf(connection);
-  const answers = questions.some((question) => modelsFor([connection], question).length > 0);
+  const entry = entryFor(entries, connection.model_id, connection.model_revision) as OfferedEntry | undefined;
+  const own = offersOf(connection);
+  const offers = own.length > 0 ? own : offersOf(entry ?? {});
+  const answers = questions.some((question) => modelsFor([{ offers }], question).length > 0);
   if (offers.length > 0 && !answers) return { why: "wrong-offer", serves: offers };
   if (!isUsable(connection)) {
-    const runtime = entryFor(entries, connection.model_id, connection.model_revision)?.runtime;
+    const runtime = connection.connection_type === "local" ? entry?.runtime : undefined;
     if (runtime !== undefined && !runtime.supported && runtime.reason != null) {
       return { why: "runtime", message: runtime.reason };
+    }
+    const status = connection.weights_cache?.status;
+    if (connection.setup_state === "ready" && status !== undefined && status !== "available") {
+      const actions = connection.allowed_actions;
+      const wantsCheck = status === "damaged" || status === "unverified";
+      const action = wantsCheck && actions.includes("check_integrity")
+        ? "check_integrity"
+        : !wantsCheck && actions.includes("download_weights")
+          ? "download_weights"
+          : null;
+      return { why: "weights", status, action };
     }
     return { why: "not-set-up", canDownload: connection.allowed_actions.includes("download_weights") };
   }
@@ -52,6 +74,14 @@ export function unavailableProse(reason: Unavailable): string {
         : `Not for this. It answers: ${reason.serves.map(offerLabel).join(", ")}.`;
     case "runtime":
       return reason.message;
+    case "weights":
+      return `${CACHE_LABELS[reason.status]}.${
+        reason.action === "check_integrity"
+          ? " Check them from Models, which can repair them."
+          : reason.action === "download_weights"
+            ? " Download them again from Models."
+            : ""
+      }`;
     case "not-set-up":
       return reason.canDownload
         ? "Not set up yet. Download its weights from Models."

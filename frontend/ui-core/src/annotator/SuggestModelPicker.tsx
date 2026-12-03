@@ -190,7 +190,16 @@ function PickerBody({
   return (
     <>
       <Command value={highlight} onValueChange={onHighlight} loop className="w-56 shrink-0 rounded-md bg-transparent p-0">
-        <CommandInput placeholder="Search models" aria-label="Search models" />
+        <CommandInput
+          placeholder="Search models"
+          aria-label="Search models"
+          {...(unavailable.length > 0 ? { "aria-describedby": "suggest-unavailable-summary" } : {})}
+        />
+        {unavailable.length > 0 && (
+          <p id="suggest-unavailable-summary" className="sr-only">
+            {unavailable.map(({ connection, reason }) => `${connection.name} is not available. ${unavailableProse(reason)}`).join(" ")}
+          </p>
+        )}
         <CommandList className="max-h-80">
           <CommandEmpty>No ready model matches.</CommandEmpty>
           {groups.map(([ask, models]) =>
