@@ -38,10 +38,12 @@ allowBuilds:
   esbuild: true
   sharp: true
 
-# lodash-es, katex, postcss-selector-parser: published security advisories, reached
+# lodash-es, katex, postcss-selector-parser, dompurify: published security advisories, reached
 # transitively through the site's toolchain. mermaid caps katex at ^0.16.47 and
 # postcss-nested caps postcss-selector-parser at ^6.1.1; neither range has a fixed release.
+# mermaid pins dompurify to an exact version, so only an override moves it.
 overrides:
+  dompurify: 3.4.18
   lodash-es: 4.18.1
   katex: 0.18.2
   postcss-selector-parser: 7.1.6
