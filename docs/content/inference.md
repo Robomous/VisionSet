@@ -1528,8 +1528,9 @@ value - the model, the device, the precision - the card says the current one.
   `pip`-installed is offered here without this repository knowing it exists. The headings are
   the abilities - *Segment — click to mask*, *Detect — describe in text* - because a driver says
   which question its model answers and never how that question is named on screen. Each entry
-  carries its id, its line, the commit the driver that offers it pinned, and the id of that
-  driver; no size, because what a download costs is read live for the exact pair, and asking for
+  carries its id, its line, the tasks it answers as quiet labels, the commit the driver that offers
+  it pinned, and the id of that driver - a checkpoint serving two tasks is one row listing both,
+  never two; no size, because what a download costs is read live for the exact pair, and asking for
   every row would be a request per entry each time the dialog opens. Picking an entry records its
   driver on the connection - a value that rides along with a choice somebody already made, so
   there is no control to operate. The list is one stop for the keyboard and the arrow keys move
@@ -1578,11 +1579,13 @@ line behind the logo of where the weights come from, the revision being the part
 gives up - Hugging Face's own mark for a hub checkpoint, a blue wrench for the user's own, the
 Robomous robot head, in the Robomous coral, for the registry, each named for a screen reader by
 its plain word (**Hugging Face**, **Customized**, **Robomous**), which the sheet's **Origin** row and the
-Origin filter say in full; **What it does**, one quiet label per ability the connection declares, in a
-person's words - **Suggests from clicks** for `point_suggest`, **Finds what you name** for
-`text_detect`, a value this build has no words for printed as it arrived - and one more for what
-it writes (*writes boxes or polygons*), read from `produces`, on one line that fades out at its
-edge when there are more than fit, all of them in the cell's tooltip; **Runs on**, in one line -
+Origin filter say in full; **What it does**, one quiet label per *offer* the connection declares, in a
+person's words - **Detect from words**, **Segment from a click** - a task and the prompt it is asked
+with, read whole from the server's `offers`, never a task paired with another offer's prompt, and a
+value this build has no words for printed as it arrived; on one line that fades out at its
+edge when there are more than fit, all of them in the cell's tooltip. A connection whose offers
+the server has not declared yet falls back to its capabilities and what it writes
+(*Suggests from clicks*, *writes boxes or polygons*); **Runs on**, in one line -
 `Local · cuda · fp16`, or `HTTP · models.example` with the endpoint's host; **State**, as a word -
 **Ready** or **Not set up** - beside a colour, never as a colour alone; and a chevron that says
 the row opens. A cell with nothing to say shows a dash: a connection whose weights have not been
@@ -1592,7 +1595,7 @@ The status bar says how many connections there are - *2 of 4 models* while a fil
 
 At the end of the toolbar, before a hairline and **New**, sit the band's tools as quiet icons
 (`DESIGN.md`, *Band tools*). **Filter** opens a searchable menu of the dimensions the workspace
-varies on - **Origin**, **Ability**, **Runs** (local or HTTP), **State** (ready or not set up) -
+varies on - **Origin**, **Task**, **Prompt**, **Runs** (local or HTTP), **State** (ready or not set up) -
 each with its column's icon and, once chosen, its value; choosing one lists its values in the same
 menu, at **All** until somebody chooses, and a choice returns to the dimensions so they combine: a
 row is shown only while it answers every chosen value, and the icon counts how many are chosen. A filter offers only the values on the page, named in a person's

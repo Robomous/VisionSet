@@ -30,7 +30,7 @@
 
 import { expect, type Page, type Route } from "@playwright/test";
 
-import { assetActions, batchActions, geometryPage, jobActions, projectDigest, type Wire } from "./_wire";
+import { assetActions, batchActions, geometryPage, jobActions, offersFor, projectDigest, type Wire } from "./_wire";
 
 export const VISUAL = {
   project: "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa",
@@ -258,6 +258,7 @@ function connection(options: VisualOptions): Wire["ConnectionOut"] {
     allowed_actions: ["download_weights", "update", "delete"],
     capabilities: ["point_suggest"],
     produces: ["bbox", "polygon"],
+    offers: offersFor(["point_suggest"], ["bbox", "polygon"]),
     download: null,
     integrity_check: null,
     weights_cache: null,

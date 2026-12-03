@@ -55,6 +55,7 @@ import {
   type UseQueryResult,
 } from "@tanstack/react-query";
 
+import { modelsFor } from "./modelOffers";
 import { useApiClient } from "./VisionSetDataProvider";
 import { unwrap } from "./errors";
 import {
@@ -637,11 +638,11 @@ export function useDetectInstances() {
 export type SuggestBlocker = "checking" | "no-connections" | "not-ready" | "not-capable";
 
 /**
- * The capability a click needs, which is the whole of what this tool is.
+ * The prompt a click needs, which is the whole of what this tool is.
  *
- * Read off `capabilities` rather than guessed from a model id or inferred from a
- * setup state: the server resolves it from the model's own config, and a client
- * that re-derived it would be guessing about weights it has never seen.
+ * Read off the connection's `offers` rather than guessed from a model id or
+ * inferred from a setup state: the server declares what each model answers, and a
+ * client that re-derived it would be guessing about weights it has never seen.
  */
 export const SUGGEST_CAPABILITY = "point_suggest" as const;
 
@@ -695,7 +696,7 @@ export function usableConnection(
     return { connection: null, candidates: [], blocker: "no-connections" };
   const ready = connections.filter(isUsable);
   if (ready.length === 0) return { connection: null, candidates: [], blocker: "not-ready" };
-  const candidates = ready.filter((row) => row.capabilities.includes(capability));
+  const candidates = modelsFor(ready, { prompt: capability });
   if (candidates.length === 0) return { connection: null, candidates: [], blocker: "not-capable" };
   const preferred = candidates.find((row) => row.id === preferredId);
   return { connection: preferred ?? candidates[0], candidates, blocker: null };
@@ -733,13 +734,9 @@ export function usableDetectConnection(
 ): UsableDetectConnection {
   const usable = usableConnection(connections, null, DETECT_CAPABILITY);
   if (usable.blocker !== null) return { connection: null, blocker: usable.blocker };
-  const fitting = usable.candidates.filter((row) => drawsAny(row, kinds));
+  const fitting = modelsFor(usable.candidates, { prompt: DETECT_CAPABILITY, geometries: kinds });
   const fits = fitting.find((row) => row.id === preferredId) ?? fitting[0];
   return fits === undefined ? { connection: null, blocker: "no-shape" } : { connection: fits, blocker: null };
 }
 
-/** Whether a connection draws at least one of the kinds a class holds. */
-export function drawsAny(connection: Connection, kinds: readonly GeometryType[]): boolean {
-  const admitted = new Set(kinds);
-  return connection.produces.some((kind) => admitted.has(kind));
-}
+

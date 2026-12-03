@@ -1248,6 +1248,13 @@ function Workspace({
     connections.data?.items,
     preferredConnection,
   );
+  /**
+   * The installation's catalog, read for the model list's card — only once
+   * somebody has opened that list, so arming the tool costs no extra request.
+   */
+  const [catalogWanted, setCatalogWanted] = useState(false);
+  const providers = useProviders(catalogWanted);
+  const catalog = useMemo(() => (providers.data === undefined ? undefined : entriesOf(providers.data.items)), [providers.data]);
   const detectClass = store.document.schema.classes.find((declared) => declared.name === session?.labelClass);
   const sessionKinds = detectClass === undefined ? [] : allowedGeometriesFor(detectClass);
   /*
@@ -1257,7 +1264,7 @@ function Workspace({
     (every point model draws something else) does it fall back to the first
     point model at all, so the tool still answers rather than going dark.
   */
-  const listing = suggestModels(connections.data?.items, sessionKinds);
+  const listing = suggestModels(connections.data?.items, sessionKinds, catalog);
   const candidates = listing.outline.length > 0 ? listing.outline : pointCandidates;
   const connection =
     candidates.find((row) => row.id === preferredConnection) ?? candidates[0] ?? firstUsable;
@@ -1275,13 +1282,6 @@ function Workspace({
     sessionKinds,
     preferredDetector,
   );
-  /**
-   * The installation's catalog, read for the model list's card — only once
-   * somebody has opened that list, so arming the tool costs no extra request.
-   */
-  const [catalogWanted, setCatalogWanted] = useState(false);
-  const providers = useProviders(catalogWanted);
-  const catalog = useMemo(() => (providers.data === undefined ? undefined : entriesOf(providers.data.items)), [providers.data]);
   const serverDetectExecutor = useServerDetectionExecutor(detectConnection?.id ?? null);
 
   const [browserTargetsRefreshKey, setBrowserTargetsRefreshKey] = useState(0);
@@ -2993,7 +2993,7 @@ function Workspace({
                 {...(detect === undefined
                   ? {}
                   : { detectors: listing.detect, detectorId: detectConnection?.id ?? null, onChooseDetector: chooseDetector })}
-                hiddenModels={listing.hidden}
+                unavailableModels={listing.unavailable}
                 {...(catalog === undefined ? {} : { catalog })}
                 onModelsOpen={() => setCatalogWanted(true)}
                 {...(heldClass === null ? {} : { classColor: heldClass.color })}

@@ -21,7 +21,9 @@
 import { ArrowUpRight } from "lucide-react";
 import { useState, type JSX } from "react";
 
-import { useConnections, type Connection } from "../data/inferenceQueries";
+import { useConnections, useProviders } from "../data/inferenceQueries";
+import { entriesOf } from "./inferenceCatalog";
+import { preLabelModels, schemaGeometries } from "./preLabelModels";
 import { refusalProse } from "../data/refusals";
 import { formatCount } from "../lib/format";
 import { Alert, AlertDescription, Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle, Label, FieldError } from "@robomous/ui-core";
@@ -29,10 +31,10 @@ import {
   DEFAULT_CONFIDENCE,
   PreLabelSettings,
   PromptClasses,
-  TEXT_DETECT,
 } from "./PreLabelDialog";
 import { NO_SHAPES, selectedShapes } from "./preLabelShapes";
 import {
+  useActiveSchema,
   usePreLabelPlans,
   usePreLabelProject,
   type Batch,
@@ -78,8 +80,12 @@ export function ProjectPreLabelDialog({
   readonly onOpenBatch: (batchId: string) => void;
 }): JSX.Element {
   const connections = useConnections(true);
-  const candidates: readonly Connection[] = (connections.data?.items ?? []).filter((row) =>
-    row.capabilities.includes(TEXT_DETECT),
+  const providers = useProviders(true);
+  const schema = useActiveSchema(projectId);
+  const { candidates, unavailable, writes } = preLabelModels(
+    connections.data?.items ?? [],
+    schemaGeometries(schema.data),
+    providers.data === undefined ? [] : entriesOf(providers.data.items),
   );
   const [connectionId, setConnectionId] = useState("");
   const [confidence, setConfidence] = useState(DEFAULT_CONFIDENCE);
@@ -93,7 +99,7 @@ export function ProjectPreLabelDialog({
   const [result, setResult] = useState<PreLabelFanOutOut | null>(null);
   const launch = usePreLabelProject(projectId);
   const active = candidates.find((row) => row.id === connectionId) ?? candidates[0];
-  const shapes = active?.produces ?? [];
+  const shapes = active === undefined ? [] : writes(active);
   const selection = selectedShapes(shapes, unticked);
   const noShape = selection !== null && selection.length === 0;
   const plans = usePreLabelPlans(batches, active?.id, result === null && !noShape, selection);
@@ -167,6 +173,8 @@ export function ProjectPreLabelDialog({
           <div className="flex flex-col gap-3">
             <PreLabelSettings
               candidates={candidates}
+              unavailable={unavailable}
+              writes={writes}
               activeId={active?.id ?? ""}
               onConnectionChange={chooseConnection}
               confidence={confidence}

@@ -22,6 +22,7 @@
  */
 import type { RgbPixels } from "@visionset/annotator/react";
 import type { SuggestionExecutor } from "./suggestionExecutor.js";
+import type { Offer } from "../data/modelOffers.js";
 
 /** A model this browser can run a suggestion with, right now. */
 export interface BrowserSuggestionTarget {
@@ -83,6 +84,12 @@ export interface BrowserModelCatalogEntry {
   readonly bytes: number;
   readonly license: string;
   readonly source: { readonly label: string; readonly href: string };
+  /**
+   * What the host declares this model answers, in the server's vocabulary, so it is
+   * projected by `modelsFor` exactly as a connection is. A host that declares none
+   * is not matched by any question.
+   */
+  readonly offers?: readonly Offer[];
   readonly state: BrowserModelCatalogState;
   /**
    * `session` means verified bytes are usable now but were not saved persistently. `unknown`

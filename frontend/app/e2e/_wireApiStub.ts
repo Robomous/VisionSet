@@ -8,7 +8,7 @@
  */
 
 import { expect, type Page, type Request } from "@playwright/test";
-import { assetActions, assetWithheld, batchActions, geometryPage, jobActions, type Wire } from "./_wire";
+import { assetActions, assetWithheld, batchActions, geometryPage, jobActions, offersFor, type Wire } from "./_wire";
 
 export const PROJECT = "11111111-1111-4111-8111-111111111111";
 export const BATCH = "22222222-2222-4222-8222-222222222222";
@@ -228,6 +228,7 @@ export const READY_SAM = {
   allowed_actions: [],
   capabilities: ["point_suggest"],
   produces: ["bbox", "polygon"],
+  offers: offersFor(["point_suggest"], ["bbox", "polygon"]),
   download: null,
   integrity_check: null,
   weights_cache: null,

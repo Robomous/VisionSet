@@ -31,6 +31,7 @@
  * path that reaches it, and the refusals come back from the stub.
  */
 
+import { withOffers } from "../testing/offers";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -170,7 +171,7 @@ function cacheOf(
 }
 
 function connection(overrides: Partial<Connection> = {}): Connection {
-  return {
+  return withOffers({
     id: "11111111-1111-4111-8111-111111111111",
     name: "sam2-local",
     connection_type: "local",
@@ -197,7 +198,7 @@ function connection(overrides: Partial<Connection> = {}): Connection {
     created_at: "2026-08-08T00:00:00Z",
     updated_at: "2026-08-08T00:00:00Z",
     ...overrides,
-  } as Connection;
+  }) as Connection;
 }
 
 function listing(rows: readonly Connection[]): void {
@@ -614,6 +615,10 @@ function full(): Connection {
     setup_state: "ready",
     capabilities: ["point_suggest", "text_detect"],
     produces: ["bbox", "polygon"],
+    offers: [
+      { task: "detect", prompt: "text_detect", produces: ["bbox"], modality: "image" },
+      { task: "segment", prompt: "point_suggest", produces: ["polygon"], modality: "image" },
+    ],
     device: "cuda",
     precision: "fp16",
     allowed_actions: ["download_weights", "check_integrity", "update", "delete"],
@@ -647,13 +652,13 @@ it("renders every field a full connection carries, along one row", async () => {
   // for a screen reader by the origin's plain name.
   expect(within(shown).getByRole("img", { name: "Hugging Face" })).toBe(within(shown).getByTestId("connection-origin"));
   expect(shown.getAttribute("data-origin")).toBe("huggingface");
-  // Product prose, every declared ability in the wire's order, then what it
-  // writes in the shared plural prose — quiet square labels, no coloured chips.
+  // Product prose, one label per declared offer in the wire's order — a task and
+  // the prompt it is asked with, never a task paired with another offer's prompt.
   expect(
     within(shown)
       .getAllByTestId("ability-label")
       .map((label) => label.textContent),
-  ).toEqual(["Suggests from clicks", "Finds what you name", "writes boxes or polygons"]);
+  ).toEqual(["Detect from words", "Segment from a click"]);
   expect(within(shown).getByTestId("connection-source").textContent).toBe("Local · cuda · fp16");
   expect(within(shown).getByTestId("connection-status").textContent).toBe("Ready");
   // A run that did not fail leaves no note beside the word.
@@ -1103,7 +1108,7 @@ it("offers a property per dimension with a choice to make, each at All, in the p
   await userEvent.click(trigger);
   const properties = await screen.findAllByRole("option");
   // Each property reads its dimension — and, once chosen, its value, which none is yet.
-  expect(properties.map((property) => property.textContent)).toEqual(["Origin", "Ability", "Runs", "State"]);
+  expect(properties.map((property) => property.textContent)).toEqual(["Origin", "Prompt", "Runs", "State"]);
   expect(properties.map((property) => property.getAttribute("data-testid"))).toEqual([
     "filter-origin",
     "filter-capability",
@@ -1170,7 +1175,7 @@ it("narrows the grid to the ability chosen, and All brings everything back", asy
 
   await choose("filter-capability", "Point prompts");
   // The property now carries its value, and the tool says one filter applies.
-  expect(screen.getByTestId("filter-capability").textContent).toBe("AbilityPoint prompts");
+  expect(screen.getByTestId("filter-capability").textContent).toBe("PromptPoint prompts");
   expect(screen.getByTestId("filter-capability").getAttribute("data-chosen")).toBe("true");
   expect(screen.getByTestId("tool-count").textContent).toBe("1");
   expect(screen.getByTestId("model-filter-menu").getAttribute("aria-label")).toBe("Filter, 1 applied");
@@ -3189,7 +3194,7 @@ it("heads the sheet with the name and the weights, and says everything the row t
     within(within(sheet).getByTestId("sheet-abilities"))
       .getAllByRole("listitem")
       .map((item) => item.textContent),
-  ).toEqual(["Suggests from clicks", "Finds what you name", "writes boxes or polygons"]);
+  ).toEqual(["Detect from words", "Segment from a click"]);
   // A local connection has no endpoint to say.
   expect(within(sheet).queryByText("Endpoint")).toBeNull();
   // The state's word is the first property, as a chip; there is no Setup heading, only the name's.

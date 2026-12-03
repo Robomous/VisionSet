@@ -420,6 +420,15 @@ export {
   type SuggestedRegion,
 } from "./data/inferenceQueries.js";
 export {
+  modelsFor,
+  offerAnswers,
+  offersOf,
+  tasksOf,
+  type ModelQuestion,
+  type Offer,
+  type Offering,
+} from "./data/modelOffers.js";
+export {
   queryKeys,
   useActiveSchema,
   useCreateProject,

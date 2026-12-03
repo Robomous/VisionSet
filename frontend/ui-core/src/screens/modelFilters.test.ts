@@ -5,6 +5,7 @@
  * How each value reads is `modelCopy.test.ts`'s subject.
  */
 
+import { withOffers } from "../testing/offers";
 import { expect, it } from "vitest";
 
 import {
@@ -20,7 +21,7 @@ import {
 import type { Connection } from "../data/inferenceQueries";
 
 function connection(name: string, overrides: Partial<Connection> = {}): Connection {
-  return {
+  return withOffers({
     id: `id-${name}`,
     name,
     connection_type: "local",
@@ -42,7 +43,7 @@ function connection(name: string, overrides: Partial<Connection> = {}): Connecti
     created_at: "2026-08-10T00:00:00Z",
     updated_at: "2026-08-10T00:00:00Z",
     ...overrides,
-  } as unknown as Connection;
+  }) as unknown as Connection;
 }
 
 const hub = connection("hub");
@@ -53,6 +54,7 @@ const own = connection("own", {
   precision: null,
   endpoint_url: "https://models.example/predict",
   capabilities: ["text_detect"],
+  produces: ["polygon"],
 });
 const pending = connection("pending", { setup_state: "not_set_up" });
 
@@ -93,8 +95,8 @@ it("offers a value this build cannot name raw, after the named ones, in listing 
 it("withholds a dimension until there is a choice to make", () => {
   // One of everything: nothing to choose, so nothing is offered.
   expect(offeredDimensions(filterOptions([hub]))).toEqual([]);
-  // Two origins and two abilities and two kinds, one state: those three.
-  expect(offeredDimensions(filterOptions([hub, own]))).toEqual(["origin", "capability", "kind"]);
+  // Two origins, tasks, prompts and kinds, one state: those four.
+  expect(offeredDimensions(filterOptions([hub, own]))).toEqual(["origin", "task", "capability", "kind"]);
   // Every dimension, in the page's order.
   expect(offeredDimensions(filterOptions([hub, own, pending]))).toEqual([...DIMENSIONS]);
   // Nothing on the page: nothing offered.
@@ -137,4 +139,17 @@ it("shows a connection declaring no ability under All and under no ability", () 
   expect(applyFilters([bare, hub], { ...NO_FILTERS, capability: "point_suggest" })).toEqual([hub]);
   // And a bare connection raises no option: there is nothing to name.
   expect(optionsOf([bare], "capability")).toEqual([]);
+});
+
+it("asks task and prompt of one offer together, so a two-task model is not found under a pairing it does not declare", () => {
+  const duo = connection("duo", {
+    offers: [
+      { task: "detect", prompt: "text_detect", produces: ["bbox"], modality: "image" },
+      { task: "segment", prompt: "point_suggest", produces: ["mask"], modality: "image" },
+    ],
+  } as Partial<Connection>);
+  expect(applyFilters([duo], { ...NO_FILTERS, task: "detect" })).toEqual([duo]);
+  expect(applyFilters([duo], { ...NO_FILTERS, task: "detect", capability: "text_detect" })).toEqual([duo]);
+  expect(applyFilters([duo], { ...NO_FILTERS, task: "detect", capability: "point_suggest" })).toEqual([]);
+  expect(applyFilters([duo], { ...NO_FILTERS, task: "segment", capability: "text_detect" })).toEqual([]);
 });
