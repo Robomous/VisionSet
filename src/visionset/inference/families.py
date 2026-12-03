@@ -1,4 +1,4 @@
-# usage: from visionset.inference import family_of, capabilities_of, produces_of
+# usage: from visionset.inference import family_of, capabilities_of, offers_of, produces_of
 """What kind of model a connection points at, and what that lets it be asked.
 
 Two questions with one answer between them. A model's family — the ``model_type``
@@ -17,9 +17,12 @@ library agrees to recognise, because the drivers that can serve it are whatever
 this installation has and no one library knows that set.
 
 **The capability vocabulary is the kernel's, and it stays closed.** A driver maps
-a family onto a member of ``ModelCapability`` and can never add one, so the set of
-things a connection can be asked grows only with a release that ships the surface
-rendering it.
+a family onto offers over ``ModelCapability`` and can never add a member, so the
+set of things a connection can be asked grows only with a release that ships the
+surface rendering it.
+
+Every answer below is a projection of the family's offers: a prompt list and a
+shape list read apart are never paired back up into a question.
 """
 
 from __future__ import annotations
@@ -30,42 +33,64 @@ from typing import Final
 
 from visionset.inference._extra import imported
 from visionset.inference.hub_cache import hub_cache_dir
-from visionset.inference.registry import capabilities, registered, served
-from visionset.kernel.domain import GeometryType, InferenceConnection, ModelCapability
+from visionset.inference.registry import declared, registered
+from visionset.kernel.domain import (
+    CompatibilityQuestion,
+    GeometryType,
+    InferenceConnection,
+    ModelCapability,
+    ServedCapability,
+    ServedFamily,
+    compatible_offers,
+    shapes_of,
+)
 
 CONFIG_FILE: Final = "config.json"
 """The file in a snapshot that declares what the model is. The hub's own name for
 it, and the one every published checkpoint carries."""
 
 
-def capabilities_of(model_family: str | None) -> list[ModelCapability]:
-    """What a model of that family can be asked for. Empty when nothing is known.
+WORDS: Final = CompatibilityQuestion(prompt=ModelCapability.TEXT_DETECT)
+"""The question every words-to-regions path asks: detection and pre-labeling."""
 
-    Three inputs collapse to the empty list, and they are genuinely the same
-    answer to a caller: ``None`` (nobody has read this connection's config),
-    ``""`` (somebody read it and it declared nothing), and a family this build
-    has no adapter for. In every one of them there is no request a client could
-    make with any confidence, so there is no capability to declare. What
+
+def legacy_capability(declared: ServedFamily) -> ModelCapability:
+    """The one prompt a single-capability field publishes for a family.
+
+    A family's first prompt in the kernel's order, which for every family a
+    single ``capability`` could describe is its only one. A family offering
+    several is published whole beside it, in ``offers``.
+    """
+    return declared.prompts[0]
+
+
+def offers_of(model_family: str | None) -> tuple[ServedCapability, ...]:
+    """The questions a model of that family answers. Empty when nothing is known.
+
+    Three inputs collapse to nothing, and they are genuinely the same answer to a
+    caller: ``None`` (nobody has read this connection's config), ``""`` (somebody
+    read it and it declared nothing), and a family this build has no adapter
+    for. In every one of them no request could be made with any confidence. What
     separates them is the *remedy*, and a remedy belongs to the surface that has
     room for a sentence — not to a vocabulary a client switches on.
-
-    A list rather than a member, for the wire's sake and for honesty: nothing
-    says a family answers only one kind of prompt forever, and a client written
-    against a list on the day one does will not have to change.
     """
-    capability = capabilities(registered().providers).get(model_family or "")
-    return [] if capability is None else [capability]
+    found = declared(registered().providers, model_family or "")
+    return () if found is None else found.offers
 
 
-def produces_of(model_family: str | None) -> frozenset[GeometryType]:
-    """The shapes a model of that family answers in. Empty when nothing is known.
+def capabilities_of(model_family: str | None) -> list[ModelCapability]:
+    """Every prompt a model of that family can be asked with, each once."""
+    return list(dict.fromkeys(offer.prompt for offer in offers_of(model_family)))
 
-    The same three inputs :func:`capabilities_of` collapses to nothing collapse
-    here, for the same reason: no shape can be promised for a model nobody has
-    read, that declared nothing, or that this build has no adapter for.
-    """
-    declared = served(registered().providers).get(model_family or "")
-    return frozenset() if declared is None else declared.produces
+
+def produces_of(
+    model_family: str | None, *, prompt: ModelCapability | None = None
+) -> frozenset[GeometryType]:
+    """The shapes a model of that family answers in — when asked with ``prompt``, if named."""
+    found = declared(registered().providers, model_family or "")
+    if found is None:
+        return frozenset()
+    return shapes_of(compatible_offers(found, CompatibilityQuestion(prompt=prompt)))
 
 
 def family_of(connection: InferenceConnection) -> str:

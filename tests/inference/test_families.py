@@ -32,12 +32,12 @@ INSTALLED = registered().providers
 _HTTP_POINT_FAMILIES = frozenset(
     family
     for family, declared in HTTP_FAMILIES.items()
-    if declared.capability is ModelCapability.POINT_SUGGEST
+    if declared.prompts == (ModelCapability.POINT_SUGGEST,)
 )
 _HTTP_TEXT_FAMILIES = frozenset(
     family
     for family, declared in HTTP_FAMILIES.items()
-    if declared.capability is ModelCapability.TEXT_DETECT
+    if declared.prompts == (ModelCapability.TEXT_DETECT,)
 )
 SEGMENTER_FAMILIES = frozenset(SAM_FAMILIES) | frozenset(STUB_FAMILIES) | _HTTP_POINT_FAMILIES
 DETECTOR_FAMILIES = frozenset(DINO_FAMILIES) | _HTTP_TEXT_FAMILIES

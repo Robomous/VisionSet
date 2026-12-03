@@ -2939,6 +2939,13 @@
             "title": "Name",
             "type": "string"
           },
+          "offers": {
+            "items": {
+              "$ref": "#/components/schemas/OfferOut"
+            },
+            "title": "Offers",
+            "type": "array"
+          },
           "origin": {
             "$ref": "#/components/schemas/ModelOrigin"
           },
@@ -5820,6 +5827,38 @@
         "title": "ObservedLabelOut",
         "type": "object"
       },
+      "OfferOut": {
+        "description": "One question a model answers: a task, the prompt it is asked with, its shapes.\n\nIndivisible: a model offering boxes for words and masks for a point does not\nanswer boxes for a point, so a client filters on offers whole and never pairs\na task from one with a prompt or a shape from another.",
+        "properties": {
+          "modality": {
+            "title": "Modality",
+            "type": "string"
+          },
+          "produces": {
+            "items": {
+              "$ref": "#/components/schemas/GeometryType"
+            },
+            "title": "Produces",
+            "type": "array"
+          },
+          "prompt": {
+            "title": "Prompt",
+            "type": "string"
+          },
+          "task": {
+            "title": "Task",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task",
+          "prompt",
+          "produces",
+          "modality"
+        ],
+        "title": "OfferOut",
+        "type": "object"
+      },
       "ParameterKind": {
         "description": "The JSON type an augmentation parameter takes.",
         "enum": [
@@ -7588,6 +7627,16 @@
               "type": "string"
             },
             "title": "Families",
+            "type": "object"
+          },
+          "offers": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/OfferOut"
+              },
+              "type": "array"
+            },
+            "title": "Offers",
             "type": "object"
           },
           "provider_id": {

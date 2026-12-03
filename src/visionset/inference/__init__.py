@@ -65,7 +65,14 @@ from visionset.inference.detections import (
     detect,
 )
 from visionset.inference.digests import Digest, PublishedDigest
-from visionset.inference.families import capabilities_of, family_of, produces_of
+from visionset.inference.families import (
+    WORDS,
+    capabilities_of,
+    family_of,
+    legacy_capability,
+    offers_of,
+    produces_of,
+)
 from visionset.inference.http_provider import HTTP_PROVIDER_ID, HttpProvider, ask_endpoint
 from visionset.inference.hub_cache import hub_cache_dir
 from visionset.inference.integrity import (
@@ -216,6 +223,9 @@ __all__ = [
     "family_of",
     "fetch_weights",
     "hub_cache_dir",
+    "legacy_capability",
+    "offers_of",
+    "WORDS",
     "produces_of",
     "Digest",
     "IntegrityOutcome",

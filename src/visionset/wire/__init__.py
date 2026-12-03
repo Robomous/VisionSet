@@ -69,7 +69,13 @@ from uuid import UUID
 # ``FormatMatrix`` is the second, for the same reason: `visionset.formats` is the
 # sibling that owns the verification descriptor, and imports nothing from here.
 from visionset.formats.matrix import Evidence, FormatMatrix, MatrixRow
-from visionset.inference import PreLabelPlan, capabilities_of, produces_of
+from visionset.inference import (
+    PreLabelPlan,
+    capabilities_of,
+    legacy_capability,
+    offers_of,
+    produces_of,
+)
 from visionset.inference.runtime import RuntimeDecision, RuntimeProfile, catalog_decision
 from visionset.kernel.domain import (
     Annotation,
@@ -153,6 +159,7 @@ from visionset.kernel.domain import (
     SchemaDiff,
     SchemaDraft,
     SchemaPublication,
+    ServedCapability,
     Source,
     SplitFoldReport,
     SplitRecipe,
@@ -1208,6 +1215,19 @@ def runtime_profile(value: RuntimeProfile) -> shapes.RuntimeProfile:
     }
 
 
+def offers(values: tuple[ServedCapability, ...]) -> list[shapes.Offer]:
+    """Each question a model answers, whole: the list every task filter reads."""
+    return [
+        {
+            "task": one.task.value,
+            "prompt": one.prompt.value,
+            "produces": sorted(shape.value for shape in one.produces),
+            "modality": one.modality,
+        }
+        for one in values
+    ]
+
+
 def provider(value: Provider, profile: RuntimeProfile) -> shapes.Provider:
     """One installed inference driver: its families, and the checkpoints it offers by name.
 
@@ -1217,7 +1237,8 @@ def provider(value: Provider, profile: RuntimeProfile) -> shapes.Provider:
     return {
         "provider_id": value.provider_id,
         "families": {
-            family: declared.capability.value for family, declared in sorted(value.families.items())
+            family: legacy_capability(declared).value
+            for family, declared in sorted(value.families.items())
         },
         "runtime": {
             family: runtime_decision(
@@ -1225,10 +1246,13 @@ def provider(value: Provider, profile: RuntimeProfile) -> shapes.Provider:
                     value.provider_id,
                     family,
                     profile=profile,
-                    capability=declared.capability.value,
+                    capability=legacy_capability(declared).value,
                 )
             )
             for family, declared in sorted(value.families.items())
+        },
+        "offers": {
+            family: offers(declared.offers) for family, declared in sorted(value.families.items())
         },
         "curated": [
             {
@@ -1236,7 +1260,7 @@ def provider(value: Provider, profile: RuntimeProfile) -> shapes.Provider:
                 "model_id": entry.model_id,
                 "model_revision": entry.model_revision,
                 "family": entry.family,
-                "capability": value.families[entry.family].capability.value,
+                "capability": legacy_capability(value.families[entry.family]).value,
                 "hint": entry.hint,
                 "access_note": entry.access_note,
                 "access_url": entry.access_url,
@@ -1245,7 +1269,7 @@ def provider(value: Provider, profile: RuntimeProfile) -> shapes.Provider:
                         value.provider_id,
                         entry.family,
                         profile=profile,
-                        capability=value.families[entry.family].capability.value,
+                        capability=legacy_capability(value.families[entry.family]).value,
                         model_id=entry.model_id,
                         revision=entry.model_revision,
                     )
@@ -1869,6 +1893,7 @@ def connection(
         # ``InferenceConnection.model_family``.
         "capabilities": [c.value for c in capabilities_of(value.model_family)],
         "produces": sorted(shape.value for shape in produces_of(value.model_family)),
+        "offers": offers(offers_of(value.model_family)),
         "download": None if download is None else weight_download(download),
         "integrity_check": None if check is None else integrity_check(check),
         # Read from the shared cache by the caller, like the two runs: null where
