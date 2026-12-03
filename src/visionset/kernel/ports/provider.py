@@ -7,9 +7,9 @@ describes the object a distribution registers, discovered through the
 ``visionset.formats``.
 
 **Closed capabilities, open providers.** :data:`Provider.families` maps a family
-onto a :class:`ServedFamily` — a member of ``ModelCapability`` and the
-``GeometryType`` members it answers in — so a driver may serve a capability and
-can never introduce one.
+onto a :class:`ServedFamily` — its offers, each a task, a ``ModelCapability``
+prompt and the ``GeometryType`` members that one offer answers in — so a driver
+may serve a capability and can never introduce one.
 
 **Installing a driver must not let a workspace predict**, and does not: nothing is
 fetched or loaded, and a driver becomes reachable rather than a model becoming
@@ -91,11 +91,12 @@ class Provider(Protocol):
         **Loads nothing** — weights load lazily inside what this returns, so a
         caller may build one to find out whether a connection *could* run.
 
-        What comes back satisfies the port the declared capability implies —
-        ``families[family].capability`` — so ``point_suggest`` builds a
-        ``PointSegmenter`` and ``text_detect`` a ``ModelProvider``. The
-        conformance suite holds a driver to that, and to answering only in the
-        shapes that same declaration names.
+        What comes back satisfies the port each prompt of the family's offers
+        implies — ``families[family].prompts`` — so ``point_suggest`` builds a
+        ``PointSegmenter`` and ``text_detect`` a ``ModelProvider``, and a family
+        offering both builds one runner satisfying both. The conformance suite
+        holds a driver to that, and to answering each prompt only in the shapes
+        the offers asked with it name (``families[family].offers``).
 
         Raises:
             VisionSetError: this connection cannot be run. It must raise from that

@@ -23,7 +23,6 @@ from visionset.inference.registry import declared, registered
 from visionset.inference.runtime import catalog_decision, listed
 from visionset.inference.weights import weights_cache_of
 from visionset.kernel.domain import (
-    AdmissionState,
     AdmissionVerdict,
     CompatibilityQuestion,
     CompatibilityReport,
@@ -34,6 +33,7 @@ from visionset.kernel.domain import (
     ServedFamily,
     resolve_compatibility,
 )
+from visionset.kernel.domain.compatibility import UNREVIEWED
 
 __all__ = ["assess", "declared_for"]
 
@@ -64,23 +64,25 @@ def assess(
     *,
     workspace_root: Path,
     narrowing: frozenset[OfferKey] | None = None,
+    admission: AdmissionVerdict = UNREVIEWED,
 ) -> CompatibilityReport:
     """The offers of this connection that answer ``question``, with every verdict beside them.
 
     ``narrowing`` is the checkpoint's verified offers, when a manifest names them;
-    ``None`` narrows nothing. Admission is ``unreviewed``: a connection is somebody's
-    own choice of model, which keeps running and is never curated.
+    ``None`` narrows nothing. ``admission`` is carried beside the offers and decides
+    none of them; it defaults to ``unreviewed``, which is what a connection is until
+    a caller holding a verdict for its exact revision passes one.
 
-    ``workspace_root`` is the workspace the connection belongs to. Nothing here
-    reads it: a connection's declaration and its weights live outside a workspace.
+    The runtime verdict is the listing's: platform and versions, with
+    ``device_checked`` false, because probing a device imports the runtime. Whether
+    the device is present is refused when a run asks for it.
+
+    ``workspace_root`` is part of the agreed signature so a caller passes the
+    workspace the connection belongs to. Nothing here reads it today: a
+    connection's declaration and its weights live outside any workspace.
     """
     family = declared_for(connection)
-    report = resolve_compatibility(
-        family,
-        question,
-        narrowing=narrowing,
-        admission=AdmissionVerdict(state=AdmissionState.UNREVIEWED),
-    )
+    report = resolve_compatibility(family, question, narrowing=narrowing, admission=admission)
     decision = catalog_decision(
         connection.provider_id
         or (HTTP_PROVIDER_ID if connection.connection_type is ConnectionType.HTTP else ""),
@@ -94,7 +96,10 @@ def assess(
     return report.model_copy(
         update={
             "runtime": RuntimeVerdict(
-                supported=decision.supported, code=decision.code, reason=decision.reason
+                supported=decision.supported,
+                device_checked=False,
+                code=decision.code,
+                reason=decision.reason,
             ),
             "weights": None if cache is None else cache.status,
         }

@@ -801,8 +801,10 @@ It removes nothing from the shared cache; damaged files are replaced only by
 `download --repair` ([Repairing damaged files](inference.md#repairing-damaged-files)).
 
 `test-endpoint` asks an `http` connection's endpoint what it answers — one request to the URL the
-connection names — and records the declared capability on the row. It prints the capability;
-`--json` prints the connection. A local connection is refused: there is no endpoint to ask.
+connection names — and records what the endpoint declared on the row. It prints the recorded
+family: the capability name, or for an endpoint that declared offers their canonical spelling,
+such as `detect/text_detect:bbox;segment/text_detect:polygon`; `--json` prints the connection,
+with the offers under `offers`. A local connection is refused: there is no endpoint to ask.
 
 Covered in full, including the two kinds, where the weights land and why deleting a connection
 never touches an annotation's provenance, in [inference.md](inference.md#at-a-terminal).

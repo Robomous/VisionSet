@@ -106,8 +106,10 @@ stored, so a model cannot be listed in a task it was never declared for.
 `ServedFamily(capability=..., produces=...)` stays valid indefinitely and is adapted, not
 migrated: construction normalises it to `offers`, partitioning `produces` by the task table, so
 `{polygon, mask}` becomes one `segment` tuple and a mixed `{bbox, polygon}` becomes one `detect`
-and one `segment` tuple under the same prompt. Partitioning is lossless - every shape the legacy
-declaration allowed is allowed, none is added.
+and one `segment` tuple under the same prompt. Partitioning is lossless for every shape some task
+answers in - every shape the legacy declaration allowed is allowed, none is added. `polyline`,
+`cuboid_3d` and `polyline_3d` have no task, and a legacy declaration naming one is refused rather
+than partitioned; discovery skips a plugin whose declaration is refused, with the reason.
 
 There is **no provider contract version bump and no new required attribute.** The change is
 additive to `Provider.families`, the entry-point group is unchanged, and the existing `visionset`
@@ -123,7 +125,10 @@ the family is not offered, with a typed reason, and nothing is guessed.
 An endpoint that declares several offers is recorded the way a single capability always was - in
 the connection's `model_family`, as what the endpoint declared - using one canonical spelling of
 its offers that the `http` driver reads back. No column is added and no row migrates; offers are
-still derived from that declaration on every read and never stored as a second fact.
+still derived from that declaration on every read and never stored as a second fact. Until
+clients read offers, one endpoint's offers share one prompt: the `capabilities` and `produces`
+lists still published beside them are unions, exact for one prompt and a false pairing across
+two. A driver's own families are not limited this way.
 
 ## Admission and artifacts (workstream B)
 

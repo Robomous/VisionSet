@@ -15,6 +15,7 @@ from visionset.inference.http_provider import offers_family
 from visionset.inference.stub_provider import STUB_FAMILY, STUB_MODEL_ID
 from visionset.kernel.domain import (
     AdmissionState,
+    AdmissionVerdict,
     CompatibilityQuestion,
     CompatibilityReason,
     ConnectionSetupState,
@@ -30,7 +31,7 @@ from visionset.kernel.domain import (
 POINT, TEXT = ModelCapability.POINT_SUGGEST, ModelCapability.TEXT_DETECT
 TWO_OFFERS = (
     ServedCapability(task=Task.DETECT, prompt=TEXT, produces=frozenset({GeometryType.BBOX})),
-    ServedCapability(task=Task.SEGMENT, prompt=POINT, produces=frozenset({GeometryType.MASK})),
+    ServedCapability(task=Task.SEGMENT, prompt=TEXT, produces=frozenset({GeometryType.MASK})),
 )
 
 
@@ -109,12 +110,19 @@ def test_a_recorded_driver_that_is_not_installed_declares_nothing(tmp_path: Path
     ("question", "offered", "reason"),
     [
         (CompatibilityQuestion(task=Task.DETECT), (Task.DETECT,), None),
-        (CompatibilityQuestion(prompt=POINT), (Task.SEGMENT,), None),
+        (CompatibilityQuestion(prompt=TEXT), (Task.DETECT, Task.SEGMENT), None),
         (CompatibilityQuestion(task=Task.DETECT, prompt=POINT), (), "no_matching_offer"),
         (
-            CompatibilityQuestion(prompt=TEXT, geometries=frozenset({GeometryType.MASK})),
+            CompatibilityQuestion(task=Task.DETECT, geometries=frozenset({GeometryType.MASK})),
             (),
-            "no_matching_offer",
+            "geometry_not_for_task",
+        ),
+        (
+            CompatibilityQuestion(
+                prompt=TEXT, geometries=frozenset({GeometryType.MASK, GeometryType.OBB})
+            ),
+            (Task.SEGMENT,),
+            None,
         ),
     ],
 )
@@ -137,7 +145,7 @@ def test_a_narrowing_removes_and_says_so(tmp_path: Path) -> None:
         hosted(offers_family(TWO_OFFERS)),
         CompatibilityQuestion(task=Task.DETECT),
         workspace_root=tmp_path,
-        narrowing=frozenset({(Task.SEGMENT, POINT)}),
+        narrowing=frozenset({(Task.SEGMENT, TEXT)}),
     )
 
     assert report.offers == ()
@@ -153,3 +161,20 @@ def test_a_legacy_endpoint_is_assessed_through_the_same_adapter(tmp_path: Path) 
         (Task.DETECT, frozenset({GeometryType.BBOX})),
         (Task.SEGMENT, frozenset({GeometryType.POLYGON})),
     }
+
+
+def test_the_runtime_verdict_says_no_device_was_looked_for(tmp_path: Path) -> None:
+    report = assess(stub(), CompatibilityQuestion(), workspace_root=tmp_path)
+
+    assert report.runtime is not None and report.runtime.device_checked is False
+
+
+def test_a_caller_holding_an_admission_verdict_passes_it_through(tmp_path: Path) -> None:
+    denied = AdmissionVerdict(state=AdmissionState.DENIED, reason="weights licence")
+
+    report = assess(
+        stub(), CompatibilityQuestion(task=Task.SEGMENT), workspace_root=tmp_path, admission=denied
+    )
+
+    assert report.admission == denied
+    assert report.compatible

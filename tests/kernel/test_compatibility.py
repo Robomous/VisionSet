@@ -296,3 +296,50 @@ def test_admission_travels_beside_the_offers_and_decides_none_of_them() -> None:
     assert resolve_compatibility(MULTI_TASK, CompatibilityQuestion()).admission.state is (
         AdmissionState.UNREVIEWED
     )
+
+
+def test_the_task_table_is_the_one_the_provider_guide_publishes() -> None:
+    assert {
+        Task.DETECT: {BBOX},
+        Task.SEGMENT: {POLYGON, MASK},
+        Task.OBB: {GeometryType.OBB},
+        Task.POSE: {GeometryType.KEYPOINTS},
+        Task.CLASSIFY: {GeometryType.CLASSIFICATION_TAG},
+        Task.SEMANTIC: {MASK},
+    } == TASK_GEOMETRIES
+    assert LEGACY_TASK_OF == {
+        BBOX: D,
+        POLYGON: S,
+        MASK: S,
+        GeometryType.OBB: Task.OBB,
+        GeometryType.KEYPOINTS: Task.POSE,
+        GeometryType.CLASSIFICATION_TAG: Task.CLASSIFY,
+    }
+
+
+def test_a_question_naming_several_shapes_matches_an_offer_sharing_any() -> None:
+    either = frozenset({BBOX, POLYGON})
+
+    assert compatible_offers(MULTI_TASK, CompatibilityQuestion(geometries=either)) == (
+        MULTI_TASK.offers[0],
+    )
+    assert (
+        compatible_offers(MULTI_TASK, CompatibilityQuestion(geometries=frozenset({BBOX, MASK})))
+        == MULTI_TASK.offers
+    )
+
+
+def test_the_legacy_accessors_read_a_single_prompt_family_and_refuse_a_mixed_one() -> None:
+    single = ServedFamily(capability=POINT, produces=frozenset({BBOX, POLYGON}))
+
+    assert single.capability is POINT
+    assert single.produces == {BBOX, POLYGON}
+    assert MULTI_TASK.produces == {BBOX, MASK}
+    with pytest.raises(ValueError, match="read prompts or offers"):
+        _ = MULTI_TASK.capability
+
+
+@pytest.mark.parametrize("produces", [["nope"], "bbox", [None]], ids=["unknown", "string", "none"])
+def test_a_legacy_shape_that_is_not_a_shape_is_a_validation_error(produces: object) -> None:
+    with pytest.raises(ValidationError):
+        ServedFamily.model_validate({"capability": "point_suggest", "produces": produces})

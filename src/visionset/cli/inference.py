@@ -451,9 +451,11 @@ def inference_test_endpoint(
     """Ask an http connection's endpoint what it answers, and record the answer.
 
     One request to the endpoint, which must answer this project's contract —
-    ``{"model_ref": …, "capability": …}``. The capability it declares is what
-    the suggest tool and pre-labeling then offer the connection for. Asking
-    again re-asks and overwrites.
+    ``{"model_ref": …, "capability": …}``, or ``{"model_ref": …, "offers": […]}``
+    under one prompt. What it declares is what the suggest tool and pre-labeling
+    then offer the connection for. Prints the recorded family: the capability
+    name, or for offers their canonical spelling, ``task/prompt:shape,…`` joined
+    by ``;``. Asking again re-asks and overwrites.
 
     Refused for a local connection, which has no endpoint. An endpoint that
     cannot be reached or answers outside the contract is a sentence naming it
