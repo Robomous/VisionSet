@@ -184,6 +184,67 @@ cache.
   inference reaches the relation through the host-injected port; it declares tuples for its
   admitted models in the same vocabulary and is projected by the same function.
 
+### Amended (#1491): what shipped, and where it differs
+
+- **One resolution, not one report.** Plan and run both call `resolve_offers` over the family
+  `ProviderPool.served` resolves - never built - and `plan_for` derives the plan from it. The
+  plan route, the job handler, `propose` and every CLI and MCP launch reach that pair, so a plan
+  and the run with the same selection ask under the same prompt kind, tasks and per-class shapes.
+  `assess` is not on this path: it resolves through the resident pool and cannot take the
+  injected one a test substitutes, and admission and runtime verdicts are not consulted by a run
+  today. Task, prompt and geometry are refused before a runner is built.
+- **Two more prompt kinds.** `class_list` (names from the model's own closed class list) and
+  `unprompted` (nothing asked; the model answers about the whole image) join `text_detect` as the
+  kinds a schema can be turned into. `point_suggest` stays a one-click prompt and is refused for
+  a schema-prompted run.
+- **The prompt kind is not stored on a label.** An accepted proposal records `provenance=model`,
+  `model_ref` and `confidence` - the fields an annotation already has. The task and prompt kind
+  would need a new stored column, which is a migration and its own decision; until then they live
+  only on the proposal's origin.
+- **A proposal is stateless.** Nothing about a proposal is stored between `propose` and
+  `accept`. Its id is a UUIDv5 of its origin (job, asset, content hash, pinned schema version,
+  connection, model id and revision, `model_ref`, prompt kind, task) and its class, confidence and
+  geometry, and that id becomes the annotation's id. Acceptance recomputes it, so an edited
+  proposal is refused (`PROPOSAL_MISMATCH`); compares the origin with the asset's pixels, the
+  batch's pin and the connection's model as they are now, so a proposal made against any of
+  them before it changed is refused (`PROPOSAL_STALE`); and skips an id already stored, so
+  accepting twice writes once. A stored proposal table would buy authorship - proof the server
+  made it - and nothing else: any client can already write a model-provenance label through
+  `add`, so the digest is integrity and freshness, not authority.
+- **Acceptance never replaces.** `unreviewed` enters through `enter_unreviewed` and lands
+  `pre_labeled` on untouched assets only; `reviewed` is a person's explicit acceptance through
+  `add` and lands `annotated`. Neither path supersedes a stored label, and the whole selection
+  is written in one unit of work or not at all.
+
+```mermaid
+sequenceDiagram
+    participant C as client (REST, CLI, MCP)
+    participant P as propose
+    participant M as model runner
+    participant A as ProposalService.accept
+    participant S as store
+
+    C->>P: job, asset, connection, task?, prompt?, geometries?
+    P->>P: resolve_offers (refuse before any runner is built)
+    P->>M: one image, the plan's prompt
+    M-->>P: regions
+    P-->>C: origin + proposals (ids derived), nothing stored
+    Note over C: a person or agent selects some
+    C->>A: origin + selected proposals + intent
+    A->>A: ids recomputed (else PROPOSAL_MISMATCH)
+    A->>S: pixels, pin, model compared (else PROPOSAL_STALE)
+    A->>S: one unit of work: add (reviewed) or enter_unreviewed, ids already stored skipped
+```
+
+```mermaid
+flowchart LR
+    Q[task, prompt, geometries] --> R[resolve_offers over the served family]
+    R --> F[plan_for over the pinned schema]
+    F --> PL[plan route, MCP get_pre_label_plan, inference plan]
+    F --> RUN[pre_label run, job handler]
+    F --> PR[propose]
+```
+
 ## Gaps named, not filled
 
 - **Sequences and tracks.** `modality` is `image`. A tracking model is an offer over a

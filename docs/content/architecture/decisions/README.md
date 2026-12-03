@@ -46,7 +46,7 @@ browser runs. They were written together, and they are easiest to read in this o
 
 | Page | The rule |
 | --- | --- |
-| [A model is offered as tuples, never as sets](a-model-is-offered-as-tuples-never-as-sets.md) | A checkpoint declares `(task, prompt, produces, modality)` tuples and never independent sets, so no cross-product is ever offered. One kernel relation yields compatibility, admission, runtime and weight verdicts as four separate answers, and every task list, plan and surface is a projection of it. Legacy single-capability declarations are adapted, not broken; unknown tuples fail closed. |
+| [A model is offered as tuples, never as sets](a-model-is-offered-as-tuples-never-as-sets.md) | A checkpoint declares `(task, prompt, produces, modality)` tuples and never independent sets, so no cross-product is ever offered. One kernel relation yields compatibility, admission, runtime and weight verdicts as four separate answers, and every task list, plan and surface is a projection of it. Legacy single-capability declarations are adapted, not broken; unknown tuples fail closed. Amended (#1491): plan and run share one offer resolution, a proposal is stateless and checked on acceptance, and the prompt kind is not stored on a label. |
 
 ## Importing a dataset
 
