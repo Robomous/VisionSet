@@ -23,6 +23,7 @@ from visionset.cli.jobs import job_app
 from visionset.cli.mcp import mcp
 from visionset.cli.preprocessing import recipe_app
 from visionset.cli.projects import project_app
+from visionset.cli.proposals import inference_accept, inference_plan, inference_propose
 from visionset.cli.releases import release_app
 from visionset.cli.schemas import schema_app
 from visionset.cli.server import server
@@ -83,6 +84,9 @@ app = typer.Typer(
 # *defining* module's globals either way, which is what lets the shared ``WorkspaceOption``
 # and ``JsonOption`` aliases resolve there. The name is spelled out rather than
 # derived from the function, so ``backfill-thumbnails`` is not a guess.
+inference_app.command("plan")(inference_plan)
+inference_app.command("propose")(inference_propose)
+inference_app.command("accept")(inference_accept)
 app.command("init")(init)
 app.add_typer(project_app, name="project")
 app.add_typer(schema_app, name="schema")

@@ -8085,6 +8085,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Label */
+            label?: string | null;
             /** Label Class */
             label_class: string;
         };

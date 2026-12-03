@@ -2992,6 +2992,8 @@ class ProposalBody(BaseModel):
     label_class: str
     confidence: float = Field(ge=0.0, le=1.0)
     geometry: GeometryBody
+    #: Echoed from the proposal so it can be sent back whole; not part of what is checked.
+    label: str | None = None
 
     def to_domain(self) -> Proposal:
         return Proposal(

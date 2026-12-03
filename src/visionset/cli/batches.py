@@ -55,6 +55,8 @@ from visionset.inference import (
     PreLabelOutcome,
     PreLabelPlan,
     geometry_selection,
+    named_prompt,
+    named_task,
     open_jobs_of,
     pre_label_recorded,
     shapes_prose,
@@ -102,6 +104,28 @@ GeometryOption = Annotated[
 
 Module-level for the ``get_type_hints`` reason ``WorkspaceOption`` is.
 """
+
+TaskOption = Annotated[
+    str | None,
+    typer.Option(
+        "--task",
+        help="Run this one of the model's tasks (detect, segment, classify, ...). Omit for "
+        "the offers a schema-prompted run has always used. A task the model does not offer "
+        "is refused before any model loads.",
+    ),
+]
+"""Which of the model's offered tasks a run asks for. Shared by every launch and plan."""
+
+PromptOption = Annotated[
+    str | None,
+    typer.Option(
+        "--prompt",
+        help="How the schema is asked: text_detect (class names as words), class_list "
+        "(names from the model's closed class list) or unprompted (nothing asked). Omit "
+        "to let the model's offers decide.",
+    ),
+]
+"""How a schema-prompted run asks. Shared by every launch and plan."""
 
 
 _COLUMNS: Final = (
@@ -415,6 +439,8 @@ def batch_pre_label(
         ),
     ] = False,
     geometry: GeometryOption = None,
+    task: TaskOption = None,
+    prompt: PromptOption = None,
     json_out: JsonOption = False,
     workspace: WorkspaceOption = None,
 ) -> None:
@@ -426,6 +452,7 @@ def batch_pre_label(
         connection_id = InferenceConnectionService(service).resolve(connection).id
         BatchService(service).require_pre_labelable(batch)
         geometries = geometry_selection(geometry)
+        chosen_task, chosen_prompt = named_task(task), named_prompt(prompt)
         items: list[tuple[UUID, PreLabelOutcome]] = []
         observer = pre_label_observer(Surface.CLI)
         for job in open_jobs_of(service, batch):
@@ -437,6 +464,8 @@ def batch_pre_label(
                 minimum_confidence=minimum_confidence,
                 replace_model_labels=replace_model_labels,
                 geometries=geometries,
+                task=chosen_task,
+                prompt=chosen_prompt,
                 on_plan=announce_plan if not items else None,
                 on_progress=lambda done, total: note(f"Pre-labeling {done}/{total} asset(s)."),
                 observer=observer,
