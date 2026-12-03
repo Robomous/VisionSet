@@ -180,6 +180,32 @@ def test_every_cheap_refusal_of_a_proposal_comes_before_a_runner_is_built(
     assert _pool(closed_set).built == 0
 
 
+@pytest.mark.parametrize(
+    ("task", "kind", "said"),
+    [
+        (Task.DETECT, ModelCapability.UNPROMPTED, "it is asked for detect with class_list"),
+        (
+            None,
+            ModelCapability.TEXT_DETECT,
+            "it is asked for detect with class_list; for segment with point_suggest",
+        ),
+    ],
+)
+def test_a_refused_prompt_names_only_the_prompts_each_task_is_asked_with(
+    closed_set: Fixture, task: Task | None, kind: ModelCapability, said: str
+) -> None:
+    with pytest.raises(UnsupportedPrompt) as refused:
+        planned(
+            closed_set.workspace,
+            batch_id=closed_set.batch.id,
+            connection_id=closed_set.connection.id,
+            task=task,
+            prompt=kind,
+            pool=closed_set.pool,  # type: ignore[arg-type]
+        )
+    assert str(refused.value).endswith(said)
+
+
 def test_a_point_prompt_is_refused_for_a_schema_prompted_run(closed_set: Fixture) -> None:
     with pytest.raises(UnsupportedPrompt):
         planned(

@@ -359,7 +359,6 @@ from visionset.kernel.domain.point_sample import (
     thinned,
 )
 from visionset.kernel.domain.prediction import (
-    PROMPT_CAPABILITY,
     AssetPrediction,
     ClassListPrompt,
     NoPrompt,
@@ -369,7 +368,6 @@ from visionset.kernel.domain.prediction import (
     PredictionTarget,
     Prompt,
     TextPrompt,
-    capability_of,
     require_points_on_asset,
 )
 from visionset.kernel.domain.preprocessing import (
@@ -1348,8 +1346,6 @@ __all__ = [
     "TextPrompt",
     "ClassListPrompt",
     "NoPrompt",
-    "PROMPT_CAPABILITY",
-    "capability_of",
     "PROPOSAL_NAMESPACE",
     "AcceptIntent",
     "Proposal",

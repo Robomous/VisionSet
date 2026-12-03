@@ -37,15 +37,13 @@ A provider that cannot serve a prompt kind refuses it; it does not guess.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from typing import Annotated, Final, Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from visionset.kernel.domain.export_target import Task
 from visionset.kernel.domain.geometry import Geometry
-from visionset.kernel.domain.offers import ModelCapability
 from visionset.kernel.domain.schema import GeometryType
 from visionset.kernel.errors import PromptPointOutOfBounds
 
@@ -176,19 +174,6 @@ Discriminated on ``kind`` for the reason ``Geometry`` is discriminated on
 ``type``: a further way of asking arrives as one model plus one name in this
 union, and no existing payload stops parsing.
 """
-
-PROMPT_CAPABILITY: Final[Mapping[str, ModelCapability]] = {
-    "text": ModelCapability.TEXT_DETECT,
-    "points": ModelCapability.POINT_SUGGEST,
-    "classes": ModelCapability.CLASS_LIST,
-    "none": ModelCapability.UNPROMPTED,
-}
-"""Which declared prompt kind each request prompt is: the one bridge between the two."""
-
-
-def capability_of(prompt: TextPrompt | PointPrompt | ClassListPrompt | NoPrompt) -> ModelCapability:
-    """The ``ModelCapability`` an offer must declare to be asked with this prompt."""
-    return PROMPT_CAPABILITY[prompt.kind]
 
 
 class PredictionRequest(BaseModel):

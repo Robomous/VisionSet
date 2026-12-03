@@ -568,11 +568,10 @@ def resolve_offers(
     if not answering:
         if task is None and selection.prompt is None:
             raise UnsupportedPrompt(unsupported_prompt_message(connection_name))
-        prompts = ", ".join(sorted({offer.prompt.value for offer in declared.offers}))
         asked = selection.prompt.value if selection.prompt is not None else "a schema"
         raise UnsupportedPrompt(
             f"connection {connection_name!r} runs a model that cannot be asked with {asked}"
-            f"{'' if task is None else f' for {task.value}'}; it is asked with {prompts}"
+            f"{'' if task is None else f' for {task.value}'}; {_prompts_by_task(declared, task)}"
         )
     wanted = selection.geometries
     kind, offers = next(
@@ -584,6 +583,20 @@ def resolve_offers(
         prompt=kind,
         offers=tuple(offer for offer in offers if offer.produces & produces),
         produces=produces,
+    )
+
+
+def _prompts_by_task(declared: ServedFamily, task: Task | None) -> str:
+    """What the model is asked with, never pairing a prompt with a task it does not serve."""
+    by_task: dict[Task, set[str]] = {}
+    for offer in declared.offers:
+        if task is None or offer.task is task:
+            by_task.setdefault(offer.task, set()).add(offer.prompt.value)
+    if task is not None:
+        return f"it is asked for {task.value} with {', '.join(sorted(by_task[task]))}"
+    return "it is asked " + "; ".join(
+        f"for {one.value} with {', '.join(sorted(prompts))}"
+        for one, prompts in sorted(by_task.items(), key=lambda item: item[0].value)
     )
 
 
