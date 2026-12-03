@@ -30,7 +30,6 @@ from visionset.kernel.errors import (
     InferenceDeviceUnavailable,
     InferenceSecurityRestricted,
     LocalInferenceUnavailable,
-    UnsupportedModelRuntime,
     UnsupportedPlatform,
     UnsupportedRuntimeVersion,
 )
@@ -68,13 +67,13 @@ def test_a_modern_runtime_on_a_published_platform_is_runnable(
     found = profile(system, machine)
     assert (found.tier, found.runnable, found.reasons) == ("modern", True, ())
     assert found.label == label
-    assert runtime.decide(family="sam2_video", profile=found).supported
+    assert runtime.decide(profile=found).supported
 
 
 def test_the_intel_mac_legacy_runtime_is_recognised_and_refused_on_security_grounds() -> None:
     found = profile("Darwin", "x86_64", versions=LEGACY_VERSIONS)
     assert (found.tier, found.runnable) == ("legacy", False)
-    decision = runtime.decide(family="sam", profile=found)
+    decision = runtime.decide(profile=found)
     assert decision.code == "INFERENCE_SECURITY_RESTRICTED"
     assert decision.reason is not None
     assert "CVE-2025-32434" in decision.reason
@@ -86,21 +85,86 @@ def test_the_intel_mac_legacy_runtime_is_recognised_and_refused_on_security_grou
 def test_every_family_is_refused_on_the_legacy_runtime(family: str) -> None:
     found = profile("Darwin", "x86_64", versions=LEGACY_VERSIONS)
     with pytest.raises(InferenceSecurityRestricted):
-        runtime.assess(family=family, profile=found)
+        runtime.catalog_decision("sam", family, profile=found).raise_if_refused()
 
 
-def test_any_torch_older_than_2_6_is_refused_on_security_grounds_on_any_platform() -> None:
+def test_any_torch_older_than_2_10_is_refused_on_security_grounds_on_any_platform() -> None:
     found = profile("Linux", "x86_64", versions={**MODERN_VERSIONS, "torch": "2.4.1"})
     assert found.tier == "unsupported"
     with pytest.raises(InferenceSecurityRestricted, match="CVE-2025-32434"):
-        runtime.assess(profile=found)
+        runtime.decide(profile=found).raise_if_refused()
+
+
+@pytest.mark.parametrize(
+    ("installed", "cites", "slug"),
+    [
+        ({"torch": "2.9.1"}, "CVE-2026-24747", "torch_older_than_2_10"),
+        ({"torch": "2.6.0"}, "CVE-2026-24747", "torch_older_than_2_10"),
+        ({"torch": "2.14.0"}, "GHSA-v32g-mr63-3j83", "torch_load_advisory"),
+        ({"torch": "2.14.1"}, "GHSA-v32g-mr63-3j83", "torch_load_advisory"),
+        ({"transformers": "5.16.1"}, "CVE-2026-80047", "transformers_older_than_5_17"),
+        ({"transformers": "5.2.0"}, "CVE-2026-4372", "transformers_older_than_5_17"),
+    ],
+)
+def test_a_runtime_under_a_model_loading_advisory_is_refused_with_its_citation(
+    installed: dict[str, str], cites: str, slug: str
+) -> None:
+    found = profile("Linux", "x86_64", versions={**MODERN_VERSIONS, **installed})
+    assert (found.tier, found.runnable) == ("unsupported", False)
+    decision = runtime.decide(profile=found, model_id="acme/m", revision="r")
+    assert decision.code == "INFERENCE_SECURITY_RESTRICTED"
+    assert decision.reason is not None and cites in decision.reason
+    assert runtime.INSTALL_COMMAND in decision.reason
+    with pytest.raises(InferenceSecurityRestricted) as refused:
+        decision.raise_if_refused()
+    assert error_detail(refused.value)["reason"] == slug  # type: ignore[index]
+
+
+def test_torch_older_than_2_6_cites_both_torch_load_advisories() -> None:
+    found = profile("Linux", "x86_64", versions={**MODERN_VERSIONS, "torch": "2.5.1"})
+    reason = runtime.decide(profile=found).reason
+    assert reason is not None
+    assert "CVE-2025-32434" in reason and "CVE-2026-24747" in reason
+
+
+def test_torch_2_9_does_not_claim_the_advisory_fixed_in_2_6() -> None:
+    found = profile("Linux", "x86_64", versions={**MODERN_VERSIONS, "torch": "2.9.1"})
+    reason = runtime.decide(profile=found).reason
+    assert reason is not None and "CVE-2025-32434" not in reason
+
+
+@pytest.mark.parametrize(
+    "installed",
+    [
+        {"torch": "2.10.0", "transformers": "5.17.0"},
+        {"torch": "2.13.1"},
+        {"torch": "2.15.0"},
+        {"torch": "2.16.0.dev20261201", "transformers": "5.30.0"},
+    ],
+)
+def test_the_first_releases_past_every_advisory_are_modern(installed: dict[str, str]) -> None:
+    found = profile("Linux", "x86_64", versions={**MODERN_VERSIONS, **installed})
+    assert (found.tier, found.runnable) == ("modern", True)
+
+
+def test_transformers_4_is_still_an_unsupported_version_rather_than_an_advisory() -> None:
+    found = profile("Linux", "x86_64", versions={**MODERN_VERSIONS, "transformers": "4.57.6"})
+    with pytest.raises(UnsupportedRuntimeVersion, match="5.17 or newer"):
+        runtime.decide(profile=found).raise_if_refused()
+
+
+def test_a_shadowing_torch_2_14_is_refused_even_when_metadata_names_a_safe_one() -> None:
+    runtime.install(profile("Linux", "x86_64"))
+    refusal = runtime.loaded_refusal(SimpleNamespace(__version__="2.14.1+cpu"))
+    assert isinstance(refusal, InferenceSecurityRestricted)
+    assert "GHSA-v32g-mr63-3j83" in str(refusal)
 
 
 def test_an_intel_mac_with_nothing_installed_gets_the_issue_wording() -> None:
     found = profile("Darwin", "x86_64", versions={})
     assert found.tier == "absent"
     with pytest.raises(UnsupportedPlatform) as refused:
-        runtime.assess(profile=found)
+        runtime.decide(profile=found).raise_if_refused()
     assert str(refused.value) == INTEL_SAMPLE
 
 
@@ -109,7 +173,7 @@ def test_rosetta_is_profiled_by_the_interpreter_and_named() -> None:
     assert found.machine == "x86_64"
     assert found.label == "macOS Intel (x86_64) under Rosetta"
     with pytest.raises(UnsupportedPlatform, match="native arm64 Python"):
-        runtime.assess(profile=found)
+        runtime.decide(profile=found).raise_if_refused()
 
 
 @pytest.mark.parametrize(
@@ -121,18 +185,18 @@ def test_an_unpublished_platform_without_a_runtime_is_refused_as_a_platform(
 ) -> None:
     found = profile(system, machine, implementation=implementation, versions={})
     with pytest.raises(UnsupportedPlatform, match="no supported inference runtime"):
-        runtime.assess(profile=found)
+        runtime.decide(profile=found).raise_if_refused()
 
 
 def test_a_published_platform_without_a_runtime_gets_the_install_command() -> None:
     with pytest.raises(LocalInferenceUnavailable, match="pip install --upgrade visionset"):
-        runtime.assess(profile=profile(versions={}))
+        runtime.decide(profile=profile(versions={})).raise_if_refused()
 
 
 def test_new_torch_with_old_transformers_is_an_unsupported_combination() -> None:
     found = profile(versions={**MODERN_VERSIONS, "transformers": "4.57.6"})
     with pytest.raises(UnsupportedRuntimeVersion, match="transformers 4.57.6"):
-        runtime.assess(profile=found)
+        runtime.decide(profile=found).raise_if_refused()
 
 
 @pytest.mark.parametrize(
@@ -145,7 +209,7 @@ def test_new_torch_with_old_transformers_is_an_unsupported_combination() -> None
 )
 def test_a_partial_or_unreadable_runtime_is_broken(versions: dict[str, str | None]) -> None:
     with pytest.raises(BrokenRuntimeDependency):
-        runtime.assess(profile=profile(versions=versions))
+        runtime.decide(profile=profile(versions=versions)).raise_if_refused()
 
 
 def test_an_installed_module_that_will_not_import_is_broken() -> None:
@@ -153,15 +217,10 @@ def test_an_installed_module_that_will_not_import_is_broken() -> None:
     assert isinstance(refusal, BrokenRuntimeDependency)
 
 
-def test_a_capability_the_family_does_not_answer_is_an_unsupported_model_runtime() -> None:
-    with pytest.raises(UnsupportedModelRuntime, match="text_detect"):
-        runtime.assess(family="sam2_video", capability="text_detect", profile=profile())
-
-
 @pytest.mark.parametrize("device", ["cuda:1", "mps"])
 def test_an_absent_device_is_refused_and_never_moved_to_the_cpu(device: str) -> None:
     with pytest.raises(InferenceDeviceUnavailable, match="does not fall back") as refused:
-        runtime.assess(device=device, profile=profile(devices=("cpu", "cuda")))
+        runtime.decide(device=device, profile=profile(devices=("cpu", "cuda"))).raise_if_refused()
     assert refused.value.details is not None
     assert refused.value.details["device"] == device
 
@@ -175,7 +234,7 @@ def test_a_present_device_and_the_cpu_are_admitted() -> None:
 def test_a_refusal_carries_structured_details_on_every_surface_shape() -> None:
     found = profile("Darwin", "x86_64", versions=LEGACY_VERSIONS)
     decision = runtime.decide(
-        family="sam", capability="point_suggest", model_id="m/x", revision="r1", profile=found
+        capability="point_suggest", model_id="m/x", revision="r1", profile=found
     )
     assert decision.refusal is not None
     detail = error_detail(decision.refusal)
@@ -188,7 +247,7 @@ def test_a_refusal_carries_structured_details_on_every_surface_shape() -> None:
         "model": "m/x",
         "revision": "r1",
         "task": "point_suggest",
-        "reason": "torch_older_than_2_6",
+        "reason": "torch_older_than_2_10",
     }.items() <= detail.items()
     assert detail["runtime"] == {"tier": "legacy", "versions": dict(LEGACY_VERSIONS)}
     assert detail["recommended_environments"]
@@ -384,3 +443,21 @@ def test_a_provider_listing_never_probes_devices(monkeypatch: pytest.MonkeyPatch
         assert runtime.listed().devices is None
     finally:
         runtime.reset()
+
+
+def test_the_declared_floors_are_the_ones_the_runtime_gate_enforces() -> None:
+    """An install the specifiers allow is one the gate admits, and nothing the gate refuses."""
+    import tomllib
+
+    from packaging.requirements import Requirement
+
+    pyproject = Path(__file__).resolve().parents[2] / "pyproject.toml"
+    declared = tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]["dependencies"]
+    specs = {req.name: req.specifier for req in map(Requirement, declared)}
+    torch, transformers = specs["torch"], specs["transformers"]
+    for candidate in ("2.9.1", "2.10.0", "2.13.1", "2.14.0", "2.14.1", "2.15.0"):
+        admitted = profile(versions={**MODERN_VERSIONS, "torch": candidate}).runnable
+        assert torch.contains(candidate) == admitted, candidate
+    for candidate in ("4.57.6", "5.5.0", "5.16.1", "5.17.0", "5.24.1"):
+        admitted = profile(versions={**MODERN_VERSIONS, "transformers": candidate}).runnable
+        assert transformers.contains(candidate) == admitted, candidate

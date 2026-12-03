@@ -7,6 +7,7 @@ is `tests/kernel/test_inference_connections.py`'s subject.
 
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
@@ -15,12 +16,15 @@ import pytest
 from fastapi.testclient import TestClient
 from tests.fixtures.endpoint import closed_port, serving_endpoint
 from tests.fixtures.local_inference import without_the_extra
+from tests.fixtures.runtime_profiles import MODERN_VERSIONS, profile
 from tests.server._api import api_client
 from tests.server._jobs import InlineDispatcher, ManualDispatcher
 
+from visionset.inference import runtime
 from visionset.inference import weights as weights_module
 from visionset.inference.integrity import IntegrityReport
 from visionset.inference.registry import registered, served
+from visionset.inference.runtime import RuntimeProfile
 from visionset.jobs import integrity as job_module
 from visionset.kernel.domain import (
     BackgroundJobState,
@@ -960,6 +964,25 @@ def test_the_download_size_is_answered_from_the_listing(
     assert listing == [("facebook/sam2-hiera-base-plus", "main")]
 
 
+def test_a_revision_without_safetensors_is_refused_by_the_size_route_with_the_security_code(
+    client: TestClient, listing: list[tuple[str, str | None]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pickled = [SimpleNamespace(rfilename="pytorch_model.bin", size=10)]
+    hub = weights_module.imported("huggingface_hub")
+    monkeypatch.setattr(
+        hub, "model_info", staticmethod(lambda *_, **__: SimpleNamespace(siblings=pickled))
+    )
+    response = client.get(
+        "/inference/download-size", params={"model_id": "acme/pickled", "model_revision": "r1"}
+    )
+    body = response.json()
+    assert body["code"] == "INFERENCE_SECURITY_RESTRICTED", response.text
+    assert (body["detail"]["reason"], body["detail"]["model"]) == (
+        "safetensors_required",
+        "acme/pickled",
+    )
+
+
 def test_the_size_route_names_no_connection(
     client: TestClient, listing: list[tuple[str, str | None]]
 ) -> None:
@@ -1840,9 +1863,65 @@ def test_a_refused_runtime_is_a_500_with_its_code_reason_and_details(client: Tes
     assert body["code"] == "INFERENCE_SECURITY_RESTRICTED"
     assert "CVE-2025-32434" in body["message"]
     assert body["detail"]["platform"] == "darwin"
-    assert body["detail"]["reason"] == "torch_older_than_2_6"
+    assert body["detail"]["reason"] == "torch_older_than_2_10"
     jobs = client.get("/background-jobs").json()
     assert jobs["total"] == 0
+
+
+@pytest.mark.parametrize(
+    ("installed", "code", "reason"),
+    [
+        (profile(versions={}), "LOCAL_INFERENCE_UNAVAILABLE", "runtime_absent"),
+        (
+            profile("Linux", "armv7l", versions={**MODERN_VERSIONS, "transformers": "4.57.6"}),
+            "UNSUPPORTED_PLATFORM",
+            "platform_not_published",
+        ),
+        (
+            profile(versions={**MODERN_VERSIONS, "transformers": "4.57.6"}),
+            "UNSUPPORTED_RUNTIME_VERSION",
+            "runtime_version_unsupported",
+        ),
+        (
+            profile(versions={**MODERN_VERSIONS, "accelerate": None}),
+            "BROKEN_RUNTIME_DEPENDENCY",
+            "runtime_broken",
+        ),
+        (
+            profile(versions={**MODERN_VERSIONS, "torch": "2.5.1"}),
+            "INFERENCE_SECURITY_RESTRICTED",
+            "torch_older_than_2_10",
+        ),
+        (
+            profile(versions={**MODERN_VERSIONS, "torch": "2.9.1"}),
+            "INFERENCE_SECURITY_RESTRICTED",
+            "torch_older_than_2_10",
+        ),
+        (
+            profile(versions={**MODERN_VERSIONS, "torch": "2.14.1"}),
+            "INFERENCE_SECURITY_RESTRICTED",
+            "torch_load_advisory",
+        ),
+        (
+            profile(versions={**MODERN_VERSIONS, "transformers": "5.16.1"}),
+            "INFERENCE_SECURITY_RESTRICTED",
+            "transformers_older_than_5_17",
+        ),
+    ],
+)
+def test_each_runtime_tier_refuses_a_download_with_its_own_code(
+    client: TestClient, installed: RuntimeProfile, code: str, reason: str
+) -> None:
+    made = created(client, LOCAL)
+    runtime.install(installed)
+    try:
+        response = client.post(f"/inference/connections/{made['id']}/download")
+    finally:
+        runtime.reset()
+    assert response.status_code == 500, response.text
+    body = response.json()
+    assert (body["code"], body["detail"]["reason"]) == (code, reason)
+    assert client.get("/background-jobs").json()["total"] == 0
 
 
 @pytest.mark.usefixtures("legacy_runtime")

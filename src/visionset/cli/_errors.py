@@ -53,7 +53,6 @@ from visionset.kernel import (
     ReleaseHasDeletedLabels,
     ReleaseHasUnreviewedWork,
     SchemaChangeWouldOrphan,
-    UnsupportedModelRuntime,
     VisionSetError,
 )
 from visionset.kernel.error_codes import error_code, error_detail, unexpected_error
@@ -149,7 +148,6 @@ _HINTS: Final[dict[type[BaseException], str]] = {
         "Change it with `visionset inference update <connection> --device cpu --precision "
         "fp32`, or run it where that device exists."
     ),
-    UnsupportedModelRuntime: "`visionset inference providers` shows what each model answers.",
     InferenceSecurityRestricted: (
         "Create an http connection instead (`visionset inference create --type http`), "
         "or label manually."
@@ -205,7 +203,19 @@ def _terminal_wording(exc: VisionSetError) -> str:
     return message
 
 
+_SAFETENSORS_HINT: Final = (
+    "This model revision is refused, not the machine: other local models can still run. "
+    "Choose a revision that publishes model.safetensors (`visionset inference size <model> "
+    "--revision <rev>` checks one), a different model, or an http connection "
+    "(`visionset inference create --type http`)."
+)
+
+
 def _hint_for(exc: VisionSetError) -> str | None:
+    if isinstance(exc, InferenceSecurityRestricted) and (exc.details or {}).get("reason") == (
+        "safetensors_required"
+    ):
+        return _SAFETENSORS_HINT
     for cls in type(exc).__mro__:
         hint = _HINTS.get(cls)
         if hint is not None:

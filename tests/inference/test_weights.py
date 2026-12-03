@@ -159,13 +159,21 @@ class _RecordingHub:
 
     def __init__(self) -> None:
         self.caches: list[str] = []
+        self.ignored: list[list[str]] = []
 
-    def snapshot_download(self, *, repo_id: str, revision: str, cache_dir: str) -> str:
+    def snapshot_download(
+        self, *, repo_id: str, revision: str, cache_dir: str, ignore_patterns: list[str]
+    ) -> str:
         self.caches.append(cache_dir)
+        self.ignored.append(ignore_patterns)
         return str(Path(cache_dir) / "snapshot")
 
     def model_info(self, *_: object, **__: object) -> object:
         raise RuntimeError("no listing here")
+
+    @staticmethod
+    def try_to_load_from_cache(**_: object) -> None:
+        return None
 
 
 def test_every_workspace_downloads_into_the_one_hub_cache(
@@ -790,8 +798,12 @@ class _DigestingHub:
     def snapshot_download(*, cache_dir: str, **_: object) -> str:
         return str(Path(cache_dir) / "snapshot")
 
+    @staticmethod
+    def try_to_load_from_cache(**_: object) -> None:
+        return None
+
     @classmethod
-    def model_info(cls, model_id: str, *, revision: str, files_metadata: bool) -> object:
+    def model_info(cls, model_id: str, *, revision: str, files_metadata: bool = False) -> object:
         if cls.fail is not None:
             raise cls.fail
         assert files_metadata

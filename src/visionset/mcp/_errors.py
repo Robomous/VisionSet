@@ -74,7 +74,6 @@ from visionset.kernel import (
     ReleaseHasUnreviewedWork,
     SchemaNotFound,
     ThumbnailNotCached,
-    UnsupportedModelRuntime,
     VisionSetError,
 )
 from visionset.kernel.error_codes import (
@@ -182,10 +181,6 @@ _HINTS: Final[dict[type[BaseException], str]] = {
         "and `precision` `fp32` unless that device is cuda, or run the connection on a "
         "machine that has the device it names."
     ),
-    UnsupportedModelRuntime: (
-        "Choose a model whose `capability` in `list_providers` is the one you need, use an "
-        "http connection to a remote endpoint, or label manually."
-    ),
     InferenceSecurityRestricted: (
         "No local model can run on this machine. Use an http inference connection "
         "(`create_inference_connection` with an endpoint), or label manually."
@@ -242,6 +237,21 @@ def _spoken_here(message: str) -> str:
     return message
 
 
+_SAFETENSORS_HINT: Final = (
+    "This model revision is refused, not the machine: other local models can still run. "
+    "Choose a revision that publishes `model.safetensors` (`model_download_size` checks one), "
+    "a different model, an http inference connection, or label manually."
+)
+
+
+def _hint(exc: BaseException) -> str | None:
+    if isinstance(exc, InferenceSecurityRestricted) and (exc.details or {}).get("reason") == (
+        "safetensors_required"
+    ):
+        return _SAFETENSORS_HINT
+    return _walk(_HINTS, exc)
+
+
 def _walk(table: dict[type[BaseException], str], exc: BaseException) -> str | None:
     for cls in type(exc).__mro__:
         found = table.get(cls)
@@ -276,7 +286,7 @@ def _envelope(exc: VisionSetError) -> Refusal:
         "error": {
             "message": _spoken_here(str(exc)),
             "retry_with": _walk(RETRY_WITH, exc),
-            "hint": _walk(_HINTS, exc),
+            "hint": _hint(exc),
             # Which item of a sequence the caller passed is at fault. Set by
             # `AnnotationService`'s `_blaming` and unrecoverable at the boundary:
             # the write is all-or-nothing, so nothing landed and there is no

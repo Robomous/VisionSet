@@ -109,12 +109,13 @@ evidence ids and no `target` report.
   on CPython on Linux x86_64 and aarch64, Windows AMD64 and macOS arm64. macOS Intel, Windows ARM64
   and PyPy get the base product and a typed refusal. The Intel-Mac
   runtime (torch 2.2.2) is refused for its known advisories, not for want of a wheel. The Linux
-  x86_64 install is about 3 GB to download. On Windows PyPI's torch is CPU-only. Per-platform
+  x86_64 install is about 3 GB to download. On Windows PyPI's torch is CPU-only; CUDA there takes
+  the [documented two-step install](install.md#cuda-on-windows), resolution-checked only. Per-platform
   evidence is in [local inference by platform](support-matrix.md#local-inference-by-platform).
 - **`pip install visionset` fails on platforms that match the runtime markers but have no torch
-  wheel.** These are musl-based Linux (Alpine), Linux with glibc older than 2.28, 32-bit Python on
-  a 64-bit kernel, and free-threaded CPython builds: a marker cannot name them, so the resolver
-  asks for a torch that does not exist and the install stops, with no base product installed. With
+  wheel.** These are musl-based Linux (Alpine) on x86_64 and aarch64, Linux with glibc older than
+  2.28, and 32-bit Python on 64-bit Windows: a marker cannot name them, so the resolver asks for
+  a torch that does not exist and the install stops, with no base product installed. With
   uv, an override that removes the runtime packages gives the base product and the typed refusal
   ([install](install.md#running-a-model-on-this-machine)); `pip` has no equivalent, so these platforms are unsupported for
   `pip`. Nothing was run on any of them.

@@ -172,38 +172,18 @@ def test_surrounding_whitespace_in_a_stored_device_is_ignored() -> None:
     assert resolve(device="  cuda  ", precision="fp16", cuda=True) == ("cuda", True)
 
 
-def test_resolving_onto_metal_asks_for_the_cpu_fallback(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize(("preset", "expected"), [(None, "1"), ("0", "0"), ("1", "1")])
+def test_the_fallback_is_asked_for_only_where_nobody_answered(
+    monkeypatch: pytest.MonkeyPatch, preset: str | None, expected: str
 ) -> None:
-    monkeypatch.delenv(_device.MPS_FALLBACK_VARIABLE, raising=False)
-    resolve(device="mps", mps=True)
-    assert os.environ[_device.MPS_FALLBACK_VARIABLE] == "1"
+    """``setdefault``, not an assignment: an exported ``0`` is the operator's answer.
 
-
-def test_an_operator_who_turned_the_fallback_off_keeps_that_answer(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """``setdefault``, not an assignment.
-
-    Somebody debugging which operators Metal is missing turns this off on
-    purpose, and a library that overwrites it makes that impossible.
+    That the package import makes this call before torch loads is asserted in a
+    fresh interpreter, in ``tests/architecture/test_optional_runtime.py``.
     """
-    monkeypatch.setenv(_device.MPS_FALLBACK_VARIABLE, "0")
-    resolve(device="mps", mps=True)
-    assert os.environ[_device.MPS_FALLBACK_VARIABLE] == "0"
-
-
-def test_the_fallback_can_be_asked_for_without_resolving_anything(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The call the package makes as it is imported, which is the one that matters.
-
-    By the time a device has been resolved the array library is already loaded,
-    so the ``setdefault`` inside ``resolved`` is a second belt. That the *import*
-    reaches this before anything heavy loads is asserted in a fresh interpreter,
-    in ``tests/architecture/test_optional_runtime.py``, because this one has
-    already imported both.
-    """
-    monkeypatch.delenv(_device.MPS_FALLBACK_VARIABLE, raising=False)
+    if preset is None:
+        monkeypatch.delenv(_device.MPS_FALLBACK_VARIABLE, raising=False)
+    else:
+        monkeypatch.setenv(_device.MPS_FALLBACK_VARIABLE, preset)
     _device.enable_mps_fallback()
-    assert os.environ[_device.MPS_FALLBACK_VARIABLE] == "1"
+    assert os.environ[_device.MPS_FALLBACK_VARIABLE] == expected

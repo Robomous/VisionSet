@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from visionset.inference import runtime
 from visionset.server.dependencies import ProvidersDep, protected_router
-from visionset.server.models import ProviderOut, ProviderPage, RuntimeProfileOut
+from visionset.server.inference_models import ProviderOut, ProviderPage, RuntimeProfileOut
 
 router = protected_router(prefix="/inference/providers", tags=["inference"])
 

@@ -394,10 +394,6 @@
     "UnsupportedMedia": [
       "MediaError"
     ],
-    "UnsupportedModelRuntime": [
-      "RuntimeRefusal",
-      "VisionSetError"
-    ],
     "UnsupportedPlatform": [
       "RuntimeRefusal",
       "VisionSetError"
@@ -626,7 +622,6 @@
     "UnserializableManifest": "UNSERIALIZABLE_MANIFEST",
     "UnsupportedGeometry": "UNSUPPORTED_GEOMETRY",
     "UnsupportedMedia": "UNSUPPORTED_MEDIA",
-    "UnsupportedModelRuntime": "UNSUPPORTED_MODEL_RUNTIME",
     "UnsupportedPlatform": "UNSUPPORTED_PLATFORM",
     "UnsupportedPrompt": "UNSUPPORTED_PROMPT",
     "UnsupportedRuntimeVersion": "UNSUPPORTED_RUNTIME_VERSION",

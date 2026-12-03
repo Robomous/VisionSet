@@ -197,7 +197,8 @@ def detect(
         UnsupportedPlatform: no inference runtime is published for this platform.
         UnsupportedRuntimeVersion: the installed versions are not a supported pair.
         BrokenRuntimeDependency: a runtime package is missing or will not import.
-        InferenceSecurityRestricted: the installed torch is older than 2.6.
+        InferenceSecurityRestricted: the runtime carries a model-loading advisory, or
+            the cached snapshot holds no safetensors weights.
         InferenceDeviceUnavailable: the connection's device is not on this machine.
         InferenceOutOfMemory: the device ran out of memory loading or running the model.
         UnsupportedPrompt: that connection's model answers places, not words.

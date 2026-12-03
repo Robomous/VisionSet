@@ -39,12 +39,16 @@ def a_snapshot(cache: Path, commit: str, declaring: str) -> Path:
     snapshot.mkdir(parents=True, exist_ok=True)
     config = json.dumps({"model_type": declaring})
     (snapshot / "config.json").write_text(config)
+    (snapshot / "model.safetensors").write_bytes(b"\0" * 8)
     (repository / "trees").mkdir(exist_ok=True)
     (repository / "trees" / f"{commit}.json").write_text(
         json.dumps(
             {
                 "format_version": 1,
-                "files": {"config.json": {"size": len(config), "blob_id": "0" * 40}},
+                "files": {
+                    "config.json": {"size": len(config), "blob_id": "0" * 40},
+                    "model.safetensors": {"size": 8, "blob_id": "1" * 40},
+                },
             }
         )
     )

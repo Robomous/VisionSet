@@ -482,7 +482,8 @@ export interface paths {
          *     and a batch open for annotation but pinning no schema version is a broken invariant and
          *     answers 500 `WORKSPACE_CORRUPT`. A machine whose local runtime cannot run a model answers
          *     500 with the code naming why — `UNSUPPORTED_PLATFORM`, `UNSUPPORTED_RUNTIME_VERSION`,
-         *     `BROKEN_RUNTIME_DEPENDENCY` or `INFERENCE_SECURITY_RESTRICTED` (torch older than 2.6) — and
+         *     `BROKEN_RUNTIME_DEPENDENCY` or `INFERENCE_SECURITY_RESTRICTED`
+         *     (an advisory, or no safetensors) — and
          *     a connection naming a device this machine lacks answers 500 `INFERENCE_DEVICE_UNAVAILABLE`
          *     rather than running on the CPU. Each carries the platform and runtime in `detail`.
          */
@@ -570,7 +571,8 @@ export interface paths {
          *     not stored — is `WORKSPACE_CORRUPT`. A machine whose local runtime cannot run a model
          *     answers 500 with the code naming why — `UNSUPPORTED_PLATFORM`,
          *     `UNSUPPORTED_RUNTIME_VERSION`, `BROKEN_RUNTIME_DEPENDENCY` or
-         *     `INFERENCE_SECURITY_RESTRICTED` (torch older than 2.6) — and a connection naming a device
+         *     `INFERENCE_SECURITY_RESTRICTED`
+         *     (an advisory, or no safetensors) — and a connection naming a device
          *     this machine lacks answers 500 `INFERENCE_DEVICE_UNAVAILABLE` rather than running on the
          *     CPU. Each carries the platform and runtime in `detail`. None is worth resending unchanged:
          *     there is no state here a caller can change, so the remedy is the one the message names.
@@ -1428,7 +1430,8 @@ export interface paths {
          *     `INFERENCE_CONNECTION_NOT_RUNNABLE`, `LOCAL_INFERENCE_UNAVAILABLE` and
          *     `INFERENCE_OUT_OF_MEMORY`. A machine whose local runtime cannot run a model answers 500 with
          *     the code naming why — `UNSUPPORTED_PLATFORM`, `UNSUPPORTED_RUNTIME_VERSION`,
-         *     `BROKEN_RUNTIME_DEPENDENCY` or `INFERENCE_SECURITY_RESTRICTED` (torch older than 2.6) — and
+         *     `BROKEN_RUNTIME_DEPENDENCY` or `INFERENCE_SECURITY_RESTRICTED`
+         *     (an advisory, or no safetensors) — and
          *     a connection naming a device this machine lacks answers 500 `INFERENCE_DEVICE_UNAVAILABLE`
          *     rather than running on the CPU. Each carries the platform and runtime in `detail`.
          */
@@ -1617,7 +1620,8 @@ export interface paths {
          *     will not fit the device it was asked to run on is `INFERENCE_OUT_OF_MEMORY`. A machine whose
          *     local runtime cannot run a model answers 500 with the code naming why —
          *     `UNSUPPORTED_PLATFORM`, `UNSUPPORTED_RUNTIME_VERSION`, `BROKEN_RUNTIME_DEPENDENCY` or
-         *     `INFERENCE_SECURITY_RESTRICTED` (torch older than 2.6) — and a connection naming a device
+         *     `INFERENCE_SECURITY_RESTRICTED`
+         *     (an advisory, or no safetensors) — and a connection naming a device
          *     this machine lacks answers 500 `INFERENCE_DEVICE_UNAVAILABLE` rather than running on the
          *     CPU. Each carries the platform and runtime in `detail`. None is worth resending unchanged:
          *     there is no state here to change, so the remedy is the one the message names — an install, a
@@ -2082,7 +2086,8 @@ export interface paths {
          *     not stored — is `WORKSPACE_CORRUPT`. A machine whose local runtime cannot run a model
          *     answers 500 with the code naming why — `UNSUPPORTED_PLATFORM`,
          *     `UNSUPPORTED_RUNTIME_VERSION`, `BROKEN_RUNTIME_DEPENDENCY` or
-         *     `INFERENCE_SECURITY_RESTRICTED` (torch older than 2.6) — and a connection naming a device
+         *     `INFERENCE_SECURITY_RESTRICTED`
+         *     (an advisory, or no safetensors) — and a connection naming a device
          *     this machine lacks answers 500 `INFERENCE_DEVICE_UNAVAILABLE` rather than running on the
          *     CPU. Each carries the platform and runtime in `detail`. None is worth resending unchanged:
          *     there is no state here a caller can change, so the remedy is the one the message names.

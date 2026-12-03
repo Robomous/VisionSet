@@ -1,4 +1,4 @@
-# usage: from visionset.inference.runtime import current, assess, decide, profile_of
+# usage: from visionset.inference.runtime import current, decide, profile_of
 """Which local inference runtime this machine has, and whether it may run anything.
 
 The one place that answers "can this model run here?" before anything is
@@ -10,13 +10,16 @@ answers what is installed without loading two gigabytes of wheels, so building
 a profile is cheap and safe on the import path of every surface. The array
 library is imported only when a device is asked about.
 
-**Four tiers, one of them runnable.** ``modern`` is torch 2.6 or newer with
-transformers 5 or newer, and is the only tier that runs a model. ``legacy`` is
-the last runtime PyTorch published for Intel Macs (torch 2.2, transformers 4.57):
-it is recognised so the refusal can name it, and refused like every torch older
-than 2.6, because CVE-2025-32434 lets ``torch.load`` execute code even with
-``weights_only=True`` and loading only safetensors does not make the rest of
-that runtime safe. ``absent`` is no torch at all; anything else present is
+**Four tiers, one of them runnable.** ``modern`` is torch 2.10 or newer (not
+2.14.x) with transformers 5.17 or newer, and is the only tier that runs a model.
+Below those floors, and in 2.14.x, a published advisory against model loading
+applies (CVE-2025-32434 and CVE-2026-24747 in ``torch.load``'s ``weights_only``
+loader, GHSA-v32g-mr63-3j83 in torch 2.14, and the transformers advisories in
+:data:`TRANSFORMERS_ADVISORIES`), so the runtime is refused with
+``InferenceSecurityRestricted`` even though only safetensors weights are loaded.
+``legacy`` is the last runtime PyTorch published for Intel Macs (torch 2.2,
+transformers 4.57): it is recognised so the refusal can name it, and refused on
+those grounds. ``absent`` is no torch at all; anything else present is
 ``unsupported``, with the reason.
 
 **The platform is the interpreter's.** ``platform.machine()`` is what decided
@@ -39,7 +42,6 @@ from typing import Any, Final
 from packaging.version import InvalidVersion, Version
 
 from visionset.inference import _device
-from visionset.inference.registry import capabilities, registered
 from visionset.kernel.domain import CPU, CUDA, MPS, InferenceConnection
 from visionset.kernel.error_codes import ERROR_CODES
 from visionset.kernel.errors import (
@@ -48,7 +50,6 @@ from visionset.kernel.errors import (
     InferenceSecurityRestricted,
     LocalInferenceUnavailable,
     RuntimeRefusal,
-    UnsupportedModelRuntime,
     UnsupportedPlatform,
     UnsupportedRuntimeVersion,
 )
@@ -73,9 +74,22 @@ DISTRIBUTIONS: Final[tuple[str, ...]] = (
 INSTALL_COMMAND: Final = "pip install --upgrade visionset"
 """The runtime is a default dependency, so reinstalling the product restores it."""
 
-SAFE_TORCH: Final = Version("2.6")
-"""The first torch whose ``torch.load`` is not affected by CVE-2025-32434."""
+SAFE_TORCH: Final = Version("2.10")
+"""The first torch fixed for CVE-2026-24747 (and, since 2.6, for CVE-2025-32434)."""
+UNSAFE_TORCH_SERIES: Final[Mapping[tuple[int, int], str]] = {
+    (2, 14): "GHSA-v32g-mr63-3j83",
+}
+"""Releases at or above the floor with an unfixed ``torch.load`` advisory, by series."""
+FIXED_TORCH: Final = "2.15.0"
 MODERN_TRANSFORMERS: Final = 5
+SAFE_TRANSFORMERS: Final = Version("5.17")
+"""The first transformers that contains the fixes for every model-loading advisory below it."""
+TRANSFORMERS_ADVISORIES: Final[tuple[str, ...]] = (
+    "CVE-2026-4372",
+    "CVE-2026-5241",
+    "CVE-2026-9856",
+    "CVE-2026-80047",
+)
 LEGACY_TORCH: Final = (2, 2)
 LEGACY_TRANSFORMERS: Final = (4, 57)
 
@@ -104,6 +118,8 @@ class RuntimeReason:
 
     code: str
     message: str
+    slug: str | None = None
+    """The refusal's ``details.reason`` where it is narrower than the code's own."""
 
 
 @dataclass(frozen=True)
@@ -202,8 +218,8 @@ def _code(cls: type[RuntimeRefusal]) -> str:
     return ERROR_CODES[cls]  # type: ignore[index]
 
 
-def _reason(cls: type[RuntimeRefusal], message: str) -> RuntimeReason:
-    return RuntimeReason(code=_code(cls), message=message)
+def _reason(cls: type[RuntimeRefusal], message: str, *, slug: str | None = None) -> RuntimeReason:
+    return RuntimeReason(code=_code(cls), message=message, slug=slug)
 
 
 def profile_of(
@@ -274,20 +290,58 @@ def _tiered(profile: RuntimeProfile) -> tuple[str, tuple[RuntimeReason, ...]]:
             and transformers.release[:2] == LEGACY_TRANSFORMERS
         )
         return (LEGACY if legacy else UNSUPPORTED), (
-            _reason(InferenceSecurityRestricted, _unsafe_sentence(profile, torch)),
+            _reason(
+                InferenceSecurityRestricted,
+                _unsafe_sentence(profile, torch),
+                slug="torch_older_than_2_10",
+            ),
+        )
+    advisory = UNSAFE_TORCH_SERIES.get((torch.major, torch.minor))
+    if advisory is not None:
+        return UNSUPPORTED, (
+            _reason(
+                InferenceSecurityRestricted,
+                f"Local inference is refused on {label}: the installed torch {torch} is affected "
+                f"by {advisory}, which lets torch.load with weights_only=True read files on this "
+                f"machine named by a crafted checkpoint; it is fixed in torch {FIXED_TORCH}. "
+                f"{_remedy(profile)}",
+                slug="torch_load_advisory",
+            ),
         )
     if transformers.major >= MODERN_TRANSFORMERS:
-        return MODERN, ()
+        if transformers.release[:2] >= SAFE_TRANSFORMERS.release[:2]:
+            return MODERN, ()
+        return UNSUPPORTED, (
+            _reason(
+                InferenceSecurityRestricted,
+                f"Local inference is refused on {label}: the installed transformers "
+                f"{transformers} is older than {SAFE_TRANSFORMERS}, the first release that "
+                f"contains the fixes for {', '.join(TRANSFORMERS_ADVISORIES)}, published "
+                f"advisories against loading models. {_remedy(profile)}",
+                slug="transformers_older_than_5_17",
+            ),
+        )
     if not published:
         return UNSUPPORTED, (_reason(UnsupportedPlatform, _platform_sentence(profile)),)
     return UNSUPPORTED, (
         _reason(
             UnsupportedRuntimeVersion,
             f"the local inference runtime installed on {label} (torch {torch}, transformers "
-            f"{transformers}) is not one VisionSet supports: it needs torch 2.6 or newer with "
-            f"transformers 5 or newer. Reinstall it with: {INSTALL_COMMAND}",
+            f"{transformers}) is not one VisionSet supports: it needs torch {SAFE_TORCH} or newer "
+            f"(not {_excluded_series()}) with transformers {SAFE_TRANSFORMERS} or newer. "
+            f"Reinstall it with: {INSTALL_COMMAND}",
         ),
     )
+
+
+def _excluded_series() -> str:
+    return ", ".join(f"{major}.{minor}.x" for major, minor in UNSAFE_TORCH_SERIES)
+
+
+def _remedy(profile: RuntimeProfile) -> str:
+    if published_for(profile.system, profile.machine, profile.implementation):
+        return f"Upgrade it with: {INSTALL_COMMAND}"
+    return _REMOTE
 
 
 def _platform_sentence(profile: RuntimeProfile) -> str:
@@ -314,11 +368,19 @@ def _unsafe_sentence(profile: RuntimeProfile, torch: Version) -> str:
         if profile.system == "darwin" and profile.machine == "x86_64"
         else ""
     )
+    advisories = (
+        "CVE-2025-32434, which lets torch.load run code from a crafted model file even with "
+        "weights_only=True, and CVE-2026-24747, memory corruption in that same weights_only "
+        "loader that a crafted checkpoint can trigger"
+        if torch.release[:2] < (2, 6)
+        else "CVE-2026-24747, memory corruption in torch.load's weights_only loader that a "
+        "crafted checkpoint can trigger and that may allow code execution"
+    )
     return (
         f"Local inference is refused on {profile.label}: the installed torch {torch} is older "
-        "than 2.6 and affected by CVE-2025-32434, which lets torch.load run code from a model "
-        "file even with weights_only=True. Loading only safetensors weights does not make that "
-        f"runtime safe, so VisionSet runs no model on it.{intel} {_REMOTE}"
+        f"than {SAFE_TORCH} and affected by {advisories}. VisionSet loads only "
+        "safetensors weights, but runs no model on a runtime with a known model-loading "
+        f"advisory.{intel} {_remedy(profile)}"
     )
 
 
@@ -505,7 +567,7 @@ _TIER_REFUSALS: Final[Mapping[str, tuple[type[RuntimeRefusal], str]]] = {
         (UnsupportedPlatform, "platform_not_published"),
         (UnsupportedRuntimeVersion, "runtime_version_unsupported"),
         (BrokenRuntimeDependency, "runtime_broken"),
-        (InferenceSecurityRestricted, "torch_older_than_2_6"),
+        (InferenceSecurityRestricted, "runtime_security_advisory"),
     )
 }
 
@@ -528,30 +590,7 @@ def tier_decision(profile: RuntimeProfile, **context: Any) -> RuntimeDecision:
         return RuntimeDecision(supported=True, tier=profile.tier)
     first = profile.reasons[0]
     cls, slug = _TIER_REFUSALS[first.code]
-    return _refused(cls, profile, first.message, reason=slug, **context)
-
-
-def capability_decision(
-    profile: RuntimeProfile, family: str, capability: str, **context: Any
-) -> RuntimeDecision:
-    """Whether a model of ``family`` answers ``capability`` through an installed driver.
-
-    A family no installed driver serves passes: that refusal is the registry's,
-    with the list of what is served.
-    """
-    served = capabilities(registered().providers).get(family)
-    if served is None or served.value == capability:
-        return RuntimeDecision(supported=True, tier=profile.tier)
-    return _refused(
-        UnsupportedModelRuntime,
-        profile,
-        f"Local inference for this model does not support {capability!r} on {profile.label}: "
-        f"a model of type {family!r} answers {served.value!r}. Select a model that answers "
-        f"{capability!r}, or use {', '.join(ALTERNATIVES)}.",
-        reason="capability_not_served",
-        task=capability,
-        **context,
-    )
+    return _refused(cls, profile, first.message, reason=first.slug or slug, **context)
 
 
 def device_decision(
@@ -596,7 +635,6 @@ def device_refusal(
 
 def decide(
     *,
-    family: str | None = None,
     capability: str | None = None,
     device: str | None = None,
     model_id: str | None = None,
@@ -604,17 +642,18 @@ def decide(
     connection_name: str | None = None,
     profile: RuntimeProfile | None = None,
 ) -> RuntimeDecision:
-    """The decision for one model, capability and device. Never raises."""
+    """The decision for one model and device. Never raises.
+
+    ``capability`` is carried into the refusal's details; it decides nothing,
+    because a family's capability is the driver's declaration and the prompt
+    that does not match it is ``UnsupportedPrompt``'s refusal.
+    """
     wants_device = device is not None and device.strip().lower() != CPU
     resolved = profile or current(devices=wants_device)
     context = {"model": model_id, "revision": revision}
     tier = tier_decision(resolved, device=device, task=capability, **context)
     if not tier.supported:
         return tier
-    if family is not None and capability is not None:
-        served = capability_decision(resolved, family, capability, **context)
-        if not served.supported:
-            return served
     if device is not None:
         placed = device_decision(
             resolved, device, connection_name=connection_name, task=capability, **context
@@ -624,25 +663,8 @@ def decide(
     return RuntimeDecision(supported=True, tier=resolved.tier)
 
 
-def assess(**kwargs: Any) -> RuntimeDecision:
-    """:func:`decide`, raising the typed refusal. Called before any download, load or enqueue.
-
-    Raises:
-        LocalInferenceUnavailable: no runtime is installed, on a platform that has one.
-        UnsupportedPlatform: no runtime is published for this platform.
-        UnsupportedRuntimeVersion: the installed versions are not a supported combination.
-        BrokenRuntimeDependency: a runtime package is missing, unreadable or fails to import.
-        InferenceSecurityRestricted: the installed torch is older than 2.6.
-        UnsupportedModelRuntime: the model's family does not answer that capability.
-        InferenceDeviceUnavailable: the requested device is not present.
-    """
-    decision = decide(**kwargs)
-    decision.raise_if_refused()
-    return decision
-
-
 def admit(connection: InferenceConnection) -> RuntimeDecision:
-    """The device half of :func:`assess` for one local connection.
+    """Whether one local connection's device is present here.
 
     The tier is :func:`visionset.inference.require`'s question and is not asked
     again here; the device is, because a run on a device that is not present is
@@ -684,7 +706,6 @@ def catalog_decision(
     if provider_id == HTTP_PROVIDER_ID or family == STUB_FAMILY:
         return RuntimeDecision(supported=True, tier=profile.tier)
     return decide(
-        family=family,
         capability=capability,
         model_id=model_id,
         revision=revision,

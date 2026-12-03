@@ -32,7 +32,7 @@ PYTHON = {"python", "py"}
 JSON = {"json"}
 SHELL = {"bash", "sh", "shell", "console", "zsh"}
 
-IGNORED_INFO = {"", "mermaid", "text", "http", "ts", "tsx", "toml", "yaml"}
+IGNORED_INFO = {"", "mermaid", "text", "http", "ts", "tsx", "toml", "yaml", "powershell"}
 """Info strings no check reads. A new one fails the roster test, forcing a decision."""
 
 NOT_VALID: dict[Key, str] = {

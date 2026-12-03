@@ -28,11 +28,13 @@ lockfile's runtime half and runs it there.
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
 from typing import Any
 
+import pytest
 from packaging.requirements import Requirement
 
 from visionset.inference import MODULES
@@ -68,7 +70,10 @@ def test_a_base_install_imports_none_of_the_optional_runtime() -> None:
     assert result.returncode == 0, result.stderr
 
 
-def test_importing_the_inference_package_asks_for_the_metal_cpu_fallback() -> None:
+@pytest.mark.parametrize(("preset", "expected"), [(None, "1"), ("0", "0")])
+def test_importing_the_inference_package_asks_for_the_metal_cpu_fallback(
+    preset: str | None, expected: str
+) -> None:
     """And does so *before* the array library could have been imported.
 
     ``PYTORCH_ENABLE_MPS_FALLBACK`` is read while torch initialises rather than
@@ -77,21 +82,24 @@ def test_importing_the_inference_package_asks_for_the_metal_cpu_fallback() -> No
     ordering, and the only interpreter that can answer it is one that has
     imported nothing else — in this one, the suite has already imported both.
 
-    The probe deletes the variable first: a developer who exports it would
-    otherwise be told the code sets it when nothing did.
+    The probe controls the variable itself: a developer who exports it would
+    otherwise be told the code sets it when nothing did. An exported ``0`` must
+    survive the import, because it is the only way to turn the fallback off.
     """
     probe = f"""
 import os
 import sys
 
-os.environ.pop("PYTORCH_ENABLE_MPS_FALLBACK", None)
 import visionset.inference
 
-assert os.environ.get("PYTORCH_ENABLE_MPS_FALLBACK") == "1", "the fallback was not asked for"
+assert os.environ.get("PYTORCH_ENABLE_MPS_FALLBACK") == {expected!r}, "not what was asked for"
 loaded = {set(MODULES)} & set(sys.modules)
 assert not loaded, f"the fallback was set after the runtime loaded: {{loaded}}"
 """
-    result = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True)
+    env = {key: value for key, value in os.environ.items() if key != "PYTORCH_ENABLE_MPS_FALLBACK"}
+    if preset is not None:
+        env["PYTORCH_ENABLE_MPS_FALLBACK"] = preset
+    result = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, env=env)
     assert result.returncode == 0, result.stderr
 
 

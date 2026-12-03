@@ -211,7 +211,6 @@ EXPECTED: dict[str, tuple[int, str]] = {
     "LocalInferenceUnavailable": (500, "LOCAL_INFERENCE_UNAVAILABLE"),
     "UnsupportedPlatform": (500, "UNSUPPORTED_PLATFORM"),
     "UnsupportedRuntimeVersion": (500, "UNSUPPORTED_RUNTIME_VERSION"),
-    "UnsupportedModelRuntime": (500, "UNSUPPORTED_MODEL_RUNTIME"),
     "InferenceDeviceUnavailable": (500, "INFERENCE_DEVICE_UNAVAILABLE"),
     "BrokenRuntimeDependency": (500, "BROKEN_RUNTIME_DEPENDENCY"),
     "InferenceSecurityRestricted": (500, "INFERENCE_SECURITY_RESTRICTED"),
@@ -309,12 +308,11 @@ def test_message_exposure_is_opt_in_and_only_for_5xx() -> None:
         # no adapter for in the other, which is the only licence this list takes.
         "LocalInferenceUnavailable",
         "InferenceConnectionNotRunnable",
-        # The runtime compatibility layer's six: platform, versions, model support,
-        # device, a broken install and a load it will not perform safely. Each
+        # The runtime compatibility layer's five: platform, versions, device, a
+        # broken install and a load it will not perform safely. Each
         # message names the platform and where local inference does run.
         "UnsupportedPlatform",
         "UnsupportedRuntimeVersion",
-        "UnsupportedModelRuntime",
         "InferenceDeviceUnavailable",
         "BrokenRuntimeDependency",
         "InferenceSecurityRestricted",

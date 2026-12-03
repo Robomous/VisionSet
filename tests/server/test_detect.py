@@ -10,10 +10,12 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 from tests.fixtures.media import write_image
+from tests.fixtures.runtime_profiles import profile
 from tests.server._api import api_client
 from tests.server._jobs import InlineDispatcher
 
 from visionset.inference import detections as detections_module
+from visionset.inference import runtime
 from visionset.inference import weights as weights_module
 from visionset.inference.registry import capabilities, registered
 from visionset.kernel.domain import (
@@ -128,6 +130,7 @@ def a_connection(
     *,
     family: str = TEXT_DETECT_FAMILY,
     ready: bool = True,
+    device: str = "cpu",
 ) -> str:
     monkeypatch.setattr(weights_module, "family_of", lambda *_, **__: family)
     made = client.post(
@@ -137,7 +140,7 @@ def a_connection(
             "connection_type": "local",
             "model_id": f"some/{family}",
             "model_revision": "v1",
-            "device": "cpu",
+            "device": device,
             "precision": "fp32",
         },
     ).json()
@@ -252,6 +255,25 @@ def test_a_local_model_without_the_runtime_is_refused(
     response = ask(client, project_id=project, asset_id=str(uuid4()), connection_id=connection)
 
     assert response.json()["code"] == "LOCAL_INFERENCE_UNAVAILABLE"
+    assert provider.requests == []
+
+
+def test_a_local_model_on_an_absent_device_is_refused_and_not_run_on_the_cpu(
+    client: TestClient, project: str, provider: Provider, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    connection = a_connection(client, monkeypatch, device="cuda")
+    runtime.install(profile(devices=("cpu",)))
+    try:
+        response = ask(client, project_id=project, asset_id=str(uuid4()), connection_id=connection)
+    finally:
+        runtime.reset()
+
+    assert response.status_code == 500, response.text
+    body = response.json()
+    assert (body["code"], body["detail"]["reason"]) == (
+        "INFERENCE_DEVICE_UNAVAILABLE",
+        "device_absent",
+    )
     assert provider.requests == []
 
 

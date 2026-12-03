@@ -173,7 +173,6 @@ from visionset.kernel import (
     UnserializableManifest,
     UnsupportedGeometry,
     UnsupportedMedia,
-    UnsupportedModelRuntime,
     UnsupportedPlatform,
     UnsupportedPrompt,
     UnsupportedRuntimeVersion,
@@ -626,13 +625,12 @@ _HTTP: Final[dict[type[VisionSetError], _Http]] = {
     # exact `pip install`, which *is* the remedy — nobody can reconstruct it
     # from "unavailable".
     LocalInferenceUnavailable: _Http(500, expose_message=True),
-    # The six refusals of the runtime compatibility layer, on the same licence: each
-    # is a fact about this machine's platform, runtime, device or model support
+    # The five refusals of the runtime compatibility layer, on the same licence: each
+    # is a fact about this machine's platform, runtime or device
     # that no edit to the request changes, and each message names the platform and
     # where local inference does run. The structure is in ``detail``.
     UnsupportedPlatform: _Http(500, expose_message=True),
     UnsupportedRuntimeVersion: _Http(500, expose_message=True),
-    UnsupportedModelRuntime: _Http(500, expose_message=True),
     InferenceDeviceUnavailable: _Http(500, expose_message=True),
     BrokenRuntimeDependency: _Http(500, expose_message=True),
     InferenceSecurityRestricted: _Http(500, expose_message=True),

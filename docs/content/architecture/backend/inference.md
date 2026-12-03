@@ -115,42 +115,38 @@ and every caller asks it before it does anything that costs.
 flowchart TD
     Req["a local request
 suggest, pre-label, download, size"]
-    Assess["runtime.assess
-profile, model family, device"]
-    Plat{"platform published,
-runtime importable?"}
-    Ver{"torch 2.6+ and
-transformers 5+?"}
-    Cap{"family answers
-the task?"}
-    Dev{"requested device
-present?"}
+    Tier{"require(): tier is modern?
+platform, importable, torch 2.10+
+not 2.14.x, transformers 5.17+"}
+    Dev{"admit(): requested
+device present?"}
+    Safe{"revision publishes
+safetensors weights?"}
     Go["download, load or enqueue"]
     Refuse["typed refusal with details
 nothing downloaded, loaded or enqueued"]
 
-    Req --> Assess --> Plat
-    Plat -->|no| Refuse
-    Plat -->|yes| Ver
-    Ver -->|no| Refuse
-    Ver -->|yes| Cap
-    Cap -->|no| Refuse
-    Cap -->|yes| Dev
+    Req --> Tier
+    Tier -->|no| Refuse
+    Tier -->|yes| Dev
     Dev -->|no| Refuse
-    Dev -->|yes| Go
+    Dev -->|yes| Safe
+    Safe -->|no| Refuse
+    Safe -->|yes| Go
 ```
 
 - **The profile reads metadata, not modules.** Versions come from `importlib.metadata`, so
   building one imports nothing heavy; the array library is imported only to ask which devices
   exist. The platform is the interpreter's, so an x86_64 Python under Rosetta is profiled as an
   Intel Mac and the message says so.
-- **Four tiers, one runnable.** `modern` (torch 2.6 or newer with transformers 5 or newer) runs
+- **Four tiers, one runnable.** `modern` (torch 2.10 or newer, not 2.14.x, with transformers 5.17 or newer) runs
   models. `legacy` is the torch 2.2 / transformers 4.57 stack: recognized so the refusal can name it,
   and refused. `absent` is no torch; `unsupported` is anything else, with the reason.
 - **Each refusal is a kernel error with a code.** `LOCAL_INFERENCE_UNAVAILABLE` (a supported
-  platform whose runtime is missing) was already there; six are new: `UNSUPPORTED_PLATFORM`, `UNSUPPORTED_RUNTIME_VERSION`, `BROKEN_RUNTIME_DEPENDENCY`,
-  `INFERENCE_SECURITY_RESTRICTED` (all by tier), `UNSUPPORTED_MODEL_RUNTIME` (raised by `assess` for a family and capability that do not match; the routes still refuse a prompt mismatch as `UNSUPPORTED_PROMPT`) and
-  `INFERENCE_DEVICE_UNAVAILABLE` (device). All carry the same structured details: platform,
+  platform whose runtime is missing) was already there; five are new: `UNSUPPORTED_PLATFORM`, `UNSUPPORTED_RUNTIME_VERSION`, `BROKEN_RUNTIME_DEPENDENCY`,
+  `INFERENCE_SECURITY_RESTRICTED` (by tier, and for a revision with no safetensors weights) and
+  `INFERENCE_DEVICE_UNAVAILABLE` (device). A prompt a model cannot take stays `UNSUPPORTED_PROMPT`; a
+  refusal for a family that does not answer a task waits for the multi-task adapter work. All carry the same structured details: platform,
   architecture, Python, runtime versions, available devices, model, revision, task, device,
   reason, alternatives. Their messages are published because the message is the remedy; see
   [error codes](../../error-codes.md).

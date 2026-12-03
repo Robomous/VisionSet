@@ -126,7 +126,6 @@ ERROR_CODES: Final[Mapping[type[errors.VisionSetError], str]] = {
     errors.BrokenRuntimeDependency: "BROKEN_RUNTIME_DEPENDENCY",
     errors.InferenceDeviceUnavailable: "INFERENCE_DEVICE_UNAVAILABLE",
     errors.InferenceSecurityRestricted: "INFERENCE_SECURITY_RESTRICTED",
-    errors.UnsupportedModelRuntime: "UNSUPPORTED_MODEL_RUNTIME",
     errors.UnsupportedPlatform: "UNSUPPORTED_PLATFORM",
     errors.UnsupportedRuntimeVersion: "UNSUPPORTED_RUNTIME_VERSION",
     errors.LossyExportNotConsented: "LOSSY_EXPORT_NOT_CONSENTED",

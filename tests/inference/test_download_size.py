@@ -20,7 +20,7 @@ from tests.fixtures.local_inference import without_the_extra
 
 from visionset.inference import DownloadSizes, download_size, known_sizes, measure
 from visionset.inference import weights as weights_module
-from visionset.kernel.errors import LocalInferenceUnavailable
+from visionset.kernel.errors import InferenceSecurityRestricted, LocalInferenceUnavailable
 
 
 @dataclass(frozen=True)
@@ -100,26 +100,38 @@ def test_the_lookup_asks_for_file_metadata_at_the_pinned_revision(
     assert hub.asked == [("some/model", "v1.2", True)]
 
 
-def test_every_file_counts_because_the_download_fetches_every_file(
+def test_every_fetched_file_counts_and_no_excluded_format_does(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Not the weights alone.
-
-    ``download`` takes a snapshot with no patterns, so a repository publishing
-    both serialisations of the same tensors really does cost both. A number
-    counting one of them would understate what lands on the disk.
-    """
+    """The size describes what ``download`` fetches: the tokenizer counts, and a
+    second serialisation in a format no load reads does not, since it never lands."""
     hub_of(
         monkeypatch,
         [
             FakeSibling("model.safetensors", 100),
             FakeSibling("pytorch_model.bin", 100),
+            FakeSibling("sam2.1_hiera_tiny.pt", 50),
             FakeSibling("tokenizer.json", 7),
         ],
     )
     measured = measure("some/model", "abc123")
-    assert measured.total_bytes == 207
-    assert measured.file_count == 3
+    assert measured.total_bytes == 107
+    assert measured.file_count == 2
+
+
+def test_a_revision_with_no_safetensors_is_refused_when_it_is_sized(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    hub = hub_of(
+        monkeypatch,
+        [FakeSibling("pytorch_model.bin", 100), FakeSibling("config.json", 7)],
+    )
+    with pytest.raises(InferenceSecurityRestricted, match="no safetensors") as refused:
+        measure("some/model", "abc123")
+    assert refused.value.details is not None
+    assert refused.value.details["reason"] == "safetensors_required"
+    assert refused.value.details["model"] == "some/model"
+    assert hub.asked == [("some/model", "abc123", True)]
 
 
 def test_the_pair_is_echoed_back(monkeypatch: pytest.MonkeyPatch) -> None:

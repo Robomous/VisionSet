@@ -47,9 +47,8 @@ from visionset.kernel.domain import BackgroundJobSpec, PointPrompt
 from visionset.kernel.services import InferenceConnectionService
 from visionset.server.dependencies import RunnerDep, WorkspaceDep, protected_router
 from visionset.server.errors import documented
-from visionset.server.models import (
+from visionset.server.inference_models import (
     AppliedParameters,
-    BackgroundJobOut,
     ConnectionCreate,
     ConnectionOut,
     ConnectionPage,
@@ -61,6 +60,7 @@ from visionset.server.models import (
     SuggestionOut,
     SuggestRequest,
 )
+from visionset.server.models import BackgroundJobOut
 from visionset.server.routes._prelabel import text_detect_connection
 
 router = protected_router(prefix="/inference/connections", tags=["inference"])
@@ -481,7 +481,8 @@ def suggest_region(workspace: WorkspaceDep, body: SuggestRequest) -> SuggestionO
     will not fit the device it was asked to run on is `INFERENCE_OUT_OF_MEMORY`. A machine whose
     local runtime cannot run a model answers 500 with the code naming why —
     `UNSUPPORTED_PLATFORM`, `UNSUPPORTED_RUNTIME_VERSION`, `BROKEN_RUNTIME_DEPENDENCY` or
-    `INFERENCE_SECURITY_RESTRICTED` (torch older than 2.6) — and a connection naming a device
+    `INFERENCE_SECURITY_RESTRICTED`
+    (an advisory, or no safetensors) — and a connection naming a device
     this machine lacks answers 500 `INFERENCE_DEVICE_UNAVAILABLE` rather than running on the
     CPU. Each carries the platform and runtime in `detail`. None is worth resending unchanged:
     there is no state here to change, so the remedy is the one the message names — an install, a
@@ -549,7 +550,8 @@ def detect_instances(workspace: WorkspaceDep, body: DetectRequest) -> DetectionO
     `INFERENCE_CONNECTION_NOT_RUNNABLE`, `LOCAL_INFERENCE_UNAVAILABLE` and
     `INFERENCE_OUT_OF_MEMORY`. A machine whose local runtime cannot run a model answers 500 with
     the code naming why — `UNSUPPORTED_PLATFORM`, `UNSUPPORTED_RUNTIME_VERSION`,
-    `BROKEN_RUNTIME_DEPENDENCY` or `INFERENCE_SECURITY_RESTRICTED` (torch older than 2.6) — and
+    `BROKEN_RUNTIME_DEPENDENCY` or `INFERENCE_SECURITY_RESTRICTED`
+    (an advisory, or no safetensors) — and
     a connection naming a device this machine lacks answers 500 `INFERENCE_DEVICE_UNAVAILABLE`
     rather than running on the CPU. Each carries the platform and runtime in `detail`.
     """

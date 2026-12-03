@@ -100,18 +100,21 @@ MLflow is the one optional extra left. The decision is recorded in
 [Local inference ships by default and is assessed before it runs](architecture/decisions/local-inference-ships-by-default-and-is-assessed-before-it-runs.md).
 
 **Size.** On Linux x86_64 the PyPI torch wheel bundles CUDA: about a 3 GB download and 5.5 GB
-installed, measured. A Windows install gets PyPI's CPU-only torch (about 126 MB); a CUDA build
-there needs the PyTorch package index, which a plain `pip install visionset` does not select.
-macOS on Apple Silicon runs on Metal (`mps`) with the ordinary wheel, and the resolver may pick
-an older torch there than on Linux because of the macOS wheel target.
+installed, measured. A Windows install gets PyPI's CPU-only torch (about 127 MB); a CUDA build
+there needs the PyTorch package index, which a plain `pip install visionset` does not select, so
+install torch and torchvision from that index first
+([install](install.md#cuda-on-windows)). macOS on Apple Silicon runs on Metal (`mps`) with the
+ordinary wheel, and the resolver may pick an older torch there than on Linux because of the macOS
+wheel target. The Linux CUDA libraries are NVIDIA's own proprietary packages, installed by your
+own `pip`; see [Licences of the CUDA libraries](install.md#licences-of-the-cuda-libraries).
 
 **Which machines get it.** The runtime is published and installed on CPython on Linux (x86_64 and
 aarch64), Windows (AMD64) and macOS on Apple Silicon (arm64). On macOS Intel (x86_64), Windows on
 ARM and PyPy the install is the base product, and a local model is refused with a typed error
-rather than failing mid-run. On musl-based Linux (Alpine), Linux with glibc older than 2.28,
-32-bit Python on a 64-bit kernel and free-threaded CPython the markers match but no torch wheel
-exists, so `pip install visionset` itself fails; a marker cannot name those platforms. With uv, an
-override that removes the runtime packages installs the base product
+rather than failing mid-run. On musl-based Linux (Alpine), aarch64 Linux with glibc older than
+2.28 and 32-bit Python on a 64-bit Windows the markers match but no torch wheel exists, so
+`pip install visionset` itself fails; a marker cannot name those platforms. With uv, an override
+that removes the runtime packages installs the base product
 ([install](install.md#running-a-model-on-this-machine)).
 [The support matrix](support-matrix.md#local-inference-by-platform) lists each platform with
 what was and was not verified.
@@ -120,7 +123,10 @@ what was and was not verified.
 
 Every local action - a suggestion, a pre-label launch, a weights download, a size query - asks
 this machine's runtime first and refuses *before* a download, a model load or a job is enqueued.
-A modern runtime is torch 2.6 or newer with transformers 5 or newer. The refusals, each with
+A modern runtime is torch 2.10 or newer (2.14.x excluded) with transformers 5.17 or newer. The
+checks run in two steps: the runtime tier first (`require()`), then the requested device
+(`admit()`). A third, on the weights, refuses a revision that publishes no safetensors file. The
+refusals, each with
 structured details (platform, Python, package versions, available devices, model, task, reason
 and alternatives), are:
 
@@ -130,7 +136,7 @@ and alternatives), are:
 | `UNSUPPORTED_PLATFORM` | No runtime is published for this OS, architecture or Python | Use a supported machine, an http connection, the in-browser model or label by hand |
 | `UNSUPPORTED_RUNTIME_VERSION` | torch and transformers are not a supported pair | Reinstall VisionSet |
 | `BROKEN_RUNTIME_DEPENDENCY` | A runtime package is missing, will not import or has an incompatible version | Reinstall VisionSet |
-| `INFERENCE_SECURITY_RESTRICTED` | torch older than 2.6, affected by CVE-2025-32434 | No local model runs on it; use another machine, an http connection or the browser model |
+| `INFERENCE_SECURITY_RESTRICTED` | torch or transformers older than the security floor, or a model revision with no safetensors weights (`details.reason` is `safetensors_required`) | No local model runs on an old runtime: use another machine, an http connection or the browser model. For a revision without safetensors, choose another model or revision |
 | `INFERENCE_DEVICE_UNAVAILABLE` | The connection names a device this machine lacks | Choose a device from `available_devices`, or run elsewhere |
 
 **An older runtime is refused, on purpose.** macOS Intel can only reach torch 2.2.2. A stack of
@@ -139,7 +145,38 @@ SAM 1 on the CPU, but `pip-audit` lists 24 torch and 9 transformers advisory ent
 including CVE-2025-32434 (`torch.load` runs code even with `weights_only=True`, fixed in torch 2.6)
 and CVE-2026-24747 (a `weights_only` bypass, fixed in 2.10), safetensors-only loading does not make
 the installed runtime safe, and it was never validated on Intel hardware. It is not shipped, and
-any torch below 2.6 is refused as `INFERENCE_SECURITY_RESTRICTED`.
+any torch below 2.10 is refused as `INFERENCE_SECURITY_RESTRICTED`.
+
+**The floors.** The runtime requires torch 2.10 or newer, excluding 2.14.x, and transformers 5.17
+or newer (`pyproject.toml` also floors torchvision 0.25, huggingface-hub 1.5 and accelerate 1.1).
+Each bound answers a published advisory:
+
+| Bound | Advisory |
+| --- | --- |
+| torch 2.10 | CVE-2026-24747, a heap corruption in the `weights_only` unpickler; the same floor covers CVE-2025-32434 (fixed in 2.6) |
+| torch not 2.14.x | GHSA-v32g-mr63-3j83, the same unpickler reads arbitrary text files; fixed in 2.15.0 |
+| transformers 5.3 and 5.5 | CVE-2026-4372 (below 5.3) and CVE-2026-5241 (below 5.5), code execution through a model config |
+| transformers 5.10 | CVE-2026-9856 (below 5.10), arbitrary file write through `save_pretrained` |
+| transformers 5.17 | CVE-2026-80047, the first release carrying its fix |
+
+accelerate has CVE-2026-69112, which has no fixed release; it is not reachable, because VisionSet
+never calls `load_checkpoint_in_model`.
+
+**Safetensors weights only.** transformers falls back to `torch.load` for a repository that
+publishes only pickle-based weights, and the model id is whatever the connection names, so
+VisionSet closes that path: a download excludes `*.bin`, `*.pt`, `*.pth`, `*.pkl`, `*.ckpt`,
+`*.onnx` and the other non-safetensors formats listed in `src/visionset/inference/checkpoints.py`,
+every load passes `use_safetensors=True`, and a revision whose listing has no `model.safetensors`
+or `model.safetensors.index.json` is refused with `INFERENCE_SECURITY_RESTRICTED`
+(`details.reason` `safetensors_required`) before anything is downloaded. No `torch.load` path
+remains on a model load.
+
+**Apple Silicon.** VisionSet sets `PYTORCH_ENABLE_MPS_FALLBACK=1` when it is imported, only if it
+is unset. torch reads it once, at `import torch`. With it, an operator Metal has not implemented
+runs on the CPU inside a run that stays on `mps`, and torch warns once per operator. Export
+`PYTORCH_ENABLE_MPS_FALLBACK=0` before starting to make such an operator raise instead. Naming a
+device the machine lacks is never answered with the CPU: it is refused as
+`INFERENCE_DEVICE_UNAVAILABLE`. None of this is verified on Apple Silicon hardware.
 
 **What the list tells you first.** `GET /inference/providers`, `visionset inference providers`
 and the MCP tool `list_providers` report this machine's runtime profile - platform, Python,
@@ -213,14 +250,12 @@ It takes a model and a revision rather than a connection, because the moment the
 is usually the moment before a connection exists; the same call answers for a connection that
 already has one.
 
-**Every file in the revision is counted**, because fetching takes the whole snapshot. A repository
-publishing two serialisations of the same tensors really does cost both, and a figure counting one
-of them would understate what lands on your disk. A revision the listing cannot fully size is
-refused rather than estimated.
-
-`facebook/sam3` is the live example of that and the largest entry in the curated list: it publishes
-its weights as both a checkpoint and safetensors, so about 6.9 GB arrives to install a model of
-about 3.4 GB. The number shown is the one that describes your disk.
+**Only the files that are fetched are counted.** A download takes the safetensors weights and the
+configuration, and skips every other weight format (`*.bin`, `*.pt`, `*.onnx` and the rest of
+`NOT_FETCHED` in `src/visionset/inference/checkpoints.py`). A repository that publishes the same
+tensors as both a pickle checkpoint and safetensors costs the safetensors file only, and the size
+shown is what lands on your disk. A revision the listing cannot fully size is refused rather than
+estimated, and a revision with no safetensors weights is refused before any size is quoted.
 
 **What is already here is not a download.** The answer also says how much of that revision the
 shared Hugging Face cache on this machine already holds (`cached_bytes`, read from the disk on
@@ -1527,7 +1562,7 @@ ability. What a press says - a run, a failure and its remedy, the endpoint's ans
 a strip between the bar and the page.
 
 A local connection that is not set up says in its **Weights** row what fetching them would cost -
-*1.9 GB to download across 10 files*, less whatever the shared cache already holds - the same size
+*N GB to download across M files*, less whatever the shared cache already holds - the same size
 read the form shows before a confirm, asked only while there is something to fetch, and offers
 **Download weights**, which launches the background job described above. Where the cache already
 holds the whole snapshot the row says so and the button is **Set up from the shared cache**, which

@@ -6,7 +6,7 @@ is generated from them and a dict cannot generate a schema. Two spellings, and
 nothing inside ``src/`` can enforce the agreement — import-linter's independence
 contract keeps the surfaces siblings. A test can: ``tests/`` is outside the
 ``visionset`` package, so this module imports both ``visionset.wire`` and
-``visionset.server.models`` and asserts, per pair:
+``visionset.server.models`` (with ``inference_models``) and asserts, per pair:
 
 1. the projection's keys are exactly the wire model's fields;
 2. the wire model *validates* the projection — which catches encoding drift a
@@ -140,7 +140,7 @@ from visionset.kernel.domain import (
     augment_operations,
     recipe_presets,
 )
-from visionset.server import models
+from visionset.server import inference_models, models
 from visionset.wire import shapes
 
 #: A plan with both halves populated and one class carrying both reasons at
@@ -264,7 +264,7 @@ ABSENT = profile_of(
 
 PAIRS: list[tuple[str, Mapping[str, Any], type[BaseModel]]] = [
     ("project", wire.project(PROJECT, PROJECT_PREVIEW), models.ProjectOut),
-    ("connection", wire.connection(INFERENCE_CONNECTION), models.ConnectionOut),
+    ("connection", wire.connection(INFERENCE_CONNECTION), inference_models.ConnectionOut),
     ("dataset", wire.dataset(DATASET), models.DatasetOut),
     ("schema_version", wire.schema_version(SCHEMA_VERSION), models.SchemaVersionOut),
     (
@@ -439,18 +439,22 @@ PAIRS: list[tuple[str, Mapping[str, Any], type[BaseModel]]] = [
     ("format_matrix_row_import", wire.format_matrix_row(COCO_IMPORT), models.FormatMatrixRowOut),
     ("format_evidence", wire.format_evidence(COCO_EXPORT.evidence[-1]), models.FormatEvidenceOut),
     # On the legacy runtime, so both a supported and a refused decision are present.
-    ("provider", wire.provider(registered().providers["sam"], LEGACY), models.ProviderOut),
+    (
+        "provider",
+        wire.provider(registered().providers["sam"], LEGACY),
+        inference_models.ProviderOut,
+    ),
     (
         "provider_listing",
         wire.provider_listing(registered().providers, LEGACY),
-        models.ProviderPage,
+        inference_models.ProviderPage,
     ),
-    ("runtime_profile", wire.runtime_profile(LEGACY), models.RuntimeProfileOut),
-    ("runtime_profile_absent", wire.runtime_profile(ABSENT), models.RuntimeProfileOut),
+    ("runtime_profile", wire.runtime_profile(LEGACY), inference_models.RuntimeProfileOut),
+    ("runtime_profile_absent", wire.runtime_profile(ABSENT), inference_models.RuntimeProfileOut),
     (
         "runtime_decision_refused",
-        wire.runtime_decision(decide(family="sam3_video", profile=LEGACY)),
-        models.RuntimeDecisionOut,
+        wire.runtime_decision(decide(profile=LEGACY)),
+        inference_models.RuntimeDecisionOut,
     ),
     (
         "export_target",
@@ -821,10 +825,10 @@ SURFACE_DEFINED: list[tuple[str, Mapping[str, Any]]] = [
 
 def test_a_provider_projects_exactly_as_the_wire_model_serializes_it() -> None:
     for provider in registered().providers.values():
-        assert wire.provider(provider, LEGACY) == models.ProviderOut.of(
+        assert wire.provider(provider, LEGACY) == inference_models.ProviderOut.of(
             provider, LEGACY
         ).model_dump(mode="json")
-    assert wire.runtime_profile(LEGACY) == models.RuntimeProfileOut.of(LEGACY).model_dump(
+    assert wire.runtime_profile(LEGACY) == inference_models.RuntimeProfileOut.of(LEGACY).model_dump(
         mode="json"
     )
 

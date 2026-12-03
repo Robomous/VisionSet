@@ -76,20 +76,28 @@ dependencies = [
     # model-loading path, so it gets the base install and the missing-runtime refusal.
     # On Linux the wheels bundle CUDA, and on Windows PyPI's torch is CPU-only; picking CUDA
     # there takes the PyTorch index, which a plain `pip install` does not select. `uv.lock` is
-    # where the versions are decided; these are floors. 2.6 is the first torch that fixes
-    # CVE-2025-32434 (`torch.load` with `weights_only=True`), and the runtime layer refuses
-    # anything older. Torchvision pins torch exactly (0.21 needs torch 2.6.0), so the pair
-    # moves together.
+    # where the versions are decided; these are floors. torch 2.10 is the first release that
+    # fixes CVE-2026-24747 (heap corruption in the `weights_only` unpickler), which also
+    # covers CVE-2025-32434 (fixed in 2.6): transformers falls back to `torch.load` for a
+    # repository that ships only `.bin` weights, and the model id is user-supplied. 2.14.x
+    # is excluded for GHSA-v32g-mr63-3j83 (the same unpickler reads arbitrary text files;
+    # fixed in 2.15). The runtime layer refuses anything older than the floor. Torchvision
+    # pins torch exactly below 0.29 (0.25 needs torch 2.10.0), so the pair moves together.
+    #
+    # transformers 5.17 clears CVE-2026-4372 and CVE-2026-5241 (RCE through a model config,
+    # fixed 5.3 and 5.5), CVE-2026-9856 (arbitrary file write, 5.10) and CVE-2026-80047
+    # (first release carrying the fix, 5.17). `huggingface-hub` 1.5 is what transformers 5.x
+    # itself requires.
     #
     # 5.0 is where `sam3` and `sam3_tracker` arrive, measured against the wheels: 4.57.6
     # ships neither module and 5.0.0 ships both, exporting `Sam3TrackerProcessor` and
     # `Sam3TrackerModel`, which `sam_provider` names. `torchvision` is here because SAM 2's
     # image processor imports it; no code in this repository does.
-    "torch>=2.6; implementation_name == 'cpython' and ((sys_platform == 'linux' and (platform_machine == 'x86_64' or platform_machine == 'aarch64')) or (sys_platform == 'darwin' and platform_machine == 'arm64') or (sys_platform == 'win32' and platform_machine == 'AMD64'))",
-    "torchvision>=0.21; implementation_name == 'cpython' and ((sys_platform == 'linux' and (platform_machine == 'x86_64' or platform_machine == 'aarch64')) or (sys_platform == 'darwin' and platform_machine == 'arm64') or (sys_platform == 'win32' and platform_machine == 'AMD64'))",
-    "transformers>=5.0; implementation_name == 'cpython' and ((sys_platform == 'linux' and (platform_machine == 'x86_64' or platform_machine == 'aarch64')) or (sys_platform == 'darwin' and platform_machine == 'arm64') or (sys_platform == 'win32' and platform_machine == 'AMD64'))",
-    "accelerate>=0.33; implementation_name == 'cpython' and ((sys_platform == 'linux' and (platform_machine == 'x86_64' or platform_machine == 'aarch64')) or (sys_platform == 'darwin' and platform_machine == 'arm64') or (sys_platform == 'win32' and platform_machine == 'AMD64'))",
-    "huggingface-hub>=0.24; implementation_name == 'cpython' and ((sys_platform == 'linux' and (platform_machine == 'x86_64' or platform_machine == 'aarch64')) or (sys_platform == 'darwin' and platform_machine == 'arm64') or (sys_platform == 'win32' and platform_machine == 'AMD64'))",
+    "torch>=2.10,!=2.14.*; implementation_name == 'cpython' and ((sys_platform == 'linux' and (platform_machine == 'x86_64' or platform_machine == 'aarch64')) or (sys_platform == 'darwin' and platform_machine == 'arm64') or (sys_platform == 'win32' and platform_machine == 'AMD64'))",
+    "torchvision>=0.25; implementation_name == 'cpython' and ((sys_platform == 'linux' and (platform_machine == 'x86_64' or platform_machine == 'aarch64')) or (sys_platform == 'darwin' and platform_machine == 'arm64') or (sys_platform == 'win32' and platform_machine == 'AMD64'))",
+    "transformers>=5.17; implementation_name == 'cpython' and ((sys_platform == 'linux' and (platform_machine == 'x86_64' or platform_machine == 'aarch64')) or (sys_platform == 'darwin' and platform_machine == 'arm64') or (sys_platform == 'win32' and platform_machine == 'AMD64'))",
+    "accelerate>=1.1; implementation_name == 'cpython' and ((sys_platform == 'linux' and (platform_machine == 'x86_64' or platform_machine == 'aarch64')) or (sys_platform == 'darwin' and platform_machine == 'arm64') or (sys_platform == 'win32' and platform_machine == 'AMD64'))",
+    "huggingface-hub>=1.5; implementation_name == 'cpython' and ((sys_platform == 'linux' and (platform_machine == 'x86_64' or platform_machine == 'aarch64')) or (sys_platform == 'darwin' and platform_machine == 'arm64') or (sys_platform == 'win32' and platform_machine == 'AMD64'))",
 ]
 
 # The runtime for `local`-type inference connections (#418, #1519) is part of the

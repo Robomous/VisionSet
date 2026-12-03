@@ -523,7 +523,7 @@ silently ignored one - a typo that looked like it worked is worse than a refusal
 Omitted or null fields keep their current values. An empty description clears it. See
 [Projects](projects.md) for how a rename also updates the dataset name.
 
-**Response shapes are wire models, not domain models.** They live in `server/models.py` and are
+**Response shapes are wire models, not domain models.** They live in `server/models.py` (the inference ones in `server/inference_models.py`) and are
 written out field by field, so a field reaches a client because somebody published it and never
 because somebody added it to an entity.
 
@@ -722,10 +722,9 @@ Eighteen errors opt out and expose their real message, each because that message
 | `LOCAL_INFERENCE_UNAVAILABLE` | Carries the `pip install` that restores the inference runtime, which is a default dependency. |
 | `UNSUPPORTED_PLATFORM` | No inference runtime is published for this operating system, architecture or Python, so installing changes nothing. Names the platform and where local inference runs. |
 | `UNSUPPORTED_RUNTIME_VERSION` | The installed torch and transformers are not a supported combination. Names the versions found and the ones expected. |
-| `UNSUPPORTED_MODEL_RUNTIME` | Raised by the runtime assessment when a caller names a family and a capability the family does not answer. A run that asks a model for a prompt it cannot take is still refused as `UNSUPPORTED_PROMPT`; no route emits this code today. |
 | `INFERENCE_DEVICE_UNAVAILABLE` | The connection asks for a device this machine does not have. Names the device and the ones it has; there is no silent CPU fallback. |
 | `BROKEN_RUNTIME_DEPENDENCY` | A runtime package is missing beside the others, fails to import, or has an incompatible version. Names it and the reinstall command. |
-| `INFERENCE_SECURITY_RESTRICTED` | The installed torch is older than 2.6 and affected by CVE-2025-32434, so no model runs on it - the last Intel Mac runtime included. Names the platform and the alternatives: an Apple Silicon Mac, a CUDA PC, an http connection or the in-browser model. |
+| `INFERENCE_SECURITY_RESTRICTED` | The installed runtime is below the security floor (torch older than 2.10, torch 2.14.x, or transformers older than 5.17), so no model runs on it - the last Intel Mac runtime included - or the model revision publishes no safetensors weights (`details.reason` is `safetensors_required`; nothing is downloaded). Names the platform and the alternatives: an Apple Silicon Mac, a CUDA PC, an http connection or the in-browser model. |
 | `TRACKING_UNAVAILABLE` | Tracking was turned on and cannot run here: names the variable to set or the extra to install. Never carries the configured tracking URI. |
 | `INFERENCE_CONNECTION_NOT_RUNNABLE` | Says which of the two things nothing installed here can run - a recorded driver that is not installed, or a model family (declared by the config, or by the endpoint) no installed driver serves - and lists what is installed instead. A fact about the installation rather than about the request, and one that changes when a driver is installed. |
 | `INFERENCE_OUT_OF_MEMORY` | Names which memory ran out - the device's or the machine's - and the ways off it, which are not the same ways: a full device can be answered by moving the connection to the CPU, and a full machine is only made worse by it. No generic sentence can carry that. |
@@ -738,7 +737,7 @@ rule covers - a bug - gets `INTERNAL_ERROR`. That difference is how the two are 
 log without reading the message.
 
 `LOCAL_INFERENCE_UNAVAILABLE` is a 500 rather than a 503 on purpose: 503 promises that waiting
-helps, and no amount of retrying reinstalls the runtime it names. The runtime refusals (`UNSUPPORTED_PLATFORM`, `UNSUPPORTED_RUNTIME_VERSION`, `UNSUPPORTED_MODEL_RUNTIME`, `INFERENCE_DEVICE_UNAVAILABLE`, `BROKEN_RUNTIME_DEPENDENCY`, `INFERENCE_SECURITY_RESTRICTED`) are 500s for the same reason: they describe the machine, and retrying changes nothing.
+helps, and no amount of retrying reinstalls the runtime it names. The runtime refusals (`UNSUPPORTED_PLATFORM`, `UNSUPPORTED_RUNTIME_VERSION`, `INFERENCE_DEVICE_UNAVAILABLE`, `BROKEN_RUNTIME_DEPENDENCY`, `INFERENCE_SECURITY_RESTRICTED`) are 500s for the same reason: they describe the machine, and retrying changes nothing.
 
 ## Retrying
 
@@ -767,7 +766,7 @@ argument for branching on `code`.
 | **422** | `VALIDATION_ERROR` · `EXPORT_DESTINATION_REFUSED` · `BACKUP_DESTINATION_REFUSED` · `RESTORE_DESTINATION_REFUSED` · `EXPORT_REPORT_UNREADABLE` · `EXPORT_REPORT_VERSION_UNSUPPORTED` · `IMPORT_SOURCE_UNREADABLE` · `ASSET_NOT_IN_BATCH` · `FRAME_ORDINAL_OUT_OF_RANGE` · `FRAME_TIMESTAMP_OFF_GRID` · `VIDEO_IMPORT_TOO_LARGE` · `ANNOTATION_NOT_FROM_MODEL` · `INVALID_NAME` · `MODEL_NOT_FOUND` · `INFERENCE_CONNECTION_INVALID` · `INVALID_SCHEMA` · `UNSUPPORTED_GEOMETRY` · `INVALID_ANNOTATION` · `LABEL_CLASS_NOT_IN_SCHEMA` · `DISALLOWED_GEOMETRY` · `KEYPOINT_COUNT_MISMATCH` · `ANNOTATION_GEOMETRY_OUT_OF_BOUNDS` · `DUPLICATE_CLASSIFICATION_TAG` · `MISSING_REQUIRED_ATTRIBUTE` · `UNKNOWN_ATTRIBUTE` · `INVALID_ATTRIBUTE_VALUE` · `INVALID_PARTITION` · `UNKNOWN_JOB_TYPE` · `MEDIA_ERROR` · `UNSUPPORTED_MEDIA` · `CORRUPT_MEDIA` · `VIDEO_NOT_DECODABLE` · `VIDEO_DECODE_FAILED` · `UNSUPPORTED_PROMPT` · `PROMPT_POINT_OUT_OF_BOUNDS` · `GEOMETRY_NOT_PRODUCED` · `CALIBRATION_RESOLUTION_MISMATCH` · `SOURCE_NOT_SEQUENCE` · `TRACK_SOURCE_MISMATCH` · `ANNOTATION_NOT_AT_OCCURRENCE` · `TRACK_MERGE_WITH_ITSELF` |
 | **502** | `INFERENCE_ENDPOINT_UNAVAILABLE` |
 | **503** | `WORKSPACE_BUSY` |
-| **500** | `WORKSPACE_CORRUPT` · `NOT_A_WORKSPACE` · `WORKSPACE_FORMAT_TOO_NEW` · `WORKSPACE_DISK_FULL` · `WORKSPACE_NOT_WRITABLE` · `WORKSPACE_SCHEMA_MISMATCH` · `ENTITY_NOT_FOUND` · `ENTITY_ALREADY_EXISTS` · `CONSTRAINT_VIOLATED` · `LOCAL_INFERENCE_UNAVAILABLE` · `UNSUPPORTED_PLATFORM` · `UNSUPPORTED_RUNTIME_VERSION` · `UNSUPPORTED_MODEL_RUNTIME` · `INFERENCE_DEVICE_UNAVAILABLE` · `BROKEN_RUNTIME_DEPENDENCY` · `INFERENCE_SECURITY_RESTRICTED` · `TRACKING_UNAVAILABLE` · `INFERENCE_CONNECTION_NOT_RUNNABLE` · `INFERENCE_OUT_OF_MEMORY` · `EXPORT_TARGET_CONFLICT` · `EXPORT_BUDGET_INVALID` · `INVALID_EXPORT_TARGET` · `PREPROCESSING_DRIVER_NOT_FOUND` · `VIDEO_DECODER_UNAVAILABLE` · `INTERNAL_ERROR` |
+| **500** | `WORKSPACE_CORRUPT` · `NOT_A_WORKSPACE` · `WORKSPACE_FORMAT_TOO_NEW` · `WORKSPACE_DISK_FULL` · `WORKSPACE_NOT_WRITABLE` · `WORKSPACE_SCHEMA_MISMATCH` · `ENTITY_NOT_FOUND` · `ENTITY_ALREADY_EXISTS` · `CONSTRAINT_VIOLATED` · `LOCAL_INFERENCE_UNAVAILABLE` · `UNSUPPORTED_PLATFORM` · `UNSUPPORTED_RUNTIME_VERSION` · `INFERENCE_DEVICE_UNAVAILABLE` · `BROKEN_RUNTIME_DEPENDENCY` · `INFERENCE_SECURITY_RESTRICTED` · `TRACKING_UNAVAILABLE` · `INFERENCE_CONNECTION_NOT_RUNNABLE` · `INFERENCE_OUT_OF_MEMORY` · `EXPORT_TARGET_CONFLICT` · `EXPORT_BUDGET_INVALID` · `INVALID_EXPORT_TARGET` · `PREPROCESSING_DRIVER_NOT_FOUND` · `VIDEO_DECODER_UNAVAILABLE` · `INTERNAL_ERROR` |
 
 Every row but `VALIDATION_ERROR`, `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `UNAUTHORIZED` and
 `INTERNAL_ERROR` — the five the framework and the auth guard raise — comes from `ERROR_RULES`

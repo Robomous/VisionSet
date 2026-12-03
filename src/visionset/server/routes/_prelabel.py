@@ -75,7 +75,7 @@ def text_detect_connection(workspace: WorkspaceDep, connection_id: UUID) -> Infe
         UnsupportedPlatform: no inference runtime is published for this platform.
         UnsupportedRuntimeVersion: the installed versions are not a supported pair.
         BrokenRuntimeDependency: a runtime package is missing or will not import.
-        InferenceSecurityRestricted: the installed torch is older than 2.6.
+        InferenceSecurityRestricted: the installed runtime carries a model-loading advisory.
         InferenceDeviceUnavailable: a local connection whose device is not here.
     """
     connection = InferenceConnectionService(workspace).get(connection_id)

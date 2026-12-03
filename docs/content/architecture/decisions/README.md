@@ -40,7 +40,7 @@ browser runs. They were written together, and they are easiest to read in this o
 
 | Page | The rule |
 | --- | --- |
-| [Local inference ships by default and is assessed before it runs](local-inference-ships-by-default-and-is-assessed-before-it-runs.md) | One distribution carries the runtime wherever a supported stack exists, by marker allowlist. Compatibility is assessed in `visionset.inference` before any download, load or enqueue, a missing device is refused rather than replaced, and a torch older than 2.6 is refused for good. Supersedes the opt-in extra. |
+| [Local inference ships by default and is assessed before it runs](local-inference-ships-by-default-and-is-assessed-before-it-runs.md) | One distribution carries the runtime wherever a supported stack exists, by marker allowlist. Compatibility is assessed in `visionset.inference` before any download, load or enqueue, a missing device is refused rather than replaced, and a torch below the security floor (2.10, 2.14.x excluded) or a model without safetensors weights is refused for good. Supersedes the opt-in extra. |
 
 ## Importing a dataset
 

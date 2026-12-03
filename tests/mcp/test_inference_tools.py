@@ -625,7 +625,7 @@ def test_a_refused_runtime_is_an_ordinary_result_with_code_and_details(root: Pat
     refusal = error(call("download_connection_weights", connection="local-gd"))
     assert refusal["code"] == "INFERENCE_SECURITY_RESTRICTED"
     assert refusal["detail"]["platform"] == "darwin"
-    assert refusal["detail"]["reason"] == "torch_older_than_2_6"
+    assert refusal["detail"]["reason"] == "torch_older_than_2_10"
     assert refusal["hint"]
 
 

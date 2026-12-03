@@ -1741,18 +1741,6 @@ class UnsupportedRuntimeVersion(RuntimeRefusal, VisionSetError):
     """
 
 
-class UnsupportedModelRuntime(RuntimeRefusal, VisionSetError):
-    """This model cannot be asked for that task or capability on the runtime here.
-
-    The runtime itself is usable; the model's family answers a different kind of
-    prompt than the one asked for. Raised by the runtime assessment
-    (``visionset.inference.runtime.assess``) to a caller that names a family and
-    a capability, before anything is downloaded or loaded. A run on a delivery
-    surface refuses the same mismatch as ``UnsupportedPrompt``, the older
-    contract, and does not raise this.
-    """
-
-
 class InferenceDeviceUnavailable(RuntimeRefusal, VisionSetError):
     """The device a connection explicitly asks for is not present on this machine.
 
@@ -1764,21 +1752,24 @@ class InferenceDeviceUnavailable(RuntimeRefusal, VisionSetError):
 
 class BrokenRuntimeDependency(RuntimeRefusal, VisionSetError):
     """The inference runtime is installed but broken: a package is missing beside
-    the others, fails to import, or has a version that cannot work with them.
+    the others, reports a version that cannot be read, or fails to import.
 
     ``LocalInferenceUnavailable`` stays the answer for a runtime that is wholly
-    absent; this one says a reinstall of the named package is the remedy.
+    absent; this one says a reinstall of the named package is the remedy. A
+    readable but unsupported pairing of versions is ``UnsupportedRuntimeVersion``.
     """
 
 
 class InferenceSecurityRestricted(RuntimeRefusal, VisionSetError):
-    """The installed runtime is too old to run any model safely.
+    """A published security advisory stands against loading this model here.
 
-    torch older than 2.6 is affected by CVE-2025-32434: ``torch.load`` can execute
-    code from a model file even with ``weights_only=True``. Loading only safetensors
-    weights does not make the rest of that runtime safe, so every local run is
-    refused on it — the last runtime published for Intel Macs included. Remote,
-    in-browser and manual labeling are unaffected.
+    Either the installed runtime carries a model-loading advisory — torch older
+    than 2.10 (CVE-2025-32434, CVE-2026-24747), torch 2.14.x
+    (GHSA-v32g-mr63-3j83), or transformers older than 5.17 — so every local run is
+    refused on it, the last runtime published for Intel Macs included; or the
+    model's revision publishes no safetensors weights, and no other checkpoint
+    format is downloaded or loaded. Remote, in-browser and manual labeling are
+    unaffected.
     """
 
 

@@ -25,11 +25,12 @@ here rather than at connection creation — and :func:`with_families` is the sam
 read, late, for rows written before the column existed.
 
 **Idempotent, and two callers need it to be.** A connection already ``ready`` is
-re-checked — every file the revision names is looked for, and anything missing is
-fetched — and then left alone. That is not only a convenience for people typing
-twice: the download job is registered idempotent, an orphan re-queued after a
-crash arrives at a connection a previous attempt already finished, and so does
-somebody asking a set-up connection to check itself.
+re-checked — every file of the revision a download fetches (``checkpoints``) is
+looked for, and anything missing is fetched — and then left alone. That is not
+only a convenience for people typing twice: the download job is registered
+idempotent, an orphan re-queued after a crash arrives at a connection a previous
+attempt already finished, and so does somebody asking a set-up connection to
+check itself.
 
 **What that check is, precisely.** ``huggingface_hub`` addresses its cache by the
 revision's commit hash and each file's etag, so a re-run at a pinned revision
@@ -60,9 +61,11 @@ from visionset.inference.availability import (
     local_listing,
     missing_files,
     offline,
+    require_safetensors_snapshot,
     snapshot_inventory,
 )
 from visionset.inference.cache import BoundedCache
+from visionset.inference.checkpoints import NOT_FETCHED, fetched, require_safetensors
 from visionset.inference.digests import listed_digests, record_digests, recorded_digests
 from visionset.inference.families import family_of
 from visionset.inference.hub_cache import digest_records_dir, hub_cache_dir
@@ -81,6 +84,7 @@ from visionset.kernel.domain import (
 from visionset.kernel.errors import (
     InferenceConnectionNotDownloadable,
     InferenceConnectionNotSetUp,
+    InferenceSecurityRestricted,
     LocalInferenceUnavailable,
     ModelNotFound,
     RuntimeRefusal,
@@ -243,8 +247,9 @@ def fetch_weights(
         UnsupportedPlatform: no inference runtime is published for this platform.
         UnsupportedRuntimeVersion: the installed versions are not a supported pair.
         BrokenRuntimeDependency: a runtime package is missing or will not import.
-        InferenceSecurityRestricted: the installed torch is older than 2.6, so
-            nothing is fetched.
+        InferenceSecurityRestricted: the installed runtime carries a model-loading
+            advisory, or the revision publishes no safetensors weights, so nothing
+            is fetched.
         ModelNotFound: the hub has no such model at that revision.
         WeightsDamaged: damage stands against the snapshot and this run was not a
             repair, or a repair's re-fetched files still do not match. The
@@ -470,10 +475,13 @@ def _size_if_it_can_be_read(
 
     So the cost of not knowing is an indeterminate bar rather than a refusal, and
     the number that *is* known — how far the transfer has got — is reported either
-    way.
+    way. The one refusal that passes is a revision with no safetensors weights,
+    which no transfer could make loadable.
     """
     try:
         return source.price(connection.model_id, connection.model_revision)
+    except InferenceSecurityRestricted:
+        raise
     except RuntimeRefusal:
         _logger.info("no published size for %s; the bar will be indeterminate", connection.name)
         return None
@@ -719,9 +727,14 @@ def download(
     — see :func:`_watching_bytes` for why the progress is measured rather than
     reported.
 
+    **Safetensors weights only** (``checkpoints``): files in another weight format
+    are never fetched, and a revision whose listing names no safetensors weights is
+    refused before anything is.
+
     Raises:
         LocalInferenceUnavailable: ``huggingface_hub`` is not installed, or the
             download failed for a reason a caller can act on.
+        InferenceSecurityRestricted: the revision publishes no safetensors weights.
     """
     if connection.connection_type is not ConnectionType.LOCAL:
         # Not reachable through ``fetch_weights`` — ``require_downloadable``
@@ -733,6 +746,9 @@ def download(
         )
     hub = imported("huggingface_hub")
     cache = hub_cache_dir()
+    published = _published_files(hub, connection.model_id, connection.model_revision)
+    if published is not None:
+        require_safetensors(published, connection.model_id, connection.model_revision)
     _logger.info("fetching %s at %s into %s", connection.model_id, connection.model_revision, cache)
     try:
         with _watching_bytes(connection.model_id, cache_dir=cache, on_bytes=on_bytes):
@@ -741,6 +757,7 @@ def download(
                     repo_id=connection.model_id,
                     revision=connection.model_revision,
                     cache_dir=str(cache),
+                    ignore_patterns=list(NOT_FETCHED),
                 )
             )
     except Exception as exc:  # noqa: BLE001 — see below
@@ -771,8 +788,36 @@ def download(
         raise LocalInferenceUnavailable(
             f"could not fetch {connection.model_id} at {connection.model_revision}: {exc}"
         ) from exc
+    require_safetensors_snapshot(connection.model_id, connection.model_revision, hub=hub)
     _record_published_digests(hub, connection)
     return snapshot
+
+
+def _published_files(hub: Any, model_id: str, model_revision: str) -> tuple[str, ...] | None:
+    """Every file name that revision publishes, or ``None`` where it cannot be read.
+
+    Asked of the local listing, then of the hub's (names only, no file is
+    fetched). ``None`` leaves the refusal to the check on the downloaded snapshot,
+    which no excluded file reaches.
+    """
+    try:
+        listing = local_listing(hub, model_id, model_revision)
+    except RuntimeRefusal:
+        listing = None
+    if listing:
+        return tuple(one.path for one in listing)
+    if offline(hub):
+        return None
+    try:
+        info = hub.model_info(model_id, revision=model_revision)
+    except Exception as exc:  # noqa: BLE001 — the download that follows reports the failure
+        _logger.debug("no file listing for %s at %s: %s", model_id, model_revision, exc)
+        return None
+    return _names(getattr(info, "siblings", None) or ()) or None
+
+
+def _names(files: Sequence[Any]) -> tuple[str, ...]:
+    return tuple(str(getattr(one, "rfilename", "")) for one in files)
 
 
 def _record_published_digests(hub: Any, connection: InferenceConnection) -> None:
@@ -911,11 +956,9 @@ def measure(model_id: str, model_revision: str) -> DownloadSize:
     would be is the shape this exists to avoid, and
     ``test_measuring_a_size_downloads_nothing`` is what holds it.
 
-    Every file in the revision is counted, because :func:`download` fetches every
-    file in the revision. The two numbers describe the same set on purpose: a
-    figure that counted only the weights would understate what lands on the disk
-    for any repository that also publishes a tokenizer, a processor config, or a
-    second serialisation of the same tensors.
+    Every file :func:`download` fetches is counted (``checkpoints.fetched``): the
+    two numbers describe the same set on purpose, so a tokenizer or a processor
+    config is counted and a second serialisation in a format no load reads is not.
 
     A file the listing does not size is refused rather than skipped. Silently
     dropping it would answer with a number smaller than the truth, which is worse
@@ -924,6 +967,7 @@ def measure(model_id: str, model_revision: str) -> DownloadSize:
     Raises:
         LocalInferenceUnavailable: ``huggingface_hub`` is not installed, the
             revision could not be read, or the listing did not size every file.
+        InferenceSecurityRestricted: the revision publishes no safetensors weights.
     """
     if model_id == STUB_MODEL_ID:
         # The one revision whose honest size is nought. ``DownloadSize`` admits
@@ -955,12 +999,14 @@ def measure(model_id: str, model_revision: str) -> DownloadSize:
         raise LocalInferenceUnavailable(
             f"could not read the size of {model_id} at {model_revision}: {exc}"
         ) from exc
-    files = tuple(getattr(info, "siblings", None) or ())
-    if not files:
+    listed = tuple(getattr(info, "siblings", None) or ())
+    if not listed:
         raise LocalInferenceUnavailable(
             f"the hub listed no files for {model_id} at {model_revision}, so there is no "
             "size to show; check the model id and the revision"
         )
+    require_safetensors(_names(listed), model_id, model_revision)
+    files = tuple(one for one in listed if fetched(str(getattr(one, "rfilename", ""))))
     total = 0
     unsized: list[str] = []
     for one in files:
@@ -995,6 +1041,7 @@ def _sized_locally(hub: Any, model_id: str, model_revision: str) -> DownloadSize
         return None
     if not listing or any(one.size is None for one in listing):
         return None
+    require_safetensors((one.path for one in listing), model_id, model_revision)
     return DownloadSize(
         model_id=model_id,
         model_revision=model_revision,

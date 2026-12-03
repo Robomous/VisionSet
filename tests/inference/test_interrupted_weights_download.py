@@ -58,7 +58,9 @@ class TransferringHub(FakeHub):
         self.interrupt: str | None = None
         self.transfers = 0
 
-    def snapshot_download(self, *, repo_id: str, revision: str, cache_dir: str) -> str:
+    def snapshot_download(
+        self, *, repo_id: str, revision: str, cache_dir: str, ignore_patterns: list[str]
+    ) -> str:
         root = Path(cache_dir)
         snapshot = _snapshot(root, repo_id, COMMIT)
         blobs = snapshot.parent.parent / "blobs"

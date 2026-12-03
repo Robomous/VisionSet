@@ -23,6 +23,12 @@ from types import ModuleType
 from typing import Any, Final
 
 from visionset.inference._extra import imported
+from visionset.inference.checkpoints import (
+    SAFETENSORS_WEIGHTS,
+    fetched,
+    refusal,
+    require_safetensors,
+)
 from visionset.inference.digests import recorded_digests
 from visionset.inference.hub_cache import digest_records_dir, hub_cache_dir
 from visionset.inference.snapshot_guard import recorded_damage
@@ -63,10 +69,14 @@ def cached_tree(hub: Any, model_id: str, commit: str) -> tuple[ListedFile, ...] 
 
 
 def local_listing(hub: Any, model_id: str, commit: str) -> tuple[ListedFile, ...] | None:
-    """Every file the revision lists, from local evidence only, or ``None``."""
+    """Every file of the revision a download fetches, from local evidence only, or ``None``.
+
+    Files :func:`checkpoints.fetched` excludes are left out, so a snapshot that
+    holds every fetched file is complete whether or not it also holds them.
+    """
     tree = cached_tree(hub, model_id, commit)
     if tree:
-        return tree
+        return tuple(one for one in tree if fetched(one.path))
     record = recorded_digests(digest_records_dir(), model_id, commit)
     if record is not None and record.files:
         return tuple(ListedFile(one.path, None) for one in record.files)
@@ -88,7 +98,12 @@ def snapshot_inventory(model_id: str, commit: str, *, hub: Any = None) -> Weight
     listing = local_listing(hub, model_id, commit)
 
     if listing is None:
-        held = _files_under(_snapshot_folder(hub, model_id, commit))
+        folder = _snapshot_folder(hub, model_id, commit)
+        held = [
+            path
+            for path in _files_under(folder)
+            if folder is not None and fetched(path.relative_to(folder).as_posix())
+        ]
         cached = sum(_size(one) for one in held)
         if damaged:
             status = WeightsAvailability.DAMAGED
@@ -136,6 +151,46 @@ def missing_files(model_id: str, commit: str, *, hub: Any = None) -> tuple[str, 
     return tuple(
         sorted(one.path for one in listing if _cached_file(hub, model_id, one.path, commit) is None)
     )
+
+
+def require_safetensors_snapshot(model_id: str, commit: str, *, hub: Any = None) -> None:
+    """Refuse a load whose cached snapshot holds no safetensors weights, on local evidence.
+
+    The load itself passes ``use_safetensors=True`` and would refuse such a snapshot
+    too; this names the reason. A snapshot with no local evidence at all is left to
+    the load, which reports it as not set up.
+
+    Raises:
+        InferenceSecurityRestricted: the revision lists no safetensors weights, or
+            the snapshot holds a checkpoint in another format and none in safetensors.
+        LocalInferenceUnavailable: ``huggingface_hub`` cannot say what its cache holds.
+    """
+    directory = Path(model_id)
+    if directory.is_dir():
+        _require_safetensors_in(directory, model_id, commit)
+        return
+    hub = _inspecting(hub)
+    try:
+        if any(_cached_file(hub, model_id, name, commit) for name in SAFETENSORS_WEIGHTS):
+            return
+    except ValueError:
+        # Not a repository id the library accepts; the load reports that itself.
+        return
+    listing = local_listing(hub, model_id, commit)
+    if listing is not None:
+        require_safetensors((one.path for one in listing), model_id, commit)
+        return
+    folder = _snapshot_folder(hub, model_id, commit)
+    if folder is not None:
+        _require_safetensors_in(folder, model_id, commit)
+
+
+def _require_safetensors_in(folder: Path, model_id: str, commit: str) -> None:
+    held = [path.relative_to(folder).as_posix() for path in _files_under(folder)]
+    if not any(name in SAFETENSORS_WEIGHTS for name in held) and not all(
+        fetched(name) for name in held
+    ):
+        raise refusal(model_id, commit)
 
 
 def _cached_file(hub: Any, model_id: str, filename: str, commit: str) -> Path | None:

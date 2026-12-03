@@ -68,8 +68,8 @@ def imported(name: str) -> ModuleType:
         LocalInferenceUnavailable: the module is not installed.
         UnsupportedPlatform: it is not installed, and no runtime is published here.
         BrokenRuntimeDependency: it is installed and failed to import.
-        InferenceSecurityRestricted: the torch that imported is older than 2.6,
-            whatever the metadata says.
+        InferenceSecurityRestricted: the torch that imported is older than 2.10 or is
+            2.14.x, whatever the metadata says.
         UnsupportedRuntimeVersion: the torch that imported is not a supported one.
     """
     try:
@@ -87,14 +87,15 @@ def require() -> None:
     """Refuse now if this runtime can run nothing, so nothing else has to check.
 
     Called by a surface *before* it commits to work — the route before it
-    enqueues, the command before it opens anything. Which model and device may
-    run is :func:`visionset.inference.runtime.assess`'s finer question.
+    enqueues, the command before it opens anything. Whether the connection's
+    device is here is :func:`visionset.inference.runtime.admit`'s finer question.
 
     Raises:
         LocalInferenceUnavailable: no runtime is installed, on a platform that has one.
         UnsupportedPlatform: no runtime is published for this platform.
         UnsupportedRuntimeVersion: the installed versions are not a supported combination.
         BrokenRuntimeDependency: a runtime package is missing beside the others.
-        InferenceSecurityRestricted: the installed torch is older than 2.6.
+        InferenceSecurityRestricted: the installed torch or transformers carries a
+            model-loading advisory.
     """
     runtime.tier_decision(runtime.current()).raise_if_refused()

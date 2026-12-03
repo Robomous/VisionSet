@@ -37,7 +37,7 @@ from visionset.kernel.services import (
     InferenceConnectionService,
     WorkspaceService,
 )
-from visionset.server.models import ProviderOut
+from visionset.server.inference_models import ProviderOut
 
 LOCAL = (
     "inference",
@@ -849,7 +849,7 @@ def test_a_refused_runtime_exits_one_with_the_code_and_details(root: Path) -> No
     refusal = json.loads(result.stdout)["error"]
     assert refusal["code"] == "INFERENCE_SECURITY_RESTRICTED"
     assert refusal["detail"]["platform"] == "darwin"
-    assert refusal["detail"]["reason"] == "torch_older_than_2_6"
+    assert refusal["detail"]["reason"] == "torch_older_than_2_10"
     assert "CVE-2025-32434" in result.stderr
 
 

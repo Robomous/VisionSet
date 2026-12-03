@@ -38,24 +38,25 @@ from visionset.kernel.domain import CUDA, MPS
 MPS_FALLBACK_VARIABLE: Final = "PYTORCH_ENABLE_MPS_FALLBACK"
 """What lets an operator Metal has not implemented run on the CPU instead of raising.
 
-Set to ``1`` in :mod:`visionset.inference`'s own module body, because the array
-library reads it while it initialises rather than when an operator is reached, so
-by the time a device has been resolved it is already too late to set. It is set
-here as well for a caller that reached an adapter without importing the package
-around it, and both are :func:`os.environ.setdefault`, so an operator who set it
-to ``0`` deliberately keeps that answer.
+torch reads it once, while it registers its Metal backend at ``import torch``:
+unset or ``"0"`` makes such an operator raise, and any other value makes it copy
+its inputs to the CPU, run there, copy the result back and warn once per
+operator. The device of the run does not change: the model and its tensors stay
+on ``mps``. Selecting a device the machine lacks is a separate question, refused
+by :func:`resolved` and never answered with the CPU.
 
-This is the one carve-out from "no silent CPU fallback": the run stays on
-``mps`` and only an operator Metal lacks runs on the CPU, with no warning.
-Kept because nothing has shown the shipped models' forward passes are free of
-such operators on every supported torch; no test here proves they need it
-either, and none can without Apple Silicon. Run with the variable set to ``0``
-there before removing it.
+So it is set in :mod:`visionset.inference`'s module body, the one place certain
+to run before this package imports torch, and only with
+:func:`os.environ.setdefault`: an operator who exported it, ``0`` included, keeps
+that answer, which is the whole of its configuration. Kept because nothing has
+shown the shipped models' forward passes are free of such operators on every
+supported torch; no test here proves they need it either, and none can without
+Apple Silicon. Run with the variable set to ``0`` there before removing it.
 """
 
 
 def enable_mps_fallback() -> None:
-    """Ask for unimplemented operators to run on the CPU rather than raise.
+    """Ask for unimplemented Metal operators to run on the CPU, unless already answered.
 
     Free on every machine that has no Metal at all, which is why it is set
     unconditionally at import and needs no availability check of its own.
@@ -86,8 +87,6 @@ def resolved(
         raise runtime.device_refusal(
             wanted, offered=runtime.offered(torch), connection_name=connection_name
         )
-    if wanted == MPS:
-        enable_mps_fallback()
     return wanted, wanted.startswith(CUDA) and _fp16.wants_half(precision)
 
 
