@@ -7,6 +7,8 @@ from typing import Any
 
 import pytest
 
+pytest_plugins = ["tests.fixtures.runtime_profiles"]
+
 # The test-only `dummy` exporter's distribution. On `sys.path` rather than in
 # PYTHONPATH, so `spawn` workers inherit it and a subprocess running the real
 # installed command does not.

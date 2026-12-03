@@ -201,7 +201,7 @@ jobs:
       # pyproject.toml, so an uncommitted lock is a named red step rather than a
       # silent re-lock that makes CI test a set no reviewer chose.
       - name: Sync environment
-        run: uv sync --locked
+        uses: ./.github/actions/sync-without-runtime
 
       - name: Ruff (lint + format)
         if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
@@ -274,7 +274,7 @@ jobs:
           enable-cache: true
 
       - name: Sync environment
-        run: uv sync --locked
+        uses: ./.github/actions/sync-without-runtime
 
       - name: Agent-plugin gates
         run: bash scripts/check.sh agent-plugins
@@ -317,7 +317,7 @@ jobs:
 
       - name: Sync environment
         if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
-        run: uv sync --locked
+        uses: ./.github/actions/sync-without-runtime
 
       # `uv run` puts the virtualenv's bin/ on PATH, so `visionset` is the
       # installation under test — which the HTTP leg starts a server with and the
@@ -621,7 +621,7 @@ jobs:
           enable-cache: true
 
       - name: Sync environment
-        run: uv sync --locked
+        uses: ./.github/actions/sync-without-runtime
 
       - uses: pnpm/action-setup@v6.1.1 # reads packageManager from package.json
 
@@ -713,8 +713,37 @@ jobs:
       - name: Build the wheel and sdist
         run: bash scripts/build_dist.sh
 
+      # The dev environment and the clean venvs `tests/packaging` builds leave the
+      # inference runtime out: they prove the wheel installs and serves, and the
+      # runtime is gigabytes the installs would repeat. The step after the tests
+      # installs the same wheel *with* it.
+      - name: Sync environment
+        uses: ./.github/actions/sync-without-runtime
+
       - name: Install it in a clean venv and serve the app
         run: uv run pytest tests/packaging -q
+
+      # What `pip install visionset` gives a user, from the artifact: the one place the
+      # default runtime dependencies are installed from the built wheel. `env -u` drops
+      # the exclusion the sync step above set for every other command in this job.
+      - name: Install the wheel with its runtime and check the install
+        run: |
+          env -u UV_OVERRIDE uv venv "$RUNNER_TEMP/default-venv"
+          env -u UV_OVERRIDE bash scripts/cooldown.sh \
+            uv pip install --no-cache --python "$RUNNER_TEMP/default-venv" dist/*.whl
+          env -u UV_OVERRIDE uv pip check --python "$RUNNER_TEMP/default-venv"
+          "$RUNNER_TEMP/default-venv/bin/visionset" --version
+          "$RUNNER_TEMP/default-venv/bin/python" -I -c "
+          import sys
+          import visionset, visionset.cli.main, visionset.server.main, visionset.jobs, visionset.inference
+          import importlib.util as util
+          from visionset.inference import MODULES
+          loaded = sorted(set(MODULES) & set(sys.modules))
+          assert not loaded, f'importing visionset loaded {loaded}'
+          missing = sorted(m for m in MODULES if util.find_spec(m) is None)
+          assert not missing, f'the default install lacks {missing}'
+          print('runtime installed, none of it imported:', ', '.join(sorted(MODULES)))
+          "
 
       - name: Upload the distribution
         uses: actions/upload-artifact@v7
@@ -789,7 +818,7 @@ jobs:
 
       - name: Sync a dev environment for this Python version
         if: needs.wheel.result == 'success' && (needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true')
-        run: uv sync --locked
+        uses: ./.github/actions/sync-without-runtime
 
       - name: Install the wheel into a clean venv and serve the app
         if: needs.wheel.result == 'success' && (needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true')
@@ -850,10 +879,11 @@ jobs:
       # artifact. `--no-cache` so a previously built wheel of the same version
       # cannot be served from uv's cache in place of this one.
       #
-      # The one place in this workflow that genuinely *resolves* a third-party
-      # package from an index — `ultralytics` is named with no version and comes
-      # from PyPI, unlike everything else here, which comes from uv.lock. So it
-      # is the one place the cool-down wrapper is needed rather than decorative.
+      # One of two places in this workflow that genuinely *resolve* third-party
+      # packages from an index — `ultralytics` is named with no version and comes
+      # from PyPI, unlike everything else here, which comes from uv.lock. The other
+      # is the wheel job's default-install check, which resolves the wheel's own
+      # runtime dependencies. Both go through the cool-down wrapper.
       # The local wheel is a path, and a path has no upload date, so the cutoff
       # cannot touch the artifact under test.
       - name: Install the wheel into a clean environment
@@ -871,12 +901,14 @@ jobs:
           /tmp/flow-venv/bin/python "$GITHUB_WORKSPACE/examples/thirty_minute_flow.py" /tmp/flow
 
   # The other half of the inference matrix, on the `format-smoke` mould below: a
-  # job of its own because the `local-inference` extra is roughly two gigabytes of
-  # CUDA wheels, which is a cost nobody in the `python` job is paying for.
+  # job of its own because the runtime is roughly three gigabytes of CUDA wheels,
+  # which is a cost nobody in the `python` job is paying for.
   #
-  # That job installs the base distribution *deliberately* and is untouched by
-  # this one. It is the half that proves a machine without the runtime imports
-  # none of it and refuses with the install command rather than an `ImportError`.
+  # The runtime is part of the default install (#1519), so the `python` job and
+  # every other that never loads a model syncs through the
+  # `sync-without-runtime` action, which leaves it out *deliberately*. That is the
+  # half that proves a machine without the runtime imports none of it and refuses
+  # with the install command rather than an `ImportError`.
   # What it cannot do is exercise the code that only exists when the runtime is
   # present — and until this job, nothing did: `tests/architecture/
   # test_optional_runtime.py` asserts that importing the server, the CLI, the job
@@ -886,7 +918,7 @@ jobs:
   # `import torch` under `visionset/inference` — or a lock bump that broke the
   # adapter, family resolution or the download path — would have passed green.
   #
-  # `uv sync --locked --extra local-inference`: from the lockfile, never from a
+  # A plain `uv sync --locked`, the install a user gets: from the lockfile, never from a
   # side index, for the reason the `python` job gives — a resolution happening
   # here would be one nobody applied the cool-down to. The locked torch wheels
   # carry CUDA and run perfectly well on a runner that has no device.
@@ -904,9 +936,8 @@ jobs:
   # pull request or do not change the name. CONTRIBUTING.md's release-gate section has
   # the procedure.
   #
-  # It is required because it is the only job that installs the `local-inference`
-  # extra: every other job runs against a base install where the runtime is absent by
-  # design, so `tests/inference/` and the code paths that touch real tensors execute
+  # It is required because it is the only job that installs the runtime: every
+  # other job runs without it by design, so `tests/inference/` and the code paths that touch real tensors execute
   # here and nowhere else. #622 (a `.detach()` on a list of feature maps, every point
   # suggestion answering 500) and #611 (a mask crossing the port as bytes per row) both
   # sit on that path and were green everywhere else.
@@ -941,8 +972,8 @@ jobs:
           version: "0.12.3"
           enable-cache: true
 
-      - name: Sync environment with the local-inference extra
-        run: uv sync --locked --extra local-inference
+      - name: Sync environment with the runtime
+        run: uv sync --locked
 
       # The inference surface, named directory by directory rather than left to
       # `testpaths`: the rest of the suite already runs in the `python` job, and
@@ -1007,7 +1038,9 @@ jobs:
 
       - name: Sync environment with the mlflow extra
         if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.docker == 'true'
-        run: uv sync --locked --extra mlflow --python ${{ matrix.python-version }}
+        uses: ./.github/actions/sync-without-runtime
+        with:
+          sync-args: --extra mlflow --python ${{ matrix.python-version }}
 
       - name: The tracking adapter, with the client present
         if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.docker == 'true'
@@ -1030,7 +1063,7 @@ jobs:
 
   # #62's and #63's second acceptance criteria: the tools the exporters exist to
   # feed actually load what they wrote. Its own job because `ultralytics` brings
-  # torch — roughly two gigabytes — and putting that in front of every `uv sync`
+  # torch — roughly two gigabytes — and putting that in front of every job
   # for two tests is a cost nobody in the main job is paying for. The dependency
   # groups are `yolo`, `coco` and `mot`, installed only here.
   #
@@ -1207,7 +1240,7 @@ jobs:
           enable-cache: true
 
       - name: Sync environment
-        run: uv sync --locked
+        uses: ./.github/actions/sync-without-runtime
 
       - name: Regenerate openapi.json and fail on drift
         run: |

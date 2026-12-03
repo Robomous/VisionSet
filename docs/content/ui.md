@@ -1387,8 +1387,8 @@ Arming it with no usable connection shows, in the tool's bar, what is missing -
 none configured, or configured with its weights not yet downloaded - with the full
 explanation behind its ⓘ and one action to fix it. Nothing navigates away, and no
 exit loses work. A refusal from the server is said in the same bar, with the
-server's own words behind the ⓘ, which is what carries the install command when
-the optional runtime is absent.
+server's own words behind the ⓘ, which is what carries the reinstall command when
+the runtime is absent, or the reason when the platform has none.
 
 #### 3D labels are drawn, not edited
 

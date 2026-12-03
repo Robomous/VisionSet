@@ -223,6 +223,7 @@ const SERVED: unknown = {
         sam2_video: "point_suggest",
         sam3_video: "point_suggest",
       },
+      runtime: {},
       curated: [
         {
           provider_id: "sam",
@@ -233,6 +234,7 @@ const SERVED: unknown = {
           hint: SAM_BASE_PLUS_HINT,
           access_note: null,
           access_url: null,
+          runtime: { supported: true, code: null, reason: null },
         },
         {
           provider_id: "sam",
@@ -243,12 +245,14 @@ const SERVED: unknown = {
           hint: SAM3_HINT,
           access_note: SAM3_NOTE,
           access_url: SAM3_URL,
+          runtime: { supported: true, code: null, reason: null },
         },
       ],
     },
     {
       provider_id: "grounding-dino",
       families: { "grounding-dino": "text_detect" },
+      runtime: {},
       curated: [
         {
           provider_id: "grounding-dino",
@@ -259,11 +263,13 @@ const SERVED: unknown = {
           hint: DINO_TINY_HINT,
           access_note: null,
           access_url: null,
+          runtime: { supported: true, code: null, reason: null },
         },
       ],
     },
   ],
   total: 2,
+  runtime: { tier: "modern", platform: "linux", architecture: "x86_64", platform_label: "Linux (x86_64)", python: "3.12.4", implementation: "cpython", versions: {}, devices: ["cpu"], reasons: [] },
 };
 
 function catalog(body: unknown = SERVED, status = 200): void {
@@ -1910,6 +1916,33 @@ it("marks only the gated offers in the model list", async () => {
   expect(modelRow(SAM3).contains(gated[0]!)).toBe(true);
 });
 
+it("shows why an offer cannot run here and keeps it selectable", async () => {
+  const reason = "Local inference for this model is not supported on macOS Intel (x86_64).";
+  const served = structuredClone(SERVED) as {
+    items: { curated: { model_id: string; runtime: Record<string, unknown> }[] }[];
+  };
+  for (const item of served.items) {
+    for (const entry of item.curated) {
+      if (entry.model_id === SAM3) {
+        entry.runtime = { supported: false, code: "INFERENCE_SECURITY_RESTRICTED", reason };
+      }
+    }
+  }
+  listing([]);
+  catalog(served);
+  renderModels();
+
+  await openNew();
+  await screen.findByTestId("connection-model");
+
+  const refusals = screen.getAllByTestId("model-runtime-refusal");
+  expect(refusals).toHaveLength(1);
+  expect(refusals[0]!.textContent).toBe(reason);
+  const row = modelRow(SAM3);
+  expect(row.contains(refusals[0]!)).toBe(true);
+  expect(row.getAttribute("aria-disabled")).toBeNull();
+});
+
 it("says the catalog is being read rather than showing a dead control", async () => {
   listing([]);
   // An answer that never arrives, which is what a slow server looks like. A stub
@@ -1951,7 +1984,7 @@ it("renders a refusal as prose when the catalog cannot be read, and leaves the f
 
 it("invites an installation with nothing to offer, rather than showing an empty list", async () => {
   listing([]);
-  catalog({ items: [], total: 0 });
+  catalog({ items: [], total: 0, runtime: (SERVED as { runtime: unknown }).runtime });
   renderModels();
 
   await openNew();

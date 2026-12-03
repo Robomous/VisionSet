@@ -57,9 +57,30 @@ VisionSet checkout uses a user install or the override.
 turns step 5 off; the launcher then prints the manual `pipx install` command instead. The codes a failed
 build reports are listed in [references/runtime-errors.md](references/runtime-errors.md).
 
+## What the first build installs
+
+The runtime is the ordinary `visionset` package, which includes local inference on supported
+platforms (Linux, and Apple-silicon macOS). A first build downloads about 3 GB and uses over 5 GB on
+disk on Intel and AMD Linux, where the wheels carry CUDA, and about 130 MB on Apple-silicon macOS. The
+build gives up after 1800 s; a slow connection or a full disk fails it with a named code, and
+the person frees space or retries. A runtime the person already has that is compatible is
+used as it is and never upgraded.
+
+Intel macOS and other platforms get the base package, where local inference is refused by
+design. Weights are separate and never downloaded by a build.
+
+## Local inference is refused
+
+`list_providers()` says whether this machine can run local inference, per model family and
+model. A refusal carries `code`, `message` and `details` with the platform, versions, model,
+device and `alternatives`. Read them to the person and stop. Never install packages, switch
+device, use another connection type or bypass a restriction; the remedy is theirs. Manual
+annotation and inference through the browser are unaffected. Weights need their consent and
+an explicit `download_connection_weights`.
+
 ## Startup timeouts
 
-A first build can take longer than a client waits. Claude Code waits `MCP_TIMEOUT`
+A first build, now larger, can take longer than a client waits. Claude Code waits `MCP_TIMEOUT`
 milliseconds, 30 seconds by default, which only the person can raise.
 
 A build is kept in the plugin's data directory, and later starts reuse any runtime found

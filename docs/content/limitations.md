@@ -103,8 +103,21 @@ evidence ids and no `target` report.
   again on the machine it lands on - offline only where that machine's cache already holds the
   complete snapshot. See [fetching weights](inference.md#fetching-weights).
 - **Local inference runs in CI only on CPU, with stand-in models and no real forward pass.**
-  `cuda` and `mps` are unverified: device choice and CPU fallback are tested against a stub, and a
-  device the machine lacks falls back to the CPU with a log warning rather than an error.
+  `cuda` and `mps` are unverified: device choice and refusal are tested against a stub. A device
+  the machine lacks is refused as `INFERENCE_DEVICE_UNAVAILABLE`; there is no CPU fallback.
+- **The local runtime exists only where PyTorch publishes a supported one.** It installs by default
+  on CPython on Linux x86_64 and aarch64, Windows AMD64 and macOS arm64. macOS Intel, Windows ARM64
+  and PyPy get the base product and a typed refusal. The Intel-Mac
+  runtime (torch 2.2.2) is refused for its known advisories, not for want of a wheel. The Linux
+  x86_64 install is about 3 GB to download. On Windows PyPI's torch is CPU-only. Per-platform
+  evidence is in [local inference by platform](support-matrix.md#local-inference-by-platform).
+- **`pip install visionset` fails on platforms that match the runtime markers but have no torch
+  wheel.** These are musl-based Linux (Alpine), Linux with glibc older than 2.28, 32-bit Python on
+  a 64-bit kernel, and free-threaded CPython builds: a marker cannot name them, so the resolver
+  asks for a torch that does not exist and the install stops, with no base product installed. With
+  uv, an override that removes the runtime packages gives the base product and the typed refusal
+  ([install](install.md#running-a-model-on-this-machine)); `pip` has no equivalent, so these platforms are unsupported for
+  `pip`. Nothing was run on any of them.
 - **Browser inference runs one model**, in Chromium, and uses WebGPU only where the browser offers
   it. CI runs its runtime on a generated graph; the real EfficientSAM-Ti specs skip unless the
   git-ignored model artifacts are built locally.
@@ -116,7 +129,7 @@ evidence ids and no `target` report.
 
 ## Platforms
 
-CI runs on Linux and drives Chromium. macOS, Windows, Linux arm64, Firefox and Safari are unverified for the base product: no installation was observed, and this is not a support claim. The agent plugin launcher is a separate, known limitation on Windows: it refuses to run there. Python
+CI runs on Linux and drives Chromium. macOS, Windows, Linux arm64, Firefox and Safari are unverified for the base product, and for the default-installed inference runtime: no installation was observed, and this is not a support claim. The agent plugin launcher is a separate, known limitation on Windows: it refuses to run there. Python
 3.11 to 3.14 are in the package classifiers, and 3.15 is built and installed by the wheel job
 only. See [platforms and runtimes](support-matrix.md#platforms-and-runtimes).
 

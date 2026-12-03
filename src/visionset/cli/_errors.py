@@ -45,12 +45,15 @@ from visionset.kernel import (
     ExportTargetNotFound,
     ImportNotConsented,
     InferenceConnectionNotSetUp,
+    InferenceDeviceUnavailable,
+    InferenceSecurityRestricted,
     LossyExportNotConsented,
     NotAWorkspace,
     ReleaseContentWouldViolateSchema,
     ReleaseHasDeletedLabels,
     ReleaseHasUnreviewedWork,
     SchemaChangeWouldOrphan,
+    UnsupportedModelRuntime,
     VisionSetError,
 )
 from visionset.kernel.error_codes import error_code, error_detail, unexpected_error
@@ -142,6 +145,15 @@ _HINTS: Final[dict[type[BaseException], str]] = {
     # The kernel's sentence names the action in REST's vocabulary
     # (`download_weights`, `test_endpoint`); a terminal types a command, and the
     # two kinds of connection have different ones.
+    InferenceDeviceUnavailable: (
+        "Change it with `visionset inference update <connection> --device cpu --precision "
+        "fp32`, or run it where that device exists."
+    ),
+    UnsupportedModelRuntime: "`visionset inference providers` shows what each model answers.",
+    InferenceSecurityRestricted: (
+        "Create an http connection instead (`visionset inference create --type http`), "
+        "or label manually."
+    ),
     InferenceConnectionNotSetUp: (
         "Run `visionset inference download <connection>` for a local connection, "
         "or `visionset inference test-endpoint <connection>` for an http one."

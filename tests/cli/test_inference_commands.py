@@ -413,7 +413,7 @@ def test_a_missing_local_runtime_exits_one_with_the_install_command(root: Path) 
     ok(root, *LOCAL)
     result = run(root, "inference", "download", "local-gd")
     assert result.exit_code == 1, result.output
-    assert 'pip install "visionset[local-inference]"' in result.stderr
+    assert "pip install --upgrade visionset" in result.stderr
     assert "Traceback" not in result.stderr
 
 
@@ -511,7 +511,7 @@ def test_a_size_without_the_runtime_exits_one_with_the_install_command() -> None
     weights_module.known_sizes().clear()
     result = sized("inference", "size", "some/model", "--revision", "abc123")
     assert result.exit_code == 1, result.output
-    assert 'pip install "visionset[local-inference]"' in result.stderr
+    assert "pip install --upgrade visionset" in result.stderr
     assert "Traceback" not in result.stderr
 
 
@@ -839,3 +839,40 @@ def test_show_and_list_publish_the_cache_and_name_it_beside_the_state(
     (row,) = payload(root, "inference", "list")["items"]
     assert row["weights_cache"] == DAMAGED_WIRE
     assert "not_set_up (cache: damaged)" in ok(root, "inference", "list")
+
+
+@pytest.mark.usefixtures("legacy_runtime")
+def test_a_refused_runtime_exits_one_with_the_code_and_details(root: Path) -> None:
+    ok(root, *LOCAL)
+    result = run(root, "inference", "download", "local-gd", "--json")
+    assert result.exit_code == 1, result.output
+    refusal = json.loads(result.stdout)["error"]
+    assert refusal["code"] == "INFERENCE_SECURITY_RESTRICTED"
+    assert refusal["detail"]["platform"] == "darwin"
+    assert refusal["detail"]["reason"] == "torch_older_than_2_6"
+    assert "CVE-2025-32434" in result.stderr
+
+
+@pytest.mark.usefixtures("legacy_runtime")
+def test_providers_names_the_runtime_and_why_each_model_cannot_run() -> None:
+    result = sized("inference", "providers")
+    assert result.exit_code == 0, result.output
+    assert "INFERENCE_SECURITY_RESTRICTED" in result.stdout
+    assert "Local runtime: legacy on macOS Intel (x86_64)" in result.stderr
+
+
+def test_the_device_refusal_hint_is_a_command_that_works_on_an_fp16_connection(
+    root: Path,
+) -> None:
+    import re
+    import shlex
+
+    from visionset.cli._errors import _HINTS
+    from visionset.kernel.errors import InferenceDeviceUnavailable
+
+    ok(root, *LOCAL[:-4], "--device", "cuda", "--precision", "fp16")
+    (command,) = re.findall(
+        r"`(visionset inference update [^`]*)`", _HINTS[InferenceDeviceUnavailable]
+    )
+    argv = shlex.split(command.replace("<connection>", "local-gd"))[1:]
+    assert run(root, *argv).exit_code == 0, run(root, *argv).output

@@ -775,7 +775,7 @@ def test_a_missing_local_runtime_refuses_with_the_install_command(client: TestCl
     assert response.status_code == 500, response.text
     body = response.json()
     assert body["code"] == "LOCAL_INFERENCE_UNAVAILABLE"
-    assert 'pip install "visionset[local-inference]"' in body["message"]
+    assert "pip install --upgrade visionset" in body["message"]
 
 
 def test_a_refused_download_creates_no_job(client: TestClient, runtime_present: None) -> None:
@@ -1010,7 +1010,7 @@ def test_a_size_without_the_runtime_carries_the_install_command(client: TestClie
     assert response.status_code == 500, response.text
     body = response.json()
     assert body["code"] == "LOCAL_INFERENCE_UNAVAILABLE"
-    assert 'pip install "visionset[local-inference]"' in body["message"]
+    assert "pip install --upgrade visionset" in body["message"]
 
 
 # --- what its model can be asked for ------------------------------------------
@@ -1829,3 +1829,28 @@ def test_a_cache_nobody_here_can_read_is_null_rather_than_a_guess(
 
     monkeypatch.setattr(weights_module.HuggingFaceWeights, "inventory", _cannot)
     assert client.post("/inference/connections", json=LOCAL).json()["weights_cache"] is None
+
+
+@pytest.mark.usefixtures("legacy_runtime")
+def test_a_refused_runtime_is_a_500_with_its_code_reason_and_details(client: TestClient) -> None:
+    made = created(client, LOCAL)
+    response = client.post(f"/inference/connections/{made['id']}/download")
+    assert response.status_code == 500, response.text
+    body = response.json()
+    assert body["code"] == "INFERENCE_SECURITY_RESTRICTED"
+    assert "CVE-2025-32434" in body["message"]
+    assert body["detail"]["platform"] == "darwin"
+    assert body["detail"]["reason"] == "torch_older_than_2_6"
+    jobs = client.get("/background-jobs").json()
+    assert jobs["total"] == 0
+
+
+@pytest.mark.usefixtures("legacy_runtime")
+def test_the_provider_listing_carries_the_runtime_and_each_decision(client: TestClient) -> None:
+    listing = client.get("/inference/providers").json()
+    assert listing["runtime"]["tier"] == "legacy"
+    assert listing["runtime"]["platform_label"] == "macOS Intel (x86_64)"
+    by_id = {item["provider_id"]: item for item in listing["items"]}
+    for entry in by_id["sam"]["curated"]:
+        assert entry["runtime"]["code"] == "INFERENCE_SECURITY_RESTRICTED"
+    assert all(decision["supported"] for decision in by_id["http"]["runtime"].values())

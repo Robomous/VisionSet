@@ -116,7 +116,7 @@ dependencies = ["visionset>=0.0.1b1"]
 ```
 
 Everything a provider says about itself is read straight after that call, so it must be
-answerable before any connection exists and without the optional runtime installed. Import your
+answerable before any connection exists and without the inference runtime installed. Import your
 model library inside a function, never at module scope.
 
 **The prerelease floor is mandatory while VisionSet is pre-1.0, and getting it wrong looks like a

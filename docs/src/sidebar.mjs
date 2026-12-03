@@ -74,6 +74,7 @@ export const sidebar = [
           { slug: "architecture/decisions/browser-inference-is-host-injected" },
           { slug: "architecture/decisions/asking-is-not-sending" },
           { slug: "architecture/decisions/where-a-model-runs-is-not-where-it-came-from" },
+          { slug: "architecture/decisions/local-inference-ships-by-default-and-is-assessed-before-it-runs" },
           { slug: "architecture/decisions/the-inference-worker-is-persistent" },
           { slug: "architecture/decisions/the-image-embedding-stays-in-the-worker" },
           { slug: "architecture/decisions/weights-belong-to-the-user-not-the-workspace" },

@@ -111,6 +111,11 @@ def suggest(
         InferenceConnectionNotRunnable: nothing in this build runs that kind of
             connection, or that model type.
         LocalInferenceUnavailable: the optional runtime is not installed.
+        UnsupportedPlatform: no inference runtime is published for this platform.
+        UnsupportedRuntimeVersion: the installed versions are not a supported pair.
+        BrokenRuntimeDependency: a runtime package is missing or will not import.
+        InferenceSecurityRestricted: the installed torch is older than 2.6.
+        InferenceDeviceUnavailable: the connection's device is not on this machine.
         InferenceOutOfMemory: the device ran out of memory loading or running the model.
         UnsupportedPrompt: that connection's model answers words, not places.
         ProjectNotFound: no such project.

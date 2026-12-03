@@ -1677,8 +1677,25 @@ class InferenceConnectionNotRunnable(VisionSetError):
     """
 
 
-class LocalInferenceUnavailable(VisionSetError):
-    """Running a model locally needs the optional runtime, and it is absent.
+class RuntimeRefusal(Exception):
+    """A local-inference refusal that carries a structured account of this machine.
+
+    Not a ``VisionSetError`` itself, so it holds no code of its own: it only gives
+    the refusals below one keyword-only ``details`` mapping beside their sentence.
+    The kernel does not know the keys — the runtime layer in
+    ``visionset.inference`` writes them, as JSON-ready primitives — and
+    ``error_codes.error_detail`` publishes them unchanged on every surface.
+    """
+
+    details: dict[str, object] | None = None
+
+    def __init__(self, message: str, *, details: dict[str, object] | None = None) -> None:
+        super().__init__(message)
+        self.details = details
+
+
+class LocalInferenceUnavailable(RuntimeRefusal, VisionSetError):
+    """Running a model locally needs the inference runtime, and it is absent.
 
     **The kernel's one "what is wrong with this machine?" error**, and the
     reference the others in this file point at. Three things follow from that
@@ -1686,7 +1703,7 @@ class LocalInferenceUnavailable(VisionSetError):
     that hits it records one fatal cause rather than blaming the configuration
     it was handed, instead of being caught per item and blamed on five thousand
     innocent ones. It is not transient, so it is not a 503: retrying never
-    succeeds until somebody installs the extra. And the **message is the
+    succeeds until somebody installs the runtime. And the **message is the
     remedy**, carrying the exact command, because an error that merely says
     "unavailable" has told an operator nothing they had not already worked out.
 
@@ -1701,6 +1718,67 @@ class LocalInferenceUnavailable(VisionSetError):
     machine cannot carry it out. Hiding the control instead would be the bare
     disabled control design principle 9 forbids, and would leave the install
     command with nowhere to be shown.
+    """
+
+
+class UnsupportedPlatform(RuntimeRefusal, VisionSetError):
+    """This machine's platform has no supported local inference runtime.
+
+    ``LocalInferenceUnavailable``'s reading — a fact about the installation, not
+    the request — with a different remedy: installing again changes nothing,
+    because no supported runtime is published for this operating system,
+    architecture or interpreter. The message names the platform and where local
+    inference does run; remote and manual flows are unaffected.
+    """
+
+
+class UnsupportedRuntimeVersion(RuntimeRefusal, VisionSetError):
+    """The installed inference runtime is a combination VisionSet does not support.
+
+    Every package is present and imports, but the versions together are neither
+    the modern profile nor this platform's legacy one. The message names the
+    versions found and the profile expected.
+    """
+
+
+class UnsupportedModelRuntime(RuntimeRefusal, VisionSetError):
+    """This model cannot be asked for that task or capability on the runtime here.
+
+    The runtime itself is usable; the model's family answers a different kind of
+    prompt than the one asked for. Raised by the runtime assessment
+    (``visionset.inference.runtime.assess``) to a caller that names a family and
+    a capability, before anything is downloaded or loaded. A run on a delivery
+    surface refuses the same mismatch as ``UnsupportedPrompt``, the older
+    contract, and does not raise this.
+    """
+
+
+class InferenceDeviceUnavailable(RuntimeRefusal, VisionSetError):
+    """The device a connection explicitly asks for is not present on this machine.
+
+    Refused rather than quietly run on the CPU: a silent fallback is a run fifty
+    times slower than the one configured. The remedy is to edit the connection's
+    device or run where that device exists.
+    """
+
+
+class BrokenRuntimeDependency(RuntimeRefusal, VisionSetError):
+    """The inference runtime is installed but broken: a package is missing beside
+    the others, fails to import, or has a version that cannot work with them.
+
+    ``LocalInferenceUnavailable`` stays the answer for a runtime that is wholly
+    absent; this one says a reinstall of the named package is the remedy.
+    """
+
+
+class InferenceSecurityRestricted(RuntimeRefusal, VisionSetError):
+    """The installed runtime is too old to run any model safely.
+
+    torch older than 2.6 is affected by CVE-2025-32434: ``torch.load`` can execute
+    code from a model file even with ``weights_only=True``. Loading only safetensors
+    weights does not make the rest of that runtime safe, so every local run is
+    refused on it — the last runtime published for Intel Macs included. Remote,
+    in-browser and manual labeling are unaffected.
     """
 
 

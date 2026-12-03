@@ -37,7 +37,7 @@ EXTRA_REQUIRED_ENV: Final = "VISIONSET_REQUIRE_LOCAL_INFERENCE"
 
 EXTRA_MISSING_HINT: Final = (
     "the local-inference runtime is not installed here. Install it to run VisionSet's "
-    "with-runtime tests: `uv sync --extra local-inference` in this repository, or "
+    "with-runtime tests: `uv sync` in this repository, or "
     f"`{INSTALL_COMMAND}` against an installed distribution."
 )
 

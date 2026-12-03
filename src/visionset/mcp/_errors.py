@@ -63,6 +63,8 @@ from visionset.kernel import (
     EmptyRelease,
     ExportDestinationNotEmpty,
     ImportNotConsented,
+    InferenceDeviceUnavailable,
+    InferenceSecurityRestricted,
     JobNotComplete,
     LossyExportNotConsented,
     ModelNotFound,
@@ -72,6 +74,7 @@ from visionset.kernel import (
     ReleaseHasUnreviewedWork,
     SchemaNotFound,
     ThumbnailNotCached,
+    UnsupportedModelRuntime,
     VisionSetError,
 )
 from visionset.kernel.error_codes import (
@@ -171,6 +174,21 @@ _HINTS: Final[dict[type[BaseException], str]] = {
         "Call `inspect_import` with the same project, format and path to see exactly "
         "what would be dropped, then re-run `import_dataset` with `consent_lossy` "
         "naming each kind you accept."
+    ),
+    # The runtime refusals carry their structure in `detail`; what an agent can do
+    # differs by which one it is.
+    InferenceDeviceUnavailable: (
+        "Call `update_inference_connection` with a `device` from `detail.available_devices` "
+        "and `precision` `fp32` unless that device is cuda, or run the connection on a "
+        "machine that has the device it names."
+    ),
+    UnsupportedModelRuntime: (
+        "Choose a model whose `capability` in `list_providers` is the one you need, use an "
+        "http connection to a remote endpoint, or label manually."
+    ),
+    InferenceSecurityRestricted: (
+        "No local model can run on this machine. Use an http inference connection "
+        "(`create_inference_connection` with an endpoint), or label manually."
     ),
     ModelNotFound: (
         "Check the model id and revision with `model_download_size` before creating "

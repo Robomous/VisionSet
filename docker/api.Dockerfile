@@ -1,5 +1,5 @@
 # The dev stack's Python image. Every dependency is installed here, so `docker compose up`
-# starts a server instead of building one. Dev only: the source arrives by bind mount and
+# starts a server instead of building one, inference runtime included. Dev only: the source arrives by bind mount and
 # uvicorn runs with --reload.
 FROM ghcr.io/astral-sh/uv:python3.12-trixie-slim
 
@@ -12,14 +12,22 @@ ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
 WORKDIR /workspace
 
 COPY pyproject.toml uv.lock ./
+COPY docker/install-runtime.sh .github/actions/sync-without-runtime/runtime_closure.py /tmp/
 
 # One extra from uv.lock to add, e.g. `mlflow` (docker/compose.mlflow.yaml); none by default.
 ARG VISIONSET_EXTRA=""
 
+# The inference runtime is part of the distribution, so it is in this image. `cpu` takes
+# torch from the PyTorch CPU index (a few hundred MB, and what a laptop or macOS/Windows
+# Docker VM can use); `lock` takes PyPI's wheels as the lock records them, which bundle CUDA
+# on Linux, about three gigabytes more. Every version comes from uv.lock either way. For a
+# GPU, docker/compose.gpu.yaml builds a different image.
+ARG RUNTIME_PROFILE=cpu
+
 # `--frozen` so the build cannot disagree with CI; `--no-install-project` because the
 # project is installed below, in a layer a source edit may invalidate.
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --no-install-project ${VISIONSET_EXTRA:+--extra "$VISIONSET_EXTRA"}
+    sh /tmp/install-runtime.sh "${RUNTIME_PROFILE}"
 
 # The bind-mounted source is what runs.
 ENV PYTHONPATH=/workspace/src

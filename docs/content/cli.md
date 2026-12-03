@@ -786,8 +786,10 @@ Configuring where a model may be asked to predict, and fetching the weights a lo
 names. **`download` is the only command in this product that downloads a model, and it downloads
 one only because you asked it to** - nothing else here reaches a network, and creating a
 connection writes a row. It blocks, because there is no worker at a terminal to hand the work to,
-and it needs the `local-inference` extra; without it you get one line naming the exact
-`pip install`.
+and it needs the inference runtime that `visionset` installs by default; on a machine that
+cannot run one you get the runtime's typed refusal before anything is fetched.
+`providers` also prints this machine's runtime profile on stderr and a RUNTIME column per curated
+model (`ok` or the refusal code a local run would get); `--json` carries the same under `runtime`.
 
 Two commands beside it read rather than fetch. `size` says what a download would cost before
 anybody agrees to it, from the hub's own file listing, and is the one command in this group that

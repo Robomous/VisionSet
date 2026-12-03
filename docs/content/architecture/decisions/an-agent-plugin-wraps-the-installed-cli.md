@@ -195,7 +195,7 @@ macOS behaviour is covered by fakes, not by a run on either system.
   discovery's definition, so a project at home makes home its checkout) is not run unless the
   host trusts the project. The interpreter running the bootstrap is exempt.
 - **One build at a time, published last.** An exclusive OS file lock (`flock`, or non-blocking
-  `msvcrt` byte locking on Windows) is held with a bounded wait of 1500 s by default, which is
+  `msvcrt` byte locking on Windows) is held with a bounded wait of 2400 s by default, which is
   longer than a whole build. Published generations are checked before the lock and again after
   it, so a waiter that arrives during an install reuses the result. A generation is created at
   its final path, and its `.owner` marker is written to a temporary file and renamed into place.
@@ -255,7 +255,7 @@ macOS behaviour is covered by fakes, not by a run on either system.
   as `freeze`, are ignored. Other settings in `pip.conf`, and netrc, are
   honoured. An air-gapped install points `PIP_FIND_LINKS` at a wheel directory.
 - **Failures are bounded and named.** Creating the environment and installing share one deadline
-  (900 s by default). A failure that shows a connection error is retried exactly once. A
+  (1800 s by default). A failure that shows a connection error is retried exactly once. A
   resolution error, or output beyond the capture limit, is not retried and never counts as
   success. Each failure raises a `BootstrapError` with a stable code: `OPTED_OUT`,
   `BAD_DATA_DIR`, `BAD_PIP_CONFIG`, `NO_PYTHON`, `PYTHON_TOO_OLD`, `NO_VENV`, `NO_PIP`,
@@ -363,7 +363,7 @@ x86_64, with a stub server that logged its environment, working directory and si
   `start_deadline()` has passed: two probes of four discovery candidates, a probe of each of the
   seven interpreters bootstrap may try, one published runtime re-validated before and again after
   the lock (two checks, each tried twice), `LOCK_WAIT`, the install deadline, `pip --version`
-  and `pip config list`, the two validation probes and the launcher's two checks, 2010 s today.
+  and `pip config list`, the two validation probes and the launcher's two checks, 2910 s today.
   The true worst case, with five published runtimes re-validated on each side of the lock and
   every PATH candidate probed, is over 3900 s; a Codex timeout above an hour would hide a hung
   server that long, so the deadline budgets one re-validation and stops the rarer cases. The deadline raises inside whatever is running, so a
@@ -418,7 +418,7 @@ x86_64, with a stub server that logged its environment, working directory and si
   is listed; MLflow settings and other server variables are the user's to add to their own
   client configuration. `startup_timeout_sec` is `host_startup_timeout()`: the launcher's start
   deadline plus 60 s for the server to open the workspace and answer, rounded up to whole five
-  minutes (2100 s today). Tests hold the deadline above the sum of its phases and the timeout
+  minutes (3000 s today). Tests hold the deadline above the sum of its phases and the timeout
   above the deadline, so the launcher always stops a start, and its pip, before Codex would kill
   it without a signal the launcher can catch. Claude Code users set `MCP_TIMEOUT` instead.
 - **Duplicate registration** needs no code: the behaviour of each client is the one observed

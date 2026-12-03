@@ -54,6 +54,7 @@ from visionset.inference import (
     download_size,
     fetch_weights,
     registered,
+    runtime,
     weights_cache_of,
 )
 from visionset.jobs import weights as weights_job
@@ -214,7 +215,7 @@ def update_inference_connection(
     return wire.connection(edited, cache=weights_cache_of(edited))
 
 
-def list_providers() -> shapes.Page[shapes.Provider]:
+def list_providers() -> shapes.ProviderListing:
     """List the inference drivers installed here, and the models each offers by name.
 
     Call this before `create_inference_connection`: a `provider_id` here is the
@@ -226,9 +227,15 @@ def list_providers() -> shapes.Page[shapes.Provider]:
     An entry carries no size: call `model_download_size` for the exact pair. An
     `access_note` and `access_url`, when present, say what must be cleared before
     the weights can be fetched. Installing a driver downloads nothing.
+
+    `runtime` describes this machine's local inference runtime: platform, Python,
+    package versions, `tier` (modern, legacy, unsupported or absent; only modern
+    runs a model), devices and reasons. Each family and curated entry carries its own
+    `runtime` decision — `supported`, and when false the refusal `code` and
+    `reason` a local run would get. A refused model can still be used through an
+    http connection, and labeling manually is always available.
     """
-    installed = registered().providers
-    return wire.page([wire.provider(installed[provider_id]) for provider_id in sorted(installed)])
+    return wire.provider_listing(registered().providers, runtime.listed())
 
 
 def model_download_size(

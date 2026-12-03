@@ -9,6 +9,8 @@ pnpm --dir docs install        # optional: the documentation site (its own works
 bash scripts/setup_agents.sh   # optional: expose .agents/skills/ to coding agents
 ```
 
+`uv sync` also installs the local inference runtime (torch and friends), because it is a default dependency of the distribution: about 3 GB to download on Linux x86_64. A change that never loads a model can skip it, as CI does, with the `sync-without-runtime` action's recipe (`uv sync --locked` plus `--no-install-package` for the closure `.github/actions/sync-without-runtime/runtime_closure.py` derives from `uv.lock`).
+
 Or skip all four and run the stack in containers — `docker compose -f docker/compose.yaml up`
 needs nothing installed on the host and no build of any kind. Those containers run as you, not as
 root, so nothing they write into the checkout ends up owned by somebody you have to `sudo` past.
@@ -291,7 +293,7 @@ a deliberate manual run, because each costs minutes or needs its own install.
 | Wire action rosters | part of `pnpm test` — `tests/scripts/wire_rosters.test.mjs` holds the two transcriptions of `allowed_actions` (`ui-core`'s `testing/wire.fixtures.ts` and the e2e suite's `_wire.ts`) against the kernel's own answer, `tests/fixtures/wire_capabilities.json`, and against each other, in both directions. Both are typed against the generated union, which catches a withdrawn member and nothing else: the rows are hand-written, and comparing them only to each other once let a member both lacked pass green | part of `frontend` |
 | Docs links | part of `pnpm test` — `tests/scripts/docs_links.test.mjs` resolves every internal link and every `#anchor` in every tracked Markdown file, naming the file, line and dead fragment. It reads `git ls-files`, so the set grows with the repository and no list is maintained by hand. External URLs are ignored on purpose: a gate that fails for somebody else's rate limit is one people re-run rather than read. Renaming a heading breaks inbound anchors *silently* — the link just lands at the top of the page — which was a near miss during the `visionset ui` → `visionset server` rename (#329) | part of `frontend` |
 | Format smoke (ultralytics, pycocotools, motmetrics) | `uv sync --group yolo --group coco --group mot && uv run pytest tests/formats/test_ultralytics_roundtrip.py tests/formats/test_coco_smoke.py tests/formats/test_mot_motmetrics.py` — their own groups because ultralytics brings torch **and its wheel ships a top-level `tests` package that shadows this repo's**, so run only those files and `uv sync` again afterwards; skips without them, and CI sets `VISIONSET_REQUIRE_ULTRALYTICS=1` / `VISIONSET_REQUIRE_PYCOCOTOOLS=1` / `VISIONSET_REQUIRE_MOTMETRICS=1` so a broken install goes red | — CI |
-| Inference smoke (local-inference extra) | `uv sync --extra local-inference` then `VISIONSET_REQUIRE_LOCAL_INFERENCE=1 uv run pytest tests/inference tests/architecture/test_optional_runtime.py tests/server/test_inference.py tests/server/test_suggest.py tests/cli/test_inference_commands.py tests/jobs/test_weights_job.py -rs`, and `uv sync` again afterwards. The **with-runtime** half of the matrix — see [the two halves](#the-two-halves-of-the-inference-matrix) below. Roughly two gigabytes of CUDA wheels, which is why it is opt-in locally; CI's `inference-smoke` job runs it | — CI |
+| Inference smoke (the default runtime) | `uv sync` then `VISIONSET_REQUIRE_LOCAL_INFERENCE=1 uv run pytest tests/inference tests/architecture/test_optional_runtime.py tests/server/test_inference.py tests/server/test_suggest.py tests/cli/test_inference_commands.py tests/jobs/test_weights_job.py -rs`. The **with-runtime** half of the matrix — see [the two halves](#the-two-halves-of-the-inference-matrix) below. The runtime is a default dependency, so a plain `uv sync` already has it (roughly 3 GB of CUDA wheels on Linux x86_64); CI's `inference-smoke` job runs it | — CI |
 | Tracking smoke (mlflow extra) | `uv sync --extra mlflow` then `VISIONSET_REQUIRE_MLFLOW=1 uv run pytest tests/tracking tests/jobs/test_job_tracking.py tests/jobs/test_job_tracking_spawn.py tests/architecture/test_optional_runtime.py tests/architecture/test_kernel_purity.py -rs`, and `uv sync` again afterwards. The tests that need the MLflow client skip on a base install; this runs them against a loopback server of their own. See [tracking.md](docs/content/tracking.md) | — CI |
 | Tracking against a real server | `uv sync --extra mlflow` then `VISIONSET_REQUIRE_MLFLOW_SERVER=1 uv run pytest tests/tracking/test_tracking_real_server.py -rs`. Needs Docker: it starts the `mlflow` profile of `docker/compose.yaml` under a throwaway project name, on a free loopback port, and removes it and its volume afterwards. Covers run status, metrics and tags read back through MLflow's own client, and basic, bearer and client-certificate authentication over TLS through a proxy with a certificate generated for the run. Skips without the variable; with it, a missing Docker or client fails | — CI (`tracking-smoke`, one Python) |
 | Wheel (build, install, serve) | `bash scripts/build_dist.sh && VISIONSET_REQUIRE_WHEEL=1 uv run pytest tests/packaging` — builds the UI into `_static/`, builds the wheel, installs it in a fresh venv and serves `/app/` from it, then runs one workflow, REST auth, import consent and a queued-job cancel through the installed wheel. The build writes `dist/SHA256SUMS`, which the tests and `wheel-python-versions` verify. Opt-in locally (it costs about a minute); CI's `wheel` job runs it and uploads the artifact | — CI |
@@ -709,16 +711,17 @@ visionset import kitti ./kitti-split --project scans
 
 `visionset.inference` is tested twice, in two environments, and both halves are deliberate.
 
-The **without-runtime** half is the ordinary `uv run pytest` and CI's `python` job: no
-`local-inference` extra installed. It is what proves a base install is a working install —
+The **without-runtime** half is CI's `python` job: the runtime is deliberately left out of its
+sync by the `.github/actions/sync-without-runtime` action. A plain local `uv sync` carries the
+runtime, so reproducing this half locally means syncing the way that action does. It is what proves a machine without the runtime is a working install —
 that importing the server, the CLI, the job registry and `visionset.inference` pulls in none
 of torch, torchvision, transformers, accelerate or huggingface_hub, and that a machine
 without them refuses with the install command rather than an `ImportError` from a library the
-caller never named. Do not "fix" those skips by installing the extra into the default
-environment; they are the test.
+caller never named. Do not "fix" those skips by installing the runtime into that environment;
+they are the test.
 
-The **with-runtime** half is the table row above and CI's `inference-smoke` job: the extra
-installed from `uv.lock`, on a CPU-only runner. It is the only place the lazy-import contract
+The **with-runtime** half is the table row above and CI's `inference-smoke` job: the runtime
+installed from `uv.lock` (a plain sync, since it is a default dependency), on a CPU-only runner. It is the only place the lazy-import contract
 means anything — on a machine where torch is not installed, "importing the product did not
 load torch" is true by construction — and the only place family resolution, capability
 derivation, the download path and the tensor conversions meet the real libraries at their

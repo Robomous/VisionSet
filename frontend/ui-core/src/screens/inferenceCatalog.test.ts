@@ -41,14 +41,15 @@ function entry(overrides: Partial<CuratedEntry> = {}): CuratedEntry {
     hint: "small — light on a CPU",
     access_note: null,
     access_url: null,
+    runtime: { supported: true, code: null, reason: null },
     ...overrides,
   };
 }
 
 it("flattens the drivers into one list of offers, in the order they were served", () => {
   const flat = entriesOf([
-    { provider_id: "acme", families: {}, curated: [entry({ model_id: "a" }), entry({ model_id: "b" })] },
-    { provider_id: "zeta", families: {}, curated: [entry({ model_id: "c" })] },
+    { provider_id: "acme", families: {}, runtime: {}, curated: [entry({ model_id: "a" }), entry({ model_id: "b" })] },
+    { provider_id: "zeta", families: {}, runtime: {}, curated: [entry({ model_id: "c" })] },
   ]);
 
   expect(flat.map((one) => one.model_id)).toEqual(["a", "b", "c"]);

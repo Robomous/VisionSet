@@ -356,18 +356,21 @@ def pre_label_plan(
     selection, with every class only those shapes cannot hold moved to
     `excluded_classes`. Omitted, the plan is for every shape the model produces.
 
-    Refused on the same terms the launch uses, in the same order, so reading
-    the plan and then launching gets one set of answers: an unknown connection
-    is 404 `INFERENCE_CONNECTION_NOT_FOUND`; a connection not set up yet is 409
-    `INFERENCE_CONNECTION_NOT_SET_UP`; one whose model answers places rather
-    than words is 422 `UNSUPPORTED_PROMPT`; a `geometries` naming a shape the
-    model does not produce is 422 `GEOMETRY_NOT_PRODUCED`; an unknown batch is
-    404 `BATCH_NOT_FOUND`; a batch that is not `in_annotation` is 409
-    `BATCH_NOT_IN_ANNOTATION`; a pinned schema with no class the selected shapes
-    can be written as is 409 `SCHEMA_HAS_NO_DETECTABLE_CLASS`. A machine
-    without the optional local runtime answers 500 `LOCAL_INFERENCE_UNAVAILABLE`
-    with the install command, and a batch open for annotation but pinning no
-    schema version is a broken invariant and answers 500 `WORKSPACE_CORRUPT`.
+    Refused on the same terms the launch uses, in the same order, so reading the plan and then
+    launching gets one set of answers: an unknown connection is 404
+    `INFERENCE_CONNECTION_NOT_FOUND`; a connection not set up yet is 409
+    `INFERENCE_CONNECTION_NOT_SET_UP`; one whose model answers places rather than words is 422
+    `UNSUPPORTED_PROMPT`; a `geometries` naming a shape the model does not produce is 422
+    `GEOMETRY_NOT_PRODUCED`; an unknown batch is 404 `BATCH_NOT_FOUND`; a batch that is not
+    `in_annotation` is 409 `BATCH_NOT_IN_ANNOTATION`; a pinned schema with no class the selected
+    shapes can be written as is 409 `SCHEMA_HAS_NO_DETECTABLE_CLASS`. A machine without the
+    optional local runtime answers 500 `LOCAL_INFERENCE_UNAVAILABLE` with the install command,
+    and a batch open for annotation but pinning no schema version is a broken invariant and
+    answers 500 `WORKSPACE_CORRUPT`. A machine whose local runtime cannot run a model answers
+    500 with the code naming why — `UNSUPPORTED_PLATFORM`, `UNSUPPORTED_RUNTIME_VERSION`,
+    `BROKEN_RUNTIME_DEPENDENCY` or `INFERENCE_SECURITY_RESTRICTED` (torch older than 2.6) — and
+    a connection naming a device this machine lacks answers 500 `INFERENCE_DEVICE_UNAVAILABLE`
+    rather than running on the CPU. Each carries the platform and runtime in `detail`.
     """
     connection = text_detect_connection(workspace, connection_id)
     produces = selected_produces(connection, geometries)
@@ -460,13 +463,17 @@ def pre_label_batch(
     is 409 `BATCH_NOT_IN_ANNOTATION`; a pinned schema with no class the
     selected shapes can be written as is 409 `SCHEMA_HAS_NO_DETECTABLE_CLASS`.
 
-    Two failures are about this installation rather than about the request, and
-    answer 500 carrying the message that says which: a machine without the
-    optional local runtime is `LOCAL_INFERENCE_UNAVAILABLE` and carries the
-    exact command that installs it, and a workspace whose records no longer
-    hold together — a batch pinned to a schema version that is not stored — is
-    `WORKSPACE_CORRUPT`. Neither is worth resending unchanged: there is no
-    state here a caller can change, so the remedy is the one the message names.
+    These failures are about this installation rather than about the request, and answer 500
+    carrying the message that says which: a machine without the optional local runtime is
+    `LOCAL_INFERENCE_UNAVAILABLE` and carries the exact command that installs it, and a
+    workspace whose records no longer hold together — a batch pinned to a schema version that is
+    not stored — is `WORKSPACE_CORRUPT`. A machine whose local runtime cannot run a model
+    answers 500 with the code naming why — `UNSUPPORTED_PLATFORM`,
+    `UNSUPPORTED_RUNTIME_VERSION`, `BROKEN_RUNTIME_DEPENDENCY` or
+    `INFERENCE_SECURITY_RESTRICTED` (torch older than 2.6) — and a connection naming a device
+    this machine lacks answers 500 `INFERENCE_DEVICE_UNAVAILABLE` rather than running on the
+    CPU. Each carries the platform and runtime in `detail`. None is worth resending unchanged:
+    there is no state here a caller can change, so the remedy is the one the message names.
 
     **Asking twice joins the runs already in flight rather than starting second
     ones.** A request arriving while a job here has a pre-labeling run queued or

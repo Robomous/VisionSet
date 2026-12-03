@@ -77,7 +77,7 @@ def test_a_ready_connection_without_the_runtime_names_the_install_command(
     """
     with pytest.raises(LocalInferenceUnavailable) as raised:
         provider_for(local(ConnectionSetupState.READY), workspace_root=tmp_path)
-    assert 'pip install "visionset[local-inference]"' in str(raised.value)
+    assert "pip install --upgrade visionset" in str(raised.value)
 
 
 def test_a_ready_local_connection_resolves_to_a_provider(

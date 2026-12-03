@@ -181,7 +181,7 @@ def test_a_missing_hub_client_names_the_install_command() -> None:
     a machine without the extra is refused here too — with the remedy."""
     with pytest.raises(LocalInferenceUnavailable) as raised:
         measure("some/model", "abc123")
-    assert 'pip install "visionset[local-inference]"' in str(raised.value)
+    assert "pip install --upgrade visionset" in str(raised.value)
 
 
 def test_a_size_is_read_once_per_revision(monkeypatch: pytest.MonkeyPatch) -> None:

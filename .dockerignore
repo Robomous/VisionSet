@@ -29,6 +29,8 @@ src/visionset/_static/*
 # Version control and tooling state.
 .git/
 .github/
+# The one file the dev images read from it: the runtime's closure, shared with CI.
+!.github/actions/sync-without-runtime/runtime_closure.py
 .pytest_cache/
 .ruff_cache/
 .mypy_cache/

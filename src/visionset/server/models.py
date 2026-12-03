@@ -67,6 +67,7 @@ from visionset.inference import (
     capabilities_of,
     produces_of,
 )
+from visionset.inference.runtime import RuntimeProfile
 from visionset.kernel.domain import (
     DEFAULT_EXTRACTION_FPS,
     DEFAULT_TOLERANCE,
@@ -244,6 +245,11 @@ from visionset.kernel.domain import (
 )
 from visionset.kernel.error_codes import ERROR_CODES
 from visionset.kernel.ports import Exporter, Provider, supported_modalities_of
+from visionset.server.runtime_models import (
+    RuntimeDecisionOut,
+    RuntimeProfileOut,
+    decided,
+)
 
 T = TypeVar("T")
 
@@ -4593,9 +4599,18 @@ class CuratedModelOut(BaseModel):
     #: client would have to handle both.
     access_note: str | None
     access_url: str | None
+    #: Whether this checkpoint can run on this machine's local runtime. A refused
+    #: entry stays offered: an http connection or manual labeling still works.
+    runtime: RuntimeDecisionOut
 
     @classmethod
-    def of(cls, entry: CuratedModel, capability: str, provider_id: str) -> Self:
+    def of(
+        cls,
+        entry: CuratedModel,
+        capability: str,
+        provider_id: str,
+        profile: RuntimeProfile,
+    ) -> Self:
         return cls(
             provider_id=provider_id,
             model_id=entry.model_id,
@@ -4605,6 +4620,9 @@ class CuratedModelOut(BaseModel):
             hint=entry.hint,
             access_note=entry.access_note,
             access_url=entry.access_url,
+            runtime=decided(
+                provider_id, entry.family, profile, capability, entry.model_id, entry.model_revision
+            ),
         )
 
 
@@ -4618,6 +4636,9 @@ class ProviderOut(BaseModel):
     #: list, on ``ConnectionOut.capabilities``. Sorted, because a mapping has no
     #: order and a wire shape must: two calls to one build have to agree.
     families: dict[str, str]
+    #: Per family, whether a model of that family can run on this machine's
+    #: local runtime. Always supported for a remote driver.
+    runtime: dict[str, RuntimeDecisionOut]
     #: The checkpoints offered by name, in the order the driver declared them.
     #: Not sorted, and that is the point — a ladder's rungs run from the one that
     #: fits a laptop to the one that wants a GPU, and alphabetising them would be
@@ -4625,11 +4646,15 @@ class ProviderOut(BaseModel):
     curated: list[CuratedModelOut]
 
     @classmethod
-    def of(cls, provider: Provider) -> Self:
+    def of(cls, provider: Provider, profile: RuntimeProfile) -> Self:
         return cls(
             provider_id=provider.provider_id,
             families={
                 family: declared.capability.value
+                for family, declared in sorted(provider.families.items())
+            },
+            runtime={
+                family: decided(provider.provider_id, family, profile, declared.capability.value)
                 for family, declared in sorted(provider.families.items())
             },
             # An entry naming a family its own driver does not serve has no
@@ -4641,6 +4666,7 @@ class ProviderOut(BaseModel):
                     entry,
                     provider.families[entry.family].capability.value,
                     provider.provider_id,
+                    profile,
                 )
                 for entry in provider.curated
                 if entry.family in provider.families
@@ -4649,7 +4675,9 @@ class ProviderOut(BaseModel):
 
 
 class ProviderPage(Page[ProviderOut]):
-    """A page of installed inference drivers."""
+    """A page of installed inference drivers, and this machine's local runtime."""
+
+    runtime: RuntimeProfileOut
 
 
 # --- inference connections ----------------------------------------------------

@@ -159,7 +159,7 @@ POST   /inference/connections/{connection_id}/test-endpoint  test an HTTP connec
 POST   /inference/connections/{connection_id}/download    launch   ?repair=true re-fetches damaged files
 POST   /inference/connections/{connection_id}/check-integrity   launch
 GET    /inference/download-size                           ?model_id=&model_revision=
-GET    /inference/providers                               which models the installation can run
+GET    /inference/providers                               which models the installation can run, this machine's runtime profile, and whether each can run here
 POST   /inference/suggest                                 a shape under some points
 POST   /inference/detect                                  every instance of one class, nothing written
 
@@ -710,7 +710,7 @@ sentence. The real message and traceback go to the server log under the same id 
 greps one string, and a response body never becomes a channel for filesystem paths, SQL text, or
 a stack trace.
 
-Twelve errors opt out and expose their real message, each because that message *is* the remedy:
+Eighteen errors opt out and expose their real message, each because that message *is* the remedy:
 
 | Code | Why the message is published |
 | --- | --- |
@@ -719,7 +719,13 @@ Twelve errors opt out and expose their real message, each because that message *
 | `WORKSPACE_SCHEMA_MISMATCH` | Names what the schema lacks: the table and column a current-stamped workspace is missing, or the migration that found one missing in an older one. For a 0.0.1b1 or 0.0.1b2 workspace it lists the tables and columns those builds wrote that are missing and the ones that would not be carried, or what a conversion failed to carry intact. A refused upgrade also says the file was left unmigrated. Opaque, this is a 500 with no cause on a route with no connection to it, and the answer is only in the server's log. |
 | `WORKSPACE_DISK_FULL` | The disk holding the workspace is full, and the message is the remedy: free space, then repeat. A 500 rather than a 507 or a 503 - a new status would have to be documented on every route, and 503 is `WORKSPACE_BUSY`'s alone. It names what was being written and never a path. |
 | `WORKSPACE_NOT_WRITABLE` | The operating system refused a write (a permission error or a read-only file system). Names the part of the workspace that refused - database, blob store, exports or uploads - and never a path. |
-| `LOCAL_INFERENCE_UNAVAILABLE` | Carries the `pip install` for the optional runtime it is missing. |
+| `LOCAL_INFERENCE_UNAVAILABLE` | Carries the `pip install` that restores the inference runtime, which is a default dependency. |
+| `UNSUPPORTED_PLATFORM` | No inference runtime is published for this operating system, architecture or Python, so installing changes nothing. Names the platform and where local inference runs. |
+| `UNSUPPORTED_RUNTIME_VERSION` | The installed torch and transformers are not a supported combination. Names the versions found and the ones expected. |
+| `UNSUPPORTED_MODEL_RUNTIME` | Raised by the runtime assessment when a caller names a family and a capability the family does not answer. A run that asks a model for a prompt it cannot take is still refused as `UNSUPPORTED_PROMPT`; no route emits this code today. |
+| `INFERENCE_DEVICE_UNAVAILABLE` | The connection asks for a device this machine does not have. Names the device and the ones it has; there is no silent CPU fallback. |
+| `BROKEN_RUNTIME_DEPENDENCY` | A runtime package is missing beside the others, fails to import, or has an incompatible version. Names it and the reinstall command. |
+| `INFERENCE_SECURITY_RESTRICTED` | The installed torch is older than 2.6 and affected by CVE-2025-32434, so no model runs on it - the last Intel Mac runtime included. Names the platform and the alternatives: an Apple Silicon Mac, a CUDA PC, an http connection or the in-browser model. |
 | `TRACKING_UNAVAILABLE` | Tracking was turned on and cannot run here: names the variable to set or the extra to install. Never carries the configured tracking URI. |
 | `INFERENCE_CONNECTION_NOT_RUNNABLE` | Says which of the two things nothing installed here can run - a recorded driver that is not installed, or a model family (declared by the config, or by the endpoint) no installed driver serves - and lists what is installed instead. A fact about the installation rather than about the request, and one that changes when a driver is installed. |
 | `INFERENCE_OUT_OF_MEMORY` | Names which memory ran out - the device's or the machine's - and the ways off it, which are not the same ways: a full device can be answered by moving the connection to the CPU, and a full machine is only made worse by it. No generic sentence can carry that. |
@@ -732,7 +738,7 @@ rule covers - a bug - gets `INTERNAL_ERROR`. That difference is how the two are 
 log without reading the message.
 
 `LOCAL_INFERENCE_UNAVAILABLE` is a 500 rather than a 503 on purpose: 503 promises that waiting
-helps, and no amount of retrying installs the optional runtime it names.
+helps, and no amount of retrying reinstalls the runtime it names. The runtime refusals (`UNSUPPORTED_PLATFORM`, `UNSUPPORTED_RUNTIME_VERSION`, `UNSUPPORTED_MODEL_RUNTIME`, `INFERENCE_DEVICE_UNAVAILABLE`, `BROKEN_RUNTIME_DEPENDENCY`, `INFERENCE_SECURITY_RESTRICTED`) are 500s for the same reason: they describe the machine, and retrying changes nothing.
 
 ## Retrying
 
@@ -761,7 +767,7 @@ argument for branching on `code`.
 | **422** | `VALIDATION_ERROR` · `EXPORT_DESTINATION_REFUSED` · `BACKUP_DESTINATION_REFUSED` · `RESTORE_DESTINATION_REFUSED` · `EXPORT_REPORT_UNREADABLE` · `EXPORT_REPORT_VERSION_UNSUPPORTED` · `IMPORT_SOURCE_UNREADABLE` · `ASSET_NOT_IN_BATCH` · `FRAME_ORDINAL_OUT_OF_RANGE` · `FRAME_TIMESTAMP_OFF_GRID` · `VIDEO_IMPORT_TOO_LARGE` · `ANNOTATION_NOT_FROM_MODEL` · `INVALID_NAME` · `MODEL_NOT_FOUND` · `INFERENCE_CONNECTION_INVALID` · `INVALID_SCHEMA` · `UNSUPPORTED_GEOMETRY` · `INVALID_ANNOTATION` · `LABEL_CLASS_NOT_IN_SCHEMA` · `DISALLOWED_GEOMETRY` · `KEYPOINT_COUNT_MISMATCH` · `ANNOTATION_GEOMETRY_OUT_OF_BOUNDS` · `DUPLICATE_CLASSIFICATION_TAG` · `MISSING_REQUIRED_ATTRIBUTE` · `UNKNOWN_ATTRIBUTE` · `INVALID_ATTRIBUTE_VALUE` · `INVALID_PARTITION` · `UNKNOWN_JOB_TYPE` · `MEDIA_ERROR` · `UNSUPPORTED_MEDIA` · `CORRUPT_MEDIA` · `VIDEO_NOT_DECODABLE` · `VIDEO_DECODE_FAILED` · `UNSUPPORTED_PROMPT` · `PROMPT_POINT_OUT_OF_BOUNDS` · `GEOMETRY_NOT_PRODUCED` · `CALIBRATION_RESOLUTION_MISMATCH` · `SOURCE_NOT_SEQUENCE` · `TRACK_SOURCE_MISMATCH` · `ANNOTATION_NOT_AT_OCCURRENCE` · `TRACK_MERGE_WITH_ITSELF` |
 | **502** | `INFERENCE_ENDPOINT_UNAVAILABLE` |
 | **503** | `WORKSPACE_BUSY` |
-| **500** | `WORKSPACE_CORRUPT` · `NOT_A_WORKSPACE` · `WORKSPACE_FORMAT_TOO_NEW` · `WORKSPACE_DISK_FULL` · `WORKSPACE_NOT_WRITABLE` · `WORKSPACE_SCHEMA_MISMATCH` · `ENTITY_NOT_FOUND` · `ENTITY_ALREADY_EXISTS` · `CONSTRAINT_VIOLATED` · `LOCAL_INFERENCE_UNAVAILABLE` · `TRACKING_UNAVAILABLE` · `INFERENCE_CONNECTION_NOT_RUNNABLE` · `INFERENCE_OUT_OF_MEMORY` · `EXPORT_TARGET_CONFLICT` · `EXPORT_BUDGET_INVALID` · `INVALID_EXPORT_TARGET` · `PREPROCESSING_DRIVER_NOT_FOUND` · `VIDEO_DECODER_UNAVAILABLE` · `INTERNAL_ERROR` |
+| **500** | `WORKSPACE_CORRUPT` · `NOT_A_WORKSPACE` · `WORKSPACE_FORMAT_TOO_NEW` · `WORKSPACE_DISK_FULL` · `WORKSPACE_NOT_WRITABLE` · `WORKSPACE_SCHEMA_MISMATCH` · `ENTITY_NOT_FOUND` · `ENTITY_ALREADY_EXISTS` · `CONSTRAINT_VIOLATED` · `LOCAL_INFERENCE_UNAVAILABLE` · `UNSUPPORTED_PLATFORM` · `UNSUPPORTED_RUNTIME_VERSION` · `UNSUPPORTED_MODEL_RUNTIME` · `INFERENCE_DEVICE_UNAVAILABLE` · `BROKEN_RUNTIME_DEPENDENCY` · `INFERENCE_SECURITY_RESTRICTED` · `TRACKING_UNAVAILABLE` · `INFERENCE_CONNECTION_NOT_RUNNABLE` · `INFERENCE_OUT_OF_MEMORY` · `EXPORT_TARGET_CONFLICT` · `EXPORT_BUDGET_INVALID` · `INVALID_EXPORT_TARGET` · `PREPROCESSING_DRIVER_NOT_FOUND` · `VIDEO_DECODER_UNAVAILABLE` · `INTERNAL_ERROR` |
 
 Every row but `VALIDATION_ERROR`, `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `UNAUTHORIZED` and
 `INTERNAL_ERROR` — the five the framework and the auth guard raise — comes from `ERROR_RULES`

@@ -55,7 +55,7 @@ from types import ModuleType
 from typing import Any, Final, Protocol, runtime_checkable
 from uuid import UUID
 
-from visionset.inference._extra import imported
+from visionset.inference._extra import imported, require
 from visionset.inference.availability import (
     local_listing,
     missing_files,
@@ -83,6 +83,7 @@ from visionset.kernel.errors import (
     InferenceConnectionNotSetUp,
     LocalInferenceUnavailable,
     ModelNotFound,
+    RuntimeRefusal,
     VisionSetError,
     WeightsDamaged,
     WeightsIncomplete,
@@ -239,6 +240,11 @@ def fetch_weights(
             own.
         LocalInferenceUnavailable: the optional runtime is not installed, or a
             transfer failed.
+        UnsupportedPlatform: no inference runtime is published for this platform.
+        UnsupportedRuntimeVersion: the installed versions are not a supported pair.
+        BrokenRuntimeDependency: a runtime package is missing or will not import.
+        InferenceSecurityRestricted: the installed torch is older than 2.6, so
+            nothing is fetched.
         ModelNotFound: the hub has no such model at that revision.
         WeightsDamaged: damage stands against the snapshot and this run was not a
             repair, or a repair's re-fetched files still do not match. The
@@ -262,6 +268,7 @@ def fetch_weights(
         say("recording the connection as ready")
         return connections.record_weights_ready(connection.id, model_family=STUB_FAMILY)
 
+    require()
     source = weights_source_for(connection)
     with snapshot_lock(connection.model_id, connection.model_revision, on_wait=say):
         _refuse_offline_without_evidence(connection, source)
@@ -346,7 +353,7 @@ def weights_cache_of(connection: InferenceConnection) -> WeightsCache | None:
         return None
     try:
         return source.inventory(connection)
-    except LocalInferenceUnavailable:
+    except RuntimeRefusal:
         return None
 
 
@@ -429,7 +436,7 @@ def _unavailable(
         names = missing_files(
             connection.model_id, connection.model_revision, hub=imported("huggingface_hub")
         )
-    except LocalInferenceUnavailable:
+    except RuntimeRefusal:
         names = ()
     shown = ", ".join(names[:3]) + ("" if len(names) <= 3 else f", and {len(names) - 3} more")
     what = (
@@ -445,7 +452,7 @@ def _unavailable(
 def _hub_offline() -> bool:
     try:
         return offline(imported("huggingface_hub"))
-    except LocalInferenceUnavailable:
+    except RuntimeRefusal:
         return False
 
 
@@ -467,7 +474,7 @@ def _size_if_it_can_be_read(
     """
     try:
         return source.price(connection.model_id, connection.model_revision)
-    except LocalInferenceUnavailable:
+    except RuntimeRefusal:
         _logger.info("no published size for %s; the bar will be indeterminate", connection.name)
         return None
 
@@ -495,14 +502,14 @@ def _family_if_it_can_be_read(connection: InferenceConnection, source: WeightsSo
     cannot read a config records that it does not know, which is recoverable —
     the next read of the connection asks again (:func:`with_families`).
 
-    Only :class:`LocalInferenceUnavailable` is caught, and only that. Anything
-    the read itself could not survive is already ``""`` by ``family_of``'s own
-    contract, so what is left here is exactly one condition: nothing on this
-    machine can parse a config at all.
+    Only a :class:`RuntimeRefusal` is caught, and only that. Anything the read
+    itself could not survive is already ``""`` by ``family_of``'s own contract,
+    so what is left here is exactly one condition: nothing on this machine can
+    parse a config at all, whichever tier says so.
     """
     try:
         return source.family_of(connection)
-    except LocalInferenceUnavailable:
+    except RuntimeRefusal:
         _logger.info("no runtime here to read %s's config", connection.name)
         return None
 
@@ -984,7 +991,7 @@ def _sized_locally(hub: Any, model_id: str, model_revision: str) -> DownloadSize
     """
     try:
         listing = local_listing(hub, model_id, model_revision)
-    except LocalInferenceUnavailable:
+    except RuntimeRefusal:
         return None
     if not listing or any(one.size is None for one in listing):
         return None
@@ -1067,7 +1074,7 @@ def download_size(model_id: str, model_revision: str) -> DownloadSize:
         held = snapshot_inventory(
             model_id, model_revision, hub=imported("huggingface_hub")
         ).bytes_cached
-    except LocalInferenceUnavailable:
+    except RuntimeRefusal:
         return published
     return published.model_copy(update={"cached_bytes": min(held, published.total_bytes)})
 

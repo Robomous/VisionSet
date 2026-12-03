@@ -1,7 +1,7 @@
 """Where a local model runs, and whether half precision survives the trip.
 
 The rule these cover shipped inside both adapters, twice, and untested in either:
-nothing reached the fallback branch, the warning, or the half-precision decision.
+nothing reached the absent-device branch or the half-precision decision.
 It is one function now, and this is its first coverage.
 
 **Every case runs on a stub**, which is the point rather than a compromise. No
@@ -20,6 +20,8 @@ import pytest
 from tests.inference.stubs import StubTorch
 
 from visionset.inference import _device
+from visionset.kernel.error_codes import error_code
+from visionset.kernel.errors import InferenceDeviceUnavailable
 
 
 def resolve(
@@ -64,25 +66,20 @@ def test_a_second_gpu_is_still_a_cuda_device() -> None:
     )
 
 
-def test_the_last_gpu_is_kept_and_the_ordinal_past_it_falls_back(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
+def test_the_last_gpu_is_kept_and_the_ordinal_past_it_is_refused() -> None:
     assert resolve(device="cuda:1", cuda=True, cuda_devices=2) == ("cuda:1", False)
-    with caplog.at_level(logging.WARNING, logger=_device.__name__):
-        assert resolve(device="cuda:2", precision="fp16", cuda=True, cuda_devices=2) == (
-            "cpu",
-            False,
-        )
-    assert "cuda:2" in caplog.text
+    with pytest.raises(InferenceDeviceUnavailable, match="cuda:2") as refused:
+        resolve(device="cuda:2", precision="fp16", cuda=True, cuda_devices=2)
+    assert refused.value.details is not None
+    assert refused.value.details["device"] == "cuda:2"
+    assert refused.value.details["available_devices"] == ["cpu", "cuda", "cuda:1"]
 
 
-def test_cuda_on_a_machine_with_no_gpu_falls_back_to_the_cpu(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    with caplog.at_level(logging.WARNING):
-        assert resolve(device="cuda", precision="fp16", cuda=False) == ("cpu", False)
-    assert "detector" in caplog.text
-    assert "cuda" in caplog.text
+def test_cuda_on_a_machine_with_no_gpu_is_refused_rather_than_run_on_the_cpu() -> None:
+    with pytest.raises(InferenceDeviceUnavailable, match="'detector'.*'cuda'") as refused:
+        resolve(device="cuda", precision="fp16", cuda=False)
+    assert error_code(refused.value) == "INFERENCE_DEVICE_UNAVAILABLE"
+    assert "fall back" in str(refused.value)
 
 
 def test_mps_on_an_apple_silicon_machine_is_kept() -> None:
@@ -103,21 +100,17 @@ def test_a_cpu_connection_asking_for_half_precision_does_not_get_it() -> None:
     assert resolve(device="cpu", precision="fp16") == ("cpu", False)
 
 
-def test_metal_that_cannot_take_a_tensor_falls_back_to_the_cpu(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
+def test_metal_that_cannot_take_a_tensor_is_refused() -> None:
     """The case ``is_available`` alone gets wrong, and it is a real machine.
 
     An Intel Mac with a discrete GPU answers ``is_built`` **and**
     ``is_available`` true, then raises on every allocation — so the check that
     shipped waved ``mps`` through, no warning was logged, and the failure landed
-    as a 500 out of the first suggestion instead of a slow run on the CPU.
+    as a 500 out of the first suggestion instead of a refusal naming the device.
     Reproduced on an i9 MacBook Pro, macOS 26.6, torch 2.13.
     """
-    with caplog.at_level(logging.WARNING):
-        assert resolve(device="mps", mps=True, mps_usable=False) == ("cpu", False)
-    assert "detector" in caplog.text
-    assert "mps" in caplog.text
+    with pytest.raises(InferenceDeviceUnavailable, match="'detector'.*'mps'"):
+        resolve(device="mps", mps=True, mps_usable=False)
 
 
 def test_the_probe_is_not_paid_for_on_a_machine_with_no_metal_at_all() -> None:
@@ -130,10 +123,8 @@ def test_the_probe_is_not_paid_for_on_a_machine_with_no_metal_at_all() -> None:
     torch = StubTorch(mps=False)
     torch.zeros = _never  # type: ignore[method-assign]
 
-    assert _device.resolved(torch, device="mps", precision="fp32", connection_name="detector") == (
-        "cpu",
-        False,
-    )
+    with pytest.raises(InferenceDeviceUnavailable):
+        _device.resolved(torch, device="mps", precision="fp32", connection_name="detector")
 
 
 def _never(*_: object, **__: object) -> object:
@@ -159,13 +150,9 @@ def _broken(*_: object, **__: object) -> object:
     raise ValueError("half an installation")
 
 
-def test_mps_on_a_machine_without_metal_falls_back_to_the_cpu(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    with caplog.at_level(logging.WARNING):
-        assert resolve(device="mps", mps=False) == ("cpu", False)
-    assert "detector" in caplog.text
-    assert "mps" in caplog.text
+def test_mps_on_a_machine_without_metal_is_refused() -> None:
+    with pytest.raises(InferenceDeviceUnavailable, match="'detector'.*'mps'"):
+        resolve(device="mps", mps=False)
 
 
 def test_the_cpu_is_not_asked_whether_it_is_available(

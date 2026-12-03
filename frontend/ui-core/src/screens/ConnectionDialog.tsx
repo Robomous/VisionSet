@@ -971,6 +971,13 @@ function ModelRow({
       <span className="truncate text-xs text-muted-foreground" data-testid="model-hint">
         {entry.hint}
       </span>
+      {/* Still selectable: the refusal is about running it on this machine, and an
+          http connection or manual labeling does not depend on that. */}
+      {!entry.runtime.supported && entry.runtime.reason != null && (
+        <span className="text-xs text-muted-foreground" data-testid="model-runtime-refusal">
+          {entry.runtime.reason}
+        </span>
+      )}
     </ListRow>
   );
 }

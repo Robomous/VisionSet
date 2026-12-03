@@ -480,14 +480,23 @@ export const checkProjectPage: Check<Schemas["ProjectPage"]> =
 export const checkProjectStatsOut: Check<Schemas["ProjectStatsOut"]> =
   /*#__PURE__*/ object({ "annotated_asset_count": [true, isInteger], "annotated_pct": [true, isNumber], "annotation_count": [true, isInteger], "asset_count": [true, isInteger], "class_count": [true, isInteger], "classes": [true, arrayOf(checkClassCountOut)], "last_ingest_at": [false, either([isString, isNull] as const)], "project_id": [true, isString] } as const);
 
+export const checkRuntimeDecisionOut: Check<Schemas["RuntimeDecisionOut"]> =
+  /*#__PURE__*/ object({ "code": [true, either([isString, isNull] as const)], "reason": [true, either([isString, isNull] as const)], "supported": [true, isBoolean] } as const);
+
 export const checkCuratedModelOut: Check<Schemas["CuratedModelOut"]> =
-  /*#__PURE__*/ object({ "access_note": [true, either([isString, isNull] as const)], "access_url": [true, either([isString, isNull] as const)], "capability": [true, isString], "family": [true, isString], "hint": [true, isString], "model_id": [true, isString], "model_revision": [true, isString], "provider_id": [true, isString] } as const);
+  /*#__PURE__*/ object({ "access_note": [true, either([isString, isNull] as const)], "access_url": [true, either([isString, isNull] as const)], "capability": [true, isString], "family": [true, isString], "hint": [true, isString], "model_id": [true, isString], "model_revision": [true, isString], "provider_id": [true, isString], "runtime": [true, checkRuntimeDecisionOut] } as const);
 
 export const checkProviderOut: Check<Schemas["ProviderOut"]> =
-  /*#__PURE__*/ object({ "curated": [true, arrayOf(checkCuratedModelOut)], "families": [true, mapOf(isString)], "provider_id": [true, isString] } as const);
+  /*#__PURE__*/ object({ "curated": [true, arrayOf(checkCuratedModelOut)], "families": [true, mapOf(isString)], "provider_id": [true, isString], "runtime": [true, mapOf(checkRuntimeDecisionOut)] } as const);
+
+export const checkRuntimeReasonOut: Check<Schemas["RuntimeReasonOut"]> =
+  /*#__PURE__*/ object({ "code": [true, isString], "message": [true, isString] } as const);
+
+export const checkRuntimeProfileOut: Check<Schemas["RuntimeProfileOut"]> =
+  /*#__PURE__*/ object({ "architecture": [true, isString], "devices": [true, either([arrayOf(isString), isNull] as const)], "implementation": [true, isString], "platform": [true, isString], "platform_label": [true, isString], "python": [true, isString], "reasons": [true, arrayOf(checkRuntimeReasonOut)], "tier": [true, isString], "versions": [true, mapOf(either([isString, isNull] as const))] } as const);
 
 export const checkProviderPage: Check<Schemas["ProviderPage"]> =
-  /*#__PURE__*/ object({ "items": [true, arrayOf(checkProviderOut)], "total": [true, isInteger] } as const);
+  /*#__PURE__*/ object({ "items": [true, arrayOf(checkProviderOut)], "runtime": [true, checkRuntimeProfileOut], "total": [true, isInteger] } as const);
 
 export const checkQualityCountsOut: Check<Schemas["QualityCountsOut"]> =
   /*#__PURE__*/ object({ "blocking": [true, isInteger], "info": [true, isInteger], "warning": [true, isInteger] } as const);

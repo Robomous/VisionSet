@@ -90,6 +90,7 @@ from visionset.inference import (
     PreLabelPlan,
     registered,
 )
+from visionset.inference.runtime import decide, profile_of
 from visionset.kernel.domain import (
     AUGMENT_OPERATIONS,
     AnnotationSummary,
@@ -236,6 +237,31 @@ COCO_EXPORT, COCO_IMPORT = (row for row in MATRIX.rows if row.format == "coco")
 # One row per pair: a label, the projected payload, and the wire model it must
 # agree with. Built eagerly — every projection runs at import, so a leaf that
 # does not encode fails collection rather than one parametrized case.
+LEGACY = profile_of(
+    system="Darwin",
+    machine="x86_64",
+    python_version="3.12.4",
+    implementation="CPython",
+    versions={
+        "torch": "2.2.2",
+        "torchvision": "0.17.2",
+        "transformers": "4.57.6",
+        "accelerate": "1.10.1",
+        "huggingface_hub": "0.35.3",
+        "safetensors": "0.6.2",
+        "numpy": "1.26.4",
+    },
+    devices=("cpu",),
+)
+ABSENT = profile_of(
+    system="Darwin",
+    machine="x86_64",
+    python_version="3.13.1",
+    implementation="CPython",
+    versions={},
+)
+
+
 PAIRS: list[tuple[str, Mapping[str, Any], type[BaseModel]]] = [
     ("project", wire.project(PROJECT, PROJECT_PREVIEW), models.ProjectOut),
     ("connection", wire.connection(INFERENCE_CONNECTION), models.ConnectionOut),
@@ -412,7 +438,20 @@ PAIRS: list[tuple[str, Mapping[str, Any], type[BaseModel]]] = [
     ("format_matrix_row_export", wire.format_matrix_row(COCO_EXPORT), models.FormatMatrixRowOut),
     ("format_matrix_row_import", wire.format_matrix_row(COCO_IMPORT), models.FormatMatrixRowOut),
     ("format_evidence", wire.format_evidence(COCO_EXPORT.evidence[-1]), models.FormatEvidenceOut),
-    ("provider", wire.provider(registered().providers["sam"]), models.ProviderOut),
+    # On the legacy runtime, so both a supported and a refused decision are present.
+    ("provider", wire.provider(registered().providers["sam"], LEGACY), models.ProviderOut),
+    (
+        "provider_listing",
+        wire.provider_listing(registered().providers, LEGACY),
+        models.ProviderPage,
+    ),
+    ("runtime_profile", wire.runtime_profile(LEGACY), models.RuntimeProfileOut),
+    ("runtime_profile_absent", wire.runtime_profile(ABSENT), models.RuntimeProfileOut),
+    (
+        "runtime_decision_refused",
+        wire.runtime_decision(decide(family="sam3_video", profile=LEGACY)),
+        models.RuntimeDecisionOut,
+    ),
     (
         "export_target",
         wire.export_target(next(iter(DummyExporter().targets)), DummyExporter()),
@@ -780,6 +819,16 @@ SURFACE_DEFINED: list[tuple[str, Mapping[str, Any]]] = [
 ]
 
 
+def test_a_provider_projects_exactly_as_the_wire_model_serializes_it() -> None:
+    for provider in registered().providers.values():
+        assert wire.provider(provider, LEGACY) == models.ProviderOut.of(
+            provider, LEGACY
+        ).model_dump(mode="json")
+    assert wire.runtime_profile(LEGACY) == models.RuntimeProfileOut.of(LEGACY).model_dump(
+        mode="json"
+    )
+
+
 @pytest.mark.parametrize(
     "payload", [p for _, p in SURFACE_DEFINED], ids=[n for n, _ in SURFACE_DEFINED]
 )
@@ -849,6 +898,10 @@ SHAPES: dict[str, Any] = {
     "format_matrix_row_import": shapes.FormatMatrixRow,
     "format_evidence": shapes.FormatEvidence,
     "provider": shapes.Provider,
+    "provider_listing": shapes.ProviderListing,
+    "runtime_profile": shapes.RuntimeProfile,
+    "runtime_profile_absent": shapes.RuntimeProfile,
+    "runtime_decision_refused": shapes.RuntimeDecision,
     "export_target": shapes.ExportTarget,
     "preprocessing_hints_empty": shapes.PreprocessingHints,
     "preprocessing_hints_populated": shapes.PreprocessingHints,

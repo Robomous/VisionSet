@@ -584,7 +584,7 @@ def test_a_missing_hub_client_names_the_install_command(tmp_path: Path) -> None:
     )
     with pytest.raises(LocalInferenceUnavailable) as raised:
         download(made)
-    assert 'pip install "visionset[local-inference]"' in str(raised.value)
+    assert "pip install --upgrade visionset" in str(raised.value)
 
 
 def test_a_download_failure_arrives_in_the_kernels_vocabulary(

@@ -221,9 +221,12 @@ def test_a_build_with_no_drivers_answers_an_empty_page(client: TestClient) -> No
     misconfigured about a workspace whose models are all typed in by hand."""
     with_providers(client)
 
-    assert client.get("/inference/providers").json() == {"items": [], "total": 0}
+    listing = client.get("/inference/providers").json()
+    assert (listing["items"], listing["total"]) == ([], 0)
+    assert listing["runtime"]["tier"] in {"modern", "legacy", "unsupported", "absent"}
 
 
+@pytest.mark.usefixtures("modern_runtime")
 def test_the_listing_uses_the_envelope_like_every_other_collection(
     client: TestClient,
 ) -> None:
@@ -244,11 +247,15 @@ def test_the_listing_uses_the_envelope_like_every_other_collection(
         ),
     )
 
-    assert client.get("/inference/providers").json() == {
+    listing = client.get("/inference/providers").json()
+    ok = {"supported": True, "code": None, "reason": None}
+    assert listing.pop("runtime")["tier"] == "modern"
+    assert listing == {
         "items": [
             {
                 "provider_id": "acme",
                 "families": {"acme_seg": "point_suggest"},
+                "runtime": {"acme_seg": ok},
                 "curated": [
                     {
                         # Repeated on the entry as well as on the provider that
@@ -263,9 +270,31 @@ def test_the_listing_uses_the_envelope_like_every_other_collection(
                         "hint": "wants a GPU",
                         "access_note": "Acme grants access by request.",
                         "access_url": "https://example.invalid/acme/seg-gated",
+                        "runtime": ok,
                     }
                 ],
             }
         ],
         "total": 1,
     }
+
+
+def test_the_listing_reports_devices_as_not_probed_rather_than_loading_the_runtime(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.fixtures.runtime_profiles import profile
+
+    from visionset.inference import runtime
+
+    def _refuse(name: str) -> None:
+        raise AssertionError(f"the listing imported {name}")
+
+    runtime.install(profile(devices=None))
+    try:
+        monkeypatch.setattr(runtime, "import_module", _refuse)
+        response = client.get("/inference/providers")
+    finally:
+        runtime.reset()
+
+    assert response.status_code == 200, response.text
+    assert response.json()["runtime"]["devices"] is None

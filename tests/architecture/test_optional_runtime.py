@@ -1,10 +1,10 @@
 """The optional runtime stays optional, proved in a fresh interpreter.
 
 `pyproject.toml` puts torch, torchvision, transformers, accelerate and
-huggingface_hub in the `local-inference` extra, and `visionset/inference/_extra.py`
-reaches every one of them from inside a function — torchvision by never naming it
-at all, since it is `transformers` that imports it. Neither of those is
-self-enforcing: a single module-level `import torch` anywhere under
+huggingface_hub in `dependencies`, behind platform markers, and
+`visionset/inference/_extra.py` reaches every one of them from inside a function —
+torchvision by never naming it at all, since it is `transformers` that imports it.
+Neither of those is self-enforcing: a single module-level `import torch` anywhere under
 `visionset.inference` would leave the metadata unchanged and make roughly two
 gigabytes of CUDA wheels a condition of starting the server.
 
@@ -23,7 +23,7 @@ nothing else.
 they are absent the assertion holds whatever the code does — a module-level
 `import torch` would raise rather than register — so the run that gives this file
 its meaning is CI's `inference-smoke` job, which installs the extra from the
-lockfile and runs it there.
+lockfile's runtime half and runs it there.
 """
 
 from __future__ import annotations
@@ -31,6 +31,9 @@ from __future__ import annotations
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
+
+from packaging.requirements import Requirement
 
 from visionset.inference import MODULES
 from visionset.tracking._mlflow import MODULES as TRACKING_MODULES
@@ -158,28 +161,86 @@ assert not loaded, f"configuring a connection pulled in the optional runtime: {{
     assert result.returncode == 0, result.stderr
 
 
-def test_the_extra_is_declared_with_exactly_the_modules_the_guard_names() -> None:
+def test_the_runtime_is_declared_with_exactly_the_modules_the_guard_names() -> None:
     """The metadata and the guard say the same thing, or one of them is lying.
 
-    `MODULES` is what the base import graph must stay clear of; the extra is what
-    `pip install` puts there. A module in one and not the other is either a
-    dependency nothing checks for or a check for something nobody installs.
+    `MODULES` is what the base import graph must stay clear of; `dependencies` is
+    what `pip install visionset` puts there on a supported platform. A module in
+    one and not the other is either a dependency nothing checks for or a check for
+    something nobody installs.
+
+    Every declaration of a runtime package carries a marker: the runtime is a
+    positive allowlist of platforms, so an unmarked one would make an unsupported
+    platform's install fail. The `local-inference` extra is an alias that must stay
+    empty, so that asking for it can never add anything the default does not.
 
     Compared on the *distribution* names normalised to their import names, which
     differ for exactly one of them — `huggingface-hub` installs
     `huggingface_hub`.
     """
+    project = _project()
+    runtime = _runtime_requirements(project)
+    assert {r.name.replace("-", "_") for r in runtime} == set(MODULES)
+    assert all(r.marker is not None for r in runtime)
+    assert project["optional-dependencies"]["local-inference"] == []
+
+
+def test_every_runtime_marker_says_what_the_runtime_layer_says_is_published() -> None:
+    """``published_for`` restates the markers; over the whole grid the two agree.
+
+    A vacuous marker (always true) or a drifted one would install the runtime
+    where the runtime layer promises it is absent, or the reverse.
+    """
+    from visionset.inference.runtime import published_for
+
+    for requirement in _runtime_requirements(_project()):
+        assert requirement.marker is not None, requirement.name
+        for system, sys_platform, machine, implementation, python in _GRID:
+            environment = {
+                "implementation_name": implementation,
+                "platform_python_implementation": _IMPLEMENTATIONS[implementation],
+                "sys_platform": sys_platform,
+                "platform_system": system,
+                "platform_machine": machine,
+                "os_name": "nt" if sys_platform == "win32" else "posix",
+                "python_version": python,
+                "python_full_version": f"{python}.0",
+            }
+            installed = requirement.marker.evaluate(environment)
+            promised = published_for(system, machine, _IMPLEMENTATIONS[implementation])
+            assert installed == promised, (requirement.name, environment)
+
+
+_PLATFORMS: tuple[tuple[str, str, str], ...] = (
+    ("Linux", "linux", "x86_64"),
+    ("Linux", "linux", "aarch64"),
+    ("Windows", "win32", "AMD64"),
+    ("Windows", "win32", "ARM64"),
+    ("Darwin", "darwin", "arm64"),
+    ("Darwin", "darwin", "x86_64"),
+)
+_IMPLEMENTATIONS: dict[str, str] = {"cpython": "CPython", "pypy": "PyPy"}
+_GRID: tuple[tuple[str, str, str, str, str], ...] = tuple(
+    (system, sys_platform, machine, implementation, python)
+    for system, sys_platform, machine in _PLATFORMS
+    for implementation in _IMPLEMENTATIONS
+    for python in ("3.11", "3.12", "3.13", "3.14")
+)
+
+
+def _project() -> dict[str, Any]:
     import tomllib
 
     metadata = tomllib.loads(
         (Path(__file__).resolve().parents[2] / "pyproject.toml").read_text(encoding="utf-8")
     )
-    declared = metadata["project"]["optional-dependencies"]["local-inference"]
-    names = {
-        requirement.split(">")[0].split("=")[0].strip().replace("-", "_")
-        for requirement in declared
-    }
-    assert names == set(MODULES)
+    project: dict[str, Any] = metadata["project"]
+    return project
+
+
+def _runtime_requirements(project: dict[str, Any]) -> list[Requirement]:
+    requirements = [Requirement(line) for line in project["dependencies"]]
+    return [r for r in requirements if r.name.replace("-", "_") in MODULES]
 
 
 def test_disabled_tracking_imports_no_client_and_opens_no_connection() -> None:

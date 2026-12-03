@@ -38,7 +38,7 @@ from typing import Any, Final
 
 from visionset.inference.digests import PublishedDigest, as_entry, from_entry
 from visionset.inference.hub_cache import metadata_dir
-from visionset.kernel.errors import LocalInferenceUnavailable
+from visionset.kernel.errors import RuntimeRefusal
 
 _logger: Final = logging.getLogger(__name__)
 
@@ -77,7 +77,7 @@ def snapshot_lock(
     """
     try:
         target = lock_path(model_id, revision)
-    except LocalInferenceUnavailable:
+    except RuntimeRefusal:
         # No Hub library, so no Hub cache for this run to share.
         yield
         return
@@ -168,7 +168,7 @@ def recorded_damage(model_id: str, revision: str) -> tuple[PublishedDigest, ...]
     """
     try:
         target = verdict_path(model_id, revision)
-    except LocalInferenceUnavailable:
+    except RuntimeRefusal:
         return ()
     raw = _read(target)
     if raw is None or raw.get("status") != DAMAGED:

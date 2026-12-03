@@ -86,6 +86,7 @@ def an_http(connections: InferenceConnectionService) -> InferenceConnection:
 def no_extra_needed(monkeypatch: pytest.MonkeyPatch, family: str) -> None:
     """Pretend the optional runtime is installed and declares that family."""
     monkeypatch.setattr(providers_module, "require", lambda: None)
+    monkeypatch.setattr(providers_module, "admit", lambda *_, **__: None)
     monkeypatch.setattr(providers_module, "family_of", lambda *_, **__: family)
 
 

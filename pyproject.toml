@@ -64,60 +64,44 @@ dependencies = [
     # declared: a compatibility gate resting on somebody else's dependency tree
     # breaks the day that tree changes.
     "packaging>=24.0",
+    # The runtime for `local`-type inference connections (#418, #1519), installed by default.
+    # A positive allowlist: each requirement names the platforms it was measured on and a
+    # machine outside the list installs the product without it, refusing a local connection
+    # with the same message a missing runtime always gave. A negative marker would instead
+    # hand an untested platform an install that fails.
+    #
+    # Linux x86_64 and aarch64, macOS arm64, Windows AMD64, CPython: PyPI ships torch wheels
+    # for exactly those, for Python 3.11 through 3.15. Intel macOS is deliberately absent.
+    # PyTorch stopped building for it after 2.2.2, which carries known advisories in the
+    # model-loading path, so it gets the base install and the missing-runtime refusal.
+    # On Linux the wheels bundle CUDA, and on Windows PyPI's torch is CPU-only; picking CUDA
+    # there takes the PyTorch index, which a plain `pip install` does not select. `uv.lock` is
+    # where the versions are decided; these are floors. 2.6 is the first torch that fixes
+    # CVE-2025-32434 (`torch.load` with `weights_only=True`), and the runtime layer refuses
+    # anything older. Torchvision pins torch exactly (0.21 needs torch 2.6.0), so the pair
+    # moves together.
+    #
+    # 5.0 is where `sam3` and `sam3_tracker` arrive, measured against the wheels: 4.57.6
+    # ships neither module and 5.0.0 ships both, exporting `Sam3TrackerProcessor` and
+    # `Sam3TrackerModel`, which `sam_provider` names. `torchvision` is here because SAM 2's
+    # image processor imports it; no code in this repository does.
+    "torch>=2.6; implementation_name == 'cpython' and ((sys_platform == 'linux' and (platform_machine == 'x86_64' or platform_machine == 'aarch64')) or (sys_platform == 'darwin' and platform_machine == 'arm64') or (sys_platform == 'win32' and platform_machine == 'AMD64'))",
+    "torchvision>=0.21; implementation_name == 'cpython' and ((sys_platform == 'linux' and (platform_machine == 'x86_64' or platform_machine == 'aarch64')) or (sys_platform == 'darwin' and platform_machine == 'arm64') or (sys_platform == 'win32' and platform_machine == 'AMD64'))",
+    "transformers>=5.0; implementation_name == 'cpython' and ((sys_platform == 'linux' and (platform_machine == 'x86_64' or platform_machine == 'aarch64')) or (sys_platform == 'darwin' and platform_machine == 'arm64') or (sys_platform == 'win32' and platform_machine == 'AMD64'))",
+    "accelerate>=0.33; implementation_name == 'cpython' and ((sys_platform == 'linux' and (platform_machine == 'x86_64' or platform_machine == 'aarch64')) or (sys_platform == 'darwin' and platform_machine == 'arm64') or (sys_platform == 'win32' and platform_machine == 'AMD64'))",
+    "huggingface-hub>=0.24; implementation_name == 'cpython' and ((sys_platform == 'linux' and (platform_machine == 'x86_64' or platform_machine == 'aarch64')) or (sys_platform == 'darwin' and platform_machine == 'arm64') or (sys_platform == 'win32' and platform_machine == 'AMD64'))",
 ]
 
-# The runtime for `local`-type inference connections (#418). An **extra**, not a
-# dependency group: a group is for developing this repository, and this is
-# something a user installs — `pip install "visionset[local-inference]"`, the
-# exact command `visionset/inference/_extra.py` puts in its refusal message.
+# The runtime for `local`-type inference connections (#418, #1519) is part of the
+# distribution: `pip install visionset` and `uv tool install visionset` bring it. It is
+# declared in `dependencies` above with PEP 508 markers, not as an extra, because an extra is
+# opt-in and this is not.
 #
-# It is the runtime for connections that run a model *here*, and not the
-# auto-labeling feature, which is always present. A base install can create a
-# local connection, list it, and be told precisely what to install; what it
-# cannot do is fetch weights or run a forward pass.
-#
-# Roughly two gigabytes of CUDA wheels, which is the whole reason it is optional
-# and the reason `visionset/inference` defers every one of these imports into a
-# function: `visionset.jobs` is imported at server startup and at every worker
-# spawn, so a module-level `import torch` would make this mandatory in practice
-# while remaining optional in the metadata.
-#
-# The canonical spelling is `local-inference`; it supersedes the earlier
-# `autolabel` framing. Version floors rather than pins: this is a user's
-# environment and their CUDA build decides most of it. `uv.lock` does record the
-# extra — once as a member list, once per member under `requires-dist` — so
-# editing these lines without re-running `uv lock` leaves it stale and
-# `uv lock --check` fails on the result. What a plain `uv sync` does not do is
-# *install* it: that takes `--extra local-inference`, which is how two gigabytes
-# of CUDA wheels stay out of a developer's environment by default.
-#
-# `torchvision` is here because SAM 2's image processor imports it, and nothing
-# else in this list brings it: `Sam2ImageProcessor` refuses to construct without
-# it, so the point-prompt adapter could not load a processor at all on an
-# environment carrying the extra exactly as it used to be declared (#457). No
-# code in this repository imports it — it is a dependency of the runtime rather
-# than of the product, which is why it is declared here and nowhere else.
-#
-# Its floor is `torch`'s floor, restated: torchvision pins torch *exactly*
-# (0.19.0 requires `torch==2.4.0`, 0.28.0 requires `torch==2.13.0`), so the pair
-# has to move together or a resolver is handed two floors it cannot satisfy at
-# once. Whichever one it picks, it decides the other.
+# `local-inference` survives as an alias that adds nothing, so `pip install
+# "visionset[local-inference]"` — the command older releases, docs and refusal messages
+# printed — keeps working. Nothing requires it and nothing reads it back.
 [project.optional-dependencies]
-local-inference = [
-    "torch>=2.4",
-    "torchvision>=0.19",
-    # 5.0 is where `sam3` and `sam3_tracker` arrive, measured against the wheels
-    # rather than inferred from a changelog: 4.57.6 ships neither module and 5.0.0
-    # ships both, exporting `Sam3TrackerProcessor` and `Sam3TrackerModel` at the
-    # top level, which is what `sam_provider` names. It is a major bump for
-    # everybody, including the SAM 2 and Grounding DINO users who gain nothing
-    # from it — and it makes the floor honest rather than raising it. `uv.lock`
-    # has resolved 5.x for as long as this extra has existed, so `>=4.44` was a
-    # compatibility claim no run has ever tested.
-    "transformers>=5.0",
-    "accelerate>=0.33",
-    "huggingface-hub>=0.24",
-]
+local-inference = []
 # Optional experiment tracking (#1174): `pip install "visionset[mlflow]"`. The skinny
 # client carries `MlflowClient` and the REST store, which is everything
 # `visionset/tracking` calls, at about a tenth of the full distribution's install;
@@ -213,6 +197,9 @@ grounding-dino = "visionset.inference.transformers_provider:GroundingDinoProvide
 stub = "visionset.inference.stub_provider:StubProvider"
 http = "visionset.inference.http_provider:HttpProvider"
 
+# A plain `uv sync` installs the inference runtime too, because it is a dependency of the
+# distribution. A change that never loads a model can skip it with `uv sync --locked`
+# plus `--no-install-package` for what `.github/actions/sync-without-runtime` lists.
 [dependency-groups]
 dev = [
     "pytest>=8.2",
@@ -230,8 +217,8 @@ dev = [
 ]
 
 # The tool the YOLO exporter exists to feed, used by one smoke test (#62) and
-# deliberately NOT in `dev`: it brings torch, so it is roughly two gigabytes in
-# front of every `uv sync`. CI installs this group in its own job and sets
+# deliberately NOT in `dev`: it brings its own torch pin and a trainer's worth of
+# packages beyond the runtime every sync already carries. CI installs this group in its own job and sets
 # VISIONSET_REQUIRE_ULTRALYTICS=1, which turns the local skip into an error —
 # the same require-not-skip rule CI uses for every optional runtime.
 yolo = [
@@ -245,8 +232,9 @@ coco = [
 ]
 
 # scripts/browser_models/ exports EfficientSAM-Ti to the ONNX graphs the browser worker
-# loads. Its own group beside `yolo` and `coco`, deliberately NOT in `dev`: it brings
-# torch, so it is gigabytes in front of every `uv sync`. `onnxscript` is not optional —
+# loads. Its own group beside `yolo` and `coco`, deliberately NOT in `dev`: it
+# needs a newer torch than the Intel-macOS runtime profile can have, and an ONNX toolchain
+# nobody else uses. `onnxscript` is not optional —
 # torch's `torch.onnx.export` imports it unconditionally, and an environment without it
 # installs everything else and then fails at the first export call.
 browser-models = [

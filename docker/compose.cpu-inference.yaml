@@ -2,7 +2,9 @@
 #
 #   docker compose -f docker/compose.yaml -f docker/compose.cpu-inference.yaml up --build
 #
-# Suggestions on any host Docker runs on, at seconds instead of milliseconds. An override
+# The default image already carries the CPU runtime (the inference runtime is part of the
+# distribution), so this builds the same thing from the file that names it. Suggestions on
+# any host Docker runs on, at seconds instead of milliseconds. An override
 # file rather than a profile, for the reason docker/compose.gpu.yaml gives, and `--build`
 # on every switch between modes for the same reason. Nothing here reserves a device.
 

@@ -36,6 +36,12 @@ browser runs. They were written together, and they are easiest to read in this o
 | [The inference worker is persistent](the-inference-worker-is-persistent.md) | One worker outlives every operation, so routing, cancellation and disposal become the runtime's own obligations - and its operation ids are not the editor's suggestion serial. |
 | [The image embedding stays in the worker](the-image-embedding-stays-in-the-worker.md) | An encoded image never crosses the worker boundary, in either direction, and the worker holds exactly one at a time. |
 
+## Running a model on this machine
+
+| Page | The rule |
+| --- | --- |
+| [Local inference ships by default and is assessed before it runs](local-inference-ships-by-default-and-is-assessed-before-it-runs.md) | One distribution carries the runtime wherever a supported stack exists, by marker allowlist. Compatibility is assessed in `visionset.inference` before any download, load or enqueue, a missing device is refused rather than replaced, and a torch older than 2.6 is refused for good. Supersedes the opt-in extra. |
+
 ## Importing a dataset
 
 | Page | The rule |

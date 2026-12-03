@@ -182,7 +182,7 @@ every row.
 | Linux | Stable | Every CI job runs `ubuntu-latest` |
 | macOS and Windows, the base product | Unverified | The pure-Python wheel is not known to fail there, but no CI job runs on either (the wheel matrix lists `ubuntu-latest` only) and no installation was observed. A 0.1.0 limitation, not a support claim |
 | Linux arm64 and other non-x86_64 hardware | Unverified | Every observation was on Linux x86_64. A 0.1.0 limitation, not a support claim |
-| Local models on macOS Intel (x86_64) | Unsupported | torch has no PyPI wheel for macOS x86_64, so the `local-inference` extra cannot be installed there. Use an HTTP connection to a model served elsewhere: [inference](inference.md#running-a-model-here-needs-the-local-inference-extra) |
+| Local models on macOS Intel (x86_64) | Unsupported | The runtime is not installed there and a local model is refused with `UNSUPPORTED_PLATFORM`; a torch older than 2.6 is refused with `INFERENCE_SECURITY_RESTRICTED`. Use an HTTP connection to a model served elsewhere. See [local inference by platform](#local-inference-by-platform) |
 | Agent plugin launcher on Windows | Unsupported | A distinct, known limitation: the launcher refuses Windows by design (exit 2), so no plugin starts there whatever the state of the base product. macOS is unverified for the plugin, and cross-platform plugin conformance CI is not provided |
 | Claude Code, Codex CLI and Gemini CLI plugins | Conditional | Linux x86_64 only, installed and started through each client with a local stub model or an MCP client, never a real model; Gemini installs from the release archive and its published-release path is unrun. [Agent plugins](../../agent-plugins/README.md#install) |
 | Copilot CLI plugin | Unverified | Installs from the Claude Code marketplace file with its skills; whether the server starts and answers a tool call was not observed. [Agent plugins](../../agent-plugins/README.md#copilot-cli) |
@@ -191,12 +191,40 @@ every row.
 | Chromium | Stable | The only browser CI drives: the app, cycle, media and browser-inference suites run in Chromium |
 | Firefox and Safari | Unverified | No CI suite drives either. Video import needs WebCodecs, `OffscreenCanvas` and module workers, and refuses a browser without them ([ingest](ingest.md#in-the-browser)) |
 | WebCodecs video import | Stable | `frontend/media/browser/inspect.spec.ts` and `frontend/app/cycle/video-import.spec.ts`, in Chromium; the codecs available depend on the browser and platform |
-| Local inference on `cpu` | Stable | The `inference-smoke` job runs torch on cpu, with stand-in models and no real forward pass. Released checkpoints of every family are run on demand, outside CI: [real inference](inference.md#real-inference-on-demand) |
-| Local inference on `cuda` | Unverified | The runner has no GPU. Device choice and CPU fallback are tested against a stub: `tests/inference/test_device.py`. One on-demand run, fp32 on two GPUs (`cuda` and `cuda:1`), outside CI: [real inference](inference.md#real-inference-on-demand) |
-| Local inference on `mps` | Unverified | No macOS runner and no GPU. Device choice and CPU fallback are tested against a stub: `tests/inference/test_device.py` |
-| `local-inference` extra | Stable | `pyproject.toml`; the `inference-smoke` job |
+| Local inference on `cpu` | Conditional | The `inference-smoke` job runs torch on cpu, with stand-in models and no real forward pass. Released checkpoints of every family are run on demand, outside CI: [real inference](inference.md#real-inference-on-demand) |
+| Local inference on `cuda` | Unverified | The runner has no GPU. Device choice and refusal of an absent device are tested against a stub: `tests/inference/test_device.py`. Earlier on-demand runs, fp32 on two GPUs (`cuda` and `cuda:1`), predate the runtime gate and are outside CI: [real inference](inference.md#real-inference-on-demand). Evidence for the default-install runtime on real CUDA: one developer machine, narrow scope (see [local inference by platform](#local-inference-by-platform)) |
+| Local inference on `mps` | Unverified | No macOS runner and no GPU. Device choice and refusal of an absent device are tested against a stub: `tests/inference/test_device.py` |
+| Local inference runtime, default install | Conditional | A default dependency of the distribution with a platform marker allowlist (`pyproject.toml`); the `inference-smoke` job installs it on Linux x86_64 CPU only, and every other platform in [the platform table](#local-inference-by-platform) is unverified, limited or unsupported, including platforms where the install itself fails. The `local-inference` extra is an empty alias |
 | `mlflow` extra | Conditional | `pyproject.toml` requires `mlflow-skinny>=3.18.0`; `uv.lock` and the Compose server image are at 3.18.0, and the `tracking-smoke` job runs the extra on Python 3.11 and 3.14. No other client or server version is run in CI; see [tracking](tracking.md#turning-it-on) |
 | Browser inference | Conditional | A frontend package, not a pip extra: `@visionset/browser-inference`, verified in Chromium by `frontend/browser-inference/browser/efficientSam.spec.ts`. It runs one model, and WebGPU is used only where the browser offers it |
+
+## Local inference by platform
+
+From 0.2.0 the inference runtime installs by default wherever a supported stack exists, and is
+refused with a typed error elsewhere ([the decision](architecture/decisions/local-inference-ships-by-default-and-is-assessed-before-it-runs.md)).
+This table uses four labels, which are about *evidence*, not intent:
+
+| Label | Meaning |
+| --- | --- |
+| verified | Run on that platform, and the result is recorded here |
+| limited | Works, with a stated constraint that changes what the user gets |
+| unsupported | No runtime is installed and the refusal is typed. Not a bug |
+| unverified | The install resolves, or the code path exists, but nobody ran it on that hardware |
+
+| Platform | Label | What is true |
+| --- | --- | --- |
+| Linux x86_64, CPU | limited | The `inference-smoke` job installs and loads the lock's runtime on CPU, but runs stand-in models with no real forward pass, so no real inference is verified in CI. Real forward passes are on demand ([real inference](inference.md#real-inference-on-demand)). The PyPI wheels bundle CUDA: about a 3 GB download and 5.5 GB installed |
+| Linux x86_64, CUDA | verified (limited scope) | The built wheel installed into a fresh Python 3.12 venv resolved torch 2.15.0+cu132, torchvision 0.29.2 and transformers 5.24.1, and `pip check` was clean. A real SAM point-prompt suggestion with `--device cuda` (fp16, SlimSAM) ran on one RTX 4070 and returned a polygon; an absent `cuda:7` and `mps` were refused as `INFERENCE_DEVICE_UNAVAILABLE` through the CLI, MCP and REST with no writes. Not exercised: text-prompt detection (Grounding DINO), the second GPU, other drivers. One developer machine, not CI |
+| Linux aarch64 | unverified | The wheels exist on PyPI and the lock resolves; the runtime was never installed or run on aarch64 hardware |
+| Windows AMD64 | limited | PyPI's torch is CPU-only, so a plain `pip install visionset` gets the CPU runtime; CUDA needs the PyTorch package index. Nothing was run on Windows, so the CPU path is also unverified |
+| macOS arm64 (Apple Silicon) | unverified | The install resolves, and `mps` is a recognized device. No macOS runner or hardware ran it, and the resolver may choose an older torch than Linux because of the macOS wheel target |
+| macOS Intel (x86_64) | unsupported | No runtime is installed. PyTorch's last Intel build is 2.2.2, which carries known advisories in model loading; it is refused as `INFERENCE_SECURITY_RESTRICTED` and not shipped. No Intel hardware validated the alternative either |
+| Windows ARM64, PyPy | unsupported | Base install only; `UNSUPPORTED_PLATFORM` for a local model |
+| musl Linux, glibc older than 2.28, 32-bit Python on a 64-bit kernel, free-threaded CPython | unsupported | The install fails, not the runtime: the markers match, no torch wheel exists and no marker can name these platforms, so `pip install visionset` stops with no matching distribution. With uv, an override that removes the runtime packages installs the base product ([install](install.md#running-a-model-on-this-machine)). Nothing was run on these platforms |
+
+On every row, manual labeling, the SDK, REST, CLI and MCP operations that need no model, HTTP
+connections and the in-browser model do not depend on the runtime. A requested `cuda` or `mps`
+that the machine lacks is refused, never replaced by the CPU.
 
 ## Scope freezes and deferrals
 

@@ -36,7 +36,12 @@ annotate, release or export.
 6. `list_releases(project)` for what has been published, and `verify_release(project, tag)` to
    re-check that every
    file a release names is still intact.
-7. `list_export_targets()` and `list_formats()` for what this installation can write, and
+7. `list_providers()` for whether this machine can run local inference: the runtime profile
+   (platform, architecture, Python, versions) and, per model family and curated model,
+   `supported`, a `code` and a `reason`. `supported` false is a finding to report, not a fault
+   to repair. Asking downloads nothing: weights are fetched only by an explicit download the
+   person agreed to, which the annotate skill covers.
+8. `list_export_targets()` and `list_formats()` for what this installation can write, and
    `check_export(project, tag, format)` for what one format would drop from a release.
 
 ## When to stop

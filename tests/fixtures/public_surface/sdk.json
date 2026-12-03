@@ -63,6 +63,10 @@
     "BatchNotInAnnotation": [
       "VisionSetError"
     ],
+    "BrokenRuntimeDependency": [
+      "RuntimeRefusal",
+      "VisionSetError"
+    ],
     "CalibrationInUse": [
       "VisionSetError"
     ],
@@ -189,10 +193,18 @@
     "InferenceConnectionNotTestable": [
       "VisionSetError"
     ],
+    "InferenceDeviceUnavailable": [
+      "RuntimeRefusal",
+      "VisionSetError"
+    ],
     "InferenceEndpointUnavailable": [
       "VisionSetError"
     ],
     "InferenceOutOfMemory": [
+      "VisionSetError"
+    ],
+    "InferenceSecurityRestricted": [
+      "RuntimeRefusal",
       "VisionSetError"
     ],
     "IngestJobNotFound": [
@@ -235,6 +247,7 @@
       "InvalidAnnotation"
     ],
     "LocalInferenceUnavailable": [
+      "RuntimeRefusal",
       "VisionSetError"
     ],
     "LossyExportNotConsented": [
@@ -299,6 +312,9 @@
     ],
     "RestoreDestinationRefused": [
       "VisionSetError"
+    ],
+    "RuntimeRefusal": [
+      "Exception"
     ],
     "SchemaChangeWouldOrphan": [
       "VisionSetError"
@@ -378,7 +394,19 @@
     "UnsupportedMedia": [
       "MediaError"
     ],
+    "UnsupportedModelRuntime": [
+      "RuntimeRefusal",
+      "VisionSetError"
+    ],
+    "UnsupportedPlatform": [
+      "RuntimeRefusal",
+      "VisionSetError"
+    ],
     "UnsupportedPrompt": [
+      "VisionSetError"
+    ],
+    "UnsupportedRuntimeVersion": [
+      "RuntimeRefusal",
       "VisionSetError"
     ],
     "UploadTooLarge": [
@@ -490,6 +518,7 @@
     "BatchNotEditable": "BATCH_NOT_EDITABLE",
     "BatchNotFound": "BATCH_NOT_FOUND",
     "BatchNotInAnnotation": "BATCH_NOT_IN_ANNOTATION",
+    "BrokenRuntimeDependency": "BROKEN_RUNTIME_DEPENDENCY",
     "CalibrationInUse": "CALIBRATION_IN_USE",
     "CalibrationMissing": "CALIBRATION_MISSING",
     "CalibrationNotApplicable": "CALIBRATION_NOT_APPLICABLE",
@@ -532,8 +561,10 @@
     "InferenceConnectionNotRunnable": "INFERENCE_CONNECTION_NOT_RUNNABLE",
     "InferenceConnectionNotSetUp": "INFERENCE_CONNECTION_NOT_SET_UP",
     "InferenceConnectionNotTestable": "INFERENCE_CONNECTION_NOT_TESTABLE",
+    "InferenceDeviceUnavailable": "INFERENCE_DEVICE_UNAVAILABLE",
     "InferenceEndpointUnavailable": "INFERENCE_ENDPOINT_UNAVAILABLE",
     "InferenceOutOfMemory": "INFERENCE_OUT_OF_MEMORY",
+    "InferenceSecurityRestricted": "INFERENCE_SECURITY_RESTRICTED",
     "IngestJobNotFound": "INGEST_JOB_NOT_FOUND",
     "InvalidAnnotation": "INVALID_ANNOTATION",
     "InvalidAttributeValue": "INVALID_ATTRIBUTE_VALUE",
@@ -595,7 +626,10 @@
     "UnserializableManifest": "UNSERIALIZABLE_MANIFEST",
     "UnsupportedGeometry": "UNSUPPORTED_GEOMETRY",
     "UnsupportedMedia": "UNSUPPORTED_MEDIA",
+    "UnsupportedModelRuntime": "UNSUPPORTED_MODEL_RUNTIME",
+    "UnsupportedPlatform": "UNSUPPORTED_PLATFORM",
     "UnsupportedPrompt": "UNSUPPORTED_PROMPT",
+    "UnsupportedRuntimeVersion": "UNSUPPORTED_RUNTIME_VERSION",
     "UploadTooLarge": "UPLOAD_TOO_LARGE",
     "VideoDecodeFailed": "VIDEO_DECODE_FAILED",
     "VideoDecoderUnavailable": "VIDEO_DECODER_UNAVAILABLE",

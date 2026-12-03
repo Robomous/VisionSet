@@ -470,18 +470,21 @@ export interface paths {
          *     selection, with every class only those shapes cannot hold moved to
          *     `excluded_classes`. Omitted, the plan is for every shape the model produces.
          *
-         *     Refused on the same terms the launch uses, in the same order, so reading
-         *     the plan and then launching gets one set of answers: an unknown connection
-         *     is 404 `INFERENCE_CONNECTION_NOT_FOUND`; a connection not set up yet is 409
-         *     `INFERENCE_CONNECTION_NOT_SET_UP`; one whose model answers places rather
-         *     than words is 422 `UNSUPPORTED_PROMPT`; a `geometries` naming a shape the
-         *     model does not produce is 422 `GEOMETRY_NOT_PRODUCED`; an unknown batch is
-         *     404 `BATCH_NOT_FOUND`; a batch that is not `in_annotation` is 409
-         *     `BATCH_NOT_IN_ANNOTATION`; a pinned schema with no class the selected shapes
-         *     can be written as is 409 `SCHEMA_HAS_NO_DETECTABLE_CLASS`. A machine
-         *     without the optional local runtime answers 500 `LOCAL_INFERENCE_UNAVAILABLE`
-         *     with the install command, and a batch open for annotation but pinning no
-         *     schema version is a broken invariant and answers 500 `WORKSPACE_CORRUPT`.
+         *     Refused on the same terms the launch uses, in the same order, so reading the plan and then
+         *     launching gets one set of answers: an unknown connection is 404
+         *     `INFERENCE_CONNECTION_NOT_FOUND`; a connection not set up yet is 409
+         *     `INFERENCE_CONNECTION_NOT_SET_UP`; one whose model answers places rather than words is 422
+         *     `UNSUPPORTED_PROMPT`; a `geometries` naming a shape the model does not produce is 422
+         *     `GEOMETRY_NOT_PRODUCED`; an unknown batch is 404 `BATCH_NOT_FOUND`; a batch that is not
+         *     `in_annotation` is 409 `BATCH_NOT_IN_ANNOTATION`; a pinned schema with no class the selected
+         *     shapes can be written as is 409 `SCHEMA_HAS_NO_DETECTABLE_CLASS`. A machine without the
+         *     optional local runtime answers 500 `LOCAL_INFERENCE_UNAVAILABLE` with the install command,
+         *     and a batch open for annotation but pinning no schema version is a broken invariant and
+         *     answers 500 `WORKSPACE_CORRUPT`. A machine whose local runtime cannot run a model answers
+         *     500 with the code naming why — `UNSUPPORTED_PLATFORM`, `UNSUPPORTED_RUNTIME_VERSION`,
+         *     `BROKEN_RUNTIME_DEPENDENCY` or `INFERENCE_SECURITY_RESTRICTED` (torch older than 2.6) — and
+         *     a connection naming a device this machine lacks answers 500 `INFERENCE_DEVICE_UNAVAILABLE`
+         *     rather than running on the CPU. Each carries the platform and runtime in `detail`.
          */
         get: operations["pre_label_plan"];
         put?: never;
@@ -560,13 +563,17 @@ export interface paths {
          *     is 409 `BATCH_NOT_IN_ANNOTATION`; a pinned schema with no class the
          *     selected shapes can be written as is 409 `SCHEMA_HAS_NO_DETECTABLE_CLASS`.
          *
-         *     Two failures are about this installation rather than about the request, and
-         *     answer 500 carrying the message that says which: a machine without the
-         *     optional local runtime is `LOCAL_INFERENCE_UNAVAILABLE` and carries the
-         *     exact command that installs it, and a workspace whose records no longer
-         *     hold together — a batch pinned to a schema version that is not stored — is
-         *     `WORKSPACE_CORRUPT`. Neither is worth resending unchanged: there is no
-         *     state here a caller can change, so the remedy is the one the message names.
+         *     These failures are about this installation rather than about the request, and answer 500
+         *     carrying the message that says which: a machine without the optional local runtime is
+         *     `LOCAL_INFERENCE_UNAVAILABLE` and carries the exact command that installs it, and a
+         *     workspace whose records no longer hold together — a batch pinned to a schema version that is
+         *     not stored — is `WORKSPACE_CORRUPT`. A machine whose local runtime cannot run a model
+         *     answers 500 with the code naming why — `UNSUPPORTED_PLATFORM`,
+         *     `UNSUPPORTED_RUNTIME_VERSION`, `BROKEN_RUNTIME_DEPENDENCY` or
+         *     `INFERENCE_SECURITY_RESTRICTED` (torch older than 2.6) — and a connection naming a device
+         *     this machine lacks answers 500 `INFERENCE_DEVICE_UNAVAILABLE` rather than running on the
+         *     CPU. Each carries the platform and runtime in `detail`. None is worth resending unchanged:
+         *     there is no state here a caller can change, so the remedy is the one the message names.
          *
          *     **Asking twice joins the runs already in flight rather than starting second
          *     ones.** A request arriving while a job here has a pre-labeling run queued or
@@ -1410,17 +1417,20 @@ export interface paths {
          *     nothing outside this answer. Overlapping candidates are not merged: overlap
          *     alone does not make two answers one object.
          *
-         *     An empty `candidates` is a successful answer. Refusals: an unknown project,
-         *     asset or connection is 404 — `PROJECT_NOT_FOUND`, `ASSET_NOT_FOUND` or
-         *     `INFERENCE_CONNECTION_NOT_FOUND`; a connection whose weights or endpoint are not
-         *     set up is 409 `INFERENCE_CONNECTION_NOT_SET_UP`; a connection whose model
-         *     answers places rather than words is 422 `UNSUPPORTED_PROMPT`; a model that
-         *     answers in no shape `allowed_geometries` names is 422
-         *     `GEOMETRY_NOT_PRODUCED`; a point-cloud asset is 422 `UNSUPPORTED_MEDIA`; an
-         *     `http` endpoint that does not answer the contract is 502
-         *     `INFERENCE_ENDPOINT_UNAVAILABLE`. Failures about this installation answer 500
-         *     with the message that names the remedy: `INFERENCE_CONNECTION_NOT_RUNNABLE`,
-         *     `LOCAL_INFERENCE_UNAVAILABLE` and `INFERENCE_OUT_OF_MEMORY`.
+         *     An empty `candidates` is a successful answer. Refusals: an unknown project, asset or
+         *     connection is 404 — `PROJECT_NOT_FOUND`, `ASSET_NOT_FOUND` or
+         *     `INFERENCE_CONNECTION_NOT_FOUND`; a connection whose weights or endpoint are not set up is
+         *     409 `INFERENCE_CONNECTION_NOT_SET_UP`; a connection whose model answers places rather than
+         *     words is 422 `UNSUPPORTED_PROMPT`; a model that answers in no shape `allowed_geometries`
+         *     names is 422 `GEOMETRY_NOT_PRODUCED`; a point-cloud asset is 422 `UNSUPPORTED_MEDIA`; an
+         *     `http` endpoint that does not answer the contract is 502 `INFERENCE_ENDPOINT_UNAVAILABLE`.
+         *     Failures about this installation answer 500 with the message that names the remedy:
+         *     `INFERENCE_CONNECTION_NOT_RUNNABLE`, `LOCAL_INFERENCE_UNAVAILABLE` and
+         *     `INFERENCE_OUT_OF_MEMORY`. A machine whose local runtime cannot run a model answers 500 with
+         *     the code naming why — `UNSUPPORTED_PLATFORM`, `UNSUPPORTED_RUNTIME_VERSION`,
+         *     `BROKEN_RUNTIME_DEPENDENCY` or `INFERENCE_SECURITY_RESTRICTED` (torch older than 2.6) — and
+         *     a connection naming a device this machine lacks answers 500 `INFERENCE_DEVICE_UNAVAILABLE`
+         *     rather than running on the CPU. Each carries the platform and runtime in `detail`.
          */
         post: operations["detect_instances"];
         delete?: never;
@@ -1499,6 +1509,14 @@ export interface paths {
          *     `GET /inference/download-size`, read live for the exact pair, because a
          *     number frozen into a catalog would be a second answer to a question already
          *     answered accurately.
+         *
+         *     `runtime` is this machine's local inference runtime: platform, Python,
+         *     installed package versions, a `tier` (`modern`, `legacy`, `unsupported` or
+         *     `absent`), the devices a local connection may name, and why. Every family and
+         *     every curated entry carries its own `runtime` decision: `supported`, and when
+         *     false the `code` and `reason` a local run of it would be refused with — before
+         *     any download. A refused entry is still offered: an http connection, the
+         *     in-browser model and manual labeling do not depend on this runtime.
          *
          *     Empty when nothing is installed, which is an answer rather than a failure.
          */
@@ -1592,15 +1610,18 @@ export interface paths {
          *     connection whose endpoint does not answer the contract is 502
          *     `INFERENCE_ENDPOINT_UNAVAILABLE`.
          *
-         *     Three failures are about this installation rather than about the request,
-         *     and answer 500 carrying the message that says which: a connection of a kind
-         *     this build ships no adapter for is `INFERENCE_CONNECTION_NOT_RUNNABLE`, a
-         *     machine without the optional local runtime is `LOCAL_INFERENCE_UNAVAILABLE`
-         *     and carries the command that installs it, and a model that will not fit the
-         *     device it was asked to run on is `INFERENCE_OUT_OF_MEMORY`. None of the
-         *     three is worth resending unchanged: there is no state here to change, so the
-         *     remedy is the one the message names — an install, a different device, a
-         *     smaller model, or a build that ships the adapter.
+         *     These failures are about this installation rather than about the request, and answer 500
+         *     carrying the message that says which: a connection of a kind this build ships no adapter for
+         *     is `INFERENCE_CONNECTION_NOT_RUNNABLE`, a machine without the optional local runtime is
+         *     `LOCAL_INFERENCE_UNAVAILABLE` and carries the command that installs it, and a model that
+         *     will not fit the device it was asked to run on is `INFERENCE_OUT_OF_MEMORY`. A machine whose
+         *     local runtime cannot run a model answers 500 with the code naming why —
+         *     `UNSUPPORTED_PLATFORM`, `UNSUPPORTED_RUNTIME_VERSION`, `BROKEN_RUNTIME_DEPENDENCY` or
+         *     `INFERENCE_SECURITY_RESTRICTED` (torch older than 2.6) — and a connection naming a device
+         *     this machine lacks answers 500 `INFERENCE_DEVICE_UNAVAILABLE` rather than running on the
+         *     CPU. Each carries the platform and runtime in `detail`. None is worth resending unchanged:
+         *     there is no state here to change, so the remedy is the one the message names — an install, a
+         *     different device, a smaller model, or a build that ships the adapter.
          */
         post: operations["suggest_region"];
         delete?: never;
@@ -2054,13 +2075,17 @@ export interface paths {
          *     new batch rather than reopened. A pinned schema with no class the selected
          *     shapes can be written as is 409 `SCHEMA_HAS_NO_DETECTABLE_CLASS`.
          *
-         *     Two failures are about this installation rather than about the request, and
-         *     answer 500 carrying the message that says which: a machine without the
-         *     optional local runtime is `LOCAL_INFERENCE_UNAVAILABLE` and carries the
-         *     exact command that installs it, and a workspace whose records no longer
-         *     hold together — a batch pinned to a schema version that is not stored — is
-         *     `WORKSPACE_CORRUPT`. Neither is worth resending unchanged: there is no
-         *     state here a caller can change, so the remedy is the one the message names.
+         *     These failures are about this installation rather than about the request, and answer 500
+         *     carrying the message that says which: a machine without the optional local runtime is
+         *     `LOCAL_INFERENCE_UNAVAILABLE` and carries the exact command that installs it, and a
+         *     workspace whose records no longer hold together — a batch pinned to a schema version that is
+         *     not stored — is `WORKSPACE_CORRUPT`. A machine whose local runtime cannot run a model
+         *     answers 500 with the code naming why — `UNSUPPORTED_PLATFORM`,
+         *     `UNSUPPORTED_RUNTIME_VERSION`, `BROKEN_RUNTIME_DEPENDENCY` or
+         *     `INFERENCE_SECURITY_RESTRICTED` (torch older than 2.6) — and a connection naming a device
+         *     this machine lacks answers 500 `INFERENCE_DEVICE_UNAVAILABLE` rather than running on the
+         *     CPU. Each carries the platform and runtime in `detail`. None is worth resending unchanged:
+         *     there is no state here a caller can change, so the remedy is the one the message names.
          *
          *     **Asking twice joins the run already in flight rather than starting a second
          *     one.** A request arriving while this job has a pre-labeling run queued or
@@ -5734,6 +5759,7 @@ export interface components {
             model_revision: string;
             /** Provider Id */
             provider_id: string;
+            runtime: components["schemas"]["RuntimeDecisionOut"];
         };
         /**
          * DatasetAssetOut
@@ -7922,14 +7948,19 @@ export interface components {
             };
             /** Provider Id */
             provider_id: string;
+            /** Runtime */
+            runtime: {
+                [key: string]: components["schemas"]["RuntimeDecisionOut"];
+            };
         };
         /**
          * ProviderPage
-         * @description A page of installed inference drivers.
+         * @description A page of installed inference drivers, and this machine's local runtime.
          */
         ProviderPage: {
             /** Items */
             items: components["schemas"]["ProviderOut"][];
+            runtime: components["schemas"]["RuntimeProfileOut"];
             /** Total */
             total: number;
         };
@@ -8374,6 +8405,60 @@ export interface components {
             thumbnail_hash: string | null;
             /** Total */
             total: number;
+        };
+        /**
+         * RuntimeDecisionOut
+         * @description Whether a model may run on this machine's local runtime, and if not why.
+         */
+        RuntimeDecisionOut: {
+            /** Code */
+            code: string | null;
+            /** Reason */
+            reason: string | null;
+            /** Supported */
+            supported: boolean;
+        };
+        /**
+         * RuntimeProfileOut
+         * @description This machine's local inference runtime.
+         *
+         *     `tier` is `modern`, `legacy`, `unsupported` or `absent`, read from installed
+         *     package metadata without loading the runtime; only `modern` runs a model, and
+         *     `reasons` says why any other tier does not. `devices` is what a local
+         *     connection may name here, or `null` until a local run in this process has
+         *     probed them: a listing never loads the runtime to find out.
+         */
+        RuntimeProfileOut: {
+            /** Architecture */
+            architecture: string;
+            /** Devices */
+            devices: string[] | null;
+            /** Implementation */
+            implementation: string;
+            /** Platform */
+            platform: string;
+            /** Platform Label */
+            platform_label: string;
+            /** Python */
+            python: string;
+            /** Reasons */
+            reasons: components["schemas"]["RuntimeReasonOut"][];
+            /** Tier */
+            tier: string;
+            /** Versions */
+            versions: {
+                [key: string]: string | null;
+            };
+        };
+        /**
+         * RuntimeReasonOut
+         * @description Why the runtime is in its tier: a refusal code and its sentence.
+         */
+        RuntimeReasonOut: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
         };
         /**
          * SampledDrawOut
