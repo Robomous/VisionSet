@@ -1,0 +1,131 @@
+"""Proposals over MCP: ephemeral until accepted, and accepted all or none."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+from tests.mcp._flow import call, error, open_batch, payload
+
+from visionset.inference import STUB_MODEL_ID, STUB_MULTI_REVISION
+
+CLASSES: list[dict[str, Any]] = [
+    {"name": "car", "geometries": ["bbox"]},
+    {"name": "weather", "geometries": ["classification_tag"]},
+]
+
+
+def _multi_task_connection() -> str:
+    created = payload(
+        call(
+            "create_inference_connection",
+            name="multi",
+            connection_type="local",
+            model_id=STUB_MODEL_ID,
+            model_revision=STUB_MULTI_REVISION,
+            device="cpu",
+            precision="fp32",
+        )
+    )
+    payload(call("download_connection_weights", connection=created["id"]))
+    return str(created["id"])
+
+
+def _first_asset(batch_id: str) -> str:
+    listed = payload(call("list_batch_assets", batch_id=batch_id))
+    return str(listed["items"][0]["id"])
+
+
+def _stored(job_id: str, asset_id: str) -> list[dict[str, Any]]:
+    listed = payload(call("list_asset_annotations", job_id=job_id, asset_id=asset_id))
+    items: list[dict[str, Any]] = listed["items"]
+    return items
+
+
+def test_a_proposal_is_written_nowhere_until_it_is_accepted_and_accepted_once(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _, batch_id, job_id = open_batch(monkeypatch, tmp_path, classes=CLASSES)
+    connection = _multi_task_connection()
+    asset_id = _first_asset(batch_id)
+
+    proposed = payload(
+        call("propose_annotations", job_id=job_id, asset_id=asset_id, connection=connection)
+    )
+    assert proposed["plan"]["prompt"] == "class_list"
+    assert [one["label_class"] for one in proposed["proposals"]] == ["car"]
+    assert _stored(job_id, asset_id) == []
+
+    accept = {"job_id": job_id, "origin": proposed["origin"], "proposals": proposed["proposals"]}
+    first = payload(call("accept_proposals", **accept))
+    again = payload(call("accept_proposals", **accept))
+
+    (written,) = first["written"]
+    assert (written["id"], written["provenance"]) == (proposed["proposals"][0]["id"], "model")
+    assert again == {"written": [], "already_accepted": 1}
+    assert [one["id"] for one in _stored(job_id, asset_id)] == [written["id"]]
+
+
+def test_an_unprompted_task_answers_the_whole_image(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _, batch_id, job_id = open_batch(monkeypatch, tmp_path, classes=CLASSES)
+    connection = _multi_task_connection()
+
+    plan = payload(
+        call("get_pre_label_plan", batch_id=batch_id, connection=connection, task="classify")
+    )
+
+    assert (plan["prompt"], plan["tasks"], plan["asked_classes"]) == (
+        "unprompted",
+        ["classify"],
+        ["weather"],
+    )
+
+
+@pytest.mark.parametrize(
+    ("argument", "code"),
+    [({"task": "pose"}, "UNSUPPORTED_TASK"), ({"prompt": "point_suggest"}, "UNSUPPORTED_PROMPT")],
+)
+def test_a_question_the_model_does_not_answer_is_refused_by_code(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, argument: dict[str, str], code: str
+) -> None:
+    _, batch_id, job_id = open_batch(monkeypatch, tmp_path, classes=CLASSES)
+    connection = _multi_task_connection()
+
+    refused = error(
+        call(
+            "propose_annotations",
+            job_id=job_id,
+            asset_id=_first_asset(batch_id),
+            connection=connection,
+            **argument,
+        )
+    )
+
+    assert refused["code"] == code
+
+
+def test_an_edited_proposal_is_refused_and_nothing_is_stored(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _, batch_id, job_id = open_batch(monkeypatch, tmp_path, classes=CLASSES)
+    connection = _multi_task_connection()
+    asset_id = _first_asset(batch_id)
+    proposed = payload(
+        call("propose_annotations", job_id=job_id, asset_id=asset_id, connection=connection)
+    )
+    (one,) = proposed["proposals"]
+
+    refused = error(
+        call(
+            "accept_proposals",
+            job_id=job_id,
+            origin=proposed["origin"],
+            proposals=[{**one, "confidence": 0.5}],
+        )
+    )
+
+    assert refused["code"] == "PROPOSAL_MISMATCH"
+    assert _stored(job_id, asset_id) == []

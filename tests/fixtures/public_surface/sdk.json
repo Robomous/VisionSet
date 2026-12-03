@@ -295,6 +295,12 @@
     "PromptPointOutOfBounds": [
       "VisionSetError"
     ],
+    "ProposalMismatch": [
+      "VisionSetError"
+    ],
+    "ProposalStale": [
+      "VisionSetError"
+    ],
     "ReleaseContentWouldViolateSchema": [
       "VisionSetError"
     ],
@@ -403,6 +409,9 @@
     ],
     "UnsupportedRuntimeVersion": [
       "RuntimeRefusal",
+      "VisionSetError"
+    ],
+    "UnsupportedTask": [
       "VisionSetError"
     ],
     "UploadTooLarge": [
@@ -590,6 +599,8 @@
     "ProjectNameTaken": "PROJECT_NAME_TAKEN",
     "ProjectNotFound": "PROJECT_NOT_FOUND",
     "PromptPointOutOfBounds": "PROMPT_POINT_OUT_OF_BOUNDS",
+    "ProposalMismatch": "PROPOSAL_MISMATCH",
+    "ProposalStale": "PROPOSAL_STALE",
     "ReleaseContentWouldViolateSchema": "RELEASE_CONTENT_WOULD_VIOLATE_SCHEMA",
     "ReleaseHasDeletedLabels": "RELEASE_HAS_DELETED_LABELS",
     "ReleaseHasUnreviewedWork": "RELEASE_HAS_UNREVIEWED_WORK",
@@ -625,6 +636,7 @@
     "UnsupportedPlatform": "UNSUPPORTED_PLATFORM",
     "UnsupportedPrompt": "UNSUPPORTED_PROMPT",
     "UnsupportedRuntimeVersion": "UNSUPPORTED_RUNTIME_VERSION",
+    "UnsupportedTask": "UNSUPPORTED_TASK",
     "UploadTooLarge": "UPLOAD_TOO_LARGE",
     "VideoDecodeFailed": "VIDEO_DECODE_FAILED",
     "VideoDecoderUnavailable": "VIDEO_DECODER_UNAVAILABLE",
@@ -687,10 +699,12 @@
         "add": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}, {"annotation": "Sequence[Annotation]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "annotations"}], "returns": "list[Annotation]"},
         "add_imported": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "batch_id"}, {"annotation": "Sequence[Annotation]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "annotations"}], "returns": "list[Annotation]"},
         "add_imported_in": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UnitOfWork", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "uow"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "batch_id"}, {"annotation": "Sequence[Annotation]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "annotations"}], "returns": "list[Annotation]"},
+        "add_in": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UnitOfWork", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "uow"}, {"annotation": "AnnotationJob", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job"}, {"annotation": "Batch", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "batch"}, {"annotation": "Sequence[Annotation]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "annotations"}], "returns": "list[Annotation]"},
         "announce": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "batch_id"}, {"annotation": "AnnotationOperation", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "operation"}, {"annotation": "Sequence[Annotation]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "written"}], "returns": "None"},
         "delete": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}, {"annotation": "Sequence[UUID]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "annotation_ids"}], "returns": "int"},
         "delete_in": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UnitOfWork", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "uow"}, {"annotation": "AnnotationJob", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job"}, {"annotation": "Sequence[UUID]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "annotation_ids"}], "returns": "list[Annotation]"},
         "enter_unreviewed": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}, {"annotation": "Sequence[Annotation]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "annotations"}, {"annotation": "Collection[UUID]", "default": "()", "kind": "KEYWORD_ONLY", "name": "replacing"}], "returns": "list[Annotation]"},
+        "enter_unreviewed_in": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UnitOfWork", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "uow"}, {"annotation": "AnnotationJob", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job"}, {"annotation": "Batch", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "batch"}, {"annotation": "Sequence[Annotation]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "annotations"}, {"annotation": "Collection[UUID]", "default": "()", "kind": "KEYWORD_ONLY", "name": "replacing"}], "returns": "tuple[list[Annotation], list[Annotation]]"},
         "for_asset": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "asset_id"}], "returns": "list[Annotation]"},
         "get": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "annotation_id"}], "returns": "Annotation"},
         "pinned_schema": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "Batch", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "batch"}], "returns": "AnnotationSchema"},
@@ -968,6 +982,28 @@
         "resolve": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "reference"}], "returns": "Project"},
         "stats": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}], "returns": "ProjectStats"},
         "update": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "str | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "name"}, {"annotation": "str | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "description"}], "returns": "Project"}
+      }
+    },
+    "ProposalAcceptance": {
+      "bases": [
+        "object"
+      ],
+      "constructor": {
+        "parameters": [{"annotation": "tuple[Annotation, ...]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "written"}, {"annotation": "int", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "already_accepted"}],
+        "returns": "None"
+      },
+      "members": {}
+    },
+    "ProposalService": {
+      "bases": [
+        "object"
+      ],
+      "constructor": {
+        "parameters": [{"annotation": "WorkspaceService", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "workspace"}],
+        "returns": "None"
+      },
+      "members": {
+        "accept": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}, {"annotation": "ProposalOrigin", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "origin"}, {"annotation": "Sequence[Proposal]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "proposals"}, {"annotation": "AcceptIntent", "default": "<AcceptIntent.UNREVIEWED: 'unreviewed'>", "kind": "KEYWORD_ONLY", "name": "intent"}], "returns": "ProposalAcceptance"}
       }
     },
     "QualityService": {

@@ -513,6 +513,44 @@ class Annotation(TypedDict):
 
 
 @closed
+class ProposalOrigin(TypedDict):
+    job_id: str
+    asset_id: str
+    content_hash: str
+    schema_version: int
+    connection_id: str
+    model_id: str
+    model_revision: str
+    model_ref: str
+    prompt: str
+    task: str | None
+
+
+@closed
+class Proposal(TypedDict):
+    id: str
+    label_class: str
+    label: str | None
+    confidence: float
+    geometry: Geometry
+
+
+@closed
+class ProposalSet(TypedDict):
+    origin: ProposalOrigin
+    proposals: list[Proposal]
+    plan: PreLabelPlan
+    regions_discarded: int
+    regions_out_of_bounds: int
+
+
+@closed
+class ProposalAcceptance(TypedDict):
+    written: list[Annotation]
+    already_accepted: int
+
+
+@closed
 class FrameOccurrence(TypedDict):
     id: str
     source_id: str

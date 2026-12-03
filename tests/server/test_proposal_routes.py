@@ -99,10 +99,7 @@ def test_propose_then_accept_then_accept_again(world: World) -> None:
     ]
     assert _stored(world) == []
 
-    selected = [
-        {key: one[key] for key in ("id", "label_class", "confidence", "geometry")}
-        for one in body["proposals"]
-    ]
+    selected = body["proposals"]
     accept = {"origin": body["origin"], "proposals": selected}
     first = world.client.post(f"{proposals_url}/accept", json=accept)
     again = world.client.post(f"{proposals_url}/accept", json=accept)
@@ -117,8 +114,7 @@ def test_an_edited_proposal_is_422_and_writes_nothing(world: World) -> None:
     proposals_url = f"/jobs/{world.job_id}/assets/{world.asset_id}/proposals"
     body = world.client.post(proposals_url, json={"connection_id": world.connection_id}).json()
     (one,) = body["proposals"]
-    edited = {**one, "label_class": "car", "confidence": 0.5}
-    del edited["label"]
+    edited = {**one, "confidence": 0.5}
 
     refused = world.client.post(
         f"{proposals_url}/accept", json={"origin": body["origin"], "proposals": [edited]}

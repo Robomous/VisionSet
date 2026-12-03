@@ -137,12 +137,33 @@ the top is the total. `pre_label_job` is the same run for one job and refuses a
 nothing left to write. The schema is pinned to the batch, so both ask the same
 classes.
 
+## Task and prompt
+
+Every run and plan takes an optional `task` (one of the model's offered tasks:
+`detect`, `segment`, `classify`, ...) and `prompt`: `text_detect` sends the schema's
+class names as words, `class_list` names them from the model's closed class list,
+`unprompted` asks nothing and the model answers about the whole image. Omit both to
+ask as before. The plan names the result as `prompt`, `tasks` and
+`class_geometries`, and the run uses exactly that plan.
+
+## Proposing before writing
+
+`propose_annotations` asks about one asset and stores nothing. Each proposal has a
+class, the model's own `label`, a `confidence` and a geometry in the asset's native
+pixel frame. To keep some, pass `origin` and those proposals back unchanged to
+`accept_proposals`: all are stored or none. `intent: unreviewed` (default) enters
+an untouched asset at `pre_labeled`; `reviewed` means a person looked, and the asset
+lands `annotated`. A stored label is never replaced, and a label a person reviewed
+is never touched. An edited proposal is refused (`PROPOSAL_MISMATCH`); one made
+against pixels, a schema pin or a model revision that has since changed is refused
+(`PROPOSAL_STALE`) - propose again. Accepting twice stores once.
+
 ## Refusals
 
 Before anything runs: a batch that is not `in_annotation`, a job that is
-`completed` (`pre_label_job`), a connection whose model answers places rather than
-words, a schema with nothing askable, and a deployment without the local runtime
-(the install command is in the message).
+`completed` (`pre_label_job`), a task or prompt the model does not offer
+(`UNSUPPORTED_TASK`, `UNSUPPORTED_PROMPT`), a schema with nothing askable, and a
+deployment without the local runtime (the install command is in the message).
 """
 
 EXPORT: Final = """\

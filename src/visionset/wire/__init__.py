@@ -71,6 +71,7 @@ from uuid import UUID
 from visionset.formats.matrix import Evidence, FormatMatrix, MatrixRow
 from visionset.inference import (
     PreLabelPlan,
+    ProposalSet,
     capabilities_of,
     legacy_capability,
     offers_of,
@@ -142,6 +143,7 @@ from visionset.kernel.domain import (
     PreviewLoss,
     Project,
     ProjectPreview,
+    ProposalOrigin,
     QualityIssue,
     QualityReport,
     RecipeAssessment,
@@ -189,6 +191,7 @@ from visionset.kernel.domain import (
 )
 from visionset.kernel.error_codes import ERROR_CODES
 from visionset.kernel.ports import Exporter, Provider, supported_modalities_of
+from visionset.kernel.services import ProposalAcceptance
 from visionset.wire import shapes
 
 T = TypeVar("T")
@@ -888,6 +891,50 @@ def annotation(value: Annotation) -> shapes.Annotation:
         "model_ref": value.model_ref,
         "confidence": value.confidence,
         "job_id": None if value.job_id is None else str(value.job_id),
+    }
+
+
+def proposal_origin(value: ProposalOrigin) -> shapes.ProposalOrigin:
+    """What a proposal set was made against: sent back unchanged to accept from it."""
+    return {
+        "job_id": str(value.job_id),
+        "asset_id": str(value.asset_id),
+        "content_hash": value.content_hash,
+        "schema_version": value.schema_version,
+        "connection_id": str(value.connection_id),
+        "model_id": value.model_id,
+        "model_revision": value.model_revision,
+        "model_ref": value.model_ref,
+        "prompt": value.prompt.value,
+        "task": None if value.task is None else value.task.value,
+    }
+
+
+def proposal_set(value: ProposalSet) -> shapes.ProposalSet:
+    """What a model proposed for one asset, nothing of it stored. Geometry is in native pixels."""
+    return {
+        "origin": proposal_origin(value.origin),
+        "proposals": [
+            {
+                "id": str(one.id),
+                "label_class": one.label_class,
+                "label": one.label,
+                "confidence": one.confidence,
+                "geometry": geometry(one.geometry),
+            }
+            for one in value.proposals
+        ],
+        "plan": pre_label_plan(value.plan),
+        "regions_discarded": value.regions_discarded,
+        "regions_out_of_bounds": value.regions_out_of_bounds,
+    }
+
+
+def proposal_acceptance(value: ProposalAcceptance) -> shapes.ProposalAcceptance:
+    """What an acceptance stored, and how many selected proposals were already stored."""
+    return {
+        "written": [annotation(one) for one in value.written],
+        "already_accepted": value.already_accepted,
     }
 
 
