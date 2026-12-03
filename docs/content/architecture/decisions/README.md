@@ -42,6 +42,12 @@ browser runs. They were written together, and they are easiest to read in this o
 | --- | --- |
 | [Local inference ships by default and is assessed before it runs](local-inference-ships-by-default-and-is-assessed-before-it-runs.md) | One distribution carries the runtime wherever a supported stack exists, by marker allowlist. Compatibility is assessed in `visionset.inference` before any download, load or enqueue, a missing device is refused rather than replaced, and a torch below the security floor (2.10, 2.14.x excluded) or a model without safetensors weights is refused for good. Supersedes the opt-in extra. |
 
+## Offering a model for a task
+
+| Page | The rule |
+| --- | --- |
+| [A model is offered as tuples, never as sets](a-model-is-offered-as-tuples-never-as-sets.md) | A checkpoint declares `(task, prompt, produces, modality)` tuples and never independent sets, so no cross-product is ever offered. One kernel relation yields compatibility, admission, runtime and weight verdicts as four separate answers, and every task list, plan and surface is a projection of it. Legacy single-capability declarations are adapted, not broken; unknown tuples fail closed. |
+
 ## Importing a dataset
 
 | Page | The rule |
