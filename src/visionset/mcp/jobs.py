@@ -98,6 +98,11 @@ class PreLabelConfirmed(shapes.PreLabelConfirmation):
     job_started: bool
 
 
+@closed
+class ProposalsAccepted(shapes.ProposalAcceptance):
+    job_started: bool
+
+
 def _job_payload(service: JobService, job_id: Any) -> JobDetail:
     """The job, the batch it belongs to, and its counts — the shape two tools return."""
     job = service.get(job_id)
@@ -458,22 +463,28 @@ def accept_proposals(
             description=(
                 "`unreviewed` (default): nobody judged them; they land on an untouched "
                 "asset at `pre_labeled`, as a pre-label run would write them. `reviewed`: "
-                "a person looked and accepts them; the asset lands `annotated`."
+                "the asset lands `annotated`. Only a person may authorize `reviewed` - set "
+                "it only when the person explicitly accepted these proposals, never on your "
+                "own judgment. It writes nothing `add_annotations` could not."
             )
         ),
     ] = AcceptIntent.UNREVIEWED,
-) -> shapes.ProposalAcceptance:
+) -> ProposalsAccepted:
     """Store proposals `propose_annotations` returned. All are stored, or none are.
 
-    Every proposal is checked against its origin: an edited proposal is refused
-    with PROPOSAL_MISMATCH, and one made against pixels, a schema pin or a model
-    revision that has since changed is refused with PROPOSAL_STALE — propose again.
-    A stored label is never replaced, and a label a person reviewed is never
-    touched. Accepting the same proposals twice stores them once:
-    `already_accepted` counts the ones that were already there. They are stored
-    with model provenance, the model's `model_ref` and its `confidence`.
+    Each is checked against its origin: an edited proposal is refused with
+    PROPOSAL_MISMATCH, and one made against pixels, a schema pin or a model
+    revision that has since changed with PROPOSAL_STALE - propose again. A stored
+    label is never replaced. Stored with model provenance, `model_ref` and
+    `confidence`. Starts a pending job, and `job_started` says so.
 
-    To change a proposal before keeping it, write it with `add_annotations` instead.
+    A proposal still stored is not written again (`already_accepted`); one a person
+    deleted is written again. `unreviewed` needs an untouched asset, so a second
+    unreviewed acceptance adding new proposals to an asset is ASSET_NOT_WRITABLE. An
+    already-stored proposal accepted again as `reviewed` stays `pre_labeled`; once
+    a person has judged it, confirm it with `set_asset_progress` (`annotated`).
+
+    To change a proposal before keeping it, write it with `add_annotations`.
 
     Details: visionset://pre-labeling
     """
@@ -481,7 +492,9 @@ def accept_proposals(
         domain_origin = origin.to_domain()
         selected = [one.to_domain() for one in proposals]
     with opened_workspace() as workspace:
+        resolved = identifier(job_id, what="job_id")
+        started = autostarted(workspace, resolved)
         accepted = ProposalService(workspace).accept(
-            identifier(job_id, what="job_id"), domain_origin, selected, intent=intent
+            resolved, domain_origin, selected, intent=intent
         )
-    return wire.proposal_acceptance(accepted)
+    return {**wire.proposal_acceptance(accepted), "job_started": started}

@@ -1935,9 +1935,12 @@ export interface paths {
          *     since, 409 `PROPOSAL_STALE`: propose again. Other 409s are the write gate's:
          *     `BATCH_NOT_IN_ANNOTATION`, `JOB_FINISHED`, `ASSET_NOT_WRITABLE` (an
          *     `unreviewed` acceptance needs an untouched asset), `STALE_WRITE`,
-         *     `CALIBRATION_MISSING`. `intent` says who stands behind it. A proposal already
-         *     stored counts in `already_accepted` and is not written twice, and a stored
-         *     label is never replaced.
+         *     `CALIBRATION_MISSING`. `intent` says who stands behind it: `reviewed` only on a
+         *     person's explicit acceptance. A proposal still stored counts in
+         *     `already_accepted` and is not written twice; one deleted since is written again.
+         *     A stored label is never replaced, so adding proposals as `unreviewed` to an asset
+         *     already accepted into is `ASSET_NOT_WRITABLE`, and re-accepting stored ones as
+         *     `reviewed` leaves the asset `pre_labeled`.
          */
         post: operations["accept_proposals"];
         delete?: never;

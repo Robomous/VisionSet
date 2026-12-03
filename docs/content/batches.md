@@ -578,7 +578,21 @@ derived from what it was made against and what it says, and becomes the annotati
 edited proposal is refused with `PROPOSAL_MISMATCH`, one made against pixels, a schema pin or a
 model revision that has since changed with `PROPOSAL_STALE`, and accepting the same proposal
 twice stores it once and counts it in `already_accepted`. To keep a changed version, write it as
-an ordinary annotation.
+an ordinary annotation. Two identical regions share an id and are proposed once.
+
+Three edges follow from those rules:
+
+- Idempotency holds only while the label is stored. Accepting again after a person deleted the
+  label writes it back.
+- `unreviewed` needs an untouched asset. After proposal A was accepted, accepting `[A, B]` as
+  `unreviewed` is `ASSET_NOT_WRITABLE` - the asset is already `pre_labeled` - and nothing is
+  written; accept B as `reviewed`, or write it as an annotation.
+- Accepting A as `reviewed` after it was accepted as `unreviewed` writes nothing
+  (`already_accepted: 1`) and the asset stays `pre_labeled`. Confirming the frame is what moves
+  it.
+
+`reviewed` is a person's decision. A script or an agent passes it only when that person
+explicitly accepted these proposals; it writes nothing an ordinary annotation write could not.
 
 ## What approval and completion announce
 

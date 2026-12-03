@@ -100,7 +100,7 @@ visionset inference download NAME_OR_ID [--repair]          # --repair: re-fetch
 visionset inference check-integrity NAME_OR_ID
 visionset inference test-endpoint NAME_OR_ID             # http only: what it answers
 visionset inference plan BATCH_ID CONNECTION [--geometry SHAPE]... [--task TASK] [--prompt KIND]
-visionset inference propose JOB_ID ASSET_ID CONNECTION [--geometry SHAPE]... [--task TASK] [--prompt KIND]
+visionset inference propose JOB_ID ASSET_ID CONNECTION [--geometry SHAPE]... [--class-geometry CLASS=SHAPES]... [--task TASK] [--prompt KIND]
 visionset inference accept FILE|- [--only PROPOSAL_ID]... [--reviewed]
 visionset settings                                       # no --workspace: version, tracking, executor
 visionset server [--host] [--port 1-65535] [--reload]    # no --json; exit 1 if it cannot bind
@@ -815,7 +815,7 @@ such as `detect/text_detect:bbox;segment/text_detect:polygon`; `--json` prints t
 with the offers under `offers`. A local connection is refused: there is no endpoint to ask.
 
 `plan BATCH_ID CONNECTION` prints the plan a `batch pre-label` with the same `--geometry`,
-`--task` and `--prompt` runs under, and runs no model. `propose JOB_ID ASSET_ID CONNECTION` asks
+`--task` and `--prompt` runs under, and runs no model. `propose JOB_ID ASSET_ID CONNECTION [--class-geometry CLASS=SHAPE[,SHAPE]]...` asks
 the model about one asset and prints what it would write - class, the model's own label,
 confidence and shape, geometry in the asset's native pixels - and **writes nothing**. Its `--json`
 document is what `accept FILE` (or `-` for stdin) reads back: every proposal in it, or only the
@@ -823,7 +823,9 @@ document is what `accept FILE` (or `-` for stdin) reads back: every proposal in 
 asset as `pre_labeled`, as a pre-label run writes them; `--reviewed` says a person looked, and
 the asset lands `annotated`. A stored label is never replaced. An edited proposal is refused with
 `PROPOSAL_MISMATCH`, one made against pixels, a schema pin or a model revision that has since
-changed with `PROPOSAL_STALE`, and accepting the same document twice stores it once.
+changed with `PROPOSAL_STALE`, and accepting the same document twice stores it once - while
+the labels are still stored; see [proposing before writing](batches.md#proposing-before-writing)
+for the edges. `--reviewed` is for the person who looked, never for a script acting on its own.
 
 Covered in full, including the two kinds, where the weights land and why deleting a connection
 never touches an annotation's provenance, in [inference.md](inference.md#at-a-terminal).

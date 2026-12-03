@@ -385,7 +385,7 @@ Geometries = Annotated[
     Field(
         description=(
             "Which of the model's shapes the run writes. Omit for every shape the model "
-            "produces (`get_inference_connection`'s `produces`), which is what a call "
+            "produces (`list_inference_connections`' `produces`), which is what a call "
             "without it has always done. Name some to write only those: a region the model "
             "answers in any other shape is discarded and counted, and a class is asked "
             "about only when it admits one of them. A shape the model does not produce is "
@@ -400,9 +400,9 @@ TaskChoice = Annotated[
     Field(
         description=(
             "Which of the model's tasks to run (`detect`, `segment`, `classify`, …; "
-            "`get_inference_connection`'s `offers` lists them). Omit for the offers a "
-            "schema-prompted run has always used. A task the model does not offer is "
-            "refused with UNSUPPORTED_TASK before any model loads."
+            "`list_inference_connections` and `list_providers` list them as `offers`). "
+            "Omit for the offers a schema-prompted run has always used. A task the "
+            "model does not offer is refused with UNSUPPORTED_TASK before any model loads."
         )
     ),
 ]

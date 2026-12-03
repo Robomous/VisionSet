@@ -123,3 +123,39 @@ def test_an_edited_proposal_is_422_and_writes_nothing(world: World) -> None:
     assert refused.status_code == 422
     assert refused.json()["code"] == "PROPOSAL_MISMATCH"
     assert _stored(world) == []
+
+
+def _proposed(world: World) -> dict[str, object]:
+    body: dict[str, object] = world.client.post(
+        f"/jobs/{world.job_id}/assets/{world.asset_id}/proposals",
+        json={"connection_id": world.connection_id},
+    ).json()
+    return body
+
+
+def test_a_malformed_proposal_geometry_is_422_not_500(world: World) -> None:
+    body = _proposed(world)
+    (one,) = body["proposals"]  # type: ignore[misc]
+    flat = {**one, "geometry": {**one["geometry"], "width": 0}}
+
+    refused = world.client.post(
+        f"/jobs/{world.job_id}/assets/{world.asset_id}/proposals/accept",
+        json={"origin": body["origin"], "proposals": [flat]},
+    )
+
+    assert refused.status_code == 422
+    assert refused.json()["code"] == "VALIDATION_ERROR"
+
+
+def test_proposals_sent_to_another_asset_s_route_are_refused(world: World) -> None:
+    body = _proposed(world)
+    other = asset_ids(world.client, world.batch_id)[1]
+
+    refused = world.client.post(
+        f"/jobs/{world.job_id}/assets/{other}/proposals/accept",
+        json={"origin": body["origin"], "proposals": body["proposals"]},
+    )
+
+    assert refused.status_code == 422
+    assert refused.json()["code"] == "PROPOSAL_MISMATCH"
+    assert _stored(world) == []

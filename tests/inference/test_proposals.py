@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from pathlib import Path
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from tests.inference.test_prelabel import (
@@ -26,8 +26,11 @@ from visionset.inference import (
 from visionset.inference.providers import ProviderPool
 from visionset.inference.weights import fetch_weights
 from visionset.kernel import (
+    AssetNotInJob,
     AssetNotWritable,
+    GeometryNotProduced,
     InvalidAnnotation,
+    JobNotFound,
     ProposalMismatch,
     ProposalStale,
     UnsupportedPrompt,
@@ -54,7 +57,11 @@ from visionset.kernel.domain import (
     pre_label_job_payload,
     proposal_id,
 )
-from visionset.kernel.services import ProposalService
+from visionset.kernel.services import (
+    AnnotationService,
+    InferenceConnectionService,
+    ProposalService,
+)
 
 CLOSED_SET = ServedFamily(
     offers=(
@@ -142,6 +149,35 @@ def test_a_task_the_model_does_not_answer_is_refused_before_a_runner_is_built(
     assert _pool(closed_set).built == 0
     assert closed_set.workspace.job_queue.list() == []
     assert all(not closed_set.annotations_on(asset) for asset in closed_set.assets)
+
+
+@pytest.mark.parametrize(
+    ("change", "refusal"),
+    [
+        ({"job_id": "unknown"}, JobNotFound),
+        ({"asset_id": "unknown"}, AssetNotInJob),
+        ({"class_geometries": {"post": frozenset({GeometryType.POLYGON})}}, GeometryNotProduced),
+        ({"class_geometries": {"giraffe": frozenset({GeometryType.BBOX})}}, GeometryNotProduced),
+        ({"geometries": frozenset({GeometryType.POLYGON})}, GeometryNotProduced),
+        ({"prompt": ModelCapability.TEXT_DETECT}, UnsupportedPrompt),
+    ],
+)
+def test_every_cheap_refusal_of_a_proposal_comes_before_a_runner_is_built(
+    closed_set: Fixture, change: dict[str, object], refusal: type[Exception]
+) -> None:
+    arguments: dict[str, object] = {
+        "job_id": closed_set.job_id,
+        "asset_id": closed_set.assets[0],
+        "connection_id": closed_set.connection.id,
+        "pool": closed_set.pool,
+    }
+    arguments.update(
+        {key: uuid4() if value == "unknown" else value for key, value in change.items()}
+    )
+
+    with pytest.raises(refusal):
+        propose(closed_set.workspace, **arguments)  # type: ignore[arg-type]
+    assert _pool(closed_set).built == 0
 
 
 def test_a_point_prompt_is_refused_for_a_schema_prompted_run(closed_set: Fixture) -> None:
@@ -274,6 +310,30 @@ def test_proposing_writes_nothing_and_says_what_it_was_made_against(closed_set: 
     assert closed_set.job().progress[asset] is AssetProgress.UNANNOTATED
 
 
+def test_a_proposal_below_the_floor_is_not_proposed(closed_set: Fixture) -> None:
+    proposed = propose(
+        closed_set.workspace,
+        job_id=closed_set.job_id,
+        asset_id=closed_set.assets[0],
+        connection_id=closed_set.connection.id,
+        minimum_confidence=0.85,
+        pool=closed_set.pool,  # type: ignore[arg-type]
+    )
+    assert proposed.proposals == ()
+
+
+def test_identical_regions_are_proposed_once(tmp_path: Path) -> None:
+    box = BboxGeometry(x=1, y=2, width=3, height=4)
+    twice = (PredictedRegion(label="post", confidence=0.8, geometry=box),) * 2
+    fixture = Fixture(tmp_path, "twice", regions=twice)
+    fixture.pool = OfferedPool(CLOSED_SET, regions=twice)
+    try:
+        proposed = _proposed(fixture)
+    finally:
+        fixture.close()
+    assert len(proposed.proposals) == 1
+
+
 def _proposed(fixture: Fixture, asset: UUID | None = None):  # type: ignore[no-untyped-def]
     return propose(
         fixture.workspace,
@@ -352,6 +412,48 @@ def test_an_acceptance_is_all_or_nothing(closed_set: Fixture) -> None:
         )
     assert not closed_set.annotations_on(closed_set.assets[0])
     assert closed_set.job().progress[closed_set.assets[0]] is AssetProgress.UNANNOTATED
+
+
+@pytest.mark.parametrize("intent", list(AcceptIntent))
+def test_a_failure_after_a_write_inside_the_acceptance_leaves_nothing_behind(
+    closed_set: Fixture, monkeypatch: pytest.MonkeyPatch, intent: AcceptIntent
+) -> None:
+    proposed = _proposed(closed_set)
+    name = "add_in" if intent is AcceptIntent.REVIEWED else "enter_unreviewed_in"
+    original = getattr(AnnotationService, name)
+
+    def written_then_failed(
+        self: AnnotationService, uow: object, *args: object, **kw: object
+    ) -> None:
+        original(self, uow, *args, **kw)
+        assert uow.annotations.list(closed_set.assets[0])  # type: ignore[attr-defined]
+        raise RuntimeError("the second write failed")
+
+    monkeypatch.setattr(AnnotationService, name, written_then_failed)
+    with pytest.raises(RuntimeError):
+        ProposalService(closed_set.workspace).accept(
+            closed_set.job_id, proposed.origin, proposed.proposals, intent=intent
+        )
+    assert not closed_set.annotations_on(closed_set.assets[0])
+    assert closed_set.job().progress[closed_set.assets[0]] is AssetProgress.UNANNOTATED
+
+
+def test_proposals_made_in_one_job_are_refused_in_another(closed_set: Fixture) -> None:
+    proposed = _proposed(closed_set)
+    with pytest.raises(ProposalMismatch):
+        ProposalService(closed_set.workspace).accept(uuid4(), proposed.origin, proposed.proposals)
+    assert not closed_set.annotations_on(closed_set.assets[0])
+
+
+def test_a_proposal_from_a_deleted_connection_is_stale(closed_set: Fixture) -> None:
+    proposed = _proposed(closed_set)
+    InferenceConnectionService(closed_set.workspace).delete(closed_set.connection.id)
+
+    with pytest.raises(ProposalStale):
+        ProposalService(closed_set.workspace).accept(
+            closed_set.job_id, proposed.origin, proposed.proposals
+        )
+    assert not closed_set.annotations_on(closed_set.assets[0])
 
 
 def test_a_proposal_from_another_model_revision_is_stale(closed_set: Fixture) -> None:

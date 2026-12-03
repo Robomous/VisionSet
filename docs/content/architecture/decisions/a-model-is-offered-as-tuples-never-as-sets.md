@@ -190,9 +190,11 @@ cache.
   `ProviderPool.served` resolves - never built - and `plan_for` derives the plan from it. The
   plan route, the job handler, `propose` and every CLI and MCP launch reach that pair, so a plan
   and the run with the same selection ask under the same prompt kind, tasks and per-class shapes.
-  `assess` is not on this path: it resolves through the resident pool and cannot take the
-  injected one a test substitutes, and admission and runtime verdicts are not consulted by a run
-  today. Task, prompt and geometry are refused before a runner is built.
+  Runtime and device refusals are raised there too, before any build: `ProviderPool.served`
+  resolves the connection through the driver's own `require()` and `admit()`. What a run does
+  not consult is `assess`'s admission policy, by design: admission decides what may be curated
+  and offered, and is not a refusal for a connection a person has already set up. Task, prompt,
+  geometry, job, asset, schema and per-class selection are all refused before a runner is built.
 - **Two more prompt kinds.** `class_list` (names from the model's own closed class list) and
   `unprompted` (nothing asked; the model answers about the whole image) join `text_detect` as the
   kinds a schema can be turned into. `point_suggest` stays a one-click prompt and is refused for
@@ -208,7 +210,9 @@ cache.
   proposal is refused (`PROPOSAL_MISMATCH`); compares the origin with the asset's pixels, the
   batch's pin and the connection's model as they are now, so a proposal made against any of
   them before it changed is refused (`PROPOSAL_STALE`); and skips an id already stored, so
-  accepting twice writes once. A stored proposal table would buy authorship - proof the server
+  accepting twice writes once. That holds only while the label is stored: accepting again
+  after a person deleted it writes it again. Two identical regions are one id, so they are
+  proposed once. A stored proposal table would buy authorship - proof the server
   made it - and nothing else: any client can already write a model-provenance label through
   `add`, so the digest is integrity and freshness, not authority.
 - **Acceptance never replaces.** `unreviewed` enters through `enter_unreviewed` and lands
